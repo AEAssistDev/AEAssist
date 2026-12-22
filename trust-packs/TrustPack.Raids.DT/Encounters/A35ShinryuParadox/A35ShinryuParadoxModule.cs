@@ -128,7 +128,7 @@ public sealed class A35ShinryuParadoxModule : EncounterModule
 
     /// <summary>构造 A35ShinryuParadox 副本机制模块并初始化场地边界与初始组件。</summary>
     public A35ShinryuParadoxModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(820f, -820f), 30f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -158,7 +158,7 @@ public sealed class A35ShinryuParadoxModule : EncounterModule
         ActivateComponent(new AtomicRayComp(this));
         ActivateComponent(new UnavoidableDamage(this, 49128u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 49133u, 4, "raidwide"));
-        ActivateComponent(new StackWithIcon(this, 305u, 49183u, 6f, 6.1f, 8, 8));
+        ActivateComponent(new StackWithIcon(this, 305u, 49183u, 6f, 6.1f, 2, 8));
         ActivateComponent(new SelfTargetedAoe(this, 49175u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 49176u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
         ActivateComponent(new CastCounter(this, 49107u));
@@ -279,7 +279,7 @@ public sealed class A35ShinryuParadoxModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49107u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 2f, 50f, _startSec, _endSec, id: 49107u));
         }
     }
 
@@ -322,6 +322,7 @@ public sealed class A35ShinryuParadoxModule : EncounterModule
         private static readonly uint[] WatchedActions = [49165u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -334,6 +335,7 @@ public sealed class A35ShinryuParadoxModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -346,6 +348,7 @@ public sealed class A35ShinryuParadoxModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -374,7 +377,7 @@ public sealed class A35ShinryuParadoxModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49165u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 7.5f, _startSec, _endSec, 0f, id: 49165u));
         }
     }
 }

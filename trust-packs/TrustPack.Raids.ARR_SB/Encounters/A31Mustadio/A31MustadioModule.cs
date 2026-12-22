@@ -101,8 +101,8 @@ public sealed class A31MustadioModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 14139u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 14137u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new Voidzone(this, 6f, 2009696u, 0u));
-        ActivateComponent(new SelfTargetedAoe(this, 14143u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 14142u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14143u, SdkHazardShape.Cone, 30f, 1.833f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14142u, SdkHazardShape.Cone, 30f, 1.833f, 0f, 16));
         ActivateComponent(new MaintenanceTethersComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 14145u, SdkHazardShape.Rect, 30f, 15f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14144u, SdkHazardShape.Rect, 104.55f, 7.5f, 0f, 16));
@@ -127,6 +127,7 @@ public sealed class A31MustadioModule : EncounterModule
         private static readonly uint[] WatchedActions = [14144u, 14145u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -139,6 +140,7 @@ public sealed class A31MustadioModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -151,6 +153,7 @@ public sealed class A31MustadioModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -179,7 +182,7 @@ public sealed class A31MustadioModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14144u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 104.55f, 7.5f, _startSec, _endSec, 0f, id: 14144u));
         }
     }
 
@@ -252,7 +255,7 @@ public sealed class A31MustadioModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14148u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 14148u));
         }
     }
 }

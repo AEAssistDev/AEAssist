@@ -110,7 +110,7 @@ public sealed class E10ShadowkeeperModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 22215u, SdkHazardShape.Circle, 16f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 22214u, 12f, true, false, false));
         ActivateComponent(new CastHint(this, 23467u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 23307u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 4f, false, 0u, 23307u, 5.1f));
         ActivateComponent(new Towers(this, 22238u, 3f, 1, 8));
         ActivateComponent(new UnavoidableDamage(this, 22238u, 4, "raidwide"));
     }

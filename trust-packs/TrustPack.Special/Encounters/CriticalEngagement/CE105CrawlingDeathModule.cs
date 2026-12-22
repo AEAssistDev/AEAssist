@@ -91,6 +91,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         private static readonly uint[] WatchedOids = [18118u, 18119u, 18120u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -103,6 +104,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -115,6 +117,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -154,7 +157,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41309u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 3.5f, _startSec, _endSec, 0f, id: 41309u));
         }
     }
 
@@ -164,6 +167,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         private static readonly uint[] WatchedOids = [2014448u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -176,6 +180,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -188,6 +193,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -227,7 +233,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41327u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 50f, 0.785f, _startSec, _endSec, id: 41327u));
         }
     }
 
@@ -236,6 +242,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         private static readonly uint[] WatchedActions = [41324u, 41331u, 41323u, 41330u, 41325u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -248,6 +255,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -260,6 +268,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -288,7 +297,7 @@ public sealed class CE105CrawlingDeathModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41324u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 50f, 0.785f, _startSec, _endSec, id: 41324u));
         }
     }
 }

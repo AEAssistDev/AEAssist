@@ -132,7 +132,7 @@ public sealed class A32AlexanderModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new UnavoidableDamage(this, 50161u, 4, "raidwide"));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 50130u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 45f, 0.785f, 50130u));
         ActivateComponent(new SelfTargetedAoe(this, 50134u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50131u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50135u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
@@ -147,9 +147,9 @@ public sealed class A32AlexanderModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 50147u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
         ActivateComponent(new RadiantSacramentComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 50143u, SdkHazardShape.Cone, 25f, 0.785f, 0f, 16));
-        ActivateComponent(new StackWithIcon(this, 590u, 50158u, 6f, 7f, 3, 8));
+        ActivateComponent(new StackWithIcon(this, 590u, 50158u, 6f, 7f, 2, 8));
         ActivateComponent(new SelfTargetedAoe(this, 50219u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
-        ActivateComponent(new PerfectDefenseComp(this));
+        ActivateComponent(new AddsPriority(this, 0u, 80));
         ActivateComponent(new SelfTargetedAoe(this, 50150u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50152u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50169u, SdkHazardShape.Donut, 18f, 7f, 0f, 16));
@@ -175,6 +175,7 @@ public sealed class A32AlexanderModule : EncounterModule
         private static readonly uint[] WatchedActions = [50141u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -187,6 +188,7 @@ public sealed class A32AlexanderModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -199,6 +201,7 @@ public sealed class A32AlexanderModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -227,56 +230,7 @@ public sealed class A32AlexanderModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50141u));
-        }
-    }
-
-    private sealed class PerfectDefenseComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedStatuses = [5377u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public PerfectDefenseComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
-        {
-            for (var i = 0; i < WatchedStatuses.Length; i++)
-            {
-                if (status.StatusId != WatchedStatuses[i])
-                    continue;
-                _active = true;
-                _originXZ = actor.PosXZ;
-                _startSec = nowSec;
-                _endSec = nowSec + MathF.Max(1f, status.RemainingSec);
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5377u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 5f, _startSec, _endSec, 5f, id: 50141u));
         }
     }
 
@@ -337,7 +291,7 @@ public sealed class A32AlexanderModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50156u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 18f, _startSec, _endSec, id: 50156u));
         }
     }
 }

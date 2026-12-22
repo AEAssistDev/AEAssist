@@ -51,7 +51,7 @@ public sealed class GurangatchModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 27497u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 30f, 1.571f, 27497u));
         ActivateComponent(new UnavoidableDamage(this, 27512u, 4, "raidwide"));
     }
 

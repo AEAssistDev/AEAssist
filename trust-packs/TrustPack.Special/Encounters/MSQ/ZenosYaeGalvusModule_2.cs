@@ -142,7 +142,7 @@ public sealed class ZenosYaeGalvusModule_2 : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8988u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11f, _startSec, _endSec, id: 8988u));
         }
     }
 

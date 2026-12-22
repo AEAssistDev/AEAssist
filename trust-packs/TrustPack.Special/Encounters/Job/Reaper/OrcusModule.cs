@@ -55,7 +55,7 @@ public sealed class OrcusModule : EncounterModule
 
     /// <summary>构造 Orcus 副本机制模块并初始化场地边界与初始组件。</summary>
     public OrcusModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-69f, -368f), 20f, 0.94f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-69.569f, -388f), 19.5f, 19.5f, new Vector2(-69f, -368f), 20f, 0.94f))
     {
         OnInitializeComponents();
     }
@@ -141,7 +141,7 @@ public sealed class OrcusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 27602u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 17f, _startSec, _endSec, id: 27602u));
         }
     }
 }

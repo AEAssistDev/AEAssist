@@ -94,15 +94,16 @@ public sealed class A33ProtoUltimaModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new Knockback(this, 7587u, 40f, true, false, true));
-        ActivateComponent(new AetherBendComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 7577u, SdkHazardShape.Circle, 14f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 7581u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 4557u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 7762u, 4, "raidwide"));
-        ActivateComponent(new SelfTargetedAoe(this, 7574u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 7575u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 7576u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 7574u, SdkHazardShape.Rect, 71f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 7575u, SdkHazardShape.Rect, 71f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 7576u, SdkHazardShape.Rect, 71f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 7595u, SdkHazardShape.Rect, 65.5f, 5f, 0f, 16));
-        ActivateComponent(new TouchdownComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 7579u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 7580u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
         ActivateComponent(new LocationTargetedAoe(this, 7588u, 15f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 4556u, SdkHazardShape.Cone, 11f, 1.047f, 0f, 16));
         ActivateComponent(new Cleave(this, 7594u, SdkHazardShape.Cone, 18f, 0.785f));
@@ -124,128 +125,6 @@ public sealed class A33ProtoUltimaModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class AetherBendComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [7577u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public AetherBendComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7577u));
-        }
-    }
-
-    private sealed class TouchdownComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [7579u, 7580u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TouchdownComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7579u));
-        }
     }
 
     private sealed class AetherCollectorTetherComp : EncounterComponent

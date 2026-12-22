@@ -100,7 +100,7 @@ public sealed class FTMN2SwordDancerModule : EncounterModule
 
     /// <summary>构造 FTMN2SwordDancer 副本机制模块并初始化场地边界与初始组件。</summary>
     public FTMN2SwordDancerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 24f))
+        : base(SdkArenaBounds.Circle(new Vector2(600f, 704f), 24f))
     {
         OnInitializeComponents();
     }

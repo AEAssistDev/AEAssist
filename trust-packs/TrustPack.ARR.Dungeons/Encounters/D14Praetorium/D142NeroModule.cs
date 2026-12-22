@@ -42,7 +42,7 @@ public sealed class D142NeroModule : EncounterModule
 
     /// <summary>构造 D142Nero 副本机制模块并初始化场地边界与初始组件。</summary>
     public D142NeroModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-164f, 0.02f), 28.98f, 29.58f, 0f))
     {
         OnInitializeComponents();
     }
@@ -100,7 +100,7 @@ public sealed class D142NeroModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 35f, _startSec, _endSec, id: 0u));
         }
     }
 }

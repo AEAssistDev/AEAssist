@@ -46,7 +46,7 @@ public sealed class D260NorthernBateleurModule : EncounterModule
 
     /// <summary>构造 D260NorthernBateleur 副本机制模块并初始化场地边界与初始组件。</summary>
     public D260NorthernBateleurModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-7.17f, -146.135f), 44.34f, 39.065f, 0f))
     {
         OnInitializeComponents();
     }
@@ -123,6 +123,7 @@ public sealed class D260NorthernBateleurModule : EncounterModule
         private static readonly uint[] WatchedOids = [2004692u, 2004208u, 2004210u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -135,6 +136,7 @@ public sealed class D260NorthernBateleurModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -160,7 +162,7 @@ public sealed class D260NorthernBateleurModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 17f, 17f, _startSec, _endSec, 0f, id: 9002u));
         }
     }
 }

@@ -38,7 +38,7 @@ public sealed class D040VanguardLeptocyonModule : EncounterModule
 
     /// <summary>构造 D040VanguardLeptocyon 副本机制模块并初始化场地边界与初始组件。</summary>
     public D040VanguardLeptocyonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-4.985f, 409.665f), 12.965f, 51.665f, 0f))
     {
         OnInitializeComponents();
     }

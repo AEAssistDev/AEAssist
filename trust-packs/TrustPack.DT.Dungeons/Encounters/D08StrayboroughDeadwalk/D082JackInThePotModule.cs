@@ -56,7 +56,7 @@ public sealed class D082JackInThePotModule : EncounterModule
 
     /// <summary>构造 D082JackInThePot 副本机制模块并初始化场地边界与初始组件。</summary>
     public D082JackInThePotModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(17f, -170f), 19.5f, 19.5f, new Vector2(17f, -189.5f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(17f, -170f), 19.5f, 19.5f, new Vector2(17f, -150.15f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -138,7 +138,7 @@ public sealed class D082JackInThePotModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36720u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 19f, _startSec, _endSec, id: 36720u));
         }
     }
 
@@ -199,7 +199,7 @@ public sealed class D082JackInThePotModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1909u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 1909u));
         }
     }
 }

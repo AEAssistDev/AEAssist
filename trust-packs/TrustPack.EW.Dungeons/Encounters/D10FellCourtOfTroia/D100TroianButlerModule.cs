@@ -40,7 +40,7 @@ public sealed class D100TroianButlerModule : EncounterModule
 
     /// <summary>构造 D100TroianButler 副本机制模块并初始化场地边界与初始组件。</summary>
     public D100TroianButlerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(2.15f, -72.665f), 40.31f, 60.625f, new Vector2(0f, -116f), 6.778f, 0f))
     {
         OnInitializeComponents();
     }

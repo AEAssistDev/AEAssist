@@ -64,7 +64,7 @@ public sealed class D143SlafyrsynModule : EncounterModule
 
     /// <summary>构造 D143Slafyrsyn 副本机制模块并初始化场地边界与初始组件。</summary>
     public D143SlafyrsynModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-353.55f, 56.55f), 19.95f, 19.95f, 0f))
     {
         OnInitializeComponents();
     }
@@ -163,7 +163,7 @@ public sealed class D143SlafyrsynModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6141u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 6141u));
         }
     }
 

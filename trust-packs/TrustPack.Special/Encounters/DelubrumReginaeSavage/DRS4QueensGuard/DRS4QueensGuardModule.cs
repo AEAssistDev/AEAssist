@@ -167,7 +167,7 @@ public sealed class DRS4QueensGuardModule : EncounterModule
 
     /// <summary>构造 DRS4QueensGuard 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRS4QueensGuardModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(244f, -162f), 29.5f, 29.5f, new Vector2(244f, -132.145f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -319,7 +319,7 @@ public sealed class DRS4QueensGuardModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 2007457u));
         }
     }
 
@@ -517,7 +517,7 @@ public sealed class DRS4QueensGuardModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23405u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 23405u));
         }
     }
 
@@ -590,7 +590,7 @@ public sealed class DRS4QueensGuardModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22589u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 22589u));
         }
     }
 
@@ -742,7 +742,7 @@ public sealed class DRS4QueensGuardModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22572u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 22572u));
         }
     }
 }

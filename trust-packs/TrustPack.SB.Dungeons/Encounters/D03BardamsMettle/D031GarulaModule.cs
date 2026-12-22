@@ -45,7 +45,7 @@ public sealed class D031GarulaModule : EncounterModule
 
     /// <summary>构造 D031Garula 副本机制模块并初始化场地边界与初始组件。</summary>
     public D031GarulaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(3.92f, 248.71f), 24.5f, 24.69f, 0f))
     {
         OnInitializeComponents();
     }

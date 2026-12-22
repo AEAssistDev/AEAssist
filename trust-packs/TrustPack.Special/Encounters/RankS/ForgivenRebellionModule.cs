@@ -71,11 +71,11 @@ public sealed class ForgivenRebellionModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 17600u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 18078u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 28f, 1.571f, 18078u));
         ActivateComponent(new SelfTargetedAoe(this, 17601u, SdkHazardShape.Donut, 40f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 17602u, SdkHazardShape.Cone, 28f, 1.571f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 17598u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 17628u));
+        ActivateComponent(new SelfTargetedAoe(this, 17598u, SdkHazardShape.Cone, 40f, 0.393f, 0f, 16));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 40f, 0.393f, 17628u));
         ActivateComponent(new UnavoidableDamage(this, 17628u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 17597u, 4, "raidwide"));
         ActivateComponent(new ForcedMarch(this, 1958u, 1959u, 1960u, 1961u, 12f));

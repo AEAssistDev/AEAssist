@@ -61,7 +61,7 @@ public sealed class CE21FinalFurlongModule : EncounterModule
 
     /// <summary>构造 CE21FinalFurlong 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE21FinalFurlongModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(644f, 228f), 29.5f))
     {
         OnInitializeComponents();
     }

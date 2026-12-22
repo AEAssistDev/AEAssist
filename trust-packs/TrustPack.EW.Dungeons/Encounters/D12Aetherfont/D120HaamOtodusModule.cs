@@ -39,7 +39,7 @@ public sealed class D120HaamOtodusModule : EncounterModule
 
     /// <summary>构造 D120HaamOtodus 副本机制模块并初始化场地边界与初始组件。</summary>
     public D120HaamOtodusModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-409.805f, 398.01f), 33.435f, 42.82f, 0f))
     {
         OnInitializeComponents();
     }

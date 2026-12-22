@@ -193,7 +193,7 @@ public sealed class CatoblepasPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 25f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -227,7 +227,7 @@ public sealed class CatoblepasPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 5f, 50f, _startSec, _endSec, id: 0u));
         }
     }
 }

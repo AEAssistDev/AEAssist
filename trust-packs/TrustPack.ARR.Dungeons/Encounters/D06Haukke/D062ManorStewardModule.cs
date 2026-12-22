@@ -36,7 +36,7 @@ public sealed class D062ManorStewardModule : EncounterModule
 
     /// <summary>构造 D062ManorSteward 副本机制模块并初始化场地边界与初始组件。</summary>
     public D062ManorStewardModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(4f, 0f), 27.4f, 19.4f, 0f))
     {
         OnInitializeComponents();
     }

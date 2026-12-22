@@ -51,7 +51,7 @@ public sealed class DD40ForgivenNaivetyModule : EncounterModule
 
     /// <summary>构造 DD40ForgivenNaivety 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD40ForgivenNaivetyModule()
-        : base(SdkArenaBounds.Circle(new Vector2(-600f, -300f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-600f, -300f), 16.777f))
     {
         OnInitializeComponents();
     }

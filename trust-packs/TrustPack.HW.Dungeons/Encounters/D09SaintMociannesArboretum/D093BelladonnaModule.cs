@@ -50,7 +50,7 @@ public sealed class D093BelladonnaModule : EncounterModule
 
     /// <summary>构造 D093Belladonna 副本机制模块并初始化场地边界与初始组件。</summary>
     public D093BelladonnaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 19.477f, 19.477f, new Vector2(-16.441f, -11.753f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

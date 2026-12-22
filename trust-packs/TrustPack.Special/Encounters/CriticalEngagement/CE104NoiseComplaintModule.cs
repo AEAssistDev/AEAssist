@@ -71,7 +71,7 @@ public sealed class CE104NoiseComplaintModule : EncounterModule
 
     /// <summary>构造 CE104NoiseComplaint 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE104NoiseComplaintModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 23f))
+        : base(SdkArenaBounds.Circle(new Vector2(461f, -363f), 23f))
     {
         OnInitializeComponents();
     }
@@ -156,7 +156,7 @@ public sealed class CE104NoiseComplaintModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41186u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 41186u));
         }
     }
 

@@ -73,7 +73,7 @@ public sealed class SecretCladoselacheModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 21705u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 21706u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 40f, 0.524f, 21706u));
         ActivateComponent(new SelfTargetedAoe(this, 21704u, SdkHazardShape.Circle, 13f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 21703u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 2.5f, false, 0u, 21709u, 5.1f));

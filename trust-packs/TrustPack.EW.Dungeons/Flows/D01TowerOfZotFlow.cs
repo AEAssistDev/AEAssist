@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.EwDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D01TowerOfZot（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D01TowerOfZot（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(952u, "d01tower_of_zot", ContentFinderConditionId = 783u, MinLevel = 81, MaxLevel = 82, SupportsTrust = true, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D01TowerOfZotFlow : DungeonFlowModule
 {
@@ -28,22 +28,62 @@ public sealed class D01TowerOfZotFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_1", new Vector3(-299.514f, -184.713f, 201.883f), PullPolicy.NpcTankLead)
-            .AddPull("pull_2", new Vector3(-301.386f, -184.799f, 155.337f), PullPolicy.NpcTankLead)
-            .AddPull("pull_3", new Vector3(-306.614f, -184.713f, 139.58f), PullPolicy.NpcTankLead)
-            .AddBoss<D011MinduruvaModule>("boss_1_d011minduruva", 13294u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(68f, -143.5f), 8f, 1.25f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d011minduruva")
-            .AddPull("pull_4", new Vector3(-285.523f, -175.168f, 74.236f), PullPolicy.NpcTankLead)
-            .AddPull("pull_5", new Vector3(-250.687f, -172.034f, 77.962f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(-260.222f, -167.958f, -86.392f), PullPolicy.NpcTankLead)
-            .AddBoss<D012SanduruvaModule>("boss_2_d012sanduruva", 13295u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-258f, -6f), 8f, 1.25f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d012sanduruva")
-            .AddPull("pull_7", new Vector3(-1.026f, 0f, 179.214f), PullPolicy.NpcTankLead)
-            .AddPull("pull_8", new Vector3(29.173f, 0f, 0.737f), PullPolicy.NpcTankLead)
-            .AddPull("pull_9", new Vector3(100.66f, 0f, -30.615f), PullPolicy.NpcTankLead)
-            .AddPull("pull_10", new Vector3(39.036f, 0f, -38.893f), PullPolicy.NpcTankLead)
-            .AddBoss<D013MagusSistersModule>("boss_3_d013magus_sisters", 13297u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-41.642f, -35.358f), 8f, 1.25f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d013magus_sisters");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_1", new Vector3(-1.026f, 0f, 179.214f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(-301.541f, -185.073f, 188.937f), PullPolicy.NpcTankLead)
+            .AddPull("pull_3", new Vector3(-250.687f, -172.034f, 77.962f), PullPolicy.NpcTankLead)
+            .AddBoss<D011MinduruvaModule>("boss_1_d011minduruva", 13294u, SdkArenaBounds.CustomDiff(new Vector2(68f, -124f), 19.5f, 19.5f, new Vector2(68f, -104f), 8f, 1.25f), new Vector3(68f, 0f, -124f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d011minduruva")
+            .AddPull("pull_4", new Vector3(39.036f, 0f, -38.893f), PullPolicy.NpcTankLead)
+            .AddPull("pull_5", new Vector3(-261.667f, -167.956f, -87.599f), PullPolicy.NpcTankLead)
+            .AddBoss<D012SanduruvaModule>("boss_2_d012sanduruva", 13295u, SdkArenaBounds.CustomDiff(new Vector2(-258f, -25.957f), 19.5f, 19.5f, new Vector2(-258f, -46f), 8f, 1.25f), new Vector3(-258f, 0f, -25.957f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d012sanduruva")
+            .AddPull("pull_before_boss_3", new Vector3(-27.5f, 0f, -23.906f), PullPolicy.NpcTankLead)
+            .AddBoss<D013MagusSistersModule>("boss_3_d013magus_sisters", 13297u, SdkArenaBounds.CustomDiff(new Vector2(-27.5f, -49.5f), 19.594f, 19.594f, new Vector2(-41.642f, -35.358f), 8f, 1.25f), new Vector3(-27.5f, 0f, -49.5f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d013magus_sisters");
     }
 }

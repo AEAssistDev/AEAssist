@@ -73,7 +73,7 @@ public sealed class T04PortaDecumana1Module : EncounterModule
 
     /// <summary>构造 T04PortaDecumana1 副本机制模块并初始化场地边界与初始组件。</summary>
     public T04PortaDecumana1Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-772f, -600f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -91,7 +91,7 @@ public sealed class T04PortaDecumana1Module : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 28997u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 29002u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 28983u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 29003u, 15f, true, true, false));
+        ActivateComponent(new Knockback(this, 29003u, 15f, true, false, false));
     }
 
     /// <inheritdoc />

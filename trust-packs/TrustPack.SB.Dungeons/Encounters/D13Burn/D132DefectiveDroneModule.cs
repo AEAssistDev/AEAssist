@@ -59,7 +59,7 @@ public sealed class D132DefectiveDroneModule : EncounterModule
 
     /// <summary>构造 D132DefectiveDrone 副本机制模块并初始化场地边界与初始组件。</summary>
     public D132DefectiveDroneModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 10f, 9.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, -70f), 10f, 9.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -92,6 +92,7 @@ public sealed class D132DefectiveDroneModule : EncounterModule
         private static readonly uint[] WatchedOids = [9131u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -104,6 +105,7 @@ public sealed class D132DefectiveDroneModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -116,6 +118,7 @@ public sealed class D132DefectiveDroneModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -155,7 +158,7 @@ public sealed class D132DefectiveDroneModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13526u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 1.5f, _startSec, _endSec, 0f, id: 13526u));
         }
     }
 }

@@ -43,7 +43,7 @@ public sealed class D122CoincounterModule : EncounterModule
 
     /// <summary>构造 D122Coincounter 副本机制模块并初始化场地边界与初始组件。</summary>
     public D122CoincounterModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-149.885f, -141.28f), 28.875f, 36.4f, 0f))
     {
         OnInitializeComponents();
     }

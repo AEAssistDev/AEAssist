@@ -151,7 +151,7 @@ public sealed class E08ShivaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 19931u, SdkHazardShape.Cone, 30f, 2.356f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 19966u, SdkHazardShape.Cone, 30f, 2.356f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 19978u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-        ActivateComponent(new HolyComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 19949u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
         ActivateComponent(new LocationTargetedAoe(this, 19948u, 15f, 16));
         ActivateComponent(new UnavoidableDamage(this, 19944u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 19991u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
@@ -184,72 +184,12 @@ public sealed class E08ShivaModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class HolyComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [19949u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public HolyComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 19949u));
-        }
-    }
-
     private sealed class TwinStillnessSilenceComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [19933u, 19934u, 19955u, 19936u, 19935u, 19954u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -262,6 +202,7 @@ public sealed class E08ShivaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -274,6 +215,7 @@ public sealed class E08ShivaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -302,7 +244,7 @@ public sealed class E08ShivaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 19933u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 2.356f, _startSec, _endSec, id: 19933u));
         }
     }
 
@@ -363,7 +305,7 @@ public sealed class E08ShivaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 19940u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 16f, _startSec, _endSec, id: 19940u));
         }
     }
 
@@ -409,7 +351,7 @@ public sealed class E08ShivaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2f, _startSec, _endSec, id: 9000u));
         }
     }
 

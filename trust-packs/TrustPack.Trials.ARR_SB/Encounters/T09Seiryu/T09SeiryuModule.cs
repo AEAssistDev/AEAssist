@@ -107,7 +107,7 @@ public sealed class T09SeiryuModule : EncounterModule
 
     /// <summary>构造 T09Seiryu 副本机制模块并初始化场地边界与初始组件。</summary>
     public T09SeiryuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -266,7 +266,7 @@ public sealed class T09SeiryuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14855u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 7f, 30f, _startSec, _endSec, id: 14855u));
         }
     }
 
@@ -327,7 +327,7 @@ public sealed class T09SeiryuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14352u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 28f, _startSec, _endSec, id: 14352u));
         }
     }
 }

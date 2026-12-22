@@ -59,7 +59,7 @@ public sealed class A34XunZiMengZiModule : EncounterModule
 
     /// <summary>构造 A34XunZiMengZi 副本机制模块并初始化场地边界与初始组件。</summary>
     public A34XunZiMengZiModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(800f, 800f), 24.5f, 24.5f, new Vector2(827.009f, 826.922f), 4.75f, 4.75f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(800f, 800f), 24.5f, 24.5f, new Vector2(773.009f, 826.941f), 4.75f, 4.75f))
     {
         OnInitializeComponents();
     }
@@ -156,7 +156,7 @@ public sealed class A34XunZiMengZiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23560u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 23560u));
         }
     }
 
@@ -166,6 +166,7 @@ public sealed class A34XunZiMengZiModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2056u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -178,6 +179,7 @@ public sealed class A34XunZiMengZiModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -190,6 +192,7 @@ public sealed class A34XunZiMengZiModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -232,7 +235,7 @@ public sealed class A34XunZiMengZiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23561u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 70f, 2f, _startSec, _endSec, 0f, id: 23561u));
         }
     }
 }

@@ -48,7 +48,7 @@ public sealed class D093ChimeraModule : EncounterModule
 
     /// <summary>构造 D093Chimera 副本机制模块并初始化场地边界与初始组件。</summary>
     public D093ChimeraModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-179.48f, -208.085f), 27.14f, 26.695f, 0f))
     {
         OnInitializeComponents();
     }

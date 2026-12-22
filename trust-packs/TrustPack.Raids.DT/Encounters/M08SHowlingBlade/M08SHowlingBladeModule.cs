@@ -271,7 +271,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
 
     /// <summary>构造 M08SHowlingBlade 副本机制模块并初始化场地边界与初始组件。</summary>
     public M08SHowlingBladeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 12f))
     {
         OnInitializeComponents();
     }
@@ -289,14 +289,14 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         ActivateComponent(new Towers(this, 41910u, 2f, 1, 8));
         ActivateComponent(new SpreadFromIcon(this, 376u, 41907u, 5f, 5.1f));
         ActivateComponent(new Tethers(this, 0u, 16f, 0f, 5.7f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41909u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.262f, false, 0u, 41909u, 5.1f));
         ActivateComponent(new MoonbeamsBiteComp(this));
         ActivateComponent(new AddsComp(this));
         ActivateComponent(new CastHint(this, 41936u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 41939u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new EarthWindborneEndComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 23u, 41935u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 23u, 41954u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 3f, false, 23u, 41935u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.785f, false, 23u, 41954u, 5.1f));
         ActivateComponent(new StackWithIcon(this, 93u, 41920u, 6f, 5.1f));
         ActivateComponent(new SpreadFromIcon(this, 139u, 41919u, 6f, 5.1f));
         ActivateComponent(new FangedChargeComp(this));
@@ -304,19 +304,22 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         ActivateComponent(new TwofoldTempestVoidzoneComp(this));
         ActivateComponent(new Tethers(this, 84u, 0f, 0f, 10f));
         ActivateComponent(new Tethers(this, 84u, 0f, 0f, 10f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42099u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 8f, false, 0u, 42099u, 5.1f));
         ActivateComponent(new WindfangStonefangComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41904u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41887u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.262f, false, 0u, 41904u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.262f, false, 0u, 41887u, 5.1f));
         ActivateComponent(new WolvesReignConeCircleComp(this));
-        ActivateComponent(new WolvesReignRectComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 43313u, SdkHazardShape.Rect, 28f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43312u, SdkHazardShape.Rect, 28f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43369u, SdkHazardShape.Rect, 28f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43370u, SdkHazardShape.Rect, 28f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43308u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43309u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43310u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43312u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43313u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41880u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41880u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.262f, false, 0u, 41880u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.524f, false, 0u, 41880u, 5.1f));
         ActivateComponent(new RoaringWindComp(this));
         ActivateComponent(new WealOfStoneComp(this));
     }
@@ -349,7 +352,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
             p.Timeout(65555u, 7.5f, "Stack finishes");
             p.CastStart(65556u, 41946u, 1.6f, "Cast").ActivateOnEnter(m => new CastCounter(m, 42831u));
             p.CastStart(65557u, 41944u, 5f, "Shared tankbuster").ActivateOnEnter(m => new SharedTankbuster(m, 41944u, 60f));
-            p.Timeout(65558u, 8f, "Circle AOEs  pillars spawn").ActivateOnEnter(m => new SelfTargetedAoe(m, 41925u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new ArenaChangesComp(m)).ActivateOnEnter(m => new TowerfallComp(m));
+            p.Timeout(65558u, 8f, "Circle AOEs  pillars spawn").ActivateOnEnter(m => new SelfTargetedAoe(m, 41925u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new ArenaChangesComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41925u, SdkHazardShape.Rect, 30f, 5f, 0f, 16));
             p.Timeout(65559u, 7.1f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 42833u)).ActivateOnEnter(m => new FangedCrossingComp(m));
             p.Timeout(65560u, 7.6f, "Line AOEs  pillars disappear");
             p.Timeout(65561u, 0.5f, "Cross AOEs");
@@ -363,27 +366,27 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         builder.Phase("P2", p =>
         {
             p.Timeout(131072u, 8f, "Boss targetable").ActivateOnEnter(m => new ArenaChangesComp(m)).ActivateOnEnter(m => new TeleportersComp(m));
-            p.Timeout(131073u, 8f, "Light party stacks").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 93u, 42075u, 5.1f));
-            p.Timeout(131074u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
-            p.Timeout(131075u, 8f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42190u, 5.1f));
+            p.Timeout(131073u, 8f, "Light party stacks").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 8f, 0f, false, 93u, 42075u, 5.1f));
+            p.Timeout(131074u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 8.5f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
+            p.Timeout(131075u, 8f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 8f, 0f, false, 0u, 42190u, 5.1f));
             p.Timeout(131076u, 8f, "Cone  circle OR donut AOE").ActivateOnEnter(m => new HerosBlowComp(m));
-            p.Timeout(131077u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
-            p.Timeout(131078u, 8f, "Light party stacks").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 93u, 42075u, 5.1f));
+            p.Timeout(131077u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 8.5f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
+            p.Timeout(131078u, 8f, "Light party stacks").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 8f, 0f, false, 93u, 42075u, 5.1f));
             p.Timeout(131079u, 8f, "Destroy a platform").ActivateOnEnter(m => new SelfTargetedAoe(m, 42086u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
-            p.Timeout(131080u, 8f, "Bind main tank").ActivateOnEnter(m => new SelfTargetedAoe(m, 42093u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 23u, 42093u, 5.1f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 23u, 42088u, 5.1f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 23u, 42089u, 5.1f));
+            p.Timeout(131080u, 8f, "Bind main tank").ActivateOnEnter(m => new SelfTargetedAoe(m, 42093u, SdkHazardShape.Cone, 40f, 1.833f, 0f, 16)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 40f, 1.833f, false, 23u, 42093u, 5.1f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 23u, 42088u, 5.1f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 16f, 0f, false, 23u, 42089u, 5.1f));
             p.Timeout(131081u, 5.2f, "Stack  baited tankbusters");
             p.Timeout(131082u, 8f, "Towers resolve").ActivateOnEnter(m => new Towers(m, 42095u, 2f, 2, 2));
             p.Timeout(131083u, 5.9f, "Repair broken platform");
-            p.Timeout(131084u, 18.3f, "ChampionsCircuit").ActivateOnEnter(m => new ChampionsCircuitComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 42102u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-            p.Timeout(131085u, 8f, "Light party stacks").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 93u, 42075u, 5.1f));
-            p.Timeout(131086u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
-            p.Timeout(131087u, 8f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42190u, 5.1f));
+            p.Timeout(131084u, 18.3f, "ChampionsCircuit").ActivateOnEnter(m => new ChampionsCircuitComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 42102u, SdkHazardShape.Rect, 31f, 4f, 0f, 16));
+            p.Timeout(131085u, 8f, "Light party stacks").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 8f, 0f, false, 93u, 42075u, 5.1f));
+            p.Timeout(131086u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 8.5f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
+            p.Timeout(131087u, 8f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 8f, 0f, false, 0u, 42190u, 5.1f));
             p.CastStart(131088u, 43052u, 5f, "Rise of the Hunters Blade").ActivateOnEnter(m => new LamentOfTheCloseDistantComp(m));
             p.CastStart(131089u, 42115u, 2.2f, "Lone Wolfs Lament");
             p.Timeout(131090u, 0.8f, "Tethers assigned");
             p.Timeout(131091u, 18.2f, "Towers resolve").ActivateOnEnter(m => new Towers(m, 42118u, 3f, 1, 8));
             p.Timeout(131092u, 8f, "Cone  circle OR donut AOE").ActivateOnEnter(m => new HerosBlowComp(m));
-            p.Timeout(131093u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
+            p.Timeout(131093u, 8f, "Defamations  Line AOEs").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 8.5f, false, 14u, 42077u, 5.1f)).ActivateOnEnter(m => new GleamingBeamComp(m));
             p.Timeout(131094u, 16f, "HowlingEight").ActivateOnEnter(m => new Towers(m, 43523u, 3f, 1, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 42829u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(131095u, 11.3f, "Enrage").Terminal();
         });
@@ -420,68 +423,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class TowerfallComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [41925u, 41926u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TowerfallComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41925u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -491,6 +433,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedOids = [18221u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -503,6 +446,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -515,6 +459,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -554,7 +499,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41943u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 21f, 3.5f, _startSec, _endSec, id: 41943u));
         }
     }
 
@@ -613,6 +558,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedOids = [18223u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -625,6 +571,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -637,6 +584,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -676,7 +624,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42078u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 31f, 4f, _startSec, _endSec, 0f, id: 42078u));
         }
     }
 
@@ -685,6 +633,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedActions = [42082u, 42080u, 42084u, 42083u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -697,6 +646,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -709,6 +659,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -737,7 +688,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42082u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 1.571f, _startSec, _endSec, id: 42082u));
         }
     }
 
@@ -746,6 +697,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedActions = [42103u, 42109u, 42107u, 42106u, 42108u, 42105u, 42111u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -758,6 +710,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -770,6 +723,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -798,7 +752,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42103u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 22f, 0.524f, _startSec, _endSec, id: 42103u));
         }
     }
 
@@ -842,6 +796,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedOids = [18217u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -854,6 +809,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -866,6 +822,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -905,7 +862,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41922u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 10f, _startSec, _endSec, 0f, id: 41922u));
         }
     }
 
@@ -1037,6 +994,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedOids = [18220u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -1049,6 +1007,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -1061,6 +1020,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -1100,7 +1060,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41942u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 3f, _startSec, _endSec, 0f, id: 41942u));
         }
     }
 
@@ -1110,6 +1070,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedOids = [18216u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -1122,6 +1083,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -1134,6 +1096,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -1173,7 +1136,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41917u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 4f, _startSec, _endSec, 0f, id: 41917u));
         }
     }
 
@@ -1219,7 +1182,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 9f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -1228,6 +1191,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedActions = [41904u, 41890u, 41889u, 41885u, 41886u, 41887u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -1240,6 +1204,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -1252,6 +1217,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -1280,7 +1246,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41904u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 15f, 3f, _startSec, _endSec, id: 41904u));
         }
     }
 
@@ -1289,6 +1255,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedActions = [41880u, 42927u, 43312u, 43313u, 42929u, 42930u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -1301,6 +1268,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -1313,6 +1281,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -1341,68 +1310,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41880u));
-        }
-    }
-
-    private sealed class WolvesReignRectComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [43313u, 43312u, 43369u, 43370u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public WolvesReignRectComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43313u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 1.047f, _startSec, _endSec, id: 41880u));
         }
     }
 
@@ -1412,6 +1320,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedOids = [18527u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -1424,6 +1333,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -1436,6 +1346,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -1475,7 +1386,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42890u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 4f, _startSec, _endSec, 0f, id: 42890u));
         }
     }
 
@@ -1485,6 +1396,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         private static readonly uint[] WatchedOids = [18507u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -1497,6 +1409,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -1509,6 +1422,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -1548,7 +1462,7 @@ public sealed class M08SHowlingBladeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42894u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 3f, _startSec, _endSec, 0f, id: 42894u));
         }
     }
 }

@@ -105,7 +105,8 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 44335u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 44303u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 44305u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new OmegaBlasterComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 44329u, SdkHazardShape.Cone, 50f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 44330u, SdkHazardShape.Cone, 50f, 1.571f, 0f, 16));
         ActivateComponent(new EnergyRayComp(this));
         ActivateComponent(new CitadelSiegeComp(this));
         ActivateComponent(new CitadelSiegeHintComp(this));
@@ -132,73 +133,13 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class OmegaBlasterComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [44329u, 44330u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public OmegaBlasterComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44329u));
-        }
-    }
-
     private sealed class EnergyRayComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [44338u, 44300u, 44301u, 44298u, 44299u];
         private static readonly uint[] WatchedOids = [2014859u, 2014860u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -211,6 +152,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -223,6 +165,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -262,7 +205,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44338u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 48f, 10f, _startSec, _endSec, 0f, id: 44338u));
         }
     }
 
@@ -271,6 +214,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         private static readonly uint[] WatchedActions = [44312u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -283,6 +227,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -295,6 +240,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -323,7 +269,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44312u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 48f, 5f, _startSec, _endSec, 0f, id: 44312u));
         }
     }
 
@@ -331,6 +277,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -343,6 +290,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -357,7 +305,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 47f, 2f, _startSec, _endSec, 0f, id: 9002u));
         }
     }
 
@@ -366,6 +314,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         private static readonly uint[] WatchedActions = [45174u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -378,6 +327,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -390,6 +340,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -418,7 +369,7 @@ public sealed class A22UltimaOmegaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45174u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 12f, 10f, _startSec, _endSec, 0f, id: 45174u));
         }
     }
 }

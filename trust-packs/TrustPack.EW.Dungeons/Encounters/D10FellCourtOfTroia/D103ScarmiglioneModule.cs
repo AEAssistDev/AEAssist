@@ -61,7 +61,7 @@ public sealed class D103ScarmiglioneModule : EncounterModule
 
     /// <summary>构造 D103Scarmiglione 副本机制模块并初始化场地边界与初始组件。</summary>
     public D103ScarmiglioneModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-35f, -298f), 24.47f, 24.47f, new Vector2(-41.511f, -279.09f), 5f, 0.95f))
     {
         OnInitializeComponents();
     }
@@ -155,7 +155,7 @@ public sealed class D103ScarmiglioneModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30233u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 25f, _startSec, _endSec, id: 30233u));
         }
     }
 

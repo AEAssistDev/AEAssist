@@ -58,7 +58,7 @@ public sealed class D011MinduruvaModule : EncounterModule
 
     /// <summary>构造 D011Minduruva 副本机制模块并初始化场地边界与初始组件。</summary>
     public D011MinduruvaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(68f, -143.5f), 8f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(68f, -124f), 19.5f, 19.5f, new Vector2(68f, -104f), 8f, 1.25f))
     {
         OnInitializeComponents();
     }

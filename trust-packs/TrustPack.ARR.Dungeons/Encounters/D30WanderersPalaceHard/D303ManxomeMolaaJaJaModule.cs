@@ -49,7 +49,7 @@ public sealed class D303ManxomeMolaaJaJaModule : EncounterModule
 
     /// <summary>构造 D303ManxomeMolaaJaJa 副本机制模块并初始化场地边界与初始组件。</summary>
     public D303ManxomeMolaaJaJaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(72.75f, -438.5f), 31.25f, 26.5f, 0f))
     {
         OnInitializeComponents();
     }

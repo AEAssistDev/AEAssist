@@ -38,7 +38,7 @@ public sealed class D041FiremaneModule : EncounterModule
 
     /// <summary>构造 D041Firemane 副本机制模块并初始化场地边界与初始组件。</summary>
     public D041FiremaneModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(29.64f, 130.685f), 25.4f, 25.165f, 0f))
     {
         OnInitializeComponents();
     }

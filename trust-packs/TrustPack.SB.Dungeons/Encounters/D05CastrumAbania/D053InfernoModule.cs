@@ -63,7 +63,7 @@ public sealed class D053InfernoModule : EncounterModule
 
     /// <summary>构造 D053Inferno 副本机制模块并初始化场地边界与初始组件。</summary>
     public D053InfernoModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(282.5f, -27.25f), 19.51f, 19.51f, new Vector2(277.157f, -7.933f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

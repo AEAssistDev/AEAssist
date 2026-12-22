@@ -56,7 +56,7 @@ public sealed class D021BarnabasModule : EncounterModule
 
     /// <summary>构造 D021Barnabas 副本机制模块并初始化场地边界与初始组件。</summary>
     public D021BarnabasModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, 71f), 20f, 20f, new Vector2(-300f, 51f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, 71f), 19.5f, 19.5f, new Vector2(-300f, 91f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -152,7 +152,7 @@ public sealed class D021BarnabasModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25159u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 15f, 19.5f, _startSec, _endSec, id: 25159u));
         }
     }
 }

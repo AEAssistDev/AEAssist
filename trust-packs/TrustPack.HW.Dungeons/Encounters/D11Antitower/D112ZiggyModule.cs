@@ -53,7 +53,7 @@ public sealed class D112ZiggyModule : EncounterModule
 
     /// <summary>构造 D112Ziggy 副本机制模块并初始化场地边界与初始组件。</summary>
     public D112ZiggyModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(185.8f, 137.5f), 19.984f, 19.984f, new Vector2(207f, 137f), 2.6f, 20f))
     {
         OnInitializeComponents();
     }

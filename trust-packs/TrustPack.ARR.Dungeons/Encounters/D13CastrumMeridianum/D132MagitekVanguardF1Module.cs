@@ -41,7 +41,7 @@ public sealed class D132MagitekVanguardF1Module : EncounterModule
 
     /// <summary>构造 D132MagitekVanguardF1 副本机制模块并初始化场地边界与初始组件。</summary>
     public D132MagitekVanguardF1Module()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(-9.107f, 51.025f), 19.5f, 19.5f, new Vector2(-9.107f, 51.025f), 8f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-13f, 31f), 19.5f, 19.5f, new Vector2(-9.107f, 51.025f), 8f, 1.25f))
     {
         OnInitializeComponents();
     }

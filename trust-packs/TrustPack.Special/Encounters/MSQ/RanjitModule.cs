@@ -62,17 +62,17 @@ public sealed class RanjitModule : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 16274u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16275u, SdkHazardShape.Donut, 40f, 5f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16283u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16284u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16298u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16297u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16277u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16283u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16284u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16298u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16297u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16277u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16285u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16276u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16296u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16276u, SdkHazardShape.Rect, 45f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16296u, SdkHazardShape.Rect, 45f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16290u, SdkHazardShape.Circle, 8f, 0f, 0f, 5));
         ActivateComponent(new SelfTargetedAoe(this, 16286u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 16292u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 16292u, 20f, true, false, false));
         ActivateComponent(new AddsPriority(this, 10728u, 80));
     }
 

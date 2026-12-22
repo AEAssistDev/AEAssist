@@ -408,7 +408,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39261u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 13f, _startSec, _endSec, id: 39261u));
         }
     }
 
@@ -469,7 +469,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36838u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 36838u));
         }
     }
 
@@ -478,6 +478,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         private static readonly uint[] WatchedActions = [36808u, 36812u, 36816u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -490,6 +491,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -502,6 +504,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -530,7 +533,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36808u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 50f, 0.698f, _startSec, _endSec, id: 36808u));
         }
     }
 
@@ -539,6 +542,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         private static readonly uint[] WatchedActions = [36889u, 36890u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -551,6 +555,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -563,6 +568,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -591,7 +597,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36889u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 2.88f, _startSec, _endSec, id: 36889u));
         }
     }
 
@@ -698,7 +704,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36833u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 36833u));
         }
     }
 
@@ -707,6 +713,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         private static readonly uint[] WatchedActions = [36828u, 36827u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -719,6 +726,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -731,6 +739,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -759,7 +768,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36828u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 12.5f, _startSec, _endSec, 0f, id: 36828u));
         }
     }
 
@@ -769,6 +778,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         private static readonly uint[] WatchedOids = [16667u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -781,6 +791,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -793,6 +804,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -832,7 +844,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36803u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 40f, 2.5f, _startSec, _endSec, id: 36803u));
         }
     }
 
@@ -842,6 +854,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         private static readonly uint[] WatchedOids = [16770u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -854,6 +867,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -866,6 +880,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -905,7 +920,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39002u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 2.5f, _startSec, _endSec, 0f, id: 39002u));
         }
     }
 
@@ -914,6 +929,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [3974u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -926,6 +942,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -954,7 +971,7 @@ public sealed class Ex1ValigarmandaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3974u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 5f, _startSec, _endSec, 5f, id: 9002u));
         }
     }
 }

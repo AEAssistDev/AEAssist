@@ -78,7 +78,7 @@ public sealed class BA3AbsoluteVirtueModule : EncounterModule
 
     /// <summary>构造 BA3AbsoluteVirtue 副本机制模块并初始化场地边界与初始组件。</summary>
     public BA3AbsoluteVirtueModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-175f, 314f), 29.95f, 29.95f, new Vector2(-206f, 314f), 1.525f, 20f))
     {
         OnInitializeComponents();
     }
@@ -92,11 +92,14 @@ public sealed class BA3AbsoluteVirtueModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 14227u, SdkHazardShape.Circle, 18f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14228u, SdkHazardShape.Circle, 18f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 14676u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
-        ActivateComponent(new BrightDarkAuroraComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 14218u, SdkHazardShape.Rect, 30f, 50f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14231u, SdkHazardShape.Rect, 30f, 50f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14217u, SdkHazardShape.Rect, 30f, 50f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14230u, SdkHazardShape.Rect, 30f, 50f, 0f, 16));
         ActivateComponent(new AstralUmbralRaysComp(this));
         ActivateComponent(new BrightDarkAuroraExplosionComp(this));
-        ActivateComponent(new Towers(this, 2009674u, 3f, 1, 8));
-        ActivateComponent(new Towers(this, 2009673u, 3f, 1, 8));
+        ActivateComponent(new Towers(this, 0u, 3f, 1, 8));
+        ActivateComponent(new Towers(this, 0u, 3f, 1, 8));
         ActivateComponent(new CastCounter(this, 14218u));
         ActivateComponent(new CastCounter(this, 14217u));
         ActivateComponent(new CastCounter(this, 14231u));
@@ -144,82 +147,6 @@ public sealed class BA3AbsoluteVirtueModule : EncounterModule
             p.CastStart(65567u, 14219u, 5f, "Circle AOEs appear").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class BrightDarkAuroraComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [14218u, 14231u, 14217u, 14230u];
-        private static readonly uint[] WatchedStatuses = [1711u, 1710u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BrightDarkAuroraComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
-        {
-            for (var i = 0; i < WatchedStatuses.Length; i++)
-            {
-                if (status.StatusId != WatchedStatuses[i])
-                    continue;
-                _active = true;
-                _originXZ = actor.PosXZ;
-                _startSec = nowSec;
-                _endSec = nowSec + MathF.Max(1f, status.RemainingSec);
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14218u));
-        }
     }
 
     private sealed class AstralUmbralRaysComp : EncounterComponent
@@ -294,7 +221,7 @@ public sealed class BA3AbsoluteVirtueModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14222u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 14222u));
         }
     }
 
@@ -328,7 +255,7 @@ public sealed class BA3AbsoluteVirtueModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 9000u));
         }
     }
 }

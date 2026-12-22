@@ -242,7 +242,7 @@ public sealed class M12SLindwurmModule : EncounterModule
         ActivateComponent(new MortalSlayerComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46255u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 46255u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 46238u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 46237u, SdkHazardShape.Cone, 35f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 46250u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -267,7 +267,7 @@ public sealed class M12SLindwurmModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 46244u, SdkHazardShape.Rect, 10f, 10f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 46245u, SdkHazardShape.Rect, 10f, 7.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 46256u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46251u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 5f, false, 0u, 46251u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new SelfTargetedAoe(this, 46242u, SdkHazardShape.Circle, 2f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 46246u, SdkHazardShape.Rect, 10f, 5f, 0f, 16));
@@ -294,7 +294,9 @@ public sealed class M12SLindwurmModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 46312u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 46320u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 48733u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
-        ActivateComponent(new SerpentineScourgeComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 46283u, SdkHazardShape.Rect, 30f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 46285u, SdkHazardShape.Rect, 30f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 47548u, SdkHazardShape.Rect, 30f, 10f, 0f, 16));
         ActivateComponent(new Knockback(this, 46284u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 46286u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 47559u, 15f, true, false, false));
@@ -309,8 +311,8 @@ public sealed class M12SLindwurmModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 8f, "Slaughtershed").ActivateOnEnter(m => new UnavoidableDamage(m, 46278u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 46295u, 4, "raidwide")).ActivateOnEnter(m => new MortalSlayerComp(m)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46255u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46238u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46237u, SdkHazardShape.Cone, 35f, 1.047f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46250u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46254u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new BurstComp(m)).ActivateOnEnter(m => new SpreadFromIcon(m, 344u, 46294u, 6f, 5f)).ActivateOnEnter(m => new StackWithIcon(m, 161u, 47545u, 6f, 5f, 6, 6)).ActivateOnEnter(m => new Towers(m, 46259u, 3f, 1, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46262u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CruelCoilComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 46194u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46260u, SdkHazardShape.Circle, 4f, 0f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46258u, 4, "raidwide")).ActivateOnEnter(m => new ConstrictorComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 47555u, 4, "raidwide")).ActivateOnEnter(m => new GrotesquerieAct3Comp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46241u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46243u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46240u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46244u, SdkHazardShape.Rect, 10f, 10f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46245u, SdkHazardShape.Rect, 10f, 7.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46256u, SdkHazardShape.Circle, 9f, 0f, 0f, 16)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46251u, 5.1f)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46242u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46246u, SdkHazardShape.Rect, 10f, 5f, 0f, 16)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 46275u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46292u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SpreadFromIcon(m, 375u, 46292u, 6f, 5f)).ActivateOnEnter(m => new StackWithIcon(m, 317u, 46293u, 6f, 5f, 4, 4)).ActivateOnEnter(m => new Knockback(m, 47559u, 30f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47548u, SdkHazardShape.Rect, 30f, 10f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46394u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 46393u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 48028u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46395u, SdkHazardShape.Donut, 30f, 20f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46376u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46302u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46300u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16)).ActivateOnEnter(m => new SpreadFromCastTargets(m, 46304u, 5f)).ActivateOnEnter(m => new SpreadFromCastTargets(m, 46374u, 10f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46308u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46311u, SdkHazardShape.Circle, 20f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46312u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46320u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 48733u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
-            p.Timeout(65537u, 8f, "Slaughtershed to Clear").ActivateOnEnter(m => new SerpentineScourgeComp(m)).ActivateOnEnter(m => new Knockback(m, 46284u, 15f, true, false, false)).Terminal();
+            p.Timeout(65536u, 8f, "Slaughtershed").ActivateOnEnter(m => new UnavoidableDamage(m, 46278u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 46295u, 4, "raidwide")).ActivateOnEnter(m => new MortalSlayerComp(m)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 46255u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46238u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46237u, SdkHazardShape.Cone, 35f, 1.047f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46250u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46254u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new BurstComp(m)).ActivateOnEnter(m => new SpreadFromIcon(m, 344u, 46294u, 6f, 5f)).ActivateOnEnter(m => new StackWithIcon(m, 161u, 47545u, 6f, 5f, 6, 6)).ActivateOnEnter(m => new Towers(m, 46259u, 3f, 1, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46262u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CruelCoilComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 46194u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46260u, SdkHazardShape.Circle, 4f, 0f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46258u, 4, "raidwide")).ActivateOnEnter(m => new ConstrictorComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 47555u, 4, "raidwide")).ActivateOnEnter(m => new GrotesquerieAct3Comp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46241u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46243u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46240u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46244u, SdkHazardShape.Rect, 10f, 10f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46245u, SdkHazardShape.Rect, 10f, 7.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46256u, SdkHazardShape.Circle, 9f, 0f, 0f, 16)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 60f, 5f, false, 0u, 46251u, 5.1f)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46242u, SdkHazardShape.Circle, 2f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46246u, SdkHazardShape.Rect, 10f, 5f, 0f, 16)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 46275u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46292u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SpreadFromIcon(m, 375u, 46292u, 6f, 5f)).ActivateOnEnter(m => new StackWithIcon(m, 317u, 46293u, 6f, 5f, 4, 4)).ActivateOnEnter(m => new Knockback(m, 47559u, 30f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47548u, SdkHazardShape.Rect, 30f, 10f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46394u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 46393u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 48028u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46395u, SdkHazardShape.Donut, 30f, 20f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46376u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 46302u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46300u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16)).ActivateOnEnter(m => new SpreadFromCastTargets(m, 46304u, 5f)).ActivateOnEnter(m => new SpreadFromCastTargets(m, 46374u, 10f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46308u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46311u, SdkHazardShape.Circle, 20f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46312u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 46320u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 48733u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
+            p.Timeout(65537u, 8f, "Slaughtershed to Clear").ActivateOnEnter(m => new SelfTargetedAoe(m, 46283u, SdkHazardShape.Rect, 30f, 10f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 46284u, 15f, true, false, false)).Terminal();
         });
         return builder.Build();
     }
@@ -472,7 +474,7 @@ public sealed class M12SLindwurmModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46239u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 46239u));
         }
     }
 
@@ -621,7 +623,7 @@ public sealed class M12SLindwurmModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46274u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 13f, _startSec, _endSec, id: 46274u));
         }
     }
 
@@ -701,67 +703,6 @@ public sealed class M12SLindwurmModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 10f, _startSec, _endSec, 0f, id: 46241u));
-        }
-    }
-
-    private sealed class SerpentineScourgeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [46283u, 46285u, 47548u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SerpentineScourgeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46283u));
         }
     }
 }

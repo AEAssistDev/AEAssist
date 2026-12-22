@@ -123,10 +123,10 @@ public sealed class V24ShishioModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 33757u, SdkHazardShape.Rect, 60f, 7f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34725u, SdkHazardShape.Rect, 60f, 7f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34732u, SdkHazardShape.Rect, 60f, 7f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 7f, true, 471u, 33782u, 5f));
-        ActivateComponent(new SelfTargetedAoe(this, 33763u, SdkHazardShape.Circle, 1f, 0f, 0f, 6));
-        ActivateComponent(new SelfTargetedAoe(this, 33764u, SdkHazardShape.Circle, 3f, 0f, 0f, 4));
-        ActivateComponent(new SelfTargetedAoe(this, 33765u, SdkHazardShape.Circle, 6f, 0f, 0f, 2));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 7f, false, 471u, 33782u, 5f));
+        ActivateComponent(new SelfTargetedAoe(this, 33763u, SdkHazardShape.Rect, 100f, 1f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33764u, SdkHazardShape.Rect, 100f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33765u, SdkHazardShape.Rect, 100f, 6f, 0f, 16));
         ActivateComponent(new RokujoComp(this));
     }
 
@@ -198,7 +198,7 @@ public sealed class V24ShishioModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33751u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 28f, _startSec, _endSec, id: 33751u));
         }
     }
 
@@ -208,6 +208,7 @@ public sealed class V24ShishioModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [567u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -220,6 +221,7 @@ public sealed class V24ShishioModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -232,6 +234,7 @@ public sealed class V24ShishioModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -274,7 +277,7 @@ public sealed class V24ShishioModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33772u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 20f, _startSec, _endSec, 0f, id: 33772u));
         }
     }
 
@@ -284,6 +287,7 @@ public sealed class V24ShishioModule : EncounterModule
         private static readonly uint[] WatchedOids = [16194u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -296,6 +300,7 @@ public sealed class V24ShishioModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -308,6 +313,7 @@ public sealed class V24ShishioModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -347,7 +353,7 @@ public sealed class V24ShishioModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33767u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 20f, _startSec, _endSec, 5f, id: 33767u));
         }
     }
 
@@ -420,7 +426,7 @@ public sealed class V24ShishioModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33754u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 33754u));
         }
     }
 }

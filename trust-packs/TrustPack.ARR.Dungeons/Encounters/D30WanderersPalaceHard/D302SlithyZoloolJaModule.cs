@@ -47,7 +47,7 @@ public sealed class D302SlithyZoloolJaModule : EncounterModule
 
     /// <summary>构造 D302SlithyZoloolJa 副本机制模块并初始化场地边界与初始组件。</summary>
     public D302SlithyZoloolJaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(24f, -247.5f), new Vector2(29.5f, -252f), new Vector2(56.5f, -252f), new Vector2(62f, -247f), new Vector2(62f, -216.5f), new Vector2(57.5f, -212f), new Vector2(28f, -212f), new Vector2(24f, -216.5f)]))
     {
         OnInitializeComponents();
     }

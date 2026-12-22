@@ -68,7 +68,7 @@ public sealed class Stage28Module : EncounterModule
 
     /// <summary>构造 Stage28 副本机制模块并初始化场地边界与初始组件。</summary>
     public Stage28Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 16.014f))
     {
         OnInitializeComponents();
     }

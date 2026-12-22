@@ -38,7 +38,7 @@ public sealed class D103IsgebindModule : EncounterModule
 
     /// <summary>构造 D103Isgebind 副本机制模块并初始化场地边界与初始组件。</summary>
     public D103IsgebindModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-24f, -256f), 4.5f, 5.75f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -248f), 23.7f, 23.7f, new Vector2(-24f, -224f), 5.75f, 5.75f))
     {
         OnInitializeComponents();
     }
@@ -48,7 +48,7 @@ public sealed class D103IsgebindModule : EncounterModule
     {
         ActivateComponent(new UnavoidableDamage(this, 1025u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 1022u, SdkHazardShape.Cone, 27f, 1.047f, 0f, 16));
-        ActivateComponent(new Cleave(this, 1022u, SdkHazardShape.Cone, 12f, 1.047f));
+        ActivateComponent(new Cleave(this, 1022u, SdkHazardShape.Cone, 27f, 1.047f));
         ActivateComponent(new SelfTargetedAoe(this, 1023u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 1024u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 1026u, SdkHazardShape.Rect, 48f, 10f, 0f, 16));
@@ -135,7 +135,7 @@ public sealed class D103IsgebindModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1027u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 1027u));
         }
     }
 }

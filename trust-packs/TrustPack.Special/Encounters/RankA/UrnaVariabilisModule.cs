@@ -142,7 +142,7 @@ public sealed class UrnaVariabilisModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39109u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 8f, 60f, _startSec, _endSec, id: 39109u));
         }
     }
 }

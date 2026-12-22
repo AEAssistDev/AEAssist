@@ -38,7 +38,7 @@ public sealed class D130KargasModule : EncounterModule
 
     /// <summary>构造 D130Kargas 副本机制模块并初始化场地边界与初始组件。</summary>
     public D130KargasModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(393.475f, 250.685f), 23.725f, 94.685f, 0f))
     {
         OnInitializeComponents();
     }

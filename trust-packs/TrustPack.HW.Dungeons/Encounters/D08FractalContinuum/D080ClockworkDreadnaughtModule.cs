@@ -34,7 +34,7 @@ public sealed class D080ClockworkDreadnaughtModule : EncounterModule
 
     /// <summary>构造 D080ClockworkDreadnaught 副本机制模块并初始化场地边界与初始组件。</summary>
     public D080ClockworkDreadnaughtModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(223.19f, 101.685f), 23.92f, 44.235f, 0f))
     {
         OnInitializeComponents();
     }

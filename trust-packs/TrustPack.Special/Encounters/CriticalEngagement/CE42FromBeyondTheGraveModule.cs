@@ -81,7 +81,7 @@ public sealed class CE42FromBeyondTheGraveModule : EncounterModule
 
     /// <summary>构造 CE42FromBeyondTheGrave 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE42FromBeyondTheGraveModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-60f, 800f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -186,7 +186,7 @@ public sealed class CE42FromBeyondTheGraveModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24096u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 24096u));
         }
     }
 
@@ -247,7 +247,7 @@ public sealed class CE42FromBeyondTheGraveModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24098u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 24098u));
         }
     }
 }

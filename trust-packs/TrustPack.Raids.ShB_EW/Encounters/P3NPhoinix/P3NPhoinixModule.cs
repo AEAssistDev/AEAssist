@@ -106,7 +106,8 @@ public sealed class P3NPhoinixModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 26265u, SdkHazardShape.Circle, 10f, 0f, 0f, 6));
         ActivateComponent(new SpreadFromCastTargets(this, 26269u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 26271u, SdkHazardShape.Rect, 2f, 2.5f, 0f, 16));
-        ActivateComponent(new DevouringBrandCrossComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 28034u, SdkHazardShape.Cross, 40f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 26273u, SdkHazardShape.Cross, 40f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 26279u, SdkHazardShape.Cone, 15f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 26280u, SdkHazardShape.Cone, 15f, 1.571f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 26281u, 4, "raidwide"));
@@ -133,67 +134,6 @@ public sealed class P3NPhoinixModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class DevouringBrandCrossComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [28034u, 26273u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DevouringBrandCrossComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 28034u));
-        }
     }
 
     private sealed class SunbirdSpreadComp : EncounterComponent

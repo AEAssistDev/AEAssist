@@ -36,7 +36,7 @@ public sealed class A30Trash2Pack1Module : EncounterModule
 
     /// <summary>构造 A30Trash2Pack1 副本机制模块并初始化场地边界与初始组件。</summary>
     public A30Trash2Pack1Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(800f, 786f), 21f, 13.5f, new Vector2(811.25f, 787f), 1.5f, 1.5f))
     {
         OnInitializeComponents();
     }

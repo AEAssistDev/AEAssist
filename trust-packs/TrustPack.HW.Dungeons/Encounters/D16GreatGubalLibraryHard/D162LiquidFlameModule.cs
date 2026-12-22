@@ -66,7 +66,7 @@ public sealed class D162LiquidFlameModule : EncounterModule
 
     /// <summary>构造 D162LiquidFlame 副本机制模块并初始化场地边界与初始组件。</summary>
     public D162LiquidFlameModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(177.79f, 27.12f), 24.35f, 24.35f, new Vector2(177.79f, 51.88f), 8f, 1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(177.79f, 27.12f), 24.35f, 24.35f, new Vector2(177.79f, 2.34f), 8f, 1f))
     {
         OnInitializeComponents();
     }
@@ -139,7 +139,7 @@ public sealed class D162LiquidFlameModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 9000u));
         }
     }
 }

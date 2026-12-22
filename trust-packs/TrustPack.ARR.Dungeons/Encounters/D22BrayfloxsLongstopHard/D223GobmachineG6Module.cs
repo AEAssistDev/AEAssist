@@ -42,7 +42,7 @@ public sealed class D223GobmachineG6Module : EncounterModule
 
     /// <summary>构造 D223GobmachineG6 副本机制模块并初始化场地边界与初始组件。</summary>
     public D223GobmachineG6Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-28.2f, -238.2f), 19.2f, 19.4f, 0f))
     {
         OnInitializeComponents();
     }
@@ -136,7 +136,7 @@ public sealed class D223GobmachineG6Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1935u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 1935u));
         }
     }
 }

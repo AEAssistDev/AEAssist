@@ -137,7 +137,7 @@ public sealed class KingOfTheCrescentModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41386u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11f, _startSec, _endSec, id: 41386u));
         }
     }
 }

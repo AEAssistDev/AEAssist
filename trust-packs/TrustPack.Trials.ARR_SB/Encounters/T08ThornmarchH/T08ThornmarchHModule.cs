@@ -93,7 +93,8 @@ public sealed class T08ThornmarchHModule : EncounterModule
         ActivateComponent(new CastHint(this, 29209u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new Voidzone(this, 8f, 2002791u, 29207u));
         ActivateComponent(new StackWithCastTargets(this, 29204u, 6f, 8, 8));
-        ActivateComponent(new MoogleGoRoundComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 29196u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29197u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
         ActivateComponent(new SharedTankbuster(this, 29206u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 29199u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 29201u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 29202u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 30f, InnerRadiusYalms = 20f, DelaySec = 6f, ActionId = 29619u }], 29201u));
@@ -169,67 +170,6 @@ public sealed class T08ThornmarchHModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29190u));
-        }
-    }
-
-    private sealed class MoogleGoRoundComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [29196u, 29197u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public MoogleGoRoundComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 29196u));
         }
     }
 }

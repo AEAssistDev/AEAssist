@@ -169,12 +169,17 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 42354u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
         ActivateComponent(new LineOfSightAoe(this, 42357u, 60f, 18308u));
         ActivateComponent(new SelfTargetedAoe(this, 42358u, SdkHazardShape.Circle, 25f, 0f, 0f, 2));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42363u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 42363u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 42362u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new ArenaChangesComp(this));
         ActivateComponent(new Knockback(this, 42364u, 58f, true, true, false));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new GlowerPowerComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 42403u, SdkHazardShape.Rect, 65f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42405u, SdkHazardShape.Rect, 65f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43340u, SdkHazardShape.Rect, 65f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43358u, SdkHazardShape.Rect, 65f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42386u, SdkHazardShape.Rect, 65f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42387u, SdkHazardShape.Rect, 65f, 7f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 42375u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 42398u, 4, "raidwide"));
         ActivateComponent(new CastCounter(this, 42553u));
@@ -192,9 +197,16 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         ActivateComponent(new SpreadFromCastTargets(this, 42350u, 6f));
         ActivateComponent(new SpreadFromCastTargets(this, 42392u, 6f));
         ActivateComponent(new StackWithCastTargets(this, 42395u, 6f, 2, 2));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42350u, 5.1f));
-        ActivateComponent(new TendrilsOfTerrorPredictionComp(this));
-        ActivateComponent(new TendrilsOfTerrorComp(this));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cross, 60f, 2f, false, 0u, 42350u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 42350u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42392u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42395u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42352u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42394u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42397u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42352u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42394u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42397u, SdkHazardShape.Cross, 60f, 2f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new ThornsOfDeathComp(this));
     }
@@ -227,11 +239,11 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
             p.Timeout(65555u, 4f, "Proximity tankbuster appears").ActivateOnEnter(m => new BrutalSwingComp(m)).ActivateOnEnter(m => new SharedTankbuster(m, 42342u, 6f));
             p.Timeout(65556u, 1f, "Stoneringer resolves");
             p.Timeout(65557u, 1.2f, "Tankbuster resolves");
-            p.Timeout(65558u, 8f, "Stack resolves").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42363u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 42362u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65558u, 8f, "Stack resolves").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 42363u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 42362u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
             p.Timeout(65559u, 2f, "Baited cones  circle AOE");
             p.CastStart(65560u, 42364u, 10.8f, "Raidwide").ActivateOnEnter(m => new ArenaChangesComp(m)).ActivateOnEnter(m => new Knockback(m, 42364u, 58f, true, true, false));
             p.Timeout(65561u, 2f, "Select AOE shape");
-            p.Timeout(65562u, 14f, "Stoneringer resolves").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new GlowerPowerComp(m));
+            p.Timeout(65562u, 14f, "Stoneringer resolves").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 42403u, SdkHazardShape.Rect, 65f, 7f, 0f, 16));
             p.Timeout(65563u, 4.7f, "Spreads resolve");
             p.Timeout(65564u, 8f, "Line AOE resolves");
             p.CastStart(65565u, 42375u, 0.9f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 42375u, 4, "raidwide"));
@@ -246,6 +258,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         private static readonly uint[] WatchedActions = [42337u, 42403u, 42386u, 42338u, 42387u, 42405u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -258,6 +271,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -270,6 +284,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -298,7 +313,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42337u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 25f, 1.571f, _startSec, _endSec, id: 42337u));
         }
     }
 
@@ -360,67 +375,6 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42364u));
-        }
-    }
-
-    private sealed class GlowerPowerComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [42403u, 42405u, 43340u, 43358u, 42386u, 42387u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public GlowerPowerComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42403u));
         }
     }
 
@@ -492,6 +446,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         private static readonly uint[] WatchedOids = [18309u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -504,6 +459,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -516,6 +472,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -569,129 +526,7 @@ public sealed class M07SBruteAbombinatorModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42408u));
-        }
-    }
-
-    private sealed class TendrilsOfTerrorPredictionComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [42350u, 42392u, 42395u, 42352u, 42394u, 42397u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TendrilsOfTerrorPredictionComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42350u));
-        }
-    }
-
-    private sealed class TendrilsOfTerrorComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [42352u, 42394u, 42397u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TendrilsOfTerrorComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42352u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 25f, 70f, _startSec, _endSec, 7f, id: 42408u));
         }
     }
 

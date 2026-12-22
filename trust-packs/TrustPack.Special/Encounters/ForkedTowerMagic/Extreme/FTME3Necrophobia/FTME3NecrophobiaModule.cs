@@ -125,7 +125,8 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
     {
         ActivateComponent(new UnavoidableDamage(this, 47482u, 4, "raidwide"));
         ActivateComponent(new DeathShroudComp(this));
-        ActivateComponent(new DarkCurrentComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 47500u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 47501u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47504u, SdkHazardShape.Rect, 30f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47502u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
         ActivateComponent(new CastHint(this, 47505u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
@@ -156,7 +157,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
             p.CastStart(65538u, 47488u, 2.1f, "Death Shroud start").ActivateOnEnter(m => new DeathShroudComp(m));
             p.Timeout(65539u, 32.2f, "Fire  Blizzard  Lightning");
             p.CastStart(65540u, 47482u, 5f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 47482u, 4, "raidwide"));
-            p.CastStart(65541u, 47499u, 2.7f, "Cast").ActivateOnEnter(m => new DarkCurrentComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47504u, SdkHazardShape.Rect, 30f, 3f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47502u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
+            p.CastStart(65541u, 47499u, 2.7f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 47500u, SdkHazardShape.Rect, 60f, 5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47504u, SdkHazardShape.Rect, 30f, 3f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47502u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
             p.CastStart(65542u, 47502u, 5.5f, "Dark Current");
             p.CastStart(65543u, 47505u, 5f, "Tankbuster").ActivateOnEnter(m => new CastHint(m, 47505u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
             p.CastStart(65544u, 47486u, 7f, "Cast").ActivateOnEnter(m => new DigThreeGravesComp(m));
@@ -171,7 +172,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
             p.CastStart(65553u, 47515u, 11.1f, "Fertile Ground start").ActivateOnEnter(m => new SpellProcessionComp(m));
             p.Timeout(65554u, 49.8f, "Fertile Ground");
             p.CastStart(65555u, 47482u, 5f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 47482u, 4, "raidwide"));
-            p.CastStart(65556u, 47499u, 2.7f, "Cast").ActivateOnEnter(m => new DarkCurrentComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47504u, SdkHazardShape.Rect, 30f, 3f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47502u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
+            p.CastStart(65556u, 47499u, 2.7f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 47500u, SdkHazardShape.Rect, 60f, 5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47504u, SdkHazardShape.Rect, 30f, 3f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 47502u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
             p.CastStart(65557u, 47502u, 5.5f, "Dark Current");
             p.CastStart(65558u, 47505u, 5f, "Tankbuster").ActivateOnEnter(m => new CastHint(m, 47505u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
             p.CastStart(65559u, 47486u, 7f, "Cast").ActivateOnEnter(m => new DigThreeGravesComp(m));
@@ -242,68 +243,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47494u));
-        }
-    }
-
-    private sealed class DarkCurrentComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [47500u, 47501u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DarkCurrentComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47500u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 18f, _startSec, _endSec, id: 47494u));
         }
     }
 
@@ -391,7 +331,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47510u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 18f, _startSec, _endSec, id: 47510u));
         }
     }
 
@@ -401,6 +341,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2552u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -413,6 +354,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -425,6 +367,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -467,7 +410,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47509u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 5f, _startSec, _endSec, 30f, id: 47509u));
         }
     }
 
@@ -478,6 +421,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         private static readonly uint[] WatchedOids = [19432u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -490,6 +434,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -502,6 +447,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -555,7 +501,7 @@ public sealed class FTME3NecrophobiaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47517u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 40f, _startSec, _endSec, 0f, id: 47517u));
         }
     }
 

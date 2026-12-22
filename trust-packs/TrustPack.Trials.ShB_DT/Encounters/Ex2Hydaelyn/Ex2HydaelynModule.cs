@@ -124,7 +124,7 @@ public sealed class Ex2HydaelynModule : EncounterModule
 
     /// <summary>构造 Ex2Hydaelyn 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex2HydaelynModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 20f))
     {
         OnInitializeComponents();
     }
@@ -155,7 +155,7 @@ public sealed class Ex2HydaelynModule : EncounterModule
             p.CastStart(65537u, 26824u, 4.9f, "Stack").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.CastStart(65538u, 26010u, 6f, "CrystallizeCast").ActivateOnEnter(m => new CrystallizeComp(m));
             p.Timeout(65539u, 8f, "Select weapon");
-            p.Timeout(65540u, 8f, "Weapon AOE");
+            p.Timeout(65540u, 6.9f, "Weapon AOE");
             p.Timeout(65541u, 8f, "ComponentCondition");
             p.Timeout(65542u, 8f, "ForkByWeapon");
         });
@@ -186,7 +186,7 @@ public sealed class Ex2HydaelynModule : EncounterModule
             p.CastStart(131094u, 26047u, 5f, "AOE Tankbuster").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 40f, 0.785f, false, 0u, 26047u, 5.1f));
             p.CastStart(131095u, 26824u, 4.9f, "Stack").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(131096u, 8f, "Select weapon");
-            p.Timeout(131097u, 8f, "Weapon AOE");
+            p.Timeout(131097u, 6.9f, "Weapon AOE");
             p.Timeout(131098u, 4f, "ForkByWeapon").Terminal();
         });
         return builder.Build();
@@ -264,7 +264,7 @@ public sealed class Ex2HydaelynModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 26004u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 5f, 40f, _startSec, _endSec, id: 26004u));
         }
     }
 

@@ -34,7 +34,7 @@ public sealed class A20HeavyArtilleryUnitModule : EncounterModule
 
     /// <summary>构造 A20HeavyArtilleryUnit 副本机制模块并初始化场地边界与初始组件。</summary>
     public A20HeavyArtilleryUnitModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(200f, -216.25f), 11.5f, 44.25f, 0f))
     {
         OnInitializeComponents();
     }
@@ -161,7 +161,7 @@ public sealed class A20HeavyArtilleryUnitModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20658u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 20658u));
         }
     }
 }

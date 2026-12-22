@@ -57,7 +57,7 @@ public sealed class DRN2DahuModule : EncounterModule
 
     /// <summary>构造 DRN2Dahu 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRN2DahuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(82f, 138f), 29.5f, 29.5f, new Vector2(82f, 108.233f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -69,12 +69,15 @@ public sealed class DRN2DahuModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 22372u, SdkHazardShape.Rect, 25f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 22373u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 22358u, SdkHazardShape.Rect, 25f, 2f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 22361u));
-        ActivateComponent(new ShockwaveComp(this));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 60f, 0.785f, 22361u));
+        ActivateComponent(new SelfTargetedAoe(this, 22368u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 22369u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 22370u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 22371u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 22359u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 22357u, 30f, true, true, false));
         ActivateComponent(new SelfTargetedAoe(this, 22367u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 10f, 0.785f, true, 0u, 22374u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 10f, 0.785f, false, 0u, 22374u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 22365u, SdkHazardShape.Cone, 10f, 0.785f, 0f, 16));
     }
 
@@ -87,66 +90,5 @@ public sealed class DRN2DahuModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class ShockwaveComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [22368u, 22369u, 22370u, 22371u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ShockwaveComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22368u));
-        }
     }
 }

@@ -52,7 +52,7 @@ public sealed class D153TozolHuatotlModule : EncounterModule
 
     /// <summary>构造 D153TozolHuatotl 副本机制模块并初始化场地边界与初始组件。</summary>
     public D153TozolHuatotlModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(317.8f, -416.19f), 19.458f, 19.458f, new Vector2(336.69f, -409.415f), 20f, 1f))
     {
         OnInitializeComponents();
     }

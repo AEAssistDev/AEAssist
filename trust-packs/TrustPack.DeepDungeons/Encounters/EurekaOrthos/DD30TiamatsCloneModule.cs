@@ -57,8 +57,8 @@ public sealed class DD30TiamatsCloneModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 31846u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 31844u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31846u, SdkHazardShape.Rect, 40f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31844u, SdkHazardShape.Rect, 40f, 8f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31850u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new ChasingAoes(this, 6f, 6f, 2f, 31847u, 197u, 5));
         ActivateComponent(new Voidzone(this, 2f, 15771u, 0u));

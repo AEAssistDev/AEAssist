@@ -42,7 +42,7 @@ public sealed class D011ForgivenDissonanceModule : EncounterModule
 
     /// <summary>构造 D011ForgivenDissonance 副本机制模块并初始化场地边界与初始组件。</summary>
     public D011ForgivenDissonanceModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-15f, 220.127f), 20f, 1.062f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-15f, 240f), 19.5f, 19.5f, new Vector2(-15f, 259.689f), 20f, 1.062f))
     {
         OnInitializeComponents();
     }

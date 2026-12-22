@@ -44,7 +44,7 @@ public sealed class D251GorynichModule : EncounterModule
 
     /// <summary>构造 D251Gorynich 副本机制模块并初始化场地边界与初始组件。</summary>
     public D251GorynichModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(-86.5f, -11.5f), new Vector2(-44.5f, -11.5f), new Vector2(-37.5f, 16.5f), new Vector2(-37.5f, 29f), new Vector2(-41.5f, 34f), new Vector2(-80f, 34.5f), new Vector2(-83f, 33.5f), new Vector2(-86.5f, 28.5f)]))
     {
         OnInitializeComponents();
     }

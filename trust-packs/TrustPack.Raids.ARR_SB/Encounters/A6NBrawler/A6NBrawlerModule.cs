@@ -57,7 +57,7 @@ public sealed class A6NBrawlerModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 5633u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 72.3f, 8f, false, 0u, 5633u, 5.1f));
     }
 
     /// <inheritdoc />

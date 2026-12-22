@@ -156,7 +156,7 @@ public sealed class A14PhlegethonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1730u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 32.45f, _startSec, _endSec, id: 1730u));
         }
     }
 
@@ -190,7 +190,7 @@ public sealed class A14PhlegethonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 32.45f, 100f, _startSec, _endSec, id: 0u));
         }
     }
 }

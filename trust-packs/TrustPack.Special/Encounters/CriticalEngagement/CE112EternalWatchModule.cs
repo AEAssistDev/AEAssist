@@ -61,7 +61,7 @@ public sealed class CE112EternalWatchModule : EncounterModule
 
     /// <summary>构造 CE112EternalWatch 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE112EternalWatchModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(870.1f, 180f), 24.5f))
     {
         OnInitializeComponents();
     }
@@ -69,16 +69,16 @@ public sealed class CE112EternalWatchModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 41292u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 41293u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 41292u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 41293u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 41284u, SdkHazardShape.Circle, 26f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 41279u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 41345u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 41301u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SelfTargetedAoe(this, 41297u, SdkHazardShape.Rect, 60f, 2.5f, 0f, 16));
         ActivateComponent(new WindStoneLightSurgeComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 41287u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 41289u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 41287u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 41289u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
     }
 
     /// <inheritdoc />
@@ -176,7 +176,7 @@ public sealed class CE112EternalWatchModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41287u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 41287u));
         }
     }
 }

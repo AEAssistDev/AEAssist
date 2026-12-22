@@ -57,7 +57,7 @@ public sealed class D051LiviaModule : EncounterModule
 
     /// <summary>构造 D051Livia 副本机制模块并初始化场地边界与初始组件。</summary>
     public D051LiviaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-6f, 491.025f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-6f, 471f), 19.426f, 19.426f, new Vector2(-6f, 491.025f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -65,13 +65,14 @@ public sealed class D051LiviaModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new AglaeaShotComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 25670u, SdkHazardShape.Rect, 20f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 25671u, SdkHazardShape.Rect, 20f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 25668u, SdkHazardShape.Cone, 20f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 25674u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
         ActivateComponent(new StackWithCastTargets(this, 25677u, 6f, 4, 4));
         ActivateComponent(new SelfTargetedAoe(this, 25676u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 25672u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 9f, 1.047f, true, 0u, 25673u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 9f, 1.047f, false, 0u, 25673u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -83,66 +84,5 @@ public sealed class D051LiviaModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class AglaeaShotComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [25670u, 25671u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public AglaeaShotComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25670u));
-        }
     }
 }

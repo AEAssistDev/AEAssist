@@ -145,7 +145,7 @@ public sealed class AglaopeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 16824u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 16.2f, _startSec, _endSec, id: 16824u));
         }
     }
 }

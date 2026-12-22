@@ -51,7 +51,7 @@ public sealed class D150XelphatolSwiftbeakModule : EncounterModule
 
     /// <summary>构造 D150XelphatolSwiftbeak 副本机制模块并初始化场地边界与初始组件。</summary>
     public D150XelphatolSwiftbeakModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(131.6f, -35.14f), 43.71f, 43.4f, 0f))
     {
         OnInitializeComponents();
     }

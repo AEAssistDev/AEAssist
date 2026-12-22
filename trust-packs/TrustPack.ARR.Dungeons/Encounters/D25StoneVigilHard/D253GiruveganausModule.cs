@@ -39,7 +39,7 @@ public sealed class D253GiruveganausModule : EncounterModule
 
     /// <summary>构造 D253Giruveganaus 副本机制模块并初始化场地边界与初始组件。</summary>
     public D253GiruveganausModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(-151f, -72f), new Vector2(-144f, -79f), new Vector2(-112f, -79f), new Vector2(-105f, -72f), new Vector2(-105f, -39.5f), new Vector2(-112f, -32.5f), new Vector2(-144f, -32.5f), new Vector2(-151f, -40f)]))
     {
         OnInitializeComponents();
     }

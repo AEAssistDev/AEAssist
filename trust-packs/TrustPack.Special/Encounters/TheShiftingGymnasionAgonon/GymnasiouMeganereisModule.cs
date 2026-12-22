@@ -70,7 +70,7 @@ public sealed class GymnasiouMeganereisModule : EncounterModule
     {
         ActivateComponent(new CastHint(this, 32255u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SelfTargetedAoe(this, 32259u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 32258u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 32258u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 32262u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32264u, SdkHazardShape.Rect, 17f, 1.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32256u, SdkHazardShape.Rect, 27f, 3f, 0f, 16));

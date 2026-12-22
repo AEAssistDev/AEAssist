@@ -114,7 +114,7 @@ public sealed class A33ThunderGodModule : EncounterModule
 
     /// <summary>构造 A33ThunderGod 副本机制模块并初始化场地边界与初始组件。</summary>
     public A33ThunderGodModule()
-        : base(SdkArenaBounds.Circle(new Vector2(-600f, -600f), 10f))
+        : base(SdkArenaBounds.Circle(new Vector2(-600f, -600f), 26.5f))
     {
         OnInitializeComponents();
     }
@@ -270,7 +270,7 @@ public sealed class A33ThunderGodModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14182u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 14182u));
         }
     }
 
@@ -331,7 +331,7 @@ public sealed class A33ThunderGodModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14153u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 14153u));
         }
     }
 
@@ -538,7 +538,7 @@ public sealed class A33ThunderGodModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14171u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 5f, 20f, _startSec, _endSec, id: 14171u));
         }
     }
 }

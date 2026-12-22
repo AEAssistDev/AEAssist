@@ -145,7 +145,7 @@ public sealed class FatalAllureModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43048u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 25f, _startSec, _endSec, id: 43048u));
         }
     }
 }

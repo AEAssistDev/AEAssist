@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.EwDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D06DeadEnds（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D06DeadEnds（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(973u, "d06dead_ends", ContentFinderConditionId = 792u, MinLevel = 90, MaxLevel = 90, SupportsTrust = true, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D06DeadEndsFlow : DungeonFlowModule
 {
@@ -19,29 +19,70 @@ public sealed class D06DeadEndsFlow : DungeonFlowModule
             .ConfigureRole(NpcRoleCategory.Tank, new NpcRoleBehaviorProfile
             {
                 Role = NpcRoleCategory.Tank,
-                PreferredPullPolicy = PullPolicy.SinglePack,
+                PreferredPullPolicy = PullPolicy.WallToWall,
                 MaxNpcHealerDistanceYalms = 24f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.22f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_1", new Vector3(-13.288f, 0f, 37.617f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_1", 0u, new Vector3(-17.512f, 0f, 13.067f), inCombatAllowed: false, requiresYesNo: false)
-            .AddBoss<D061CausticGrebuloffModule>("boss_1_d061caustic_grebuloff", 13508u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(266.5f, -157f), 20f, 2f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d061caustic_grebuloff")
-            .AddPull("pull_2", new Vector3(-95.975f, 0f, -110.262f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_2", 0u, new Vector3(-83.809f, 0f, -162.168f), inCombatAllowed: false, requiresYesNo: false)
-            .AddBoss<D062PeacekeeperModule>("boss_2_d062peacekeeper", 13510u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-105f, -190f), 20f, 1.1f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d062peacekeeper")
-            .AddPull("pull_3", new Vector3(-22.119f, 0f, 68.456f), PullPolicy.NpcTankLead)
-            .AddPull("pull_4", new Vector3(-6.595f, 0f, 6.638f), PullPolicy.NpcTankLead)
-            .AddPull("pull_5", new Vector3(1.147f, 0f, -71.653f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_3", 0u, new Vector3(-105.044f, 0.2f, -224.357f), inCombatAllowed: false, requiresYesNo: false)
-            .AddBoss<D063RalaModule>("boss_3_d063rala", 13511u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-380f, -114.25f), 20f, 2f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d063rala");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_1", new Vector3(-22.119f, 0f, 68.456f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(1.147f, 0f, -71.653f), PullPolicy.NpcTankLead)
+            .AddPull("pull_3", new Vector3(-84.334f, 0f, -108.913f), PullPolicy.NpcTankLead)
+            .AddBoss<D061CausticGrebuloffModule>("boss_1_d061caustic_grebuloff", 13508u, SdkArenaBounds.CustomDiff(new Vector2(266.5f, -178f), 19.406f, 19.406f, new Vector2(266.5f, -198.75f), 20f, 2f), new Vector3(266.5f, 0f, -178f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d061caustic_grebuloff")
+            .AddPull("pull_before_boss_2", new Vector3(-105f, 0f, -184.594f), PullPolicy.NpcTankLead)
+            .AddBoss<D062PeacekeeperModule>("boss_2_d062peacekeeper", 13510u, SdkArenaBounds.CustomDiff(new Vector2(-105f, -210f), 19.406f, 19.406f, new Vector2(-105f, -190f), 20f, 1.1f), new Vector3(-105f, 0f, -210f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d062peacekeeper")
+            .AddPull("pull_before_boss_3", new Vector3(-380f, 0f, -109.594f), PullPolicy.NpcTankLead)
+            .AddBoss<D063RalaModule>("boss_3_d063rala", 13511u, SdkArenaBounds.CustomDiff(new Vector2(-380f, -135f), 19.406f, 19.406f, new Vector2(-380f, -114.25f), 20f, 2f), new Vector3(-380f, 0f, -135f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d063rala");
     }
 }

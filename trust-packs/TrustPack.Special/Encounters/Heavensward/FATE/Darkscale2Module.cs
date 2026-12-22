@@ -54,6 +54,7 @@ public sealed class Darkscale2Module : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 4522u, SdkHazardShape.Cone, 9.74f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 4554u, SdkHazardShape.Cone, 9.85f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 5138u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new DragonBabysitterComp(this));
     }
 
     /// <inheritdoc />
@@ -65,5 +66,51 @@ public sealed class Darkscale2Module : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
+    }
+
+    private sealed class DragonBabysitterComp : EncounterComponent
+    {
+        private static readonly uint[] WatchedOids = [4853u];
+        private bool _active;
+        private Vector2 _originXZ;
+        private float _startSec;
+        private float _endSec;
+
+        public DragonBabysitterComp(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _active = false;
+            _originXZ = Vector2.Zero;
+            _startSec = 0f;
+            _endSec = 0f;
+        }
+
+        public override void OnActorCreated(in EncounterActor actor, float nowSec)
+        {
+            for (var i = 0; i < WatchedOids.Length; i++)
+            {
+                if (actor.DataId != WatchedOids[i])
+                    continue;
+                _originXZ = actor.PosXZ;
+                return;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.15f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+        {
+            if (!_active)
+                return;
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+        }
     }
 }

@@ -65,7 +65,7 @@ public sealed class Trash1Module : EncounterModule
 
     /// <summary>构造 Trash1 副本机制模块并初始化场地边界与初始组件。</summary>
     public Trash1Module()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 34.6f, 43.7f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, -336.3f), 34.6f, 43.7f, 0f))
     {
         OnInitializeComponents();
     }

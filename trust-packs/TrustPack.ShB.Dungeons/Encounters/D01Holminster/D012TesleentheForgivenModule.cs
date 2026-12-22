@@ -51,7 +51,7 @@ public sealed class D012TesleentheForgivenModule : EncounterModule
 
     /// <summary>构造 D012TesleentheForgiven 副本机制模块并初始化场地边界与初始组件。</summary>
     public D012TesleentheForgivenModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(78f, -102.023f), 20f, 1.056f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(78f, -82f), 19.477f, 19.477f, new Vector2(78f, -62.081f), 20f, 1.056f))
     {
         OnInitializeComponents();
     }

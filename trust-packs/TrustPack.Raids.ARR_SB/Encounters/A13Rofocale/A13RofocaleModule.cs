@@ -248,7 +248,7 @@ public sealed class A13RofocaleModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 481u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 0.785f, _startSec, _endSec, id: 481u));
         }
     }
 
@@ -321,7 +321,7 @@ public sealed class A13RofocaleModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9862u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7f, _startSec, _endSec, id: 9862u));
         }
     }
 }

@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.SbDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D09DrownedCityOfSkalla（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D09DrownedCityOfSkalla（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1172u, "d09drowned_city_of_skalla", ContentFinderConditionId = 279u, MinLevel = 70, MaxLevel = 70, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D09DrownedCityOfSkallaFlow : DungeonFlowModule
 {
@@ -25,15 +25,59 @@ public sealed class D09DrownedCityOfSkallaFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(-220f, 0f, 12.7f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(-220f, 0f, 24.5f), PullPolicy.NpcTankLead)
             .AddBoss<D091KelpieModule>("boss_1_d091kelpie", 8107u, SdkArenaBounds.Rect(new Vector2(-220f, 4f), 14.5f, 14.5f, 0f), new Vector3(-220f, 0f, 4f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d091kelpie")
-            .AddPull("pull_before_boss_2", new Vector3(115f, 0f, 16f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_2", new Vector3(115f, 0f, 30f), PullPolicy.NpcTankLead)
             .AddBoss<D092TheOldOneModule>("boss_2_d092the_old_one", 8108u, SdkArenaBounds.Circle(new Vector2(115f, 4f), 20f), new Vector3(115f, 0f, 4f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d092the_old_one")
-            .AddPull("pull_before_boss_3", new Vector3(479f, 0f, 16f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_3", new Vector3(479f, 0f, 30f), PullPolicy.NpcTankLead)
             .AddBoss<D093HrodricPoisonTongueModule>("boss_3_d093hrodric_poison_tongue", 8110u, SdkArenaBounds.Circle(new Vector2(479f, 4f), 20f), new Vector3(479f, 0f, 4f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d093hrodric_poison_tongue");
     }
 }

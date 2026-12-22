@@ -33,7 +33,7 @@ public sealed class VaultYanModule : EncounterModule
 
     /// <summary>构造 VaultYan 副本机制模块并初始化场地边界与初始组件。</summary>
     public VaultYanModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }

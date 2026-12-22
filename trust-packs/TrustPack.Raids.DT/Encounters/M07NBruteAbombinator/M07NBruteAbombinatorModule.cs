@@ -284,7 +284,7 @@ public sealed class M07NBruteAbombinatorModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42266u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 42266u));
         }
     }
 }

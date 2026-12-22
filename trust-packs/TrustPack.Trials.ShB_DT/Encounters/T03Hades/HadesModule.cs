@@ -154,7 +154,7 @@ public sealed class HadesModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 16753u, SdkHazardShape.Rect, 100f, 8f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 0u, 16738u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 16740u, SdkHazardShape.Cone, 100f, 0.785f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 100f, 0.524f, true, 0u, 16751u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 100f, 0.524f, false, 0u, 16751u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 16739u, SdkHazardShape.Cone, 100f, 0.785f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 16757u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 16759u, 4, "raidwide"));

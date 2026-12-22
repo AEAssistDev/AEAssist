@@ -5,10 +5,21 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D06Haukke（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D06Haukke（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1040u, "d06haukke", ContentFinderConditionId = 6u, MinLevel = 28, MaxLevel = 31, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D06HaukkeFlow : DungeonFlowModule
 {
+    /// <summary>静语庄园小钥匙 DataId。</summary>
+    public const uint TinyKeyOid = 0x1E855Bu;
+    /// <summary>静语庄园黄石竹钥匙 DataId。</summary>
+    public const uint YellowKeyOid = 0x1E855Cu;
+    /// <summary>静语庄园血书纸片 DataId。</summary>
+    public const uint BloodyParchmentOid = 0x1E855Eu;
+    /// <summary>静语庄园封印结界门 DataId。</summary>
+    public const uint SealedBarrierOid = 0x1E8562u;
+    /// <summary>已返回大厅标记黑板键名。</summary>
+    public const string LobbyReturnedKey = "haukke_returned_lobby";
+
     /// <summary>旧版配置净化抽取的怪物需规避技能列表。</summary>
     public static readonly uint[] LegacyAvoidSpellActionIds = [29776u];
 
@@ -20,33 +31,92 @@ public sealed class D06HaukkeFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_1", new Vector3(33.775f, 17f, 1.707f), PullPolicy.NpcTankLead)
-            .AddPull("pull_2", new Vector3(41.766f, 0f, 27.269f), PullPolicy.NpcTankLead)
-            .AddPull("pull_3", new Vector3(17.356f, 0f, 75.736f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_1", 0u, new Vector3(-13.288f, -18.8f, 51.878f), inCombatAllowed: false, requiresYesNo: false)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_1", new Vector3(41.766f, 0f, 27.269f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(15.07f, 0f, 61.613f), PullPolicy.NpcTankLead)
+            .AddPull("pull_3", new Vector3(-32.264f, 0f, 7.953f), PullPolicy.NpcTankLead)
+            .AddInteract("haukke_tiny_key", TinyKeyOid, new Vector3(70.927f, 0f, 29.603f), inCombatAllowed: false, requiresYesNo: false)
             .AddBoss<D061ManorClavigerModule>("boss_1_d061manor_claviger", 272u, SdkArenaBounds.Rect(new Vector2(0.3f, 0.1f), 21.8f, 14.6f, 0f), new Vector3(0.3f, 0f, 0.1f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d061manor_claviger")
-            .AddPull("pull_4", new Vector3(-23.276f, 0f, 56.705f), PullPolicy.NpcTankLead)
-            .AddPull("pull_5", new Vector3(-39.317f, 0f, 61.191f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(-32.264f, 0f, 7.953f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_2", 0u, new Vector3(-26.371f, -18.8f, 0.36f), inCombatAllowed: false, requiresYesNo: true)
-            .AddBoss<D062ManorStewardModule>("boss_2_d062manor_steward", 274u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d062manor_steward")
-            .AddPull("pull_7", new Vector3(-73.753f, -16.8f, -2.004f), PullPolicy.NpcTankLead)
-            .AddPull("pull_8", new Vector3(-25.469f, -18.8f, -25.313f), PullPolicy.NpcTankLead)
-            .AddPull("pull_9", new Vector3(-2.072f, -18.8f, 37.424f), PullPolicy.NpcTankLead)
-            .AddPull("pull_10", new Vector3(-29.313f, -18.8f, 41.713f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_3", 0u, new Vector3(13.758f, -18.678f, -0.667f), inCombatAllowed: false, requiresYesNo: false)
+            .AddPull("pull_4", new Vector3(-73.753f, -16.8f, -2.004f), PullPolicy.NpcTankLead)
+            .AddPull("pull_5", new Vector3(41.572f, -18.8f, -23.062f), PullPolicy.NpcTankLead)
+            .AddPull("pull_6", new Vector3(-29.313f, -18.8f, 41.713f), PullPolicy.NpcTankLead)
+            .AddInteract("haukke_yellow_key", YellowKeyOid, new Vector3(-11.668f, -18.8f, 51.226f), inCombatAllowed: false, requiresYesNo: false)
+            .AddBoss<D062ManorStewardModule>("boss_2_d062manor_steward", 274u, SdkArenaBounds.Rect(new Vector2(4f, 0f), 27.4f, 19.4f, 0f), new Vector3(4f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d062manor_steward")
+            .AddBranchGate("haukke_return_gate", LobbyReturnedKey, static (in _, bb) => bb.GetFlag(LobbyReturnedKey), "pull_7", "haukke_return_lobby")
+            .AddTransition("haukke_return_lobby", TransitionKind.ReturnSpell, new Vector3(16.29f, -18.8f, 0.57f), interactDataId: 0u, expectedTargetPos: new Vector3(73.3f, 0f, 0f), timeoutSec: 15f)
+            .AddInteract("haukke_sealed_barrier", SealedBarrierOid, new Vector3(47.61f, 9.3f, -0.44f), inCombatAllowed: false, requiresYesNo: false)
+            .AddPull("pull_7", new Vector3(34.079f, 17f, 12.289f), PullPolicy.NpcTankLead)
+            .AddPull("pull_8", new Vector3(40.935f, 17f, 37.301f), PullPolicy.NpcTankLead)
+            .AddPull("pull_9", new Vector3(15.391f, 17f, 86.176f), PullPolicy.NpcTankLead)
             .AddBoss<D063LadyAmandineModule>("boss_3_d063lady_amandine", 14504u, SdkArenaBounds.Rect(new Vector2(-0.85f, 5.75f), 21.45f, 17.65f, 0f), new Vector3(-0.85f, 0f, 5.75f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d063lady_amandine");
+    }
+
+    /// <inheritdoc />
+    public override void OnFrame(
+        in DungeonFlowWorldView world,
+        DungeonFlowBlackboard blackboard,
+        IDungeonFlowCommandSink commands)
+    {
+        // 检测到玩家已返回一楼大厅入口附近（Y >= -2 且 X > 45）时置位黑板标记，跳过重复 Return
+        if (world.Player.PositionYalms.Y >= -2f && world.Player.PositionYalms.X > 45f &&
+            string.Equals(world.CurrentNodeId, "haukke_return_lobby", StringComparison.Ordinal))
+        {
+            blackboard.SetFlag(LobbyReturnedKey, true);
+        }
     }
 }

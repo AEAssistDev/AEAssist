@@ -53,7 +53,7 @@ public sealed class CE12BayingOfHoundsModule : EncounterModule
 
     /// <summary>构造 CE12BayingOfHounds 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE12BayingOfHoundsModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(154f, 785f), 24.5f))
     {
         OnInitializeComponents();
     }
@@ -205,7 +205,7 @@ public sealed class CE12BayingOfHoundsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20549u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 20549u));
         }
     }
 }

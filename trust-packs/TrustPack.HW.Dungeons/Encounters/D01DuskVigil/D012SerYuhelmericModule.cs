@@ -54,7 +54,7 @@ public sealed class D012SerYuhelmericModule : EncounterModule
 
     /// <summary>构造 D012SerYuhelmeric 副本机制模块并初始化场地边界与初始组件。</summary>
     public D012SerYuhelmericModule()
-        : base(SdkArenaBounds.Rect(new Vector2(192f, -120.07f), 20.5f, 20.95f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(192f, -120f), 20.5f, 20.5f, 0f))
     {
         OnInitializeComponents();
     }

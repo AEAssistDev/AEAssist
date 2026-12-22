@@ -59,7 +59,7 @@ public sealed class AncelRockfistModule : EncounterModule
 
     /// <summary>构造 AncelRockfist 副本机制模块并初始化场地边界与初始组件。</summary>
     public AncelRockfistModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, -82.146f), 18.5f))
     {
         OnInitializeComponents();
     }

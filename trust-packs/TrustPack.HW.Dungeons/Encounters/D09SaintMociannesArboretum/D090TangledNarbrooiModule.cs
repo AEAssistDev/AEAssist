@@ -44,7 +44,7 @@ public sealed class D090TangledNarbrooiModule : EncounterModule
 
     /// <summary>构造 D090TangledNarbrooi 副本机制模块并初始化场地边界与初始组件。</summary>
     public D090TangledNarbrooiModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-121.415f, 28.24f), 22.915f, 38.45f, new Vector2(-112.773f, 8.201f), 1.25f, 0f))
     {
         OnInitializeComponents();
     }

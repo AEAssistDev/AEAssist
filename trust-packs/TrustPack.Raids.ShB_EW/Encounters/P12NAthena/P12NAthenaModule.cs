@@ -142,6 +142,7 @@ public sealed class P12NAthenaModule : EncounterModule
         private static readonly uint[] WatchedActions = [33473u, 33474u, 33475u, 33476u, 33477u, 33478u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -154,6 +155,7 @@ public sealed class P12NAthenaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -166,6 +168,7 @@ public sealed class P12NAthenaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -194,7 +197,7 @@ public sealed class P12NAthenaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33473u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 1.571f, _startSec, _endSec, id: 33473u));
         }
     }
 
@@ -255,7 +258,7 @@ public sealed class P12NAthenaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33469u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7f, _startSec, _endSec, id: 33469u));
         }
     }
 
@@ -328,6 +331,7 @@ public sealed class P12NAthenaModule : EncounterModule
         private static readonly uint[] WatchedActions = [33472u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -340,6 +344,7 @@ public sealed class P12NAthenaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -352,6 +357,7 @@ public sealed class P12NAthenaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -380,7 +386,7 @@ public sealed class P12NAthenaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33472u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 10f, _startSec, _endSec, 5f, id: 33472u));
         }
     }
 

@@ -167,7 +167,7 @@ public sealed class P1SModule : EncounterModule
             p.CastStart(65546u, 26142u, 2f, "Intemperance");
             p.Timeout(65547u, 10f, "CastEnd");
             p.Timeout(65548u, 1.2f, "Cube1");
-            p.Timeout(65549u, 8f, "Cube3");
+            p.Timeout(65549u, 5.8f, "Cube3");
             p.Timeout(65550u, 5f, "Knockback").ActivateOnEnter(m => new KnockbackComp(m));
             p.Timeout(65551u, 4.3f, "Explode");
             p.CastStart(65552u, 26134u, 7f, "Cells");
@@ -177,7 +177,7 @@ public sealed class P1SModule : EncounterModule
             p.Timeout(65556u, 4.3f, "Explode");
             p.Timeout(65557u, 11.5f, "CastEnd").ActivateOnEnter(m => new FlailsComp(m)).ActivateOnEnter(m => new AetherExplosionComp(m));
             p.Timeout(65558u, 3.6f, "Aetherflail");
-            p.Timeout(65559u, 8f, "Shackles resolve");
+            p.Timeout(65559u, 3.4f, "Shackles resolve");
             p.CastStart(65560u, 26135u, 7f, "SlamShut");
             p.CastStart(65561u, 26150u, 3f, "FourShackles").ActivateOnEnter(m => new ShacklesComp(m));
             p.Timeout(65562u, 8.9f, "Hit1");

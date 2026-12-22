@@ -104,11 +104,16 @@ public sealed class CE202AcceptNoImitatorsModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 48345u, SdkHazardShape.Circle, 6f, 0f, 0f, 8));
         ActivateComponent(new SelfTargetedAoe(this, 48343u, SdkHazardShape.Rect, 25f, 5f, 0f, 16));
         ActivateComponent(new HellwardBoundComp(this));
-        ActivateComponent(new HellishBreathComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 48347u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48348u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48349u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48662u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48663u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50677u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
         ActivateComponent(new CastHint(this, 48337u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SelfTargetedAoe(this, 48354u, SdkHazardShape.Donut, 30f, 10f, 0f, 16));
         ActivateComponent(new ShapeshiftingSupercellRingsComp(this));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 48357u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 60f, 0.785f, 48357u));
         ActivateComponent(new SelfTargetedAoe(this, 48366u, SdkHazardShape.Cross, 60f, 8f, 0f, 16));
         ActivateComponent(new Voidzone(this, 17.5f, 2015388u, 0u));
     }
@@ -197,67 +202,6 @@ public sealed class CE202AcceptNoImitatorsModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 6f, 5f, _startSec, _endSec, 0f, id: 48343u));
-        }
-    }
-
-    private sealed class HellishBreathComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [48347u, 48348u, 48349u, 48662u, 48663u, 50677u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public HellishBreathComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48347u));
         }
     }
 

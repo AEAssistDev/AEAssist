@@ -43,7 +43,7 @@ public sealed class D081CladoselacheModule : EncounterModule
 
     /// <summary>构造 D081Cladoselache 副本机制模块并初始化场地边界与初始组件。</summary>
     public D081CladoselacheModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-305f, 211.5f), 19.473f))
     {
         OnInitializeComponents();
     }

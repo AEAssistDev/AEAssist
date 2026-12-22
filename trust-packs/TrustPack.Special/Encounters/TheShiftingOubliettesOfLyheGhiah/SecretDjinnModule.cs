@@ -59,7 +59,7 @@ public sealed class SecretDjinnModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 21656u, SdkHazardShape.Rect, 55f, 20f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21653u, SdkHazardShape.Rect, 15f, 2f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 21654u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 21654u, 25f, true, true, false));
+        ActivateComponent(new Knockback(this, 21654u, 25f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 21769u, SdkHazardShape.Circle, 11f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21767u, SdkHazardShape.Rect, 13f, 2f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21768u, SdkHazardShape.Cone, 15f, 1.047f, 0f, 16));

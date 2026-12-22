@@ -40,7 +40,7 @@ public sealed class D090MalboroTerraModule : EncounterModule
 
     /// <summary>构造 D090MalboroTerra 副本机制模块并初始化场地边界与初始组件。</summary>
     public D090MalboroTerraModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(82.775f, 67.695f), 36.305f, 51.795f, 0f))
     {
         OnInitializeComponents();
     }

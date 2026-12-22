@@ -31,7 +31,7 @@ public sealed class Stage11Act2Module : EncounterModule
 
     /// <summary>构造 Stage11Act2 副本机制模块并初始化场地边界与初始组件。</summary>
     public Stage11Act2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(100f, 100f), 25f, 25f, new Vector2(110f, 110f), 1.9f, 1.9f))
     {
         OnInitializeComponents();
     }

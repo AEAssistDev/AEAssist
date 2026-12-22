@@ -277,7 +277,7 @@ public sealed class A12FafnirModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40854u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 30f, 35f, _startSec, _endSec, id: 40854u));
         }
     }
 
@@ -497,7 +497,7 @@ public sealed class A12FafnirModule : EncounterModule
                 return;
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40815u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 16f, 30f, _startSec, _endSec, id: 40815u));
         }
     }
 
@@ -1095,7 +1095,7 @@ public sealed class A12FafnirModule : EncounterModule
                 return;
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39873u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 39873u));
         }
     }
 

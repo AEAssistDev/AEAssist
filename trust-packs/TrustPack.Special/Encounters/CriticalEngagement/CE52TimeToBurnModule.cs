@@ -47,7 +47,7 @@ public sealed class CE52TimeToBurnModule : EncounterModule
 
     /// <summary>构造 CE52TimeToBurn 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE52TimeToBurnModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 29.5f, 29.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(-550f, 0f), 29.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -79,6 +79,7 @@ public sealed class CE52TimeToBurnModule : EncounterModule
         private static readonly uint[] WatchedOids = [2011515u, 2011514u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -91,6 +92,7 @@ public sealed class CE52TimeToBurnModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -103,6 +105,7 @@ public sealed class CE52TimeToBurnModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -142,7 +145,7 @@ public sealed class CE52TimeToBurnModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23957u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 0.785f, _startSec, _endSec, id: 23957u));
         }
     }
 }

@@ -147,7 +147,7 @@ public sealed class E02VoidwalkerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2f, _startSec, _endSec, id: 9000u));
         }
     }
 }

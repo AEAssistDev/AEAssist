@@ -99,8 +99,8 @@ public sealed class MedusaPieceModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 49278u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 49296u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 4));
         ActivateComponent(new RingCircleBladeComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 244u, 49281u, 5.1f));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 49281u));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.393f, false, 244u, 49281u, 5.1f));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 60f, 0.393f, 49281u));
         ActivateComponent(new SelfTargetedAoe(this, 49297u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
     }
 
@@ -172,7 +172,7 @@ public sealed class MedusaPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49293u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 5f, 60f, _startSec, _endSec, id: 49293u));
         }
     }
 }

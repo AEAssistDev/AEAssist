@@ -84,7 +84,7 @@ public sealed class TakingAStandModule : EncounterModule
 
     /// <summary>构造 TakingAStand 副本机制模块并初始化场地边界与初始组件。</summary>
     public TakingAStandModule()
-        : base(SdkArenaBounds.Circle(new Vector2(500f, -175f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(500f, -175f), 24.5f))
     {
         OnInitializeComponents();
     }
@@ -100,9 +100,11 @@ public sealed class TakingAStandModule : EncounterModule
         ActivateComponent(new Towers(this, 36416u, 4f, 1, 8));
         ActivateComponent(new SelfTargetedAoe(this, 37092u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 37802u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new GreatLeapComp(this));
-        ActivateComponent(new SelfSacrificeComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 37117u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37093u, SdkHazardShape.Circle, 18f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37094u, SdkHazardShape.Circle, 18f, 0f, 0f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 37104u, 10f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 37105u, 10f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37117u, SdkHazardShape.Circle, 9f, 0f, 0f, 5));
         ActivateComponent(new SelfTargetedAoe(this, 37115u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
         ActivateComponent(new LocationTargetedAoe(this, 37113u, 18f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 37111u, SdkHazardShape.Rect, 45f, 2.5f, 0f, 16));
@@ -191,7 +193,7 @@ public sealed class TakingAStandModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37090u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 25f, _startSec, _endSec, id: 37090u));
         }
     }
 
@@ -264,141 +266,7 @@ public sealed class TakingAStandModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37099u));
-        }
-    }
-
-    private sealed class GreatLeapComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [37093u, 37094u];
-        private static readonly uint[] WatchedOids = [16925u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public GreatLeapComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37093u));
-        }
-    }
-
-    private sealed class SelfSacrificeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [37104u, 37105u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SelfSacrificeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37104u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 37099u));
         }
     }
 

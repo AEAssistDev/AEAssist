@@ -52,7 +52,7 @@ public sealed class D133HraesvelgrModule : EncounterModule
 
     /// <summary>构造 D133Hraesvelgr 副本机制模块并初始化场地边界与初始组件。</summary>
     public D133HraesvelgrModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(400f, -400f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -60,13 +60,13 @@ public sealed class D133HraesvelgrModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 32136u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 32137u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 32136u, SdkHazardShape.Rect, 50f, 11f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 32137u, SdkHazardShape.Rect, 50f, 11f, 0f, 16));
         ActivateComponent(new CastHint(this, 32141u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 32127u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 32128u, 4, "raidwide"));
-        ActivateComponent(new SelfTargetedAoe(this, 32131u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 32134u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 32131u, SdkHazardShape.Rect, 40f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 32134u, SdkHazardShape.Rect, 40f, 10f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32135u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Exaflare(this, 6f, 32129u, 0u, 6f, 1.1f, 16));

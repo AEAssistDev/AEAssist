@@ -53,7 +53,7 @@ public sealed class D133LiviaModule : EncounterModule
 
     /// <summary>构造 D133Livia 副本机制模块并初始化场地边界与初始组件。</summary>
     public D133LiviaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-78.187f, -36.886f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-98f, -33f), 19.426f, 19.426f, new Vector2(-78.187f, -36.886f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

@@ -56,7 +56,7 @@ public sealed class D053AmonModule : EncounterModule
 
     /// <summary>构造 D053Amon 副本机制模块并初始化场地边界与初始组件。</summary>
     public D053AmonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(11f, -490f), 19.5f, 19.5f, new Vector2(11f, -469.521f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

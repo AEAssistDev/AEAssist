@@ -70,7 +70,7 @@ public sealed class D142YmirModule : EncounterModule
 
     /// <summary>构造 D142Ymir 副本机制模块并初始化场地边界与初始组件。</summary>
     public D142YmirModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-80.55f, -123.65f), 19.15f, 19.95f, 0f))
     {
         OnInitializeComponents();
     }
@@ -257,7 +257,7 @@ public sealed class D142YmirModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6122u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 6122u));
         }
     }
 }

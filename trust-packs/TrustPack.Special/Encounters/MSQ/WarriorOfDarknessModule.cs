@@ -45,7 +45,7 @@ public sealed class WarriorOfDarknessModule : EncounterModule
 
     /// <summary>构造 WarriorOfDarkness 副本机制模块并初始化场地边界与初始组件。</summary>
     public WarriorOfDarknessModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 19.5f))
     {
         OnInitializeComponents();
     }

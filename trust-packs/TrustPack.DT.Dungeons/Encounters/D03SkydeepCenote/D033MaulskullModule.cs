@@ -104,8 +104,8 @@ public sealed class D033MaulskullModule : EncounterModule
         ActivateComponent(new SpreadFromCastTargets(this, 36709u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 36683u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new ShatterComp(this));
-        ActivateComponent(new Towers(this, 36688u, 3f, 1, 8));
-        ActivateComponent(new Towers(this, 36689u, 3f, 1, 8));
+        ActivateComponent(new Towers(this, 36688u, 6f, 4, 4));
+        ActivateComponent(new Towers(this, 36689u, 6f, 4, 4));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 0u, 39122u, 5.1f));
         ActivateComponent(new StackWithCastTargets(this, 36710u, 6f, 4, 4));
         ActivateComponent(new UnavoidableDamage(this, 36711u, 4, "raidwide"));
@@ -128,6 +128,7 @@ public sealed class D033MaulskullModule : EncounterModule
         private static readonly uint[] WatchedActions = [36670u, 36671u, 36696u, 36697u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -140,6 +141,7 @@ public sealed class D033MaulskullModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -152,6 +154,7 @@ public sealed class D033MaulskullModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -180,7 +183,7 @@ public sealed class D033MaulskullModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36670u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 10f, _startSec, _endSec, 0f, id: 36670u));
         }
     }
 
@@ -189,6 +192,7 @@ public sealed class D033MaulskullModule : EncounterModule
         private static readonly uint[] WatchedActions = [36679u, 36680u, 36681u, 36682u, 36684u, 36685u, 36686u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -201,6 +205,7 @@ public sealed class D033MaulskullModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -213,6 +218,7 @@ public sealed class D033MaulskullModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -241,7 +247,7 @@ public sealed class D033MaulskullModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36679u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 10f, _startSec, _endSec, 0f, id: 36679u));
         }
     }
 }

@@ -27,6 +27,34 @@ public sealed class T04WarriorOfLightP2Module : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
+        ActivateComponent(new UnavoidableDamage(this, 0u, 4, "raidwide"));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new StayMove(this, 0u, 0u, 0u));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new Towers(this, 0u, 4f, 2, 5));
+        ActivateComponent(new StackWithIcon(this, 0u, 0u, 6f, 2f, 6, 8));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 0u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.803f, false, 0u, 0u, 6f));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Cone, 60f, 0.803f, 0f, 16));
+        ActivateComponent(new WildCharge(this, 0u, 3f, 0f));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Rect, 40f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
+        ActivateComponent(new UnavoidableDamage(this, 0u, 4, "raidwide"));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Circle, 0.5f, 0f, 0f, 4));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Cone, 50f, 0.463f, 0f, 16));
+        ActivateComponent(new Knockback(this, 0u, 30f, true, false, false));
+        ActivateComponent(new SpreadFromCastTargets(this, 0u, 20f));
+        ActivateComponent(new UnavoidableDamage(this, 0u, 4, "raidwide"));
+        ActivateComponent(new UnavoidableDamage(this, 0u, 4, "raidwide"));
+        ActivateComponent(new UnavoidableDamage(this, 0u, 4, "raidwide"));
+        ActivateComponent(new StackWithCastTargets(this, 0u, 6f, 6, 8));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 4));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.785f, false, 0u, 0u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 20f, 0f, true, 0u, 0u, 5.1f));
     }
 
     /// <inheritdoc />

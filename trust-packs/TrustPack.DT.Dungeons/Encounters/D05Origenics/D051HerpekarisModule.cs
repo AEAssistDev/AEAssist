@@ -95,6 +95,7 @@ public sealed class D051HerpekarisModule : EncounterModule
         private static readonly uint[] WatchedActions = [36465u, 36466u, 36467u, 36471u, 36470u, 36469u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -107,6 +108,7 @@ public sealed class D051HerpekarisModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -119,6 +121,7 @@ public sealed class D051HerpekarisModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -147,7 +150,7 @@ public sealed class D051HerpekarisModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36465u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 25f, 1.833f, _startSec, _endSec, id: 36465u));
         }
     }
 }

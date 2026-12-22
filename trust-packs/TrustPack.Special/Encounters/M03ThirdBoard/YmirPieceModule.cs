@@ -91,6 +91,7 @@ public sealed class YmirPieceModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2198u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -103,6 +104,7 @@ public sealed class YmirPieceModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -131,7 +133,7 @@ public sealed class YmirPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 2198u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 7f, 1.047f, _startSec, _endSec, id: 9001u));
         }
     }
 }

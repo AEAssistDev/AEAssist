@@ -68,7 +68,7 @@ public sealed class T12NabrialesRiftModule : EncounterModule
 
     /// <summary>构造 T12NabrialesRift 副本机制模块并初始化场地边界与初始组件。</summary>
     public T12NabrialesRiftModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 27f))
+        : base(SdkArenaBounds.Circle(new Vector2(220f, 0f), 27f))
     {
         OnInitializeComponents();
     }

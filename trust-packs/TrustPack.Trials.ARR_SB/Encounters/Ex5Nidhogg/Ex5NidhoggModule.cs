@@ -214,7 +214,7 @@ public sealed class Ex5NidhoggModule : EncounterModule
             p.Timeout(262146u, 8f, "Boss reappears");
             p.CastStart(262147u, 6072u, 5f, "Akh Morn 1").ActivateOnEnter(m => new StackWithCastTargets(m, 6072u, 6f, 6, 8));
             p.Timeout(262148u, 8f, "ComponentCondition");
-            p.Timeout(262149u, 8f, "Flame blast bait").ActivateOnEnter(m => new FlameBlastComp(m));
+            p.Timeout(262149u, 8f, "Flame blast bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 6075u, SdkHazardShape.Rect, 50.5f, 8.5f, 0f, 16));
             p.CastStart(262150u, 6044u, 2.4f, "Hot wing");
             p.Timeout(262151u, 4f, "Flame blast 1");
             p.Timeout(262152u, 5.5f, "Flame blast 2");
@@ -224,7 +224,7 @@ public sealed class Ex5NidhoggModule : EncounterModule
             p.Timeout(262156u, 8f, "Raidwide");
             p.Timeout(262157u, 8f, "Cleave");
             p.Timeout(262158u, 8f, "Raidwide");
-            p.Timeout(262159u, 8f, "Flame blast bait").ActivateOnEnter(m => new FlameBlastComp(m));
+            p.Timeout(262159u, 8f, "Flame blast bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 6075u, SdkHazardShape.Rect, 50.5f, 8.5f, 0f, 16));
             p.Timeout(262160u, 10.5f, "Flame blast 1");
             p.CastStart(262161u, 6046u, 1.7f, "CastStart");
             p.Timeout(262162u, 0.5f, "Flame blast 2");
@@ -237,7 +237,7 @@ public sealed class Ex5NidhoggModule : EncounterModule
             p.Timeout(262169u, 8f, "Raidwide");
             p.Timeout(262170u, 8f, "Cleave");
             p.Timeout(262171u, 8f, "Raidwide");
-            p.Timeout(262172u, 8f, "Flame blast bait").ActivateOnEnter(m => new FlameBlastComp(m));
+            p.Timeout(262172u, 8f, "Flame blast bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 6075u, SdkHazardShape.Rect, 50.5f, 8.5f, 0f, 16));
             p.CastStart(262173u, 6044u, 2.4f, "Hot wing");
             p.Timeout(262174u, 4f, "Flame blast 1");
             p.Timeout(262175u, 5.5f, "Flame blast 2").Terminal();
@@ -318,6 +318,7 @@ public sealed class Ex5NidhoggModule : EncounterModule
         private static readonly uint[] WatchedActions = [6039u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -330,6 +331,7 @@ public sealed class Ex5NidhoggModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -342,6 +344,7 @@ public sealed class Ex5NidhoggModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -370,7 +373,7 @@ public sealed class Ex5NidhoggModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6039u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 92f, 11f, _startSec, _endSec, 0f, id: 6039u));
         }
     }
 
@@ -454,67 +457,6 @@ public sealed class Ex5NidhoggModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1066u));
-        }
-    }
-
-    private sealed class FlameBlastComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [6075u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public FlameBlastComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6075u));
         }
     }
 }

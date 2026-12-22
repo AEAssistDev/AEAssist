@@ -83,6 +83,7 @@ public sealed class KeheniheyamewiModule : EncounterModule
         private static readonly uint[] WatchedActions = [38648u, 39559u, 38650u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -95,6 +96,7 @@ public sealed class KeheniheyamewiModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -107,6 +109,7 @@ public sealed class KeheniheyamewiModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -135,7 +138,7 @@ public sealed class KeheniheyamewiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 38648u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 5f, _startSec, _endSec, 0f, id: 38648u));
         }
     }
 }

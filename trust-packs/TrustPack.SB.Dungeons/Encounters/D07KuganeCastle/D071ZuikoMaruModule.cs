@@ -43,7 +43,7 @@ public sealed class D071ZuikoMaruModule : EncounterModule
 
     /// <summary>构造 D071ZuikoMaru 副本机制模块并初始化场地边界与初始组件。</summary>
     public D071ZuikoMaruModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-149.75f, 0f), 1f, 10f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-130f, 0f), 19.5f, 19.5f, new Vector2(-110.26f, 0f), 1f, 10f))
     {
         OnInitializeComponents();
     }

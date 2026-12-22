@@ -67,7 +67,7 @@ public sealed class D163StrixModule : EncounterModule
 
     /// <summary>构造 D163Strix 副本机制模块并初始化场地边界与初始组件。</summary>
     public D163StrixModule()
-        : base(SdkArenaBounds.Rect(new Vector2(340.5f, -154f), 1.6f, 4.9f, 0f))
+        : base(SdkArenaBounds.Circle(new Vector2(364f, -154f), 24.5f))
     {
         OnInitializeComponents();
     }

@@ -154,7 +154,7 @@ public sealed class C022SGoraiModule : EncounterModule
 
     /// <summary>构造 C022SGorai 副本机制模块并初始化场地边界与初始组件。</summary>
     public C022SGoraiModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(300f, -120f), 22.5f, 22.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -169,19 +169,20 @@ public sealed class C022SGoraiModule : EncounterModule
         ActivateComponent(new C022NGoraiStatesComp(this));
         ActivateComponent(new C022SGoraiStatesComp(this));
         ActivateComponent(new Exaflare(this, 6f, 34089u, 0u, 6f, 1.1f, 16));
-        ActivateComponent(new Knockback(this, 34092u, 15f, true, false, false));
-        ActivateComponent(new Knockback(this, 34127u, 15f, true, false, false));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 336u, 34091u, 5.1f));
-        ActivateComponent(new WorldlyPursuitLastComp(this));
+        ActivateComponent(new Knockback(this, 34092u, 16f, true, false, false));
+        ActivateComponent(new Knockback(this, 34127u, 16f, true, false, false));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cross, 60f, 10f, false, 336u, 34091u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 34061u, SdkHazardShape.Cross, 60f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34110u, SdkHazardShape.Cross, 60f, 10f, 0f, 16));
         ActivateComponent(new FlameAndSulphurComp(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.393f, false, 0u, 34096u, 5.1f));
-        ActivateComponent(new SelfTargetedAoe(this, 34097u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34131u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34097u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34131u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
         ActivateComponent(new CastCounter(this, 34069u));
         ActivateComponent(new CastCounter(this, 34181u));
         ActivateComponent(new Towers(this, 34073u, 3f, 1, 8));
-        ActivateComponent(new SelfTargetedAoe(this, 34065u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34113u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34065u, SdkHazardShape.Rect, 46f, 2.5f, 0f, 8));
+        ActivateComponent(new SelfTargetedAoe(this, 34113u, SdkHazardShape.Rect, 46f, 2.5f, 0f, 8));
         ActivateComponent(new CastCounter(this, 34067u));
         ActivateComponent(new CastCounter(this, 34180u));
         ActivateComponent(new Towers(this, 34073u, 3f, 1, 8));
@@ -378,73 +379,13 @@ public sealed class C022SGoraiModule : EncounterModule
         }
     }
 
-    private sealed class WorldlyPursuitLastComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [34061u, 34110u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public WorldlyPursuitLastComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34061u));
-        }
-    }
-
     private sealed class FlameAndSulphurComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [34058u, 34057u, 34059u, 34060u, 34062u, 34063u, 34108u, 34109u, 34111u, 34112u];
         private static readonly uint[] WatchedOids = [2013331u, 2013332u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -457,6 +398,7 @@ public sealed class C022SGoraiModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -469,6 +411,7 @@ public sealed class C022SGoraiModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -508,7 +451,7 @@ public sealed class C022SGoraiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34058u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 46f, 5f, _startSec, _endSec, 0f, id: 34058u));
         }
     }
 
@@ -581,7 +524,7 @@ public sealed class C022SGoraiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34085u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 34085u));
         }
     }
 }

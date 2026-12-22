@@ -73,7 +73,7 @@ public sealed class CampeadorPieceModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new AddsPriority(this, 19623u, 140));
-        ActivateComponent(new SelfTargetedAoe(this, 48581u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48581u, SdkHazardShape.Circle, 15f, 0f, 0f, 3));
         ActivateComponent(new UnavoidableDamage(this, 48589u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 48586u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 48584u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));

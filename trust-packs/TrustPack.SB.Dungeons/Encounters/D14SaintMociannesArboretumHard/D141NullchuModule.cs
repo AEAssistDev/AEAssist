@@ -58,7 +58,7 @@ public sealed class D141NullchuModule : EncounterModule
 
     /// <summary>构造 D141Nullchu 副本机制模块并初始化场地边界与初始组件。</summary>
     public D141NullchuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -82.15f), 19.5f, 19.5f, new Vector2(-0.05f, -62.07f), 20f, 1.26f))
     {
         OnInitializeComponents();
     }
@@ -72,7 +72,9 @@ public sealed class D141NullchuModule : EncounterModule
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 1u, 11853u, 3.6f));
         ActivateComponent(new Voidzone(this, 6f, 2009593u, 11854u));
         ActivateComponent(new SpreadFromIcon(this, 141u, 11852u, 7f, 5.5f));
-        ActivateComponent(new OdiousAtmosphereComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 11857u, SdkHazardShape.Cone, 40.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 11855u, SdkHazardShape.Cone, 40.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 11856u, SdkHazardShape.Cone, 40.5f, 1.571f, 0f, 16));
         ActivateComponent(new CleansableDebuff(this, 559u));
     }
 
@@ -85,66 +87,5 @@ public sealed class D141NullchuModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class OdiousAtmosphereComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [11857u, 11855u, 11856u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public OdiousAtmosphereComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 11857u));
-        }
     }
 }

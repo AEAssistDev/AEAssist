@@ -169,7 +169,7 @@ public sealed class Ex3ShinryuModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 6f, "AllComponents").ActivateOnEnter(m => new ArenaChangesComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 9694u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 9742u, SdkHazardShape.Rect, 20f, 10f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 9691u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9692u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9693u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9713u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9703u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9700u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9750u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9806u, 4, "raidwide")).ActivateOnEnter(m => new Knockback(m, 9690u, 35f, true, false, false)).ActivateOnEnter(m => new Knockback(m, 9695u, 15f, true, false, false)).ActivateOnEnter(m => new Knockback(m, 9740u, 5f, true, false, false)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 10021u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastHint(m, 9704u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false)).ActivateOnEnter(m => new AddsPriority(m, 8075u, 80)).ActivateOnEnter(m => new IcicleImpactComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9712u, SdkHazardShape.Rect, 64.5f, 5f, 0f, 3)).ActivateOnEnter(m => new Knockback(m, 9712u, 10f, true, false, false)).ActivateOnEnter(m => new SharedTankbuster(m, 9715u, 4f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 80f, 0.524f, false, 40u, 9709u, 5.6f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9745u, SdkHazardShape.Circle, 16f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9731u, SdkHazardShape.Rect, 100f, 30f, 0f, 16)).ActivateOnEnter(m => new Tethers(m, 9u, 15f, 0f, 10f)).ActivateOnEnter(m => new TailMarkerComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9698u, SdkHazardShape.Rect, 40f, 10f, 0f, 16)).ActivateOnEnter(m => new ThinIce(m, 911u, 30f)).ActivateOnEnter(m => new CastHint(m, 7635u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false)).ActivateOnEnter(m => new AddsPriority(m, 8072u, 80)).ActivateOnEnter(m => new AddsPriority(m, 8073u, 80)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9701u, 10f, 16)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9743u, 10f, 16)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9748u, 14f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9739u, SdkHazardShape.Circle, 4f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9737u, SdkHazardShape.Rect, 15f, 5.5f, 0f, 16)).ActivateOnEnter(m => new CastHint(m, 9736u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false)).ActivateOnEnter(m => new CastHint(m, 9738u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new CastHint(m, 9803u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false)).ActivateOnEnter(m => new StackWithIcon(m, 93u, 9805u, 6f, 5.7f, 2, 2)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9752u, SdkHazardShape.Rect, 100f, 1.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9800u, SdkHazardShape.Donut, 50f, 10f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9802u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+            p.Timeout(65536u, 6f, "AllComponents").ActivateOnEnter(m => new ArenaChangesComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 9694u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 9742u, SdkHazardShape.Rect, 20f, 10f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 9691u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9692u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9693u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9713u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9703u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9700u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9750u, 4, "raidwide")).ActivateOnEnter(m => new UnavoidableDamage(m, 9806u, 4, "raidwide")).ActivateOnEnter(m => new Knockback(m, 9690u, 35f, true, false, false)).ActivateOnEnter(m => new Knockback(m, 9695u, 15f, true, false, false)).ActivateOnEnter(m => new Knockback(m, 9740u, 5f, true, false, false)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 10021u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastHint(m, 9704u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false)).ActivateOnEnter(m => new AddsPriority(m, 8075u, 80)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9711u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9712u, SdkHazardShape.Rect, 64.5f, 5f, 0f, 3)).ActivateOnEnter(m => new Knockback(m, 9712u, 10f, true, false, false)).ActivateOnEnter(m => new SharedTankbuster(m, 9715u, 4f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 80f, 0.524f, false, 40u, 9709u, 5.6f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9745u, SdkHazardShape.Circle, 16f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9731u, SdkHazardShape.Rect, 100f, 30f, 0f, 16)).ActivateOnEnter(m => new Tethers(m, 9u, 15f, 0f, 10f)).ActivateOnEnter(m => new TailMarkerComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9698u, SdkHazardShape.Rect, 40f, 10f, 0f, 16)).ActivateOnEnter(m => new ThinIce(m, 911u, 30f)).ActivateOnEnter(m => new CastHint(m, 7635u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false)).ActivateOnEnter(m => new AddsPriority(m, 8072u, 80)).ActivateOnEnter(m => new AddsPriority(m, 8073u, 80)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9701u, 10f, 16)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9743u, 10f, 16)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9748u, 14f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9739u, SdkHazardShape.Circle, 4f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9737u, SdkHazardShape.Rect, 15f, 5.5f, 0f, 16)).ActivateOnEnter(m => new CastHint(m, 9736u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false)).ActivateOnEnter(m => new CastHint(m, 9738u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new CastHint(m, 9803u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false)).ActivateOnEnter(m => new StackWithIcon(m, 93u, 9805u, 6f, 5.7f, 2, 2)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9752u, SdkHazardShape.Rect, 100f, 1.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9800u, SdkHazardShape.Donut, 50f, 10f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9802u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
             p.Timeout(65537u, 21f, "At");
             p.Timeout(65538u, 6f, "BossCast");
             p.Timeout(65539u, 38.2f, "At");
@@ -266,67 +266,6 @@ public sealed class Ex3ShinryuModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9703u));
-        }
-    }
-
-    private sealed class IcicleImpactComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [9711u, 9712u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public IcicleImpactComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9711u));
         }
     }
 

@@ -114,7 +114,7 @@ public sealed class T05RubyWeaponModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 19714u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 19715u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 139u, 19139u, 6f, 4.9f));
-        ActivateComponent(new StackWithIcon(this, 62u, 19141u, 6f, 5.5f, 4, 2));
+        ActivateComponent(new StackWithIcon(this, 62u, 19141u, 6f, 5.5f, 4, 8));
         ActivateComponent(new SelfTargetedAoe(this, 19104u, SdkHazardShape.Donut, 40f, 8.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 19132u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
         ActivateComponent(new CastHint(this, 19094u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));

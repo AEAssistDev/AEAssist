@@ -87,8 +87,8 @@ public sealed class A14EchidnaModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new CastHint(this, 5153u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new SelfTargetedAoe(this, 5143u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 5341u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 5143u, SdkHazardShape.Rect, 18.5f, 30f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 5341u, SdkHazardShape.Rect, 18.5f, 30f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 5144u, SdkHazardShape.Circle, 14f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 5144u, 5f, true, false, false));
         ActivateComponent(new Gaze(this, 5154u, false));

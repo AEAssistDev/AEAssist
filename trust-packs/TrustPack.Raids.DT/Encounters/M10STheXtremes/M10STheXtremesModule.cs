@@ -186,7 +186,7 @@ public sealed class M10STheXtremesModule : EncounterModule
         ActivateComponent(new Knockback(this, 0u, 15f, true, false, false));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46577u, 5.1f));
         ActivateComponent(new PyrorotationPuddleComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 2015182u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
+        ActivateComponent(new BlastingSnapPuddleComp(this));
         ActivateComponent(new UnavoidableDamage(this, 45953u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 45954u, 4, "raidwide"));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 46557u, 5.1f));
@@ -207,13 +207,13 @@ public sealed class M10STheXtremesModule : EncounterModule
         ActivateComponent(new AddsPriority(this, 19292u, 80));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, false, 636u, 46545u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, false, 635u, 46546u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 636u, 46545u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, false, 636u, 46545u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 46521u, 4, "raidwide"));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new FlameFloaterComp(this));
         ActivateComponent(new VoidzoneShapeComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 2015024u, SdkHazardShape.Rect, 60f, 4f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 2015027u, SdkHazardShape.Cone, 60f, 2.88f, 0f, 16));
+        ActivateComponent(new FlameFloaterPuddleComp(this));
+        ActivateComponent(new CutbackBlazePuddleComp(this));
         ActivateComponent(new StackWithIcon(this, 666u, 46531u, 6f, 5f, 6, 8));
         ActivateComponent(new CastCounter(this, 46538u));
         ActivateComponent(new CastCounter(this, 46537u));
@@ -251,7 +251,7 @@ public sealed class M10STheXtremesModule : EncounterModule
             p.Timeout(65556u, 8f, "Both untargetable");
             p.Timeout(65557u, 7f, "Proximity AOE");
             p.Timeout(65558u, 4.8f, "Raidwides");
-            p.Timeout(65559u, 8f, "Both targetable").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46577u, 5.1f)).ActivateOnEnter(m => new PyrorotationPuddleComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 2015182u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
+            p.Timeout(65559u, 8f, "Both targetable").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46577u, 5.1f)).ActivateOnEnter(m => new PyrorotationPuddleComp(m)).ActivateOnEnter(m => new BlastingSnapPuddleComp(m));
             p.CastStart(65560u, 47255u, 11.3f, "Insane Air start");
             p.Timeout(65561u, 5.9f, "1st mechanic");
             p.Timeout(65562u, 31f, "Insane Air end");
@@ -349,7 +349,6 @@ public sealed class M10STheXtremesModule : EncounterModule
 
     private sealed class PyrorotationPuddleComp : EncounterComponent
     {
-        private static readonly uint[] WatchedActions = [2015026u];
         private static readonly uint[] WatchedOids = [2015026u];
         private bool _active;
         private Vector2 _originXZ;
@@ -367,32 +366,6 @@ public sealed class M10STheXtremesModule : EncounterModule
             _originXZ = Vector2.Zero;
             _startSec = 0f;
             _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
         }
 
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
@@ -416,7 +389,55 @@ public sealed class M10STheXtremesModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 2015026u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+        }
+    }
+
+    private sealed class BlastingSnapPuddleComp : EncounterComponent
+    {
+        private static readonly uint[] WatchedOids = [2015182u];
+        private bool _active;
+        private Vector2 _originXZ;
+        private float _facingRad;
+        private float _startSec;
+        private float _endSec;
+
+        public BlastingSnapPuddleComp(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _active = false;
+            _originXZ = Vector2.Zero;
+            _facingRad = 0f;
+            _startSec = 0f;
+            _endSec = 0f;
+        }
+
+        public override void OnActorCreated(in EncounterActor actor, float nowSec)
+        {
+            for (var i = 0; i < WatchedOids.Length; i++)
+            {
+                if (actor.DataId != WatchedOids[i])
+                    continue;
+                _originXZ = actor.PosXZ;
+                return;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.15f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+        {
+            if (!_active)
+                return;
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 0.393f, _startSec, _endSec, id: 9001u));
         }
     }
 
@@ -486,7 +507,6 @@ public sealed class M10STheXtremesModule : EncounterModule
 
     private sealed class AlleyOopInfernoPuddleComp : EncounterComponent
     {
-        private static readonly uint[] WatchedActions = [2015025u];
         private static readonly uint[] WatchedOids = [2015025u];
         private bool _active;
         private Vector2 _originXZ;
@@ -504,32 +524,6 @@ public sealed class M10STheXtremesModule : EncounterModule
             _originXZ = Vector2.Zero;
             _startSec = 0f;
             _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
         }
 
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
@@ -553,7 +547,7 @@ public sealed class M10STheXtremesModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 2015025u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -679,6 +673,102 @@ public sealed class M10STheXtremesModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+        }
+    }
+
+    private sealed class FlameFloaterPuddleComp : EncounterComponent
+    {
+        private static readonly uint[] WatchedOids = [2015024u];
+        private bool _active;
+        private Vector2 _originXZ;
+        private float _facingRad;
+        private float _startSec;
+        private float _endSec;
+
+        public FlameFloaterPuddleComp(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _active = false;
+            _originXZ = Vector2.Zero;
+            _facingRad = 0f;
+            _startSec = 0f;
+            _endSec = 0f;
+        }
+
+        public override void OnActorCreated(in EncounterActor actor, float nowSec)
+        {
+            for (var i = 0; i < WatchedOids.Length; i++)
+            {
+                if (actor.DataId != WatchedOids[i])
+                    continue;
+                _originXZ = actor.PosXZ;
+                return;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.15f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+        {
+            if (!_active)
+                return;
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 4f, _startSec, _endSec, 0f, id: 9002u));
+        }
+    }
+
+    private sealed class CutbackBlazePuddleComp : EncounterComponent
+    {
+        private static readonly uint[] WatchedOids = [2015027u];
+        private bool _active;
+        private Vector2 _originXZ;
+        private float _facingRad;
+        private float _startSec;
+        private float _endSec;
+
+        public CutbackBlazePuddleComp(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _active = false;
+            _originXZ = Vector2.Zero;
+            _facingRad = 0f;
+            _startSec = 0f;
+            _endSec = 0f;
+        }
+
+        public override void OnActorCreated(in EncounterActor actor, float nowSec)
+        {
+            for (var i = 0; i < WatchedOids.Length; i++)
+            {
+                if (actor.DataId != WatchedOids[i])
+                    continue;
+                _originXZ = actor.PosXZ;
+                return;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.15f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+        {
+            if (!_active)
+                return;
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 2.88f, _startSec, _endSec, id: 9001u));
         }
     }
 }

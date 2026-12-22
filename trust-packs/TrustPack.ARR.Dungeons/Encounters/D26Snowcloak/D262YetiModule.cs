@@ -51,7 +51,7 @@ public sealed class D262YetiModule : EncounterModule
 
     /// <summary>构造 D262Yeti 副本机制模块并初始化场地边界与初始组件。</summary>
     public D262YetiModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-98.22f, -115.595f), 19.78f, 19.555f, 0f))
     {
         OnInitializeComponents();
     }

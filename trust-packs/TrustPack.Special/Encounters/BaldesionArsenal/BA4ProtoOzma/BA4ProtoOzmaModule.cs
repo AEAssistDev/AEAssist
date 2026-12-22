@@ -79,7 +79,7 @@ public sealed class BA4ProtoOzmaModule : EncounterModule
 
     /// <summary>构造 BA4ProtoOzma 副本机制模块并初始化场地边界与初始组件。</summary>
     public BA4ProtoOzmaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-25.762f, 15.623f), 25.392f, 11.466f, 0f))
     {
         OnInitializeComponents();
     }
@@ -88,8 +88,8 @@ public sealed class BA4ProtoOzmaModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new TransitionAttacksComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 14251u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 14246u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40.5f, 2f, false, 0u, 14251u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 4f, 0f, false, 0u, 14246u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Towers(this, 14259u, 3f, 1, 8));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 0u, 14255u, 5.1f));
@@ -170,7 +170,7 @@ public sealed class BA4ProtoOzmaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14258u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 27f, _startSec, _endSec, id: 14258u));
         }
     }
 
@@ -216,7 +216,7 @@ public sealed class BA4ProtoOzmaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 9000u));
         }
     }
 }

@@ -63,10 +63,12 @@ public sealed class D031FeatherRayModule : EncounterModule
         ActivateComponent(new AiryBubbleComp(this));
         ActivateComponent(new UnavoidableDamage(this, 36739u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 36727u, 4, "raidwide"));
-        ActivateComponent(new BurstComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 36736u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 36737u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 36738u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new HydroRingComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 36728u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 36728u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 36728u, SdkHazardShape.Cone, 24f, 0.262f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 24f, 0.262f, false, 0u, 36728u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -137,80 +139,7 @@ public sealed class D031FeatherRayModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 38787u));
-        }
-    }
-
-    private sealed class BurstComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [36736u, 36737u, 36738u];
-        private static readonly uint[] WatchedOids = [16852u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BurstComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36736u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 38787u));
         }
     }
 
@@ -271,7 +200,7 @@ public sealed class D031FeatherRayModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36733u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 12f, 24f, _startSec, _endSec, id: 36733u));
         }
     }
 }

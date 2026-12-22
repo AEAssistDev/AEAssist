@@ -66,7 +66,7 @@ public sealed class AltarTotemModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 13453u, SdkHazardShape.Circle, 11.06f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 13739u, SdkHazardShape.Rect, 45.06f, 2f, 0f, 16));
         ActivateComponent(new Voidzone(this, 10f, 2009275u, 13452u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 23u, 13452u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 10f, 0f, false, 23u, 13452u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 5352u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 8598u, SdkHazardShape.Cone, 8.42f, 1.047f, 0f, 16));
         ActivateComponent(new Cleave(this, 8599u, SdkHazardShape.Cone, 9.42f, 1.047f));

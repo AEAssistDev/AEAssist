@@ -49,7 +49,7 @@ public sealed class D151NuzalHuelocModule : EncounterModule
 
     /// <summary>构造 D151NuzalHueloc 副本机制模块并初始化场地边界与初始组件。</summary>
     public D151NuzalHuelocModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-74.525f, -70.125f), 21.555f, 21.405f, 0f))
     {
         OnInitializeComponents();
     }
@@ -57,7 +57,7 @@ public sealed class D151NuzalHuelocModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new InvincibilityComp(this));
+        ActivateComponent(new AddsPriority(this, 0u, 80));
         ActivateComponent(new AirstoneComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 6599u, SdkHazardShape.Rect, 61.5f, 4f, 0f, 16));
         ActivateComponent(new HotBlastComp(this));
@@ -72,55 +72,6 @@ public sealed class D151NuzalHuelocModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class InvincibilityComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedStatuses = [775u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public InvincibilityComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
-        {
-            for (var i = 0; i < WatchedStatuses.Length; i++)
-            {
-                if (status.StatusId != WatchedStatuses[i])
-                    continue;
-                _active = true;
-                _originXZ = actor.PosXZ;
-                _startSec = nowSec;
-                _endSec = nowSec + MathF.Max(1f, status.RemainingSec);
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 775u));
-        }
     }
 
     private sealed class AirstoneComp : EncounterComponent
@@ -226,7 +177,7 @@ public sealed class D151NuzalHuelocModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6604u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 6604u));
         }
     }
 }

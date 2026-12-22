@@ -40,7 +40,7 @@ public sealed class D071GreatYellowPelicanModule : EncounterModule
 
     /// <summary>构造 D071GreatYellowPelican 副本机制模块并初始化场地边界与初始组件。</summary>
     public D071GreatYellowPelicanModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(113.89f, -14.455f), 17.44f, 18.295f, 0f))
     {
         OnInitializeComponents();
     }

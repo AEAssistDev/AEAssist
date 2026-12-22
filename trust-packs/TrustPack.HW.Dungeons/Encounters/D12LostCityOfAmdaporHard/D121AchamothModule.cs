@@ -59,7 +59,7 @@ public sealed class D121AchamothModule : EncounterModule
 
     /// <summary>构造 D121Achamoth 副本机制模块并初始化场地边界与初始组件。</summary>
     public D121AchamothModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-219.9f, -280f), 19.2f, 20.5f, 0f))
     {
         OnInitializeComponents();
     }

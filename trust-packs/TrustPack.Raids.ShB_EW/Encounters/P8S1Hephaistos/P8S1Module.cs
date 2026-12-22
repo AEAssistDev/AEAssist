@@ -146,12 +146,17 @@ public sealed class P8S1Module : EncounterModule
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Knockback(this, 28932u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 31236u, 15f, true, false, false));
-        ActivateComponent(new QuadrupedalCrushComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 28933u, 30f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 31237u, 30f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new BlazingFootfallsComp(this));
         ActivateComponent(new Knockback(this, 28937u, 15f, true, false, false));
-        ActivateComponent(new CthonicVentComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 31013u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31012u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31011u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31054u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31014u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new CastCounter(this, 29390u));
         ActivateComponent(new CastCounter(this, 31008u));
@@ -162,7 +167,7 @@ public sealed class P8S1Module : EncounterModule
         ActivateComponent(new Gaze(this, 26404u, false));
         ActivateComponent(new GorgospitComp(this));
         ActivateComponent(new Gaze(this, 26404u, false));
-        ActivateComponent(new SnakingKickComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 31017u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31058u, SdkHazardShape.Rect, 42f, 7f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31059u, SdkHazardShape.Rect, 14f, 42f, 0f, 16));
     }
@@ -183,67 +188,6 @@ public sealed class P8S1Module : EncounterModule
             p.Timeout(65543u, 3.4f, "Tankbuster hit 2").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class QuadrupedalCrushComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [28933u, 31237u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public QuadrupedalCrushComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 28933u));
-        }
     }
 
     private sealed class BlazingFootfallsComp : EncounterComponent
@@ -307,73 +251,13 @@ public sealed class P8S1Module : EncounterModule
         }
     }
 
-    private sealed class CthonicVentComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [31013u, 31012u, 31011u, 31054u, 31014u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public CthonicVentComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31013u));
-        }
-    }
-
     private sealed class GorgospitComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [31026u];
         private static readonly uint[] WatchedOids = [15054u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -386,6 +270,7 @@ public sealed class P8S1Module : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -398,6 +283,7 @@ public sealed class P8S1Module : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -437,68 +323,7 @@ public sealed class P8S1Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31026u));
-        }
-    }
-
-    private sealed class SnakingKickComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [31017u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SnakingKickComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31017u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 5f, _startSec, _endSec, 0f, id: 31026u));
         }
     }
 }

@@ -52,7 +52,7 @@ public sealed class DO12TheGovernorModule : EncounterModule
 
     /// <summary>构造 DO12TheGovernor 副本机制模块并初始化场地边界与初始组件。</summary>
     public DO12TheGovernorModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-8f, 79f), 19.25f, 19.25f, new Vector2(-1.5f, 60.5f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

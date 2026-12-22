@@ -99,7 +99,7 @@ public sealed class DRN6QueenModule : EncounterModule
 
     /// <summary>构造 DRN6Queen 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRN6QueenModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-272f, -415f), 29.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -194,7 +194,7 @@ public sealed class DRN6QueenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22984u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 43f, _startSec, _endSec, id: 22984u));
         }
     }
 
@@ -204,6 +204,7 @@ public sealed class DRN6QueenModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2056u, 2474u, 2476u, 2475u, 2480u, 2482u, 2481u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -216,6 +217,7 @@ public sealed class DRN6QueenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -228,6 +230,7 @@ public sealed class DRN6QueenModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -270,7 +273,7 @@ public sealed class DRN6QueenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22970u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 5f, _startSec, _endSec, 5f, id: 22970u));
         }
     }
 
@@ -280,6 +283,7 @@ public sealed class DRN6QueenModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2056u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -292,6 +296,7 @@ public sealed class DRN6QueenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -304,6 +309,7 @@ public sealed class DRN6QueenModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -346,7 +352,7 @@ public sealed class DRN6QueenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22969u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 60f, 5f, _startSec, _endSec, id: 22969u));
         }
     }
 
@@ -495,7 +501,7 @@ public sealed class DRN6QueenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23360u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 23360u));
         }
     }
 }

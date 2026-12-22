@@ -5,10 +5,19 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D12AurumVale（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D12AurumVale（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(172u, "d12aurum_vale", ContentFinderConditionId = 5u, MinLevel = 47, MaxLevel = 49, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D12AurumValeFlow : DungeonFlowModule
 {
+    /// <summary>黄金谷魔界花果实 DataId。</summary>
+    public const uint MorbolFruitOid = 0x1E8621u;
+    /// <summary>黄金肺异常状态 StatusId。</summary>
+    public const uint GoldLungStatusId = 302u;
+    /// <summary>毛刺异常状态 StatusId。</summary>
+    public const uint BurrsStatusId = 303u;
+    /// <summary>果实净化就绪黑板键名。</summary>
+    public const string FruitReadyKey = "aurum_vale_fruit_ready";
+
     /// <inheritdoc />
     public override void Configure(IDungeonFlowBuilder flow)
     {
@@ -17,23 +26,84 @@ public sealed class D12AurumValeFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D121LocksmithModule>("boss_1_d121locksmith", 19212u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d121locksmith")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D122CoincounterModule>("boss_2_d122coincounter", 19213u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d122coincounter")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D123MisersMistressModule>("boss_3_d123misers_mistress", 19214u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d123misers_mistress");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(36.69f, 0f, 32f), PullPolicy.NpcTankLead)
+            .AddBoss<D121LocksmithModule>("boss_1_d121locksmith", 19212u, SdkArenaBounds.Rect(new Vector2(36.69f, 6f), 22.52f, 32.39f, 0f), new Vector3(36.69f, 0f, 6f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d121locksmith")
+            .AddPull("pull_before_boss_2", new Vector3(-149.885f, 0f, -115.28f), PullPolicy.NpcTankLead)
+            .AddBoss<D122CoincounterModule>("boss_2_d122coincounter", 19213u, SdkArenaBounds.Rect(new Vector2(-149.885f, -141.28f), 28.875f, 36.4f, 0f), new Vector3(-149.885f, 0f, -141.28f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d122coincounter")
+            .AddPull("pull_before_boss_3", new Vector3(-399.835f, 0f, -100.046f), PullPolicy.NpcTankLead)
+            .AddBoss<D123MisersMistressModule>("boss_3_d123misers_mistress", 19214u, SdkArenaBounds.Rect(new Vector2(-399.835f, -126.046f), 30.135f, 18.274f, 0f), new Vector3(-399.835f, 0f, -126.046f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d123misers_mistress");
+    }
+
+    /// <inheritdoc />
+    public override void OnFrame(
+        in DungeonFlowWorldView world,
+        DungeonFlowBlackboard blackboard,
+        IDungeonFlowCommandSink commands)
+    {
+        for (var i = 0; i < world.NearbyActors.Length; i++)
+        {
+            var actor = world.NearbyActors[i];
+            if (actor.IsTargetable && actor.DataId == MorbolFruitOid)
+            {
+                blackboard.SetFlag(FruitReadyKey, true);
+                return;
+            }
+        }
     }
 }

@@ -125,7 +125,7 @@ public sealed class Ex8SeiryuModule : EncounterModule
 
     /// <summary>构造 Ex8Seiryu 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex8SeiryuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -150,7 +150,7 @@ public sealed class Ex8SeiryuModule : EncounterModule
             p.Timeout(65538u, 6.1f, "Spreads resolve");
             p.Timeout(65539u, 1.8f, "Criss-cross AOEs");
             p.Timeout(65540u, 7.3f, "Circle AOE").ActivateOnEnter(m => new OnmyoSerpentEyeSigilComp(m));
-            p.Timeout(65541u, 8f, "Tank swap").ActivateOnEnter(m => new UnavoidableDamage(m, 14291u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 14290u, 5.1f));
+            p.Timeout(65541u, 8f, "Tank swap").ActivateOnEnter(m => new UnavoidableDamage(m, 14291u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 4f, 0f, false, 0u, 14290u, 5.1f));
             p.Timeout(65542u, 8.1f, "Tankbuster");
             p.Timeout(65543u, 4f, "Raidwide");
             p.Timeout(65544u, 11.2f, "Intermission timing varies");
@@ -177,7 +177,7 @@ public sealed class Ex8SeiryuModule : EncounterModule
             p.Timeout(196613u, 8.1f, "Half-room cleave 3");
             p.Timeout(196614u, 8.6f, "Circle AOE  Knockback 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 14314u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 14326u, 15f, true, false, false));
             p.Timeout(196615u, 1.9f, "Knockback 2");
-            p.Timeout(196616u, 8f, "Line stacks appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 14279u, 5.1f));
+            p.Timeout(196616u, 8f, "Line stacks appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 84.4f, 4f, false, 0u, 14279u, 5.1f));
             p.Timeout(196617u, 5.3f, "Line stack 1");
             p.Timeout(196618u, 2.1f, "Line stack 2");
             p.Timeout(196619u, 8f, "In or out AOE 1").ActivateOnEnter(m => new OnmyoSerpentEyeSigilComp(m));
@@ -193,14 +193,14 @@ public sealed class Ex8SeiryuModule : EncounterModule
             p.Timeout(196629u, 3f, "Circle AOEs resolve");
             p.Timeout(196630u, 2f, "Spreads resolve");
             p.Timeout(196631u, 2.2f, "Towers resolve");
-            p.Timeout(196632u, 8f, "Line stacks appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 14279u, 5.1f));
+            p.Timeout(196632u, 8f, "Line stacks appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 84.4f, 4f, false, 0u, 14279u, 5.1f));
             p.Timeout(196633u, 5.3f, "Line stack 1");
             p.Timeout(196634u, 2.1f, "Line stack 2");
             p.CastStart(196635u, 14275u, 4f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 14275u, 4, "raidwide"));
-            p.Timeout(196636u, 8f, "Tank swap").ActivateOnEnter(m => new UnavoidableDamage(m, 14291u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 14290u, 5.1f));
+            p.Timeout(196636u, 8f, "Tank swap").ActivateOnEnter(m => new UnavoidableDamage(m, 14291u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 4f, 0f, false, 0u, 14290u, 5.1f));
             p.Timeout(196637u, 8.1f, "Tankbuster");
             p.Timeout(196638u, 4f, "Raidwide");
-            p.Timeout(196639u, 8f, "Tank swap").ActivateOnEnter(m => new UnavoidableDamage(m, 14291u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 14290u, 5.1f)).Terminal();
+            p.Timeout(196639u, 8f, "Tank swap").ActivateOnEnter(m => new UnavoidableDamage(m, 14291u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 4f, 0f, false, 0u, 14290u, 5.1f)).Terminal();
         });
         return builder.Build();
     }
@@ -262,7 +262,7 @@ public sealed class Ex8SeiryuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14849u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 7f, 30f, _startSec, _endSec, id: 14849u));
         }
     }
 
@@ -323,7 +323,7 @@ public sealed class Ex8SeiryuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14329u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 28f, _startSec, _endSec, id: 14329u));
         }
     }
 

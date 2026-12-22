@@ -76,7 +76,8 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 23606u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
         ActivateComponent(new AntiPersonnelMissileComp(this));
         ActivateComponent(new ChainCannonEscortComp(this));
-        ActivateComponent(new ChainCannonBossComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 24658u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24659u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23615u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 23616u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 23617u, 4, "raidwide"));
@@ -100,6 +101,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
         private static readonly uint[] WatchedActions = [23610u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -112,6 +114,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -124,6 +127,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -152,7 +156,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23610u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 12f, 12f, _startSec, _endSec, 12f, id: 23610u));
         }
     }
 
@@ -162,6 +166,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2056u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -174,6 +179,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -186,6 +192,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -228,68 +235,7 @@ public sealed class CE64FeelingTheBurnModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23612u));
-        }
-    }
-
-    private sealed class ChainCannonBossComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [24658u, 24659u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ChainCannonBossComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24658u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 2.5f, _startSec, _endSec, 0f, id: 23612u));
         }
     }
 }

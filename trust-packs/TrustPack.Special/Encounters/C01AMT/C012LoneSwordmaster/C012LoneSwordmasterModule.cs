@@ -171,7 +171,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         ActivateComponent(new Chains(this, 163u, 20f));
         ActivateComponent(new Voidzone(this, 2.5f, 2015176u, 0u));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 332u, 47567u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Donut, 60f, 8f, false, 332u, 47567u, 5.1f));
         ActivateComponent(new PlummetComp(this));
         ActivateComponent(new SilentEightRockComp(this));
         ActivateComponent(new CastCounter(this, 46699u));
@@ -480,7 +480,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46707u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 8f, 60f, _startSec, _endSec, id: 46707u));
         }
     }
 
@@ -490,6 +490,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         private static readonly uint[] WatchedOids = [2015090u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -502,6 +503,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -514,6 +516,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -553,7 +556,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46720u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 10f, _startSec, _endSec, 0f, id: 46720u));
         }
     }
 
@@ -562,6 +565,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         private static readonly uint[] WatchedActions = [46722u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -574,6 +578,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -586,6 +591,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -614,7 +620,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46722u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 5f, _startSec, _endSec, 0f, id: 46722u));
         }
     }
 
@@ -675,7 +681,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46727u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 46727u));
         }
     }
 
@@ -758,6 +764,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         private static readonly uint[] WatchedOids = [19227u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -770,6 +777,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -782,6 +790,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -821,7 +830,7 @@ public sealed class C012LoneSwordmasterModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46749u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 5f, _startSec, _endSec, 0f, id: 46749u));
         }
     }
 

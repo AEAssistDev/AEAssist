@@ -110,10 +110,10 @@ public sealed class A8NOnslaughterModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 5957u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 67u, 5958u, 6f, 5.2f));
         ActivateComponent(new UnavoidableDamage(this, 5959u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 5959u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 5959u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 5961u, SdkHazardShape.Rect, 72.3f, 2.5f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 8u, 5960u, 5f, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 5949u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 72.3f, 8f, false, 0u, 5949u, 5.1f));
         ActivateComponent(new CastCounter(this, 5952u));
         ActivateComponent(new Voidzone(this, 5f, 2004364u, 0u));
         ActivateComponent(new Voidzone(this, 6f, 2004365u, 0u));

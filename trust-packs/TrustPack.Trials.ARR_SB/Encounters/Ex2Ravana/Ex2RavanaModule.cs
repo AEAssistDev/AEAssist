@@ -150,14 +150,15 @@ public sealed class Ex2RavanaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 3776u, SdkHazardShape.Cone, 43.5f, 2.356f, 0f, 16));
         ActivateComponent(new Knockback(this, 3776u, 10f, true, false, false));
         ActivateComponent(new LiberationClonesComp(this));
-        ActivateComponent(new LiberationChargesComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 3778u, SdkHazardShape.Rect, 44f, 8f, 4f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 3777u, SdkHazardShape.Rect, 44f, 8f, 4f, 16));
         ActivateComponent(new Knockback(this, 3762u, 15f, true, false, false));
         ActivateComponent(new UnavoidableDamage(this, 3763u, 4, "raidwide"));
         ActivateComponent(new CastCounter(this, 3765u));
         ActivateComponent(new LocationTargetedAoe(this, 3768u, 12f, 16));
-        ActivateComponent(new Knockback(this, 3768u, 40f, true, true, false));
-        ActivateComponent(new StackWithIcon(this, 32u, 3769u, 6f, 5.1f, 8, 8));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 41u, 3770u, 5.1f));
+        ActivateComponent(new Knockback(this, 3768u, 40f, true, false, false));
+        ActivateComponent(new StackWithIcon(this, 32u, 3769u, 6f, 5.1f, 2, 8));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 43.5f, 1.134f, false, 41u, 3770u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 3767u, 5.1f));
         ActivateComponent(new TheRoseOfConquestOrbsComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 3771u, SdkHazardShape.Rect, 43.5f, 4f, 0f, 16));
@@ -387,6 +388,7 @@ public sealed class Ex2RavanaModule : EncounterModule
         private const string StateKey = "xphase_avatars";
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -399,6 +401,7 @@ public sealed class Ex2RavanaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -411,6 +414,7 @@ public sealed class Ex2RavanaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 Blackboard.SetInt64(StateKey, cast.ActionId);
@@ -443,7 +447,7 @@ public sealed class Ex2RavanaModule : EncounterModule
                 return;
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3749u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 12.5f, 1.047f, _startSec, _endSec, id: 3749u));
         }
     }
 
@@ -581,67 +585,6 @@ public sealed class Ex2RavanaModule : EncounterModule
         }
     }
 
-    private sealed class LiberationChargesComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [3778u, 3777u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public LiberationChargesComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3778u));
-        }
-    }
-
     private sealed class TheRoseOfConquestOrbsComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [3767u];
@@ -709,6 +652,7 @@ public sealed class Ex2RavanaModule : EncounterModule
         private static readonly uint[] WatchedOids = [2005393u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -721,6 +665,7 @@ public sealed class Ex2RavanaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -733,6 +678,7 @@ public sealed class Ex2RavanaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -772,7 +718,7 @@ public sealed class Ex2RavanaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3754u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 44f, 4f, _startSec, _endSec, 0f, id: 3754u));
         }
     }
 

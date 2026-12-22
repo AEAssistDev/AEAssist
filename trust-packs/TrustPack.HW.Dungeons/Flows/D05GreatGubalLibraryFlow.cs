@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.HwDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D05GreatGubalLibrary（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D05GreatGubalLibrary（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1109u, "d05great_gubal_library", ContentFinderConditionId = 31u, MinLevel = 59, MaxLevel = 60, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D05GreatGubalLibraryFlow : DungeonFlowModule
 {
@@ -28,22 +28,65 @@ public sealed class D05GreatGubalLibraryFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
             .AddPull("pull_1", new Vector3(-366.693f, 0f, -0.07f), PullPolicy.NpcTankLead)
-            .AddPull("pull_2", new Vector3(-292.384f, -3.253f, 0.148f), PullPolicy.NpcTankLead)
-            .AddPull("pull_3", new Vector3(-146.081f, 6f, -6.122f), PullPolicy.NpcTankLead)
-            .AddBoss<D051DemonTomeModule>("boss_1_d051demon_tome", 3714u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 19.5f, 9.5f, new Vector2(-0.185f, -8.554f), 3.487f, 5f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d051demon_tome")
-            .AddPull("pull_4", new Vector3(-23.451f, 0f, -0.092f), PullPolicy.NpcTankLead)
-            .AddPull("pull_5", new Vector3(83.561f, -8f, 36.526f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(126.55f, -8f, 66.572f), PullPolicy.NpcTankLead)
-            .AddBoss<D052ByblosModule>("boss_2_d052byblos", 3715u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d052byblos")
-            .AddPull("pull_7", new Vector3(177.796f, -8f, 56.743f), PullPolicy.NpcTankLead)
-            .AddPull("pull_8", new Vector3(190.771f, -18.202f, -65.853f), PullPolicy.NpcTankLead)
-            .AddPull("pull_9", new Vector3(286.848f, -24f, -30.394f), PullPolicy.NpcTankLead)
-            .AddPull("pull_10", new Vector3(349.844f, -39f, -59.731f), PullPolicy.NpcTankLead)
-            .AddBoss<D053EverlivingBibliotaphModule>("boss_3_d053everliving_bibliotaph", 3716u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(353.541f, -59.553f), 1.25f, 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d053everliving_bibliotaph");
+            .AddPull("pull_2", new Vector3(-222.54f, 2.713f, -46.965f), PullPolicy.NpcTankLead)
+            .AddPull("pull_3", new Vector3(-23.451f, 0f, -0.092f), PullPolicy.NpcTankLead)
+            .AddBoss<D051DemonTomeModule>("boss_1_d051demon_tome", 3714u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 19.5f, 9.5f, new Vector2(-0.166f, 8.588f), 3.487f, 5f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d051demon_tome")
+            .AddPull("pull_4", new Vector3(76.091f, -4f, -0.238f), PullPolicy.NpcTankLead)
+            .AddPull("pull_5", new Vector3(76.797f, -8f, 72.579f), PullPolicy.NpcTankLead)
+            .AddPull("pull_6", new Vector3(177.796f, -8f, 56.743f), PullPolicy.NpcTankLead)
+            .AddBoss<D052ByblosModule>("boss_2_d052byblos", 3715u, SdkArenaBounds.Rect(new Vector2(177.78f, 27.11f), 24.37f, 23.85f, 0f), new Vector3(177.78f, 0f, 27.11f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d052byblos")
+            .AddPull("pull_7", new Vector3(176.663f, -13.014f, -51.182f), PullPolicy.NpcTankLead)
+            .AddPull("pull_8", new Vector3(297.534f, -24f, -66.198f), PullPolicy.NpcTankLead)
+            .AddPull("pull_9", new Vector3(349.844f, -39f, -59.731f), PullPolicy.NpcTankLead)
+            .AddBoss<D053EverlivingBibliotaphModule>("boss_3_d053everliving_bibliotaph", 3716u, SdkArenaBounds.CustomDiff(new Vector2(377.8f, -59.7f), 24.5f, 24.5f, new Vector2(353.541f, -59.553f), 1.25f, 20f), new Vector3(377.8f, 0f, -59.7f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d053everliving_bibliotaph");
     }
 }

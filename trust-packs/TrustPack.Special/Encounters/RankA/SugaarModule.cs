@@ -47,9 +47,9 @@ public sealed class SugaarModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 18018u, SdkHazardShape.Circle, 11f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 18015u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 18016u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 18100u));
+        ActivateComponent(new SelfTargetedAoe(this, 18015u, SdkHazardShape.Cone, 13f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 18016u, SdkHazardShape.Cone, 18f, 1.047f, 0f, 16));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 13f, 1.047f, 18100u));
         ActivateComponent(new Knockback(this, 18100u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 18101u, 15f, true, false, false));
     }

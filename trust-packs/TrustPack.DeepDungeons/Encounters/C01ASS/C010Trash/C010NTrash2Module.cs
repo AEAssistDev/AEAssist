@@ -47,7 +47,7 @@ public sealed class C010NTrash2Module : EncounterModule
 
     /// <summary>构造 C010NTrash2 副本机制模块并初始化场地边界与初始组件。</summary>
     public C010NTrash2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-34.937f, -198.475f), 33.89f, 21.428f, new Vector2(-17.51f, -198.5f), 4.98f, 13f))
     {
         OnInitializeComponents();
     }
@@ -55,14 +55,14 @@ public sealed class C010NTrash2Module : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 31082u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 31106u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31082u, SdkHazardShape.Cone, 12f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31106u, SdkHazardShape.Cone, 12f, 0.785f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 31083u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 31107u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 31084u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 31108u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
-        ActivateComponent(new SelfTargetedAoe(this, 31078u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 31102u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31078u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31102u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 31080u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 31104u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 31081u, 4, "raidwide"));

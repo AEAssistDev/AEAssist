@@ -45,7 +45,7 @@ public sealed class D150ChasmHarpeiaModule : EncounterModule
 
     /// <summary>构造 D150ChasmHarpeia 副本机制模块并初始化场地边界与初始组件。</summary>
     public D150ChasmHarpeiaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-161.79f, 210.19f), 56.3f, 56.89f, 0f))
     {
         OnInitializeComponents();
     }

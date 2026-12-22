@@ -103,7 +103,7 @@ public sealed class A11CommandModelModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 18636u, SdkHazardShape.Rect, 30f, 6f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18635u, SdkHazardShape.Rect, 30f, 6f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18682u, SdkHazardShape.Rect, 70f, 12f, 0f, 16));
-        ActivateComponent(new Knockback(this, 18627u, 8f, true, true, false));
+        ActivateComponent(new Knockback(this, 18627u, 8f, true, false, false));
         ActivateComponent(new UnavoidableDamage(this, 18627u, 4, "raidwide"));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 12f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 18620u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 24f, InnerRadiusYalms = 12f, DelaySec = 4f, ActionId = 18622u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 36f, InnerRadiusYalms = 24f, DelaySec = 6f, ActionId = 18624u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 48f, InnerRadiusYalms = 36f, DelaySec = 8f, ActionId = 18626u }], 18620u));
         ActivateComponent(new EnergyAssaultComp(this));
@@ -128,6 +128,7 @@ public sealed class A11CommandModelModule : EncounterModule
         private static readonly uint[] WatchedActions = [18614u, 18613u, 18960u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -140,6 +141,7 @@ public sealed class A11CommandModelModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -152,6 +154,7 @@ public sealed class A11CommandModelModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -180,7 +183,7 @@ public sealed class A11CommandModelModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18614u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 0.785f, _startSec, _endSec, id: 18614u));
         }
     }
 
@@ -191,6 +194,7 @@ public sealed class A11CommandModelModule : EncounterModule
         private static readonly uint[] WatchedOids = [11363u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -203,6 +207,7 @@ public sealed class A11CommandModelModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -215,6 +220,7 @@ public sealed class A11CommandModelModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -268,7 +274,7 @@ public sealed class A11CommandModelModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18629u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 70f, 2f, _startSec, _endSec, 0f, id: 18629u));
         }
     }
 }

@@ -40,7 +40,7 @@ public sealed class DD190TheGodfatherModule : EncounterModule
 
     /// <summary>构造 DD190TheGodfather 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD190TheGodfatherModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-300f, -325.134f), 20f, 1.55f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -300f), 24.256f, 24.256f, new Vector2(-300f, -325.134f), 20f, 1.55f))
     {
         OnInitializeComponents();
     }
@@ -137,7 +137,7 @@ public sealed class DD190TheGodfatherModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7172u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6.6f, _startSec, _endSec, id: 7172u));
         }
     }
 }

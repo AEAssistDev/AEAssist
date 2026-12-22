@@ -202,7 +202,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         ActivateComponent(new CastCounter(this, 41007u));
         ActivateComponent(new CastCounter(this, 41010u));
         ActivateComponent(new StayMove(this, 2540u, 0u, 0u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41015u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 80f, 2f, false, 0u, 41015u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 16f, 0f, false, 0u, 41023u, 5.1f));
         ActivateComponent(new WildCharge(this, 41024u, 4f, 80f));
         ActivateComponent(new Voidzone(this, 5f, 18044u, 0u));
@@ -228,7 +228,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
             p.CastStart(65547u, 40995u, 5.2f, "Cast");
             p.Timeout(65548u, 8f, "ComponentCondition").ActivateOnEnter(m => new StackWithCastTargets(m, 40997u, 5f, 4, 8));
             p.Timeout(65549u, 5f, "Party stacks");
-            p.Timeout(65550u, 0.8f, "Chains").ActivateOnEnter(m => new LegitimateForceComp(m)).ActivateOnEnter(m => new Chains(m, 163u, 25f));
+            p.Timeout(65550u, 0.8f, "Chains").ActivateOnEnter(m => new SelfTargetedAoe(m, 40990u, SdkHazardShape.Rect, 60f, 15f, 0f, 16)).ActivateOnEnter(m => new Chains(m, 163u, 25f));
             p.Timeout(65551u, 7.2f, "Side 1");
             p.Timeout(65552u, 3.1f, "Side 2");
             p.Timeout(65553u, 3.2f, "Knockback").ActivateOnEnter(m => new Knockback(m, 40996u, 15f, true, false, false));
@@ -236,7 +236,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
             p.Timeout(65555u, 2.6f, "ComponentCondition");
             p.CastStart(65556u, 40970u, 5f, "Tankbuster 1").ActivateOnEnter(m => new TankSwap(m, 40970u, 0u));
             p.Timeout(65557u, 3.2f, "Tankbuster 2");
-            p.CastStart(65558u, 40983u, 7.5f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 521u, 40984u, 5.1f)).ActivateOnEnter(m => new DivideAndConquerAOEComp(m));
+            p.CastStart(65558u, 40983u, 7.5f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 60f, 2.5f, false, 521u, 40984u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 40984u, SdkHazardShape.Rect, 60f, 2.5f, 0f, 16));
             p.Timeout(65559u, 8f, "Protean 1");
             p.Timeout(65560u, 7f, "Protean 8");
             p.Timeout(65561u, 4f, "Lines");
@@ -244,7 +244,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
             p.CastStart(65563u, 40986u, 5f, "Raidwide earth platform");
             p.CastStart(65564u, 41000u, 5.2f, "CastStart").ActivateOnEnter(m => new VirtualShiftEarthComp(m));
             p.Timeout(65565u, 4f, "CastEnd");
-            p.Timeout(65566u, 8f, "Side 1").ActivateOnEnter(m => new LegitimateForceComp(m));
+            p.Timeout(65566u, 8f, "Side 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 40990u, SdkHazardShape.Rect, 60f, 15f, 0f, 16));
             p.Timeout(65567u, 3.1f, "Side 2");
         });
         builder.Phase("P2", p =>
@@ -353,6 +353,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         private static readonly uint[] WatchedActions = [40974u, 40975u, 40976u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -365,6 +366,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -377,6 +379,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -405,129 +408,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40974u));
-        }
-    }
-
-    private sealed class LegitimateForceComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [40990u, 40992u, 40994u, 40993u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public LegitimateForceComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40990u));
-        }
-    }
-
-    private sealed class DivideAndConquerAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [40984u, 30505u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DivideAndConquerAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40984u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 100f, 0.611f, _startSec, _endSec, id: 40974u));
         }
     }
 
@@ -645,6 +526,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -657,6 +539,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -671,7 +554,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 2f, 3f, _startSec, _endSec, 2f, id: 9002u));
         }
     }
 
@@ -680,6 +563,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         private static readonly uint[] WatchedActions = [40980u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -692,6 +576,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -704,6 +589,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -732,7 +618,7 @@ public sealed class Ex3QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40980u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 100f, 6f, _startSec, _endSec, 0f, id: 40980u));
         }
     }
 }

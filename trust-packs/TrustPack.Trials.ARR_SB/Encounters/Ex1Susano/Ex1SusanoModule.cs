@@ -97,11 +97,12 @@ public sealed class Ex1SusanoModule : EncounterModule
         ActivateComponent(new StackWithIcon(this, 62u, 8240u, 6f, 5.1f, 8, 8));
         ActivateComponent(new SelfTargetedAoe(this, 8257u, SdkHazardShape.Rect, 65f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 8588u, SdkHazardShape.Rect, 65f, 3f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 23.5f, 2f, true, 0u, 8243u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 23.5f, 2f, false, 0u, 8243u, 5.1f));
         ActivateComponent(new CastHint(this, 8245u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 9506u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new Knockback(this, 8239u, 15f, true, false, false));
-        ActivateComponent(new SeasplitterComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 8248u, SdkHazardShape.Rect, 42f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8251u, SdkHazardShape.Rect, 42f, 20f, 0f, 16));
         ActivateComponent(new StayMove(this, 1270u, 0u, 0u));
         ActivateComponent(new DarkLevinComp(this));
         ActivateComponent(new CastCounter(this, 8241u));
@@ -118,67 +119,6 @@ public sealed class Ex1SusanoModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class SeasplitterComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [8248u, 8251u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SeasplitterComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8248u));
-        }
     }
 
     private sealed class DarkLevinComp : EncounterComponent
@@ -223,7 +163,7 @@ public sealed class Ex1SusanoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7f, _startSec, _endSec, id: 9000u));
         }
     }
 }

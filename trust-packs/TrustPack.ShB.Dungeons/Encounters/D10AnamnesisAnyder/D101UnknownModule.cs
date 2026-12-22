@@ -56,7 +56,7 @@ public sealed class D101UnknownModule : EncounterModule
 
     /// <summary>构造 D101Unknown 副本机制模块并初始化场地边界与初始组件。</summary>
     public D101UnknownModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-40f, 269.5f), 20f, 2f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-40f, 290f), 19.5f, 19.5f, new Vector2(-40f, 269.5f), 20f, 2f))
     {
         OnInitializeComponents();
     }
@@ -96,6 +96,7 @@ public sealed class D101UnknownModule : EncounterModule
         private static readonly uint[] WatchedActions = [19311u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -108,6 +109,7 @@ public sealed class D101UnknownModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -120,6 +122,7 @@ public sealed class D101UnknownModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -148,7 +151,7 @@ public sealed class D101UnknownModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 19311u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 0.393f, _startSec, _endSec, id: 19311u));
         }
     }
 }

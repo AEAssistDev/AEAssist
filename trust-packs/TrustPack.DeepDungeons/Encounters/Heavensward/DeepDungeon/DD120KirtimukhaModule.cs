@@ -39,7 +39,7 @@ public sealed class DD120KirtimukhaModule : EncounterModule
 
     /// <summary>构造 DD120Kirtimukha 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD120KirtimukhaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-300.02f, -235.345f), 24.74f, 24.305f, 0f))
     {
         OnInitializeComponents();
     }

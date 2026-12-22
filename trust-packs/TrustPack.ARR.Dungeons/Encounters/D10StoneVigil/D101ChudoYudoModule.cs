@@ -34,7 +34,7 @@ public sealed class D101ChudoYudoModule : EncounterModule
 
     /// <summary>构造 D101ChudoYudo 副本机制模块并初始化场地边界与初始组件。</summary>
     public D101ChudoYudoModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 116f), 19.7f, 19.7f, new Vector2(-7.7f, 95.9f), 0.9f, 4f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 116f), 19.7f, 19.7f, new Vector2(-20f, 136f), 3f, 3f))
     {
         OnInitializeComponents();
     }

@@ -37,7 +37,7 @@ public sealed class D102KoshcheiModule : EncounterModule
 
     /// <summary>构造 D102Koshchei 副本机制模块并初始化场地边界与初始组件。</summary>
     public D102KoshcheiModule()
-        : base(SdkArenaBounds.Rect(new Vector2(30.4f, -84.6f), 13.5f, 10.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(44f, -80f), 13.5f, 10.5f, 0f))
     {
         OnInitializeComponents();
     }

@@ -54,7 +54,7 @@ public sealed class D042SerGrinnauxModule : EncounterModule
 
     /// <summary>构造 D042SerGrinnaux 副本机制模块并初始化场地边界与初始组件。</summary>
     public D042SerGrinnauxModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 19.7f, 19.7f, new Vector2(-20.8f, 72f), 7.75f, 7.75f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 72f), 19.7f, 19.7f, new Vector2(0f, 51f), 7.75f, 2f))
     {
         OnInitializeComponents();
     }
@@ -66,7 +66,7 @@ public sealed class D042SerGrinnauxModule : EncounterModule
         ActivateComponent(new Cleave(this, 4133u, SdkHazardShape.Cone, 6.5f, 0.785f));
         ActivateComponent(new Voidzone(this, 5f, 2003393u, 4140u));
         ActivateComponent(new Voidzone(this, 7f, 4181u, 0u));
-        ActivateComponent(new Knockback(this, 4135u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 4135u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 1135u, SdkHazardShape.Rect, 30.5f, 1f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 4137u, SdkHazardShape.DonutSector, 7.5f, 2.5f, 1.571f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 4138u, SdkHazardShape.DonutSector, 12.5f, 7.5f, 1.571f, 16));

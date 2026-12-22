@@ -153,7 +153,7 @@ public sealed class C032SLalaModule : EncounterModule
 
     /// <summary>构造 C032SLala 副本机制模块并初始化场地边界与初始组件。</summary>
     public C032SLalaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(200f, 0f), 20f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -161,24 +161,27 @@ public sealed class C032SLalaModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 34959u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35814u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34959u, SdkHazardShape.Cone, 60f, 2.356f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35814u, SdkHazardShape.Cone, 60f, 2.356f, 0f, 16));
         ActivateComponent(new C032NLalaComp(this));
         ActivateComponent(new AnalysisComp(this));
         ActivateComponent(new Gaze(this, 34964u, false));
         ActivateComponent(new Gaze(this, 35819u, false));
         ActivateComponent(new Gaze(this, 36063u, false));
         ActivateComponent(new Gaze(this, 36065u, false));
-        ActivateComponent(new ArcaneArrayPlotComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 34961u, SdkHazardShape.Rect, 4f, 4f, 4f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34962u, SdkHazardShape.Rect, 4f, 4f, 4f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35816u, SdkHazardShape.Rect, 4f, 4f, 4f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35817u, SdkHazardShape.Rect, 4f, 4f, 4f, 16));
         ActivateComponent(new ArcaneArrayComp(this));
         ActivateComponent(new ArcanePlotComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 34980u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35835u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34980u, SdkHazardShape.Rect, 50f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35835u, SdkHazardShape.Rect, 50f, 4f, 0f, 16));
         ActivateComponent(new ArcanePointComp(this));
-        ActivateComponent(new SpreadFromCastTargets(this, 34984u, 5f));
-        ActivateComponent(new SpreadFromCastTargets(this, 35839u, 5f));
-        ActivateComponent(new SelfTargetedAoe(this, 34985u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35840u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SpreadFromCastTargets(this, 34984u, 8f));
+        ActivateComponent(new SpreadFromCastTargets(this, 35839u, 8f));
+        ActivateComponent(new SelfTargetedAoe(this, 34985u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35840u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new C032NLalaStatesComp(this));
         ActivateComponent(new C032SLalaStatesComp(this));
         ActivateComponent(new PlanarTacticsComp(this));
@@ -290,67 +293,6 @@ public sealed class C032SLalaModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3726u));
-        }
-    }
-
-    private sealed class ArcaneArrayPlotComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [34961u, 34962u, 35816u, 35817u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ArcaneArrayPlotComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34961u));
         }
     }
 
@@ -581,6 +523,7 @@ public sealed class C032SLalaModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [3724u, 3723u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -593,6 +536,7 @@ public sealed class C032SLalaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -605,6 +549,7 @@ public sealed class C032SLalaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -647,7 +592,7 @@ public sealed class C032SLalaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34970u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 8f, 4f, _startSec, _endSec, 0f, id: 34970u));
         }
     }
 
@@ -658,6 +603,7 @@ public sealed class C032SLalaModule : EncounterModule
         private static readonly uint[] WatchedOids = [16447u, 16605u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -670,6 +616,7 @@ public sealed class C032SLalaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -682,6 +629,7 @@ public sealed class C032SLalaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -735,7 +683,7 @@ public sealed class C032SLalaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36127u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 50f, 4f, _startSec, _endSec, id: 36127u));
         }
     }
 }

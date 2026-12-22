@@ -184,9 +184,9 @@ public sealed class E10SShadowkeeperModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 23314u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23316u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 22294u, 16f, true, false, false));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 16u, 22309u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 4f, false, 16u, 22309u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 22297u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 100f, 0.262f, false, 0u, 22297u, 5.1f));
         ActivateComponent(new ShadowOfAHeroComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 22322u, 5.1f));
@@ -273,7 +273,7 @@ public sealed class E10SShadowkeeperModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22298u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8.5f, _startSec, _endSec, id: 22298u));
         }
     }
 }

@@ -171,7 +171,7 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
 
     /// <summary>构造 Ex6GuardianArkveld 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex6GuardianArkveldModule()
-        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 20.031f))
     {
         OnInitializeComponents();
     }
@@ -190,7 +190,14 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 45087u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 45083u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 45084u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
-        ActivateComponent(new WyvernsRadianceCleaveComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 43892u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 45088u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43891u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 45085u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43898u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 45096u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43897u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 45093u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
         ActivateComponent(new GuardianWyvernsSiegeflightComp(this));
         ActivateComponent(new StackWithCastTargets(this, 43906u, 6f, 4, 4));
         ActivateComponent(new StackWithCastTargets(this, 43907u, 6f, 4, 4));
@@ -215,9 +222,12 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 44792u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 44793u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 43933u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
-        ActivateComponent(new ClamorousChaseAOEComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 43960u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43957u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43959u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43956u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
         ActivateComponent(new WyvernsRadianceExaflare2Comp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 470u, 43937u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 3f, false, 470u, 43937u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 43937u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43938u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
     }
@@ -229,22 +239,22 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         builder.Phase("P1", p =>
         {
             p.Timeout(65536u, 8f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 43950u, 4, "raidwide"));
-            p.Timeout(65537u, 8f, "Cleave 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 43889u, SdkHazardShape.Rect, 40f, 2f, 0f, 16)).ActivateOnEnter(m => new WyvernsRadianceCleaveComp(m));
+            p.Timeout(65537u, 8f, "Cleave 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 43889u, SdkHazardShape.Rect, 40f, 2f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43892u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
             p.Timeout(65538u, 4.1f, "Cleave 2");
             p.Timeout(65539u, 8f, "Rect AOE 1").ActivateOnEnter(m => new GuardianWyvernsSiegeflightComp(m)).ActivateOnEnter(m => new StackWithCastTargets(m, 43906u, 6f, 4, 4)).ActivateOnEnter(m => new StackWithCastTargets(m, 43907u, 6f, 4, 4));
             p.Timeout(65540u, 3.5f, "Stacks resolve  Rect AOE 2");
             p.Timeout(65541u, 8f, "Exaflare  baited circles appear").ActivateOnEnter(m => new Exaflare(m, 8f, 43940u, 0u, 6f, 1.1f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43942u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
             p.Timeout(65542u, 5f, "Baited circles resolve");
-            p.Timeout(65543u, 8f, "Rect AOE 1").ActivateOnEnter(m => new GuardianWyvernsSiegeflightComp(m)).ActivateOnEnter(m => new StackWithCastTargets(m, 43906u, 6f, 4, 4)).ActivateOnEnter(m => new StackWithCastTargets(m, 43907u, 6f, 4, 4));
+            p.Timeout(65543u, 7.3f, "Rect AOE 1").ActivateOnEnter(m => new GuardianWyvernsSiegeflightComp(m)).ActivateOnEnter(m => new StackWithCastTargets(m, 43906u, 6f, 4, 4)).ActivateOnEnter(m => new StackWithCastTargets(m, 43907u, 6f, 4, 4));
             p.Timeout(65544u, 3.5f, "Stacks resolve  Rect AOE 2");
-            p.Timeout(65545u, 8f, "Cleave 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 43889u, SdkHazardShape.Rect, 40f, 2f, 0f, 16)).ActivateOnEnter(m => new WyvernsRadianceCleaveComp(m));
+            p.Timeout(65545u, 8f, "Cleave 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 43889u, SdkHazardShape.Rect, 40f, 2f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43892u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
             p.Timeout(65546u, 4.1f, "Cleave 2");
             p.Timeout(65547u, 8f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 43950u, 4, "raidwide"));
             p.Timeout(65548u, 8f, "Charge telegraphs appear").ActivateOnEnter(m => new WyvernsRadianceRushComp(m)).ActivateOnEnter(m => new ConcentricAoes(m, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 8f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 43911u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 14f, InnerRadiusYalms = 8f, DelaySec = 4f, ActionId = 43912u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 14f, DelaySec = 6f, ActionId = 43913u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 26f, InnerRadiusYalms = 20f, DelaySec = 8f, ActionId = 43914u }], 43911u));
             p.Timeout(65549u, 7.4f, "Concentric AOEs finish").ActivateOnEnter(m => new SpreadFromCastTargets(m, 43932u, 6f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43916u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
             p.Timeout(65550u, 8f, "Line AOE").ActivateOnEnter(m => new SelfTargetedAoe(m, 44805u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
             p.Timeout(65551u, 10.5f, "Stack resolves").ActivateOnEnter(m => new StackWithIcon(m, 100u, 44812u, 6f, 8.4f, 2, 8));
-            p.Timeout(65552u, 8f, "Cleave 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 43889u, SdkHazardShape.Rect, 40f, 2f, 0f, 16)).ActivateOnEnter(m => new WyvernsRadianceCleaveComp(m));
+            p.Timeout(65552u, 8f, "Cleave 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 43889u, SdkHazardShape.Rect, 40f, 2f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43892u, SdkHazardShape.Rect, 80f, 14f, 0f, 16));
             p.Timeout(65553u, 4.1f, "Cleave 2");
             p.Timeout(65554u, 8f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 43950u, 4, "raidwide"));
             p.Timeout(65555u, 8f, "Towers appear").ActivateOnEnter(m => new Towers(m, 43921u, 3f, 1, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43942u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -264,72 +274,12 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class WyvernsRadianceCleaveComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [43892u, 45088u, 43891u, 45085u, 43898u, 45096u, 43897u, 45093u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public WyvernsRadianceCleaveComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43892u));
-        }
-    }
-
     private sealed class GuardianWyvernsSiegeflightComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [43900u, 45099u, 43903u, 45101u, 43901u, 45100u, 43905u, 43904u, 45102u, 45103u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -342,6 +292,7 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -354,6 +305,7 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -382,7 +334,7 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43900u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 4f, _startSec, _endSec, 0f, id: 43900u));
         }
     }
 
@@ -523,72 +475,12 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         }
     }
 
-    private sealed class ClamorousChaseAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [43960u, 43957u, 43959u, 43956u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ClamorousChaseAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43960u));
-        }
-    }
-
     private sealed class WyvernsRadianceExaflare2Comp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [43944u, 43945u, 43946u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -601,6 +493,7 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -613,6 +506,7 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -641,7 +535,7 @@ public sealed class Ex6GuardianArkveldModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43944u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 4f, _startSec, _endSec, 0f, id: 43944u));
         }
     }
 }

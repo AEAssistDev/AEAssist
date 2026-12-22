@@ -104,7 +104,7 @@ public sealed class T03EndsingerModule : EncounterModule
         ActivateComponent(new Knockback(this, 27754u, 13f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 26180u, SdkHazardShape.Rect, 40f, 7f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 26179u, SdkHazardShape.Rect, 40f, 6.5f, 40f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 26187u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 45f, 0.087f, false, 0u, 26187u, 5.1f));
         ActivateComponent(new PharmakonComp(this));
         ActivateComponent(new MiseryComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 26174u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 16));
@@ -187,7 +187,7 @@ public sealed class T03EndsingerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 26171u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 30f, _startSec, _endSec, id: 26171u));
         }
     }
 
@@ -333,7 +333,7 @@ public sealed class T03EndsingerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 26184u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12.5f, _startSec, _endSec, id: 26184u));
         }
     }
 }

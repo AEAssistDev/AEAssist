@@ -91,7 +91,8 @@ public sealed class Ex5RamuhModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 2289u, 4, "raidwide"));
         ActivateComponent(new ChaoticStrikeComp(this));
         ActivateComponent(new LightningOrbsComp(this));
-        ActivateComponent(new ConductivityComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 2286u, SdkHazardShape.Donut, 22f, 12.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 2388u, SdkHazardShape.Donut, 22f, 12.5f, 0f, 16));
         ActivateComponent(new RollingThunderComp(this));
     }
 
@@ -240,67 +241,6 @@ public sealed class Ex5RamuhModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 514u));
-        }
-    }
-
-    private sealed class ConductivityComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [2286u, 2388u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ConductivityComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 2286u));
         }
     }
 

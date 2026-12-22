@@ -38,7 +38,7 @@ public sealed class RegulaVanHydrusModule_2 : EncounterModule
 
     /// <summary>构造 RegulaVanHydrus 副本机制模块并初始化场地边界与初始组件。</summary>
     public RegulaVanHydrusModule_2()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(230f, 79f), 20.256f))
     {
         OnInitializeComponents();
     }

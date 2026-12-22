@@ -260,7 +260,7 @@ public sealed class FTMN1TwoHeadedAevisModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47617u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 18f, _startSec, _endSec, id: 47617u));
         }
     }
 
@@ -333,7 +333,7 @@ public sealed class FTMN1TwoHeadedAevisModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47735u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 47735u));
         }
     }
 

@@ -169,7 +169,7 @@ public sealed class Ex3HadesModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 18350u, SdkHazardShape.Rect, 20f, 10f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18351u, SdkHazardShape.Rect, 20f, 10f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18352u, SdkHazardShape.Rect, 20f, 10f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 18345u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.262f, false, 0u, 18345u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 18346u, SdkHazardShape.Cone, 40f, 0.262f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18404u, SdkHazardShape.Cone, 40f, 0.262f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 0u, 18342u, 5.1f));
@@ -254,7 +254,7 @@ public sealed class Ex3HadesModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1382u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 10f, 20f, _startSec, _endSec, id: 1382u));
         }
     }
 }

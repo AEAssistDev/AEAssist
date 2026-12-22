@@ -39,6 +39,9 @@ public sealed class ExtractionCatalogIr
 
     /// <summary>从旧版 TrustConfig 抽取并过滤净化的副本语义 IR。</summary>
     public List<LegacyDungeonIr> LegacyDungeons { get; set; } = [];
+
+    /// <summary>在 compile-all 中被 --skip-pack 跳过保留原样的剧本包名列表。</summary>
+    public List<string> SkippedPacks { get; set; } = [];
 }
 
 /// <summary>
@@ -523,6 +526,9 @@ public sealed class LegacyDungeonIr
     /// <summary>净化后的拉怪波次聚怪点列表（已剔除 SetPos 与 |Y|>=200）。</summary>
     public List<Vec3Ir> PullPositions { get; set; } = [];
 
+    /// <summary>按单条最佳净路径的 Boss 边界切分好的有序拉怪波次段（段 i 位于 Boss i 之前）。</summary>
+    public List<List<Vec3Ir>> PullSegments { get; set; } = [];
+
     /// <summary>净化后的机关交互点意图列表。</summary>
     public List<LegacyInteractIntentIr> InteractIntents { get; set; } = [];
 
@@ -551,6 +557,9 @@ public sealed class LegacyDungeonIr
 /// <summary>旧版配置净化后的交互意图 IR。</summary>
 public sealed class LegacyInteractIntentIr
 {
+    /// <summary>交互目标 DataId（0 表示无有效静态目标，生成时将被过滤）。</summary>
+    public uint DataId { get; set; }
+
     /// <summary>交互目标坐标（已校验 |Y| &lt; 200）。</summary>
     public Vec3Ir Position { get; set; } = new();
 

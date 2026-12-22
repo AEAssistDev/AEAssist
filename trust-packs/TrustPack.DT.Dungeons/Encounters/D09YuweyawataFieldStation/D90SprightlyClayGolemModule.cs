@@ -37,7 +37,7 @@ public sealed class D90SprightlyClayGolemModule : EncounterModule
 
     /// <summary>构造 D90SprightlyClayGolem 副本机制模块并初始化场地边界与初始组件。</summary>
     public D90SprightlyClayGolemModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(111.565f, -365.78f), 18.565f, 53.66f, 0f))
     {
         OnInitializeComponents();
     }

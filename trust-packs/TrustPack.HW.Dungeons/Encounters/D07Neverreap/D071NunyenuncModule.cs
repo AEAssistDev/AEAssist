@@ -48,7 +48,7 @@ public sealed class D071NunyenuncModule : EncounterModule
 
     /// <summary>构造 D071Nunyenunc 副本机制模块并初始化场地边界与初始组件。</summary>
     public D071NunyenuncModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(53.25f, 222.1f), 19.95f, 19.8f, 0f))
     {
         OnInitializeComponents();
     }

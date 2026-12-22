@@ -49,7 +49,7 @@ public sealed class BreakingTheIceModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.393f, true, 0u, 25317u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.393f, false, 0u, 25317u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 25318u, SdkHazardShape.Cone, 40f, 0.393f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24761u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24762u, SdkHazardShape.Cone, 10f, 1.047f, 0f, 16));

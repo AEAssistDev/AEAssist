@@ -60,7 +60,7 @@ public sealed class D183LavaScorpionModule : EncounterModule
 
     /// <summary>构造 D183LavaScorpion 副本机制模块并初始化场地边界与初始组件。</summary>
     public D183LavaScorpionModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(128f, -304.65f), 25.9f, 26.35f, 0f))
     {
         OnInitializeComponents();
     }

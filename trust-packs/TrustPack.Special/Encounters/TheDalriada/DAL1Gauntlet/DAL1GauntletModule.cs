@@ -225,6 +225,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         private static readonly uint[] WatchedActions = [24334u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -237,6 +238,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -249,6 +251,7 @@ public sealed class DAL1GauntletModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -277,7 +280,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24334u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 12f, 12f, _startSec, _endSec, 12f, id: 24334u));
         }
     }
 
@@ -287,6 +290,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         private static readonly uint[] WatchedOids = [12993u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -299,6 +303,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -311,6 +316,7 @@ public sealed class DAL1GauntletModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -350,7 +356,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24327u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 4f, _startSec, _endSec, 0f, id: 24327u));
         }
     }
 
@@ -423,7 +429,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24359u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 35f, _startSec, _endSec, id: 24359u));
         }
     }
 
@@ -484,7 +490,7 @@ public sealed class DAL1GauntletModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24362u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 24362u));
         }
     }
 }

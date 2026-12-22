@@ -45,7 +45,8 @@ public sealed class NuckelaveeModule : EncounterModule
     {
         ActivateComponent(new CastHint(this, 16964u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SpreadFromCastTargets(this, 16965u, 5f));
-        ActivateComponent(new SpiteComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 16967u, 8f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 18037u, 8f, 16));
     }
 
     /// <inheritdoc />
@@ -57,66 +58,5 @@ public sealed class NuckelaveeModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class SpiteComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [16967u, 18037u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SpiteComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 16967u));
-        }
     }
 }

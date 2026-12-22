@@ -182,7 +182,7 @@ public sealed class P8NHephaistosModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -243,7 +243,7 @@ public sealed class P8NHephaistosModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30965u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 23f, _startSec, _endSec, id: 30965u));
         }
     }
 }

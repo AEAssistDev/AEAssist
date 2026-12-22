@@ -39,7 +39,7 @@ public sealed class D080ManikinConjurerModule : EncounterModule
 
     /// <summary>构造 D080ManikinConjurer 副本机制模块并初始化场地边界与初始组件。</summary>
     public D080ManikinConjurerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(209.25f, 26.36f), 26.36f, 23.37f, 0f))
     {
         OnInitializeComponents();
     }

@@ -63,9 +63,9 @@ public sealed class ZenosP2Module : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 14824u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14813u, SdkHazardShape.Donut, 20f, 8f, 0f, 16));
         ActivateComponent(new Knockback(this, 14812u, 8f, true, false, false));
-        ActivateComponent(new SelfTargetedAoe(this, 14819u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 14818u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 14820u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14819u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14818u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14820u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14814u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14833u, SdkHazardShape.Rect, 50f, 4f, 0f, 16));
         ActivateComponent(new Voidzone(this, 1.5f, 9876u, 0u));

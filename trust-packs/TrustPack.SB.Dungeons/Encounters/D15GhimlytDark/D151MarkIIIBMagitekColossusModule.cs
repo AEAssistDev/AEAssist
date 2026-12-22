@@ -50,7 +50,7 @@ public sealed class D151MarkIIIBMagitekColossusModule : EncounterModule
 
     /// <summary>构造 D151MarkIIIBMagitekColossus 副本机制模块并初始化场地边界与初始组件。</summary>
     public D151MarkIIIBMagitekColossusModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-160f, 68f), 20f, 1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-180.569f, 68.523f), 19.55f, 19.55f, new Vector2(-180f, 88.3f), 20f, 1f))
     {
         OnInitializeComponents();
     }
@@ -58,7 +58,7 @@ public sealed class D151MarkIIIBMagitekColossusModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 14196u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 23.5f, 0.524f, 14196u));
         ActivateComponent(new MagitektSlashVoidzoneComp(this));
         ActivateComponent(new CastHint(this, 14190u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SelfTargetedAoe(this, 14192u, SdkHazardShape.Rect, 43.5f, 5f, 0f, 16));
@@ -83,6 +83,7 @@ public sealed class D151MarkIIIBMagitekColossusModule : EncounterModule
         private static readonly uint[] WatchedOids = [2007457u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -95,6 +96,7 @@ public sealed class D151MarkIIIBMagitekColossusModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -120,7 +122,7 @@ public sealed class D151MarkIIIBMagitekColossusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 23.5f, 0.524f, _startSec, _endSec, id: 9001u));
         }
     }
 }

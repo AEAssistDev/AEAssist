@@ -76,7 +76,7 @@ public sealed class D093LugusModule : EncounterModule
 
     /// <summary>构造 D093Lugus 副本机制模块并初始化场地边界与初始组件。</summary>
     public D093LugusModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 24.5f, 24.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, -340f), 24.5f, 24.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -87,7 +87,7 @@ public sealed class D093LugusModule : EncounterModule
         ActivateComponent(new Tethers(this, 0u, 15f, 0f, 10f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 6f, 2f, false, 50u, 18272u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 18273u, SdkHazardShape.Cone, 20f, 0.785f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 50u, 18272u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 20f, 0.785f, false, 50u, 18272u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 18275u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18274u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18268u, SdkHazardShape.Cross, 10f, 2f, 0f, 16));

@@ -124,8 +124,8 @@ public sealed class TsukuyomiModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 11245u, SdkHazardShape.Circle, 10f, 0f, 0f, 7));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 15f, 0.654f, true, 0u, 11235u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 15f, 0.654f, true, 0u, 11955u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 15f, 0.654f, false, 0u, 11235u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 15f, 0.654f, false, 0u, 11955u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 11239u, SdkHazardShape.Cone, 70f, 0.785f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 11234u, 4, "raidwide"));
         ActivateComponent(new AddsPriority(this, 8770u, 80));

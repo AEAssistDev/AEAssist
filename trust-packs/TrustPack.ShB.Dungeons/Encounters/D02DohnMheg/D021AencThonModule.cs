@@ -48,7 +48,7 @@ public sealed class D021AencThonModule : EncounterModule
 
     /// <summary>构造 D021AencThon 副本机制模块并初始化场地边界与初始组件。</summary>
     public D021AencThonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 30f), 19.406f, 19.406f, new Vector2(0f, 10f), 20f, 1.4f))
     {
         OnInitializeComponents();
     }

@@ -165,7 +165,7 @@ public sealed class M06SSugarRiotModule : EncounterModule
 
     /// <summary>构造 M06SSugarRiot 副本机制模块并初始化场地边界与初始组件。</summary>
     public M06SSugarRiotModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 20f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -173,7 +173,7 @@ public sealed class M06SSugarRiotModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42641u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 4f, 0f, false, 0u, 42641u, 5.1f));
         ActivateComponent(new Knockback(this, 0u, 15f, true, false, false));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new SingleDoubleStyle1Comp(this));
@@ -201,7 +201,7 @@ public sealed class M06SSugarRiotModule : EncounterModule
         ActivateComponent(new HighlightningComp(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 8f, 0f, true, 602u, 42654u, 9.1f));
         ActivateComponent(new LightningStormHintComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42682u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.393f, false, 0u, 42682u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Voidzone(this, 5f, 2014610u, 42680u));
         ActivateComponent(new Towers(this, 42659u, 3f, 1, 8));
@@ -454,7 +454,7 @@ public sealed class M06SSugarRiotModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 23f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -649,7 +649,7 @@ public sealed class M06SSugarRiotModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42651u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 21f, _startSec, _endSec, id: 42651u));
         }
     }
 

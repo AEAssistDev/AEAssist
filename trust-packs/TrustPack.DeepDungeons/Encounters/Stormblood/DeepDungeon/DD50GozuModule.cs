@@ -38,7 +38,7 @@ public sealed class DD50GozuModule : EncounterModule
 
     /// <summary>构造 DD50Gozu 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD50GozuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -300f), 24.5f, 24.5f, new Vector2(-299.839f, -325.43f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

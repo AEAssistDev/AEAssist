@@ -320,7 +320,7 @@ public sealed class NoviceTacticalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40694u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 10f, 20f, _startSec, _endSec, id: 40694u));
         }
     }
 

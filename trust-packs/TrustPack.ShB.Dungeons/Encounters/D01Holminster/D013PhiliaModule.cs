@@ -71,7 +71,7 @@ public sealed class D013PhiliaModule : EncounterModule
 
     /// <summary>构造 D013Philia 副本机制模块并初始化场地边界与初始组件。</summary>
     public D013PhiliaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(134f, -445.277f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(134f, -465f), 19.477f, 19.477f, new Vector2(134f, -445.277f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -83,14 +83,15 @@ public sealed class D013PhiliaModule : EncounterModule
         ActivateComponent(new CastHint(this, 15831u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 20f, 0f, true, 87u, 16790u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 16778u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
-        ActivateComponent(new AethersupComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 15848u, SdkHazardShape.Cone, 24f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 15849u, SdkHazardShape.Cone, 24f, 1.047f, 0f, 16));
         ActivateComponent(new FettersComp(this));
         ActivateComponent(new Voidzone(this, 9f, 2010106u, 0u));
         ActivateComponent(new SelfTargetedAoe(this, 15847u, SdkHazardShape.Cone, 24f, 1.833f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 15846u, SdkHazardShape.Cone, 24f, 1.833f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 16769u, 6f));
         ActivateComponent(new WildCharge(this, 15844u, 3f, 0f));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 15834u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 25f, 1.047f, 15834u));
         ActivateComponent(new Exaflare(this, 4f, 15837u, 0u, 6f, 1.1f, 16));
     }
 
@@ -103,79 +104,6 @@ public sealed class D013PhiliaModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class AethersupComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [15848u, 15849u];
-        private static readonly uint[] WatchedOids = [10389u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public AethersupComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 15848u));
-        }
     }
 
     private sealed class FettersComp : EncounterComponent

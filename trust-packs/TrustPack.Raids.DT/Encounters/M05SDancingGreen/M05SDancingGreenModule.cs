@@ -180,9 +180,16 @@ public sealed class M05SDancingGreenModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.393f, true, 471u, 42786u, 5.7f));
-        ActivateComponent(new TwoThreeFourSnapTwistDropTheNeedleComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42880u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.393f, false, 471u, 42786u, 5.7f));
+        ActivateComponent(new SelfTargetedAoe(this, 42792u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42793u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42794u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42795u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42796u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42797u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42203u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42204u, SdkHazardShape.Rect, 20f, 20f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.393f, false, 0u, 42880u, 5.1f));
         ActivateComponent(new FunkyFloorComp(this));
         ActivateComponent(new Towers(this, 0u, 3f, 1, 8));
         ActivateComponent(new InsideOutOutsideInComp(this));
@@ -194,10 +201,10 @@ public sealed class M05SDancingGreenModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 42788u, SdkHazardShape.Cone, 50f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 42867u, SdkHazardShape.Rect, 40f, 7.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 42868u, SdkHazardShape.Rect, 40f, 7.5f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42871u, 5.1f));
-        ActivateComponent(new SelfTargetedAoe(this, 42853u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.393f, false, 0u, 42871u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 42853u, SdkHazardShape.Cone, 40f, 0.393f, 0f, 16));
         ActivateComponent(new GetDownOutInComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 39908u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.393f, false, 0u, 39908u, 5.1f));
         ActivateComponent(new LetsDanceComp(this));
         ActivateComponent(new LetsDanceRemixComp(this));
         ActivateComponent(new RideTheWavesComp(this));
@@ -211,9 +218,9 @@ public sealed class M05SDancingGreenModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 8f, "Tankbusters appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.393f, true, 471u, 42786u, 5.7f));
+            p.Timeout(65536u, 8f, "Tankbusters appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.393f, false, 471u, 42786u, 5.7f));
             p.Timeout(65537u, 5.7f, "Tankbuster resolve");
-            p.Timeout(65538u, 8f, "Select stack kind").ActivateOnEnter(m => new TwoThreeFourSnapTwistDropTheNeedleComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42880u, 5.1f));
+            p.Timeout(65538u, 8f, "Select stack kind").ActivateOnEnter(m => new SelfTargetedAoe(m, 42792u, SdkHazardShape.Rect, 20f, 20f, 0f, 16)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.393f, false, 0u, 42880u, 5.1f));
             p.Timeout(65539u, 11f, "Half room cleave 1");
             p.Timeout(65540u, 3.5f, "Half room cleave 2");
             p.Timeout(65541u, 1.7f, "Stack resolves");
@@ -229,7 +236,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
             p.Timeout(65551u, 8f, "InOut 1");
             p.Timeout(65552u, 2.4f, "InOut 2");
             p.Timeout(65553u, 1.6f, "Checkerboard 4");
-            p.Timeout(65554u, 0.9f, "Select stack kind").ActivateOnEnter(m => new TwoThreeFourSnapTwistDropTheNeedleComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42880u, 5.1f));
+            p.Timeout(65554u, 0.9f, "Select stack kind").ActivateOnEnter(m => new SelfTargetedAoe(m, 42792u, SdkHazardShape.Rect, 20f, 20f, 0f, 16)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.393f, false, 0u, 42880u, 5.1f));
             p.Timeout(65555u, 3f, "Checkerboard 5");
             p.Timeout(65556u, 2.5f, "Spotlights resolve 1");
             p.Timeout(65557u, 1.4f, "Checkerboard 6");
@@ -242,70 +249,9 @@ public sealed class M05SDancingGreenModule : EncounterModule
             p.Timeout(65564u, 1.6f, "Half room cleave 2");
             p.Timeout(65565u, 1.7f, "Stack resolves");
             p.CastStart(65566u, 42787u, 5f, "Raidwide");
-            p.Timeout(65567u, 8f, "Tankbusters appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.393f, true, 471u, 42786u, 5.7f)).Terminal();
+            p.Timeout(65567u, 8f, "Tankbusters appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.393f, false, 471u, 42786u, 5.7f)).Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class TwoThreeFourSnapTwistDropTheNeedleComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [42792u, 42793u, 42794u, 42795u, 42796u, 42797u, 42203u, 42204u, 42205u, 42206u, 42800u, 42801u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TwoThreeFourSnapTwistDropTheNeedleComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42792u));
-        }
     }
 
     private sealed class FunkyFloorComp : EncounterComponent
@@ -313,6 +259,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         private static readonly uint[] WatchedActions = [42835u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -325,6 +272,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -337,6 +285,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -365,7 +314,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42835u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 2.5f, 2.5f, _startSec, _endSec, 2.5f, id: 42835u));
         }
     }
 
@@ -426,7 +375,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42876u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7f, _startSec, _endSec, id: 42876u));
         }
     }
 
@@ -487,7 +436,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39908u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7f, _startSec, _endSec, id: 39908u));
         }
     }
 
@@ -497,6 +446,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         private static readonly uint[] WatchedOids = [18362u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -509,6 +459,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -521,6 +472,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -560,7 +512,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39901u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 25f, 25f, _startSec, _endSec, 0f, id: 39901u));
         }
     }
 
@@ -570,6 +522,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         private static readonly uint[] WatchedOids = [18362u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -582,6 +535,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -594,6 +548,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -633,7 +588,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41877u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 25f, 25f, _startSec, _endSec, 0f, id: 41877u));
         }
     }
 
@@ -642,6 +597,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         private static readonly uint[] WatchedActions = [42837u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -654,6 +610,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -666,6 +623,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -694,7 +652,7 @@ public sealed class M05SDancingGreenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42837u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 2.5f, _startSec, _endSec, 0f, id: 42837u));
         }
     }
 

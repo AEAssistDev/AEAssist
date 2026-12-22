@@ -43,7 +43,7 @@ public sealed class D130CloudGardenerModule : EncounterModule
 
     /// <summary>构造 D130CloudGardener 副本机制模块并初始化场地边界与初始组件。</summary>
     public D130CloudGardenerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-400.01f, 90.185f), 16.69f, 9.655f, 0f))
     {
         OnInitializeComponents();
     }

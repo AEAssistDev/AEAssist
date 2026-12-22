@@ -86,7 +86,7 @@ public sealed class TturuhhetsoModule : EncounterModule
 
     /// <summary>构造 Tturuhhetso 副本机制模块并初始化场地边界与初始组件。</summary>
     public TturuhhetsoModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(395.735f, -45.365f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -94,7 +94,7 @@ public sealed class TturuhhetsoModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new WildCharge(this, 40572u, 3f, 3f));
+        ActivateComponent(new WildCharge(this, 40572u, 3f, 0f));
         ActivateComponent(new SharedTankbuster(this, 40571u, 50f));
         ActivateComponent(new FlameBlastComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 40566u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -123,6 +123,7 @@ public sealed class TturuhhetsoModule : EncounterModule
         private static readonly uint[] WatchedOids = [17977u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -135,6 +136,7 @@ public sealed class TturuhhetsoModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -147,6 +149,7 @@ public sealed class TturuhhetsoModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -186,7 +189,7 @@ public sealed class TturuhhetsoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40580u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 2f, _startSec, _endSec, 20f, id: 40580u));
         }
     }
 

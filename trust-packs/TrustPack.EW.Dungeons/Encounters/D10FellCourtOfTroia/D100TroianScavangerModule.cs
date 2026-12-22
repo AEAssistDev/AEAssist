@@ -37,7 +37,7 @@ public sealed class D100TroianScavangerModule : EncounterModule
 
     /// <summary>构造 D100TroianScavanger 副本机制模块并初始化场地边界与初始组件。</summary>
     public D100TroianScavangerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(80.35f, 146.47f), 36.15f, 32.72f, 0f))
     {
         OnInitializeComponents();
     }

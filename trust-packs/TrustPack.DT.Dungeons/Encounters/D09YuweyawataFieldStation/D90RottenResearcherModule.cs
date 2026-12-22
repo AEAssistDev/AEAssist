@@ -38,7 +38,7 @@ public sealed class D90RottenResearcherModule : EncounterModule
 
     /// <summary>构造 D90RottenResearcher 副本机制模块并初始化场地边界与初始组件。</summary>
     public D90RottenResearcherModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(55.005f, 106.615f), 17.255f, 47.035f, 0f))
     {
         OnInitializeComponents();
     }

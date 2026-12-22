@@ -65,7 +65,7 @@ public sealed class A12RhalgrModule : EncounterModule
 
     /// <summary>构造 A12Rhalgr 副本机制模块并初始化场地边界与初始组件。</summary>
     public A12RhalgrModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-22.249f, 270.83f), 31.339f, 35.33f, 0f))
     {
         OnInitializeComponents();
     }
@@ -75,9 +75,12 @@ public sealed class A12RhalgrModule : EncounterModule
     {
         ActivateComponent(new UnavoidableDamage(this, 28837u, 4, "raidwide"));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 3f, 0f, true, 0u, 28852u, 5.1f));
-        ActivateComponent(new HandOfTheDestroyerComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 28847u, SdkHazardShape.Rect, 90f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 28848u, SdkHazardShape.Rect, 90f, 20f, 0f, 16));
         ActivateComponent(new LocationTargetedAoe(this, 28854u, 30f, 16));
-        ActivateComponent(new BrokenShardsComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 29147u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29152u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29149u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 28858u, 5f));
         ActivateComponent(new SelfTargetedAoe(this, 29460u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 28856u, 15f, true, false, false));
@@ -107,11 +110,11 @@ public sealed class A12RhalgrModule : EncounterModule
             p.Timeout(65548u, 0.5f, "Side cleave");
             p.CastStart(65549u, 28836u, 4f, "Cast");
             p.CastStart(65550u, 28839u, 4f, "Cast");
-            p.CastStart(65551u, 28838u, 3f, "Cast");
+            p.CastStart(65551u, 28838u, 7.5f, "Cast");
             p.Timeout(65552u, 2.1f, "CastMulti");
             p.Timeout(65553u, 5.7f, "AOEs");
             p.CastStart(65554u, 28839u, 4f, "Cast");
-            p.CastStart(65555u, 28838u, 3f, "Cast");
+            p.CastStart(65555u, 28838u, 7.5f, "Cast");
             p.Timeout(65556u, 2.1f, "CastMulti");
             p.Timeout(65557u, 5.7f, "AOEs");
             p.CastStart(65558u, 28843u, 6.5f, "Cast");
@@ -126,128 +129,6 @@ public sealed class A12RhalgrModule : EncounterModule
             p.Timeout(65567u, 7.5f, "Spreads").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class HandOfTheDestroyerComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [28847u, 28848u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public HandOfTheDestroyerComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 28847u));
-        }
-    }
-
-    private sealed class BrokenShardsComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [29147u, 29152u, 29149u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BrokenShardsComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29147u));
-        }
     }
 
     private sealed class RhalgrBeaconShockComp : EncounterComponent
@@ -319,7 +200,7 @@ public sealed class A12RhalgrModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 28851u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 28851u));
         }
     }
 }

@@ -55,7 +55,7 @@ public sealed class DD50OgbunabaliModule : EncounterModule
 
     /// <summary>构造 DD50Ogbunabali 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD50OgbunabaliModule()
-        : base(SdkArenaBounds.Circle(new Vector2(-300f, -300f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-300.115f, -299.355f), 17.705f, 18.595f, 0f))
     {
         OnInitializeComponents();
     }
@@ -138,7 +138,7 @@ public sealed class DD50OgbunabaliModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43537u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 15f, 20f, _startSec, _endSec, id: 43537u));
         }
     }
 

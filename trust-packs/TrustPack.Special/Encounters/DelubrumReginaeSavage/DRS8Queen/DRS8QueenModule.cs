@@ -156,7 +156,7 @@ public sealed class DRS8QueenModule : EncounterModule
 
     /// <summary>构造 DRS8Queen 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRS8QueenModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-272f, -415f), 29.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -175,7 +175,8 @@ public sealed class DRS8QueenModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 23031u, SdkHazardShape.Rect, 60f, 5f, 0f, 1));
         ActivateComponent(new Knockback(this, 23031u, 15f, true, false, false));
         ActivateComponent(new TurretsTourComp(this));
-        ActivateComponent(new UnluckyLotAetherialSphereComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 23046u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 23045u, 20f, 16));
     }
 
     /// <inheritdoc />
@@ -313,7 +314,7 @@ public sealed class DRS8QueenModule : EncounterModule
                 return;
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23415u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 43f, _startSec, _endSec, id: 23415u));
         }
     }
 
@@ -472,7 +473,7 @@ public sealed class DRS8QueenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23057u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 23057u));
         }
     }
 
@@ -560,7 +561,7 @@ public sealed class DRS8QueenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23433u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 23433u));
         }
     }
 
@@ -637,67 +638,6 @@ public sealed class DRS8QueenModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 6f, 3f, _startSec, _endSec, 0f, id: 23080u));
-        }
-    }
-
-    private sealed class UnluckyLotAetherialSphereComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23046u, 23045u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public UnluckyLotAetherialSphereComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23046u));
         }
     }
 }

@@ -32,7 +32,7 @@ public sealed class TelotekGammaModule : EncounterModule
 
     /// <summary>构造 TelotekGamma 副本机制模块并初始化场地边界与初始组件。</summary>
     public TelotekGammaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, -180f), 20f))
     {
         OnInitializeComponents();
     }

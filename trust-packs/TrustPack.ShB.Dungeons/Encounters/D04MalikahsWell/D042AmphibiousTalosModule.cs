@@ -46,7 +46,7 @@ public sealed class D042AmphibiousTalosModule : EncounterModule
 
     /// <summary>构造 D042AmphibiousTalos 副本机制模块并初始化场地边界与初始组件。</summary>
     public D042AmphibiousTalosModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(208.089f, 294.664f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(208f, 275f), 19.5f, 19.5f, new Vector2(208.089f, 294.664f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -54,9 +54,9 @@ public sealed class D042AmphibiousTalosModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 15599u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 50f, 0.524f, 15599u));
         ActivateComponent(new CastHint(this, 15595u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new Knockback(this, 15596u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 15596u, 20f, true, false, false));
         ActivateComponent(new UnavoidableDamage(this, 15596u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 15598u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new Voidzone(this, 4f, 2009801u, 0u));

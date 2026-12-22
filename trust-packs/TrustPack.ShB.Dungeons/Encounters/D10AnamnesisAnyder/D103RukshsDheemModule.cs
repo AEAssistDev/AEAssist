@@ -60,7 +60,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
 
     /// <summary>构造 D103RukshsDheem 副本机制模块并初始化场地边界与初始组件。</summary>
     public D103RukshsDheemModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 15.5f, 19.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, -450f), 15.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -131,6 +131,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
         private static readonly uint[] WatchedActions = [19333u, 13268u, 13269u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -143,6 +144,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -155,6 +157,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -183,7 +186,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 19333u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 36f, 4f, _startSec, _endSec, 0f, id: 19333u));
         }
     }
 
@@ -192,6 +195,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
         private static readonly uint[] WatchedOids = [11521u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -204,6 +208,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -229,7 +234,7 @@ public sealed class D103RukshsDheemModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 1.25f, 1.25f, _startSec, _endSec, 1.25f, id: 9002u));
         }
     }
 }

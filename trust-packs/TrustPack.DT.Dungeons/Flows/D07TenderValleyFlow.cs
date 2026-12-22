@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.DtDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D07TenderValley（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D07TenderValley（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1203u, "d07tender_valley", ContentFinderConditionId = 834u, MinLevel = 100, MaxLevel = 100, SupportsTrust = false, SupportsDutySupport = false, SupportsDutyFinder = true)]
 public sealed class D07TenderValleyFlow : DungeonFlowModule
 {
@@ -16,26 +16,70 @@ public sealed class D07TenderValleyFlow : DungeonFlowModule
             .ConfigureRole(NpcRoleCategory.Tank, new NpcRoleBehaviorProfile
             {
                 Role = NpcRoleCategory.Tank,
-                PreferredPullPolicy = PullPolicy.SinglePack,
+                PreferredPullPolicy = PullPolicy.WallToWall,
                 MaxNpcHealerDistanceYalms = 24f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.22f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(-65f, 0f, 482f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(-65f, 0f, 496f), PullPolicy.NpcTankLead)
             .AddBoss<D071BarreltenderModule>("boss_1_d071barreltender", 16948u, SdkArenaBounds.Rect(new Vector2(-65f, 470f), 24.5f, 24.5f, 0f), new Vector3(-65f, 0f, 470f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d071barreltender")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D072AnthraciteModule>("boss_2_d072anthracite", 16830u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d072anthracite")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D073YokHuyAttestantModule>("boss_3_d073yok_huy_attestant", 16979u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d073yok_huy_attestant")
-            .AddPull("pull_before_boss_4", new Vector3(-130f, 0f, -545.3f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_2", new Vector3(-130f, 0f, -27f), PullPolicy.NpcTankLead)
+            .AddBoss<D072AnthraciteModule>("boss_2_d072anthracite", 16830u, SdkArenaBounds.CustomDiff(new Vector2(-130f, -51f), 18f, 18f, new Vector2(-118.001f, -56.999f), 3.3f, 3.3f), new Vector3(-130f, 0f, -51f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d072anthracite")
+            .AddPull("pull_before_boss_3", new Vector3(-130f, 0f, -451.1f), PullPolicy.NpcTankLead)
+            .AddBoss<D073YokHuyAttestantModule>("boss_3_d073yok_huy_attestant", 16979u, SdkArenaBounds.Rect(new Vector2(-130f, -475f), 17.9f, 22.5f, 0f), new Vector3(-130f, 0f, -475f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d073yok_huy_attestant")
+            .AddPull("pull_before_boss_4", new Vector3(-130f, 0f, -533.5f), PullPolicy.NpcTankLead)
             .AddBoss<D074GreatestSerpentOfTuralModule>("boss_4_d074greatest_serpent_of_tural", 16740u, SdkArenaBounds.Rect(new Vector2(-130f, -554f), 14.5f, 14.5f, 0f), new Vector3(-130f, 0f, -554f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d074greatest_serpent_of_tural");
     }
 }

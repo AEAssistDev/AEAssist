@@ -64,7 +64,7 @@ public sealed class TheSapphireWeaponModule : EncounterModule
 
     /// <summary>构造 TheSapphireWeapon 副本机制模块并初始化场地边界与初始组件。</summary>
     public TheSapphireWeaponModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-15f, 610f), 59.5f, 59.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -75,11 +75,12 @@ public sealed class TheSapphireWeaponModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 20336u, SdkHazardShape.Cone, 43f, 2.094f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20326u, SdkHazardShape.Circle, 46f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20325u, SdkHazardShape.Donut, 60f, 22f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 21021u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 20329u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 21021u, SdkHazardShape.Cone, 128f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 20329u, SdkHazardShape.Cone, 128f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20327u, SdkHazardShape.Rect, 120f, 20f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20332u, SdkHazardShape.Rect, 100f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20339u, SdkHazardShape.Rect, 100f, 4f, 0f, 16));
+        ActivateComponent(new GWarriorComp(this));
         ActivateComponent(new CastHint(this, 20338u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 21489u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 20342u, 4, "raidwide"));
@@ -97,5 +98,39 @@ public sealed class TheSapphireWeaponModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
+    }
+
+    private sealed class GWarriorComp : EncounterComponent
+    {
+        private bool _active;
+        private Vector2 _originXZ;
+        private float _startSec;
+        private float _endSec;
+
+        public GWarriorComp(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _active = false;
+            _originXZ = Vector2.Zero;
+            _startSec = 0f;
+            _endSec = 0f;
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.15f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+        {
+            if (!_active)
+                return;
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+        }
     }
 }

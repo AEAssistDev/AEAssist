@@ -44,7 +44,7 @@ public sealed class D121LocksmithModule : EncounterModule
 
     /// <summary>构造 D121Locksmith 副本机制模块并初始化场地边界与初始组件。</summary>
     public D121LocksmithModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(36.69f, 6f), 22.52f, 32.39f, 0f))
     {
         OnInitializeComponents();
     }

@@ -113,7 +113,7 @@ public sealed class V21YozakuraModule : EncounterModule
 
     /// <summary>构造 V21Yozakura 副本机制模块并初始化场地边界与初始组件。</summary>
     public V21YozakuraModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-775f, 16f), 22.5f, 22.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -125,7 +125,9 @@ public sealed class V21YozakuraModule : EncounterModule
         ActivateComponent(new ChasingAoes(this, 4f, 4f, 1f, 33701u, 197u, 4));
         ActivateComponent(new Voidzone(this, 4f, 16097u, 0u));
         ActivateComponent(new Voidzone(this, 3f, 16099u, 0u));
-        ActivateComponent(new WindblossomWhirlComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 33679u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33680u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34544u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 33682u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
         ActivateComponent(new Voidzone(this, 5f, 2013447u, 33674u));
         ActivateComponent(new Knockback(this, 33683u, 15f, true, true, false));
@@ -135,7 +137,7 @@ public sealed class V21YozakuraModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 33696u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new Gaze(this, 33693u, false));
         ActivateComponent(new Gaze(this, 33694u, false));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 33687u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Rect, 30f, 3.5f, 33687u));
         ActivateComponent(new SelfTargetedAoe(this, 33686u, SdkHazardShape.Rect, 40f, 5f, 0f, 16));
         ActivateComponent(new CastHint(this, 33705u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 33706u, 4, "raidwide"));
@@ -218,67 +220,6 @@ public sealed class V21YozakuraModule : EncounterModule
         }
     }
 
-    private sealed class WindblossomWhirlComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [33679u, 33680u, 34544u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public WindblossomWhirlComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33679u));
-        }
-    }
-
     private sealed class SealOfRiotousBloomComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [33653u, 33654u];
@@ -348,7 +289,7 @@ public sealed class V21YozakuraModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33653u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 9f, _startSec, _endSec, id: 33653u));
         }
     }
 
@@ -357,6 +298,7 @@ public sealed class V21YozakuraModule : EncounterModule
         private static readonly uint[] WatchedActions = [33667u, 33668u, 33669u, 33670u, 33671u, 33672u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -369,6 +311,7 @@ public sealed class V21YozakuraModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -381,6 +324,7 @@ public sealed class V21YozakuraModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -409,7 +353,7 @@ public sealed class V21YozakuraModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33667u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 70f, 0.393f, _startSec, _endSec, id: 33667u));
         }
     }
 }

@@ -114,7 +114,8 @@ public sealed class T01RavanaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 3722u, SdkHazardShape.Donut, 20f, 6f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 5059u, SdkHazardShape.Donut, 20f, 6f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 5066u, SdkHazardShape.Donut, 20f, 6f, 0f, 16));
-        ActivateComponent(new PreludeToSlaughterRectComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 3721u, SdkHazardShape.Rect, 40f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 3720u, SdkHazardShape.Rect, 40f, 4f, 0f, 16));
         ActivateComponent(new SlaughterRectComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 5052u, SdkHazardShape.Rect, 40f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 3740u, SdkHazardShape.Rect, 40f, 4f, 0f, 16));
@@ -126,8 +127,9 @@ public sealed class T01RavanaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 3723u, SdkHazardShape.Cone, 40f, 2.356f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 57u, 3726u, 12f, 7.3f));
         ActivateComponent(new DirectionalParry(this, 0u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 41u, 3739u, 5.1f));
-        ActivateComponent(new TapasyaComp(this));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 1.134f, false, 41u, 3739u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 3728u, SdkHazardShape.Cone, 12f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 3727u, SdkHazardShape.Cone, 12f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 4770u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
         ActivateComponent(new CastCounter(this, 4986u));
         ActivateComponent(new CastHint(this, 3730u, SdkCombatHintKind.Interrupt, "interrupt", 4, true));
@@ -156,85 +158,13 @@ public sealed class T01RavanaModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class PreludeToSlaughterRectComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [3721u, 3720u];
-        private static readonly uint[] WatchedOids = [5074u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public PreludeToSlaughterRectComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3721u));
-        }
-    }
-
     private sealed class SlaughterRectComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [3725u];
         private static readonly uint[] WatchedOids = [2005393u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -247,6 +177,7 @@ public sealed class T01RavanaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -259,6 +190,7 @@ public sealed class T01RavanaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -298,7 +230,7 @@ public sealed class T01RavanaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3725u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 44f, 4f, _startSec, _endSec, 0f, id: 3725u));
         }
     }
 
@@ -307,6 +239,7 @@ public sealed class T01RavanaModule : EncounterModule
         private static readonly uint[] WatchedActions = [3742u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -319,6 +252,7 @@ public sealed class T01RavanaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -331,6 +265,7 @@ public sealed class T01RavanaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -359,68 +294,7 @@ public sealed class T01RavanaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3742u));
-        }
-    }
-
-    private sealed class TapasyaComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [3728u, 3727u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TapasyaComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3728u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 3f, _startSec, _endSec, 0f, id: 3742u));
         }
     }
 

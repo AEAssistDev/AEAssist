@@ -98,7 +98,14 @@ public sealed class MicaTheMagicalMuModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new DrawComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 38666u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38672u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38667u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38673u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38668u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38674u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38669u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38675u, SdkHazardShape.Rect, 20f, 7f, 0f, 16));
         ActivateComponent(new FlourishingBowComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 38694u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 38695u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
@@ -118,79 +125,6 @@ public sealed class MicaTheMagicalMuModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class DrawComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [38666u, 38672u, 38667u, 38673u, 38668u, 38674u, 38669u, 38675u, 38670u, 38676u, 38671u, 38677u];
-        private static readonly uint[] WatchedOids = [17390u, 17391u, 17392u, 17393u, 17394u, 17395u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DrawComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 38666u));
-        }
     }
 
     private sealed class FlourishingBowComp : EncounterComponent
@@ -250,7 +184,7 @@ public sealed class MicaTheMagicalMuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 38697u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 38697u));
         }
     }
 
@@ -259,6 +193,7 @@ public sealed class MicaTheMagicalMuModule : EncounterModule
         private static readonly uint[] WatchedActions = [38996u, 38997u, 38998u, 38999u, 38687u, 38688u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -271,6 +206,7 @@ public sealed class MicaTheMagicalMuModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -283,6 +219,7 @@ public sealed class MicaTheMagicalMuModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -311,7 +248,7 @@ public sealed class MicaTheMagicalMuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 38996u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 5f, _startSec, _endSec, 0f, id: 38996u));
         }
     }
 }

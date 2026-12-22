@@ -36,7 +36,7 @@ public sealed class D90ForestWoolbackModule : EncounterModule
 
     /// <summary>构造 D90ForestWoolback 副本机制模块并初始化场地边界与初始组件。</summary>
     public D90ForestWoolbackModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(20.835f, 385.705f), 41.025f, 27.375f, 0f))
     {
         OnInitializeComponents();
     }

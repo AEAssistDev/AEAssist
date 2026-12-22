@@ -40,7 +40,7 @@ public sealed class D072MithridatesModule : EncounterModule
 
     /// <summary>构造 D072Mithridates 副本机制模块并初始化场地边界与初始组件。</summary>
     public D072MithridatesModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(200f, 48f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(200f, 68f), 19.426f, 19.426f, new Vector2(200f, 88f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

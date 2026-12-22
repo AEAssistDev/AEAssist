@@ -167,7 +167,7 @@ public sealed class Un5ThordanModule : EncounterModule
         ActivateComponent(new SpiralThrust1Comp(this));
         ActivateComponent(new SwordShieldOfTheHeavensComp(this));
         ActivateComponent(new UnavoidableDamage(this, 35284u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 14u, 35304u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 20f, 0f, false, 14u, 35304u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 6f, false, 0u, 35302u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 35289u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
@@ -217,7 +217,7 @@ public sealed class Un5ThordanModule : EncounterModule
             p.Timeout(65559u, 20.1f, "DPS check").ActivateOnEnter(m => new SpiralThrust1Comp(m));
             p.Timeout(65560u, 6f, "Lines");
             p.Timeout(65561u, 8f, "Adds appear").ActivateOnEnter(m => new SwordShieldOfTheHeavensComp(m));
-            p.Timeout(65562u, 100f, "Adds enrage").ActivateOnEnter(m => new UnavoidableDamage(m, 35284u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 14u, 35304u, 5.1f));
+            p.Timeout(65562u, 100f, "Adds enrage").ActivateOnEnter(m => new UnavoidableDamage(m, 35284u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 20f, 0f, false, 14u, 35304u, 5.1f));
             p.Timeout(65563u, 8f, "ComponentCondition").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 50f, 6f, false, 0u, 35302u, 5.1f));
             p.Timeout(65564u, 2.1f, "Puddles bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 35289u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
             p.Timeout(65565u, 0.9f, "ComponentCondition").ActivateOnEnter(m => new StackSpreadGeneric(m));
@@ -229,7 +229,7 @@ public sealed class Un5ThordanModule : EncounterModule
 
     private sealed class SpiralThrust1Comp : EncounterComponent
     {
-        private static readonly uint[] WatchedActions = [10u];
+        private static readonly uint[] WatchedActions = [35301u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
@@ -284,7 +284,7 @@ public sealed class Un5ThordanModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 10u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35301u));
         }
     }
 
@@ -378,6 +378,7 @@ public sealed class Un5ThordanModule : EncounterModule
 
     private sealed class SpiralThrust2Comp : EncounterComponent
     {
+        private static readonly uint[] WatchedActions = [35301u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
@@ -396,6 +397,32 @@ public sealed class Un5ThordanModule : EncounterModule
             _endSec = 0f;
         }
 
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            for (var i = 0; i < WatchedActions.Length; i++)
+            {
+                if (cast.ActionId != WatchedActions[i])
+                    continue;
+                _active = true;
+                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _startSec = nowSec;
+                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
+                return;
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            for (var i = 0; i < WatchedActions.Length; i++)
+            {
+                if (cast.ActionId == WatchedActions[i])
+                {
+                    _active = false;
+                    return;
+                }
+            }
+        }
+
         public override void Update(in EncounterWorldView world)
         {
             if (_active && world.NowSec > _endSec + 0.15f)
@@ -406,7 +433,7 @@ public sealed class Un5ThordanModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35301u));
         }
     }
 }

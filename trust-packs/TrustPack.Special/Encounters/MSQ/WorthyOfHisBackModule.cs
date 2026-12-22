@@ -85,7 +85,7 @@ public sealed class WorthyOfHisBackModule : EncounterModule
 
     /// <summary>构造 WorthyOfHisBack 副本机制模块并初始化场地边界与初始组件。</summary>
     public WorthyOfHisBackModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-630f, 72f), 24.5f))
     {
         OnInitializeComponents();
     }
@@ -102,14 +102,15 @@ public sealed class WorthyOfHisBackModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 28376u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 25602u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new Exaflare(this, 6f, 25603u, 0u, 6f, 1.1f, 16));
-        ActivateComponent(new EpeaPteroentaComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 25605u, SdkHazardShape.Cone, 20f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 25607u, SdkHazardShape.Cone, 20f, 1.047f, 0f, 16));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 25612u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 15f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 25613u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 15f, DelaySec = 6f, ActionId = 25614u }], 25612u));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 25610u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.393f, 25610u));
         ActivateComponent(new SelfTargetedAoe(this, 25616u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new ChasingAoes(this, 5f, 5f, 2.1f, 25617u, 197u, 5));
         ActivateComponent(new SelfTargetedAoe(this, 28116u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 25619u, 20f, true, false, false));
-        ActivateComponent(new SelfTargetedAoe(this, 25621u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 25621u, SdkHazardShape.Circle, 10f, 0f, 0f, 7));
         ActivateComponent(new SelfTargetedAoe(this, 28392u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
         ActivateComponent(new AddsPriority(this, 13359u, 80));
     }
@@ -194,68 +195,7 @@ public sealed class WorthyOfHisBackModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25597u));
-        }
-    }
-
-    private sealed class EpeaPteroentaComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [25605u, 25607u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public EpeaPteroentaComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25605u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 25f, _startSec, _endSec, id: 25597u));
         }
     }
 }

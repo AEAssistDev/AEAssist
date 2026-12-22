@@ -82,7 +82,7 @@ public sealed class HexapodModule : EncounterModule
 
     /// <summary>构造 Hexapod 副本机制模块并初始化场地边界与初始组件。</summary>
     public HexapodModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -190,7 +190,7 @@ public sealed class HexapodModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43771u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 43771u));
         }
     }
 }

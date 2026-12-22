@@ -91,7 +91,7 @@ public sealed class TheMightiestShieldModule : EncounterModule
 
     /// <summary>构造 TheMightiestShield 副本机制模块并初始化场地边界与初始组件。</summary>
     public TheMightiestShieldModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-191f, 72f), 14.5f))
     {
         OnInitializeComponents();
     }
@@ -112,7 +112,7 @@ public sealed class TheMightiestShieldModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 38610u, SdkHazardShape.Circle, 14f, 0f, 0f, 16));
         ActivateComponent(new Voidzone(this, 3f, 17352u, 0u));
         ActivateComponent(new SelfTargetedAoe(this, 38625u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 38622u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 42f, 4f, false, 0u, 38622u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -131,6 +131,7 @@ public sealed class TheMightiestShieldModule : EncounterModule
         private static readonly uint[] WatchedActions = [38619u, 38711u, 38618u, 38712u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -143,6 +144,7 @@ public sealed class TheMightiestShieldModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -155,6 +157,7 @@ public sealed class TheMightiestShieldModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -183,7 +186,7 @@ public sealed class TheMightiestShieldModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 38619u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 2.356f, _startSec, _endSec, id: 38619u));
         }
     }
 }

@@ -67,7 +67,7 @@ public sealed class CE11ShadowOfDeathHandModule : EncounterModule
 
     /// <summary>构造 CE11ShadowOfDeathHand 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE11ShadowOfDeathHandModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(825f, 640f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -173,7 +173,7 @@ public sealed class CE11ShadowOfDeathHandModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20182u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 30f, _startSec, _endSec, id: 20182u));
         }
     }
 }

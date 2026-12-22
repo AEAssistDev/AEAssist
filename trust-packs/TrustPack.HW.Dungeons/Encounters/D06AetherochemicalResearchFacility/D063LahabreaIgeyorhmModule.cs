@@ -63,7 +63,7 @@ public sealed class D063LahabreaIgeyorhmModule : EncounterModule
 
     /// <summary>构造 D063LahabreaIgeyorhm 副本机制模块并初始化场地边界与初始组件。</summary>
     public D063LahabreaIgeyorhmModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(230f, -181f), 20.26f, 20.26f, new Vector2(230f, -160f), 20f, 1.94f))
     {
         OnInitializeComponents();
     }
@@ -158,7 +158,7 @@ public sealed class D063LahabreaIgeyorhmModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31879u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 5f, 15f, _startSec, _endSec, id: 31879u));
         }
     }
 }

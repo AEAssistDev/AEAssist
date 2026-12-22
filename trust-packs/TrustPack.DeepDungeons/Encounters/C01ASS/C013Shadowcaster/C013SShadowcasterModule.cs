@@ -104,7 +104,7 @@ public sealed class C013SShadowcasterModule : EncounterModule
 
     /// <summary>构造 C013SShadowcaster 副本机制模块并初始化场地边界与初始组件。</summary>
     public C013SShadowcasterModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(289f, -105f), 24.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -112,8 +112,8 @@ public sealed class C013SShadowcasterModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new Cleave(this, 29869u, SdkHazardShape.Cone, 12f, 1.047f));
-        ActivateComponent(new Cleave(this, 30404u, SdkHazardShape.Cone, 12f, 1.047f));
+        ActivateComponent(new Cleave(this, 29869u, SdkHazardShape.Cone, 40f, 0.524f));
+        ActivateComponent(new Cleave(this, 30404u, SdkHazardShape.Cone, 40f, 0.524f));
         ActivateComponent(new SelfTargetedAoe(this, 29857u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 30399u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new C013NShadowcasterComp(this));
@@ -122,13 +122,16 @@ public sealed class C013SShadowcasterModule : EncounterModule
         ActivateComponent(new SBlazingBenificeComp(this));
         ActivateComponent(new C013NShadowcasterStatesComp(this));
         ActivateComponent(new C013SShadowcasterStatesComp(this));
-        ActivateComponent(new CastShadowComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 29852u, SdkHazardShape.Cone, 65f, 0.262f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30397u, SdkHazardShape.Cone, 65f, 0.262f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29854u, SdkHazardShape.Cone, 65f, 0.262f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30398u, SdkHazardShape.Cone, 65f, 0.262f, 0f, 16));
         ActivateComponent(new CrypticFlamesComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new CastCounter(this, 0u));
-        ActivateComponent(new CastCounter(this, 0u));
-        ActivateComponent(new CastCounter(this, 0u));
-        ActivateComponent(new CastCounter(this, 0u));
+        ActivateComponent(new CastCounter(this, 30413u));
+        ActivateComponent(new CastCounter(this, 30413u));
+        ActivateComponent(new CastCounter(this, 30413u));
+        ActivateComponent(new CastCounter(this, 30413u));
         ActivateComponent(new PortalsAOEComp(this));
         ActivateComponent(new NPortalsBurnComp(this));
         ActivateComponent(new SPortalsBurnComp(this));
@@ -466,67 +469,6 @@ public sealed class C013SShadowcasterModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class CastShadowComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [29852u, 30397u, 29854u, 30398u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public CastShadowComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29852u));
         }
     }
 

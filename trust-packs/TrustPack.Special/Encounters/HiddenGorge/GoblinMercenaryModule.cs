@@ -47,7 +47,7 @@ public sealed class GoblinMercenaryModule : EncounterModule
 
     /// <summary>构造 GoblinMercenary 副本机制模块并初始化场地边界与初始组件。</summary>
     public GoblinMercenaryModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, -124.5f), 16f, 16f, 0f))
     {
         OnInitializeComponents();
     }
@@ -61,7 +61,7 @@ public sealed class GoblinMercenaryModule : EncounterModule
         ActivateComponent(new Knockback(this, 14568u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 14559u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 14560u, 15f, true, false, false));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 14563u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Rect, 32f, 3f, 14563u));
     }
 
     /// <inheritdoc />
@@ -132,7 +132,7 @@ public sealed class GoblinMercenaryModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14567u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 14567u));
         }
     }
 }

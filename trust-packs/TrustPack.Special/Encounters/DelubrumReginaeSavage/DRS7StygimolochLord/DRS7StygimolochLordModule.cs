@@ -83,7 +83,7 @@ public sealed class DRS7StygimolochLordModule : EncounterModule
 
     /// <summary>构造 DRS7StygimolochLord 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRS7StygimolochLordModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-416f, -184f), 34.5f, 34.5f, new Vector2(-416f, -219f), 20f, 1.4f))
     {
         OnInitializeComponents();
     }
@@ -91,7 +91,7 @@ public sealed class DRS7StygimolochLordModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new RapidBoltsAOEComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 22478u, 5f, 16));
         ActivateComponent(new BorderComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 22469u, SdkHazardShape.Donut, 30f, 25f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 22470u, SdkHazardShape.Donut, 17f, 12f, 0f, 16));
@@ -151,7 +151,7 @@ public sealed class DRS7StygimolochLordModule : EncounterModule
             p.Timeout(196614u, 5f, "Baited puddles");
             p.CastStart(196615u, 22477u, 5f, "CastStart").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(196616u, 5f, "Baited puddles");
-            p.CastStart(196617u, 22485u, 5f, "Cast").ActivateOnEnter(m => new CrushingHoofComp(m));
+            p.CastStart(196617u, 22485u, 5f, "Cast").ActivateOnEnter(m => new LocationTargetedAoe(m, 22486u, 25f, 16));
             p.Timeout(196618u, 1f, "Baited proximity");
             p.CastStart(196619u, 22479u, 3f, "Cone 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 22481u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
             p.Timeout(196620u, 2f, "Cone 2");
@@ -164,67 +164,6 @@ public sealed class DRS7StygimolochLordModule : EncounterModule
             p.Timeout(196627u, 100f, "SimpleState").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class RapidBoltsAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [22478u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public RapidBoltsAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22478u));
-        }
     }
 
     private sealed class BorderComp : EncounterComponent
@@ -285,67 +224,6 @@ public sealed class DRS7StygimolochLordModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22467u));
-        }
-    }
-
-    private sealed class CrushingHoofComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [22486u, 22485u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public CrushingHoofComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22486u));
         }
     }
 }

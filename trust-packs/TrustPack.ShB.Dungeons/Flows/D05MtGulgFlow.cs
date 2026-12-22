@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ShbDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D05MtGulg（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D05MtGulg（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(822u, "d05mt_gulg", ContentFinderConditionId = 659u, MinLevel = 79, MaxLevel = 80, SupportsTrust = true, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D05MtGulgFlow : DungeonFlowModule
 {
@@ -28,25 +28,68 @@ public sealed class D05MtGulgFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
             .AddPull("pull_1", new Vector3(296.189f, -78.382f, 92.284f), PullPolicy.NpcTankLead)
-            .AddBoss<D050ForgivenPrejudiceModule>("boss_1_d050forgiven_prejudice", 10482u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 30f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d050forgiven_prejudice")
-            .AddPull("pull_2", new Vector3(327.027f, -80.209f, 33.593f), PullPolicy.NpcTankLead)
-            .AddBoss<D051ForgivenCrueltyModule>("boss_2_d051forgiven_cruelty", 10186u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(208f, -170f), 1.25f, 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d051forgiven_cruelty")
-            .AddPull("pull_3", new Vector3(353.331f, -62.028f, -123.302f), PullPolicy.NpcTankLead)
-            .AddBoss<D052ForgivenApathyModule>("boss_3_d052forgiven_apathy", 10480u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d052forgiven_apathy")
-            .AddPull("pull_4", new Vector3(209.433f, -48.272f, -169.389f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(336.993f, -76.276f, -43.868f), PullPolicy.NpcTankLead)
+            .AddBoss<D050ForgivenPrejudiceModule>("boss_1_d050forgiven_prejudice", 10482u, SdkArenaBounds.Circle(new Vector2(187.983f, -170.121f), 19.3f), new Vector3(187.983f, 0f, -170.121f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d050forgiven_prejudice")
+            .AddPull("pull_3", new Vector3(124.357f, -46.628f, -186.716f), PullPolicy.NpcTankLead)
+            .AddPull("pull_4", new Vector3(-124.395f, 191.794f, -194.153f), PullPolicy.NpcTankLead)
+            .AddPull("pull_5", new Vector3(-191.102f, 194f, 100.251f), PullPolicy.NpcTankLead)
+            .AddBoss<D051ForgivenCrueltyModule>("boss_2_d051forgiven_cruelty", 10186u, SdkArenaBounds.CustomDiff(new Vector2(188f, -170f), 19.5f, 19.5f, new Vector2(168f, -170f), 1.25f, 20f), new Vector3(188f, 0f, -170f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d051forgiven_cruelty")
+            .AddPull("pull_before_boss_3", new Vector3(-185.55f, 0f, -92.25f), PullPolicy.NpcTankLead)
+            .AddBoss<D052ForgivenApathyModule>("boss_3_d052forgiven_apathy", 10480u, SdkArenaBounds.ConvexPolygon([new Vector2(-207f, -110.6f), new Vector2(-204.15f, -117.3f), new Vector2(-199.1f, -124.8f), new Vector2(-176f, -138.1f), new Vector2(-164.1f, -118.5f), new Vector2(-198.8f, -98.4f)]), new Vector3(-185.55f, 0f, -118.25f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d052forgiven_apathy")
+            .AddPull("pull_before_boss_4", new Vector3(-240f, 0f, -29.5f), PullPolicy.NpcTankLead)
             .AddBoss<D053ForgivenWhimsyModule>("boss_4_d053forgiven_whimsy", 10188u, SdkArenaBounds.Rect(new Vector2(-240f, -50f), 14.5f, 14.5f, 0f), new Vector3(-240f, 0f, -50f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d053forgiven_whimsy")
-            .AddPull("pull_5", new Vector3(13.089f, -31.731f, -202.516f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_5", new Vector3(-240f, 0f, 196.95f), PullPolicy.NpcTankLead)
             .AddBoss<D054ForgivenRevelryModule>("boss_5_d054forgiven_revelry", 10483u, SdkArenaBounds.Rect(new Vector2(-240f, 176.3f), 14.65f, 14.4f, 0f), new Vector3(-240f, 0f, 176.3f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d054forgiven_revelry")
-            .AddPull("pull_6", new Vector3(-287.713f, 194f, 44.708f), PullPolicy.NpcTankLead)
-            .AddPull("pull_7", new Vector3(-191.102f, 194f, 100.251f), PullPolicy.NpcTankLead)
-            .AddPull("pull_8", new Vector3(292.682f, -79.944f, 127.177f), PullPolicy.NpcTankLead)
-            .AddPull("pull_9", new Vector3(-3.617f, -31f, -196.426f), PullPolicy.NpcTankLead)
-            .AddPull("pull_10", new Vector3(-288.242f, 194f, 84.878f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_6", new Vector3(-240f, 0f, 257.5f), PullPolicy.NpcTankLead)
             .AddBoss<D055ForgivenObscenityModule>("boss_6_d055forgiven_obscenity", 10190u, SdkArenaBounds.Rect(new Vector2(-240f, 237f), 14.5f, 19.5f, 0f), new Vector3(-240f, 0f, 237f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d055forgiven_obscenity");
     }
 }

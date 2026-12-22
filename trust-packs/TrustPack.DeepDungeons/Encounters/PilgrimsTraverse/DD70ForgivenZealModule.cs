@@ -65,7 +65,7 @@ public sealed class DD70ForgivenZealModule : EncounterModule
 
     /// <summary>构造 DD70ForgivenZeal 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD70ForgivenZealModule()
-        : base(SdkArenaBounds.Circle(new Vector2(-300f, -300f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-300f, -300f), 10.002f))
     {
         OnInitializeComponents();
     }
@@ -73,7 +73,11 @@ public sealed class DD70ForgivenZealModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new OctupleSwipeComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 43437u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43434u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43436u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43435u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43433u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43429u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new BrutalHaloComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 43412u, SdkHazardShape.Rect, 5f, 5f, 0f, 16));
@@ -104,67 +108,6 @@ public sealed class DD70ForgivenZealModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class OctupleSwipeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [43437u, 43434u, 43436u, 43435u, 43433u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public OctupleSwipeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43437u));
-        }
     }
 
     private sealed class BrutalHaloComp : EncounterComponent
@@ -236,7 +179,7 @@ public sealed class DD70ForgivenZealModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43418u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 3f, 20f, _startSec, _endSec, id: 43418u));
         }
     }
 }

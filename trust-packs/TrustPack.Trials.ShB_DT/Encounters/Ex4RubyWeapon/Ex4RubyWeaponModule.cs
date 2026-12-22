@@ -169,6 +169,7 @@ public sealed class Ex4RubyWeaponModule : EncounterModule
         private static readonly uint[] WatchedOids = [2010962u, 2010964u, 2010963u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -181,6 +182,7 @@ public sealed class Ex4RubyWeaponModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -193,6 +195,7 @@ public sealed class Ex4RubyWeaponModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -232,7 +235,7 @@ public sealed class Ex4RubyWeaponModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 19105u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 6f, 15f, _startSec, _endSec, 0f, id: 19105u));
         }
     }
 }

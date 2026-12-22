@@ -81,8 +81,8 @@ public sealed class Ex2GarudaModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 1384u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 1555u, SdkHazardShape.Circle, 6.5f, 0f, 0f, 16));
         ActivateComponent(new SpinyShieldComp(this));
-        ActivateComponent(new LineOfSightAoe(this, 0u, 60f, 0u));
-        ActivateComponent(new LineOfSightAoe(this, 0u, 60f, 0u));
+        ActivateComponent(new LineOfSightAoe(this, 1761u, 31.7f, 0u));
+        ActivateComponent(new LineOfSightAoe(this, 1761u, 31.7f, 0u));
     }
 
     /// <inheritdoc />
@@ -101,97 +101,36 @@ public sealed class Ex2GarudaModule : EncounterModule
         });
         builder.Phase("P2", p =>
         {
-            p.Timeout(131072u, 8f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Circle, 1569f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Circle, 1568f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
+            p.Timeout(131072u, 8f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
             p.Timeout(131073u, 8f, "Reappear");
             p.CastStart(131074u, 1554u, 0.6f, "Raidwide");
-            p.Timeout(131075u, 8f, "Disappear").ActivateOnEnter(m => new EyeOfTheStormComp(m)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16));
+            p.Timeout(131075u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1671u, SdkHazardShape.Donut, 25f, 12f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16));
             p.Timeout(131076u, 8f, "Reappear");
             p.CastStart(131077u, 1384u, 0.6f, "Raidwide");
             p.Timeout(131078u, 8f, "Disappear");
             p.Timeout(131079u, 8f, "Reappear");
-            p.Timeout(131080u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1777u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Circle, 1569f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Circle, 1568f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
+            p.Timeout(131080u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1777u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
             p.Timeout(131081u, 8f, "Reappear");
             p.CastStart(131082u, 1554u, 0.6f, "Raidwide");
-            p.Timeout(131083u, 8f, "Disappear").ActivateOnEnter(m => new EyeOfTheStormComp(m)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16));
+            p.Timeout(131083u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1671u, SdkHazardShape.Donut, 25f, 12f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16));
             p.Timeout(131084u, 8f, "Reappear");
             p.CastStart(131085u, 1384u, 0.6f, "Raidwide");
             p.Timeout(131086u, 8f, "Disappear");
             p.Timeout(131087u, 8f, "Reappear");
-            p.Timeout(131088u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1777u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Circle, 1569f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Circle, 1568f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
+            p.Timeout(131088u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1777u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
             p.Timeout(131089u, 8f, "Reappear");
             p.CastStart(131090u, 1554u, 0.6f, "Raidwide");
-            p.Timeout(131091u, 8f, "Disappear").ActivateOnEnter(m => new EyeOfTheStormComp(m)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16));
+            p.Timeout(131091u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1671u, SdkHazardShape.Donut, 25f, 12f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16));
             p.Timeout(131092u, 8f, "Reappear");
             p.CastStart(131093u, 1384u, 0.6f, "Raidwide");
             p.Timeout(131094u, 8f, "Disappear");
             p.Timeout(131095u, 8f, "Reappear");
-            p.Timeout(131096u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1777u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Circle, 1569f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Circle, 1568f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
+            p.Timeout(131096u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1777u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.7f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1380u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 1553u, SdkHazardShape.Cone, 11.36f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1382u, SdkHazardShape.Cone, 11.7f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1549u, SdkHazardShape.Circle, 5f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 1552u));
             p.Timeout(131097u, 8f, "Reappear");
             p.CastStart(131098u, 1554u, 0.6f, "Raidwide");
             p.Timeout(131099u, 8f, "SimpleState").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class EyeOfTheStormComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [1671u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public EyeOfTheStormComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1671u));
-        }
     }
 
     private sealed class Ex2GarudaAIComp : EncounterComponent

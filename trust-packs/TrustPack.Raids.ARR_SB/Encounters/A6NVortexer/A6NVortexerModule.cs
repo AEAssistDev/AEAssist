@@ -77,7 +77,7 @@ public sealed class A6NVortexerModule : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 5926u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 5928u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 5928u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 5928u, 20f, true, false, false));
         ActivateComponent(new StackWithIcon(this, 68u, 5924u, 8f, 21f, 3, 8));
         ActivateComponent(new SpreadFromIcon(this, 67u, 5927u, 6f, 5.2f));
         ActivateComponent(new LineOfSightAoe(this, 5922u, 80f, 5585u));

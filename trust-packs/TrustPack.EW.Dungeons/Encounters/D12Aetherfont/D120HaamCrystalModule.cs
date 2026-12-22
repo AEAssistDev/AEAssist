@@ -36,7 +36,7 @@ public sealed class D120HaamCrystalModule : EncounterModule
 
     /// <summary>构造 D120HaamCrystal 副本机制模块并初始化场地边界与初始组件。</summary>
     public D120HaamCrystalModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(382.715f, -112.505f), 32.095f, 46.815f, 0f))
     {
         OnInitializeComponents();
     }

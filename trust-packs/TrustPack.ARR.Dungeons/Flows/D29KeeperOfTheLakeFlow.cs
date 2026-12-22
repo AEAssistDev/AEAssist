@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D29KeeperOfTheLake（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D29KeeperOfTheLake（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1063u, "d29keeper_of_the_lake", ContentFinderConditionId = 32u, MinLevel = 50, MaxLevel = 50, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D29KeeperOfTheLakeFlow : DungeonFlowModule
 {
@@ -20,26 +20,70 @@ public sealed class D29KeeperOfTheLakeFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
             .AddPull("pull_1", new Vector3(216.816f, 0.796f, -102.926f), PullPolicy.NpcTankLead)
-            .AddPull("pull_2", new Vector3(171.043f, 3.496f, -66.778f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(158.979f, 5.756f, -42.513f), PullPolicy.NpcTankLead)
+            .AddPull("pull_3", new Vector3(40.268f, 24.381f, -28.949f), PullPolicy.NpcTankLead)
             .AddBoss<D291EinhanderModule>("boss_1_d291einhander", 14631u, SdkArenaBounds.CustomDiff(new Vector2(18.75f, -16.95f), 19.5f, 19.5f, new Vector2(1f, -8.1f), 20f, 1.4f), new Vector3(18.75f, 0f, -16.95f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d291einhander")
-            .AddPull("pull_3", new Vector3(163.958f, 5.411f, -50.253f), PullPolicy.NpcTankLead)
-            .AddPull("pull_4", new Vector3(112.553f, 8.026f, -45.994f), PullPolicy.NpcTankLead)
-            .AddBoss<D292MagitekGunshipModule>("boss_2_d292magitek_gunship", 3688u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d292magitek_gunship")
-            .AddPull("pull_5", new Vector3(95.193f, 9.955f, -54.662f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(40.268f, 24.381f, -28.949f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_2", new Vector3(8.565f, 0f, -124.18f), PullPolicy.NpcTankLead)
+            .AddBoss<D292MagitekGunshipModule>("boss_2_d292magitek_gunship", 3688u, SdkArenaBounds.Rect(new Vector2(8.565f, -149.745f), 19.565f, 18.135f, 0f), new Vector3(8.565f, 0f, -149.745f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d292magitek_gunship")
+            .AddTransition("keeper_airship_shortcut", TransitionKind.Shortcut, new Vector3(0f, 0f, -95f), interactDataId: 0u, expectedTargetPos: new Vector3(0f, 15f, -140f), timeoutSec: 15f)
+            .AddPull("pull_before_boss_3", new Vector3(-40.8f, 0f, -53.4f), PullPolicy.NpcTankLead)
             .AddBoss<D293MidgardsormrModule>("boss_3_d293midgardsormr", 14634u, SdkArenaBounds.CustomDiff(new Vector2(-40.8f, -78.2f), 18.8f, 18.8f, new Vector2(-40.787f, -59.416f), 20f, 1.25f), new Vector3(-40.8f, 0f, -78.2f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d293midgardsormr");
     }
 }

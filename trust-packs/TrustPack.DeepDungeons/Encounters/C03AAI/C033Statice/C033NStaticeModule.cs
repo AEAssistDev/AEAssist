@@ -155,7 +155,7 @@ public sealed class C033NStaticeModule : EncounterModule
 
     /// <summary>构造 C033NStatice 副本机制模块并初始化场地边界与初始组件。</summary>
     public C033NStaticeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-200f, 0f), 20f))
     {
         OnInitializeComponents();
     }
@@ -163,11 +163,11 @@ public sealed class C033NStaticeModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new Knockback(this, 35150u, 15f, true, false, false));
-        ActivateComponent(new Knockback(this, 35179u, 15f, true, false, false));
+        ActivateComponent(new Knockback(this, 35150u, 13f, true, false, false));
+        ActivateComponent(new Knockback(this, 35179u, 13f, true, false, false));
         ActivateComponent(new ForcedMarch(this, 3538u, 3539u, 3540u, 3541u, 12f));
-        ActivateComponent(new SelfTargetedAoe(this, 35158u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35187u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35158u, SdkHazardShape.Donut, 12f, 6f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35187u, SdkHazardShape.Donut, 12f, 6f, 0f, 16));
         ActivateComponent(new C033SStaticeComp(this));
         ActivateComponent(new C033NStaticeStatesComp(this));
         ActivateComponent(new C033SStaticeStatesComp(this));
@@ -180,8 +180,8 @@ public sealed class C033NStaticeModule : EncounterModule
         ActivateComponent(new RingARingOExplosionsComp(this));
         ActivateComponent(new TrickReloadComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new SelfTargetedAoe(this, 35148u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35177u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35148u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35177u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
     }
 
     /// <inheritdoc />
@@ -451,6 +451,7 @@ public sealed class C033NStaticeModule : EncounterModule
         private static readonly uint[] WatchedActions = [35154u, 35183u, 35321u, 35323u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -463,6 +464,7 @@ public sealed class C033NStaticeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -475,6 +477,7 @@ public sealed class C033NStaticeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -503,7 +506,7 @@ public sealed class C033NStaticeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35154u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 2.5f, _startSec, _endSec, -8f, id: 35154u));
         }
     }
 
@@ -656,7 +659,7 @@ public sealed class C033NStaticeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35165u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 35165u));
         }
     }
 

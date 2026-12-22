@@ -47,7 +47,7 @@ public sealed class D091RoseGardenModule : EncounterModule
 
     /// <summary>构造 D091RoseGarden 副本机制模块并初始化场地边界与初始组件。</summary>
     public D091RoseGardenModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -82.146f), 19.5f, 19.5f, new Vector2(18.221f, -90.993f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -55,7 +55,7 @@ public sealed class D091RoseGardenModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 5230u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 24.775f, 0.785f, 5230u));
         ActivateComponent(new EarthyBreathComp(this));
         ActivateComponent(new Voidzone(this, 5f, 2006584u, 0u));
         ActivateComponent(new SelfTargetedAoe(this, 5333u, SdkHazardShape.Cone, 24.775f, 0.785f, 0f, 16));
@@ -78,6 +78,7 @@ public sealed class D091RoseGardenModule : EncounterModule
         private static readonly uint[] WatchedActions = [5316u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -90,6 +91,7 @@ public sealed class D091RoseGardenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -102,6 +104,7 @@ public sealed class D091RoseGardenModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -130,7 +133,7 @@ public sealed class D091RoseGardenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5316u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 7.5f, 0.262f, _startSec, _endSec, id: 5316u));
         }
     }
 }

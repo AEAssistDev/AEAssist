@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.HwDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D13SohrKhai（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D13SohrKhai（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1112u, "d13sohr_khai", ContentFinderConditionId = 171u, MinLevel = 60, MaxLevel = 60, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D13SohrKhaiFlow : DungeonFlowModule
 {
@@ -25,21 +25,65 @@ public sealed class D13SohrKhaiFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D130BlizzardDragonModule>("boss_1_d130blizzard_dragon", 5650u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d130blizzard_dragon")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D130CloudGardenerModule>("boss_2_d130cloud_gardener", 5636u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d130cloud_gardener")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D130KargasModule>("boss_3_d130kargas", 5646u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d130kargas")
-            .AddPull("pull_before_boss_4", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D131ChieftainMoglinModule>("boss_4_d131chieftain_moglin", 5627u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-400f, -178f), 20f, 1.05f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d131chieftain_moglin")
-            .AddPull("pull_before_boss_5", new Vector3(400f, 0f, 106.866f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(436.425f, 0f, -184.245f), PullPolicy.NpcTankLead)
+            .AddBoss<D130BlizzardDragonModule>("boss_1_d130blizzard_dragon", 5650u, SdkArenaBounds.Rect(new Vector2(436.425f, -205.93f), 15.685f, 17.74f, 0f), new Vector3(436.425f, 0f, -205.93f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d130blizzard_dragon")
+            .AddPull("pull_before_boss_2", new Vector3(-400.01f, 0f, 112.875f), PullPolicy.NpcTankLead)
+            .AddBoss<D130CloudGardenerModule>("boss_2_d130cloud_gardener", 5636u, SdkArenaBounds.Rect(new Vector2(-400.01f, 90.185f), 16.69f, 9.655f, 0f), new Vector3(-400.01f, 0f, 90.185f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d130cloud_gardener")
+            .AddPull("pull_before_boss_3", new Vector3(393.475f, 0f, 276.685f), PullPolicy.NpcTankLead)
+            .AddBoss<D130KargasModule>("boss_3_d130kargas", 5646u, SdkArenaBounds.Rect(new Vector2(393.475f, 250.685f), 23.725f, 94.685f, 0f), new Vector3(393.475f, 0f, 250.685f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d130kargas")
+            .AddPull("pull_before_boss_4", new Vector3(-400f, 0f, -132.567f), PullPolicy.NpcTankLead)
+            .AddBoss<D131ChieftainMoglinModule>("boss_4_d131chieftain_moglin", 5627u, SdkArenaBounds.CustomDiff(new Vector2(-400f, -158.04f), 19.473f, 19.473f, new Vector2(-400f, -138f), 20f, 1.05f), new Vector3(-400f, 0f, -158.04f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d131chieftain_moglin")
+            .AddPull("pull_before_boss_5", new Vector3(400f, 0f, 114.666f), PullPolicy.NpcTankLead)
             .AddBoss<D132PoqhirajModule>("boss_5_d132poqhiraj", 5468u, SdkArenaBounds.Rect(new Vector2(400f, 104.166f), 4.5f, 19.75f, 0f), new Vector3(400f, 0f, 104.166f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d132poqhiraj")
-            .AddPull("pull_before_boss_6", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D133HraesvelgrModule>("boss_6_d133hraesvelgr", 15639u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d133hraesvelgr");
+            .AddPull("pull_before_boss_6", new Vector3(400f, 0f, -374.5f), PullPolicy.NpcTankLead)
+            .AddBoss<D133HraesvelgrModule>("boss_6_d133hraesvelgr", 15639u, SdkArenaBounds.Circle(new Vector2(400f, -400f), 19.5f), new Vector3(400f, 0f, -400f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d133hraesvelgr");
     }
 }

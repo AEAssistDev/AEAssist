@@ -37,7 +37,7 @@ public sealed class D150XelphatolSkycallerModule : EncounterModule
 
     /// <summary>构造 D150XelphatolSkycaller 副本机制模块并初始化场地边界与初始组件。</summary>
     public D150XelphatolSkycallerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(362.745f, -400.815f), 14.495f, 13.945f, 0f))
     {
         OnInitializeComponents();
     }

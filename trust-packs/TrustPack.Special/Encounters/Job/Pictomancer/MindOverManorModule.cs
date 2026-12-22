@@ -38,7 +38,7 @@ public sealed class MindOverManorModule : EncounterModule
 
     /// <summary>构造 MindOverManor 副本机制模块并初始化场地边界与初始组件。</summary>
     public MindOverManorModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(3.82f, 0.11f), 27.58f, 19.29f, 0f))
     {
         OnInitializeComponents();
     }

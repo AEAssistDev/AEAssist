@@ -61,7 +61,7 @@ public sealed class A12ThanatosModule : EncounterModule
 
     /// <summary>构造 A12Thanatos 副本机制模块并初始化场地边界与初始组件。</summary>
     public A12ThanatosModule()
-        : base(SdkArenaBounds.Rect(new Vector2(470f, 280f), 15f, 6.5f, 0f))
+        : base(SdkArenaBounds.Circle(new Vector2(440f, 280f), 30f))
     {
         OnInitializeComponents();
     }

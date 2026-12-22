@@ -140,7 +140,7 @@ public sealed class A14NaldthalModule : EncounterModule
 
     /// <summary>构造 A14Naldthal 副本机制模块并初始化场地边界与初始组件。</summary>
     public A14NaldthalModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(750f, -750f), 29f))
     {
         OnInitializeComponents();
     }
@@ -151,7 +151,7 @@ public sealed class A14NaldthalModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 28904u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 28905u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 28961u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 29645u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 29645u, 5.1f));
         ActivateComponent(new StackWithCastTargets(this, 28959u, 6f, 8, 8));
         ActivateComponent(new SharedTankbuster(this, 28955u, 6f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 3f, 0f, true, 0u, 28957u, 5.1f));
@@ -270,7 +270,7 @@ public sealed class A14NaldthalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29607u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 29607u));
         }
     }
 
@@ -426,7 +426,7 @@ public sealed class A14NaldthalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -436,6 +436,7 @@ public sealed class A14NaldthalModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [3558u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -448,6 +449,7 @@ public sealed class A14NaldthalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -460,6 +462,7 @@ public sealed class A14NaldthalModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -502,7 +505,7 @@ public sealed class A14NaldthalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29561u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 50f, _startSec, _endSec, 0f, id: 29561u));
         }
     }
 }

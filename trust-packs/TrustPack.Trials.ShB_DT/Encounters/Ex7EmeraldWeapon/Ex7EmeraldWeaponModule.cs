@@ -103,9 +103,9 @@ public sealed class Ex7EmeraldWeaponModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 21891u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21892u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21974u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 21891u, 18f, true, true, false));
-        ActivateComponent(new Knockback(this, 21892u, 18f, true, true, false));
-        ActivateComponent(new Knockback(this, 21974u, 18f, true, true, false));
+        ActivateComponent(new Knockback(this, 21891u, 18f, true, false, false));
+        ActivateComponent(new Knockback(this, 21892u, 18f, true, false, false));
+        ActivateComponent(new Knockback(this, 21974u, 18f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 21894u, SdkHazardShape.Rect, 50f, 12.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21895u, SdkHazardShape.Rect, 50f, 12.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21896u, SdkHazardShape.Rect, 50f, 12.5f, 0f, 16));
@@ -129,7 +129,7 @@ public sealed class Ex7EmeraldWeaponModule : EncounterModule
         ActivateComponent(new CastHint(this, 21909u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 21930u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 21931u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 21977u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.262f, false, 0u, 21977u, 5.1f));
     }
 
     /// <inheritdoc />

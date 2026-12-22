@@ -177,7 +177,7 @@ public sealed class O10NMidgardsormrModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 12743u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 14f, _startSec, _endSec, id: 12743u));
         }
     }
 
@@ -299,7 +299,7 @@ public sealed class O10NMidgardsormrModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13872u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 13872u));
         }
     }
 }

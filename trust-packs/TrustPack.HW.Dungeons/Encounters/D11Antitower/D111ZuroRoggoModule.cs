@@ -52,7 +52,7 @@ public sealed class D111ZuroRoggoModule : EncounterModule
 
     /// <summary>构造 D111ZuroRoggo 副本机制模块并初始化场地边界与初始组件。</summary>
     public D111ZuroRoggoModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-365f, -270f), 20f, 2.01f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-365f, -250f), 19.406f, 19.406f, new Vector2(-365f, -230f), 20f, 2.01f))
     {
         OnInitializeComponents();
     }
@@ -63,7 +63,7 @@ public sealed class D111ZuroRoggoModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 5538u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 5979u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 5977u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new OdiousCroakComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 5540u, SdkHazardShape.Cone, 14f, 1.047f, 0f, 16));
         ActivateComponent(new DiscordantHarmonyComp(this));
         ActivateComponent(new CastHint(this, 5539u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CleansableDebuff(this, 3513u));
@@ -79,67 +79,6 @@ public sealed class D111ZuroRoggoModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class OdiousCroakComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [5540u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public OdiousCroakComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5540u));
-        }
     }
 
     private sealed class DiscordantHarmonyComp : EncounterComponent

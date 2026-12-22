@@ -62,7 +62,7 @@ public sealed class D041SerAdelphelModule : EncounterModule
 
     /// <summary>构造 D041SerAdelphel 副本机制模块并初始化场地边界与初始组件。</summary>
     public D041SerAdelphelModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 19.5f, 19.5f, new Vector2(-21f, -100f), 20f, 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -100f), 19.5f, 19.5f, new Vector2(0f, -120f), 20f, 1.75f))
     {
         OnInitializeComponents();
     }

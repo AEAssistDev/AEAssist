@@ -76,7 +76,7 @@ public sealed class CE54NeverCryWolfModule : EncounterModule
         ActivateComponent(new Knockback(this, 23586u, 40f, true, false, false));
         ActivateComponent(new LineOfSightAoe(this, 23588u, 80f, 12702u));
         ActivateComponent(new ThermalGustComp(this));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 23590u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 40f, 0.175f, 23590u));
         ActivateComponent(new SelfTargetedAoe(this, 23594u, SdkHazardShape.Donut, 40f, 10f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23596u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23601u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -100,6 +100,7 @@ public sealed class CE54NeverCryWolfModule : EncounterModule
         private static readonly uint[] WatchedOids = [12703u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -112,6 +113,7 @@ public sealed class CE54NeverCryWolfModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -124,6 +126,7 @@ public sealed class CE54NeverCryWolfModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -163,7 +166,7 @@ public sealed class CE54NeverCryWolfModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23589u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 2f, _startSec, _endSec, 0f, id: 23589u));
         }
     }
 }

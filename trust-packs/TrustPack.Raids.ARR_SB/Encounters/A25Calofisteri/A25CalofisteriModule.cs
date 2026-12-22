@@ -89,7 +89,7 @@ public sealed class A25CalofisteriModule : EncounterModule
 
     /// <summary>构造 A25Calofisteri 副本机制模块并初始化场地边界与初始组件。</summary>
     public A25CalofisteriModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -34f), 29.5f, 29.5f, new Vector2(-300f, -4.262f), 16.5f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -107,7 +107,13 @@ public sealed class A25CalofisteriModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 6169u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 6171u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 6174u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
-        ActivateComponent(new HaircutComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 6176u, SdkHazardShape.Cone, 65.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 6154u, SdkHazardShape.Cone, 65.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 6158u, SdkHazardShape.Cone, 65.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 6157u, SdkHazardShape.Cone, 65.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 6161u, SdkHazardShape.Cone, 65.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 6155u, SdkHazardShape.Cone, 65.5f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 6159u, SdkHazardShape.Cone, 65.5f, 1.571f, 0f, 16));
         ActivateComponent(new Cleave(this, 6175u, SdkHazardShape.Cone, 15.5f, 0.785f));
         ActivateComponent(new LivingLocksComp(this));
         ActivateComponent(new AddsPriority(this, 5736u, 80));
@@ -122,67 +128,6 @@ public sealed class A25CalofisteriModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class HaircutComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [6176u, 6154u, 6158u, 6157u, 6161u, 6155u, 6159u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public HaircutComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6176u));
-        }
     }
 
     private sealed class LivingLocksComp : EncounterComponent
@@ -254,7 +199,7 @@ public sealed class A25CalofisteriModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6178u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 5f, 15f, _startSec, _endSec, id: 6178u));
         }
     }
 }

@@ -59,7 +59,7 @@ public sealed class SugrivaModule : EncounterModule
         ActivateComponent(new Knockback(this, 27219u, 15f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 27221u, SdkHazardShape.Donut, 30f, 14f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 27222u, SdkHazardShape.Circle, 17f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 8f, 1.047f, true, 0u, 27223u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 8f, 1.047f, false, 0u, 27223u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 27224u, SdkHazardShape.Cone, 8f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 27225u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 27226u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));

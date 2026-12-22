@@ -63,7 +63,7 @@ public sealed class C020NTrash1Module : EncounterModule
 
     /// <summary>构造 C020NTrash1 副本机制模块并初始化场地边界与初始组件。</summary>
     public C020NTrash1Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -71,28 +71,28 @@ public sealed class C020NTrash1Module : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 34391u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34409u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34390u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34408u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 0f, false, 0u, 34387u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 0f, false, 0u, 34405u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 34391u, SdkHazardShape.Cone, 12f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34409u, SdkHazardShape.Cone, 12f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34390u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34408u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 3.5f, false, 0u, 34387u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 3.5f, false, 0u, 34405u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 34388u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 34406u, 4, "raidwide"));
-        ActivateComponent(new SelfTargetedAoe(this, 34389u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34407u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34437u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34440u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34438u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34441u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34389u, SdkHazardShape.Donut, 30f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34407u, SdkHazardShape.Donut, 30f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34437u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34440u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34438u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34441u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34395u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34413u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34394u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34412u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new StackWithCastTargets(this, 34392u, 6f, 2, 8));
-        ActivateComponent(new StackWithCastTargets(this, 34410u, 6f, 2, 8));
-        ActivateComponent(new Knockback(this, 34393u, 15f, true, false, false));
-        ActivateComponent(new Knockback(this, 34411u, 15f, true, false, false));
+        ActivateComponent(new SelfTargetedAoe(this, 34394u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34412u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new StackWithCastTargets(this, 34392u, 8f, 4, 4));
+        ActivateComponent(new StackWithCastTargets(this, 34410u, 8f, 4, 4));
+        ActivateComponent(new Knockback(this, 34393u, 25f, true, false, false));
+        ActivateComponent(new Knockback(this, 34411u, 25f, true, false, false));
         ActivateComponent(new C020NTrash1StatesComp(this));
         ActivateComponent(new C020STrash1StatesComp(this));
         ActivateComponent(new C020STrash1Comp(this));

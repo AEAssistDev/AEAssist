@@ -94,7 +94,7 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
 
     /// <summary>构造 FTB3MarbleDragon 副本机制模块并初始化场地边界与初始组件。</summary>
     public FTB3MarbleDragonModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-337f, 197.413f), 11f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-337f, 157f), 39.5f, 39.5f, new Vector2(-337f, 116.853f), 11f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -107,7 +107,7 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 40652u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 30693u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16));
-        ActivateComponent(new DraconiformMotionBaitComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 30657u, SdkHazardShape.Rect, 99f, 2f, 0f, 16));
         ActivateComponent(new ImitationBlizzardComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 30180u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 30704u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
@@ -136,7 +136,7 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
         builder.Phase("P1", p =>
         {
             p.Timeout(65536u, 13f, "ImitationStar").ActivateOnEnter(m => new UnavoidableDamage(m, 30705u, 4, "raidwide"));
-            p.Timeout(65537u, 8f, "Frontback cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16)).ActivateOnEnter(m => new DraconiformMotionBaitComp(m));
+            p.Timeout(65537u, 8f, "Frontback cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 30657u, SdkHazardShape.Rect, 99f, 2f, 0f, 16));
             p.Timeout(65538u, 8f, "Raidwide");
             p.Timeout(65539u, 15.6f, "Circle AOEs").ActivateOnEnter(m => new ImitationBlizzardComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 30180u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(65540u, 0.5f, "Frontback cone AOEs");
@@ -147,10 +147,10 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
             p.Timeout(65545u, 7.4f, "Frontback cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16));
             p.Timeout(65546u, 8.6f, "DreadDeluge").ActivateOnEnter(m => new CastHint(m, 30704u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
             p.Timeout(65547u, 8f, "Adds targetable Ice Golems").ActivateOnEnter(m => new DispelHint(m, 2198u)).ActivateOnEnter(m => new UnavoidableDamage(m, 30419u, 4, "raidwide")).ActivateOnEnter(m => new AddsPriority(m, 14730u, 80));
-            p.Timeout(65548u, 8f, "Rect AOE").ActivateOnEnter(m => new SelfTargetedAoe(m, 37819u, SdkHazardShape.Rect, 60f, 10f, 0f, 16)).ActivateOnEnter(m => new ImitationBlizzardComp(m)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
+            p.Timeout(65548u, 12.2f, "Rect AOE").ActivateOnEnter(m => new SelfTargetedAoe(m, 37819u, SdkHazardShape.Rect, 60f, 10f, 0f, 16)).ActivateOnEnter(m => new ImitationBlizzardComp(m)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
             p.Timeout(65549u, 4.1f, "Towers 1  cross AOE");
             p.Timeout(65550u, 4f, "Towers 2");
-            p.Timeout(65551u, 8f, "Rect AOE").ActivateOnEnter(m => new SelfTargetedAoe(m, 37819u, SdkHazardShape.Rect, 60f, 10f, 0f, 16)).ActivateOnEnter(m => new ImitationBlizzardComp(m)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
+            p.Timeout(65551u, 12.2f, "Rect AOE").ActivateOnEnter(m => new SelfTargetedAoe(m, 37819u, SdkHazardShape.Rect, 60f, 10f, 0f, 16)).ActivateOnEnter(m => new ImitationBlizzardComp(m)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
             p.Timeout(65552u, 4.1f, "Towers 1  cross AOE");
             p.Timeout(65553u, 4f, "Towers 2");
             p.Timeout(65554u, 8f, "Adds targetable Ice Sprites").ActivateOnEnter(m => new UnavoidableDamage(m, 30616u, 4, "raidwide")).ActivateOnEnter(m => new CastHint(m, 37823u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false)).ActivateOnEnter(m => new AddsPriority(m, 14786u, 80));
@@ -161,12 +161,12 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
             p.Timeout(65559u, 0.5f, "Frontback cone AOEs").ActivateOnEnter(m => new AddsPriority(m, 14809u, 80));
             p.Timeout(65560u, 6f, "ImitationBlizzard");
             p.Timeout(65561u, 17.9f, "ImitationStar").ActivateOnEnter(m => new UnavoidableDamage(m, 30705u, 4, "raidwide"));
-            p.Timeout(65562u, 8f, "Frontback cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
-            p.Timeout(65563u, 8f, "ComponentCondition");
+            p.Timeout(65562u, 7.2f, "Frontback cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
+            p.Timeout(65563u, 3.7f, "ComponentCondition");
             p.Timeout(65564u, 4f, "ComponentCondition");
             p.Timeout(65565u, 6f, "ComponentCondition");
-            p.Timeout(65566u, 8f, "Frontback cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
-            p.Timeout(65567u, 8f, "ComponentCondition").Terminal();
+            p.Timeout(65566u, 7.2f, "Frontback cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 30694u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16)).ActivateOnEnter(m => new Towers(m, 37819u, 3f, 1, 8));
+            p.Timeout(65567u, 3.7f, "ComponentCondition").Terminal();
         });
         return builder.Build();
     }
@@ -240,68 +240,7 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30705u));
-        }
-    }
-
-    private sealed class DraconiformMotionBaitComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [30657u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DraconiformMotionBaitComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30657u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 30f, 40f, _startSec, _endSec, id: 30705u));
         }
     }
 
@@ -389,7 +328,7 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30694u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 30694u));
         }
     }
 
@@ -435,7 +374,7 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -508,7 +447,7 @@ public sealed class FTB3MarbleDragonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42773u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 42773u));
         }
     }
 }

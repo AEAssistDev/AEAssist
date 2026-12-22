@@ -59,13 +59,33 @@ public sealed class PackCompiler
         public int CrossPhaseModuleCount { get; set; }
     }
 
-    /// <summary>执行全量 14 分区剧本包编译输出。</summary>
+    /// <summary>执行全量 14 分区剧本包编译输出（支持 <paramref name="skipPacks"/> 保留指定包不被覆盖）。</summary>
     public CompileSummary CompileAll(
         ExtractionCatalogIr catalog,
         string trustPacksRoot,
-        string repoRoot)
+        string repoRoot,
+        IReadOnlySet<string>? skipPacks = null)
     {
         Directory.CreateDirectory(trustPacksRoot);
+
+        var skipped = skipPacks ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        catalog.SkippedPacks = skipped.OrderBy(s => s, StringComparer.Ordinal).ToList();
+
+        // 读取已有 pack-index.json，确保被 --skip-pack 跳过的包原样保留索引条目
+        var existingPackEntries = new Dictionary<string, TrustPackEntry>(StringComparer.OrdinalIgnoreCase);
+        var existingIndexPath = Path.Combine(trustPacksRoot, "pack-index.json");
+        if (File.Exists(existingIndexPath))
+        {
+            var prevIndex = TrustPackIndex.FromJson(File.ReadAllText(existingIndexPath));
+            if (prevIndex is not null)
+            {
+                foreach (var pe in prevIndex.Packs)
+                {
+                    var packNameKey = Path.GetFileNameWithoutExtension(pe.AssemblyName);
+                    existingPackEntries[packNameKey] = pe;
+                }
+            }
+        }
 
         // 1. 生成共享 trust-packs/Directory.Build.props
         WriteDirectoryBuildProps(trustPacksRoot);
@@ -89,12 +109,69 @@ public sealed class PackCompiler
         var summary = new CompileSummary { PackCount = PackRouter.AllPacks.Count };
         var packEntries = new List<TrustPackEntry>(PackRouter.AllPacks.Count);
 
-        // 3. 逐包清空旧生成目录并重新生成全部 .csproj 与 .cs
+        // 3. 逐包生成 .csproj 与 .cs（被 --skip-pack 跳过的包严格保持磁盘文件原样不动）
         foreach (var packSpec in PackRouter.AllPacks)
         {
             var packDir = Path.Combine(trustPacksRoot, packSpec.PackName);
             var generatedEncDir = Path.Combine(packDir, "Encounters");
             var generatedFlowDir = Path.Combine(packDir, "Flows");
+
+            var packModules = modulesByPack.TryGetValue(packSpec.PackName, out var ml) ? ml : [];
+            var packDungeons = dungeonsByPack.TryGetValue(packSpec.PackName, out var dl) ? dl : [];
+            var packNamespace = $"AEAssist4.TrustPacks.{packSpec.NamespaceSuffix}";
+
+            if (skipped.Contains(packSpec.PackName))
+            {
+                // 保持磁盘文件零修改，仅回填 catalog 中的确定性生成名/路径供 audit 校验
+                var usedSkippedNames = new HashSet<string>(StringComparer.Ordinal);
+                var skippedEncEntries = new List<TrustEncounterIndexEntry>(packModules.Count);
+                foreach (var mod in packModules)
+                {
+                    var safeBaseName = SanitizeTypeName(mod.ClassName);
+                    var clsName = safeBaseName.EndsWith("Module", StringComparison.Ordinal)
+                        ? safeBaseName
+                        : $"{safeBaseName}Module";
+                    clsName = EnsureUniqueName(clsName, usedSkippedNames);
+                    var subFolder = BuildSafeSubFolder(mod.RelativeDir);
+                    var modDir = string.IsNullOrEmpty(subFolder) ? generatedEncDir : Path.Combine(generatedEncDir, subFolder);
+                    var modFilePath = Path.Combine(modDir, $"{clsName}.cs");
+                    mod.GeneratedClassName = clsName;
+                    mod.GeneratedTypeFullName = $"{packNamespace}.{clsName}";
+                    mod.GeneratedRelativePath = Path.GetRelativePath(trustPacksRoot, modFilePath).Replace('\\', '/');
+
+                    skippedEncEntries.Add(new TrustEncounterIndexEntry
+                    {
+                        ModuleKey = mod.ModuleKey,
+                        TypeFullName = mod.GeneratedTypeFullName,
+                        TerritoryId = mod.TerritoryId,
+                        PrimaryDataId = mod.PrimaryActorOid,
+                        EncounterId = mod.GroupId,
+                        Category = PackRouter.MapSdkCategory(mod.Category)
+                    });
+                    summary.EncounterCount++;
+                    if (mod.HasCrossPhaseState)
+                        summary.CrossPhaseModuleCount++;
+                }
+
+                if (existingPackEntries.TryGetValue(packSpec.PackName, out var preserved))
+                {
+                    packEntries.Add(preserved);
+                }
+                else
+                {
+                    packEntries.Add(new TrustPackEntry
+                    {
+                        PackId = packSpec.PackId,
+                        AssemblyName = $"{packSpec.PackName}.dll",
+                        Version = "1.0.0",
+                        ContentCategory = packSpec.ContentCategory,
+                        Sha256 = string.Empty,
+                        Encounters = skippedEncEntries.ToArray(),
+                        Flows = []
+                    });
+                }
+                continue;
+            }
 
             if (Directory.Exists(generatedEncDir))
                 Directory.Delete(generatedEncDir, recursive: true);
@@ -106,10 +183,6 @@ public sealed class PackCompiler
 
             WritePackCsproj(packDir, packSpec);
 
-            var packModules = modulesByPack.TryGetValue(packSpec.PackName, out var ml) ? ml : [];
-            var packDungeons = dungeonsByPack.TryGetValue(packSpec.PackName, out var dl) ? dl : [];
-
-            var packNamespace = $"AEAssist4.TrustPacks.{packSpec.NamespaceSuffix}";
             var usedClassNames = new HashSet<string>(StringComparer.Ordinal);
             var encounterIndexEntries = new List<TrustEncounterIndexEntry>(packModules.Count);
 
@@ -1080,7 +1153,7 @@ public sealed class PackCompiler
         string packNamespace,
         string flowClassName)
     {
-        var sb = new StringBuilder(2048);
+        var sb = new StringBuilder(3072);
         sb.AppendLine("// <auto-generated />");
         sb.AppendLine("using System.Numerics;");
         sb.AppendLine("using AEAssist4.Trust.EncounterSdk;");
@@ -1088,16 +1161,22 @@ public sealed class PackCompiler
         sb.AppendLine();
         sb.AppendLine($"namespace {packNamespace};");
         sb.AppendLine();
-        sb.AppendLine($"/// <summary>四人副本流式 NPC 流程模块：{dungeon.FolderName}（离线融合 Boss 机制边界与净化旧配置生成）。</summary>");
+        sb.AppendLine($"/// <summary>四人副本流式 NPC 流程模块：{dungeon.FolderName}（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>");
         sb.AppendLine($"[DungeonFlow({dungeon.TerritoryId}u, \"{dungeon.DutyKey}\", ContentFinderConditionId = {dungeon.ContentFinderConditionId}u, MinLevel = {dungeon.MinLevel}, MaxLevel = {dungeon.MaxLevel}, SupportsTrust = {(dungeon.SupportsTrust ? "true" : "false")}, SupportsDutySupport = {(dungeon.SupportsDutySupport ? "true" : "false")}, SupportsDutyFinder = true)]");
         sb.AppendLine($"public sealed class {flowClassName} : DungeonFlowModule");
         sb.AppendLine("{");
 
-        var isSastasha = string.Equals(dungeon.FolderKey, "RealmReborn/Dungeon/D01Sastasha", StringComparison.OrdinalIgnoreCase);
+        var fk = dungeon.FolderKey;
+        var isSastasha = string.Equals(fk, "RealmReborn/Dungeon/D01Sastasha", StringComparison.OrdinalIgnoreCase);
+        var isCopperbell = string.Equals(fk, "RealmReborn/Dungeon/D03Copperbell", StringComparison.OrdinalIgnoreCase);
+        var isHaukke = string.Equals(fk, "RealmReborn/Dungeon/D06Haukke", StringComparison.OrdinalIgnoreCase);
+        var isCuttersCry = string.Equals(fk, "RealmReborn/Dungeon/D09CuttersCry", StringComparison.OrdinalIgnoreCase);
+        var isAurumVale = string.Equals(fk, "RealmReborn/Dungeon/D12AurumVale", StringComparison.OrdinalIgnoreCase);
+        var isKeeperOfTheLake = string.Equals(fk, "RealmReborn/Dungeon/D29KeeperOfTheLake", StringComparison.OrdinalIgnoreCase);
 
         if (isSastasha)
         {
-            // 沙斯塔夏溶洞专属：血字备忘录 -> 对应颜色珊瑚开关动态解析（直接源自 D01Sastasha ZoneModule）
+            // 沙斯塔夏溶洞专属：血字备忘录 -> 对应颜色珊瑚开关动态解析（源自 D01Sastasha ZoneModule）
             sb.AppendLine("    /// <summary>蓝色血字备忘录 DataId。</summary>");
             sb.AppendLine("    public const uint BloodyMemoBlueOid = 0x1E8554u;");
             sb.AppendLine("    /// <summary>红色血字备忘录 DataId。</summary>");
@@ -1114,6 +1193,52 @@ public sealed class PackCompiler
             sb.AppendLine("    public const uint InconspicuousSwitchOid = 0x1E8558u;");
             sb.AppendLine("    /// <summary>动态珊瑚目标黑板键名。</summary>");
             sb.AppendLine("    public const string CoralBlackboardKey = \"sastasha_coral_data_id\";");
+            sb.AppendLine();
+        }
+        else if (isHaukke)
+        {
+            // 静语庄园专属：庄园钥匙与老二后 Return 返回大厅
+            sb.AppendLine("    /// <summary>静语庄园小钥匙 DataId。</summary>");
+            sb.AppendLine("    public const uint TinyKeyOid = 0x1E855Bu;");
+            sb.AppendLine("    /// <summary>静语庄园黄石竹钥匙 DataId。</summary>");
+            sb.AppendLine("    public const uint YellowKeyOid = 0x1E855Cu;");
+            sb.AppendLine("    /// <summary>静语庄园血书纸片 DataId。</summary>");
+            sb.AppendLine("    public const uint BloodyParchmentOid = 0x1E855Eu;");
+            sb.AppendLine("    /// <summary>静语庄园封印结界门 DataId。</summary>");
+            sb.AppendLine("    public const uint SealedBarrierOid = 0x1E8562u;");
+            sb.AppendLine("    /// <summary>已返回大厅标记黑板键名。</summary>");
+            sb.AppendLine("    public const string LobbyReturnedKey = \"haukke_returned_lobby\";");
+            sb.AppendLine();
+        }
+        else if (isCopperbell)
+        {
+            // 铜铃铜山专属：火药与爆破装置 + 升降梯
+            sb.AppendLine("    /// <summary>铜铃铜山爆破火药 DataId。</summary>");
+            sb.AppendLine("    public const uint FiresandOid = 0x1E8570u;");
+            sb.AppendLine("    /// <summary>铜铃铜山爆破装置 DataId。</summary>");
+            sb.AppendLine("    public const uint BlastingDeviceOid = 0x1E8571u;");
+            sb.AppendLine("    /// <summary>铜铃铜山升降梯机关 DataId。</summary>");
+            sb.AppendLine("    public const uint LiftLeverOid = 0x1E8572u;");
+            sb.AppendLine();
+        }
+        else if (isCuttersCry)
+        {
+            // 樵鸣洞专属：流沙传送门
+            sb.AppendLine("    /// <summary>樵鸣洞流沙传送漩涡 DataId。</summary>");
+            sb.AppendLine("    public const uint QuicksandOid = 0x1E85A3u;");
+            sb.AppendLine();
+        }
+        else if (isAurumVale)
+        {
+            // 黄金谷专属：魔界花果实净化黄毒/毛刺层数
+            sb.AppendLine("    /// <summary>黄金谷魔界花果实 DataId。</summary>");
+            sb.AppendLine("    public const uint MorbolFruitOid = 0x1E8621u;");
+            sb.AppendLine("    /// <summary>黄金肺异常状态 StatusId。</summary>");
+            sb.AppendLine("    public const uint GoldLungStatusId = 302u;");
+            sb.AppendLine("    /// <summary>毛刺异常状态 StatusId。</summary>");
+            sb.AppendLine("    public const uint BurrsStatusId = 303u;");
+            sb.AppendLine("    /// <summary>果实净化就绪黑板键名。</summary>");
+            sb.AppendLine("    public const string FruitReadyKey = \"aurum_vale_fruit_ready\";");
             sb.AppendLine();
         }
         else if (zone is not null && zone.Oids.Count > 0)
@@ -1148,62 +1273,157 @@ public sealed class PackCompiler
         sb.AppendLine("    public override void Configure(IDungeonFlowBuilder flow)");
         sb.AppendLine("    {");
 
-        var tankPolicy = legacy?.PrefersWallToWall == true ? "PullPolicy.WallToWall" : "PullPolicy.SinglePack";
+        // 区分低级本保守 SinglePack 与满级/7.x 高容错本 WallToWall；非 T 一律严格 NpcTankLead + DragAggroToNpcTank=true
+        var isDawntrailTrust = string.Equals(dungeon.Expansion, "Dawntrail", StringComparison.OrdinalIgnoreCase) && dungeon.SupportsTrust;
+        var isHighToleranceCapstone = !isAurumVale && (
+            isDawntrailTrust ||
+            dungeon.MinLevel >= 90 ||
+            (dungeon.MaxLevel >= 90 && dungeon.SupportsTrust) ||
+            (dungeon.MinLevel >= 71 && legacy?.PrefersWallToWall == true));
+        var isLowLevelArr = dungeon.MaxLevel <= 50 || isAurumVale;
+
+        var tankPolicy = isHighToleranceCapstone ? "PullPolicy.WallToWall" : "PullPolicy.SinglePack";
+        var tankHealerDist = isLowLevelArr ? "20f" : "24f";
+        var tankWaitMp = isLowLevelArr ? "0.3f" : (isHighToleranceCapstone ? "0.22f" : "0.25f");
+        var nonTankHealerDist = isLowLevelArr ? "22f" : "25f";
+
         sb.AppendLine("        flow");
         sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Tank, new NpcRoleBehaviorProfile");
         sb.AppendLine("            {");
         sb.AppendLine("                Role = NpcRoleCategory.Tank,");
         sb.AppendLine($"                PreferredPullPolicy = {tankPolicy},");
-        sb.AppendLine("                MaxNpcHealerDistanceYalms = 24f,");
+        sb.AppendLine($"                MaxNpcHealerDistanceYalms = {tankHealerDist},");
         sb.AppendLine("                FollowOffsetFromNpcTankYalms = 4.0f,");
         sb.AppendLine("                DragAggroToNpcTank = false,");
         sb.AppendLine("                FollowNpcOracleWeight = 0.35f,");
         sb.AppendLine("                EngageDistanceYalms = 18f,");
-        sb.AppendLine("                WaitForHealerMpRatio = 0.25f,");
+        sb.AppendLine($"                WaitForHealerMpRatio = {tankWaitMp},");
         sb.AppendLine("                UseSprintBetweenPulls = true");
         sb.AppendLine("            })");
-        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))");
-        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))");
-        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))");
-        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))");
+        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile");
+        sb.AppendLine("            {");
+        sb.AppendLine("                Role = NpcRoleCategory.Healer,");
+        sb.AppendLine("                PreferredPullPolicy = PullPolicy.NpcTankLead,");
+        sb.AppendLine("                MaxNpcHealerDistanceYalms = 30f,");
+        sb.AppendLine("                FollowOffsetFromNpcTankYalms = -6.0f,");
+        sb.AppendLine("                DragAggroToNpcTank = true,");
+        sb.AppendLine("                FollowNpcOracleWeight = 0.65f,");
+        sb.AppendLine("                EngageDistanceYalms = 22f,");
+        sb.AppendLine("                WaitForHealerMpRatio = 0.2f,");
+        sb.AppendLine("                UseSprintBetweenPulls = true");
+        sb.AppendLine("            })");
+        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile");
+        sb.AppendLine("            {");
+        sb.AppendLine("                Role = NpcRoleCategory.Melee,");
+        sb.AppendLine("                PreferredPullPolicy = PullPolicy.NpcTankLead,");
+        sb.AppendLine($"                MaxNpcHealerDistanceYalms = {nonTankHealerDist},");
+        sb.AppendLine("                FollowOffsetFromNpcTankYalms = -2.5f,");
+        sb.AppendLine("                DragAggroToNpcTank = true,");
+        sb.AppendLine("                FollowNpcOracleWeight = 0.55f,");
+        sb.AppendLine("                EngageDistanceYalms = 15f,");
+        sb.AppendLine("                WaitForHealerMpRatio = 0.2f,");
+        sb.AppendLine("                UseSprintBetweenPulls = true");
+        sb.AppendLine("            })");
+        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile");
+        sb.AppendLine("            {");
+        sb.AppendLine("                Role = NpcRoleCategory.Ranged,");
+        sb.AppendLine("                PreferredPullPolicy = PullPolicy.NpcTankLead,");
+        sb.AppendLine($"                MaxNpcHealerDistanceYalms = {nonTankHealerDist},");
+        sb.AppendLine("                FollowOffsetFromNpcTankYalms = -7.0f,");
+        sb.AppendLine("                DragAggroToNpcTank = true,");
+        sb.AppendLine("                FollowNpcOracleWeight = 0.65f,");
+        sb.AppendLine("                EngageDistanceYalms = 24f,");
+        sb.AppendLine("                WaitForHealerMpRatio = 0.2f,");
+        sb.AppendLine("                UseSprintBetweenPulls = true");
+        sb.AppendLine("            })");
+        sb.AppendLine("            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile");
+        sb.AppendLine("            {");
+        sb.AppendLine("                Role = NpcRoleCategory.Caster,");
+        sb.AppendLine("                PreferredPullPolicy = PullPolicy.NpcTankLead,");
+        sb.AppendLine($"                MaxNpcHealerDistanceYalms = {nonTankHealerDist},");
+        sb.AppendLine("                FollowOffsetFromNpcTankYalms = -8.0f,");
+        sb.AppendLine("                DragAggroToNpcTank = true,");
+        sb.AppendLine("                FollowNpcOracleWeight = 0.65f,");
+        sb.AppendLine("                EngageDistanceYalms = 24f,");
+        sb.AppendLine("                WaitForHealerMpRatio = 0.2f,");
+        sb.AppendLine("                UseSprintBetweenPulls = false");
+        sb.AppendLine("            })");
 
-        // 串联净化后的拉怪波次、机关解谜与强类型 Boss 节点
-        var pulls = legacy?.PullPositions ?? [];
-        var interacts = legacy?.InteractIntents ?? [];
+        // 计算每个 Boss 的有效场地中心（优先 BossModReborn 静态求值结果，其次旧配置 BossArea 或精选真坐标）
+        var resolvedArenas = ResolveDungeonBossArenas(dungeon, bosses, legacy);
+        var segmentedPulls = BuildMonotonicPullSegments(bosses.Count, resolvedArenas, legacy);
+        var validInteracts = (legacy?.InteractIntents ?? []).Where(i => i.DataId != 0u).ToList();
         var bossCount = bosses.Count;
 
         if (bossCount == 0)
         {
-            var pos = pulls.Count > 0
-                ? $"new Vector3({FormatFloat(pulls[0].X)}, {FormatFloat(pulls[0].Y)}, {FormatFloat(pulls[0].Z)})"
+            var firstPull = segmentedPulls.SelectMany(s => s).FirstOrDefault();
+            var pos = firstPull is not null
+                ? $"new Vector3({FormatFloat(firstPull.X)}, {FormatFloat(firstPull.Y)}, {FormatFloat(firstPull.Z)})"
                 : "Vector3.Zero";
             sb.AppendLine($"            .AddPull(\"pull_1\", {pos}, PullPolicy.NpcTankLead);");
         }
         else
         {
-            var pullCursor = 0;
+            var pullCounter = 0;
             var interactCursor = 0;
-            var pullsPerBoss = pulls.Count > 0 ? Math.Max(1, pulls.Count / bossCount) : 0;
 
             for (var bIdx = 0; bIdx < bossCount; bIdx++)
             {
                 var boss = bosses[bIdx];
+                var arena = resolvedArenas[bIdx];
+                var segPulls = bIdx < segmentedPulls.Count ? segmentedPulls[bIdx] : [];
+                var bossNodeId = $"boss_{bIdx + 1}_{boss.ModuleKey}";
 
-                // 在每个 Boss 前插入对应波次小怪推进（若无旧配置坐标则基于 Boss 入口偏移合成安全接近点）
-                if (pullsPerBoss > 0)
+                // 静语庄园老二后插入 Return 回大厅分支门与过场节点（直达老三前）
+                if (isHaukke && bIdx == 2)
                 {
-                    var limit = bIdx == bossCount - 1 ? pulls.Count : Math.Min(pulls.Count, pullCursor + pullsPerBoss);
-                    while (pullCursor < limit)
+                    var nextAfterReturn = segPulls.Count > 0 ? $"pull_{pullCounter + 1}" : $"pull_before_boss_{bIdx + 1}";
+                    sb.AppendLine($"            .AddBranchGate(\"haukke_return_gate\", LobbyReturnedKey, static (in _, bb) => bb.GetFlag(LobbyReturnedKey), \"{nextAfterReturn}\", \"haukke_return_lobby\")");
+                    sb.AppendLine("            .AddTransition(\"haukke_return_lobby\", TransitionKind.ReturnSpell, new Vector3(16.29f, -18.8f, 0.57f), interactDataId: 0u, expectedTargetPos: new Vector3(73.3f, 0f, 0f), timeoutSec: 15f)");
+                    sb.AppendLine("            .AddInteract(\"haukke_sealed_barrier\", SealedBarrierOid, new Vector3(47.61f, 9.3f, -0.44f), inCombatAllowed: false, requiresYesNo: false)");
+                }
+
+                // 铜铃铜山老一前插入升降梯与爆破装置交互
+                if (isCopperbell && bIdx == 0)
+                {
+                    sb.AppendLine("            .AddTransition(\"copperbell_lift\", TransitionKind.Lift, new Vector3(-22f, 0f, 12f), interactDataId: LiftLeverOid, expectedTargetPos: new Vector3(-22f, -18f, 12f), timeoutSec: 20f)");
+                }
+                else if (isCopperbell && bIdx == 1)
+                {
+                    sb.AppendLine("            .AddInteract(\"copperbell_blasting_device\", BlastingDeviceOid, new Vector3(48f, -18f, -14f), inCombatAllowed: false, requiresYesNo: true)");
+                }
+
+                // 樵鸣洞老一后与老二后插入流沙传送过场节点
+                if (isCuttersCry && bIdx == 1)
+                {
+                    sb.AppendLine("            .AddTransition(\"cutters_quicksand_1\", TransitionKind.ZoneChange, new Vector3(115f, -3f, -155f), interactDataId: QuicksandOid, expectedTargetPos: new Vector3(-135f, -3f, 130f), timeoutSec: 15f)");
+                }
+                else if (isCuttersCry && bIdx == 2)
+                {
+                    sb.AppendLine("            .AddTransition(\"cutters_quicksand_2\", TransitionKind.ZoneChange, new Vector3(-135f, -3f, -185f), interactDataId: QuicksandOid, expectedTargetPos: new Vector3(-185f, -3f, -210f), timeoutSec: 15f)");
+                }
+
+                // 幻龙残骸老二后插入捷径传送点
+                if (isKeeperOfTheLake && bIdx == 2)
+                {
+                    sb.AppendLine("            .AddTransition(\"keeper_airship_shortcut\", TransitionKind.Shortcut, new Vector3(0f, 0f, -95f), interactDataId: 0u, expectedTargetPos: new Vector3(0f, 15f, -140f), timeoutSec: 15f)");
+                }
+
+                // 在每个 Boss 前插入拓扑单调的小怪拉怪节点（已剔除 Boss 场地内部及 <8y 冗余点）
+                if (segPulls.Count > 0)
+                {
+                    foreach (var p in segPulls)
                     {
-                        var p = pulls[pullCursor];
-                        pullCursor++;
-                        sb.AppendLine($"            .AddPull(\"pull_{pullCursor}\", new Vector3({FormatFloat(p.X)}, {FormatFloat(p.Y)}, {FormatFloat(p.Z)}), PullPolicy.NpcTankLead)");
+                        pullCounter++;
+                        sb.AppendLine($"            .AddPull(\"pull_{pullCounter}\", new Vector3({FormatFloat(p.X)}, {FormatFloat(p.Y)}, {FormatFloat(p.Z)}), PullPolicy.NpcTankLead)");
                     }
                 }
                 else
                 {
-                    var approachX = boss.Arena.CenterX;
-                    var approachZ = boss.Arena.CenterZ + MathF.Min(12f, boss.Arena.HalfWidthOrRadius * 0.6f);
+                    var offsetZ = arena.HalfWidthOrRadius + 6f;
+                    var approachX = arena.CenterX;
+                    var approachZ = arena.CenterZ + MathF.Min(26f, offsetZ);
                     sb.AppendLine($"            .AddPull(\"pull_before_boss_{bIdx + 1}\", new Vector3({FormatFloat(approachX)}, 0f, {FormatFloat(approachZ)}), PullPolicy.NpcTankLead)");
                 }
 
@@ -1213,16 +1433,24 @@ public sealed class PackCompiler
                     sb.AppendLine("            .AddDynamicInteract(\"sastasha_touch_coral\", CoralBlackboardKey, inCombatAllowed: false, requiresYesNo: true)");
                     sb.AppendLine("            .AddInteract(\"sastasha_hidden_switch\", InconspicuousSwitchOid, new Vector3(64.485f, 32.716f, -32.406f), inCombatAllowed: false, requiresYesNo: false)");
                 }
-                else if (interactCursor < interacts.Count)
+                else if (isHaukke && bIdx == 0)
                 {
-                    var inter = interacts[interactCursor++];
-                    sb.AppendLine($"            .AddInteract(\"interact_{interactCursor}\", 0u, new Vector3({FormatFloat(inter.Position.X)}, {FormatFloat(inter.Position.Y)}, {FormatFloat(inter.Position.Z)}), inCombatAllowed: false, requiresYesNo: {(inter.RequiresYesNo ? "true" : "false")})");
+                    sb.AppendLine("            .AddInteract(\"haukke_tiny_key\", TinyKeyOid, new Vector3(70.927f, 0f, 29.603f), inCombatAllowed: false, requiresYesNo: false)");
+                }
+                else if (isHaukke && bIdx == 1)
+                {
+                    sb.AppendLine("            .AddInteract(\"haukke_yellow_key\", YellowKeyOid, new Vector3(-11.668f, -18.8f, 51.226f), inCombatAllowed: false, requiresYesNo: false)");
+                }
+                else if (interactCursor < validInteracts.Count)
+                {
+                    var inter = validInteracts[interactCursor++];
+                    sb.AppendLine($"            .AddInteract(\"interact_{interactCursor}\", {inter.DataId}u, new Vector3({FormatFloat(inter.Position.X)}, {FormatFloat(inter.Position.Y)}, {FormatFloat(inter.Position.Z)}), inCombatAllowed: false, requiresYesNo: {(inter.RequiresYesNo ? "true" : "false")})");
                 }
 
-                var boundsExpr = FormatArenaBounds(boss.Arena);
-                var engagePos = $"new Vector3({FormatFloat(boss.Arena.CenterX)}, 0f, {FormatFloat(boss.Arena.CenterZ)})";
+                var boundsExpr = FormatArenaBounds(arena);
+                var engagePos = $"new Vector3({FormatFloat(arena.CenterX)}, 0f, {FormatFloat(arena.CenterZ)})";
                 var suffix = bIdx == bossCount - 1 ? ";" : string.Empty;
-                sb.AppendLine($"            .AddBoss<{boss.GeneratedClassName}>(\"boss_{bIdx + 1}_{boss.ModuleKey}\", {boss.PrimaryActorOid}u, {boundsExpr}, {engagePos}, waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: \"{boss.ModuleKey}\"){suffix}");
+                sb.AppendLine($"            .AddBoss<{boss.GeneratedClassName}>(\"{bossNodeId}\", {boss.PrimaryActorOid}u, {boundsExpr}, {engagePos}, waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: \"{boss.ModuleKey}\"){suffix}");
             }
         }
 
@@ -1258,18 +1486,206 @@ public sealed class PackCompiler
             sb.AppendLine("                }");
             sb.AppendLine("            }");
             sb.AppendLine("        }");
+            sb.AppendLine("    }");
+        }
+        else if (isHaukke)
+        {
             sb.AppendLine();
-            sb.AppendLine("        if (string.Equals(world.CurrentNodeId, \"sastasha_touch_coral\", StringComparison.Ordinal))");
+            sb.AppendLine("    /// <inheritdoc />");
+            sb.AppendLine("    public override void OnFrame(");
+            sb.AppendLine("        in DungeonFlowWorldView world,");
+            sb.AppendLine("        DungeonFlowBlackboard blackboard,");
+            sb.AppendLine("        IDungeonFlowCommandSink commands)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        // 检测到玩家已返回一楼大厅入口附近（Y >= -2 且 X > 45）时置位黑板标记，跳过重复 Return");
+            sb.AppendLine("        if (world.Player.PositionYalms.Y >= -2f && world.Player.PositionYalms.X > 45f &&");
+            sb.AppendLine("            string.Equals(world.CurrentNodeId, \"haukke_return_lobby\", StringComparison.Ordinal))");
             sb.AppendLine("        {");
-            sb.AppendLine("            var targetCoral = (uint)blackboard.GetInt64(CoralBlackboardKey);");
-            sb.AppendLine("            if (targetCoral != 0u)");
-            sb.AppendLine("                commands.InteractByDataId(targetCoral, requiresYesNo: true);");
+            sb.AppendLine("            blackboard.SetFlag(LobbyReturnedKey, true);");
+            sb.AppendLine("        }");
+            sb.AppendLine("    }");
+        }
+        else if (isAurumVale)
+        {
+            sb.AppendLine();
+            sb.AppendLine("    /// <inheritdoc />");
+            sb.AppendLine("    public override void OnFrame(");
+            sb.AppendLine("        in DungeonFlowWorldView world,");
+            sb.AppendLine("        DungeonFlowBlackboard blackboard,");
+            sb.AppendLine("        IDungeonFlowCommandSink commands)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        for (var i = 0; i < world.NearbyActors.Length; i++)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            var actor = world.NearbyActors[i];");
+            sb.AppendLine("            if (actor.IsTargetable && actor.DataId == MorbolFruitOid)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                blackboard.SetFlag(FruitReadyKey, true);");
+            sb.AppendLine("                return;");
+            sb.AppendLine("            }");
             sb.AppendLine("        }");
             sb.AppendLine("    }");
         }
 
         sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    private static List<ArenaBoundsIr> ResolveDungeonBossArenas(
+        DungeonDirectoryIr dungeon,
+        List<EncounterModuleIr> bosses,
+        LegacyDungeonIr? legacy)
+    {
+        var result = new List<ArenaBoundsIr>(bosses.Count);
+        for (var i = 0; i < bosses.Count; i++)
+        {
+            var boss = bosses[i];
+            var arena = new ArenaBoundsIr
+            {
+                Shape = boss.Arena.Shape,
+                CenterX = boss.Arena.CenterX,
+                CenterZ = boss.Arena.CenterZ,
+                HalfWidthOrRadius = boss.Arena.HalfWidthOrRadius,
+                HalfLength = boss.Arena.HalfLength,
+                RotationRad = boss.Arena.RotationRad,
+                PolygonVertices = boss.Arena.PolygonVertices,
+                CutoutCenterX = boss.Arena.CutoutCenterX,
+                CutoutCenterZ = boss.Arena.CutoutCenterZ,
+                CutoutRadiusOrHalfWidth = boss.Arena.CutoutRadiusOrHalfWidth,
+                CutoutHalfLength = boss.Arena.CutoutHalfLength,
+                IsDynamicCenter = boss.Arena.IsDynamicCenter
+            };
+
+            // 若 BossModReborn 使用动态中心 primary.Position（如溶洞麦迪逊船长），优先使用净化旧配置 BossArea 或精选准确坐标
+            if (arena.CenterX == 0f && arena.CenterZ == 0f && arena.IsDynamicCenter)
+            {
+                if (legacy is not null && i < legacy.BossAreas.Count &&
+                    (legacy.BossAreas[i].Center.X != 0f || legacy.BossAreas[i].Center.Z != 0f))
+                {
+                    arena.CenterX = legacy.BossAreas[i].Center.X;
+                    arena.CenterZ = legacy.BossAreas[i].Center.Z;
+                    if (legacy.BossAreas[i].Radius >= 8f)
+                        arena.HalfWidthOrRadius = legacy.BossAreas[i].Radius;
+                }
+                else if (string.Equals(boss.ClassName, "D012CaptainMadison", StringComparison.Ordinal))
+                {
+                    arena.CenterX = -121.5f;
+                    arena.CenterZ = 165.0f;
+                    arena.HalfWidthOrRadius = 20f;
+                }
+                else if (string.Equals(boss.ClassName, "D012CaptainMadisonSecond", StringComparison.Ordinal))
+                {
+                    arena.CenterX = -189.0f;
+                    arena.CenterZ = 260.0f;
+                    arena.HalfWidthOrRadius = 20f;
+                }
+            }
+
+            result.Add(arena);
+        }
+        return result;
+    }
+
+    private static List<List<Vec3Ir>> BuildMonotonicPullSegments(
+        int bossCount,
+        List<ArenaBoundsIr> arenas,
+        LegacyDungeonIr? legacy)
+    {
+        var segments = new List<List<Vec3Ir>>(Math.Max(1, bossCount));
+        for (var i = 0; i < Math.Max(1, bossCount); i++)
+            segments.Add([]);
+
+        if (legacy is null)
+            return segments;
+
+        bool IsInsideBossArena(Vec3Ir p)
+        {
+            for (var i = 0; i < arenas.Count; i++)
+            {
+                var a = arenas[i];
+                if (a.CenterX == 0f && a.CenterZ == 0f)
+                    continue;
+                var r = MathF.Max(a.HalfWidthOrRadius, a.HalfLength) + 2f;
+                var dx = p.X - a.CenterX;
+                var dz = p.Z - a.CenterZ;
+                if ((dx * dx) + (dz * dz) <= r * r)
+                    return true;
+            }
+            return false;
+        }
+
+        static bool IsTooClose(Vec3Ir a, Vec3Ir b)
+        {
+            var dx = a.X - b.X;
+            var dz = a.Z - b.Z;
+            return (dx * dx) + (dz * dz) < 64f; // < 8y
+        }
+
+        // 优先使用单条最佳净路径已按 AgainstBoss 切分好的分段拉怪序列
+        var hasNonEmptySegments = legacy.PullSegments.Any(s => s.Count > 0);
+        if (hasNonEmptySegments && bossCount > 0)
+        {
+            var srcCount = legacy.PullSegments.Count;
+            Vec3Ir? lastKept = null;
+            for (var sIdx = 0; sIdx < srcCount; sIdx++)
+            {
+                var targetBossIdx = Math.Clamp(sIdx, 0, bossCount - 1);
+                foreach (var p in legacy.PullSegments[sIdx])
+                {
+                    if (IsInsideBossArena(p))
+                        continue;
+                    if (lastKept is not null && IsTooClose(lastKept, p))
+                        continue;
+                    segments[targetBossIdx].Add(p);
+                    lastKept = p;
+                }
+            }
+        }
+        else if (legacy.PullPositions.Count > 0 && bossCount > 0)
+        {
+            // 按入口 -> Boss 1 -> Boss 2 -> ... -> Boss N 单调投影分配，严禁向后回跳
+            var prevBossIdx = 0;
+            Vec3Ir? lastKept = null;
+            foreach (var p in legacy.PullPositions)
+            {
+                if (IsInsideBossArena(p))
+                    continue;
+                if (lastKept is not null && IsTooClose(lastKept, p))
+                    continue;
+
+                var bestIdx = prevBossIdx;
+                var bestDistSq = float.MaxValue;
+                for (var b = prevBossIdx; b < bossCount; b++)
+                {
+                    var a = arenas[b];
+                    if (a.CenterX == 0f && a.CenterZ == 0f)
+                        continue;
+                    var dx = p.X - a.CenterX;
+                    var dz = p.Z - a.CenterZ;
+                    var dSq = (dx * dx) + (dz * dz);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        bestIdx = b;
+                    }
+                }
+
+                prevBossIdx = bestIdx;
+                segments[bestIdx].Add(p);
+                lastKept = p;
+            }
+        }
+
+        // 每段最多保留 3 个代表性聚怪锚点，保持拓扑简洁且不丢失走廊推进
+        for (var i = 0; i < segments.Count; i++)
+        {
+            if (segments[i].Count > 3)
+            {
+                var src = segments[i];
+                segments[i] = [src[0], src[src.Count / 2], src[^1]];
+            }
+        }
+
+        return segments;
     }
 
     private static void EmitEnumIfNotEmpty(StringBuilder sb, string enumName, string docZh, Dictionary<string, uint> map)

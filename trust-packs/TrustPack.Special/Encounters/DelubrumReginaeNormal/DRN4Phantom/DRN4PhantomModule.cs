@@ -46,7 +46,7 @@ public sealed class DRN4PhantomModule : EncounterModule
 
     /// <summary>构造 DRN4Phantom 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRN4PhantomModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(202f, -374f), 23.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }

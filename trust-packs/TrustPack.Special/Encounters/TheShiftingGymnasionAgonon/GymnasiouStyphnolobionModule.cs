@@ -69,7 +69,7 @@ public sealed class GymnasiouStyphnolobionModule : EncounterModule
         ActivateComponent(new CastHint(this, 32245u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 32246u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 32253u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, true, 0u, 32251u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 32251u, 5.1f));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 32247u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 32248u }], 32247u));
         ActivateComponent(new SelfTargetedAoe(this, 32302u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32301u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));

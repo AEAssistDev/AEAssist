@@ -57,7 +57,7 @@ public sealed class D102BeatriceModule : EncounterModule
 
     /// <summary>构造 D102Beatrice 副本机制模块并初始化场地边界与初始组件。</summary>
     public D102BeatriceModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(0f, 0f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -148f), 19.406f, 19.406f, new Vector2(0f, -127.63f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

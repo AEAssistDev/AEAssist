@@ -49,7 +49,7 @@ public sealed class D232SjoormModule : EncounterModule
 
     /// <summary>构造 D232Sjoorm 副本机制模块并初始化场地边界与初始组件。</summary>
     public D232SjoormModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-80.35f, -124f), 19.05f, 19.6f, 0f))
     {
         OnInitializeComponents();
     }
@@ -131,7 +131,7 @@ public sealed class D232SjoormModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 2234u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 2234u));
         }
     }
 }

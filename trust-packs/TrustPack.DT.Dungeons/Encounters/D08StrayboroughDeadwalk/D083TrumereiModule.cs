@@ -69,7 +69,7 @@ public sealed class D083TrumereiModule : EncounterModule
         ActivateComponent(new SpreadFromCastTargets(this, 37146u, 8f));
         ActivateComponent(new GhostlyGuiseComp(this));
         ActivateComponent(new ImpactArenaChangeComp(this));
-        ActivateComponent(new WildCharge(this, 37144u, 4f, 80f));
+        ActivateComponent(new WildCharge(this, 37144u, 3f, 80f));
         ActivateComponent(new UnavoidableDamage(this, 37168u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 37133u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 37139u, SdkHazardShape.Rect, 50f, 8f, 0f, 16));
@@ -160,7 +160,7 @@ public sealed class D083TrumereiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37148u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 37148u));
         }
     }
 

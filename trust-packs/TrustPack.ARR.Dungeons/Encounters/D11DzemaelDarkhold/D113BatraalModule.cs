@@ -45,7 +45,7 @@ public sealed class D113BatraalModule : EncounterModule
 
     /// <summary>构造 D113Batraal 副本机制模块并初始化场地边界与初始组件。</summary>
     public D113BatraalModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(80.13f, -175.39f), 24.42f, 28.97f, 0f))
     {
         OnInitializeComponents();
     }

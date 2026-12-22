@@ -55,7 +55,7 @@ public sealed class CE107UnbridledModule : EncounterModule
 
     /// <summary>构造 CE107Unbridled 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE107UnbridledModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(620f, 800f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -153,7 +153,7 @@ public sealed class CE107UnbridledModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30788u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 30788u));
         }
     }
 
@@ -214,7 +214,7 @@ public sealed class CE107UnbridledModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37323u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 37323u));
         }
     }
 }

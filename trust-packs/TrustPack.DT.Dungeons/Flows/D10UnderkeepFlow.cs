@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.DtDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D10Underkeep（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D10Underkeep（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1266u, "d10underkeep", ContentFinderConditionId = 1027u, MinLevel = 100, MaxLevel = 100, SupportsTrust = true, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D10UnderkeepFlow : DungeonFlowModule
 {
@@ -23,30 +23,70 @@ public sealed class D10UnderkeepFlow : DungeonFlowModule
             .ConfigureRole(NpcRoleCategory.Tank, new NpcRoleBehaviorProfile
             {
                 Role = NpcRoleCategory.Tank,
-                PreferredPullPolicy = PullPolicy.SinglePack,
+                PreferredPullPolicy = PullPolicy.WallToWall,
                 MaxNpcHealerDistanceYalms = 24f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.22f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_1", new Vector3(-0.26f, -190.02f, -330.637f), PullPolicy.NpcTankLead)
-            .AddPull("pull_2", new Vector3(-0.089f, -3.951f, 335.11f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_1", 0u, new Vector3(8.123f, -189.95f, -251.528f), inCombatAllowed: false, requiresYesNo: false)
-            .AddBoss<D101GargantModule>("boss_1_d101gargant", 18321u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d101gargant")
-            .AddPull("pull_3", new Vector3(-260.929f, -70f, 123.246f), PullPolicy.NpcTankLead)
-            .AddPull("pull_4", new Vector3(-142.642f, -32.962f, 200.461f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_2", 0u, new Vector3(-0.373f, -190.02f, -339.876f), inCombatAllowed: false, requiresYesNo: false)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_1", new Vector3(-142.642f, -32.962f, 200.461f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(4.182f, -3.969f, 423.428f), PullPolicy.NpcTankLead)
+            .AddBoss<D101GargantModule>("boss_1_d101gargant", 18321u, SdkArenaBounds.Circle(new Vector2(-248f, 122f), 14.5f), new Vector3(-248f, 0f, 122f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d101gargant")
+            .AddPull("pull_3", new Vector3(-182.288f, -98.971f, -12.795f), PullPolicy.NpcTankLead)
+            .AddPull("pull_4", new Vector3(0.116f, -190f, -210.754f), PullPolicy.NpcTankLead)
             .AddBoss<D102SoldierS0Module>("boss_2_d102soldier_s0", 18349u, SdkArenaBounds.Rect(new Vector2(0f, -182f), 15.5f, 15.5f, 0f), new Vector3(0f, 0f, -182f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d102soldier_s0")
-            .AddPull("pull_5", new Vector3(4.182f, -3.969f, 423.428f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(-182.288f, -98.971f, -12.795f), PullPolicy.NpcTankLead)
-            .AddPull("pull_7", new Vector3(0.116f, -190f, -210.754f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, -307.5f), PullPolicy.NpcTankLead)
             .AddBoss<D103ValiaPiraModule>("boss_3_d103valia_pira", 18318u, SdkArenaBounds.Rect(new Vector2(0f, -331f), 17.5f, 17.5f, 0f), new Vector3(0f, 0f, -331f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d103valia_pira");
     }
 }

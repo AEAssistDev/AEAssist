@@ -201,26 +201,33 @@ public sealed class M03SBruteBomberModule : EncounterModule
     {
         ActivateComponent(new CastCounter(this, 37926u));
         ActivateComponent(new SharedTankbuster(this, 37923u, 6f));
-        ActivateComponent(new SelfTargetedAoe(this, 37864u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37865u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37866u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37867u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37864u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37865u, SdkHazardShape.Donut, 60f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37866u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37867u, SdkHazardShape.Donut, 60f, 10f, 0f, 16));
         ActivateComponent(new CastCounter(this, 37849u));
         ActivateComponent(new CastCounter(this, 37848u));
         ActivateComponent(new CastCounter(this, 37851u));
         ActivateComponent(new CastCounter(this, 37850u));
         ActivateComponent(new CastCounter(this, 37852u));
         ActivateComponent(new CastCounter(this, 37853u));
-        ActivateComponent(new SelfTargetedAoe(this, 37868u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 37869u, 15f, true, false, false));
-        ActivateComponent(new SelfTargetedAoe(this, 37877u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 37878u, 15f, true, false, false));
+        ActivateComponent(new SelfTargetedAoe(this, 37868u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
+        ActivateComponent(new Knockback(this, 37869u, 25f, true, false, false));
+        ActivateComponent(new SelfTargetedAoe(this, 37877u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
+        ActivateComponent(new Knockback(this, 37878u, 25f, true, false, false));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Towers(this, 38542u, 3f, 1, 8));
         ActivateComponent(new Knockback(this, 0u, 15f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 37886u, SdkHazardShape.Cone, 40f, 2.356f, 0f, 16));
         ActivateComponent(new TagTeamLariatComboComp(this));
-        ActivateComponent(new BarbarousBarrageLariatComboComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 39656u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39657u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39659u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39658u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39664u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39665u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39666u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39667u, SdkHazardShape.Rect, 70f, 17f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new CastCounter(this, 37899u));
         ActivateComponent(new CastCounter(this, 37900u));
@@ -228,17 +235,17 @@ public sealed class M03SBruteBomberModule : EncounterModule
         ActivateComponent(new CastCounter(this, 37902u));
         ActivateComponent(new CastCounter(this, 37903u));
         ActivateComponent(new CastCounter(this, 37906u));
-        ActivateComponent(new SelfTargetedAoe(this, 37904u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37937u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37905u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37938u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37904u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37937u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37905u, SdkHazardShape.Donut, 40f, 6f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37938u, SdkHazardShape.Donut, 40f, 6f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 37907u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 37908u, 10f, true, false, false));
         ActivateComponent(new FinalFusedownSelfDestructComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new FusefieldComp(this));
         ActivateComponent(new FusefieldVoidzoneComp(this));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 37916u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 40f, 0.524f, 37916u));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 8f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 37910u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 16f, InnerRadiusYalms = 8f, DelaySec = 4f, ActionId = 37913u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 24f, InnerRadiusYalms = 16f, DelaySec = 6f, ActionId = 37911u }], 37910u));
     }
 
@@ -252,9 +259,9 @@ public sealed class M03SBruteBomberModule : EncounterModule
             p.Timeout(65537u, 8f, "ComponentCondition").ActivateOnEnter(m => new CastCounter(m, 37926u));
             p.CastStart(65538u, 37923u, 5f, "Shared tankbuster hit 1").ActivateOnEnter(m => new SharedTankbuster(m, 37923u, 6f));
             p.Timeout(65539u, 8f, "ComponentCondition");
-            p.Timeout(65540u, 5f, "CastEnd").ActivateOnEnter(m => new SelfTargetedAoe(m, 37864u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37865u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37866u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37867u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 37849u));
+            p.Timeout(65540u, 5f, "CastEnd").ActivateOnEnter(m => new SelfTargetedAoe(m, 37864u, SdkHazardShape.Circle, 10f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37865u, SdkHazardShape.Donut, 60f, 10f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37866u, SdkHazardShape.Circle, 10f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37867u, SdkHazardShape.Donut, 60f, 10f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 37849u));
             p.Timeout(65541u, 0.8f, "ComponentCondition");
-            p.Timeout(65542u, 7.2f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 37868u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37869u, 15f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37877u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37878u, 15f, true, false, false)).ActivateOnEnter(m => new StackSpreadGeneric(m));
+            p.Timeout(65542u, 7.2f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 37868u, SdkHazardShape.Circle, 20f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37869u, 25f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37877u, SdkHazardShape.Circle, 20f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37878u, 25f, true, false, false)).ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65543u, 0.8f, "Condition");
             p.Timeout(65544u, 3.3f, "SpreadPairs");
             p.CastStart(65545u, 37925u, 5f, "Raidwide hit 1");
@@ -268,7 +275,7 @@ public sealed class M03SBruteBomberModule : EncounterModule
             p.Timeout(65553u, 2.2f, "Cleave");
             p.CastStart(65554u, 37895u, 4f, "Cast");
             p.CastStart(65555u, 37848u, 27.2f, "Lariat");
-            p.Timeout(65556u, 7.2f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 37868u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37869u, 15f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37877u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37878u, 15f, true, false, false)).ActivateOnEnter(m => new StackSpreadGeneric(m));
+            p.Timeout(65556u, 7.2f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 37868u, SdkHazardShape.Circle, 20f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37869u, 25f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 37877u, SdkHazardShape.Circle, 20f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 37878u, 25f, true, false, false)).ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65557u, 0.8f, "Condition");
             p.Timeout(65558u, 3.3f, "SpreadPairs");
             p.CastStart(65559u, 37925u, 5f, "Raidwide hit 1");
@@ -289,6 +296,7 @@ public sealed class M03SBruteBomberModule : EncounterModule
         private static readonly uint[] WatchedActions = [39732u, 39733u, 39917u, 39918u, 39895u, 39734u, 39735u, 39919u, 39920u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -301,6 +309,7 @@ public sealed class M03SBruteBomberModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -313,6 +322,7 @@ public sealed class M03SBruteBomberModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -341,68 +351,7 @@ public sealed class M03SBruteBomberModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39732u));
-        }
-    }
-
-    private sealed class BarbarousBarrageLariatComboComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [39656u, 39657u, 39659u, 39658u, 39664u, 39665u, 39666u, 39667u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BarbarousBarrageLariatComboComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39656u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 70f, 17f, _startSec, _endSec, 0f, id: 39732u));
         }
     }
 
@@ -478,7 +427,7 @@ public sealed class M03SBruteBomberModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37889u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 37889u));
         }
     }
 
@@ -600,7 +549,7 @@ public sealed class M03SBruteBomberModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 9000u));
         }
     }
 }

@@ -258,7 +258,7 @@ public sealed class Duel5MeneniusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23889u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3.6f, _startSec, _endSec, id: 23889u));
         }
     }
 }

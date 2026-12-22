@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D01Sastasha（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D01Sastasha（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1036u, "d01sastasha", ContentFinderConditionId = 4u, MinLevel = 15, MaxLevel = 18, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D01SastashaFlow : DungeonFlowModule
 {
@@ -37,32 +37,72 @@ public sealed class D01SastashaFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
             .AddPull("pull_1", new Vector3(-26.078f, 22.51f, 55.361f), PullPolicy.NpcTankLead)
             .AddDynamicInteract("sastasha_touch_coral", CoralBlackboardKey, inCombatAllowed: false, requiresYesNo: true)
             .AddInteract("sastasha_hidden_switch", InconspicuousSwitchOid, new Vector3(64.485f, 32.716f, -32.406f), inCombatAllowed: false, requiresYesNo: false)
             .AddBoss<D011ChopperModule>("boss_1_d011chopper", 411u, SdkArenaBounds.Rect(new Vector2(79.2f, -48.3f), 22.5f, 19.4f, 0f), new Vector3(79.2f, 0f, -48.3f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d011chopper")
-            .AddPull("pull_2", new Vector3(-174.193f, 6.091f, 245.359f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_1", 0u, new Vector3(86.779f, 29.007f, -41.829f), inCombatAllowed: false, requiresYesNo: true)
-            .AddBoss<D012CaptainMadisonModule>("boss_2_d012captain_madison", 413u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d012captain_madison")
-            .AddPull("pull_3", new Vector3(-332.012f, 5.577f, 315.891f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_2", 0u, new Vector3(75.846f, 32.508f, -33.7f), inCombatAllowed: false, requiresYesNo: true)
-            .AddBoss<D012CaptainMadisonSecondModule>("boss_3_d012captain_madison_second", 416u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d012captain_madison_second")
-            .AddPull("pull_4", new Vector3(64.485f, 32.716f, -32.406f), PullPolicy.NpcTankLead)
-            .AddPull("pull_5", new Vector3(359.526f, 45.882f, -225.418f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_3", 0u, new Vector3(66.037f, 31.49f, -55.892f), inCombatAllowed: false, requiresYesNo: true)
-            .AddBoss<D013DennTheOrcatoothedModule>("boss_4_d013denn_the_orcatoothed", 417u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d013denn_the_orcatoothed");
+            .AddPull("pull_before_boss_2", new Vector3(-121.5f, 0f, 191f), PullPolicy.NpcTankLead)
+            .AddBoss<D012CaptainMadisonModule>("boss_2_d012captain_madison", 413u, SdkArenaBounds.Circle(new Vector2(-121.5f, 165f), 20f), new Vector3(-121.5f, 0f, 165f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d012captain_madison")
+            .AddPull("pull_before_boss_3", new Vector3(-189f, 0f, 286f), PullPolicy.NpcTankLead)
+            .AddBoss<D012CaptainMadisonSecondModule>("boss_3_d012captain_madison_second", 416u, SdkArenaBounds.Circle(new Vector2(-189f, 260f), 20f), new Vector3(-189f, 0f, 260f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d012captain_madison_second")
+            .AddPull("pull_before_boss_4", new Vector3(-320.225f, 0f, 353.335f), PullPolicy.NpcTankLead)
+            .AddBoss<D013DennTheOrcatoothedModule>("boss_4_d013denn_the_orcatoothed", 417u, SdkArenaBounds.Rect(new Vector2(-320.225f, 327.335f), 39.835f, 48.115f, 0f), new Vector3(-320.225f, 0f, 327.335f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d013denn_the_orcatoothed");
     }
 
     /// <inheritdoc />
@@ -91,13 +131,6 @@ public sealed class D01SastashaFlow : DungeonFlowModule
                     break;
                 }
             }
-        }
-
-        if (string.Equals(world.CurrentNodeId, "sastasha_touch_coral", StringComparison.Ordinal))
-        {
-            var targetCoral = (uint)blackboard.GetInt64(CoralBlackboardKey);
-            if (targetCoral != 0u)
-                commands.InteractByDataId(targetCoral, requiresYesNo: true);
         }
     }
 }

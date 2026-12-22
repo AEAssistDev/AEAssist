@@ -103,7 +103,7 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
 
     /// <summary>构造 DRS1TrinitySeeker 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRS1TrinitySeekerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 278f), 30f, 30f, new Vector2(0f, 248f), 7.5f, 0.75f))
     {
         OnInitializeComponents();
     }
@@ -139,17 +139,17 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
         });
         builder.Phase("P2", p =>
         {
-            p.CastStart(131072u, 23192u, 3f, "Cast").ActivateOnEnter(m => new BalefulSwatheComp(m));
+            p.CastStart(131072u, 23192u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 23248u, SdkHazardShape.Rect, 50f, 50f, -5f, 16));
             p.Timeout(131073u, 4.6f, "Side aoes");
-            p.CastStart(131074u, 23690u, 4f, "Cast").ActivateOnEnter(m => new Cleave(m, 23253u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.CastStart(131074u, 23690u, 4f, "Cast").ActivateOnEnter(m => new Cleave(m, 23253u, SdkHazardShape.Cone, 10f, 0.785f));
             p.Timeout(131075u, 0.5f, "Tankbuster sharedinvuln");
             p.CastStart(131076u, 23229u, 3.2f, "Cast");
-            p.CastStart(131077u, 23690u, 2.2f, "Cast").ActivateOnEnter(m => new Cleave(m, 23254u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.CastStart(131077u, 23690u, 2.2f, "Cast").ActivateOnEnter(m => new Cleave(m, 23254u, SdkHazardShape.Cone, 10f, 0.785f));
             p.Timeout(131078u, 0.5f, "Tankbuster solo");
             p.CastStart(131079u, 23230u, 6f, "BalefulBladeCastStart").ActivateOnEnter(m => new Chains(m, 128u, 20f));
             p.Timeout(131080u, 8f, "Chains  Knockback").ActivateOnEnter(m => new BalefulBladeComp(m));
             p.CastStart(131081u, 23258u, 3f, "Cast");
-            p.CastStart(131082u, 23230u, 13.5f, "BalefulBladeCastStart").ActivateOnEnter(m => new BalefulFirestormComp(m));
+            p.CastStart(131082u, 23230u, 13.5f, "BalefulBladeCastStart").ActivateOnEnter(m => new SelfTargetedAoe(m, 23255u, SdkHazardShape.Rect, 50f, 10f, 0f, 16));
             p.Timeout(131083u, 8f, "Dashes  Knockback").ActivateOnEnter(m => new BalefulBladeComp(m));
             p.CastStart(131084u, 23251u, 5f, "CastStart").ActivateOnEnter(m => new Chains(m, 128u, 20f));
             p.Timeout(131085u, 5f, "CastEnd").ActivateOnEnter(m => new CastCounter(m, 23347u));
@@ -179,9 +179,9 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
         });
         builder.Phase("P4", p =>
         {
-            p.CastStart(262144u, 23191u, 3f, "Cast").ActivateOnEnter(m => new ActOfMercyComp(m));
+            p.CastStart(262144u, 23191u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 23247u, SdkHazardShape.Cross, 50f, 4f, 0f, 16));
             p.Timeout(262145u, 4.6f, "Cross aoe");
-            p.CastStart(262146u, 23258u, 3f, "Cast").ActivateOnEnter(m => new BalefulFirestormComp(m));
+            p.CastStart(262146u, 23258u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 23255u, SdkHazardShape.Rect, 50f, 10f, 0f, 16));
             p.CastStart(262147u, 23224u, 0.5f, "Cast");
             p.Timeout(262148u, 8f, "Crisscross 1");
             p.Timeout(262149u, 1.5f, "Gaze");
@@ -272,68 +272,7 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23251u));
-        }
-    }
-
-    private sealed class BalefulSwatheComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23248u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BalefulSwatheComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23248u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 23251u));
         }
     }
 
@@ -398,67 +337,6 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
         }
     }
 
-    private sealed class BalefulFirestormComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23255u, 23256u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BalefulFirestormComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23255u));
-        }
-    }
-
     private sealed class IronSplitterComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [23232u];
@@ -520,73 +398,13 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
         }
     }
 
-    private sealed class ActOfMercyComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23247u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ActOfMercyComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23247u));
-        }
-    }
-
     private sealed class MercyFourfoldComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [23444u];
         private static readonly uint[] WatchedStatuses = [2056u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -599,6 +417,7 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -611,6 +430,7 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -653,7 +473,7 @@ public sealed class DRS1TrinitySeekerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23444u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 50f, 1.571f, _startSec, _endSec, id: 23444u));
         }
     }
 }

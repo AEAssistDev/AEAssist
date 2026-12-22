@@ -86,7 +86,7 @@ public sealed class D112TheUltimaWarriorModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 10130u, SdkHazardShape.Rect, 43f, 3f, 0f, 16));
         ActivateComponent(new CastHint(this, 10131u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 10132u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 10132u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 10132u, 20f, true, false, false));
         ActivateComponent(new StackWithCastTargets(this, 10133u, 6f, 4, 4));
         ActivateComponent(new SpreadFromIcon(this, 70u, 10135u, 5f, 5.1f));
         ActivateComponent(new EinSofComp(this));
@@ -174,7 +174,7 @@ public sealed class D112TheUltimaWarriorModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 10136u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 10136u));
         }
     }
 

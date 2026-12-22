@@ -95,7 +95,7 @@ public sealed class T02ZoraalJaP2Module : EncounterModule
 
     /// <summary>构造 T02ZoraalJaP2 副本机制模块并初始化场地边界与初始组件。</summary>
     public T02ZoraalJaP2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 20f, 20f, 0.785f))
     {
         OnInitializeComponents();
     }
@@ -111,12 +111,13 @@ public sealed class T02ZoraalJaP2Module : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 37716u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 37718u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 37754u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new ChasmOfVollokComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 37720u, SdkHazardShape.Rect, 5f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37722u, SdkHazardShape.Rect, 5f, 2.5f, 0f, 16));
         ActivateComponent(new ForgedTrackComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 37738u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37741u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37738u, SdkHazardShape.Rect, 60f, 30f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37741u, SdkHazardShape.Rect, 60f, 30f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 376u, 37752u, 6f, 5.1f));
-        ActivateComponent(new WildCharge(this, 35567u, 8f, 100f));
+        ActivateComponent(new WildCharge(this, 35567u, 3f, 100f));
     }
 
     /// <inheritdoc />
@@ -164,72 +165,12 @@ public sealed class T02ZoraalJaP2Module : EncounterModule
         }
     }
 
-    private sealed class ChasmOfVollokComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [37720u, 37722u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ChasmOfVollokComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37720u));
-        }
-    }
-
     private sealed class ForgedTrackComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [37730u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -242,6 +183,7 @@ public sealed class T02ZoraalJaP2Module : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -254,6 +196,7 @@ public sealed class T02ZoraalJaP2Module : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -282,7 +225,7 @@ public sealed class T02ZoraalJaP2Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37730u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 2.5f, _startSec, _endSec, 10f, id: 37730u));
         }
     }
 }

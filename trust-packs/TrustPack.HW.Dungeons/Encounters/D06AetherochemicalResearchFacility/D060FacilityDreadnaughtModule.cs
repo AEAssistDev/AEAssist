@@ -35,7 +35,7 @@ public sealed class D060FacilityDreadnaughtModule : EncounterModule
 
     /// <summary>构造 D060FacilityDreadnaught 副本机制模块并初始化场地边界与初始组件。</summary>
     public D060FacilityDreadnaughtModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-360f, -250f), 9f))
     {
         OnInitializeComponents();
     }

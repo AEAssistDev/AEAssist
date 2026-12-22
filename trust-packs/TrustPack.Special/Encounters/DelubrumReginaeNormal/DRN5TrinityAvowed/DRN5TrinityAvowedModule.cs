@@ -97,7 +97,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
 
     /// <summary>构造 DRN5TrinityAvowed 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRN5TrinityAvowedModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-272f, -82f), 29.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -108,8 +108,13 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         ActivateComponent(new ArenaChangesComp(this));
         ActivateComponent(new PlayerTemperaturesComp(this));
         ActivateComponent(new UnavoidableDamage(this, 22902u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.785f, true, 0u, 22901u, 5.1f));
-        ActivateComponent(new ElementalImpactComp(this));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.785f, false, 0u, 22901u, 5.1f));
+        ActivateComponent(new LocationTargetedAoe(this, 22880u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 22882u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 20377u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 20378u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 20309u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 20310u, 20f, 16));
         ActivateComponent(new ElementalImpactTemperatureComp(this));
         ActivateComponent(new ShimmeringShotComp(this));
         ActivateComponent(new AllegiantArsenalComp(this));
@@ -133,6 +138,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         private static readonly uint[] WatchedActions = [22902u, 22888u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -145,6 +151,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -157,6 +164,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -185,7 +193,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22902u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 45f, 25f, _startSec, _endSec, 0f, id: 22902u));
         }
     }
 
@@ -235,67 +243,6 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 2205u));
-        }
-    }
-
-    private sealed class ElementalImpactComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [22880u, 22882u, 20377u, 20378u, 20309u, 20310u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ElementalImpactComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22880u));
         }
     }
 
@@ -356,7 +303,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22884u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 22f, _startSec, _endSec, id: 22884u));
         }
     }
 
@@ -366,6 +313,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         private static readonly uint[] WatchedOids = [12522u, 12519u, 12521u, 12520u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -378,6 +326,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -390,6 +339,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -429,7 +379,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22889u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 5f, _startSec, _endSec, 5f, id: 22889u));
         }
     }
 
@@ -438,6 +388,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         private static readonly uint[] WatchedActions = [22918u, 22917u, 22919u, 22897u, 22898u, 22899u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -450,6 +401,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -462,6 +414,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -490,7 +443,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22918u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 70f, 2.356f, _startSec, _endSec, id: 22918u));
         }
     }
 
@@ -499,6 +452,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         private static readonly uint[] WatchedActions = [22894u, 22896u, 22895u, 22893u, 23400u, 23398u, 23397u, 23399u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -511,6 +465,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -523,6 +478,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -551,7 +507,7 @@ public sealed class DRN5TrinityAvowedModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22894u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 1.571f, _startSec, _endSec, id: 22894u));
         }
     }
 }

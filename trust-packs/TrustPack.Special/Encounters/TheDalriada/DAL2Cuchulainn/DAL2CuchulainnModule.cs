@@ -67,7 +67,7 @@ public sealed class DAL2CuchulainnModule : EncounterModule
 
     /// <summary>构造 DAL2Cuchulainn 副本机制模块并初始化场地边界与初始组件。</summary>
     public DAL2CuchulainnModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(650f, -187.4f), 25.199f, 25.199f, new Vector2(650f, -162f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -76,7 +76,9 @@ public sealed class DAL2CuchulainnModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new FleshNecromassComp(this));
-        ActivateComponent(new FleshNecromassJumpsComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 23683u, 12f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 24953u, 12f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 23684u, 12f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23691u, SdkHazardShape.Cone, 50f, 1.047f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 50f, 0.262f, false, 40u, 23692u, 5.2f));
         ActivateComponent(new TemporaryMisdirection(this, 1422u));
@@ -176,67 +178,6 @@ public sealed class DAL2CuchulainnModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23695u));
-        }
-    }
-
-    private sealed class FleshNecromassJumpsComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23683u, 24953u, 23684u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public FleshNecromassJumpsComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23683u));
         }
     }
 }

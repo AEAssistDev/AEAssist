@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.HwDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D11Antitower（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D11Antitower（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1111u, "d11antitower", ContentFinderConditionId = 141u, MinLevel = 60, MaxLevel = 60, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D11AntitowerFlow : DungeonFlowModule
 {
@@ -25,15 +25,59 @@ public sealed class D11AntitowerFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D111ZuroRoggoModule>("boss_1_d111zuro_roggo", 5372u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-365f, -270f), 20f, 2.01f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d111zuro_roggo")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D112ZiggyModule>("boss_2_d112ziggy", 15746u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d112ziggy")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D113CalcabrinaModule>("boss_3_d113calcabrina", 5379u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(252f, -182f), 1.15f, 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d113calcabrina");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(-365f, 0f, -224.594f), PullPolicy.NpcTankLead)
+            .AddBoss<D111ZuroRoggoModule>("boss_1_d111zuro_roggo", 5372u, SdkArenaBounds.CustomDiff(new Vector2(-365f, -250f), 19.406f, 19.406f, new Vector2(-365f, -230f), 20f, 2.01f), new Vector3(-365f, 0f, -250f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d111zuro_roggo")
+            .AddPull("pull_before_boss_2", new Vector3(185.8f, 0f, 163.484f), PullPolicy.NpcTankLead)
+            .AddBoss<D112ZiggyModule>("boss_2_d112ziggy", 15746u, SdkArenaBounds.CustomDiff(new Vector2(185.8f, 137.5f), 19.984f, 19.984f, new Vector2(207f, 137f), 2.6f, 20f), new Vector3(185.8f, 0f, 137.5f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d112ziggy")
+            .AddPull("pull_before_boss_3", new Vector3(232f, 0f, -156.574f), PullPolicy.NpcTankLead)
+            .AddBoss<D113CalcabrinaModule>("boss_3_d113calcabrina", 5379u, SdkArenaBounds.CustomDiff(new Vector2(232f, -182f), 19.426f, 19.426f, new Vector2(252f, -182f), 1.15f, 20f), new Vector3(232f, 0f, -182f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d113calcabrina");
     }
 }

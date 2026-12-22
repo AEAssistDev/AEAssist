@@ -50,7 +50,7 @@ public sealed class D182GowrowModule : EncounterModule
 
     /// <summary>构造 D182Gowrow 副本机制模块并初始化场地边界与初始组件。</summary>
     public D182GowrowModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(290.75f, 124.5f), 20.05f, 20.2f, 0f))
     {
         OnInitializeComponents();
     }
@@ -157,6 +157,7 @@ public sealed class D182GowrowModule : EncounterModule
         private static readonly uint[] WatchedActions = [7229u, 7228u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -169,6 +170,7 @@ public sealed class D182GowrowModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -181,6 +183,7 @@ public sealed class D182GowrowModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -209,7 +212,7 @@ public sealed class D182GowrowModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7229u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 28.6f, 0.785f, _startSec, _endSec, id: 7229u));
         }
     }
 }

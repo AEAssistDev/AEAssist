@@ -57,7 +57,7 @@ public sealed class D143TokkapchiModule : EncounterModule
 
     /// <summary>构造 D143Tokkapchi 副本机制模块并初始化场地边界与初始组件。</summary>
     public D143TokkapchiModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(352.63f, -350.73f), 19.5f, 19.5f, new Vector2(338.76f, -336.86f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

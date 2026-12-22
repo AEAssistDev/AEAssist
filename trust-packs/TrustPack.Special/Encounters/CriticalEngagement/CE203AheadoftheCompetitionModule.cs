@@ -68,7 +68,7 @@ public sealed class CE203AheadoftheCompetitionModule : EncounterModule
 
     /// <summary>构造 CE203AheadoftheCompetition 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE203AheadoftheCompetitionModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-82f, 485f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -92,7 +92,10 @@ public sealed class CE203AheadoftheCompetitionModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 47192u, SdkHazardShape.Cone, 40f, 0.175f, 0f, 16));
         ActivateComponent(new ShockComp(this));
         ActivateComponent(new Voidzone(this, 8.5f, 2015175u, 0u));
-        ActivateComponent(new ManyHeadedBreathComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 47212u, SdkHazardShape.Cone, 30f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50673u, SdkHazardShape.Cone, 30f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50675u, SdkHazardShape.Cone, 30f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50674u, SdkHazardShape.Cone, 30f, 1.047f, 0f, 16));
     }
 
     /// <inheritdoc />
@@ -164,67 +167,6 @@ public sealed class CE203AheadoftheCompetitionModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 47194u));
-        }
-    }
-
-    private sealed class ManyHeadedBreathComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [47212u, 50673u, 50675u, 50674u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ManyHeadedBreathComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47212u));
         }
     }
 }

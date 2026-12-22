@@ -71,7 +71,7 @@ public sealed class GuildivainModule : EncounterModule
 
     /// <summary>构造 Guildivain 副本机制模块并初始化场地边界与初始组件。</summary>
     public GuildivainModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(224.8f, -855.8f), 19.5f))
     {
         OnInitializeComponents();
     }

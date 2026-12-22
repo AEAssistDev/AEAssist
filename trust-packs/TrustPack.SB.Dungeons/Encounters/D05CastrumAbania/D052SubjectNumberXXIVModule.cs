@@ -73,7 +73,7 @@ public sealed class D052SubjectNumberXXIVModule : EncounterModule
 
     /// <summary>构造 D052SubjectNumberXXIV 副本机制模块并初始化场地边界与初始组件。</summary>
     public D052SubjectNumberXXIVModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(10.5f, 186.5f), 19.55f, 19.55f, new Vector2(11f, 207f), 20f, 1.5f))
     {
         OnInitializeComponents();
     }
@@ -81,7 +81,7 @@ public sealed class D052SubjectNumberXXIVModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33467u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 20f, 3f, false, 0u, 33467u, 5.1f));
         ActivateComponent(new Towers(this, 33464u, 5f, 1, 8));
         ActivateComponent(new SelfTargetedAoe(this, 33460u, SdkHazardShape.Rect, 40f, 2f, 0f, 10));
         ActivateComponent(new SelfTargetedAoe(this, 33463u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 3));

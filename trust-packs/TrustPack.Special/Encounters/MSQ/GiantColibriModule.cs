@@ -52,7 +52,7 @@ public sealed class GiantColibriModule : EncounterModule
 
     /// <summary>构造 GiantColibri 副本机制模块并初始化场地边界与初始组件。</summary>
     public GiantColibriModule()
-        : base(SdkArenaBounds.Rect(new Vector2(424.95f, -453.5f), 4.15f, 1f, 0f))
+        : base(SdkArenaBounds.Circle(new Vector2(425f, -440f), 14.5f))
     {
         OnInitializeComponents();
     }

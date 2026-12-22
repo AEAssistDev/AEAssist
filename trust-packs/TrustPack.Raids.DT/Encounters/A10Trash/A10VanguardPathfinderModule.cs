@@ -38,7 +38,7 @@ public sealed class A10VanguardPathfinderModule : EncounterModule
 
     /// <summary>构造 A10VanguardPathfinder 副本机制模块并初始化场地边界与初始组件。</summary>
     public A10VanguardPathfinderModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(799.875f, 644.82f), 11.105f, 23.41f, 0f))
     {
         OnInitializeComponents();
     }

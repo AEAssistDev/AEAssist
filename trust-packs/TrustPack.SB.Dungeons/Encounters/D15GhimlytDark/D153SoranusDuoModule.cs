@@ -79,7 +79,7 @@ public sealed class D153SoranusDuoModule : EncounterModule
 
     /// <summary>构造 D153SoranusDuo 副本机制模块并初始化场地边界与初始组件。</summary>
     public D153SoranusDuoModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(371f, -265f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -102,7 +102,14 @@ public sealed class D153SoranusDuoModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 14126u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 14108u, 8f));
         ActivateComponent(new CeruleumTanksComp(this));
-        ActivateComponent(new CrosshatchComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 14411u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14412u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14413u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14115u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14116u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14697u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14698u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14699u, SdkHazardShape.Rect, 40.5f, 2f, 0f, 16));
         ActivateComponent(new CastHint(this, 14130u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 14129u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
     }
@@ -187,68 +194,7 @@ public sealed class D153SoranusDuoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14104u));
-        }
-    }
-
-    private sealed class CrosshatchComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [14411u, 14412u, 14413u, 14115u, 14116u, 14697u, 14698u, 14699u, 14114u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public CrosshatchComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14411u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11f, _startSec, _endSec, id: 14104u));
         }
     }
 }

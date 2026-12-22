@@ -48,7 +48,7 @@ public sealed class SerGrinnauxModule : EncounterModule
 
     /// <summary>构造 SerGrinnaux 副本机制模块并初始化场地边界与初始组件。</summary>
     public SerGrinnauxModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(0f, 0f), 4f, 0.7f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(0f, -9.995f), 4f, 0.7f))
     {
         OnInitializeComponents();
     }

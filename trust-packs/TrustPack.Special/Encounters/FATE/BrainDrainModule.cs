@@ -138,7 +138,7 @@ public sealed class BrainDrainModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42012u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 10f, 20f, _startSec, _endSec, id: 42012u));
         }
     }
 }

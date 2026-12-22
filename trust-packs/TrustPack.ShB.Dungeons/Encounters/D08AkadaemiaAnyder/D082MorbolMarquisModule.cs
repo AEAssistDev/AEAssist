@@ -41,7 +41,7 @@ public sealed class D082MorbolMarquisModule : EncounterModule
 
     /// <summary>构造 D082MorbolMarquis 副本机制模块并初始化场地边界与初始组件。</summary>
     public D082MorbolMarquisModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-224f, -38f), 24.448f, 24.448f, new Vector2(-224f, -13f), 25f, 1.1f))
     {
         OnInitializeComponents();
     }
@@ -52,7 +52,9 @@ public sealed class D082MorbolMarquisModule : EncounterModule
         ActivateComponent(new BlossomArenaChangesComp(this));
         ActivateComponent(new UnavoidableDamage(this, 15895u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 15892u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
+        ActivateComponent(new CastHint(this, 15894u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CastHint(this, 15890u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
+        ActivateComponent(new CastHint(this, 15894u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SpreadFromCastTargets(this, 15893u, 8f));
         ActivateComponent(new ExtensibleTendrilsPutridBreathComp(this));
     }
@@ -119,6 +121,7 @@ public sealed class D082MorbolMarquisModule : EncounterModule
         private static readonly uint[] WatchedActions = [15888u, 15889u, 15890u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -131,6 +134,7 @@ public sealed class D082MorbolMarquisModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -143,6 +147,7 @@ public sealed class D082MorbolMarquisModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -171,7 +176,7 @@ public sealed class D082MorbolMarquisModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 15888u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 25f, 3f, _startSec, _endSec, id: 15888u));
         }
     }
 }

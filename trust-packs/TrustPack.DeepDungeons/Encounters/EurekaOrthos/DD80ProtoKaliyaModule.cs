@@ -73,7 +73,7 @@ public sealed class DD80ProtoKaliyaModule : EncounterModule
     {
         ActivateComponent(new BarofieldComp(this));
         ActivateComponent(new Cleave(this, 31421u, SdkHazardShape.Cone, 11f, 0.785f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 12f, 0.785f, true, 0u, 31422u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 12f, 0.785f, false, 0u, 31422u, 5.1f));
         ActivateComponent(new NerveGasRingAndAutoCannonsComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 32934u, SdkHazardShape.Cone, 25.5f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32935u, SdkHazardShape.Cone, 25.5f, 1.571f, 0f, 16));
@@ -164,7 +164,7 @@ public sealed class DD80ProtoKaliyaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31427u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 31427u));
         }
     }
 
@@ -173,6 +173,7 @@ public sealed class DD80ProtoKaliyaModule : EncounterModule
         private static readonly uint[] WatchedActions = [32930u, 31432u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -185,6 +186,7 @@ public sealed class DD80ProtoKaliyaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -197,6 +199,7 @@ public sealed class DD80ProtoKaliyaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -225,7 +228,7 @@ public sealed class DD80ProtoKaliyaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32930u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 20f, 2.5f, _startSec, _endSec, id: 32930u));
         }
     }
 }

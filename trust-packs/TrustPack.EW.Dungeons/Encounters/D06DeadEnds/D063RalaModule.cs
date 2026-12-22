@@ -54,7 +54,7 @@ public sealed class D063RalaModule : EncounterModule
 
     /// <summary>构造 D063Rala 副本机制模块并初始化场地边界与初始组件。</summary>
     public D063RalaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-380f, -114.25f), 20f, 2f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-380f, -135f), 19.406f, 19.406f, new Vector2(-380f, -114.25f), 20f, 2f))
     {
         OnInitializeComponents();
     }
@@ -68,8 +68,8 @@ public sealed class D063RalaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 25940u, SdkHazardShape.Rect, 50f, 5f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 25948u, 6f));
         ActivateComponent(new StackWithCastTargets(this, 25946u, 6f, 4, 4));
-        ActivateComponent(new SelfTargetedAoe(this, 25943u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 25944u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 25943u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 25944u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
         ActivateComponent(new CastHint(this, 25949u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 25950u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));

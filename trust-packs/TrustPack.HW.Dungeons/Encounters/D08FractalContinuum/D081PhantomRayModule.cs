@@ -39,7 +39,7 @@ public sealed class D081PhantomRayModule : EncounterModule
 
     /// <summary>构造 D081PhantomRay 副本机制模块并初始化场地边界与初始组件。</summary>
     public D081PhantomRayModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(121.858f, 45.368f), 19.5f, 19.5f, new Vector2(139.011f, 35.299f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

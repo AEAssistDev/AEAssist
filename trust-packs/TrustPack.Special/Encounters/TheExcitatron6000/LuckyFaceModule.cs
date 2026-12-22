@@ -79,7 +79,7 @@ public sealed class LuckyFaceModule : EncounterModule
 
     /// <summary>构造 LuckyFace 副本机制模块并初始化场地边界与初始组件。</summary>
     public LuckyFaceModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(0f, 0f), 20f, 1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -460f), 19.5f, 19.5f, new Vector2(0f, -440f), 20f, 1f))
     {
         OnInitializeComponents();
     }
@@ -87,14 +87,14 @@ public sealed class LuckyFaceModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 27990u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 27994u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 27992u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 27996u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 27998u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 28189u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 28190u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 28000u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 27990u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 27994u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 27992u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 27996u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 27998u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 28189u, SdkHazardShape.Donut, 20f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 28190u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 28000u, SdkHazardShape.Donut, 20f, 10f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 27982u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 28001u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 28002u, 6f));

@@ -143,8 +143,9 @@ public sealed class T03ShinryuModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 8094u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
         ActivateComponent(new SharedTankbuster(this, 8100u, 5f));
         ActivateComponent(new AddsPriority(this, 6934u, 80));
-        ActivateComponent(new IcicleSummonComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 8097u, SdkHazardShape.Rect, 64.5f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8096u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8097u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8097u, SdkHazardShape.Rect, 64.5f, 5f, 0f, 3));
         ActivateComponent(new Knockback(this, 8097u, 10f, true, false, false));
         ActivateComponent(new Tethers(this, 9u, 30f, 0f, 10f));
         ActivateComponent(new AddsPriority(this, 6931u, 80));
@@ -178,7 +179,7 @@ public sealed class T03ShinryuModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 8f, "SimpleState").ActivateOnEnter(m => new Knockback(m, 8075u, 35f, true, false, false)).ActivateOnEnter(m => new WaterPuddlesComp(m)).ActivateOnEnter(m => new SpreadFromIcon(m, 24u, 8092u, 5f, 6f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.524f, false, 23u, 8093u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8094u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16)).ActivateOnEnter(m => new SharedTankbuster(m, 8100u, 5f)).ActivateOnEnter(m => new AddsPriority(m, 6934u, 80)).ActivateOnEnter(m => new IcicleSummonComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8097u, SdkHazardShape.Rect, 64.5f, 5f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 8097u, 10f, true, false, false)).ActivateOnEnter(m => new Tethers(m, 9u, 30f, 0f, 10f)).ActivateOnEnter(m => new AddsPriority(m, 6931u, 80)).ActivateOnEnter(m => new AddsPriority(m, 6932u, 80)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9291u, 14f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8732u, SdkHazardShape.Circle, 4f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8730u, SdkHazardShape.Rect, 15f, 5.5f, 0f, 16)).ActivateOnEnter(m => new FettersComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 8098u, 4, "raidwide")).ActivateOnEnter(m => new ParalysisComp(m)).ActivateOnEnter(m => new AkhRhaiComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8180u, SdkHazardShape.Rect, 100f, 30f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8083u, SdkHazardShape.Rect, 40f, 10f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9456u, SdkHazardShape.Circle, 16f, 0f, 0f, 16)).ActivateOnEnter(m => new ThinIce(m, 911u, 30f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9146u, SdkHazardShape.Rect, 20f, 10f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 8984u, 5f, true, false, false)).ActivateOnEnter(m => new Knockback(m, 8080u, 15f, true, false, false)).ActivateOnEnter(m => new StackWithIcon(m, 62u, 8090u, 7f, 6f, 2, 8)).Terminal();
+            p.Timeout(65536u, 8f, "SimpleState").ActivateOnEnter(m => new Knockback(m, 8075u, 35f, true, false, false)).ActivateOnEnter(m => new WaterPuddlesComp(m)).ActivateOnEnter(m => new SpreadFromIcon(m, 24u, 8092u, 5f, 6f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 0.524f, false, 23u, 8093u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8094u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16)).ActivateOnEnter(m => new SharedTankbuster(m, 8100u, 5f)).ActivateOnEnter(m => new AddsPriority(m, 6934u, 80)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8096u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8097u, SdkHazardShape.Rect, 64.5f, 5f, 0f, 3)).ActivateOnEnter(m => new Knockback(m, 8097u, 10f, true, false, false)).ActivateOnEnter(m => new Tethers(m, 9u, 30f, 0f, 10f)).ActivateOnEnter(m => new AddsPriority(m, 6931u, 80)).ActivateOnEnter(m => new AddsPriority(m, 6932u, 80)).ActivateOnEnter(m => new LocationTargetedAoe(m, 9291u, 14f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8732u, SdkHazardShape.Circle, 4f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8730u, SdkHazardShape.Rect, 15f, 5.5f, 0f, 16)).ActivateOnEnter(m => new FettersComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 8098u, 4, "raidwide")).ActivateOnEnter(m => new ParalysisComp(m)).ActivateOnEnter(m => new AkhRhaiComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8180u, SdkHazardShape.Rect, 100f, 30f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8083u, SdkHazardShape.Rect, 40f, 10f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9456u, SdkHazardShape.Circle, 16f, 0f, 0f, 16)).ActivateOnEnter(m => new ThinIce(m, 911u, 30f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9146u, SdkHazardShape.Rect, 20f, 10f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 8984u, 5f, true, false, false)).ActivateOnEnter(m => new Knockback(m, 8080u, 15f, true, false, false)).ActivateOnEnter(m => new StackWithIcon(m, 62u, 8090u, 7f, 6f, 2, 8)).Terminal();
         });
         return builder.Build();
     }
@@ -253,67 +254,6 @@ public sealed class T03ShinryuModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8091u));
-        }
-    }
-
-    private sealed class IcicleSummonComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [8096u, 8097u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public IcicleSummonComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8096u));
         }
     }
 
@@ -472,7 +412,7 @@ public sealed class T03ShinryuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8102u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 8102u));
         }
     }
 }

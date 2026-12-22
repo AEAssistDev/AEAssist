@@ -57,7 +57,7 @@ public sealed class GoliathModule : EncounterModule
 
     /// <summary>构造 Goliath 副本机制模块并初始化场地边界与初始组件。</summary>
     public GoliathModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(0.005f, -393.74f), 26.885f, 23.21f, 0f))
     {
         OnInitializeComponents();
     }

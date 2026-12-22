@@ -71,7 +71,7 @@ public sealed class CE32RiseOfTheRobotsModule : EncounterModule
 
     /// <summary>构造 CE32RiseOfTheRobots 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE32RiseOfTheRobotsModule()
-        : base(SdkArenaBounds.Circle(new Vector2(104f, 237f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(104f, 237f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -84,7 +84,7 @@ public sealed class CE32RiseOfTheRobotsModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 20681u, 4, "raidwide"));
         ActivateComponent(new OrderTowersComp(this));
         ActivateComponent(new ForcedMarch(this, 1293u, 1294u, 1295u, 1296u, 18f));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 20674u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 100f, 0.524f, 20674u));
     }
 
     /// <inheritdoc />
@@ -167,7 +167,7 @@ public sealed class CE32RiseOfTheRobotsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20671u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 20671u));
         }
     }
 

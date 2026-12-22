@@ -92,7 +92,7 @@ public sealed class T02BismarckModule : EncounterModule
 
     /// <summary>构造 T02Bismarck 副本机制模块并初始化场地边界与初始组件。</summary>
     public T02BismarckModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-14f, 0.75f), 14f, 18.75f, 0f))
     {
         OnInitializeComponents();
     }

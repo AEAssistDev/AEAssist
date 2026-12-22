@@ -38,7 +38,7 @@ public sealed class D90SprightlyPhoebadModule : EncounterModule
 
     /// <summary>构造 D90SprightlyPhoebad 副本机制模块并初始化场地边界与初始组件。</summary>
     public D90SprightlyPhoebadModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(106.74f, -248.905f), 18.36f, 49.875f, 0f))
     {
         OnInitializeComponents();
     }

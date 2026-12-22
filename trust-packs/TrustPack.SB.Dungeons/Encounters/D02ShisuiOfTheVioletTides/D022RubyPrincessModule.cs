@@ -52,7 +52,7 @@ public sealed class D022RubyPrincessModule : EncounterModule
 
     /// <summary>构造 D022RubyPrincess 副本机制模块并初始化场地边界与初始组件。</summary>
     public D022RubyPrincessModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-0.046f, -208.362f), 20f, 20f, new Vector2(-0.4f, -187.4f), 20f, 2.5f))
     {
         OnInitializeComponents();
     }
@@ -61,7 +61,8 @@ public sealed class D022RubyPrincessModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SeduceOldComp(this));
-        ActivateComponent(new SeduceCoriolisKickComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 8058u, 13f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 8059u, 13f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 8060u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
         ActivateComponent(new ChasingAoes(this, 4f, 3f, 0.85f, 9431u, 197u, 7));
         ActivateComponent(new Cleave(this, 8063u, SdkHazardShape.Cone, 9.6f, 1.047f));
@@ -162,68 +163,7 @@ public sealed class D022RubyPrincessModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8058u));
-        }
-    }
-
-    private sealed class SeduceCoriolisKickComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [8058u, 8059u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SeduceCoriolisKickComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8058u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2.5f, _startSec, _endSec, id: 8058u));
         }
     }
 }

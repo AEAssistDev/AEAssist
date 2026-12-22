@@ -36,7 +36,7 @@ public sealed class D042ThunderclapGuivreModule : EncounterModule
 
     /// <summary>构造 D042ThunderclapGuivre 副本机制模块并初始化场地边界与初始组件。</summary>
     public D042ThunderclapGuivreModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-179.195f, -133.015f), 25.385f, 33.575f, 0f))
     {
         OnInitializeComponents();
     }

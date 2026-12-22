@@ -111,7 +111,7 @@ public sealed class CLL1Brionac4thLegionHelldiverModule : EncounterModule
 
     /// <summary>构造 CLL1Brionac4thLegionHelldiver 副本机制模块并初始化场地边界与初始组件。</summary>
     public CLL1Brionac4thLegionHelldiverModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(80f, -179.41f), 29.58f, 24.59f, 0f))
     {
         OnInitializeComponents();
     }
@@ -120,7 +120,8 @@ public sealed class CLL1Brionac4thLegionHelldiverModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new BossHealthsComp(this));
-        ActivateComponent(new ChainCannonComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 20985u, SdkHazardShape.Rect, 60f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 20986u, SdkHazardShape.Rect, 60f, 2.5f, 0f, 16));
         ActivateComponent(new OrbsAOEComp(this));
         ActivateComponent(new Knockback(this, 20952u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 20950u, 15f, true, false, false));
@@ -179,67 +180,6 @@ public sealed class CLL1Brionac4thLegionHelldiverModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class ChainCannonComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [20985u, 20986u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ChainCannonComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20985u));
         }
     }
 
@@ -312,7 +252,7 @@ public sealed class CLL1Brionac4thLegionHelldiverModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20944u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 5f, 20f, _startSec, _endSec, id: 20944u));
         }
     }
 

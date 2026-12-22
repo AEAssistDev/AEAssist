@@ -40,7 +40,7 @@ public sealed class D050OrigenicsAerostatModule : EncounterModule
 
     /// <summary>构造 D050OrigenicsAerostat 副本机制模块并初始化场地边界与初始组件。</summary>
     public D050OrigenicsAerostatModule()
-        : base(SdkArenaBounds.Rect(new Vector2(-60f, -80f), 39f, 19.6f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(-172f, -80f), 39f, 6f, 0f))
     {
         OnInitializeComponents();
     }

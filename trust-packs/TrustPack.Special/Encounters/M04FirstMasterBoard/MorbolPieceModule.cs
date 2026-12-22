@@ -79,7 +79,10 @@ public sealed class MorbolPieceModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new ExtremelyBadBreathBossComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 48673u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48671u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48672u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48675u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 48679u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 50758u, 10f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 48682u, SdkHazardShape.Rect, 13f, 4f, 0f, 16));
@@ -95,66 +98,5 @@ public sealed class MorbolPieceModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class ExtremelyBadBreathBossComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [48673u, 48671u, 48672u, 48675u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ExtremelyBadBreathBossComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48673u));
-        }
     }
 }

@@ -60,7 +60,7 @@ public sealed class D122AmdusiasModule : EncounterModule
 
     /// <summary>构造 D122Amdusias 副本机制模块并初始化场地边界与初始组件。</summary>
     public D122AmdusiasModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(281f, -285f), 19.5f, 19.5f, new Vector2(281f, -305f), 8f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -226,7 +226,7 @@ public sealed class D122AmdusiasModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45349u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 9f, _startSec, _endSec, id: 45349u));
         }
     }
 }

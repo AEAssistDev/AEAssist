@@ -52,7 +52,7 @@ public sealed class D123MisersMistressModule : EncounterModule
 
     /// <summary>构造 D123MisersMistress 副本机制模块并初始化场地边界与初始组件。</summary>
     public D123MisersMistressModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-399.835f, -126.046f), 30.135f, 18.274f, 0f))
     {
         OnInitializeComponents();
     }

@@ -99,7 +99,7 @@ public sealed class A3NLivingLiquidModule : EncounterModule
 
     /// <summary>构造 A3NLivingLiquid 副本机制模块并初始化场地边界与初始组件。</summary>
     public A3NLivingLiquidModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(24f, -86.5f), new Vector2(34.5f, -97f), new Vector2(81.5f, -97f), new Vector2(92f, -86.5f), new Vector2(92f, -39.5f), new Vector2(81.5f, -29f), new Vector2(34.5f, -29f), new Vector2(24f, -39.5f)]))
     {
         OnInitializeComponents();
     }

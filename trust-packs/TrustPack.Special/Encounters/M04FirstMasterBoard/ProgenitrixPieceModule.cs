@@ -99,9 +99,9 @@ public sealed class ProgenitrixPieceModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 48796u, SdkHazardShape.Cone, 40f, 0.175f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 48791u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new Voidzone(this, 6f, 2002331u, 0u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 6f, true, 412u, 48801u, 7.9f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 6f, false, 412u, 48801u, 5.1f));
         ActivateComponent(new Knockback(this, 48801u, 15f, true, false, false));
-        ActivateComponent(new SelfTargetedAoe(this, 48827u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48827u, SdkHazardShape.Circle, 6f, 0f, 0f, 2));
         ActivateComponent(new Knockback(this, 48805u, 15f, true, false, false));
         ActivateComponent(new AddsPriority(this, 19669u, 80));
     }

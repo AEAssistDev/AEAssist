@@ -119,8 +119,8 @@ public sealed class P11NThemisModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 33250u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 33252u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CastHint(this, 33253u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new Knockback(this, 33274u, 15f, true, false, false));
-        ActivateComponent(new Knockback(this, 33275u, 15f, true, false, false));
+        ActivateComponent(new Knockback(this, 33274u, 11f, true, false, false));
+        ActivateComponent(new Knockback(this, 33275u, 11f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 34547u, SdkHazardShape.Circle, 13f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34548u, SdkHazardShape.Donut, 50f, 8f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 33213u, SdkHazardShape.Circle, 13f, 0f, 0f, 16));
@@ -128,7 +128,7 @@ public sealed class P11NThemisModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 34598u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 33249u, 6f));
         ActivateComponent(new DivisiveRulingComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33210u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 13f, 0f, false, 0u, 33210u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new DarkAndLightComp(this));
@@ -151,6 +151,7 @@ public sealed class P11NThemisModule : EncounterModule
         private static readonly uint[] WatchedActions = [33205u, 33239u, 33207u, 33208u, 33241u, 33242u, 33206u, 33240u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -163,6 +164,7 @@ public sealed class P11NThemisModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -175,6 +177,7 @@ public sealed class P11NThemisModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -203,7 +206,7 @@ public sealed class P11NThemisModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33205u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 46f, 8f, _startSec, _endSec, 0f, id: 33205u));
         }
     }
 

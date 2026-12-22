@@ -127,6 +127,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         private static readonly uint[] WatchedActions = [30424u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -139,6 +140,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -151,6 +153,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -179,7 +182,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30424u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 45f, 45f, _startSec, _endSec, 0f, id: 30424u));
         }
     }
 
@@ -188,6 +191,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         private static readonly uint[] WatchedActions = [30426u, 31217u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -200,6 +204,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -212,6 +217,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -240,7 +246,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30426u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 45f, 45f, _startSec, _endSec, 0f, id: 30426u));
         }
     }
 
@@ -249,6 +255,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         private static readonly uint[] WatchedActions = [31228u, 31229u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -261,6 +268,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -273,6 +281,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -301,7 +310,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31228u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 5f, 1.571f, _startSec, _endSec, id: 31228u));
         }
     }
 
@@ -310,6 +319,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         private static readonly uint[] WatchedActions = [30434u, 31218u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -322,6 +332,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -334,6 +345,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -362,7 +374,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30434u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 15f, 7.5f, _startSec, _endSec, 0f, id: 30434u));
         }
     }
 
@@ -481,7 +493,7 @@ public sealed class P5NProtoCarbuncleModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31209u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 31209u));
         }
     }
 }

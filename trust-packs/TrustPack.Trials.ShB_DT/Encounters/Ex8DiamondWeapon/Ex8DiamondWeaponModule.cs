@@ -130,7 +130,7 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
 
     /// <summary>构造 Ex8DiamondWeapon 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex8DiamondWeaponModule()
-        : base(SdkArenaBounds.Rect(new Vector2(120f, 100f), 10f, 20f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(80f, 100f), 10f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -144,7 +144,11 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 24508u, 4, "raidwide"));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 0u, 24509u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 20f, 0f, true, 0u, 24522u, 5.1f));
-        ActivateComponent(new AetherialBulletComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 24489u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24513u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24491u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24490u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24493u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24531u, SdkHazardShape.Rect, 42f, 11f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24527u, SdkHazardShape.Circle, 16f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24526u, SdkHazardShape.Rect, 50f, 5f, 0f, 16));
@@ -158,12 +162,13 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
         ActivateComponent(new AdamantPurgeComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new AuriArtsZigZagComp(this));
-        ActivateComponent(new AuriArtsHangComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 24498u, SdkHazardShape.Rect, 50f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24526u, SdkHazardShape.Rect, 50f, 5f, 0f, 16));
         ActivateComponent(new AuriArtsSlamComp(this));
         ActivateComponent(new TeleportersComp(this));
         ActivateComponent(new ShrapnelEscapeComp(this));
         ActivateComponent(new Towers(this, 24517u, 3f, 1, 8));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 79u, 24486u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.785f, false, 79u, 24486u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -238,72 +243,12 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
         }
     }
 
-    private sealed class AetherialBulletComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [24489u, 24513u, 24491u, 24490u, 24493u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public AetherialBulletComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24489u));
-        }
-    }
-
     private sealed class AdamantPurgeComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [24474u, 24485u, 24477u, 24482u, 24483u, 24484u, 24515u, 24514u, 24516u, 24481u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -316,6 +261,7 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -328,6 +274,7 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -356,7 +303,7 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24474u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 22f, 21f, _startSec, _endSec, 0f, id: 24474u));
         }
     }
 
@@ -421,67 +368,6 @@ public sealed class Ex8DiamondWeaponModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 6f, 5f, _startSec, _endSec, 0f, id: 24568u));
-        }
-    }
-
-    private sealed class AuriArtsHangComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [24498u, 24526u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public AuriArtsHangComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24498u));
         }
     }
 

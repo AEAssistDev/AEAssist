@@ -58,7 +58,7 @@ public sealed class C020STrash2Module : EncounterModule
 
     /// <summary>构造 C020STrash2 副本机制模块并初始化场地边界与初始组件。</summary>
     public C020STrash2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(300f, 0f), 19.5f, 39.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -66,21 +66,28 @@ public sealed class C020STrash2Module : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BladeOfTheTenguComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 34396u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34414u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34397u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34415u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34398u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34416u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34399u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34417u, SdkHazardShape.Cone, 50f, 0.785f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 34400u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 34418u, 4, "raidwide"));
         ActivateComponent(new Gaze(this, 34401u, false));
         ActivateComponent(new Gaze(this, 34419u, false));
-        ActivateComponent(new SelfTargetedAoe(this, 34439u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34442u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34439u, SdkHazardShape.Rect, 40f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34442u, SdkHazardShape.Rect, 40f, 4f, 0f, 16));
         ActivateComponent(new CastHint(this, 34402u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CastHint(this, 34420u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CastHint(this, 34403u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CastHint(this, 34421u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new SelfTargetedAoe(this, 34404u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34422u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34429u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34430u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34404u, SdkHazardShape.Rect, 40f, 1.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34422u, SdkHazardShape.Rect, 40f, 1.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34429u, SdkHazardShape.Rect, 40f, 1.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34430u, SdkHazardShape.Rect, 40f, 1.5f, 0f, 16));
         ActivateComponent(new C020NTrash2StatesComp(this));
         ActivateComponent(new C020STrash2StatesComp(this));
         ActivateComponent(new C020NTrash2Comp(this));
@@ -95,67 +102,6 @@ public sealed class C020STrash2Module : EncounterModule
             p.Timeout(256u, 60f, "MainPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class BladeOfTheTenguComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [34396u, 34414u, 34397u, 34415u, 34398u, 34416u, 34399u, 34417u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BladeOfTheTenguComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34396u));
-        }
     }
 
     private sealed class C020NTrash2StatesComp : EncounterComponent

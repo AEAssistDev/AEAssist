@@ -10,9 +10,10 @@
 | 扫描外部只读 `.cs` 源文件数 | 3234 |
 | 分区剧本包数（`trust-packs/`） | 14 |
 | 生成 Boss 机制模块总数（`EncounterModule`） | 1366 |
-| 标准组件直编映射总数（33+ 家族） | 11640 |
-| 自定义组件骨架总数（含保底事件监听） | 2745 |
-| 待深度 AI 精修模块数（含绝本/零式/高难自定义逻辑） | 991 |
+| 非 `(0, 0)` 精确 `ArenaCenter` 模块数 | 1073 / 1366 (78.6%) |
+| 标准组件直编映射总数（33+ 家族） | 12073 |
+| 自定义组件骨架总数（含保底事件监听） | 2346 |
+| 待深度 AI 精修模块数（含绝本/零式/高难自定义逻辑） | 941 |
 | 含跨阶段持久状态模块数（`KeepOnPhaseChange` / `Blackboard`） | 20 |
 | 四人本流式 C# 流程总数（`DungeonFlowModule`） | 103 |
 | 已融合旧版 `TrustConfig` 语义的四人本数（总净化 38 地图） | 36 |
@@ -23,40 +24,40 @@
 | 门禁 | 状态 | 校验详情 |
 |---|---|---|
 | Gate 1（安全与规范审计） | PASS | 扫描 1469 个 `.cs`；0 `SetPos`、0 `System.IO`/`Net`/`Threading`、0 `unsafe`、0 非法中文字面量、100% 顶层中文 XML 注释 |
-| Gate 2（事实保真审计） | PASS | 1366/1366 模块 `PrimaryDataId`/`GroupId`/`ArenaBounds` 匹配；10963 个标准组件 `ActionId` 实参保真；103/103 四人本流程匹配 |
+| Gate 2（事实保真审计） | PASS | 1366/1366 模块 `PrimaryDataId`/`GroupId`/`ArenaBounds` 匹配；11017 个标准组件 `ActionId` 实参保真；103/103 四人本流程匹配 |
 | Gate 3（跨阶段依赖审计） | PASS | 20/20 跨阶段模块全部声明 `KeepOnPhaseChange = true` / `PersistentObjectTracker` 且黑板读写成对 |
 
 ## 三、14 分区剧本包明细
 
 | # | 剧本包 | Boss 模块数 | 标准组件直编 | 自定义骨架 | 待 AI 精修模块 | 跨阶段模块 | 四人本流程 | 旧配置融合 |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | `TrustPack.ARR.Dungeons` | 94 | 405 | 43 | 42 | 0 | 31 | 7 |
-| 2 | `TrustPack.HW.Dungeons` | 78 | 433 | 66 | 51 | 0 | 18 | 4 |
-| 3 | `TrustPack.SB.Dungeons` | 48 | 286 | 51 | 40 | 0 | 15 | 3 |
-| 4 | `TrustPack.ShB.Dungeons` | 43 | 252 | 48 | 34 | 0 | 13 | 6 |
-| 5 | `TrustPack.EW.Dungeons` | 49 | 304 | 47 | 32 | 0 | 13 | 6 |
-| 6 | `TrustPack.DT.Dungeons` | 51 | 294 | 68 | 37 | 0 | 13 | 10 |
-| 7 | `TrustPack.Ultimates` | 8 | 443 | 184 | 8 | 3 | 0 | 0 |
-| 8 | `TrustPack.Raids.ARR_SB` | 94 | 965 | 194 | 77 | 0 | 0 | 0 |
-| 9 | `TrustPack.Raids.ShB_EW` | 75 | 880 | 275 | 69 | 1 | 0 | 0 |
-| 10 | `TrustPack.Raids.DT` | 48 | 861 | 242 | 42 | 1 | 0 | 0 |
-| 11 | `TrustPack.Trials.ARR_SB` | 58 | 765 | 183 | 54 | 5 | 0 | 0 |
-| 12 | `TrustPack.Trials.ShB_DT` | 56 | 1067 | 230 | 54 | 7 | 0 | 0 |
-| 13 | `TrustPack.DeepDungeons` | 91 | 847 | 420 | 75 | 0 | 0 | 0 |
-| 14 | `TrustPack.Special` | 573 | 3838 | 694 | 376 | 3 | 0 | 0 |
+| 1 | `TrustPack.ARR.Dungeons` | 94 | 410 | 38 | 37 | 0 | 31 | 7 |
+| 2 | `TrustPack.HW.Dungeons` | 78 | 444 | 58 | 49 | 0 | 18 | 4 |
+| 3 | `TrustPack.SB.Dungeons` | 48 | 296 | 41 | 36 | 0 | 15 | 3 |
+| 4 | `TrustPack.ShB.Dungeons` | 43 | 258 | 42 | 34 | 0 | 13 | 6 |
+| 5 | `TrustPack.EW.Dungeons` | 49 | 308 | 43 | 30 | 0 | 13 | 6 |
+| 6 | `TrustPack.DT.Dungeons` | 51 | 303 | 59 | 37 | 0 | 13 | 10 |
+| 7 | `TrustPack.Ultimates` | 8 | 462 | 165 | 8 | 3 | 0 | 0 |
+| 8 | `TrustPack.Raids.ARR_SB` | 94 | 998 | 161 | 73 | 0 | 0 | 0 |
+| 9 | `TrustPack.Raids.ShB_EW` | 75 | 932 | 223 | 69 | 1 | 0 | 0 |
+| 10 | `TrustPack.Raids.DT` | 48 | 899 | 204 | 41 | 1 | 0 | 0 |
+| 11 | `TrustPack.Trials.ARR_SB` | 58 | 794 | 154 | 54 | 5 | 0 | 0 |
+| 12 | `TrustPack.Trials.ShB_DT` | 56 | 1133 | 192 | 54 | 7 | 0 | 0 |
+| 13 | `TrustPack.DeepDungeons` | 91 | 871 | 396 | 74 | 0 | 0 | 0 |
+| 14 | `TrustPack.Special` | 573 | 3965 | 570 | 345 | 3 | 0 | 0 |
 
 ## 四、8 大绝境战基线与跨阶段依赖清单（`TrustPack.Ultimates`）
 
 | 模块 | TerritoryId | CFC GroupID | PrimaryDataId | 阶段数 | 标准组件 | 自定义骨架 | 跨阶段状态 | AI 精修队列 |
 |---|---:|---:|---:|---:|---:|---:|---|---|
-| `DMUModule` | 1094 | 1094 | `0x4C30` | 5 | 79 | 21 | 否 | 已入队 |
-| `FRUModule` | 1238 | 1006 | `0x459B` | 4 | 88 | 35 | 是（KeepOnPhaseChange） | 已入队 |
+| `DMUModule` | 1094 | 1094 | `0x4C30` | 5 | 80 | 20 | 否 | 已入队 |
+| `FRUModule` | 1238 | 1006 | `0x459B` | 4 | 91 | 32 | 是（KeepOnPhaseChange） | 已入队 |
 | `DSW1Module` | 968 | 788 | `0x3139` | 2 | 12 | 3 | 否 | 已入队 |
-| `DSW2Module` | 968 | 788 | `0x313C` | 7 | 61 | 28 | 否 | 已入队 |
-| `TOPModule` | 1122 | 908 | `0x3D5C` | 6 | 45 | 23 | 否 | 已入队 |
-| `TEAModule` | 887 | 694 | `0x2C47` | 4 | 53 | 23 | 否 | 已入队 |
+| `DSW2Module` | 968 | 788 | `0x313C` | 7 | 66 | 23 | 否 | 已入队 |
+| `TOPModule` | 1122 | 908 | `0x3D5C` | 6 | 48 | 20 | 否 | 已入队 |
+| `TEAModule` | 887 | 694 | `0x2C47` | 4 | 57 | 19 | 否 | 已入队 |
 | `UCOBModule` | 733 | 280 | `0x1FDF` | 6 | 57 | 19 | 是（KeepOnPhaseChange） | 已入队 |
-| `UWUModule` | 777 | 539 | `0x2212` | 5 | 48 | 32 | 是（KeepOnPhaseChange） | 已入队 |
+| `UWUModule` | 777 | 539 | `0x2212` | 5 | 51 | 29 | 是（KeepOnPhaseChange） | 已入队 |
 
 ## 五、103 个四人本流式 C# 流程覆盖明细
 

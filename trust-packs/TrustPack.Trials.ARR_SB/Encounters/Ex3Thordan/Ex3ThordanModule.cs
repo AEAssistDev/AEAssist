@@ -145,7 +145,7 @@ public sealed class Ex3ThordanModule : EncounterModule
 
     /// <summary>构造 Ex3Thordan 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex3ThordanModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 23.5f))
     {
         OnInitializeComponents();
     }
@@ -194,8 +194,8 @@ public sealed class Ex3ThordanModule : EncounterModule
             p.Timeout(131076u, 8f, "Add appears").ActivateOnEnter(m => new AddsPriority(m, 5204u, 80));
             p.Timeout(131077u, 20.1f, "DPS check").ActivateOnEnter(m => new SpiralThrust1Comp(m));
             p.Timeout(131078u, 6f, "Lines");
-            p.Timeout(131079u, 8f, "Adds appear").ActivateOnEnter(m => new SwordShieldOfTheHeavensComp(m)).ActivateOnEnter(m => new Cleave(m, 5205u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new Cleave(m, 5206u, SdkHazardShape.Cone, 12f, 1.047f));
-            p.Timeout(131080u, 8f, "Adds enrage").ActivateOnEnter(m => new UnavoidableDamage(m, 5269u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 14u, 5289u, 5.1f));
+            p.Timeout(131079u, 8f, "Adds appear").ActivateOnEnter(m => new SwordShieldOfTheHeavensComp(m)).ActivateOnEnter(m => new Cleave(m, 5268u, SdkHazardShape.Cone, 10.2f, 0.785f)).ActivateOnEnter(m => new Cleave(m, 5268u, SdkHazardShape.Cone, 10.2f, 0.785f));
+            p.Timeout(131080u, 8f, "Adds enrage").ActivateOnEnter(m => new UnavoidableDamage(m, 5269u, 4, "raidwide")).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 20f, 0f, false, 14u, 5289u, 5.1f));
         });
         builder.Phase("P3", p =>
         {
@@ -265,12 +265,13 @@ public sealed class Ex3ThordanModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 21f, 24f, _startSec, _endSec, id: 0u));
         }
     }
 
     private sealed class SpiralThrust1Comp : EncounterComponent
     {
+        private static readonly uint[] WatchedActions = [5286u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
@@ -289,6 +290,32 @@ public sealed class Ex3ThordanModule : EncounterModule
             _endSec = 0f;
         }
 
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            for (var i = 0; i < WatchedActions.Length; i++)
+            {
+                if (cast.ActionId != WatchedActions[i])
+                    continue;
+                _active = true;
+                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _startSec = nowSec;
+                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
+                return;
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            for (var i = 0; i < WatchedActions.Length; i++)
+            {
+                if (cast.ActionId == WatchedActions[i])
+                {
+                    _active = false;
+                    return;
+                }
+            }
+        }
+
         public override void Update(in EncounterWorldView world)
         {
             if (_active && world.NowSec > _endSec + 0.15f)
@@ -299,7 +326,7 @@ public sealed class Ex3ThordanModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5286u));
         }
     }
 
@@ -393,6 +420,7 @@ public sealed class Ex3ThordanModule : EncounterModule
 
     private sealed class SpiralThrust2Comp : EncounterComponent
     {
+        private static readonly uint[] WatchedActions = [5286u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
@@ -411,6 +439,32 @@ public sealed class Ex3ThordanModule : EncounterModule
             _endSec = 0f;
         }
 
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            for (var i = 0; i < WatchedActions.Length; i++)
+            {
+                if (cast.ActionId != WatchedActions[i])
+                    continue;
+                _active = true;
+                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _startSec = nowSec;
+                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
+                return;
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            for (var i = 0; i < WatchedActions.Length; i++)
+            {
+                if (cast.ActionId == WatchedActions[i])
+                {
+                    _active = false;
+                    return;
+                }
+            }
+        }
+
         public override void Update(in EncounterWorldView world)
         {
             if (_active && world.NowSec > _endSec + 0.15f)
@@ -421,7 +475,7 @@ public sealed class Ex3ThordanModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5286u));
         }
     }
 }

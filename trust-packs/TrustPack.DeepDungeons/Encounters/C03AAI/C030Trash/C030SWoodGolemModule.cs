@@ -48,7 +48,7 @@ public sealed class C030SWoodGolemModule : EncounterModule
 
     /// <summary>构造 C030SWoodGolem 副本机制模块并初始化场地边界与初始组件。</summary>
     public C030SWoodGolemModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(200f, 128f), 30f, 30f, 0f))
     {
         OnInitializeComponents();
     }
@@ -56,15 +56,15 @@ public sealed class C030SWoodGolemModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SpreadFromCastTargets(this, 35917u, 5f));
-        ActivateComponent(new SpreadFromCastTargets(this, 35795u, 5f));
-        ActivateComponent(new SelfTargetedAoe(this, 35777u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35796u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SpreadFromCastTargets(this, 35917u, 4f));
+        ActivateComponent(new SpreadFromCastTargets(this, 35795u, 4f));
+        ActivateComponent(new SelfTargetedAoe(this, 35777u, SdkHazardShape.Rect, 12f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35796u, SdkHazardShape.Rect, 12f, 2f, 0f, 16));
         ActivateComponent(new C030NWoodGolemStatesComp(this));
         ActivateComponent(new C030SWoodGolemStatesComp(this));
         ActivateComponent(new C030NWoodGolemComp(this));
-        ActivateComponent(new StackWithCastTargets(this, 35781u, 6f, 2, 8));
-        ActivateComponent(new StackWithCastTargets(this, 35898u, 6f, 2, 8));
+        ActivateComponent(new StackWithCastTargets(this, 35781u, 6f, 4, 4));
+        ActivateComponent(new StackWithCastTargets(this, 35898u, 6f, 4, 4));
         ActivateComponent(new SelfTargetedAoe(this, 35951u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 35900u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new C030NIslekeeperStatesComp(this));

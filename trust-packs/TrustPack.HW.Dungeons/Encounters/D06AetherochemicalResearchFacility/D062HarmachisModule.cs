@@ -61,7 +61,7 @@ public sealed class D062HarmachisModule : EncounterModule
 
     /// <summary>构造 D062Harmachis 副本机制模块并初始化场地边界与初始组件。</summary>
     public D062HarmachisModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(248f, 272f), 19.25f, 19.25f, new Vector2(268.25f, 272f), 2f, 20f))
     {
         OnInitializeComponents();
     }

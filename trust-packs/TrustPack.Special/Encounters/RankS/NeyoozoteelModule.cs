@@ -75,10 +75,17 @@ public sealed class NeyoozoteelModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 37308u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
-        ActivateComponent(new SapSpillerComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 37377u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37376u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37378u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37379u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37370u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37371u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42172u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 42173u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
         ActivateComponent(new StackWithCastTargets(this, 37307u, 5f, 8, 8));
         ActivateComponent(new UnavoidableDamage(this, 38331u, 4, "raidwide"));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 37373u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cross, 30f, 3f, 37373u));
     }
 
     /// <inheritdoc />
@@ -90,66 +97,5 @@ public sealed class NeyoozoteelModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class SapSpillerComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [37377u, 37376u, 37378u, 37379u, 37370u, 37371u, 42172u, 42173u, 42174u, 37394u, 37395u, 37396u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SapSpillerComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37377u));
-        }
     }
 }

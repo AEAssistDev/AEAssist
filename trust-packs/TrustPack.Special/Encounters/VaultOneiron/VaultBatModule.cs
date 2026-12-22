@@ -56,7 +56,7 @@ public sealed class VaultBatModule : EncounterModule
 
     /// <summary>构造 VaultBat 副本机制模块并初始化场地边界与初始组件。</summary>
     public VaultBatModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -64,7 +64,7 @@ public sealed class VaultBatModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, true, 0u, 43630u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, false, 0u, 43630u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 43627u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43632u, SdkHazardShape.Cone, 40f, 0.393f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43628u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));

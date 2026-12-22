@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ShbDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D13Paglthan（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D13Paglthan（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(938u, "d13paglthan", ContentFinderConditionId = 777u, MinLevel = 80, MaxLevel = 80, SupportsTrust = true, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D13PaglthanFlow : DungeonFlowModule
 {
@@ -25,15 +25,59 @@ public sealed class D13PaglthanFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D131AmhulukModule>("boss_1_d131amhuluk", 12649u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-500f, 145f), 8.75f, 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d131amhuluk")
-            .AddPull("pull_before_boss_2", new Vector3(-175f, 0f, 55f), PullPolicy.NpcTankLead)
-            .AddBoss<D132MagitekFortressModule>("boss_2_d132magitek_fortress", 13054u, SdkArenaBounds.Circle(new Vector2(-175f, 43f), 20f), new Vector3(-175f, 0f, 43f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d132magitek_fortress")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D133LunarBahamutModule>("boss_3_d133lunar_bahamut", 12650u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d133lunar_bahamut");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(-520f, 0f, 170.5f), PullPolicy.NpcTankLead)
+            .AddBoss<D131AmhulukModule>("boss_1_d131amhuluk", 12649u, SdkArenaBounds.CustomDiff(new Vector2(-520f, 145f), 19.5f, 19.5f, new Vector2(-500f, 145f), 1.25f, 20f), new Vector3(-520f, 0f, 145f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d131amhuluk")
+            .AddPull("pull_before_boss_2", new Vector3(-175f, 0f, 63.5f), PullPolicy.NpcTankLead)
+            .AddBoss<D132MagitekFortressModule>("boss_2_d132magitek_fortress", 13054u, SdkArenaBounds.Rect(new Vector2(-175f, 43f), 14.5f, 14.5f, 0f), new Vector3(-175f, 0f, 43f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d132magitek_fortress")
+            .AddPull("pull_before_boss_3", new Vector3(796.65f, 0f, -72.11f), PullPolicy.NpcTankLead)
+            .AddBoss<D133LunarBahamutModule>("boss_3_d133lunar_bahamut", 12650u, SdkArenaBounds.CustomDiff(new Vector2(796.65f, -97.55f), 19.44f, 19.44f, new Vector2(775.846f, -97.506f), 9.5f, 1.775f), new Vector3(796.65f, 0f, -97.55f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d133lunar_bahamut");
     }
 }

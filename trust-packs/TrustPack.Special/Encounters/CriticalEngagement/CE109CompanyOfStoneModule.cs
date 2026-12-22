@@ -56,7 +56,7 @@ public sealed class CE109CompanyOfStoneModule : EncounterModule
 
     /// <summary>构造 CE109CompanyOfStone 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE109CompanyOfStoneModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(680f, -280f), 20f))
     {
         OnInitializeComponents();
     }
@@ -71,7 +71,7 @@ public sealed class CE109CompanyOfStoneModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 41819u, SdkHazardShape.Circle, 15f, 0f, 0f, 3));
         ActivateComponent(new UnavoidableDamage(this, 41820u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 41821u, 4, "raidwide"));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 41822u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cross, 60f, 3f, 41822u));
         ActivateComponent(new SelfTargetedAoe(this, 41827u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 41826u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 41891u, 15f, true, false, false));

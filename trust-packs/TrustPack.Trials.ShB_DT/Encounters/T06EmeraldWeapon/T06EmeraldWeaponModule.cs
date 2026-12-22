@@ -115,15 +115,15 @@ public sealed class T06EmeraldWeaponModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 20381u, SdkHazardShape.Cone, 25f, 0.524f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21820u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21821u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 21820u, 18f, true, true, false));
-        ActivateComponent(new Knockback(this, 21821u, 18f, true, true, false));
+        ActivateComponent(new Knockback(this, 21820u, 18f, true, false, false));
+        ActivateComponent(new Knockback(this, 21821u, 18f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 21823u, SdkHazardShape.Rect, 50f, 12.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21824u, SdkHazardShape.Rect, 50f, 12.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21825u, SdkHazardShape.Rect, 50f, 12.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21826u, SdkHazardShape.Rect, 50f, 12.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21832u, SdkHazardShape.Rect, 50f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21871u, SdkHazardShape.Cone, 40f, 0.262f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 21813u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 4f, 0f, false, 0u, 21813u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 21855u, SdkHazardShape.Rect, 50f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 19262u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21868u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));

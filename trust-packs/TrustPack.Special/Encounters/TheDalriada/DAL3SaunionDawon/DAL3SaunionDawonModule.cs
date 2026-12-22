@@ -104,11 +104,11 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         ActivateComponent(new MissileSalvoComp(this));
         ActivateComponent(new SurfaceMissileComp(this));
         ActivateComponent(new HighPoweredMagitekRayComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 23989u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 23991u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 24006u, 30f, true, true, false));
+        ActivateComponent(new SelfTargetedAoe(this, 23989u, SdkHazardShape.Donut, 60f, 9f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 23991u, SdkHazardShape.Cross, 60f, 8.5f, 0f, 16));
+        ActivateComponent(new Knockback(this, 24006u, 30f, true, false, false));
         ActivateComponent(new VerdantPlumeVermilionFlameComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 24701u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24701u, SdkHazardShape.Donut, 60f, 12f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24016u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24018u, SdkHazardShape.Cone, 50f, 0.175f, 0f, 16));
         ActivateComponent(new CastHint(this, 24020u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
@@ -139,6 +139,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         private const string StateKey = "xphase_mobile_halo_crossray";
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -153,6 +154,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -165,6 +167,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 Blackboard.SetInt64(StateKey, cast.ActionId);
@@ -197,7 +200,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
                 return;
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23993u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 60f, 8.5f, _startSec, _endSec, id: 23993u));
         }
     }
 
@@ -542,7 +545,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24014u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 24014u));
         }
     }
 
@@ -552,6 +555,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         private static readonly uint[] WatchedOids = [2011624u, 2011623u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -564,6 +568,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -576,6 +581,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -615,7 +621,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24012u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 50f, 7f, _startSec, _endSec, id: 24012u));
         }
     }
 
@@ -688,7 +694,7 @@ public sealed class DAL3SaunionDawonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23986u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 14f, _startSec, _endSec, id: 23986u));
         }
     }
 

@@ -60,7 +60,7 @@ public sealed class PasDeSeulModule : EncounterModule
 
     /// <summary>构造 PasDeSeul 副本机制模块并初始化场地边界与初始组件。</summary>
     public PasDeSeulModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(520f, -420f), 19.7f, 23.5f, new Vector2(501.05f, -440.73f), 3.75f, 5f))
     {
         OnInitializeComponents();
     }

@@ -86,14 +86,14 @@ public sealed class D063ZenosYaeGalvusModule : EncounterModule
         ActivateComponent(new Knockback(this, 8293u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 9606u, 15f, true, false, false));
         ActivateComponent(new Cleave(this, 8288u, SdkHazardShape.Cone, 9.96f, 1.047f));
-        ActivateComponent(new SelfTargetedAoe(this, 8289u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 8290u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 8294u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 9607u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 8296u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 8289u, SdkHazardShape.Cone, 9.96f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8290u, SdkHazardShape.Cone, 9.96f, 1.047f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8294u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 9607u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40.5f, 3f, false, 0u, 8296u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 8301u, 4, "raidwide"));
-        ActivateComponent(new SelfTargetedAoe(this, 9398u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 8300u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 9398u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8300u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 8299u, SdkHazardShape.Cone, 40.96f, 0.785f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40.96f, 0.785f, false, 0u, 8299u, 5.1f));
     }
@@ -151,7 +151,7 @@ public sealed class D063ZenosYaeGalvusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 35f, _startSec, _endSec, id: 2007457u));
         }
     }
 }

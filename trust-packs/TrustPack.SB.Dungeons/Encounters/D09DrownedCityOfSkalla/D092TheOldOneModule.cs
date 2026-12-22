@@ -66,7 +66,7 @@ public sealed class D092TheOldOneModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 9818u, 4, "raidwide"));
         ActivateComponent(new ShatterstoneComp(this));
         ActivateComponent(new UnavoidableDamage(this, 9819u, 4, "raidwide"));
-        ActivateComponent(new InvincibilityComp(this));
+        ActivateComponent(new AddsPriority(this, 0u, 80));
     }
 
     /// <inheritdoc />
@@ -165,55 +165,6 @@ public sealed class D092TheOldOneModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9824u));
-        }
-    }
-
-    private sealed class InvincibilityComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedStatuses = [325u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public InvincibilityComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
-        {
-            for (var i = 0; i < WatchedStatuses.Length; i++)
-            {
-                if (status.StatusId != WatchedStatuses[i])
-                    continue;
-                _active = true;
-                _originXZ = actor.PosXZ;
-                _startSec = nowSec;
-                _endSec = nowSec + MathF.Max(1f, status.RemainingSec);
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 325u));
         }
     }
 }

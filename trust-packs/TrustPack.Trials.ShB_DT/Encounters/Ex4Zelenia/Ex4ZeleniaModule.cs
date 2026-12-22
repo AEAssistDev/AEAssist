@@ -146,7 +146,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
 
     /// <summary>构造 Ex4Zelenia 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex4ZeleniaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 16f))
     {
         OnInitializeComponents();
     }
@@ -158,8 +158,9 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         ActivateComponent(new PerfumedQuietusRaidwideComp(this));
         ActivateComponent(new AddsPriority(this, 18370u, 80));
         ActivateComponent(new Towers(this, 43068u, 3f, 1, 8));
-        ActivateComponent(new SpearpointPushAOEComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 43187u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 43187u, SdkHazardShape.Rect, 33f, 37f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43188u, SdkHazardShape.Rect, 33f, 37f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 32f, 37f, false, 0u, 43187u, 5.1f));
         ActivateComponent(new ArenaChangesComp(this));
         ActivateComponent(new FloorTilesComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 43234u, SdkHazardShape.Cone, 24f, 1.047f, 0f, 2));
@@ -178,14 +179,14 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         builder.Phase("P1", p =>
         {
             p.CastStart(65536u, 43166u, 5f, "Raidwide");
-            p.Timeout(65537u, 8f, "Baits appear").ActivateOnEnter(m => new Towers(m, 43226u, 3f, 1, 8)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 581u, 43177u, 5.1f));
+            p.Timeout(65537u, 8f, "Baits appear").ActivateOnEnter(m => new Towers(m, 43226u, 3f, 1, 8)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 4f, 0f, false, 581u, 43177u, 5.1f));
             p.Timeout(65538u, 2.3f, "Towers appear");
             p.Timeout(65539u, 5.7f, "Baits turn into AOEs").ActivateOnEnter(m => new ShockAOEComp(m));
             p.Timeout(65540u, 1.2f, "Towers resolve");
             p.Timeout(65541u, 4.2f, "AOEs disappear");
             p.Timeout(65542u, 8f, "Tank tethers appear").ActivateOnEnter(m => new Tethers(m, 89u, 0f, 0f, 10f));
             p.Timeout(65543u, 7.7f, "Tankbusters");
-            p.CastStart(65544u, 43181u, 13f, "Select bait order").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 43183u, 5.1f));
+            p.CastStart(65544u, 43181u, 13f, "Select bait order").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 24f, 0.393f, false, 0u, 43183u, 5.1f));
             p.Timeout(65545u, 48f, "EscelonsFall");
             p.Timeout(65546u, 8f, "Stack hit 1").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65547u, 3.3f, "Stack hit 4");
@@ -199,7 +200,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         });
         builder.Phase("P3", p =>
         {
-            p.Timeout(196608u, 8f, "Rotation start").ActivateOnEnter(m => new ActiveTilesComp(m)).ActivateOnEnter(m => new RotatingAoe(m, SdkHazardShape.Cone, 20f, 0.524f, 43199u));
+            p.Timeout(196608u, 8f, "Rotation start").ActivateOnEnter(m => new ActiveTilesComp(m)).ActivateOnEnter(m => new RotatingAoe(m, SdkHazardShape.DonutSector, 8f, 2f, 43199u));
             p.Timeout(196609u, 14.2f, "Rotation end");
             p.Timeout(196610u, 0.5f, "Spreads appear").ActivateOnEnter(m => new SpreadFromCastTargets(m, 43236u, 4f));
             p.Timeout(196611u, 5f, "Spreads resolved");
@@ -214,8 +215,8 @@ public sealed class Ex4ZeleniaModule : EncounterModule
             p.Timeout(196620u, 4.3f, "Towers resolve");
             p.CastStart(196621u, 43166u, 5f, "Raidwide");
             p.CastStart(196622u, 43186u, 3f, "Cast");
-            p.Timeout(196623u, 7.9f, "Baits appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 581u, 43177u, 5.1f));
-            p.CastStart(196624u, 43181u, 1.3f, "Select bait order").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 43183u, 5.1f));
+            p.Timeout(196623u, 7.9f, "Baits appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 4f, 0f, false, 581u, 43177u, 5.1f));
+            p.CastStart(196624u, 43181u, 1.3f, "Select bait order").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 24f, 0.393f, false, 0u, 43183u, 5.1f));
             p.Timeout(196625u, 2f, "Stacks appear").ActivateOnEnter(m => new StackWithIcon(m, 93u, 43218u, 4f, 5.8f, 4, 4));
             p.Timeout(196626u, 4.7f, "Baits turn into AOEs").ActivateOnEnter(m => new ShockAOEComp(m));
             p.Timeout(196627u, 1.1f, "Stacks resolve");
@@ -229,7 +230,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
             p.Timeout(196635u, 0.5f, "Spreads resolve");
             p.Timeout(196636u, 8f, "Circle AOEs");
             p.Timeout(196637u, 7.8f, "Chains appear").ActivateOnEnter(m => new Chains(m, 18u, 25f));
-            p.Timeout(196638u, 0.5f, "Stack appears").ActivateOnEnter(m => new AlexandrianBanishIIITargetHintComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 597u, 43241u, 5.1f));
+            p.Timeout(196638u, 0.5f, "Stack appears").ActivateOnEnter(m => new AlexandrianBanishIIITargetHintComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 4f, 0f, false, 597u, 43241u, 5.1f));
             p.Timeout(196639u, 3.4f, "Chains resolve").Terminal();
         });
         return builder.Build();
@@ -428,68 +429,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43170u));
-        }
-    }
-
-    private sealed class SpearpointPushAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [43187u, 43188u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SpearpointPushAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43187u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 43170u));
         }
     }
 
@@ -550,7 +490,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43194u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2f, _startSec, _endSec, id: 43194u));
         }
     }
 
@@ -593,6 +533,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         private static readonly uint[] WatchedActions = [43199u, 43236u, 43238u, 43450u, 43451u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -605,6 +546,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -617,6 +559,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -645,7 +588,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43199u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 8f, 0.393f, _startSec, _endSec, id: 43199u));
         }
     }
 
@@ -706,7 +649,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43450u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 43450u));
         }
     }
 
@@ -750,6 +693,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         private static readonly uint[] WatchedOids = [18375u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -762,6 +706,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -774,6 +719,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -813,7 +759,7 @@ public sealed class Ex4ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43210u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 4f, _startSec, _endSec, 0f, id: 43210u));
         }
     }
 }

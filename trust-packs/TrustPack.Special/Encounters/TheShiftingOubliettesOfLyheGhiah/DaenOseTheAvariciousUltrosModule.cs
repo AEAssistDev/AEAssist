@@ -80,7 +80,7 @@ public sealed class DaenOseTheAvariciousUltrosModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 21750u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 21747u, 8f));
         ActivateComponent(new CastHint(this, 21743u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new Knockback(this, 21749u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 21749u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 6449u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6448u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6451u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));

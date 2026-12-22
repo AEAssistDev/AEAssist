@@ -156,8 +156,8 @@ public sealed class Un4TsukuyomiModule : EncounterModule
         ActivateComponent(new CastHint(this, 45361u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new LeadOfTheUnderworldComp(this));
         ActivateComponent(new SteelOfTheUnderworldComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 18.25f, 0.524f, true, 0u, 45359u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 18.25f, 0.524f, true, 0u, 45418u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 18.25f, 0.524f, false, 0u, 45359u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 18.25f, 0.524f, false, 0u, 45418u, 5.1f));
         ActivateComponent(new GosetsuChargeComp(this));
         ActivateComponent(new AddsPriority(this, 19070u, 100));
         ActivateComponent(new AddsPriority(this, 19076u, 80));
@@ -502,7 +502,7 @@ public sealed class Un4TsukuyomiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45391u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 45391u));
         }
     }
 

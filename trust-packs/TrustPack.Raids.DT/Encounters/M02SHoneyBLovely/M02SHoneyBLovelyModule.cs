@@ -148,33 +148,33 @@ public sealed class M02SHoneyBLovelyModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new SelfTargetedAoe(this, 39625u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 39626u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 37256u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39625u, SdkHazardShape.Rect, 60f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39626u, SdkHazardShape.Donut, 30f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37256u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new CastCounter(this, 39551u));
         ActivateComponent(new HoneyBLiveHeartsComp(this));
         ActivateComponent(new Towers(this, 37283u, 4f, 1, 8));
         ActivateComponent(new SelfTargetedAoe(this, 39806u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SweetheartsSComp(this));
-        ActivateComponent(new StackWithIcon(this, 0u, 0u, 6f, 5.1f, 2, 8));
+        ActivateComponent(new StackWithIcon(this, 517u, 37280u, 6f, 7f, 2, 2));
         ActivateComponent(new SelfTargetedAoe(this, 39629u, SdkHazardShape.Rect, 50f, 4f, 0f, 16));
         ActivateComponent(new CastCounter(this, 39975u));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 50f, 0.785f, false, 471u, 37277u, 5.1f));
         ActivateComponent(new SharedTankbuster(this, 37278u, 6f));
-        ActivateComponent(new SelfTargetedAoe(this, 39627u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 39628u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39627u, SdkHazardShape.Rect, 45f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39628u, SdkHazardShape.Rect, 45f, 5f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 0u, 37267u, 5.1f));
         ActivateComponent(new Voidzone(this, 6f, 2013857u, 0u));
         ActivateComponent(new StackWithCastTargets(this, 37289u, 6f, 4, 4));
-        ActivateComponent(new SelfTargetedAoe(this, 39697u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 39696u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 39691u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39697u, SdkHazardShape.Donut, 30f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39696u, SdkHazardShape.Rect, 60f, 7f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 39691u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new CastCounter(this, 39976u));
         ActivateComponent(new Towers(this, 37283u, 4f, 1, 8));
         ActivateComponent(new Towers(this, 37283u, 4f, 1, 8));
         ActivateComponent(new SelfTargetedAoe(this, 37287u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 515u, 37281u, 6f, 7.1f));
-        ActivateComponent(new StackWithIcon(this, 0u, 0u, 6f, 5.1f, 2, 8));
+        ActivateComponent(new StackWithIcon(this, 517u, 37280u, 6f, 7f, 2, 2));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new CastCounter(this, 37330u));
         ActivateComponent(new CastCounter(this, 37291u));
@@ -190,13 +190,13 @@ public sealed class M02SHoneyBLovelyModule : EncounterModule
         {
             p.CastStart(65536u, 37251u, 5.2f, "CallMeHoney");
             p.Timeout(65537u, 5f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m));
-            p.Timeout(65538u, 5.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 39625u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 39626u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65538u, 5.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 39625u, SdkHazardShape.Rect, 60f, 7f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 39626u, SdkHazardShape.Donut, 30f, 7f, 0f, 16));
             p.Timeout(65539u, 0.7f, "Inout");
-            p.Timeout(65540u, 4.5f, "Pairsspread").ActivateOnEnter(m => new SelfTargetedAoe(m, 37256u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65540u, 4.5f, "Pairsspread").ActivateOnEnter(m => new SelfTargetedAoe(m, 37256u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(65541u, 5f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m));
-            p.Timeout(65542u, 5.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 39625u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 39626u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65542u, 5.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 39625u, SdkHazardShape.Rect, 60f, 7f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 39626u, SdkHazardShape.Donut, 30f, 7f, 0f, 16));
             p.Timeout(65543u, 0.7f, "Inout");
-            p.Timeout(65544u, 4.5f, "Pairsspread").ActivateOnEnter(m => new SelfTargetedAoe(m, 37256u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65544u, 4.5f, "Pairsspread").ActivateOnEnter(m => new SelfTargetedAoe(m, 37256u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(65545u, 4f, "CastEnd");
             p.CastStart(65546u, 39972u, 2f, "Cast");
             p.Timeout(65547u, 6.3f, "Beat 1 raidwide").ActivateOnEnter(m => new CastCounter(m, 39551u));
@@ -208,7 +208,7 @@ public sealed class M02SHoneyBLovelyModule : EncounterModule
             p.CastStart(65553u, 39805u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 39806u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
             p.Timeout(65554u, 1f, "Out").ActivateOnEnter(m => new SweetheartsSComp(m));
             p.CastStart(65555u, 37279u, 9.2f, "Cast");
-            p.Timeout(65556u, 1.1f, "ComponentCondition").ActivateOnEnter(m => new StackWithIcon(m, 0u, 0u, 6f, 5.1f, 2, 8));
+            p.Timeout(65556u, 1.1f, "ComponentCondition").ActivateOnEnter(m => new StackWithIcon(m, 517u, 37280u, 6f, 7f, 2, 2));
             p.Timeout(65557u, 7.1f, "Stack");
             p.CastStart(65558u, 37292u, 5.2f, "CenterOuterStageCombo");
             p.CastStart(65559u, 37263u, 6.2f, "Beat 1 end raidwide");
@@ -403,7 +403,7 @@ public sealed class M02SHoneyBLovelyModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37292u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7f, _startSec, _endSec, id: 37292u));
         }
     }
 }

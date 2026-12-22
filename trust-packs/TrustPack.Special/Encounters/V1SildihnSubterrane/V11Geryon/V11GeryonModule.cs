@@ -57,7 +57,7 @@ public sealed class V11GeryonModule : EncounterModule
 
     /// <summary>构造 V11Geryon 副本机制模块并初始化场地边界与初始组件。</summary>
     public V11GeryonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-213f, 101f), 24.5f, 24.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -67,7 +67,7 @@ public sealed class V11GeryonModule : EncounterModule
     {
         ActivateComponent(new ArenaChangesComp(this));
         ActivateComponent(new ExplosionComp(this));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 29898u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cross, 72f, 5f, 29898u));
         ActivateComponent(new UnavoidableDamage(this, 29906u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 29896u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 29903u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
@@ -99,6 +99,7 @@ public sealed class V11GeryonModule : EncounterModule
         private static readonly uint[] WatchedActions = [29903u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -111,6 +112,7 @@ public sealed class V11GeryonModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -123,6 +125,7 @@ public sealed class V11GeryonModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -151,7 +154,7 @@ public sealed class V11GeryonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29903u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 10f, _startSec, _endSec, 10f, id: 29903u));
         }
     }
 
@@ -224,7 +227,7 @@ public sealed class V11GeryonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29904u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 29904u));
         }
     }
 
@@ -233,6 +236,7 @@ public sealed class V11GeryonModule : EncounterModule
         private static readonly uint[] WatchedActions = [29912u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -245,6 +249,7 @@ public sealed class V11GeryonModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -257,6 +262,7 @@ public sealed class V11GeryonModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -285,7 +291,7 @@ public sealed class V11GeryonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29912u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 10f, _startSec, _endSec, 0f, id: 29912u));
         }
     }
 }

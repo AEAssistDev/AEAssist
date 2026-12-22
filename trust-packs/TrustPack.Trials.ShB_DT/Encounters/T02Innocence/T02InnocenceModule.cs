@@ -128,9 +128,9 @@ public sealed class T02InnocenceModule : EncounterModule
         ActivateComponent(new Gaze(this, 16025u, false));
         ActivateComponent(new Towers(this, 0u, 3f, 1, 8));
         ActivateComponent(new SelfTargetedAoe(this, 16051u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16049u, SdkHazardShape.DonutSector, 20f, 15f, 0.349f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16050u, SdkHazardShape.DonutSector, 20f, 15f, 0.349f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16121u, SdkHazardShape.DonutSector, 20f, 15f, 0.349f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16049u, SdkHazardShape.DonutSector, 20f, 15f, 0.349f, 8));
+        ActivateComponent(new SelfTargetedAoe(this, 16050u, SdkHazardShape.DonutSector, 20f, 15f, 0.349f, 8));
+        ActivateComponent(new SelfTargetedAoe(this, 16121u, SdkHazardShape.DonutSector, 20f, 15f, 0.349f, 8));
         ActivateComponent(new SelfTargetedAoe(this, 16056u, SdkHazardShape.Rect, 21f, 2f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16075u, SdkHazardShape.Rect, 42f, 2f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 16106u, 4, "raidwide"));

@@ -56,7 +56,7 @@ public sealed class HeroesAndPretendersModule : EncounterModule
 
     /// <summary>构造 HeroesAndPretenders 副本机制模块并初始化场地边界与初始组件。</summary>
     public HeroesAndPretendersModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(676f, 41f), 14.5f))
     {
         OnInitializeComponents();
     }

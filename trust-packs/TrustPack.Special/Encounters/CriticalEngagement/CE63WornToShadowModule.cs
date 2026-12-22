@@ -63,7 +63,7 @@ public sealed class CE63WornToShadowModule : EncounterModule
 
     /// <summary>构造 CE63WornToShadow 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE63WornToShadowModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-480f, -690f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -162,7 +162,7 @@ public sealed class CE63WornToShadowModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24122u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 35f, _startSec, _endSec, id: 24122u));
         }
     }
 
@@ -223,7 +223,7 @@ public sealed class CE63WornToShadowModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24130u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 8f, 25f, _startSec, _endSec, id: 24130u));
         }
     }
 }

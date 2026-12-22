@@ -66,7 +66,7 @@ public sealed class Stage29Act2Module : EncounterModule
 
     /// <summary>构造 Stage29Act2 副本机制模块并初始化场地边界与初始组件。</summary>
     public Stage29Act2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 16.014f))
     {
         OnInitializeComponents();
     }
@@ -159,7 +159,7 @@ public sealed class Stage29Act2Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18963u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 10f, 40f, _startSec, _endSec, id: 18963u));
         }
     }
 

@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D15WanderersPalace（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D15WanderersPalace（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(159u, "d15wanderers_palace", ContentFinderConditionId = 10u, MinLevel = 50, MaxLevel = 50, SupportsTrust = false, SupportsDutySupport = false, SupportsDutyFinder = true)]
 public sealed class D15WanderersPalaceFlow : DungeonFlowModule
 {
@@ -17,23 +17,67 @@ public sealed class D15WanderersPalaceFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(125f, 0f, 120f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(125f, 0f, 134f), PullPolicy.NpcTankLead)
             .AddBoss<D151KeeperOfHalidomModule>("boss_1_d151keeper_of_halidom", 1052u, SdkArenaBounds.Rect(new Vector2(125f, 108f), 20f, 20f, 0f), new Vector3(125f, 0f, 108f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d151keeper_of_halidom")
-            .AddPull("pull_before_boss_2", new Vector3(43f, 0f, -220f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_2", new Vector3(43f, 0f, -206f), PullPolicy.NpcTankLead)
             .AddBoss<D152GiantBavaroisModule>("boss_2_d152giant_bavarois", 1053u, SdkArenaBounds.Rect(new Vector2(43f, -232f), 20f, 20f, 0f), new Vector3(43f, 0f, -232f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d152giant_bavarois")
-            .AddPull("pull_before_boss_3", new Vector3(73f, 0f, -423f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_3", new Vector3(73f, 0f, -409f), PullPolicy.NpcTankLead)
             .AddBoss<D153TonberryKingModule>("boss_3_d153tonberry_king", 884u, SdkArenaBounds.Circle(new Vector2(73f, -435f), 30f), new Vector3(73f, 0f, -435f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d153tonberry_king");
     }
 }

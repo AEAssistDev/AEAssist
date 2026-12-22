@@ -55,7 +55,7 @@ public sealed class CacusModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 21556u, SdkHazardShape.Rect, 40f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21558u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21022u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 21553u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 27f, 1.047f, 21553u));
         ActivateComponent(new SelfTargetedAoe(this, 20927u, SdkHazardShape.Rect, 60f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20929u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20930u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));

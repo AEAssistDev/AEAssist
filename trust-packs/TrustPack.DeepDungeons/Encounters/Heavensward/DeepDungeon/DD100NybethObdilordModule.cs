@@ -42,7 +42,7 @@ public sealed class DD100NybethObdilordModule : EncounterModule
 
     /// <summary>构造 DD100NybethObdilord 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD100NybethObdilordModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(300f, 300.315f), 24.29f, 23.975f, 0f))
     {
         OnInitializeComponents();
     }

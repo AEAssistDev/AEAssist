@@ -70,16 +70,16 @@ public sealed class D293MidgardsormrModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 29888u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 29278u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29888u, SdkHazardShape.Circle, 22f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29278u, SdkHazardShape.Circle, 22f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 29279u, SdkHazardShape.DonutSector, 39f, 20.5f, 1.571f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 29889u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29889u, SdkHazardShape.Rect, 40f, 6f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 29281u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 29602u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 29891u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 29892u, 4, "raidwide"));
         ActivateComponent(new MirageAdmonishmentComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 29280u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29280u, SdkHazardShape.Rect, 40f, 6f, 0f, 16));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 6f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 29286u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 12f, InnerRadiusYalms = 6f, DelaySec = 4f, ActionId = 29287u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 12f, DelaySec = 6f, ActionId = 29288u }], 29286u));
         ActivateComponent(new StackSpreadGeneric(this));
     }
@@ -101,6 +101,7 @@ public sealed class D293MidgardsormrModule : EncounterModule
         private static readonly uint[] WatchedOids = [14636u, 14635u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -113,6 +114,7 @@ public sealed class D293MidgardsormrModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -125,6 +127,7 @@ public sealed class D293MidgardsormrModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -164,7 +167,7 @@ public sealed class D293MidgardsormrModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29290u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 6f, _startSec, _endSec, 0f, id: 29290u));
         }
     }
 }

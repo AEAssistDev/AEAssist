@@ -61,7 +61,7 @@ public sealed class D101GhrahLuminaryModule : EncounterModule
 
     /// <summary>构造 D101GhrahLuminary 副本机制模块并初始化场地边界与初始组件。</summary>
     public D101GhrahLuminaryModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(20.74f, 0f), 1f, 7.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 21.32f, 21.32f, new Vector2(20.74f, 0f), 1f, 7.25f))
     {
         OnInitializeComponents();
     }

@@ -37,7 +37,7 @@ public sealed class D032IchorousIreModule : EncounterModule
 
     /// <summary>构造 D032IchorousIre 副本机制模块并初始化场地边界与初始组件。</summary>
     public D032IchorousIreModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(27f, 114f), 19.5f, 19.5f, new Vector2(6f, 112f), 20f, 2.4f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(27f, 114f), 19.5f, 19.5f, new Vector2(37.5f, 95f), 20f, 2.4f))
     {
         OnInitializeComponents();
     }

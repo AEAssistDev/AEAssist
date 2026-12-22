@@ -51,7 +51,7 @@ public sealed class CE102FromTimesBygoneModule : EncounterModule
 
     /// <summary>构造 CE102FromTimesBygone 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE102FromTimesBygoneModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-800f, 245f), 24.5f))
     {
         OnInitializeComponents();
     }
@@ -60,7 +60,8 @@ public sealed class CE102FromTimesBygoneModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 41137u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
-        ActivateComponent(new ArcaneOrbComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 41135u, 6f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 41136u, 6f, 16));
         ActivateComponent(new MythicMirrorComp(this));
         ActivateComponent(new UnavoidableDamage(this, 41138u, 4, "raidwide"));
         ActivateComponent(new SpreadFromCastTargets(this, 41140u, 6f));
@@ -78,67 +79,6 @@ public sealed class CE102FromTimesBygoneModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class ArcaneOrbComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [41135u, 41136u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ArcaneOrbComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41135u));
-        }
     }
 
     private sealed class MythicMirrorComp : EncounterComponent
@@ -198,7 +138,7 @@ public sealed class CE102FromTimesBygoneModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41130u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 26f, _startSec, _endSec, id: 41130u));
         }
     }
 }

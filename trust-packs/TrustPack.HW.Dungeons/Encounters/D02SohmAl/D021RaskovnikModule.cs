@@ -49,7 +49,7 @@ public sealed class D021RaskovnikModule : EncounterModule
 
     /// <summary>构造 D021Raskovnik 副本机制模块并初始化场地边界与初始组件。</summary>
     public D021RaskovnikModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-126.73f, 169.6f), 25.28f, 24.47f, 0f))
     {
         OnInitializeComponents();
     }

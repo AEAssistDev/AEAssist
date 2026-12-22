@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.SbDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D03BardamsMettle（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D03BardamsMettle（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1143u, "d03bardams_mettle", ContentFinderConditionId = 240u, MinLevel = 65, MaxLevel = 66, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D03BardamsMettleFlow : DungeonFlowModule
 {
@@ -25,15 +25,59 @@ public sealed class D03BardamsMettleFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D031GarulaModule>("boss_1_d031garula", 6814u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d031garula")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D032HunterOfBardamModule>("boss_2_d032hunter_of_bardam", 6821u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d032hunter_of_bardam")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D033YolModule>("boss_3_d033yol", 6822u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d033yol");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(3.92f, 0f, 274.71f), PullPolicy.NpcTankLead)
+            .AddBoss<D031GarulaModule>("boss_1_d031garula", 6814u, SdkArenaBounds.Rect(new Vector2(3.92f, 248.71f), 24.5f, 24.69f, 0f), new Vector3(3.92f, 0f, 248.71f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d031garula")
+            .AddPull("pull_before_boss_2", new Vector3(-28.545f, 0f, 11.365f), PullPolicy.NpcTankLead)
+            .AddBoss<D032HunterOfBardamModule>("boss_2_d032hunter_of_bardam", 6821u, SdkArenaBounds.Rect(new Vector2(-28.545f, -14.19f), 19.555f, 18.64f, 0f), new Vector3(-28.545f, 0f, -14.19f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d032hunter_of_bardam")
+            .AddPull("pull_before_boss_3", new Vector3(23.995f, 0f, -450.315f), PullPolicy.NpcTankLead)
+            .AddBoss<D033YolModule>("boss_3_d033yol", 6822u, SdkArenaBounds.Rect(new Vector2(23.995f, -475.72f), 19.405f, 18.99f, 0f), new Vector3(23.995f, 0f, -475.72f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d033yol");
     }
 }

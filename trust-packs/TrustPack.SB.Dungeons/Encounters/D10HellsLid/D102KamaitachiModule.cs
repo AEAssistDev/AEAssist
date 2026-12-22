@@ -52,7 +52,7 @@ public sealed class D102KamaitachiModule : EncounterModule
 
     /// <summary>构造 D102Kamaitachi 副本机制模块并初始化场地边界与初始组件。</summary>
     public D102KamaitachiModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(59f, -101.07f), 10f, 1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(59f, -120f), 19.5f, 19.5f, new Vector2(59f, -139.13f), 10f, 1f))
     {
         OnInitializeComponents();
     }

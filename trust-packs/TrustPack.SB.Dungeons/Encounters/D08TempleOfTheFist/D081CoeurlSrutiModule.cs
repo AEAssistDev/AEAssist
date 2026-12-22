@@ -48,7 +48,7 @@ public sealed class D081CoeurlSrutiModule : EncounterModule
 
     /// <summary>构造 D081CoeurlSruti 副本机制模块并初始化场地边界与初始组件。</summary>
     public D081CoeurlSrutiModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(442.76f, 460.9f), 10f, 10f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(423.15f, 460.9f), 19.5f, 19.5f, new Vector2(423.15f, 441.71f), 10f, 1f))
     {
         OnInitializeComponents();
     }

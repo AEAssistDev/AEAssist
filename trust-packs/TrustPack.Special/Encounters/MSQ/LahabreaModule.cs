@@ -62,15 +62,16 @@ public sealed class LahabreaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 29329u, SdkHazardShape.Circle, 1f, 0f, 0f, 16));
         ActivateComponent(new Voidzone(this, 4f, 2012984u, 0u));
         ActivateComponent(new UnavoidableDamage(this, 29327u, 4, "raidwide"));
-        ActivateComponent(new SelfTargetedAoe(this, 29331u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29331u, SdkHazardShape.Rect, 60f, 4f, 0f, 16));
         ActivateComponent(new CastHint(this, 29340u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new FireSphereComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 29333u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29332u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 29335u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 29760u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 29756u, SdkHazardShape.Circle, 6f, 0f, 0f, 8));
         ActivateComponent(new Knockback(this, 29758u, 10f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 29337u, SdkHazardShape.Cone, 40f, 1.309f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 29762u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 29762u, SdkHazardShape.Rect, 60f, 4f, 0f, 16));
     }
 
     /// <inheritdoc />
@@ -141,80 +142,7 @@ public sealed class LahabreaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29327u));
-        }
-    }
-
-    private sealed class FireSphereComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [29333u, 29332u];
-        private static readonly uint[] WatchedOids = [14644u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public FireSphereComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29333u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 15f, 20f, _startSec, _endSec, id: 29327u));
         }
     }
 }

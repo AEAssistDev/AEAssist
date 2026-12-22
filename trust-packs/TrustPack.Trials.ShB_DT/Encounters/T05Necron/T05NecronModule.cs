@@ -89,7 +89,7 @@ public sealed class T05NecronModule : EncounterModule
 
     /// <summary>构造 T05Necron 副本机制模块并初始化场地边界与初始组件。</summary>
     public T05NecronModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 18f, 15f, 0f))
     {
         OnInitializeComponents();
     }
@@ -116,7 +116,7 @@ public sealed class T05NecronModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 44536u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
         ActivateComponent(new GrandCrossRectComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 44535u, SdkHazardShape.Rect, 100f, 5f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 100f, 0.873f, true, 615u, 44547u, 7.2f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 100f, 0.873f, false, 615u, 44547u, 7.2f));
         ActivateComponent(new InvitationComp(this));
         ActivateComponent(new Towers(this, 0u, 3f, 1, 8));
         ActivateComponent(new CastHint(this, 44549u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
@@ -218,6 +218,7 @@ public sealed class T05NecronModule : EncounterModule
         private static readonly uint[] WatchedOids = [18691u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -230,6 +231,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -242,6 +244,7 @@ public sealed class T05NecronModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -281,7 +284,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44521u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 24f, 3f, _startSec, _endSec, 0f, id: 44521u));
         }
     }
 
@@ -354,7 +357,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44521u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 44521u));
         }
     }
 
@@ -363,6 +366,7 @@ public sealed class T05NecronModule : EncounterModule
         private static readonly uint[] WatchedActions = [44532u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -375,6 +379,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -387,6 +392,7 @@ public sealed class T05NecronModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -415,7 +421,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44532u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 37f, 6f, _startSec, _endSec, 0f, id: 44532u));
         }
     }
 
@@ -424,6 +430,7 @@ public sealed class T05NecronModule : EncounterModule
         private static readonly uint[] WatchedActions = [44611u, 44524u, 44525u, 44526u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -436,6 +443,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -448,6 +456,7 @@ public sealed class T05NecronModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -476,7 +485,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44611u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 6f, _startSec, _endSec, 0f, id: 44611u));
         }
     }
 
@@ -537,7 +546,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45181u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 45181u));
         }
     }
 
@@ -598,7 +607,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44603u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 9f, 60f, _startSec, _endSec, id: 44603u));
         }
     }
 
@@ -608,6 +617,7 @@ public sealed class T05NecronModule : EncounterModule
         private static readonly uint[] WatchedOids = [18760u, 18698u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -620,6 +630,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -632,6 +643,7 @@ public sealed class T05NecronModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -671,7 +683,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44534u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 2.25f, _startSec, _endSec, 50f, id: 44534u));
         }
     }
 
@@ -681,6 +693,7 @@ public sealed class T05NecronModule : EncounterModule
         private static readonly uint[] WatchedOids = [18909u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -693,6 +706,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -705,6 +719,7 @@ public sealed class T05NecronModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -744,7 +759,7 @@ public sealed class T05NecronModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44817u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 36f, 5f, _startSec, _endSec, 0f, id: 44817u));
         }
     }
 }

@@ -51,7 +51,7 @@ public sealed class DD70KenkoModule : EncounterModule
 
     /// <summary>构造 DD70Kenko 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD70KenkoModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -300f), 24.5f, 24.5f, new Vector2(-299.839f, -325.43f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -63,7 +63,7 @@ public sealed class DD70KenkoModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 12203u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 12207u, 3f));
         ActivateComponent(new InnerspaceVoidzoneComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 12206u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 10f, 0.785f, false, 0u, 12206u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 12208u, 4, "raidwide"));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 7f, false, 0u, 12206u, 5.1f));
     }
@@ -148,7 +148,7 @@ public sealed class DD70KenkoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 12207u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 12207u));
         }
     }
 }

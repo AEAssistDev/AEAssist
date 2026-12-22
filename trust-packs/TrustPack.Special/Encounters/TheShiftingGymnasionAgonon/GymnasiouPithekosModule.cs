@@ -71,7 +71,7 @@ public sealed class GymnasiouPithekosModule : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 32216u, SdkHazardShape.Donut, 30f, 14f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32212u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 111u, 32212u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 18f, 0f, false, 111u, 32212u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 32217u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32215u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 32211u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));

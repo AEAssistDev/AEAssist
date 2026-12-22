@@ -58,7 +58,7 @@ public sealed class D022KahderyorModule : EncounterModule
 
     /// <summary>构造 D022Kahderyor 副本机制模块并初始化场地边界与初始组件。</summary>
     public D022KahderyorModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-53f, -57f), 19.5f, 19.5f, new Vector2(-53f, -37f), 20f, 1.5f))
     {
         OnInitializeComponents();
     }
@@ -119,7 +119,7 @@ public sealed class D022KahderyorModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 8f, 50f, _startSec, _endSec, id: 0u));
         }
     }
 }

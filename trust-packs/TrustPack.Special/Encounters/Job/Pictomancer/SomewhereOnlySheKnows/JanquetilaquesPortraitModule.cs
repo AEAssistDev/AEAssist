@@ -54,7 +54,7 @@ public sealed class JanquetilaquesPortraitModule : EncounterModule
 
     /// <summary>构造 JanquetilaquesPortrait 副本机制模块并初始化场地边界与初始组件。</summary>
     public JanquetilaquesPortraitModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 24.5f, 24.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, -340f), 24.5f, 24.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -90,6 +90,7 @@ public sealed class JanquetilaquesPortraitModule : EncounterModule
         private static readonly uint[] WatchedOids = [17049u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -102,6 +103,7 @@ public sealed class JanquetilaquesPortraitModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -114,6 +116,7 @@ public sealed class JanquetilaquesPortraitModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -153,7 +156,7 @@ public sealed class JanquetilaquesPortraitModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37527u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 1.571f, _startSec, _endSec, id: 37527u));
         }
     }
 }

@@ -39,7 +39,7 @@ public sealed class D90StationSpecterModule : EncounterModule
 
     /// <summary>构造 D90StationSpecter 副本机制模块并初始化场地边界与初始组件。</summary>
     public D90StationSpecterModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(103.485f, 16.355f), 20.145f, 42.005f, 0f))
     {
         OnInitializeComponents();
     }

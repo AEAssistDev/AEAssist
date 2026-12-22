@@ -45,7 +45,7 @@ public sealed class MagitekVanguardIPrototypeModule : EncounterModule
 
     /// <summary>构造 MagitekVanguardIPrototype 副本机制模块并初始化场地边界与初始组件。</summary>
     public MagitekVanguardIPrototypeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(-487.56f, -188.08f), new Vector2(-487.4f, -230.79f), new Vector2(-461.13f, -228.75f), new Vector2(-439.37f, -183.46f), new Vector2(-478.75f, -181.25f)]))
     {
         OnInitializeComponents();
     }

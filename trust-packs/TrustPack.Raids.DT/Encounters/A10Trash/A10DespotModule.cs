@@ -42,7 +42,7 @@ public sealed class A10DespotModule : EncounterModule
 
     /// <summary>构造 A10Despot 副本机制模块并初始化场地边界与初始组件。</summary>
     public A10DespotModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-542.11f, -577.9f), 66.2f, 62.35f, 0f))
     {
         OnInitializeComponents();
     }
@@ -126,7 +126,7 @@ public sealed class A10DespotModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40650u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 40650u));
         }
     }
 }

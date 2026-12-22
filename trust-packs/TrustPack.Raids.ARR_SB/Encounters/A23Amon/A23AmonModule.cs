@@ -81,7 +81,7 @@ public sealed class A23AmonModule : EncounterModule
 
     /// <summary>构造 A23Amon 副本机制模块并初始化场地边界与初始组件。</summary>
     public A23AmonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 30f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, -200f), 30f))
     {
         OnInitializeComponents();
     }

@@ -40,7 +40,7 @@ public sealed class DD50EddaBlackbosomModule : EncounterModule
 
     /// <summary>构造 DD50EddaBlackbosom 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD50EddaBlackbosomModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(300f, 374f), 24.18f, 24.18f, new Vector2(300f, 349.299f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

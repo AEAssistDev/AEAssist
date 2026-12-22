@@ -71,7 +71,7 @@ public sealed class Duel1GabrielModule : EncounterModule
 
     /// <summary>构造 Duel1Gabriel 副本机制模块并初始化场地边界与初始组件。</summary>
     public Duel1GabrielModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 15f))
+        : base(SdkArenaBounds.Circle(new Vector2(631f, 687f), 15f))
     {
         OnInitializeComponents();
     }
@@ -86,7 +86,7 @@ public sealed class Duel1GabrielModule : EncounterModule
         ActivateComponent(new Knockback(this, 21480u, 15f, true, false, false));
         ActivateComponent(new Gaze(this, 20111u, false));
         ActivateComponent(new Towers(this, 21480u, 4f, 1, 8));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 21398u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 15f, 0f, false, 0u, 21398u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 21398u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 20111u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new SelfTargetedAoe(this, 20115u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
@@ -110,7 +110,7 @@ public sealed class Duel1GabrielModule : EncounterModule
             p.Timeout(65544u, 1.3f, "Tower 1");
             p.Timeout(65545u, 5.1f, "Knockback 2");
             p.Timeout(65546u, 1.3f, "Tower 2");
-            p.Timeout(65547u, 8f, "Prey  missiles").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 21398u, 5.1f));
+            p.Timeout(65547u, 8f, "Prey  missiles").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 15f, 0f, false, 0u, 21398u, 5.1f));
             p.Timeout(65548u, 4.3f, "Proximity AOE appears").ActivateOnEnter(m => new SelfTargetedAoe(m, 21398u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
             p.Timeout(65549u, 6f, "Proximity AOE resolves");
             p.Timeout(65550u, 8f, "Extreme caution starts").ActivateOnEnter(m => new StayMove(m, 1269u, 0u, 0u));
@@ -127,7 +127,7 @@ public sealed class Duel1GabrielModule : EncounterModule
             p.Timeout(65561u, 1.3f, "Tower 2");
             p.Timeout(65562u, 5.1f, "Knockback 3");
             p.Timeout(65563u, 1.3f, "Tower 3");
-            p.Timeout(65564u, 8f, "Prey  missiles").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 21398u, 5.1f));
+            p.Timeout(65564u, 8f, "Prey  missiles").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 15f, 0f, false, 0u, 21398u, 5.1f));
             p.Timeout(65565u, 4.3f, "Proximity AOE appears").ActivateOnEnter(m => new SelfTargetedAoe(m, 21398u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
             p.Timeout(65566u, 6f, "Proximity AOE resolves");
             p.Timeout(65567u, 8f, "Extreme caution starts").ActivateOnEnter(m => new StayMove(m, 1269u, 0u, 0u)).Terminal();

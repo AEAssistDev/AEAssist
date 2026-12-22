@@ -37,7 +37,7 @@ public sealed class FlightOfTheGriffinModule : EncounterModule
 
     /// <summary>构造 FlightOfTheGriffin 副本机制模块并初始化场地边界与初始组件。</summary>
     public FlightOfTheGriffinModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(0.17f, -250.525f), 23.27f, 44.065f, 0f))
     {
         OnInitializeComponents();
     }

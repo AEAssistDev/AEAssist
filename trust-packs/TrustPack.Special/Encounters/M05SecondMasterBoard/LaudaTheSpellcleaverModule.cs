@@ -128,7 +128,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
 
     /// <summary>构造 LaudaTheSpellcleaver 副本机制模块并初始化场地边界与初始组件。</summary>
     public LaudaTheSpellcleaverModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(520f, -420f), 10f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -153,7 +153,8 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         ActivateComponent(new Knockback(this, 49486u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 49487u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 49489u, 15f, true, false, false));
-        ActivateComponent(new SearingAxeComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 49477u, 15f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 49480u, 15f, 16));
         ActivateComponent(new Knockback(this, 49473u, 20f, true, false, false));
         ActivateComponent(new Knockback(this, 49476u, 20f, true, false, false));
         ActivateComponent(new UnavoidableDamage(this, 50541u, 4, "raidwide"));
@@ -177,6 +178,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         private static readonly uint[] WatchedOids = [19745u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -189,6 +191,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -201,6 +204,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -240,7 +244,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49483u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 2.5f, _startSec, _endSec, 0f, id: 49483u));
         }
     }
 
@@ -313,7 +317,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49454u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 49454u));
         }
     }
 
@@ -322,6 +326,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         private static readonly uint[] WatchedActions = [50848u, 49464u, 49462u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -334,6 +339,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -346,6 +352,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -374,68 +381,7 @@ public sealed class LaudaTheSpellcleaverModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50848u));
-        }
-    }
-
-    private sealed class SearingAxeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [49477u, 49480u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SearingAxeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49477u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 1f, _startSec, _endSec, 0f, id: 50848u));
         }
     }
 }

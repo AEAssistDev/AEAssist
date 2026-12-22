@@ -33,7 +33,7 @@ public sealed class D060CulturedShabtiModule : EncounterModule
 
     /// <summary>构造 D060CulturedShabti 副本机制模块并初始化场地边界与初始组件。</summary>
     public D060CulturedShabtiModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(223.09f, 223.92f), 23.99f, 27.49f, 0f))
     {
         OnInitializeComponents();
     }

@@ -70,7 +70,7 @@ public sealed class AltarKelpieModule : EncounterModule
         ActivateComponent(new BloodyPuddleComp(this));
         ActivateComponent(new CastHint(this, 13438u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 13440u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 13440u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 13440u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 5352u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 8598u, SdkHazardShape.Cone, 8.42f, 1.047f, 0f, 16));
         ActivateComponent(new Cleave(this, 8599u, SdkHazardShape.Cone, 9.42f, 1.047f));
@@ -161,7 +161,7 @@ public sealed class AltarKelpieModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13443u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11.2f, _startSec, _endSec, id: 13443u));
         }
     }
 }

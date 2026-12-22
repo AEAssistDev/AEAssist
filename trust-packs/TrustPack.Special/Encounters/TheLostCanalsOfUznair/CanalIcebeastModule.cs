@@ -47,7 +47,7 @@ public sealed class CanalIcebeastModule : EncounterModule
 
     /// <summary>构造 CanalIcebeast 副本机制模块并初始化场地边界与初始组件。</summary>
     public CanalIcebeastModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -420f), 18.025f, 18.025f, new Vector2(0f, -400f), 20f, 3.35f))
     {
         OnInitializeComponents();
     }

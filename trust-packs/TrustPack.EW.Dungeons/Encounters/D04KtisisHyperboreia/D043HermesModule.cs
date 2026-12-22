@@ -64,7 +64,7 @@ public sealed class D043HermesModule : EncounterModule
 
     /// <summary>构造 D043Hermes 副本机制模块并初始化场地边界与初始组件。</summary>
     public D043HermesModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, -50f), 21.5f))
     {
         OnInitializeComponents();
     }
@@ -75,7 +75,7 @@ public sealed class D043HermesModule : EncounterModule
         ActivateComponent(new TrismegistosArenaChangeComp(this));
         ActivateComponent(new CastHint(this, 25907u, SdkCombatHintKind.Interrupt, "interrupt", 4, true));
         ActivateComponent(new SelfTargetedAoe(this, 25891u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 25887u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 3f, false, 0u, 25887u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 25901u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 25897u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 25898u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -155,7 +155,7 @@ public sealed class D043HermesModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25886u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 22f, _startSec, _endSec, id: 25886u));
         }
     }
 }

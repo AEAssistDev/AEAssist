@@ -40,7 +40,7 @@ public sealed class Stage27Module : EncounterModule
 
     /// <summary>构造 Stage27 副本机制模块并初始化场地边界与初始组件。</summary>
     public Stage27Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 24.5f))
     {
         OnInitializeComponents();
     }
@@ -49,7 +49,7 @@ public sealed class Stage27Module : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 19258u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 19266u, 15f, true, true, false));
+        ActivateComponent(new Knockback(this, 19266u, 15f, true, false, false));
         ActivateComponent(new ExplosionComp(this));
         ActivateComponent(new Knockback(this, 19259u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 19256u, 15f, true, false, false));
@@ -137,7 +137,7 @@ public sealed class Stage27Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 19259u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 19259u));
         }
     }
 

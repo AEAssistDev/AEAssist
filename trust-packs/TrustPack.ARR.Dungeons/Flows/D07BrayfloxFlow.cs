@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D07Brayflox（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D07Brayflox（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1041u, "d07brayflox", ContentFinderConditionId = 8u, MinLevel = 32, MaxLevel = 34, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D07BrayfloxFlow : DungeonFlowModule
 {
@@ -17,26 +17,69 @@ public sealed class D07BrayfloxFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddInteract("interact_1", 0u, new Vector3(21.936f, 7.106f, 27.437f), inCombatAllowed: false, requiresYesNo: false)
-            .AddBoss<D071GreatYellowPelicanModule>("boss_1_d071great_yellow_pelican", 423u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d071great_yellow_pelican")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D072InfernoDrakeModule>("boss_2_d072inferno_drake", 990u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d072inferno_drake")
-            .AddPull("pull_before_boss_3", new Vector3(-26f, 0f, -224.3f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(113.89f, 0f, 8.985f), PullPolicy.NpcTankLead)
+            .AddBoss<D071GreatYellowPelicanModule>("boss_1_d071great_yellow_pelican", 423u, SdkArenaBounds.Rect(new Vector2(113.89f, -14.455f), 17.44f, 18.295f, 0f), new Vector3(113.89f, 0f, -14.455f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d071great_yellow_pelican")
+            .AddPull("pull_before_boss_2", new Vector3(-7.15f, 0f, -60.065f), PullPolicy.NpcTankLead)
+            .AddBoss<D072InfernoDrakeModule>("boss_2_d072inferno_drake", 990u, SdkArenaBounds.Rect(new Vector2(-7.15f, -86.065f), 20.82f, 21.575f, 0f), new Vector3(-7.15f, 0f, -86.065f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d072inferno_drake")
+            .AddPull("pull_before_boss_3", new Vector3(-26f, 0f, -210.5f), PullPolicy.NpcTankLead)
             .AddBoss<D074AiatarModule>("boss_3_d074aiatar", 14533u, SdkArenaBounds.CustomDiff(new Vector2(-26f, -236f), 19.5f, 19.5f, new Vector2(-46.75f, -236f), 2f, 20f), new Vector3(-26f, 0f, -236f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d074aiatar")
-            .AddPull("pull_before_boss_4", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D120HellbenderModule>("boss_4_d120hellbender", 427u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d120hellbender");
+            .AddPull("pull_before_boss_4", new Vector3(-111.88f, 0f, -7.945f), PullPolicy.NpcTankLead)
+            .AddBoss<D120HellbenderModule>("boss_4_d120hellbender", 427u, SdkArenaBounds.Rect(new Vector2(-111.88f, -33.945f), 22.37f, 23.515f, 0f), new Vector3(-111.88f, 0f, -33.945f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d120hellbender");
     }
 }

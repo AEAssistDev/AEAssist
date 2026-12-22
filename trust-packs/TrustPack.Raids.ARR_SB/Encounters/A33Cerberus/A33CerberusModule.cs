@@ -98,7 +98,7 @@ public sealed class A33CerberusModule : EncounterModule
 
     /// <summary>构造 A33Cerberus 副本机制模块并初始化场地边界与初始组件。</summary>
     public A33CerberusModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 20f, 40f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, -198f), 20f, 40f, 0f))
     {
         OnInitializeComponents();
     }

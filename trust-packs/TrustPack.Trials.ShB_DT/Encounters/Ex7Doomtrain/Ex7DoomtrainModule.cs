@@ -134,7 +134,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
 
     /// <summary>构造 Ex7Doomtrain 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex7DoomtrainModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(100f, 100f), 10.5f, 15f, new Vector2(102.5f, 97.5f), 2.01f, 2.01f))
     {
         OnInitializeComponents();
     }
@@ -179,7 +179,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
             p.Timeout(65558u, 9.6f, "ComponentCondition");
             p.CastStart(65559u, 45638u, 7.7f, "Cast");
             p.Timeout(65560u, 8f, "Targetable");
-            p.Timeout(65561u, 8f, "Timeout").ActivateOnEnter(m => new StackWithIcon(m, 637u, 45698u, 6f, 3f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 639u, 45693u, 5.1f));
+            p.Timeout(65561u, 8f, "Timeout").ActivateOnEnter(m => new StackWithIcon(m, 637u, 45698u, 6f, 5.1f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 50f, 0.393f, false, 639u, 45693u, 5.1f));
         });
         builder.Phase("P2", p =>
         {
@@ -192,7 +192,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
             p.Timeout(131078u, 8f, "ComponentCondition");
             p.Timeout(131079u, 8f, "ComponentCondition");
             p.Timeout(131080u, 8f, "ComponentCondition").ActivateOnEnter(m => new CastCounter(m, 45655u));
-            p.Timeout(131081u, 10.1f, "ThirdRail").ActivateOnEnter(m => new ThirdRailBaitComp(m)).ActivateOnEnter(m => new ThirdRailComp(m));
+            p.Timeout(131081u, 10.1f, "ThirdRail").ActivateOnEnter(m => new ThirdRailBaitComp(m)).ActivateOnEnter(m => new LocationTargetedAoe(m, 45666u, 4f, 16));
             p.Timeout(131082u, 8f, "1").ActivateOnEnter(m => new BreathlightComp(m));
             p.Timeout(131083u, 2.5f, "2");
             p.CastStart(131084u, 47527u, 3.5f, "Arcane Revelation start").ActivateOnEnter(m => new HailOfThunderComp(m)).ActivateOnEnter(m => new StackSpreadGeneric(m));
@@ -263,6 +263,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
         private const string StateKey = "xphase_arena_changes";
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -275,6 +276,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -287,6 +289,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 Blackboard.SetInt64(StateKey, cast.ActionId);
@@ -331,7 +334,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
                 return;
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45671u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 2.5f, _startSec, _endSec, 0f, id: 45671u));
         }
     }
 
@@ -447,67 +450,6 @@ public sealed class Ex7DoomtrainModule : EncounterModule
         private float _endSec;
 
         public ThirdRailBaitComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45666u));
-        }
-    }
-
-    private sealed class ThirdRailComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [45666u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ThirdRailComp(EncounterModule module)
             : base(module)
         {
         }
@@ -695,7 +637,7 @@ public sealed class Ex7DoomtrainModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45656u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 16f, _startSec, _endSec, id: 45656u));
         }
     }
 }

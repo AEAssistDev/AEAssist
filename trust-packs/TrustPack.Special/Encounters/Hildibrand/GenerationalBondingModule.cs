@@ -108,7 +108,8 @@ public sealed class GenerationalBondingModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 31405u, SdkHazardShape.Cone, 25f, 0.393f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32862u, SdkHazardShape.Cone, 25f, 0.393f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32619u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new MagitekShockRotationComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 32862u, SdkHazardShape.Cone, 25f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 32863u, SdkHazardShape.Cone, 25f, 0.393f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 31410u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 31417u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31418u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
@@ -130,67 +131,6 @@ public sealed class GenerationalBondingModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class MagitekShockRotationComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [32862u, 32863u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public MagitekShockRotationComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32862u));
-        }
     }
 
     private sealed class GodbertAIComp : EncounterComponent

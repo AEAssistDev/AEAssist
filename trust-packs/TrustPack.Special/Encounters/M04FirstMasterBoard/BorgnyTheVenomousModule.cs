@@ -81,7 +81,8 @@ public sealed class BorgnyTheVenomousModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new ToxicBreathBossComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 48807u, SdkHazardShape.DonutSector, 60f, 6f, 1.03f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48808u, SdkHazardShape.DonutSector, 60f, 6f, 1.03f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 171u, 48809u, 5.1f));
         ActivateComponent(new Voidzone(this, 6f, 2012932u, 0u));
         ActivateComponent(new SelfTargetedAoe(this, 48828u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -91,8 +92,8 @@ public sealed class BorgnyTheVenomousModule : EncounterModule
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 669u, 48819u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 48819u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 48822u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new Knockback(this, 48816u, 30f, true, true, false));
-        ActivateComponent(new Knockback(this, 48814u, 30f, true, true, false));
+        ActivateComponent(new Knockback(this, 48816u, 30f, true, false, false));
+        ActivateComponent(new Knockback(this, 48814u, 30f, true, false, false));
     }
 
     /// <inheritdoc />
@@ -104,67 +105,6 @@ public sealed class BorgnyTheVenomousModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class ToxicBreathBossComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [48807u, 48808u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ToxicBreathBossComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48807u));
-        }
     }
 
     private sealed class PoisonCloudsComp : EncounterComponent
@@ -209,7 +149,7 @@ public sealed class BorgnyTheVenomousModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2.5f, _startSec, _endSec, id: 9000u));
         }
     }
 }

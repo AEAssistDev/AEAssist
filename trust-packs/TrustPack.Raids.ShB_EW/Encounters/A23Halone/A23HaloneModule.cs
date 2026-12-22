@@ -147,10 +147,10 @@ public sealed class A23HaloneModule : EncounterModule
             p.Timeout(65553u, 2f, "Tower 3");
             p.CastStart(65554u, 32119u, 4.3f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 5f, 0f, true, 0u, 32120u, 5.1f));
             p.Timeout(65555u, 0.7f, "Tankbusters");
-            p.Timeout(65556u, 5f, "CastMulti").ActivateOnEnter(m => new ThousandfoldThrustComp(m));
+            p.Timeout(65556u, 5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 32087u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
             p.Timeout(65557u, 1.3f, "Safe half start");
             p.Timeout(65558u, 4.3f, "Safe half resolve");
-            p.Timeout(65559u, 5f, "CastMulti").ActivateOnEnter(m => new ThousandfoldThrustComp(m));
+            p.Timeout(65559u, 5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 32087u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
             p.Timeout(65560u, 1.3f, "Safe half start");
             p.Timeout(65561u, 4.3f, "Safe half resolve");
             p.CastStart(65562u, 32090u, 5f, "CastStart").ActivateOnEnter(m => new Lochos1Comp(m));
@@ -175,7 +175,7 @@ public sealed class A23HaloneModule : EncounterModule
             p.Timeout(131082u, 8f, "Boss reappears");
             p.CastStart(131083u, 32090u, 5f, "CastStart").ActivateOnEnter(m => new Lochos2Comp(m));
             p.Timeout(131084u, 5f, "CastEnd");
-            p.Timeout(131085u, 3.5f, "CastMulti").ActivateOnEnter(m => new ThousandfoldThrustComp(m));
+            p.Timeout(131085u, 3.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 32087u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
             p.Timeout(131086u, 1.3f, "Safe eighth start");
             p.Timeout(131087u, 4.4f, "Safe eighth resolve").ActivateOnEnter(m => new SpreadFromCastTargets(m, 32102u, 6f));
             p.Timeout(131088u, 4.9f, "Spreads");
@@ -255,68 +255,7 @@ public sealed class A23HaloneModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32070u));
-        }
-    }
-
-    private sealed class ThousandfoldThrustComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [32087u, 32088u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ThousandfoldThrustComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32087u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 32070u));
         }
     }
 

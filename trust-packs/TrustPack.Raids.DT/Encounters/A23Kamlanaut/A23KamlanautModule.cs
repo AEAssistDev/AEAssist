@@ -104,7 +104,7 @@ public sealed class A23KamlanautModule : EncounterModule
 
     /// <summary>构造 A23Kamlanaut 副本机制模块并初始化场地边界与初始组件。</summary>
     public A23KamlanautModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-200f, 150f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -142,7 +142,7 @@ public sealed class A23KamlanautModule : EncounterModule
         ActivateComponent(new StackWithCastTargets(this, 44224u, 5f, 2, 8));
         ActivateComponent(new SelfTargetedAoe(this, 44218u, SdkHazardShape.Rect, 120f, 6.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 44203u, SdkHazardShape.Rect, 120f, 6.5f, 0f, 16));
-        ActivateComponent(new Knockback(this, 44222u, 30f, true, true, false));
+        ActivateComponent(new Knockback(this, 44222u, 30f, true, false, false));
         ActivateComponent(new SublimeEstocComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 44205u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 44206u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
@@ -153,7 +153,7 @@ public sealed class A23KamlanautModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 44213u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 44221u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 44211u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 5f, true, 613u, 44220u, 8.3f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 5f, false, 613u, 44220u, 8.3f));
         ActivateComponent(new Knockback(this, 44220u, 15f, true, false, false));
     }
 
@@ -237,7 +237,7 @@ public sealed class A23KamlanautModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45065u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 40f, _startSec, _endSec, id: 45065u));
         }
     }
 
@@ -247,6 +247,7 @@ public sealed class A23KamlanautModule : EncounterModule
         private static readonly uint[] WatchedOids = [18682u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -259,6 +260,7 @@ public sealed class A23KamlanautModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -271,6 +273,7 @@ public sealed class A23KamlanautModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -310,7 +313,7 @@ public sealed class A23KamlanautModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44204u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 2.5f, _startSec, _endSec, 0f, id: 44204u));
         }
     }
 }

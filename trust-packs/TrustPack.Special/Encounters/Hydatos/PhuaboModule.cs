@@ -51,7 +51,7 @@ public sealed class PhuaboModule : EncounterModule
 
     /// <summary>构造 Phuabo 副本机制模块并初始化场地边界与初始组件。</summary>
     public PhuaboModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 30f))
     {
         OnInitializeComponents();
     }
@@ -137,7 +137,7 @@ public sealed class PhuaboModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 15909u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 15909u));
         }
     }
 

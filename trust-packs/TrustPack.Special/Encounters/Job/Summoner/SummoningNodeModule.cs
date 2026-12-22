@@ -45,7 +45,7 @@ public sealed class SummoningNodeModule : EncounterModule
 
     /// <summary>构造 SummoningNode 副本机制模块并初始化场地边界与初始组件。</summary>
     public SummoningNodeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-111f, -295.51f), 22.7f, 23.17f, 0f))
     {
         OnInitializeComponents();
     }
@@ -56,8 +56,8 @@ public sealed class SummoningNodeModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 8683u, SdkHazardShape.Rect, 33.68f, 3f, 0f, 16));
         ActivateComponent(new AddsPriority(this, 7350u, 80));
         ActivateComponent(new SelfTargetedAoe(this, 8707u, SdkHazardShape.Cone, 35f, 1.047f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 8708u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 8709u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8708u, SdkHazardShape.Cone, 35f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8709u, SdkHazardShape.Cone, 35f, 1.571f, 0f, 16));
         ActivateComponent(new AetherochemicalExplosiveComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 8697u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 8699u, SdkHazardShape.Cone, 9f, 1.047f, 0f, 16));
@@ -116,7 +116,7 @@ public sealed class SummoningNodeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 9000u));
         }
     }
 }

@@ -37,7 +37,7 @@ public sealed class TheWingedSteedModule : EncounterModule
 
     /// <summary>构造 TheWingedSteed 副本机制模块并初始化场地边界与初始组件。</summary>
     public TheWingedSteedModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(54.745f, -219.305f), 29.345f, 12.885f, 0f))
     {
         OnInitializeComponents();
     }

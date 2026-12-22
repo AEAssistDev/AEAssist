@@ -130,7 +130,7 @@ public sealed class D101OtakeMaruModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 10179u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11.6f, _startSec, _endSec, id: 10179u));
         }
     }
 

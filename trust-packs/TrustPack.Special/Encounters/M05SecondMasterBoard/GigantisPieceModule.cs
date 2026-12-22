@@ -86,7 +86,7 @@ public sealed class GigantisPieceModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 49363u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new Towers(this, 49364u, 2f, 1, 8));
         ActivateComponent(new SelfTargetedAoe(this, 49366u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 49359u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Donut, 40f, 2f, false, 0u, 49359u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 49367u, SdkHazardShape.Rect, 40f, 1.5f, 0f, 16));
         ActivateComponent(new CastHint(this, 49373u, SdkCombatHintKind.Interrupt, "interrupt", 4, true));
         ActivateComponent(new CastHint(this, 49375u, SdkCombatHintKind.Interrupt, "interrupt", 4, true));

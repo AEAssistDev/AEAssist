@@ -44,7 +44,7 @@ public sealed class A10RhalgrEmissaryModule : EncounterModule
 
     /// <summary>构造 A10RhalgrEmissary 副本机制模块并初始化场地边界与初始组件。</summary>
     public A10RhalgrEmissaryModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(73.941f, 516.059f), 24.494f, 24.494f, new Vector2(91.918f, 498.082f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -56,7 +56,7 @@ public sealed class A10RhalgrEmissaryModule : EncounterModule
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 28893u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 28894u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 30f, InnerRadiusYalms = 20f, DelaySec = 6f, ActionId = 28895u }], 28893u));
         ActivateComponent(new UnavoidableDamage(this, 28899u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 28900u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 13f, 1.047f, true, 0u, 28889u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 13f, 1.047f, false, 0u, 28889u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 28896u, SdkHazardShape.Cone, 50f, 1.571f, 0f, 16));
         ActivateComponent(new DestructiveChargeComp(this));
     }
@@ -103,6 +103,7 @@ public sealed class A10RhalgrEmissaryModule : EncounterModule
         private static readonly uint[] WatchedActions = [28891u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -115,6 +116,7 @@ public sealed class A10RhalgrEmissaryModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -127,6 +129,7 @@ public sealed class A10RhalgrEmissaryModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -155,7 +158,7 @@ public sealed class A10RhalgrEmissaryModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 28891u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 25f, 0.785f, _startSec, _endSec, id: 28891u));
         }
     }
 }

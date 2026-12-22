@@ -60,7 +60,7 @@ public sealed class TerminusIdolizerModule : EncounterModule
 
     /// <summary>构造 TerminusIdolizer 副本机制模块并初始化场地边界与初始组件。</summary>
     public TerminusIdolizerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-300.75f, 151.46f), 19.5f))
     {
         OnInitializeComponents();
     }

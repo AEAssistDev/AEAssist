@@ -98,7 +98,7 @@ public sealed class A11CetusModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 5166u, SdkHazardShape.Rect, 25f, 2.5f, 0f, 16));
         ActivateComponent(new Cleave(this, 5155u, SdkHazardShape.Rect, 30f, 3f));
         ActivateComponent(new Voidzone(this, 4f, 2006589u, 0u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 20u, 5162u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 10f, false, 20u, 5162u, 5.1f));
         ActivateComponent(new HydrobombAOEComp(this));
         ActivateComponent(new HydrosphereTetherComp(this));
         ActivateComponent(new AddsPriority(this, 5114u, 80));
@@ -172,7 +172,7 @@ public sealed class A11CetusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5162u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 5162u));
         }
     }
 

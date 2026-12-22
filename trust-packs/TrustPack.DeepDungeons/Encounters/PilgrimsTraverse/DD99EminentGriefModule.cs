@@ -95,7 +95,7 @@ public sealed class DD99EminentGriefModule : EncounterModule
 
     /// <summary>构造 DD99EminentGrief 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD99EminentGriefModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-600f, -300f), 20f, 15f, 0f))
     {
         OnInitializeComponents();
     }
@@ -110,7 +110,7 @@ public sealed class DD99EminentGriefModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 44083u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
         ActivateComponent(new BoundsOfSinEndComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 45118u, SdkHazardShape.Rect, 60f, 2f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 234u, 45118u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 2f, false, 234u, 45118u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 45115u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 44062u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 44068u, 5.1f));
@@ -247,7 +247,7 @@ public sealed class DD99EminentGriefModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44082u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 44082u));
         }
     }
 

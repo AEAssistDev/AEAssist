@@ -52,7 +52,7 @@ public sealed class CLL2AlbeleoTheMaleficentModule : EncounterModule
 
     /// <summary>构造 CLL2AlbeleoTheMaleficent 副本机制模块并初始化场地边界与初始组件。</summary>
     public CLL2AlbeleoTheMaleficentModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(80f, -376.455f), 29.6f, 33.535f, 0f))
     {
         OnInitializeComponents();
     }

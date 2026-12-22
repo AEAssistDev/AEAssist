@@ -89,7 +89,7 @@ public sealed class ArdbertModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new UnavoidableDamage(this, 21149u, 4, "raidwide"));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 21140u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Rect, 40f, 4f, 21140u));
         ActivateComponent(new SelfTargetedAoe(this, 21127u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 21126u, SdkHazardShape.Cone, 8f, 1.047f, 0f, 2));
         ActivateComponent(new SelfTargetedAoe(this, 21145u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));

@@ -100,7 +100,7 @@ public sealed class A22ForgallModule : EncounterModule
 
     /// <summary>构造 A22Forgall 副本机制模块并初始化场地边界与初始组件。</summary>
     public A22ForgallModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -416.495f), 29.5f, 29.5f, new Vector2(-300f, -386.829f), 22.9f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -261,7 +261,7 @@ public sealed class A22ForgallModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6079u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 6079u));
         }
     }
 }

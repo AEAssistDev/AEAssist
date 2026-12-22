@@ -38,7 +38,7 @@ public sealed class D112TaulurdModule : EncounterModule
 
     /// <summary>构造 D112Taulurd 副本机制模块并初始化场地边界与初始组件。</summary>
     public D112TaulurdModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-95.675f, -26.885f), 14.175f, 14.295f, 0f))
     {
         OnInitializeComponents();
     }

@@ -69,7 +69,7 @@ public sealed class Duel2LyonModule : EncounterModule
 
     /// <summary>构造 Duel2Lyon 副本机制模块并初始化场地边界与初始组件。</summary>
     public Duel2LyonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(211f, 380f), 24.5f))
     {
         OnInitializeComponents();
     }
@@ -175,7 +175,7 @@ public sealed class Duel2LyonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20800u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 30f, _startSec, _endSec, id: 20800u));
         }
     }
 
@@ -248,7 +248,7 @@ public sealed class Duel2LyonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20802u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 1.5f, _startSec, _endSec, id: 20802u));
         }
     }
 
@@ -321,7 +321,7 @@ public sealed class Duel2LyonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20808u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 20808u));
         }
     }
 }

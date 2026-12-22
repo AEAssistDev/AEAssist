@@ -43,7 +43,7 @@ public sealed class D032WreckerModule : EncounterModule
 
     /// <summary>构造 D032Wrecker 副本机制模块并初始化场地边界与初始组件。</summary>
     public D032WreckerModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-295f, -379f), 20f, 2.5f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-295f, -354f), 24.5f, 24.5f, new Vector2(-295f, -328f), 20f, 2.5f))
     {
         OnInitializeComponents();
     }
@@ -129,7 +129,7 @@ public sealed class D032WreckerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25153u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 30f, _startSec, _endSec, id: 25153u));
         }
     }
 
@@ -202,7 +202,7 @@ public sealed class D032WreckerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 27847u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2.5f, _startSec, _endSec, id: 27847u));
         }
     }
 }

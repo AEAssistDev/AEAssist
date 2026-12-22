@@ -40,7 +40,7 @@ public sealed class D040VanguardAerostat2Module : EncounterModule
 
     /// <summary>构造 D040VanguardAerostat2 副本机制模块并初始化场地边界与初始组件。</summary>
     public D040VanguardAerostat2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(39.515f, -298.88f), 61.315f, 32.78f, 0f))
     {
         OnInitializeComponents();
     }

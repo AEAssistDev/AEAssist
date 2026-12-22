@@ -52,7 +52,7 @@ public sealed class D012SanduruvaModule : EncounterModule
 
     /// <summary>构造 D012Sanduruva 副本机制模块并初始化场地边界与初始组件。</summary>
     public D012SanduruvaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-258f, -6f), 8f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-258f, -25.957f), 19.5f, 19.5f, new Vector2(-258f, -46f), 8f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -148,7 +148,7 @@ public sealed class D012SanduruvaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25252u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 25252u));
         }
     }
 }

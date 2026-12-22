@@ -49,7 +49,7 @@ public sealed class D031RangdaModule : EncounterModule
 
     /// <summary>构造 D031Rangda 副本机制模块并初始化场地边界与初始组件。</summary>
     public D031RangdaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(334.75f, -201.41f), 25.69f, 27.02f, 0f))
     {
         OnInitializeComponents();
     }
@@ -61,7 +61,7 @@ public sealed class D031RangdaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 3893u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 0u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 3889u, SdkHazardShape.Donut, 60f, 8f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 3890u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 64.9f, 2.5f, false, 0u, 3890u, 5.1f));
     }
 
     /// <inheritdoc />

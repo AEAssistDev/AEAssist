@@ -125,8 +125,8 @@ public sealed class A33RedGirlModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 24594u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 24596u, 4, "raidwide"));
         ActivateComponent(new PointBlackWhiteComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 262f, 0f, true, 262u, 0u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 264f, 0f, true, 264u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 262u, 24591u, 10.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 264u, 24591u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 263u, 24593u, 10.1f));
         ActivateComponent(new UnavoidableDamage(this, 25098u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 25099u, 4, "raidwide"));
@@ -135,7 +135,7 @@ public sealed class A33RedGirlModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 24592u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24972u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 3f, 0f, true, 218u, 24602u, 5.1f));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 24612u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 12f, 1.047f, 24612u));
         ActivateComponent(new IntermissionArenaComp(this));
         ActivateComponent(new IntermissionAIModuleComp(this));
         ActivateComponent(new CastHint(this, 24973u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
@@ -270,6 +270,7 @@ public sealed class A33RedGirlModule : EncounterModule
         private static readonly uint[] WatchedOids = [13027u, 13028u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -282,6 +283,7 @@ public sealed class A33RedGirlModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -294,6 +296,7 @@ public sealed class A33RedGirlModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -333,7 +336,7 @@ public sealed class A33RedGirlModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24608u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 24f, 3f, _startSec, _endSec, 0f, id: 24608u));
         }
     }
 

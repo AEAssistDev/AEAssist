@@ -60,7 +60,7 @@ public sealed class D082ArchLambdaModule : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 25518u, SdkHazardShape.Rect, 25f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 25521u, SdkHazardShape.Rect, 41f, 4f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 79u, 25522u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 3f, false, 79u, 25522u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 25519u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 25524u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 25525u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));

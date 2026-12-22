@@ -37,7 +37,7 @@ public sealed class RanaaMihgoModule : EncounterModule
 
     /// <summary>构造 RanaaMihgo 副本机制模块并初始化场地边界与初始组件。</summary>
     public RanaaMihgoModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(520.47f, 124.99f), 17.5f, 16f, 0f))
     {
         OnInitializeComponents();
     }

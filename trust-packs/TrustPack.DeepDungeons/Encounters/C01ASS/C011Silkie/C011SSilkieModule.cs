@@ -119,7 +119,7 @@ public sealed class C011SSilkieModule : EncounterModule
 
     /// <summary>构造 C011SSilkie 副本机制模块并初始化场地边界与初始组件。</summary>
     public C011SSilkieModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-335f, -155f), 29.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -127,20 +127,20 @@ public sealed class C011SSilkieModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 30557u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30592u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30570u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30605u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 30572u, 15f, true, false, false));
-        ActivateComponent(new Knockback(this, 30607u, 15f, true, false, false));
-        ActivateComponent(new SelfTargetedAoe(this, 30549u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30584u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30550u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30585u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30568u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30603u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30569u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30604u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30557u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30592u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30570u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30605u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
+        ActivateComponent(new Knockback(this, 30572u, 16f, true, false, false));
+        ActivateComponent(new Knockback(this, 30607u, 16f, true, false, false));
+        ActivateComponent(new SelfTargetedAoe(this, 30549u, SdkHazardShape.Cone, 60f, 1.963f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30584u, SdkHazardShape.Cone, 60f, 1.963f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30550u, SdkHazardShape.Cone, 60f, 1.963f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30585u, SdkHazardShape.Cone, 60f, 1.963f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30568u, SdkHazardShape.Cross, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30603u, SdkHazardShape.Cross, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30569u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30604u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
         ActivateComponent(new C011NSilkieComp(this));
         ActivateComponent(new ArenaChangeComp(this));
         ActivateComponent(new C011NSilkieStatesComp(this));
@@ -467,6 +467,7 @@ public sealed class C011SSilkieModule : EncounterModule
         private static readonly uint[] WatchedActions = [30563u, 30564u, 30565u, 30598u, 30599u, 30600u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -479,6 +480,7 @@ public sealed class C011SSilkieModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -491,6 +493,7 @@ public sealed class C011SSilkieModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -519,7 +522,7 @@ public sealed class C011SSilkieModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30563u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 60f, 5f, _startSec, _endSec, id: 30563u));
         }
     }
 }

@@ -47,7 +47,7 @@ public sealed class ScarmiglioneP1Module : EncounterModule
 
     /// <summary>构造 ScarmiglioneP1 副本机制模块并初始化场地边界与初始组件。</summary>
     public ScarmiglioneP1Module()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, -166.8f), 3.2f, 1f, 0f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, -148f), 19.426f))
     {
         OnInitializeComponents();
     }

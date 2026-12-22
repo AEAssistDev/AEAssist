@@ -41,7 +41,7 @@ public sealed class D261WandilModule : EncounterModule
 
     /// <summary>构造 D261Wandil 副本机制模块并初始化场地边界与初始组件。</summary>
     public D261WandilModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(56.19f, -88.565f), 18.1f, 18.385f, 0f))
     {
         OnInitializeComponents();
     }

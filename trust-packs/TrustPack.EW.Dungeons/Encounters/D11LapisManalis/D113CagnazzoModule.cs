@@ -97,7 +97,7 @@ public sealed class D113CagnazzoModule : EncounterModule
         ActivateComponent(new SpreadFromIcon(this, 139u, 31134u, 6f, 5f));
         ActivateComponent(new UnavoidableDamage(this, 31139u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 31136u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, true, 0u, 31118u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, false, 0u, 31118u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 31137u, 4, "raidwide"));
     }
 
@@ -294,7 +294,7 @@ public sealed class D113CagnazzoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32695u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 32695u));
         }
     }
 }

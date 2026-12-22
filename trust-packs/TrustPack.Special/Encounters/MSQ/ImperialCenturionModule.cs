@@ -38,7 +38,7 @@ public sealed class ImperialCenturionModule : EncounterModule
 
     /// <summary>构造 ImperialCenturion 副本机制模块并初始化场地边界与初始组件。</summary>
     public ImperialCenturionModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(473.25f, 751.75f), 34f, 21f, 0f))
     {
         OnInitializeComponents();
     }

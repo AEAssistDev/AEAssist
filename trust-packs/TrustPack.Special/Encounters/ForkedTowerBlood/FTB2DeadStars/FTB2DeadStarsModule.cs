@@ -157,7 +157,7 @@ public sealed class FTB2DeadStarsModule : EncounterModule
 
     /// <summary>构造 FTB2DeadStars 副本机制模块并初始化场地边界与初始组件。</summary>
     public FTB2DeadStarsModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-800f, 320f), 7.5f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-800f, 360f), 39.415f, 39.415f, new Vector2(-800f, 400f), 7.5f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -169,7 +169,7 @@ public sealed class FTB2DeadStarsModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 42442u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new WildCharge(this, 42444u, 4f, 40f));
         ActivateComponent(new Towers(this, 42432u, 3f, 1, 8));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42432u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 1.047f, false, 0u, 42432u, 5.1f));
         ActivateComponent(new PrimordialChaosComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 42479u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 42478u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
@@ -190,13 +190,13 @@ public sealed class FTB2DeadStarsModule : EncounterModule
         {
             p.Timeout(65536u, 8f, "Raidwide").ActivateOnEnter(m => new ArenaChangeComp(m)).ActivateOnEnter(m => new DecisiveBattleAOEsComp(m)).ActivateOnEnter(m => new DecisiveBattleStatusComp(m));
             p.Timeout(65537u, 0.9f, "Assign targets");
-            p.Timeout(65538u, 8f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 70f, 0.785f, true, 0u, 42498u, 5.1f));
+            p.Timeout(65538u, 8f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 70f, 0.785f, false, 0u, 42498u, 5.1f));
             p.Timeout(65539u, 8f, "Circle AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 42551u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
             p.Timeout(65540u, 13.5f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 42457u, 4, "raidwide"));
             p.Timeout(65541u, 10f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 42469u, 4, "raidwide"));
             p.Timeout(65542u, 8f, "Cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 42431u, SdkHazardShape.Cone, 60f, 1.047f, 0f, 16));
             p.Timeout(65543u, 13.1f, "DeltaAttack").ActivateOnEnter(m => new UnavoidableDamage(m, 42493u, 4, "raidwide")).ActivateOnEnter(m => new CastCounter(m, 42558u));
-            p.Timeout(65544u, 8f, "Line stacks appear").ActivateOnEnter(m => new WildCharge(m, 42500u, 3f, 0f));
+            p.Timeout(65544u, 8f, "Line stacks appear").ActivateOnEnter(m => new WildCharge(m, 42500u, 5f, 70f));
             p.Timeout(65545u, 5.2f, "Line stacks resolve");
             p.Timeout(65546u, 8f, "Circle AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 42551u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
             p.Timeout(65547u, 6.1f, "Knockback").ActivateOnEnter(m => new Knockback(m, 42452u, 15f, true, false, false));
@@ -205,8 +205,8 @@ public sealed class FTB2DeadStarsModule : EncounterModule
             p.Timeout(65550u, 13f, "Snowball enrage end");
             p.Timeout(65551u, 8f, "Cone AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 42431u, SdkHazardShape.Cone, 60f, 1.047f, 0f, 16));
             p.Timeout(65552u, 13.2f, "DeltaAttack").ActivateOnEnter(m => new UnavoidableDamage(m, 42493u, 4, "raidwide")).ActivateOnEnter(m => new CastCounter(m, 42558u));
-            p.Timeout(65553u, 8f, "Line stacks appear").ActivateOnEnter(m => new WildCharge(m, 42503u, 3f, 0f));
-            p.Timeout(65554u, 5f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 70f, 0.785f, true, 0u, 42498u, 5.1f));
+            p.Timeout(65553u, 8f, "Line stacks appear").ActivateOnEnter(m => new WildCharge(m, 42503u, 5f, 70f));
+            p.Timeout(65554u, 5f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 70f, 0.785f, false, 0u, 42498u, 5.1f));
             p.Timeout(65555u, 1.2f, "Line stacks resolve");
             p.Timeout(65556u, 8f, "Circle AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 42551u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new PhaseChangeComp(m));
             p.Timeout(65557u, 8f, "Line stacks");
@@ -295,7 +295,7 @@ public sealed class FTB2DeadStarsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42490u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 30f, 40f, _startSec, _endSec, id: 42490u));
         }
     }
 
@@ -512,7 +512,7 @@ public sealed class FTB2DeadStarsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42464u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 22f, _startSec, _endSec, id: 42464u));
         }
     }
 

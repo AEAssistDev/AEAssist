@@ -80,7 +80,7 @@ public sealed class A2NGobwalkersModule : EncounterModule
 
     /// <summary>构造 A2NGobwalkers 副本机制模块并初始化场地边界与初始组件。</summary>
     public A2NGobwalkersModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(-29f, -90f), new Vector2(-24f, -95f), new Vector2(24f, -95f), new Vector2(24f, -55f), new Vector2(-24f, -55f), new Vector2(-29f, -60f)]))
     {
         OnInitializeComponents();
     }
@@ -174,7 +174,7 @@ public sealed class A2NGobwalkersModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 4060u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 24f, _startSec, _endSec, id: 4060u));
         }
     }
 }

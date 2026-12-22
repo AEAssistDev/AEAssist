@@ -155,7 +155,7 @@ public sealed class D233KrakenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 2220u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 24f, _startSec, _endSec, id: 2220u));
         }
     }
 }

@@ -130,6 +130,8 @@ public sealed class TrustPackAuditor
         }
 
         // ─────────────────────────── Gate 2: 事实保真审计 ───────────────────────────
+        var skippedPacks = new HashSet<string>(catalog.SkippedPacks, StringComparer.OrdinalIgnoreCase);
+
         foreach (var mod in catalog.Modules)
         {
             if (string.IsNullOrEmpty(mod.GeneratedRelativePath) ||
@@ -140,6 +142,7 @@ public sealed class TrustPackAuditor
             }
 
             var text = entry.Text;
+            var isSkippedPack = skippedPacks.Contains(mod.PackName);
 
             // 校验 [EncounterModule("key", territoryId, primaryDataId, EncounterId = groupId, ...)]
             var expectedAttrPrefix = $"[EncounterModule(\"{mod.ModuleKey}\", {mod.TerritoryId}u, {mod.PrimaryActorOid}u, EncounterId = {mod.GroupId}u";
@@ -150,29 +153,33 @@ public sealed class TrustPackAuditor
             if (!text.Contains($"public const uint SourceGroupId = {mod.GroupId}u;", StringComparison.Ordinal))
                 report.Gate2Violations.Add($"[Gate2/GroupIdMismatch] '{mod.GeneratedRelativePath}' SourceGroupId mismatch.");
 
-            // 校验 ArenaBounds 构造调用存在且匹配形状
-            var expectedBoundsMethod = mod.Arena.Shape switch
+            // 被 --skip-pack 保留原样的包跳过最新抽取形状/新晋升组件差异比对，仍校验文件与元数据保真
+            if (!isSkippedPack)
             {
-                "Unbounded" => "SdkArenaBounds.Unbounded(",
-                "Rect" or "Square" => "SdkArenaBounds.Rect(",
-                "ConvexPolygon" when mod.Arena.PolygonVertices.Count is >= 3 and <= 8 => "SdkArenaBounds.ConvexPolygon(",
-                "CustomDiff" => "SdkArenaBounds.CustomDiff(",
-                _ => "SdkArenaBounds.Circle("
-            };
-            if (!text.Contains(expectedBoundsMethod, StringComparison.Ordinal))
-                report.Gate2Violations.Add($"[Gate2/BoundsMismatch] '{mod.GeneratedRelativePath}' expected '{expectedBoundsMethod}'.");
+                // 校验 ArenaBounds 构造调用存在且匹配形状
+                var expectedBoundsMethod = mod.Arena.Shape switch
+                {
+                    "Unbounded" => "SdkArenaBounds.Unbounded(",
+                    "Rect" or "Square" => "SdkArenaBounds.Rect(",
+                    "ConvexPolygon" when mod.Arena.PolygonVertices.Count is >= 3 and <= 8 => "SdkArenaBounds.ConvexPolygon(",
+                    "CustomDiff" => "SdkArenaBounds.CustomDiff(",
+                    _ => "SdkArenaBounds.Circle("
+                };
+                if (!text.Contains(expectedBoundsMethod, StringComparison.Ordinal))
+                    report.Gate2Violations.Add($"[Gate2/BoundsMismatch] '{mod.GeneratedRelativePath}' expected '{expectedBoundsMethod}'.");
 
-            // 校验标准组件抽取到的主参数（ActionId / StatusId / TetherId / IconId / Oid）真实出现在生成代码中
-            foreach (var comp in mod.Components.Where(c => c.IsStandardMapped))
-            {
-                var expectedToken = GetPrimaryExpectedToken(comp);
-                if (expectedToken is null)
-                    continue;
+                // 校验标准组件抽取到的主参数（ActionId / StatusId / TetherId / IconId / Oid）真实出现在生成代码中
+                foreach (var comp in mod.Components.Where(c => c.IsStandardMapped))
+                {
+                    var expectedToken = GetPrimaryExpectedToken(comp);
+                    if (expectedToken is null)
+                        continue;
 
-                if (text.Contains(expectedToken, StringComparison.Ordinal))
-                    report.VerifiedStandardActionIds++;
-                else
-                    report.Gate2Violations.Add($"[Gate2/ParamMissing] '{mod.GeneratedRelativePath}' standard component '{comp.ClassName}' ({comp.MappedSdkKind}) missing {expectedToken}.");
+                    if (text.Contains(expectedToken, StringComparison.Ordinal))
+                        report.VerifiedStandardActionIds++;
+                    else
+                        report.Gate2Violations.Add($"[Gate2/ParamMissing] '{mod.GeneratedRelativePath}' standard component '{comp.ClassName}' ({comp.MappedSdkKind}) missing {expectedToken}.");
+                }
             }
 
             report.VerifiedEncounterModules++;
@@ -246,6 +253,8 @@ public sealed class TrustPackAuditor
         var totalDiscardedSetPos = catalog.LegacyDungeons.Sum(l => l.DiscardedSetPosCount);
         var totalDiscardedHighY = catalog.LegacyDungeons.Sum(l => l.DiscardedHighAltitudeCount);
         var totalDiscardedScripts = catalog.LegacyDungeons.Sum(l => l.DiscardedInlineScriptCount);
+        var nonZeroArenas = catalog.Modules.Count(m => m.Arena.CenterX != 0f || m.Arena.CenterZ != 0f);
+        var nonZeroPct = totalMods > 0 ? (100.0 * nonZeroArenas / totalMods) : 0.0;
 
         sb.AppendLine("# Trust v3 副本机制与流式 NPC 副本流程覆盖矩阵");
         sb.AppendLine();
@@ -259,6 +268,7 @@ public sealed class TrustPackAuditor
         sb.AppendLine($"| 扫描外部只读 `.cs` 源文件数 | {catalog.ScannedCsFiles} |");
         sb.AppendLine($"| 分区剧本包数（`trust-packs/`） | {PackRouter.AllPacks.Count} |");
         sb.AppendLine($"| 生成 Boss 机制模块总数（`EncounterModule`） | {totalMods} |");
+        sb.AppendLine($"| 非 `(0, 0)` 精确 `ArenaCenter` 模块数 | {nonZeroArenas} / {totalMods} ({nonZeroPct:F1}%) |");
         sb.AppendLine($"| 标准组件直编映射总数（33+ 家族） | {totalStdComps} |");
         sb.AppendLine($"| 自定义组件骨架总数（含保底事件监听） | {totalCustomComps} |");
         sb.AppendLine($"| 待深度 AI 精修模块数（含绝本/零式/高难自定义逻辑） | {totalRefinementMods} |");

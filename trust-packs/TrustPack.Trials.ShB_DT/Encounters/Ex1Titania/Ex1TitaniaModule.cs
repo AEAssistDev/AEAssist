@@ -117,7 +117,7 @@ public sealed class Ex1TitaniaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 15693u, SdkHazardShape.Donut, 60f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 15659u, SdkHazardShape.Circle, 10f, 0f, 0f, 4));
         ActivateComponent(new SpreadFromCastTargets(this, 16926u, 6f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.654f, true, 0u, 15690u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.654f, false, 0u, 15690u, 5.1f));
         ActivateComponent(new CastHint(this, 15660u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 15671u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CastHint(this, 15670u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));

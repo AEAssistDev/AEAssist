@@ -39,7 +39,7 @@ public sealed class DD40IxtabModule : EncounterModule
 
     /// <summary>构造 DD40Ixtab 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD40IxtabModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-300f, -250.954f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -226f), 24.18f, 24.18f, new Vector2(-300f, -250.954f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

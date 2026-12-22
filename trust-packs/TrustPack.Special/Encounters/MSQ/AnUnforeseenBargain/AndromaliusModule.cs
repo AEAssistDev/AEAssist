@@ -64,7 +64,7 @@ public sealed class AndromaliusModule : EncounterModule
 
     /// <summary>构造 Andromalius 副本机制模块并初始化场地边界与初始组件。</summary>
     public AndromaliusModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(97.85f, 286f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -73,7 +73,9 @@ public sealed class AndromaliusModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new UnavoidableDamage(this, 31823u, 4, "raidwide"));
-        ActivateComponent(new StraightSpindleComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 31808u, SdkHazardShape.Rect, 51.08f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31809u, SdkHazardShape.Rect, 51.08f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33174u, SdkHazardShape.Rect, 51.08f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31815u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 31825u, 4, "raidwide"));
         ActivateComponent(new Towers(this, 33010u, 5f, 1, 8));
@@ -94,67 +96,6 @@ public sealed class AndromaliusModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class StraightSpindleComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [31808u, 31809u, 33174u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public StraightSpindleComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31808u));
-        }
     }
 
     private sealed class ShieldComp : EncounterComponent
@@ -226,7 +167,7 @@ public sealed class AndromaliusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31823u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 31823u));
         }
     }
 

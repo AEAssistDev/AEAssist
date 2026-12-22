@@ -35,7 +35,7 @@ public sealed class D040VanguardSentryR7Module : EncounterModule
 
     /// <summary>构造 D040VanguardSentryR7 副本机制模块并初始化场地边界与初始组件。</summary>
     public D040VanguardSentryR7Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-84.095f, 301.275f), 34.795f, 38.405f, 0f))
     {
         OnInitializeComponents();
     }

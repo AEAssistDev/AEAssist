@@ -126,7 +126,7 @@ public sealed class WyvernPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2.5f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -172,7 +172,7 @@ public sealed class WyvernPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3.5f, _startSec, _endSec, id: 9000u));
         }
     }
 }

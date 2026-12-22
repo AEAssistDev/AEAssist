@@ -105,7 +105,7 @@ public sealed class D063EliminatorModule : EncounterModule
         ActivateComponent(new Knockback(this, 36794u, 15f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 36793u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new WildCharge(this, 36786u, 3f, 40f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 36783u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 3f, false, 0u, 36783u, 5.1f));
         ActivateComponent(new WildCharge(this, 36778u, 3f, 40f));
     }
 

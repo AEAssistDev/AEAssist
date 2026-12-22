@@ -185,7 +185,8 @@ public sealed class FTME4IndexModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 48916u, SdkHazardShape.Rect, 15f, 7.5f, 0f, 16));
         ActivateComponent(new AddsPriority(this, 19304u, 80));
         ActivateComponent(new AddsPriority(this, 19305u, 80));
-        ActivateComponent(new SunderingSpellbladeComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 48445u, 6f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 48446u, 6f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 48455u, SdkHazardShape.Rect, 15f, 4f, 0f, 16));
         ActivateComponent(new ElementaryChemistryComp(this));
         ActivateComponent(new ElementaryEvocationComp(this));
@@ -213,7 +214,7 @@ public sealed class FTME4IndexModule : EncounterModule
             p.CastStart(65548u, 48434u, 20f, "Elementary Chemistry").ActivateOnEnter(m => new SelfTargetedAoe(m, 48916u, SdkHazardShape.Rect, 15f, 7.5f, 0f, 16));
             p.CastStart(65549u, 50472u, 5f, "CastStart").ActivateOnEnter(m => new AllKnowingFlamesComp(m)).ActivateOnEnter(m => new SpreadFromIcon(m, 466u, 48459u, 6f, 5.1f)).ActivateOnEnter(m => new SpreadFromIcon(m, 344u, 48458u, 6f, 5.1f));
             p.Timeout(65550u, 12.1f, "Spreads");
-            p.CastStart(65551u, 48408u, 3f, "Summon adds").ActivateOnEnter(m => new AddsPriority(m, 19304u, 80)).ActivateOnEnter(m => new AddsPriority(m, 19305u, 80)).ActivateOnEnter(m => new SunderingSpellbladeComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 48455u, SdkHazardShape.Rect, 15f, 4f, 0f, 16));
+            p.CastStart(65551u, 48408u, 3f, "Summon adds").ActivateOnEnter(m => new AddsPriority(m, 19304u, 80)).ActivateOnEnter(m => new AddsPriority(m, 19305u, 80)).ActivateOnEnter(m => new LocationTargetedAoe(m, 48445u, 6f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 48455u, SdkHazardShape.Rect, 15f, 4f, 0f, 16));
             p.CastStart(65552u, 48444u, 3.1f, "Exaflares start");
             p.CastStart(65553u, 48453u, 7.1f, "Bladeblitz start");
             p.CastStart(65554u, 48906u, 13.6f, "Quadrilogy start").ActivateOnEnter(m => new QuadrilogyOfImplementsComp(m));
@@ -398,7 +399,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48915u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11f, _startSec, _endSec, id: 48915u));
         }
     }
 
@@ -406,6 +407,7 @@ public sealed class FTME4IndexModule : EncounterModule
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -418,6 +420,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -432,7 +435,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 0.524f, _startSec, _endSec, id: 9001u));
         }
     }
 
@@ -442,6 +445,7 @@ public sealed class FTME4IndexModule : EncounterModule
         private static readonly uint[] WatchedOids = [2015242u, 2015240u, 2015241u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -454,6 +458,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -466,6 +471,7 @@ public sealed class FTME4IndexModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -505,7 +511,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48428u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 0.524f, _startSec, _endSec, id: 48428u));
         }
     }
 
@@ -593,7 +599,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48451u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 4f, 15f, _startSec, _endSec, id: 48451u));
         }
     }
 
@@ -603,6 +609,7 @@ public sealed class FTME4IndexModule : EncounterModule
         private static readonly uint[] WatchedOids = [2015243u, 2015245u, 19308u, 19310u, 2015240u, 2015244u, 2015241u, 2015242u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -615,6 +622,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -627,6 +635,7 @@ public sealed class FTME4IndexModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -666,7 +675,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48431u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 0.524f, _startSec, _endSec, id: 48431u));
         }
     }
 
@@ -727,68 +736,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48423u));
-        }
-    }
-
-    private sealed class SunderingSpellbladeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [48445u, 48446u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SunderingSpellbladeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48445u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11f, _startSec, _endSec, id: 48423u));
         }
     }
 
@@ -859,6 +807,7 @@ public sealed class FTME4IndexModule : EncounterModule
         private static readonly uint[] WatchedOids = [19308u, 2015241u, 19309u, 2015240u, 19310u, 2015242u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -871,6 +820,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -883,6 +833,7 @@ public sealed class FTME4IndexModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -922,7 +873,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48431u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 0.524f, _startSec, _endSec, id: 48431u));
         }
     }
 
@@ -932,6 +883,7 @@ public sealed class FTME4IndexModule : EncounterModule
         private static readonly uint[] WatchedOids = [2015243u, 2015244u, 2015245u, 2015240u, 2015241u, 2015242u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -944,6 +896,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -956,6 +909,7 @@ public sealed class FTME4IndexModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -995,7 +949,7 @@ public sealed class FTME4IndexModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48431u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 0.524f, _startSec, _endSec, id: 48431u));
         }
     }
 }

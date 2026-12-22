@@ -107,7 +107,8 @@ public sealed class A12NAlexanderPrimeModule : EncounterModule
     {
         ActivateComponent(new Cleave(this, 6883u, SdkHazardShape.Cone, 25f, 0.785f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 0u, 6884u, 5.1f));
-        ActivateComponent(new SacramentComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 6886u, SdkHazardShape.Cross, 60.5f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 6885u, SdkHazardShape.Cross, 60.5f, 8f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 6887u, 4, "raidwide"));
         ActivateComponent(new SpreadFromIcon(this, 30u, 6889u, 4f, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 6891u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
@@ -127,67 +128,6 @@ public sealed class A12NAlexanderPrimeModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class SacramentComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [6886u, 6885u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SacramentComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6886u));
-        }
     }
 
     private sealed class AggravatedAssaultComp : EncounterComponent

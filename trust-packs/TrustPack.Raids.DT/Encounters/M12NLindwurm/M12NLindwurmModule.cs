@@ -131,7 +131,9 @@ public sealed class M12NLindwurmModule : EncounterModule
     {
         ActivateComponent(new ArenaChangesComp(this));
         ActivateComponent(new UnavoidableDamage(this, 46228u, 4, "raidwide"));
-        ActivateComponent(new SerpentineScourgeComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 46181u, SdkHazardShape.Rect, 30f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 46182u, SdkHazardShape.Rect, 30f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 47547u, SdkHazardShape.Rect, 30f, 10f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 46189u, SdkHazardShape.Cone, 35f, 1.047f, 0f, 16));
         ActivateComponent(new BurstComp(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 344u, 46227u, 5.1f));
@@ -141,7 +143,8 @@ public sealed class M12NLindwurmModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 47557u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 48097u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 46205u, SdkHazardShape.Rect, 15f, 5f, 0f, 16));
-        ActivateComponent(new FloorBreakComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 46202u, SdkHazardShape.Rect, 7.5f, 5f, 7.5f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 46205u, SdkHazardShape.Rect, 7.5f, 5f, 7.5f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 46207u, SdkHazardShape.Rect, 30f, 5f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 376u, 46208u, 5f, 5f));
         ActivateComponent(new SelfTargetedAoe(this, 46202u, SdkHazardShape.Circle, 2f, 0f, 0f, 16));
@@ -156,7 +159,7 @@ public sealed class M12NLindwurmModule : EncounterModule
         ActivateComponent(new CruelCoilComp(this));
         ActivateComponent(new SpreadFromIcon(this, 139u, 46211u, 6f, 5.1f));
         ActivateComponent(new StackWithIcon(this, 93u, 46212u, 6f, 5f, 2, 8));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46213u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 46213u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -231,67 +234,6 @@ public sealed class M12NLindwurmModule : EncounterModule
         }
     }
 
-    private sealed class SerpentineScourgeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [46181u, 46182u, 47547u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SerpentineScourgeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46181u));
-        }
-    }
-
     private sealed class BurstComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [46191u];
@@ -361,68 +303,7 @@ public sealed class M12NLindwurmModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46191u));
-        }
-    }
-
-    private sealed class FloorBreakComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [46202u, 46205u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public FloorBreakComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46202u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 46191u));
         }
     }
 
@@ -498,7 +379,7 @@ public sealed class M12NLindwurmModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46198u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 13f, _startSec, _endSec, id: 46198u));
         }
     }
 }

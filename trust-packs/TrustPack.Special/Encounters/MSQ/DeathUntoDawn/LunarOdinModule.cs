@@ -134,7 +134,7 @@ public sealed class LunarOdinModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 4f, 100f, _startSec, _endSec, id: 0u));
         }
     }
 

@@ -50,7 +50,7 @@ public sealed class PazuzuModule : EncounterModule
 
     /// <summary>构造 Pazuzu 副本机制模块并初始化场地边界与初始组件。</summary>
     public PazuzuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 30f))
     {
         OnInitializeComponents();
     }

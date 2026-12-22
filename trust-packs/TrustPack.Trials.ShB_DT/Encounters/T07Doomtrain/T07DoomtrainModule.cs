@@ -163,12 +163,12 @@ public sealed class T07DoomtrainModule : EncounterModule
             p.Timeout(131078u, 14f, "2");
             p.Timeout(131079u, 10.2f, "1").ActivateOnEnter(m => new Towers(m, 45649u, 3f, 1, 8));
             p.Timeout(131080u, 2.9f, "ComponentCondition");
-            p.Timeout(131081u, 10.1f, "ComponentCondition").ActivateOnEnter(m => new DerailComp(m));
+            p.Timeout(131081u, 10.1f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 45654u, SdkHazardShape.Donut, 32f, 2f, 0f, 16));
             p.Timeout(131082u, 8f, "ComponentCondition").ActivateOnEnter(m => new CastCounter(m, 45655u));
             p.CastStart(131083u, 47527u, 2f, "Cast").ActivateOnEnter(m => new HailOfThunderComp(m));
             p.Timeout(131084u, 14.1f, "1");
             p.Timeout(131085u, 14f, "2");
-            p.Timeout(131086u, 8f, "2").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 5f, 0f, true, 343u, 45661u, 5f)).ActivateOnEnter(m => new Knockback(m, 45618u, 30f, true, false, false)).ActivateOnEnter(m => new LevinSignalComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45627u, SdkHazardShape.Rect, 10f, 10f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 45667u, 20f, true, false, false)).ActivateOnEnter(m => new UnavoidableDamage(m, 45624u, 4, "raidwide")).ActivateOnEnter(m => new Towers(m, 45649u, 3f, 1, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45633u, SdkHazardShape.Rect, 10f, 2.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45632u, SdkHazardShape.Rect, 15f, 2.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45629u, SdkHazardShape.Rect, 25f, 2.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45631u, SdkHazardShape.Rect, 20f, 2.5f, 0f, 16)).ActivateOnEnter(m => new ElectrayUpperComp(m));
+            p.Timeout(131086u, 8f, "2").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 5f, 0f, true, 343u, 45661u, 5f)).ActivateOnEnter(m => new Knockback(m, 45618u, 30f, true, false, false)).ActivateOnEnter(m => new LevinSignalComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45627u, SdkHazardShape.Rect, 10f, 10f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 45667u, 20f, true, false, false)).ActivateOnEnter(m => new UnavoidableDamage(m, 45624u, 4, "raidwide")).ActivateOnEnter(m => new Towers(m, 45649u, 3f, 1, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45633u, SdkHazardShape.Rect, 10f, 2.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45632u, SdkHazardShape.Rect, 15f, 2.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45629u, SdkHazardShape.Rect, 25f, 2.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45631u, SdkHazardShape.Rect, 20f, 2.5f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 45630u, SdkHazardShape.Rect, 10f, 2.5f, 0f, 16));
             p.Timeout(131087u, 8f, "SimpleState").ActivateOnEnter(m => new HeadOnEmissionComp(m)).ActivateOnEnter(m => new HailOfThunderComp(m)).Terminal();
         });
         return builder.Build();
@@ -225,6 +225,7 @@ public sealed class T07DoomtrainModule : EncounterModule
         private static readonly uint[] WatchedOids = [18993u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -237,6 +238,7 @@ public sealed class T07DoomtrainModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -249,6 +251,7 @@ public sealed class T07DoomtrainModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -288,7 +291,7 @@ public sealed class T07DoomtrainModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45619u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 2.5f, _startSec, _endSec, 0f, id: 45619u));
         }
     }
 
@@ -361,129 +364,7 @@ public sealed class T07DoomtrainModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45659u));
-        }
-    }
-
-    private sealed class DerailComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [45654u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DerailComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 2f, 32f, _startSec, _endSec, id: 45654u));
-        }
-    }
-
-    private sealed class ElectrayUpperComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [45630u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ElectrayUpperComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 45630u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 16f, _startSec, _endSec, id: 45659u));
         }
     }
 

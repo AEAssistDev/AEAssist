@@ -181,7 +181,7 @@ public sealed class A21NophicaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 28f, 34f, _startSec, _endSec, id: 0u));
         }
     }
 
@@ -254,7 +254,7 @@ public sealed class A21NophicaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31776u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 8f, 50f, _startSec, _endSec, id: 31776u));
         }
     }
 }

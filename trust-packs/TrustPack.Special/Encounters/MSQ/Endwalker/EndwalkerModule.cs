@@ -103,7 +103,7 @@ public sealed class EndwalkerModule : EncounterModule
         ActivateComponent(new Voidzone(this, 5f, 2004237u, 26922u));
         ActivateComponent(new UnavoidableDamage(this, 26921u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 26923u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 26924u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 4f, 0f, false, 0u, 26924u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 26929u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 6));
         ActivateComponent(new SelfTargetedAoe(this, 26962u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 26931u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
@@ -116,7 +116,8 @@ public sealed class EndwalkerModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 26966u, SdkHazardShape.Donut, 20f, 8f, 0f, 16));
         ActivateComponent(new Knockback(this, 26940u, 25f, true, false, false));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 26944u, 5.1f));
-        ActivateComponent(new SilveredEdgeComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 26946u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 26947u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 26948u, SdkHazardShape.Rect, 25f, 1f, 0f, 16));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 26949u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 30f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 26950u }], 26949u));
         ActivateComponent(new SelfTargetedAoe(this, 26952u, SdkHazardShape.Donut, 30f, 10f, 0f, 16));
@@ -137,66 +138,5 @@ public sealed class EndwalkerModule : EncounterModule
             p.Timeout(257u, 60f, "P2").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class SilveredEdgeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [26946u, 26947u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SilveredEdgeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 26946u));
-        }
     }
 }

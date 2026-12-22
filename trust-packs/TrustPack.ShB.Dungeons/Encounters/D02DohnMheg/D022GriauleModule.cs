@@ -54,7 +54,7 @@ public sealed class D022GriauleModule : EncounterModule
 
     /// <summary>构造 D022Griaule 副本机制模块并初始化场地边界与初始组件。</summary>
     public D022GriauleModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(7.156f, -339.132f), 24.382f, 24.382f, new Vector2(7f, -363.5f), 20f, 1.1f))
     {
         OnInitializeComponents();
     }

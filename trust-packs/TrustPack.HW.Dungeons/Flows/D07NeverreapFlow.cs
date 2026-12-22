@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.HwDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D07Neverreap（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D07Neverreap（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(420u, "d07neverreap", ContentFinderConditionId = 33u, MinLevel = 60, MaxLevel = 60, SupportsTrust = false, SupportsDutySupport = false, SupportsDutyFinder = true)]
 public sealed class D07NeverreapFlow : DungeonFlowModule
 {
@@ -25,15 +25,59 @@ public sealed class D07NeverreapFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D071NunyenuncModule>("boss_1_d071nunyenunc", 3947u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d071nunyenunc")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D072CanuVanuModule>("boss_2_d072canu_vanu", 3970u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d072canu_vanu")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D073WaukkeonModule>("boss_3_d073waukkeon", 3971u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d073waukkeon");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(53.25f, 0f, 248.05f), PullPolicy.NpcTankLead)
+            .AddBoss<D071NunyenuncModule>("boss_1_d071nunyenunc", 3947u, SdkArenaBounds.Rect(new Vector2(53.25f, 222.1f), 19.95f, 19.8f, 0f), new Vector3(53.25f, 0f, 222.1f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d071nunyenunc")
+            .AddPull("pull_before_boss_2", new Vector3(170.65f, 0f, 16.05f), PullPolicy.NpcTankLead)
+            .AddBoss<D072CanuVanuModule>("boss_2_d072canu_vanu", 3970u, SdkArenaBounds.Rect(new Vector2(170.65f, -9.4f), 19.45f, 19.5f, 0f), new Vector3(170.65f, 0f, -9.4f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d072canu_vanu")
+            .AddPull("pull_before_boss_3", new Vector3(171.55f, 0f, -316.35f), PullPolicy.NpcTankLead)
+            .AddBoss<D073WaukkeonModule>("boss_3_d073waukkeon", 3971u, SdkArenaBounds.Rect(new Vector2(171.55f, -342.35f), 20.35f, 20.35f, 0f), new Vector3(171.55f, 0f, -342.35f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d073waukkeon");
     }
 }

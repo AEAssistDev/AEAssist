@@ -86,9 +86,9 @@ public sealed class Ex1UltimaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 1524u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new CrimsonCycloneComp(this));
         ActivateComponent(new UnavoidableDamage(this, 1514u, 4, "raidwide"));
-        ActivateComponent(new SelfTargetedAoe(this, 1507u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 1509u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 1508u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 1507u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 1509u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 1508u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
         ActivateComponent(new CastHint(this, 1511u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new CastHint(this, 1512u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new AetheroplasmComp(this));
@@ -114,6 +114,7 @@ public sealed class Ex1UltimaModule : EncounterModule
         private static readonly uint[] WatchedOids = [2322u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -126,6 +127,7 @@ public sealed class Ex1UltimaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -138,6 +140,7 @@ public sealed class Ex1UltimaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -177,7 +180,7 @@ public sealed class Ex1UltimaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1517u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 23.4f, 1.309f, _startSec, _endSec, id: 1517u));
         }
     }
 
@@ -248,6 +251,7 @@ public sealed class Ex1UltimaModule : EncounterModule
         private static readonly uint[] WatchedOids = [2320u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -260,6 +264,7 @@ public sealed class Ex1UltimaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -272,6 +277,7 @@ public sealed class Ex1UltimaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -311,7 +317,7 @@ public sealed class Ex1UltimaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1525u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 43f, 6f, _startSec, _endSec, 5f, id: 1525u));
         }
     }
 
@@ -457,7 +463,7 @@ public sealed class Ex1UltimaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1515u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 1515u));
         }
     }
 

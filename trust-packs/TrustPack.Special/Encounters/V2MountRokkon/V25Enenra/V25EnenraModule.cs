@@ -83,7 +83,7 @@ public sealed class V25EnenraModule : EncounterModule
         ActivateComponent(new IntoTheFireComp(this));
         ActivateComponent(new UnavoidableDamage(this, 32834u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 32851u, SdkHazardShape.Circle, 16f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 32850u, 16f, true, true, false));
+        ActivateComponent(new Knockback(this, 32850u, 16f, true, false, false));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 6f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 32840u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 12f, InnerRadiusYalms = 6f, DelaySec = 4f, ActionId = 32841u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 18f, InnerRadiusYalms = 12f, DelaySec = 6f, ActionId = 32842u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 24f, InnerRadiusYalms = 18f, DelaySec = 8f, ActionId = 32843u }], 32840u));
     }
 
@@ -155,7 +155,7 @@ public sealed class V25EnenraModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32834u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 20f, 21f, _startSec, _endSec, id: 32834u));
         }
     }
 
@@ -165,6 +165,7 @@ public sealed class V25EnenraModule : EncounterModule
         private static readonly uint[] WatchedOids = [2013327u, 2013328u, 2013329u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -177,6 +178,7 @@ public sealed class V25EnenraModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -189,6 +191,7 @@ public sealed class V25EnenraModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -228,7 +231,7 @@ public sealed class V25EnenraModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32856u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 25f, _startSec, _endSec, 0f, id: 32856u));
         }
     }
 }

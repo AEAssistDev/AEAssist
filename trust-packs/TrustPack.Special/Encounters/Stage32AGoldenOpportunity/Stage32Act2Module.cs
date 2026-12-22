@@ -67,7 +67,7 @@ public sealed class Stage32Act2Module : EncounterModule
 
     /// <summary>构造 Stage32Act2 副本机制模块并初始化场地边界与初始组件。</summary>
     public Stage32Act2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 16.014f))
     {
         OnInitializeComponents();
     }
@@ -77,7 +77,7 @@ public sealed class Stage32Act2Module : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 34465u, SdkHazardShape.Cross, 100f, 3.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34449u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
-        ActivateComponent(new GoldenBeamComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 34464u, SdkHazardShape.Cone, 40f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34450u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
         ActivateComponent(new Knockback(this, 34466u, 30f, true, false, true));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 34457u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 34458u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 30f, InnerRadiusYalms = 20f, DelaySec = 6f, ActionId = 34459u }], 34457u));
@@ -104,79 +104,6 @@ public sealed class Stage32Act2Module : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class GoldenBeamComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [34464u];
-        private static readonly uint[] WatchedOids = [16296u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public GoldenBeamComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34464u));
-        }
     }
 
     private sealed class HintsComp : EncounterComponent

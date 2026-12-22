@@ -51,7 +51,7 @@ public sealed class LunarRavanaModule : EncounterModule
     {
         ActivateComponent(new AutoGrahaComp(this));
         ActivateComponent(new DirectionalParry(this, 0u));
-        ActivateComponent(new SelfTargetedAoe(this, 24046u, SdkHazardShape.Cross, 80f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24046u, SdkHazardShape.Cross, 80f, 5f, 0f, 2));
         ActivateComponent(new GrahaAIComp(this));
     }
 

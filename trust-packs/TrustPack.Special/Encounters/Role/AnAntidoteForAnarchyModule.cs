@@ -80,7 +80,7 @@ public sealed class AnAntidoteForAnarchyModule : EncounterModule
 
     /// <summary>构造 AnAntidoteForAnarchy 副本机制模块并初始化场地边界与初始组件。</summary>
     public AnAntidoteForAnarchyModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-5.65f, -84.73f), 14.5f))
     {
         OnInitializeComponents();
     }
@@ -88,8 +88,8 @@ public sealed class AnAntidoteForAnarchyModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 37604u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 37602u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 37604u, SdkHazardShape.Cone, 50f, 0.524f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 50f, 0.524f, false, 0u, 37602u, 5.1f));
         ActivateComponent(new SpreadFromCastTargets(this, 37614u, 6f));
         ActivateComponent(new TemporaryMisdirection(this, 1422u));
         ActivateComponent(new SelfTargetedAoe(this, 37617u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));

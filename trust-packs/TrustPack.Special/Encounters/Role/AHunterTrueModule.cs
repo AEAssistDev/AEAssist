@@ -91,7 +91,7 @@ public sealed class AHunterTrueModule : EncounterModule
 
     /// <summary>构造 AHunterTrue 副本机制模块并初始化场地边界与初始组件。</summary>
     public AHunterTrueModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(4f, 248f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -106,7 +106,8 @@ public sealed class AHunterTrueModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 37085u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 38785u, 4, "raidwide"));
         ActivateComponent(new SpreadFromCastTargets(this, 37059u, 6f));
-        ActivateComponent(new DawnlitBoltComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 37051u, 6f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 37052u, 6f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 4f, false, 0u, 37056u, 8.3f));
         ActivateComponent(new WildCharge(this, 37054u, 3f, 0f));
         ActivateComponent(new SelfTargetedAoe(this, 37077u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
@@ -124,67 +125,6 @@ public sealed class AHunterTrueModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class DawnlitBoltComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [37051u, 37052u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DawnlitBoltComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37051u));
-        }
     }
 
     private sealed class FettersComp : EncounterComponent

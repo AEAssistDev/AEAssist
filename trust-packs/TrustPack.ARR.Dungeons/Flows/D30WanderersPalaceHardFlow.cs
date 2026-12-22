@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D30WanderersPalaceHard（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D30WanderersPalaceHard（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(188u, "d30wanderers_palace_hard", ContentFinderConditionId = 30u, MinLevel = 50, MaxLevel = 50, SupportsTrust = false, SupportsDutySupport = false, SupportsDutyFinder = true)]
 public sealed class D30WanderersPalaceHardFlow : DungeonFlowModule
 {
@@ -17,23 +17,67 @@ public sealed class D30WanderersPalaceHardFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(125f, 0f, 119.15f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(125f, 0f, 132.75f), PullPolicy.NpcTankLead)
             .AddBoss<D301FrumiousKoheelJaModule>("boss_1_d301frumious_koheel_ja", 3530u, SdkArenaBounds.Rect(new Vector2(125f, 107.75f), 19f, 19f, 0f), new Vector3(125f, 0f, 107.75f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d301frumious_koheel_ja")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D302SlithyZoloolJaModule>("boss_2_d302slithy_zolool_ja", 3532u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d302slithy_zolool_ja")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D303ManxomeMolaaJaJaModule>("boss_3_d303manxome_molaa_ja_ja", 3534u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d303manxome_molaa_ja_ja");
+            .AddPull("pull_before_boss_2", new Vector3(43f, 0f, -207f), PullPolicy.NpcTankLead)
+            .AddBoss<D302SlithyZoloolJaModule>("boss_2_d302slithy_zolool_ja", 3532u, SdkArenaBounds.ConvexPolygon([new Vector2(24f, -247.5f), new Vector2(29.5f, -252f), new Vector2(56.5f, -252f), new Vector2(62f, -247f), new Vector2(62f, -216.5f), new Vector2(57.5f, -212f), new Vector2(28f, -212f), new Vector2(24f, -216.5f)]), new Vector3(43f, 0f, -232f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d302slithy_zolool_ja")
+            .AddPull("pull_before_boss_3", new Vector3(72.75f, 0f, -412.5f), PullPolicy.NpcTankLead)
+            .AddBoss<D303ManxomeMolaaJaJaModule>("boss_3_d303manxome_molaa_ja_ja", 3534u, SdkArenaBounds.Rect(new Vector2(72.75f, -438.5f), 31.25f, 26.5f, 0f), new Vector3(72.75f, 0f, -438.5f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d303manxome_molaa_ja_ja");
     }
 }

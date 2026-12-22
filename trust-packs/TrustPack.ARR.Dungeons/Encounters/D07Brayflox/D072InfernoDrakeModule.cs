@@ -36,7 +36,7 @@ public sealed class D072InfernoDrakeModule : EncounterModule
 
     /// <summary>构造 D072InfernoDrake 副本机制模块并初始化场地边界与初始组件。</summary>
     public D072InfernoDrakeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-7.15f, -86.065f), 20.82f, 21.575f, 0f))
     {
         OnInitializeComponents();
     }

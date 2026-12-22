@@ -37,7 +37,7 @@ public static class Program
             return command switch
             {
                 "extract" => RunExtract(options, irDir, catalogPath),
-                "compile-all" => RunCompileAll(catalogPath, packsDir, repoRoot),
+                "compile-all" => RunCompileAll(options, catalogPath, packsDir, repoRoot),
                 "audit" => RunAudit(options, catalogPath, packsDir, repoRoot),
                 _ => InvalidCommand(command)
             };
@@ -90,15 +90,17 @@ public static class Program
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         }
 
+        var nonZeroArenas = catalog.Modules.Count(m => m.Arena.CenterX != 0f || m.Arena.CenterZ != 0f);
         Console.WriteLine($"[extract] Scanned {catalog.ScannedCsFiles} .cs files across {catalog.ScannedModuleDirectories} module directories.");
         Console.WriteLine($"[extract] Extracted {catalog.Modules.Count} Boss modules, {catalog.ZoneModules.Count} ZoneModules, {catalog.Dungeons.Count} 4-man dungeons, {catalog.LegacyDungeons.Count} sanitized legacy territories.");
+        Console.WriteLine($"[extract] Non-(0,0) ArenaCenter: {nonZeroArenas}/{catalog.Modules.Count} ({(catalog.Modules.Count > 0 ? 100.0 * nonZeroArenas / catalog.Modules.Count : 0):F1}%).");
         Console.WriteLine($"[extract] Standard mapped components: {catalog.Modules.Sum(m => m.StandardMappedComponentCount)}, custom refinement components: {catalog.Modules.Sum(m => m.CustomComponentCount)}, cross-phase modules: {catalog.Modules.Count(m => m.HasCrossPhaseState)}.");
         if (catalog.ParseWarnings.Count > 0)
             Console.WriteLine($"[extract] Non-fatal parse warnings: {catalog.ParseWarnings.Count}");
         return 0;
     }
 
-    private static int RunCompileAll(string catalogPath, string packsDir, string repoRoot)
+    private static int RunCompileAll(Dictionary<string, string> options, string catalogPath, string packsDir, string repoRoot)
     {
         if (!File.Exists(catalogPath))
         {
@@ -109,8 +111,12 @@ public static class Program
         var catalog = JsonSerializer.Deserialize<ExtractionCatalogIr>(File.ReadAllText(catalogPath), IrJson.Options)
             ?? throw new InvalidDataException("Failed to deserialize catalog.json.");
 
+        var skipPacks = ParseSkipPacks(options.GetValueOrDefault("skip-pack"));
+        if (skipPacks.Count > 0)
+            Console.WriteLine($"[compile-all] Skipping packs (preserved untouched): {string.Join(", ", skipPacks)}");
+
         var compiler = new PackCompiler();
-        var summary = compiler.CompileAll(catalog, packsDir, repoRoot);
+        var summary = compiler.CompileAll(catalog, packsDir, repoRoot, skipPacks);
 
         // 回写生成类名与相对路径至 catalog.json 供 audit Gate 2 精确比对
         File.WriteAllText(
@@ -118,7 +124,7 @@ public static class Program
             JsonSerializer.Serialize(catalog, IrJson.Options),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
-        Console.WriteLine($"[compile-all] Generated {summary.PackCount} packs in '{packsDir}'.");
+        Console.WriteLine($"[compile-all] Generated {summary.PackCount} packs in '{packsDir}' (skipped={skipPacks.Count}).");
         Console.WriteLine($"[compile-all] Boss EncounterModules : {summary.EncounterCount}");
         Console.WriteLine($"[compile-all] 4-man DungeonFlows    : {summary.DungeonFlowCount}");
         Console.WriteLine($"[compile-all] Standard components   : {summary.StandardComponentInstances}");
@@ -171,8 +177,18 @@ public static class Program
     {
         Console.WriteLine("Usage: AEAssist4.TrustScriptGen <extract|compile-all|audit> [options]");
         Console.WriteLine("  extract     [--bossmod <dir>] [--trustconfig <dir>] [--out <ir-dir>]");
-        Console.WriteLine("  compile-all [--ir <ir-dir>] [--out-packs <trust-packs-dir>]");
+        Console.WriteLine("  compile-all [--ir <ir-dir>] [--out-packs <trust-packs-dir>] [--skip-pack <PackName[,PackName...]>]");
         Console.WriteLine("  audit       [--ir <ir-dir>] [--packs <trust-packs-dir>] [--matrix-out <md-path>]");
+    }
+
+    private static HashSet<string> ParseSkipPacks(string? raw)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(raw))
+            return set;
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            set.Add(part);
+        return set;
     }
 
     private static Dictionary<string, string> ParseOptions(string[] args)
@@ -182,7 +198,12 @@ public static class Program
         {
             if (args[i].StartsWith("--", StringComparison.Ordinal) && i + 1 < args.Length)
             {
-                dict[args[i][2..]] = args[i + 1];
+                var key = args[i][2..];
+                var val = args[i + 1];
+                if (dict.TryGetValue(key, out var existing))
+                    dict[key] = $"{existing},{val}";
+                else
+                    dict[key] = val;
                 i++;
             }
         }

@@ -43,7 +43,7 @@ public sealed class D131BlackEftModule : EncounterModule
 
     /// <summary>构造 D131BlackEft 副本机制模块并初始化场地边界与初始组件。</summary>
     public D131BlackEftModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(15.505f, -36.82f), 25.965f, 36.66f, 0f))
     {
         OnInitializeComponents();
     }

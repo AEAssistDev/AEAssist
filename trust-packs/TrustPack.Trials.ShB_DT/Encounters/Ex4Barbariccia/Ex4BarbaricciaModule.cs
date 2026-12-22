@@ -170,7 +170,7 @@ public sealed class Ex4BarbaricciaModule : EncounterModule
         ActivateComponent(new CastCounter(this, 29781u));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new SelfTargetedAoe(this, 30085u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
-        ActivateComponent(new WindingGaleComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 29830u, SdkHazardShape.DonutSector, 11f, 9f, 1.571f, 16));
     }
 
     /// <inheritdoc />
@@ -184,16 +184,16 @@ public sealed class Ex4BarbaricciaModule : EncounterModule
             p.Timeout(65538u, 6f, "CastMulti").ActivateOnEnter(m => new SavageBarberyComp(m));
             p.Timeout(65539u, 1f, "Donutrect");
             p.Timeout(65540u, 2.1f, "Sword");
-            p.Timeout(65541u, 6f, "CastMulti").ActivateOnEnter(m => new HairRaidComp(m)).ActivateOnEnter(m => new StackWithCastTargets(m, 30119u, 6f, 4, 8));
+            p.Timeout(65541u, 1f, "CastMulti").ActivateOnEnter(m => new HairRaidComp(m)).ActivateOnEnter(m => new StackWithCastTargets(m, 30119u, 6f, 4, 8));
             p.Timeout(65542u, 2f, "Donutcone");
-            p.Timeout(65543u, 8f, "Stackspread");
+            p.Timeout(65543u, 1.9f, "Stackspread");
             p.Timeout(65544u, 8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 30066u));
             p.Timeout(65545u, 6f, "CastMulti").ActivateOnEnter(m => new SavageBarberyComp(m));
             p.Timeout(65546u, 1f, "Donutrect");
             p.Timeout(65547u, 2.1f, "Sword");
-            p.Timeout(65548u, 6f, "CastMulti").ActivateOnEnter(m => new HairRaidComp(m)).ActivateOnEnter(m => new StackWithCastTargets(m, 30119u, 6f, 4, 8));
+            p.Timeout(65548u, 1f, "CastMulti").ActivateOnEnter(m => new HairRaidComp(m)).ActivateOnEnter(m => new StackWithCastTargets(m, 30119u, 6f, 4, 8));
             p.Timeout(65549u, 2f, "Donutcone");
-            p.Timeout(65550u, 8f, "Stackspread");
+            p.Timeout(65550u, 1.9f, "Stackspread");
             p.CastStart(65551u, 30064u, 5f, "Raidwide");
             p.CastStart(65552u, 30065u, 5f, "Tankbuster").ActivateOnEnter(m => new Cleave(m, 30065u, SdkHazardShape.Circle, 5f, 1.047f));
             p.Timeout(65553u, 8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 30066u));
@@ -272,7 +272,7 @@ public sealed class Ex4BarbaricciaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30068u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 6f, 20f, _startSec, _endSec, id: 30068u));
         }
     }
 
@@ -281,6 +281,7 @@ public sealed class Ex4BarbaricciaModule : EncounterModule
         private static readonly uint[] WatchedActions = [30077u, 30079u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -293,6 +294,7 @@ public sealed class Ex4BarbaricciaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -305,6 +307,7 @@ public sealed class Ex4BarbaricciaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -333,68 +336,7 @@ public sealed class Ex4BarbaricciaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30077u));
-        }
-    }
-
-    private sealed class WindingGaleComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [29830u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public WindingGaleComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29830u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 1.047f, _startSec, _endSec, id: 30077u));
         }
     }
 }

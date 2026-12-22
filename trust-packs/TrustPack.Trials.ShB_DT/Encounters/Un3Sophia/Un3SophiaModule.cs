@@ -136,7 +136,7 @@ public sealed class Un3SophiaModule : EncounterModule
             p.Timeout(131086u, 1f, "ComponentCondition").ActivateOnEnter(m => new Knockback(m, 32162u, 15f, true, false, false));
             p.Timeout(131087u, 7.8f, "Tilt");
             p.Timeout(131088u, 8f, "Raidwide 1").ActivateOnEnter(m => new CastCounter(m, 32191u));
-            p.Timeout(131089u, 8f, "ComponentCondition");
+            p.Timeout(131089u, 4.1f, "ComponentCondition");
             p.CastStart(131090u, 32190u, 4f, "Tankbuster").ActivateOnEnter(m => new Knockback(m, 32190u, 15f, true, false, false));
             p.Timeout(131091u, 4.5f, "Frontal cone 75 short circuit");
         });
@@ -152,14 +152,14 @@ public sealed class Un3SophiaModule : EncounterModule
             p.Timeout(196615u, 8f, "ComponentCondition").ActivateOnEnter(m => new PairsComp(m));
             p.Timeout(196616u, 5f, "Color pairs");
             p.Timeout(196617u, 8f, "Raidwide 1").ActivateOnEnter(m => new CastCounter(m, 32191u));
-            p.Timeout(196618u, 8f, "ComponentCondition");
+            p.Timeout(196618u, 4.1f, "ComponentCondition");
             p.CastStart(196619u, 32190u, 4f, "Tankbuster").ActivateOnEnter(m => new Knockback(m, 32190u, 15f, true, false, false));
             p.Timeout(196620u, 8.6f, "Raidwide x3 68 short circuit");
         });
         builder.Phase("P4", p =>
         {
             p.Timeout(262144u, 8f, "Raidwide 1").ActivateOnEnter(m => new CastCounter(m, 32191u));
-            p.Timeout(262145u, 8f, "ComponentCondition");
+            p.Timeout(262145u, 4.1f, "ComponentCondition");
             p.CastStart(262146u, 32166u, 3f, "Donut").ActivateOnEnter(m => new SelfTargetedAoe(m, 32166u, SdkHazardShape.Donut, 20f, 5f, 0f, 16));
             p.CastStart(262147u, 32168u, 3f, "Circle").ActivateOnEnter(m => new SelfTargetedAoe(m, 32168u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
             p.CastStart(262148u, 32190u, 4f, "Tankbuster").ActivateOnEnter(m => new Knockback(m, 32190u, 15f, true, false, false));
@@ -168,7 +168,7 @@ public sealed class Un3SophiaModule : EncounterModule
             p.Timeout(262151u, 2f, "Line").ActivateOnEnter(m => new SelfTargetedAoe(m, 32185u, SdkHazardShape.Rect, 55f, 9f, 0f, 16));
             p.Timeout(262152u, 0.9f, "Repeat by copies");
             p.Timeout(262153u, 8f, "Raidwide 1").ActivateOnEnter(m => new CastCounter(m, 32191u));
-            p.Timeout(262154u, 8f, "ComponentCondition");
+            p.Timeout(262154u, 4.1f, "ComponentCondition");
             p.CastStart(262155u, 32190u, 4f, "Tankbuster").ActivateOnEnter(m => new Knockback(m, 32190u, 15f, true, false, false));
             p.CastStart(262156u, 32155u, 2.7f, "Cast");
             p.Timeout(262157u, 1f, "ComponentCondition").ActivateOnEnter(m => new Knockback(m, 32162u, 15f, true, false, false));
@@ -186,7 +186,7 @@ public sealed class Un3SophiaModule : EncounterModule
             p.Timeout(262169u, 1f, "Line");
             p.Timeout(262170u, 8f, "Boss reappear");
             p.Timeout(262171u, 8f, "Raidwide 1").ActivateOnEnter(m => new CastCounter(m, 32191u));
-            p.Timeout(262172u, 8f, "ComponentCondition");
+            p.Timeout(262172u, 4.1f, "ComponentCondition");
             p.CastStart(262173u, 32190u, 4f, "Tankbuster").ActivateOnEnter(m => new Knockback(m, 32190u, 15f, true, false, false));
             p.CastStart(262174u, 32170u, 3f, "Frontal cone").ActivateOnEnter(m => new SelfTargetedAoe(m, 32170u, SdkHazardShape.Cone, 20f, 0.785f, 0f, 16));
             p.Timeout(262175u, 8f, "ComponentCondition").ActivateOnEnter(m => new PairsComp(m)).Terminal();

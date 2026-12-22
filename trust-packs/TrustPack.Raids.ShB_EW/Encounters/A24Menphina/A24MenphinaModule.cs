@@ -131,18 +131,27 @@ public sealed class A24MenphinaModule : EncounterModule
     {
         ActivateComponent(new CastCounter(this, 31740u));
         ActivateComponent(new SelfTargetedAoe(this, 31676u, SdkHazardShape.Rect, 80f, 12.5f, 0f, 16));
-        ActivateComponent(new MidnightFrostWaxingClawComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 412u, 31737u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 31693u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31694u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31697u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31698u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31709u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31710u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31722u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31723u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 3f, false, 412u, 31737u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 31734u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31690u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
-        ActivateComponent(new WinterHaloComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 31677u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31687u, SdkHazardShape.Donut, 60f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31711u, SdkHazardShape.Donut, 60f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31724u, SdkHazardShape.Donut, 60f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31677u, SdkHazardShape.Circle, 19f, 0f, 0f, 16));
         ActivateComponent(new AddsPriority(this, 15993u, 80));
         ActivateComponent(new SelfTargetedAoe(this, 32870u, SdkHazardShape.Cone, 45f, 0.393f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 31732u, 6f));
         ActivateComponent(new CastCounter(this, 32868u));
         ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Circle, 19f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 31678u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31678u, SdkHazardShape.Circle, 19f, 0f, 0f, 16));
         ActivateComponent(new LocationTargetedAoe(this, 31727u, 20f, 16));
         ActivateComponent(new ThinIce(this, 911u, 10f));
         ActivateComponent(new StackWithCastTargets(this, 33018u, 6f, 4, 8));
@@ -154,15 +163,15 @@ public sealed class A24MenphinaModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 5f, "Cast");
+            p.CastStart(65536u, 31739u, 5f, "Cast");
             p.Timeout(65537u, 0.9f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 31740u));
             p.CastStart(65538u, 31672u, 3f, "Cast");
             p.CastStart(65539u, 31675u, 2.7f, "Cast");
             p.Timeout(65540u, 0.9f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 31676u, SdkHazardShape.Rect, 80f, 12.5f, 0f, 16));
             p.Timeout(65541u, 10.5f, "Line through center");
-            p.Timeout(65542u, 6f, "CastMulti").ActivateOnEnter(m => new MidnightFrostWaxingClawComp(m));
+            p.Timeout(65542u, 6f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 31693u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
             p.Timeout(65543u, 0.5f, "Half-arena cleave");
-            p.Timeout(65544u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 412u, 31737u, 5.1f));
+            p.CastStart(65544u, 31736u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 60f, 3f, false, 412u, 31737u, 5.1f));
             p.Timeout(65545u, 7f, "CastEnd");
             p.Timeout(65546u, 0.9f, "Tankbusters");
             p.CastStart(65547u, 31733u, 4f, "Puddles").ActivateOnEnter(m => new SelfTargetedAoe(m, 31734u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
@@ -170,13 +179,13 @@ public sealed class A24MenphinaModule : EncounterModule
             p.Timeout(65549u, 1f, "Jump 1");
             p.Timeout(65550u, 2.2f, "Jump 2");
             p.Timeout(65551u, 2.2f, "Jump 3");
-            p.CastStart(65552u, 31686u, 1.5f, "Cast").ActivateOnEnter(m => new WinterHaloComp(m));
+            p.CastStart(65552u, 31686u, 1.5f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 31687u, SdkHazardShape.Donut, 60f, 10f, 0f, 16));
             p.Timeout(65553u, 0.5f, "Donut");
             p.CastStart(65554u, 31673u, 3f, "Cast");
             p.CastStart(65555u, 31675u, 2.7f, "Cast");
-            p.Timeout(65556u, 0.9f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 31677u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65556u, 0.9f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 31677u, SdkHazardShape.Circle, 19f, 0f, 0f, 16));
             p.Timeout(65557u, 6f, "Moons 1");
-            p.Timeout(65558u, 1f, "Moons 2").ActivateOnEnter(m => new MidnightFrostWaxingClawComp(m));
+            p.Timeout(65558u, 1f, "Moons 2").ActivateOnEnter(m => new SelfTargetedAoe(m, 31693u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
             p.Timeout(65559u, 5f, "CastEnd");
             p.Timeout(65560u, 0.5f, "Half-arena cleave");
             p.CastStart(65561u, 31420u, 3f, "Boss disappears");
@@ -184,131 +193,9 @@ public sealed class A24MenphinaModule : EncounterModule
             p.Timeout(65563u, 100f, "Adds enrage").ActivateOnEnter(m => new SelfTargetedAoe(m, 32870u, SdkHazardShape.Cone, 45f, 0.393f, 0f, 16)).ActivateOnEnter(m => new SpreadFromCastTargets(m, 31732u, 6f));
             p.Timeout(65564u, 11.1f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 32868u));
             p.Timeout(65565u, 8f, "Boss reappears");
-            p.Timeout(65566u, 8f, "CastMulti").ActivateOnEnter(m => new MidnightFrostWaxingClawComp(m));
+            p.Timeout(65566u, 8f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 31693u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
             p.Timeout(65567u, 0.5f, "Double cleave").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class MidnightFrostWaxingClawComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [31693u, 31694u, 31697u, 31698u, 31709u, 31710u, 31722u, 31723u, 31712u, 31713u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public MidnightFrostWaxingClawComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31693u));
-        }
-    }
-
-    private sealed class WinterHaloComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [31687u, 31711u, 31724u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public WinterHaloComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31687u));
-        }
     }
 }

@@ -43,7 +43,7 @@ public sealed class D121LyngbakrModule : EncounterModule
 
     /// <summary>构造 D121Lyngbakr 副本机制模块并初始化场地边界与初始组件。</summary>
     public D121LyngbakrModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-322f, 140f), 20f, 2.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-322f, 120f), 19.44f, 19.44f, new Vector2(-322f, 99f), 20f, 2.25f))
     {
         OnInitializeComponents();
     }
@@ -128,7 +128,7 @@ public sealed class D121LyngbakrModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33339u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 33339u));
         }
     }
 }

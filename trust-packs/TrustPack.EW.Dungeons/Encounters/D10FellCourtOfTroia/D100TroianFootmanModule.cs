@@ -39,7 +39,7 @@ public sealed class D100TroianFootmanModule : EncounterModule
 
     /// <summary>构造 D100TroianFootman 副本机制模块并初始化场地边界与初始组件。</summary>
     public D100TroianFootmanModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-173f, 83.43f), 27.4f, 80.81f, 0f))
     {
         OnInitializeComponents();
     }

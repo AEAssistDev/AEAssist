@@ -99,7 +99,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
 
     /// <summary>构造 FTB4Magitaur 副本机制模块并初始化场地边界与初始组件。</summary>
     public FTB4MagitaurModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(700f, -674f), 31.5f, 31.5f, new Vector2(700f, -705.916f), 7.5f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -116,8 +116,8 @@ public sealed class FTB4MagitaurModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 39909u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 39910u, 4, "raidwide"));
         ActivateComponent(new ArcaneRecoilComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41565u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41567u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 55f, 3f, false, 0u, 41565u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 2f, false, 0u, 41567u, 5.1f));
         ActivateComponent(new CriticalAxeLanceBlowComp(this));
         ActivateComponent(new RuneAxeStatusComp(this));
         ActivateComponent(new RuneAxeSmallSpreadAOEsComp(this));
@@ -139,9 +139,9 @@ public sealed class FTB4MagitaurModule : EncounterModule
             p.Timeout(65538u, 1.9f, "In OR Out AOEs  Line AOEs 8");
             p.Timeout(65539u, 2.4f, "In OR Out AOEs");
             p.Timeout(65540u, 8f, "Baited tankbusters 1").ActivateOnEnter(m => new ForkedFuryComp(m)).ActivateOnEnter(m => new UnsealComp(m));
-            p.Timeout(65541u, 8f, "Conduit phase start").ActivateOnEnter(m => new AuraBurstHolyComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 41562u, 4, "raidwide")).ActivateOnEnter(m => new ArcaneRecoilComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41565u, 5.1f));
+            p.Timeout(65541u, 8f, "Conduit phase start").ActivateOnEnter(m => new AuraBurstHolyComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 41562u, 4, "raidwide")).ActivateOnEnter(m => new ArcaneRecoilComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 55f, 3f, false, 0u, 41565u, 5.1f));
             p.Timeout(65542u, 20f, "Conduit phase end");
-            p.Timeout(65543u, 8f, "Line stacks 1 appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41567u, 5.1f)).ActivateOnEnter(m => new CriticalAxeLanceBlowComp(m));
+            p.Timeout(65543u, 8f, "Line stacks 1 appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 2f, false, 0u, 41567u, 5.1f)).ActivateOnEnter(m => new CriticalAxeLanceBlowComp(m));
             p.Timeout(65544u, 6.5f, "In OR Out AOEs 1");
             p.Timeout(65545u, 4.8f, "Line stacks 1 resolve");
             p.Timeout(65546u, 6.1f, "Line stacks 2 appear");
@@ -155,7 +155,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
             p.Timeout(65554u, 2.6f, "Donut and square AOEs").ActivateOnEnter(m => new CriticalAxeLanceBlowComp(m));
             p.Timeout(65555u, 5.4f, "Remaining spreads");
             p.Timeout(65556u, 8f, "Baited tankbusters 1").ActivateOnEnter(m => new ForkedFuryComp(m)).ActivateOnEnter(m => new UnsealComp(m));
-            p.Timeout(65557u, 8f, "Conduit phase start").ActivateOnEnter(m => new AuraBurstHolyComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 41562u, 4, "raidwide")).ActivateOnEnter(m => new ArcaneRecoilComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41565u, 5.1f));
+            p.Timeout(65557u, 8f, "Conduit phase start").ActivateOnEnter(m => new AuraBurstHolyComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 41562u, 4, "raidwide")).ActivateOnEnter(m => new ArcaneRecoilComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 55f, 3f, false, 0u, 41565u, 5.1f));
             p.Timeout(65558u, 20f, "Conduit phase end");
             p.Timeout(65559u, 1.9f, "In OR Out AOEs  Line AOEs 8");
             p.Timeout(65560u, 2.4f, "In OR Out AOEs");
@@ -164,7 +164,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
             p.Timeout(65563u, 2.6f, "In OR Out AOEs").ActivateOnEnter(m => new CriticalAxeLanceBlowComp(m));
             p.Timeout(65564u, 8f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 39911u, 4, "raidwide"));
             p.Timeout(65565u, 8f, "Baited tankbusters 1").ActivateOnEnter(m => new ForkedFuryComp(m)).ActivateOnEnter(m => new UnsealComp(m));
-            p.Timeout(65566u, 8f, "Conduit phase start").ActivateOnEnter(m => new AuraBurstHolyComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 41562u, 4, "raidwide")).ActivateOnEnter(m => new ArcaneRecoilComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41565u, 5.1f));
+            p.Timeout(65566u, 8f, "Conduit phase start").ActivateOnEnter(m => new AuraBurstHolyComp(m)).ActivateOnEnter(m => new UnavoidableDamage(m, 41562u, 4, "raidwide")).ActivateOnEnter(m => new ArcaneRecoilComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 55f, 3f, false, 0u, 41565u, 5.1f));
             p.Timeout(65567u, 20f, "Conduit phase end").Terminal();
         });
         return builder.Build();
@@ -510,7 +510,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41547u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 41547u));
         }
     }
 
@@ -594,6 +594,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -606,6 +607,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -620,7 +622,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 5f, _startSec, _endSec, 5f, id: 9002u));
         }
     }
 
@@ -707,6 +709,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
         private static readonly uint[] WatchedOids = [18148u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -719,6 +722,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -731,6 +735,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -784,7 +789,7 @@ public sealed class FTB4MagitaurModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41558u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 10f, _startSec, _endSec, 10f, id: 41558u));
         }
     }
 

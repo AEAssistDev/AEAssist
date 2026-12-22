@@ -146,10 +146,14 @@ public sealed class P6SModule : EncounterModule
         ActivateComponent(new SynergyComp(this));
         ActivateComponent(new PolyominoidComp(this));
         ActivateComponent(new StackWithCastTargets(this, 30866u, 6f, 8, 8));
-        ActivateComponent(new ExocleaverComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 30827u, SdkHazardShape.Cone, 30f, 0.262f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30826u, SdkHazardShape.Cone, 30f, 0.262f, 0f, 16));
         ActivateComponent(new CastCounter(this, 30821u));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new ChorosIxouComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 30853u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30854u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31212u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31211u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
         ActivateComponent(new CastCounter(this, 31214u));
         ActivateComponent(new SelfTargetedAoe(this, 30860u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 30862u, 6f));
@@ -170,7 +174,7 @@ public sealed class P6SModule : EncounterModule
             p.Timeout(65537u, 7f, "Tankbuster").ActivateOnEnter(m => new SynergyComp(m));
             p.CastStart(65538u, 30822u, 4f, "Cast").ActivateOnEnter(m => new PolyominoidComp(m));
             p.CastStart(65539u, 30865u, 2.7f, "Cast");
-            p.CastStart(65540u, 30825u, 2.2f, "Cells resolve  Pizzas 1").ActivateOnEnter(m => new StackWithCastTargets(m, 30866u, 6f, 8, 8)).ActivateOnEnter(m => new ExocleaverComp(m));
+            p.CastStart(65540u, 30825u, 2.2f, "Cells resolve  Pizzas 1").ActivateOnEnter(m => new StackWithCastTargets(m, 30866u, 6f, 8, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 30827u, SdkHazardShape.Cone, 30f, 0.262f, 0f, 16));
             p.Timeout(65541u, 2.2f, "Party stacks");
             p.Timeout(65542u, 0.5f, "Pizzas 2");
             p.CastStart(65543u, 30820u, 5f, "CastStart").ActivateOnEnter(m => new CastCounter(m, 30821u));
@@ -179,14 +183,14 @@ public sealed class P6SModule : EncounterModule
             p.CastStart(65546u, 30797u, 3f, "Cast");
             p.CastStart(65547u, 30828u, 2.7f, "Cast");
             p.Timeout(65548u, 0.9f, "ComponentCondition").ActivateOnEnter(m => new StackSpreadGeneric(m));
-            p.Timeout(65549u, 4.5f, "CastMulti").ActivateOnEnter(m => new ChorosIxouComp(m));
+            p.Timeout(65549u, 4.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 30853u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
             p.Timeout(65550u, 0.5f, "Cones 1");
             p.Timeout(65551u, 8f, "Stackspread");
             p.Timeout(65552u, 8f, "Cones 2");
             p.Timeout(65553u, 7f, "Tankbuster").ActivateOnEnter(m => new SynergyComp(m));
             p.CastStart(65554u, 30816u, 5f, "Raidwide");
             p.CastStart(65555u, 30817u, 5f, "Cast").ActivateOnEnter(m => new CastCounter(m, 31214u));
-            p.Timeout(65556u, 4.5f, "CastMulti").ActivateOnEnter(m => new ChorosIxouComp(m));
+            p.Timeout(65556u, 4.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 30853u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
             p.Timeout(65557u, 0.5f, "Cones 1");
             p.Timeout(65558u, 1.5f, "ComponentCondition");
             p.Timeout(65559u, 8f, "Cones 2");
@@ -324,128 +328,6 @@ public sealed class P6SModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 5f, _startSec, _endSec, 5f, id: 30823u));
-        }
-    }
-
-    private sealed class ExocleaverComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [30827u, 30826u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ExocleaverComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30827u));
-        }
-    }
-
-    private sealed class ChorosIxouComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [30853u, 30854u, 31212u, 31211u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ChorosIxouComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30853u));
         }
     }
 

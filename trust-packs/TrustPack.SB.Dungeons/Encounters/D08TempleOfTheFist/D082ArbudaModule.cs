@@ -56,7 +56,7 @@ public sealed class D082ArbudaModule : EncounterModule
 
     /// <summary>构造 D082Arbuda 副本机制模块并初始化场地边界与初始组件。</summary>
     public D082ArbudaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-250f, -117.35f), 10f, 1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-250f, -98f), 19.5f, 19.5f, new Vector2(-250f, -78.47f), 10f, 1f))
     {
         OnInitializeComponents();
     }

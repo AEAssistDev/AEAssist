@@ -79,7 +79,7 @@ public sealed class CE204AppallingBehaviorModule : EncounterModule
 
     /// <summary>构造 CE204AppallingBehavior 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE204AppallingBehaviorModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(807f, -562f), 20f))
     {
         OnInitializeComponents();
     }
@@ -114,6 +114,7 @@ public sealed class CE204AppallingBehaviorModule : EncounterModule
         private static readonly uint[] WatchedOids = [19856u, 2015274u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -126,6 +127,7 @@ public sealed class CE204AppallingBehaviorModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -138,6 +140,7 @@ public sealed class CE204AppallingBehaviorModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -177,7 +180,7 @@ public sealed class CE204AppallingBehaviorModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49774u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 50f, 0.873f, _startSec, _endSec, id: 49774u));
         }
     }
 
@@ -250,7 +253,7 @@ public sealed class CE204AppallingBehaviorModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49787u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 49787u));
         }
     }
 }

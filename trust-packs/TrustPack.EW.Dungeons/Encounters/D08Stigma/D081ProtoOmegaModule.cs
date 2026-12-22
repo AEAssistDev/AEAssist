@@ -71,7 +71,7 @@ public sealed class D081ProtoOmegaModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new StackWithCastTargets(this, 25386u, 6f, 4, 4));
-        ActivateComponent(new Knockback(this, 25386u, 15f, true, true, false));
+        ActivateComponent(new Knockback(this, 25386u, 15f, true, false, false));
         ActivateComponent(new Voidzone(this, 3f, 13336u, 0u));
         ActivateComponent(new SelfTargetedAoe(this, 25376u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 25377u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));

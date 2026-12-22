@@ -58,7 +58,7 @@ public sealed class VaultFluidSoulModule : EncounterModule
 
     /// <summary>构造 VaultFluidSoul 副本机制模块并初始化场地边界与初始组件。</summary>
     public VaultFluidSoulModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -66,7 +66,7 @@ public sealed class VaultFluidSoulModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 13f, 0.785f, true, 0u, 43607u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 13f, 0.785f, false, 0u, 43607u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 43602u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43603u, SdkHazardShape.Donut, 40f, 6f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43610u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));

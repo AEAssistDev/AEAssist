@@ -46,7 +46,7 @@ public sealed class D083QuetzalcoatlModule : EncounterModule
 
     /// <summary>构造 D083Quetzalcoatl 副本机制模块并初始化场地边界与初始组件。</summary>
     public D083QuetzalcoatlModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(0f, 0f), 20f, 1.1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -379f), 19.458f, 19.458f, new Vector2(0f, -359f), 20f, 1.1f))
     {
         OnInitializeComponents();
     }

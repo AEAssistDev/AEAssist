@@ -80,7 +80,7 @@ public sealed class T02ADSModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new Cleave(this, 1412u, SdkHazardShape.Circle, 2.3f, 1.047f));
+        ActivateComponent(new Cleave(this, 1412u, SdkHazardShape.Cone, 8.3f, 1.047f));
         ActivateComponent(new CastHint(this, 1216u, SdkCombatHintKind.Interrupt, "interrupt", 4, true));
         ActivateComponent(new SelfTargetedAoe(this, 1217u, SdkHazardShape.Circle, 8.3f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 1227u, SdkHazardShape.Rect, 32.3f, 3f, 0f, 16));
@@ -92,7 +92,7 @@ public sealed class T02ADSModule : EncounterModule
         ActivateComponent(new AllaganRotComp(this));
         ActivateComponent(new T02AIComp(this));
         ActivateComponent(new Cleave(this, 0u, SdkHazardShape.Cone, 12f, 1.047f));
-        ActivateComponent(new Cleave(this, 1415u, SdkHazardShape.Circle, 1.15f, 1.047f));
+        ActivateComponent(new Cleave(this, 1415u, SdkHazardShape.Cone, 7.15f, 1.047f));
     }
 
     /// <inheritdoc />

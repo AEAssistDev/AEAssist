@@ -51,7 +51,7 @@ public sealed class D092QueenHawkModule : EncounterModule
 
     /// <summary>构造 D092QueenHawk 副本机制模块并初始化场地边界与初始组件。</summary>
     public D092QueenHawkModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-268f, -134f), 19.458f))
     {
         OnInitializeComponents();
     }
@@ -62,7 +62,7 @@ public sealed class D092QueenHawkModule : EncounterModule
         ActivateComponent(new Cleave(this, 5236u, SdkHazardShape.Rect, 8.4f, 2.5f));
         ActivateComponent(new Voidzone(this, 6f, 2002890u, 5237u));
         ActivateComponent(new SelfTargetedAoe(this, 5240u, SdkHazardShape.Rect, 51.08f, 1.5f, 0f, 16));
-        ActivateComponent(new StoneskinPhysicalComp(this));
+        ActivateComponent(new AddsPriority(this, 0u, 80));
         ActivateComponent(new SelfTargetedAoe(this, 5243u, SdkHazardShape.Rect, 50.5f, 7f, 0f, 16));
     }
 
@@ -75,54 +75,5 @@ public sealed class D092QueenHawkModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class StoneskinPhysicalComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedStatuses = [152u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public StoneskinPhysicalComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
-        {
-            for (var i = 0; i < WatchedStatuses.Length; i++)
-            {
-                if (status.StatusId != WatchedStatuses[i])
-                    continue;
-                _active = true;
-                _originXZ = actor.PosXZ;
-                _startSec = nowSec;
-                _endSec = nowSec + MathF.Max(1f, status.RemainingSec);
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 152u));
-        }
     }
 }

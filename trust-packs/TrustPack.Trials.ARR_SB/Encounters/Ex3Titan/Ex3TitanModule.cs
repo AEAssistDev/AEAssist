@@ -85,8 +85,8 @@ public sealed class Ex3TitanModule : EncounterModule
         ActivateComponent(new Knockback(this, 1466u, 15f, true, false, false));
         ActivateComponent(new Voidzone(this, 5f, 2002831u, 0u));
         ActivateComponent(new Ex3TitanAIRotationComp(this));
-        ActivateComponent(new CastCounter(this, 0u));
-        ActivateComponent(new CastCounter(this, 0u));
+        ActivateComponent(new CastCounter(this, 1472u));
+        ActivateComponent(new CastCounter(this, 1472u));
     }
 
     /// <inheritdoc />
@@ -97,7 +97,7 @@ public sealed class Ex3TitanModule : EncounterModule
         {
             p.CastStart(65536u, 1467u, 2.2f, "Landslide");
             p.CastStart(65537u, 1469u, 2f, "Cast");
-            p.Timeout(65538u, 8f, "Puddles");
+            p.Timeout(65538u, 3f, "Puddles");
             p.Timeout(65539u, 3.6f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.Timeout(65540u, 8f, "Raidwide first").ActivateOnEnter(m => new CastCounter(m, 1465u));
             p.Timeout(65541u, 1.2f, "ComponentCondition");
@@ -106,11 +106,11 @@ public sealed class Ex3TitanModule : EncounterModule
             p.CastStart(65544u, 1467u, 2.2f, "Landslide");
             p.Timeout(65545u, 4.1f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(65546u, 1469u, 2f, "Cast");
-            p.Timeout(65547u, 8f, "Puddles");
+            p.Timeout(65547u, 3f, "Puddles");
             p.Timeout(65548u, 7.6f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(65549u, 1467u, 2.2f, "Landslide");
             p.CastStart(65550u, 1469u, 2f, "Cast");
-            p.Timeout(65551u, 8f, "Puddles");
+            p.Timeout(65551u, 3f, "Puddles");
             p.Timeout(65552u, 3.6f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.Timeout(65553u, 8f, "Raidwide first").ActivateOnEnter(m => new CastCounter(m, 1465u));
             p.Timeout(65554u, 1.2f, "ComponentCondition");
@@ -119,11 +119,11 @@ public sealed class Ex3TitanModule : EncounterModule
             p.CastStart(65557u, 1467u, 2.2f, "Landslide");
             p.Timeout(65558u, 4.1f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(65559u, 1469u, 2f, "Cast");
-            p.Timeout(65560u, 8f, "Puddles");
+            p.Timeout(65560u, 3f, "Puddles");
             p.Timeout(65561u, 7.6f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(65562u, 1467u, 2.2f, "Landslide");
             p.CastStart(65563u, 1469u, 2f, "Cast");
-            p.Timeout(65564u, 8f, "Puddles");
+            p.Timeout(65564u, 3f, "Puddles");
             p.Timeout(65565u, 3.6f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.Timeout(65566u, 8f, "Raidwide first").ActivateOnEnter(m => new CastCounter(m, 1465u));
             p.Timeout(65567u, 1.2f, "ComponentCondition");
@@ -144,11 +144,11 @@ public sealed class Ex3TitanModule : EncounterModule
             p.Timeout(196613u, 1.2f, "ComponentCondition");
             p.Timeout(196614u, 1.2f, "Raidwide last");
             p.CastStart(196615u, 1469u, 2f, "Cast");
-            p.Timeout(196616u, 8f, "Puddles");
+            p.Timeout(196616u, 3f, "Puddles");
             p.Timeout(196617u, 3.6f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(196618u, 1467u, 2.2f, "Landslide");
             p.CastStart(196619u, 1469u, 2f, "Cast");
-            p.Timeout(196620u, 8f, "Puddles");
+            p.Timeout(196620u, 3f, "Puddles");
             p.CastStart(196621u, 1467u, 8.1f, "Bombs  Landslide");
             p.Timeout(196622u, 8f, "Gaol markers");
             p.CastStart(196623u, 1466u, 4.1f, "Knockback");
@@ -157,11 +157,11 @@ public sealed class Ex3TitanModule : EncounterModule
             p.Timeout(196626u, 1.2f, "ComponentCondition");
             p.Timeout(196627u, 1.2f, "Raidwide last");
             p.CastStart(196628u, 1469u, 2f, "Cast");
-            p.Timeout(196629u, 8f, "Puddles");
+            p.Timeout(196629u, 3f, "Puddles");
             p.Timeout(196630u, 3.6f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(196631u, 1467u, 2.2f, "Landslide");
             p.CastStart(196632u, 1469u, 2f, "Cast");
-            p.Timeout(196633u, 8f, "Puddles");
+            p.Timeout(196633u, 3f, "Puddles");
             p.CastStart(196634u, 1467u, 8.1f, "Bombs  Landslide");
             p.Timeout(196635u, 8f, "Gaol markers");
             p.CastStart(196636u, 1466u, 4.1f, "Knockback");
@@ -180,7 +180,7 @@ public sealed class Ex3TitanModule : EncounterModule
         builder.Phase("P5", p =>
         {
             p.CastStart(327680u, 1469u, 2f, "Cast");
-            p.Timeout(327681u, 8f, "Puddles");
+            p.Timeout(327681u, 3f, "Puddles");
             p.Timeout(327682u, 8f, "Gaol markers");
             p.Timeout(327683u, 8f, "Tankbuster").ActivateOnEnter(m => new Cleave(m, 1463u, SdkHazardShape.Cone, 11.25f, 1.047f));
             p.CastStart(327684u, 1466u, 2f, "Knockback");
@@ -190,7 +190,7 @@ public sealed class Ex3TitanModule : EncounterModule
             p.Timeout(327688u, 1.2f, "ComponentCondition");
             p.Timeout(327689u, 1.2f, "Raidwide last");
             p.CastStart(327690u, 1469u, 2f, "Cast");
-            p.Timeout(327691u, 8f, "Puddles");
+            p.Timeout(327691u, 3f, "Puddles");
             p.Timeout(327692u, 8f, "Tankbuster").ActivateOnEnter(m => new Cleave(m, 1463u, SdkHazardShape.Cone, 11.25f, 1.047f));
             p.CastStart(327693u, 1467u, 5f, "CastStart");
             p.Timeout(327694u, 2.2f, "Landslide  Bombs");
@@ -199,7 +199,7 @@ public sealed class Ex3TitanModule : EncounterModule
             p.Timeout(327697u, 1.2f, "ComponentCondition");
             p.Timeout(327698u, 1.2f, "Raidwide last");
             p.CastStart(327699u, 1469u, 2f, "Cast");
-            p.Timeout(327700u, 8f, "Puddles");
+            p.Timeout(327700u, 3f, "Puddles");
             p.Timeout(327701u, 8f, "Heart enrage");
         });
         builder.Phase("P6", p =>
@@ -215,7 +215,7 @@ public sealed class Ex3TitanModule : EncounterModule
             p.Timeout(458756u, 2.2f, "First bombs");
             p.Timeout(458757u, 3f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(458758u, 1469u, 2f, "Cast");
-            p.Timeout(458759u, 8f, "Puddles");
+            p.Timeout(458759u, 3f, "Puddles");
             p.Timeout(458760u, 8f, "Gaol markers");
             p.CastStart(458761u, 1466u, 4.1f, "Knockback");
             p.Timeout(458762u, 10.1f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
@@ -224,7 +224,7 @@ public sealed class Ex3TitanModule : EncounterModule
             p.Timeout(458765u, 1.2f, "ComponentCondition");
             p.Timeout(458766u, 1.2f, "Raidwide last");
             p.CastStart(458767u, 1469u, 2f, "Cast");
-            p.Timeout(458768u, 8f, "Puddles");
+            p.Timeout(458768u, 3f, "Puddles");
             p.Timeout(458769u, 5.3f, "MountainBuster").ActivateOnEnter(m => new Cleave(m, 1464u, SdkHazardShape.Cone, 21.25f, 1.047f));
             p.CastStart(458770u, 1467u, 5f, "CastStart");
             p.Timeout(458771u, 2.2f, "Landslide");
@@ -249,6 +249,7 @@ public sealed class Ex3TitanModule : EncounterModule
         private static readonly uint[] WatchedActions = [1467u, 1468u, 1475u, 1471u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -261,6 +262,7 @@ public sealed class Ex3TitanModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -273,6 +275,7 @@ public sealed class Ex3TitanModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -301,7 +304,7 @@ public sealed class Ex3TitanModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1467u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40.25f, 3f, _startSec, _endSec, 0f, id: 1467u));
         }
     }
 

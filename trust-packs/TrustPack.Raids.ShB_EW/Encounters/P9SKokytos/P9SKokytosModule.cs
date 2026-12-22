@@ -156,14 +156,18 @@ public sealed class P9SKokytosModule : EncounterModule
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 468u, 33106u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 0f, false, 0u, 33109u, 5.1f));
-        ActivateComponent(new DualspellIceComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 33059u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33058u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33116u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33111u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33113u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 33119u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 33120u, 15f, true, false, false));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new SelfTargetedAoe(this, 33121u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33121u, SdkHazardShape.Circle, 8f, 0f, 0f, 8));
         ActivateComponent(new ArchaicRockbreakerCombinationComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 330u, 33155u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 20f, 0f, false, 330u, 33155u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 80u, 33152u, 5.1f));
         ActivateComponent(new LevinstrikeSummoningShockComp(this));
         ActivateComponent(new CastCounter(this, 33159u));
@@ -172,7 +176,7 @@ public sealed class P9SKokytosModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 33139u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 33140u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33146u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.393f, false, 0u, 33146u, 5.1f));
         ActivateComponent(new LineOfSightAoe(this, 33160u, 60f, 16090u));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new SelfTargetedAoe(this, 34709u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
@@ -187,34 +191,34 @@ public sealed class P9SKokytosModule : EncounterModule
         {
             p.CastStart(65536u, 33100u, 5f, "Cast");
             p.Timeout(65537u, 0.5f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33101u));
-            p.Timeout(65538u, 5f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 33118u, SdkHazardShape.Rect, 4f, 8f, 0f, 16));
-            p.Timeout(65539u, 8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33051u));
+            p.Timeout(65538u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 33118u, SdkHazardShape.Rect, 4f, 8f, 0f, 16));
+            p.Timeout(65539u, 7.8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33051u));
             p.CastStart(65540u, 33105u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 468u, 33106u, 5.1f));
             p.Timeout(65541u, 5f, "CastEnd");
             p.Timeout(65542u, 0.8f, "Tankbuster 1");
             p.Timeout(65543u, 2.3f, "Tankbuster 2");
-            p.Timeout(65544u, 5f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 0f, false, 0u, 33109u, 5.1f)).ActivateOnEnter(m => new DualspellIceComp(m));
-            p.Timeout(65545u, 5f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 0f, false, 0u, 33109u, 5.1f)).ActivateOnEnter(m => new DualspellIceComp(m));
-            p.Timeout(65546u, 5f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 0f, false, 0u, 33109u, 5.1f)).ActivateOnEnter(m => new DualspellIceComp(m));
-            p.Timeout(65547u, 5f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 33118u, SdkHazardShape.Rect, 4f, 8f, 0f, 16));
-            p.Timeout(65548u, 8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33051u));
+            p.Timeout(65544u, 7f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 0f, false, 0u, 33109u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 33059u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
+            p.Timeout(65545u, 7f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 0f, false, 0u, 33109u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 33059u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
+            p.Timeout(65546u, 7f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 40f, 0f, false, 0u, 33109u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 33059u, SdkHazardShape.Donut, 40f, 8f, 0f, 16));
+            p.Timeout(65547u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 33118u, SdkHazardShape.Rect, 4f, 8f, 0f, 16));
+            p.Timeout(65548u, 7.8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33051u));
             p.CastStart(65549u, 33135u, 5f, "Tankbuster swap");
             p.CastStart(65550u, 33119u, 5f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 33119u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 33120u, 15f, true, false, false)).ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65551u, 1.5f, "Knockback");
-            p.Timeout(65552u, 1.3f, "Pairs").ActivateOnEnter(m => new SelfTargetedAoe(m, 33121u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+            p.Timeout(65552u, 1.3f, "Pairs").ActivateOnEnter(m => new SelfTargetedAoe(m, 33121u, SdkHazardShape.Circle, 8f, 0f, 0f, 8));
             p.Timeout(65553u, 0.5f, "CastMulti").ActivateOnEnter(m => new ArchaicRockbreakerCombinationComp(m));
             p.Timeout(65554u, 0.5f, "ComponentCondition");
             p.Timeout(65555u, 0.6f, "Inout");
-            p.Timeout(65556u, 3.1f, "Frontback").ActivateOnEnter(m => new SelfTargetedAoe(m, 33121u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+            p.Timeout(65556u, 3.1f, "Frontback").ActivateOnEnter(m => new SelfTargetedAoe(m, 33121u, SdkHazardShape.Circle, 8f, 0f, 0f, 8));
             p.Timeout(65557u, 2.9f, "Outin");
             p.CastStart(65558u, 33133u, 2.4f, "Cast").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65559u, 1.2f, "Party stacks");
             p.CastStart(65560u, 33100u, 5f, "Cast");
             p.Timeout(65561u, 0.5f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33101u));
             p.CastStart(65562u, 33135u, 5f, "Tankbuster swap");
-            p.Timeout(65563u, 5f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 33118u, SdkHazardShape.Rect, 4f, 8f, 0f, 16));
-            p.Timeout(65564u, 8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33051u));
-            p.CastStart(65565u, 33148u, 4f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 330u, 33155u, 5.1f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 80u, 33152u, 5.1f)).ActivateOnEnter(m => new LevinstrikeSummoningShockComp(m));
+            p.Timeout(65563u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 33118u, SdkHazardShape.Rect, 4f, 8f, 0f, 16));
+            p.Timeout(65564u, 7.8f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 33051u));
+            p.CastStart(65565u, 33148u, 4f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 20f, 0f, false, 330u, 33155u, 5.1f)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 80u, 33152u, 5.1f)).ActivateOnEnter(m => new LevinstrikeSummoningShockComp(m));
             p.CastStart(65566u, 33149u, 2.1f, "Cast");
             p.Timeout(65567u, 8f, "Disappear").Terminal();
         });
@@ -252,67 +256,6 @@ public sealed class P9SKokytosModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class DualspellIceComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [33059u, 33058u, 33116u, 33111u, 33113u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DualspellIceComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 4f, 40f, _startSec, _endSec, id: 33059u));
         }
     }
 
@@ -373,7 +316,7 @@ public sealed class P9SKokytosModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33127u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 33127u));
         }
     }
 

@@ -66,7 +66,7 @@ public sealed class D032HunterOfBardamModule : EncounterModule
 
     /// <summary>构造 D032HunterOfBardam 副本机制模块并初始化场地边界与初始组件。</summary>
     public D032HunterOfBardamModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-28.545f, -14.19f), 19.555f, 18.64f, 0f))
     {
         OnInitializeComponents();
     }

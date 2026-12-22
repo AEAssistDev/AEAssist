@@ -62,7 +62,7 @@ public sealed class D103ProgenitrixModule : EncounterModule
 
     /// <summary>构造 D103Progenitrix 副本机制模块并初始化场地边界与初始组件。</summary>
     public D103ProgenitrixModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-95.4f, -291.75f), 20f, 19.55f, 0f))
     {
         OnInitializeComponents();
     }

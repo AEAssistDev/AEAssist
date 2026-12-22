@@ -60,7 +60,7 @@ public sealed class ScarmiglioneP2Module : EncounterModule
 
     /// <summary>构造 ScarmiglioneP2 副本机制模块并初始化场地边界与初始组件。</summary>
     public ScarmiglioneP2Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 19.426f))
     {
         OnInitializeComponents();
     }
@@ -76,9 +76,9 @@ public sealed class ScarmiglioneP2Module : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 30034u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31259u, SdkHazardShape.Circle, 16f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 30049u, SdkHazardShape.Cone, 30f, 0.785f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30052u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30052u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 30032u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30044u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30044u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new Knockback(this, 30033u, 5f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 30046u, SdkHazardShape.Cross, 40f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 30031u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -155,7 +155,7 @@ public sealed class ScarmiglioneP2Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30026u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 18f, 20f, _startSec, _endSec, id: 30026u));
         }
     }
 
@@ -201,7 +201,7 @@ public sealed class ScarmiglioneP2Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 9000u));
         }
     }
 }

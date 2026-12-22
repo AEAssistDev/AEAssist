@@ -86,7 +86,7 @@ public sealed class M06NSugarRiotModule : EncounterModule
 
     /// <summary>构造 M06NSugarRiot 副本机制模块并初始化场地边界与初始组件。</summary>
     public M06NSugarRiotModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 20f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -98,8 +98,8 @@ public sealed class M06NSugarRiotModule : EncounterModule
         ActivateComponent(new SingleDoubleStyleComp(this));
         ActivateComponent(new UnavoidableDamage(this, 42607u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 42603u, SdkHazardShape.Circle, 10f, 0f, 0f, 10));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42609u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 42610u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 4f, 0f, true, 0u, 42609u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 4f, 0f, true, 0u, 42610u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new SpreadFromCastTargets(this, 42613u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 42597u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
@@ -287,7 +287,7 @@ public sealed class M06NSugarRiotModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 23f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -360,7 +360,7 @@ public sealed class M06NSugarRiotModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 42599u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 21f, _startSec, _endSec, id: 42599u));
         }
     }
 }

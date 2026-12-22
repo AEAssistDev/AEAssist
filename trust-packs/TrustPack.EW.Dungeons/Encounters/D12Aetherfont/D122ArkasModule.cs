@@ -58,7 +58,7 @@ public sealed class D122ArkasModule : EncounterModule
 
     /// <summary>构造 D122Arkas 副本机制模块并初始化场地边界与初始组件。</summary>
     public D122ArkasModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(425f, -455f), 20f, 2.4f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(425f, -440f), 14.5f, 14.5f, new Vector2(425f, -424f), 20f, 2.4f))
     {
         OnInitializeComponents();
     }
@@ -151,7 +151,7 @@ public sealed class D122ArkasModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33364u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 10f, 15f, _startSec, _endSec, id: 33364u));
         }
     }
 

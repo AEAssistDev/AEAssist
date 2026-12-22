@@ -60,7 +60,7 @@ public sealed class D121MudmanModule : EncounterModule
 
     /// <summary>构造 D121Mudman 副本机制模块并初始化场地边界与初始组件。</summary>
     public D121MudmanModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-180f, -140f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -74,7 +74,7 @@ public sealed class D121MudmanModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 21633u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new CastHint(this, 21631u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 21650u, 4, "raidwide"));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 2f, false, 0u, 0u, 5.1f));
     }
 
     /// <inheritdoc />

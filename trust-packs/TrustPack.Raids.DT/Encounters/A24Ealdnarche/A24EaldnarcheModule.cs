@@ -119,9 +119,9 @@ public sealed class A24EaldnarcheModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 44379u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 44388u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 44389u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 44379u, SdkHazardShape.Rect, 16f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 44388u, SdkHazardShape.Rect, 16f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 44389u, SdkHazardShape.Rect, 16f, 8f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 0u, 44370u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 44367u, SdkHazardShape.Rect, 70f, 68f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 44368u, SdkHazardShape.Rect, 70f, 68f, 0f, 16));
@@ -132,7 +132,8 @@ public sealed class A24EaldnarcheModule : EncounterModule
         ActivateComponent(new SpreadFromCastTargets(this, 44400u, 5f));
         ActivateComponent(new UnavoidableDamage(this, 44397u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 44399u, 4, "raidwide"));
-        ActivateComponent(new SleepgaComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 44375u, SdkHazardShape.Rect, 70f, 35f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 44376u, SdkHazardShape.Rect, 70f, 35f, 0f, 16));
         ActivateComponent(new CleansableDebuff(this, 3466u));
         ActivateComponent(new Exaflare(this, 4f, 44372u, 0u, 6f, 1.1f, 16));
         ActivateComponent(new SpreadFromIcon(this, 466u, 44381u, 6f, 5.1f));
@@ -163,72 +164,12 @@ public sealed class A24EaldnarcheModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class SleepgaComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [44375u, 44376u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SleepgaComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44375u));
-        }
-    }
-
     private sealed class DuplicateComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [44408u, 44406u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -241,6 +182,7 @@ public sealed class A24EaldnarcheModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -253,6 +195,7 @@ public sealed class A24EaldnarcheModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -281,7 +224,7 @@ public sealed class A24EaldnarcheModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44408u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 16f, 8f, _startSec, _endSec, 0f, id: 44408u));
         }
     }
 }

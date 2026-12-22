@@ -57,7 +57,7 @@ public sealed class D043SerCharibertModule : EncounterModule
 
     /// <summary>构造 D043SerCharibert 副本机制模块并初始化场地边界与初始组件。</summary>
     public D043SerCharibertModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 19.5f, 19.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 4.1f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }

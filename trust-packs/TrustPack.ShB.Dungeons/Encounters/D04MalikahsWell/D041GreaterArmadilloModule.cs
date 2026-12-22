@@ -43,7 +43,7 @@ public sealed class D041GreaterArmadilloModule : EncounterModule
 
     /// <summary>构造 D041GreaterArmadillo 副本机制模块并初始化场地边界与初始组件。</summary>
     public D041GreaterArmadilloModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(278f, 223.594f), 20f, 1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(278f, 204f), 19.5f, 19.5f, new Vector2(278f, 223.594f), 20f, 1f))
     {
         OnInitializeComponents();
     }

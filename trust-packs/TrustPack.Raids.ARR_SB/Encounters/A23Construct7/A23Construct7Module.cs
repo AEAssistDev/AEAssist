@@ -160,7 +160,7 @@ public sealed class A23Construct7Module : EncounterModule
         ActivateComponent(new Voidzone(this, 4.3f, 8799u, 0u));
         ActivateComponent(new StayMove(this, 1384u, 0u, 0u));
         ActivateComponent(new PolarityTetherComp(this));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 11359u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 104.2f, 0.524f, 11359u));
         ActivateComponent(new TeleporterComp(this));
     }
 
@@ -247,7 +247,7 @@ public sealed class A23Construct7Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 11466u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5.5f, _startSec, _endSec, id: 11466u));
         }
     }
 

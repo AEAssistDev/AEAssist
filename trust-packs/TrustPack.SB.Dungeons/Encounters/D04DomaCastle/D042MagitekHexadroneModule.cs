@@ -82,6 +82,7 @@ public sealed class D042MagitekHexadroneModule : EncounterModule
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -94,6 +95,7 @@ public sealed class D042MagitekHexadroneModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -108,7 +110,7 @@ public sealed class D042MagitekHexadroneModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 2f, _startSec, _endSec, 10f, id: 9002u));
         }
     }
 }

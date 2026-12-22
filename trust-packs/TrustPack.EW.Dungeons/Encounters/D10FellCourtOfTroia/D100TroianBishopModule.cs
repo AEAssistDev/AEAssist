@@ -35,7 +35,7 @@ public sealed class D100TroianBishopModule : EncounterModule
 
     /// <summary>构造 D100TroianBishop 副本机制模块并初始化场地边界与初始组件。</summary>
     public D100TroianBishopModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-39.73f, -36.21f), 61.44f, 55.58f, 0f))
     {
         OnInitializeComponents();
     }

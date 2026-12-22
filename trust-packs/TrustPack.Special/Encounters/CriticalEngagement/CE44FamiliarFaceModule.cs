@@ -58,7 +58,7 @@ public sealed class CE44FamiliarFaceModule : EncounterModule
 
     /// <summary>构造 CE44FamiliarFace 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE44FamiliarFaceModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(330f, 390f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -71,7 +71,8 @@ public sealed class CE44FamiliarFaceModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 23828u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 23829u, 4, "raidwide"));
         ActivateComponent(new SpreadFromCastTargets(this, 23823u, 6f));
-        ActivateComponent(new ControlTowerAppearComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 23830u, 6f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 23818u, 6f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23818u, SdkHazardShape.Rect, 40f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23822u, SdkHazardShape.Rect, 60f, 18f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23821u, SdkHazardShape.Rect, 60f, 18f, 0f, 16));
@@ -88,67 +89,6 @@ public sealed class CE44FamiliarFaceModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class ControlTowerAppearComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23830u, 23818u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ControlTowerAppearComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23830u));
-        }
     }
 
     private sealed class HammerfallComp : EncounterComponent
@@ -220,7 +160,7 @@ public sealed class CE44FamiliarFaceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23825u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 37f, _startSec, _endSec, id: 23825u));
         }
     }
 }

@@ -70,7 +70,7 @@ public sealed class StrixPieceModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 48656u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48656u, SdkHazardShape.Circle, 10f, 0f, 0f, 6));
         ActivateComponent(new Voidzone(this, 6f, 2004354u, 48657u));
         ActivateComponent(new Voidzone(this, 6f, 2015457u, 48658u));
         ActivateComponent(new Voidzone(this, 6f, 2015456u, 48659u));
@@ -78,7 +78,7 @@ public sealed class StrixPieceModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 48669u, 4, "raidwide"));
         ActivateComponent(new Knockback(this, 48667u, 25f, true, false, false));
         ActivateComponent(new AddsPriority(this, 19640u, 100));
-        ActivateComponent(new SelfTargetedAoe(this, 48665u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48665u, SdkHazardShape.Circle, 15f, 0f, 0f, 4));
     }
 
     /// <inheritdoc />

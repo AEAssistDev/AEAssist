@@ -49,7 +49,7 @@ public sealed class D131HedetetModule : EncounterModule
 
     /// <summary>构造 D131Hedetet 副本机制模块并初始化场地边界与初始组件。</summary>
     public D131HedetetModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(174f, 178f), 19.5f, 19.5f, new Vector2(174f, 197.6f), 20f, 1f))
     {
         OnInitializeComponents();
     }
@@ -120,7 +120,7 @@ public sealed class D131HedetetModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6.6f, _startSec, _endSec, id: 9000u));
         }
     }
 

@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.SbDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D13Burn（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D13Burn（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1173u, "d13burn", ContentFinderConditionId = 585u, MinLevel = 70, MaxLevel = 70, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D13BurnFlow : DungeonFlowModule
 {
@@ -25,15 +25,59 @@ public sealed class D13BurnFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D131HedetetModule>("boss_1_d131hedetet", 9241u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d131hedetet")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 6f), PullPolicy.NpcTankLead)
-            .AddBoss<D132DefectiveDroneModule>("boss_2_d132defective_drone", 9130u, SdkArenaBounds.Rect(new Vector2(0f, 0f), 10f, 9.5f, 0f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d132defective_drone")
-            .AddPull("pull_before_boss_3", new Vector3(-300f, 0f, -388.3f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(174f, 0f, 203.5f), PullPolicy.NpcTankLead)
+            .AddBoss<D131HedetetModule>("boss_1_d131hedetet", 9241u, SdkArenaBounds.CustomDiff(new Vector2(174f, 178f), 19.5f, 19.5f, new Vector2(174f, 197.6f), 20f, 1f), new Vector3(174f, 0f, 178f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d131hedetet")
+            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, -54f), PullPolicy.NpcTankLead)
+            .AddBoss<D132DefectiveDroneModule>("boss_2_d132defective_drone", 9130u, SdkArenaBounds.Rect(new Vector2(0f, -70f), 10f, 9.5f, 0f), new Vector3(0f, 0f, -70f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d132defective_drone")
+            .AddPull("pull_before_boss_3", new Vector3(-300f, 0f, -374.5f), PullPolicy.NpcTankLead)
             .AddBoss<D133MistDragonModule>("boss_3_d133mist_dragon", 9265u, SdkArenaBounds.Circle(new Vector2(-300f, -400f), 19.5f), new Vector3(-300f, 0f, -400f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d133mist_dragon");
     }
 }

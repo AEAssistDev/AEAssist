@@ -46,7 +46,7 @@ public sealed class D120HellbenderModule : EncounterModule
 
     /// <summary>构造 D120Hellbender 副本机制模块并初始化场地边界与初始组件。</summary>
     public D120HellbenderModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-111.88f, -33.945f), 22.37f, 23.515f, 0f))
     {
         OnInitializeComponents();
     }
@@ -191,7 +191,7 @@ public sealed class D120HellbenderModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 564u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 564u));
         }
     }
 }

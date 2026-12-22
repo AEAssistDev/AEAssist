@@ -208,7 +208,7 @@ public sealed class D061AntivirusXModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36381u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 4f, 40f, _startSec, _endSec, id: 36381u));
         }
     }
 }

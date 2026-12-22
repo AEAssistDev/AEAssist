@@ -273,7 +273,7 @@ public sealed class A30ShantotoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50201u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 6f, 70f, _startSec, _endSec, id: 50201u));
         }
     }
 }

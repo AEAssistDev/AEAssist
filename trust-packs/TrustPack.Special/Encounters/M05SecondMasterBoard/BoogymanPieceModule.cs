@@ -162,7 +162,7 @@ public sealed class BoogymanPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49219u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 30f, _startSec, _endSec, id: 49219u));
         }
     }
 

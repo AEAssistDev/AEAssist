@@ -144,9 +144,16 @@ public sealed class Ex6GolbezModule : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 33894u, SdkHazardShape.Circle, 16f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 33898u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34523u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34546u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new GaleSphereComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 34523u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34546u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33871u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33872u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33873u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33874u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33880u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33881u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33882u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 33883u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 33889u, SdkHazardShape.Rect, 15f, 7.5f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 344u, 33969u, 5.1f));
         ActivateComponent(new CastCounter(this, 34586u));
@@ -156,9 +163,9 @@ public sealed class Ex6GolbezModule : EncounterModule
         ActivateComponent(new CastCounter(this, 34715u));
         ActivateComponent(new CastCounter(this, 33980u));
         ActivateComponent(new AzdajasShadowComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33915u, 5.1f));
-        ActivateComponent(new SelfTargetedAoe(this, 34535u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34543u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 3f, false, 0u, 33915u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 34535u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34543u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34540u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34541u, SdkHazardShape.Donut, 22f, 6f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 33940u, 5f));
@@ -169,9 +176,11 @@ public sealed class Ex6GolbezModule : EncounterModule
         ActivateComponent(new Knockback(this, 33944u, 15f, true, false, false));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new ExplosionComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33954u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 6f, false, 0u, 33954u, 5.1f));
         ActivateComponent(new EventideFallTriadComp(this));
-        ActivateComponent(new VoidStardustComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 33958u, 6f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 33960u, 6f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 33962u, 6f, 16));
         ActivateComponent(new StackWithCastTargets(this, 33963u, 3f, 2, 2));
     }
 
@@ -188,18 +197,18 @@ public sealed class Ex6GolbezModule : EncounterModule
             p.Timeout(65540u, 5f, "CastEnd");
             p.Timeout(65541u, 1.2f, "Puddles bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 33898u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
             p.Timeout(65542u, 3f, "Puddles resolve");
-            p.CastStart(65543u, 34523u, 5f, "Front cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34523u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-            p.Timeout(65544u, 3.4f, "Back cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34546u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.CastStart(65543u, 34523u, 5f, "Front cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34523u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
+            p.Timeout(65544u, 3.4f, "Back cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34546u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
             p.CastStart(65545u, 33971u, 5f, "Raidwide");
             p.CastStart(65546u, 33869u, 3f, "Cast");
-            p.CastStart(65547u, 33887u, 12.7f, "CastStart").ActivateOnEnter(m => new GaleSphereComp(m));
+            p.CastStart(65547u, 33887u, 12.7f, "CastStart").ActivateOnEnter(m => new SelfTargetedAoe(m, 33871u, SdkHazardShape.Rect, 30f, 2.5f, 0f, 16));
             p.Timeout(65548u, 0.5f, "Spheres 1");
             p.Timeout(65549u, 2.5f, "CastEnd").ActivateOnEnter(m => new SelfTargetedAoe(m, 33889u, SdkHazardShape.Rect, 15f, 7.5f, 0f, 16));
             p.Timeout(65550u, 1f, "Spheres 2  Half room");
             p.Timeout(65551u, 3.5f, "Spheres 3");
             p.Timeout(65552u, 3.5f, "Spheres 4");
-            p.CastStart(65553u, 34523u, 5f, "Front cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34523u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-            p.Timeout(65554u, 3.4f, "Back cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34546u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.CastStart(65553u, 34523u, 5f, "Front cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34523u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
+            p.Timeout(65554u, 3.4f, "Back cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34546u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16));
             p.CastStart(65555u, 33971u, 5f, "Raidwide");
             p.CastStart(65556u, 33965u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 344u, 33969u, 5.1f));
             p.Timeout(65557u, 5f, "Small tankbusters start");
@@ -209,73 +218,12 @@ public sealed class Ex6GolbezModule : EncounterModule
             p.Timeout(65561u, 3.8f, "Raidwide hit 1").ActivateOnEnter(m => new CastCounter(m, 34586u));
             p.Timeout(65562u, 2.9f, "Raidwide hit 6");
             p.Timeout(65563u, 8f, "CastMulti").ActivateOnEnter(m => new AzdajasShadowComp(m));
-            p.Timeout(65564u, 5.2f, "Tankbuster 1").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33915u, 5.1f));
+            p.Timeout(65564u, 5.2f, "Tankbuster 1").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 50f, 3f, false, 0u, 33915u, 5.1f));
             p.Timeout(65565u, 3.1f, "Tankbuster 2");
             p.Timeout(65566u, 3.1f, "Tankbuster 3");
-            p.CastStart(65567u, 34535u, 5f, "Front cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34535u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).Terminal();
+            p.CastStart(65567u, 34535u, 5f, "Front cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 34535u, SdkHazardShape.Cone, 22f, 1.571f, 0f, 16)).Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class GaleSphereComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [33871u, 33872u, 33873u, 33874u, 33880u, 33881u, 33882u, 33883u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public GaleSphereComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33871u));
-        }
     }
 
     private sealed class AzdajasShadowComp : EncounterComponent
@@ -458,67 +406,6 @@ public sealed class Ex6GolbezModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33925u));
-        }
-    }
-
-    private sealed class VoidStardustComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [33958u, 33960u, 33962u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public VoidStardustComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33958u));
         }
     }
 }

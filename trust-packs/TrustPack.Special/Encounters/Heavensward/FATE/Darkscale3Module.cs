@@ -62,7 +62,8 @@ public sealed class Darkscale3Module : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 5045u, SdkHazardShape.Circle, 22.5f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 5044u, 4, "raidwide"));
         ActivateComponent(new AddsPriority(this, 4945u, 80));
-        ActivateComponent(new VulnerabilityDownComp(this));
+        ActivateComponent(new AddsPriority(this, 0u, 80));
+        ActivateComponent(new DragonBabysitterComp(this));
     }
 
     /// <inheritdoc />
@@ -76,15 +77,15 @@ public sealed class Darkscale3Module : EncounterModule
         return builder.Build();
     }
 
-    private sealed class VulnerabilityDownComp : EncounterComponent
+    private sealed class DragonBabysitterComp : EncounterComponent
     {
-        private static readonly uint[] WatchedStatuses = [350u];
+        private static readonly uint[] WatchedOids = [4853u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
         private float _endSec;
 
-        public VulnerabilityDownComp(EncounterModule module)
+        public DragonBabysitterComp(EncounterModule module)
             : base(module)
         {
         }
@@ -97,16 +98,13 @@ public sealed class Darkscale3Module : EncounterModule
             _endSec = 0f;
         }
 
-        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+        public override void OnActorCreated(in EncounterActor actor, float nowSec)
         {
-            for (var i = 0; i < WatchedStatuses.Length; i++)
+            for (var i = 0; i < WatchedOids.Length; i++)
             {
-                if (status.StatusId != WatchedStatuses[i])
+                if (actor.DataId != WatchedOids[i])
                     continue;
-                _active = true;
                 _originXZ = actor.PosXZ;
-                _startSec = nowSec;
-                _endSec = nowSec + MathF.Max(1f, status.RemainingSec);
                 return;
             }
         }
@@ -121,7 +119,7 @@ public sealed class Darkscale3Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 350u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
         }
     }
 }

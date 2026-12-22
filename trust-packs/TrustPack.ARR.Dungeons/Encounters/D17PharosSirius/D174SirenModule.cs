@@ -52,7 +52,7 @@ public sealed class D174SirenModule : EncounterModule
 
     /// <summary>构造 D174Siren 副本机制模块并初始化场地边界与初始组件。</summary>
     public D174SirenModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 25f, 25f, new Vector2(17.54f, -17.54f), 1.2f, 0.8f))
     {
         OnInitializeComponents();
     }

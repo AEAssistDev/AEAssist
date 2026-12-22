@@ -56,7 +56,7 @@ public sealed class CE111SharkAttackModule : EncounterModule
 
     /// <summary>构造 CE111SharkAttack 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE111SharkAttackModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-117f, -827.25f), 5f, 4f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-117f, -850f), 19.5f, 19.5f, new Vector2(-117f, -827.25f), 5f, 4f))
     {
         OnInitializeComponents();
     }
@@ -64,7 +64,9 @@ public sealed class CE111SharkAttackModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new TidalGuillotineComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 41723u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 41682u, 20f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 41722u, 20f, 16));
         ActivateComponent(new OpenWaterInsideComp(this));
         ActivateComponent(new OpenWaterOutsideComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 43149u, SdkHazardShape.Cone, 50f, 0.524f, 0f, 16));
@@ -84,70 +86,8 @@ public sealed class CE111SharkAttackModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class TidalGuillotineComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [41723u, 41682u, 41722u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TidalGuillotineComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41723u));
-        }
-    }
-
     private sealed class OpenWaterInsideComp : EncounterComponent
     {
-        private static readonly uint[] WatchedActions = [35u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
@@ -166,32 +106,6 @@ public sealed class CE111SharkAttackModule : EncounterModule
             _endSec = 0f;
         }
 
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
         public override void Update(in EncounterWorldView world)
         {
             if (_active && world.NowSec > _endSec + 0.15f)
@@ -202,13 +116,12 @@ public sealed class CE111SharkAttackModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
         }
     }
 
     private sealed class OpenWaterOutsideComp : EncounterComponent
     {
-        private static readonly uint[] WatchedActions = [59u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
@@ -227,32 +140,6 @@ public sealed class CE111SharkAttackModule : EncounterModule
             _endSec = 0f;
         }
 
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
         public override void Update(in EncounterWorldView world)
         {
             if (_active && world.NowSec > _endSec + 0.15f)
@@ -263,7 +150,7 @@ public sealed class CE111SharkAttackModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 59u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
         }
     }
 }

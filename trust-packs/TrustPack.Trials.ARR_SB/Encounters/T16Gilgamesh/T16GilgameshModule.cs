@@ -63,7 +63,7 @@ public sealed class T16GilgameshModule : EncounterModule
 
     /// <summary>构造 T16Gilgamesh 副本机制模块并初始化场地边界与初始组件。</summary>
     public T16GilgameshModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-50f, 0f), 18.5f))
     {
         OnInitializeComponents();
     }

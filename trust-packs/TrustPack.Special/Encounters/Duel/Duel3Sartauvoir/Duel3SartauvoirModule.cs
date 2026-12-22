@@ -86,9 +86,10 @@ public sealed class Duel3SartauvoirModule : EncounterModule
         ActivateComponent(new Knockback(this, 20635u, 16f, true, true, false));
         ActivateComponent(new SelfTargetedAoe(this, 20656u, SdkHazardShape.Rect, 44f, 5f, 0f, 16));
         ActivateComponent(new FlamediveComp(this));
-        ActivateComponent(new MeltdownComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 20654u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new Voidzone(this, 3f, 11887u, 0u));
-        ActivateComponent(new ThermalWaveComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 20652u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 20651u, SdkHazardShape.Cone, 60f, 0.785f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 20639u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 20646u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new BioIVComp(this));
@@ -111,6 +112,7 @@ public sealed class Duel3SartauvoirModule : EncounterModule
         private static readonly uint[] WatchedOids = [11888u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -123,6 +125,7 @@ public sealed class Duel3SartauvoirModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -135,6 +138,7 @@ public sealed class Duel3SartauvoirModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -174,129 +178,7 @@ public sealed class Duel3SartauvoirModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20638u));
-        }
-    }
-
-    private sealed class MeltdownComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [20654u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public MeltdownComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20654u));
-        }
-    }
-
-    private sealed class ThermalWaveComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [20652u, 20651u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ThermalWaveComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20652u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 55f, 3f, _startSec, _endSec, 0f, id: 20638u));
         }
     }
 

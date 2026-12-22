@@ -97,7 +97,7 @@ public sealed class A33OschonModule : EncounterModule
 
     /// <summary>构造 A33Oschon 副本机制模块并初始化场地边界与初始组件。</summary>
     public A33OschonModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 25f, 25f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 750f), 25f, 25f, 0f))
     {
         OnInitializeComponents();
     }
@@ -109,7 +109,8 @@ public sealed class A33OschonModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 35234u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 35244u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 35245u, 15f, true, false, false));
-        ActivateComponent(new P2WanderingVolleyAOEComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 35244u, SdkHazardShape.Rect, 40f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35245u, SdkHazardShape.Rect, 40f, 5f, 0f, 16));
     }
 
     /// <inheritdoc />
@@ -123,20 +124,20 @@ public sealed class A33OschonModule : EncounterModule
             p.Timeout(65538u, 5f, "ActorCastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 35215u, SdkHazardShape.Cone, 65f, 1.047f, 0f, 16));
             p.Timeout(65539u, 3.5f, "Cone");
             p.CastStart(65540u, 35209u, 5f, "ActorCast");
-            p.Timeout(65541u, 2.9f, "ComponentCondition").ActivateOnEnter(m => new P1SwingingDrawComp(m));
+            p.Timeout(65541u, 2.9f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 35212u, SdkHazardShape.Cone, 60f, 1.047f, 0f, 16));
             p.Timeout(65542u, 13.2f, "Cone");
             p.CastStart(65543u, 35209u, 5f, "ActorCast");
-            p.Timeout(65544u, 2.9f, "ComponentCondition").ActivateOnEnter(m => new P1SwingingDrawComp(m));
+            p.Timeout(65544u, 2.9f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 35212u, SdkHazardShape.Cone, 60f, 1.047f, 0f, 16));
             p.Timeout(65545u, 13.2f, "Cone");
             p.CastStart(65546u, 35235u, 5f, "ActorCastStart").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65547u, 4.5f, "ActorCastEnd");
             p.Timeout(65548u, 0.6f, "Stack 1");
             p.Timeout(65549u, 5.3f, "Stack 6");
-            p.CastStart(65550u, 36110u, 5f, "Wide cone").ActivateOnEnter(m => new SelfTargetedAoe(m, 36110u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.CastStart(65550u, 36110u, 5f, "Wide cone").ActivateOnEnter(m => new SelfTargetedAoe(m, 36110u, SdkHazardShape.Cone, 65f, 2.356f, 0f, 16));
             p.CastStart(65551u, 35227u, 5f, "ActorCast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, true, 0u, 35229u, 5.1f));
             p.Timeout(65552u, 1f, "Tankbusters");
             p.CastStart(65553u, 35209u, 5f, "ActorCast");
-            p.Timeout(65554u, 2.9f, "ComponentCondition").ActivateOnEnter(m => new P1SwingingDrawComp(m));
+            p.Timeout(65554u, 2.9f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 35212u, SdkHazardShape.Cone, 60f, 1.047f, 0f, 16));
             p.Timeout(65555u, 13.2f, "Cone");
             p.CastStart(65556u, 35225u, 5f, "ActorCast");
             p.Timeout(65557u, 1f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 36026u));
@@ -144,7 +145,7 @@ public sealed class A33OschonModule : EncounterModule
             p.Timeout(65559u, 0.5f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 35233u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
             p.Timeout(65560u, 1.7f, "Knockback").ActivateOnEnter(m => new Knockback(m, 35216u, 15f, true, false, false));
             p.Timeout(65561u, 1.8f, "Puddles");
-            p.CastStart(65562u, 35220u, 1.3f, "Wide cone").ActivateOnEnter(m => new SelfTargetedAoe(m, 35220u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.CastStart(65562u, 35220u, 1.3f, "Wide cone").ActivateOnEnter(m => new SelfTargetedAoe(m, 35220u, SdkHazardShape.Cone, 65f, 2.356f, 0f, 16));
             p.CastStart(65563u, 35235u, 5f, "ActorCastStart").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65564u, 4.5f, "ActorCastEnd");
             p.Timeout(65565u, 0.6f, "Stack 1");
@@ -170,9 +171,9 @@ public sealed class A33OschonModule : EncounterModule
             p.Timeout(131086u, 4.5f, "ActorCastEnd");
             p.Timeout(131087u, 0.6f, "Stack 1");
             p.Timeout(131088u, 5.3f, "Stack 6");
-            p.Timeout(131089u, 5f, "ActorCastMulti").ActivateOnEnter(m => new P2WanderingShotComp(m));
+            p.Timeout(131089u, 5f, "ActorCastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 35246u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
             p.Timeout(131090u, 3.6f, "NS circle");
-            p.Timeout(131091u, 5f, "ActorCastMulti").ActivateOnEnter(m => new P2WanderingShotComp(m));
+            p.Timeout(131091u, 5f, "ActorCastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 35246u, SdkHazardShape.Circle, 23f, 0f, 0f, 16));
             p.Timeout(131092u, 3.6f, "NS circle");
             p.CastStart(131093u, 35228u, 5f, "ActorCast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 10f, 0f, true, 0u, 35230u, 5.1f));
             p.Timeout(131094u, 1f, "Tankbusters");
@@ -187,188 +188,5 @@ public sealed class A33OschonModule : EncounterModule
             p.Timeout(131103u, 0.8f, "Exaflares resolve").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class P1SwingingDrawComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [35212u, 35210u, 35211u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public P1SwingingDrawComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35212u));
-        }
-    }
-
-    private sealed class P2WanderingShotComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [35246u, 36086u, 35244u, 36087u, 35245u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public P2WanderingShotComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35246u));
-        }
-    }
-
-    private sealed class P2WanderingVolleyAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [35244u, 35245u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public P2WanderingVolleyAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35244u));
-        }
     }
 }

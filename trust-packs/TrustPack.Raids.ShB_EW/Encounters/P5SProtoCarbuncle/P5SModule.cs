@@ -114,11 +114,18 @@ public sealed class P5SModule : EncounterModule
         ActivateComponent(new VenomSquallSurgeComp(this));
         ActivateComponent(new CastCounter(this, 30498u));
         ActivateComponent(new CastCounter(this, 30793u));
-        ActivateComponent(new ClawTailComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 30482u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30479u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30480u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30481u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31244u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30484u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30485u, SdkHazardShape.Cone, 45f, 1.571f, 0f, 16));
         ActivateComponent(new RubyGlow4Comp(this));
         ActivateComponent(new RubyGlow5Comp(this));
         ActivateComponent(new RubyGlow6Comp(this));
-        ActivateComponent(new StarvingStampedeComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 31235u, 12f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 30473u, 12f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 30489u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
     }
 
@@ -415,70 +422,9 @@ public sealed class P5SModule : EncounterModule
         }
     }
 
-    private sealed class ClawTailComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [30482u, 30479u, 30480u, 30481u, 31244u, 30484u, 30485u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ClawTailComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30482u));
-        }
-    }
-
     private sealed class RubyGlow4Comp : EncounterComponent
     {
-        private static readonly uint[] WatchedActions = [30458u, 30455u];
+        private static readonly uint[] WatchedActions = [30458u, 30455u, 31203u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
@@ -573,47 +519,13 @@ public sealed class P5SModule : EncounterModule
 
     private sealed class RubyGlow6Comp : EncounterComponent
     {
+        private static readonly uint[] WatchedActions = [31203u];
         private bool _active;
         private Vector2 _originXZ;
         private float _startSec;
         private float _endSec;
 
         public RubyGlow6Comp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class StarvingStampedeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [31235u, 30473u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public StarvingStampedeComp(EncounterModule module)
             : base(module)
         {
         }
@@ -662,7 +574,7 @@ public sealed class P5SModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 31235u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31203u));
         }
     }
 }

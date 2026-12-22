@@ -60,7 +60,7 @@ public sealed class D172ZuModule : EncounterModule
 
     /// <summary>构造 D172Zu 副本机制模块并初始化场地边界与初始组件。</summary>
     public D172ZuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 22f, 22f, new Vector2(-22f, 0f), 4.45f, 0.5f))
     {
         OnInitializeComponents();
     }

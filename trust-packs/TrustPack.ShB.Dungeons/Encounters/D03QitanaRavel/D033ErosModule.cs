@@ -81,9 +81,9 @@ public sealed class D033ErosModule : EncounterModule
         ActivateComponent(new CastHint(this, 15513u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new Tethers(this, 0u, 19f, 0f, 5.2f));
         ActivateComponent(new UnavoidableDamage(this, 15515u, 4, "raidwide"));
-        ActivateComponent(new SelfTargetedAoe(this, 15522u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 15527u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 15526u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 15522u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 15527u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 15526u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 15523u, 5f));
         ActivateComponent(new StackWithCastTargets(this, 15525u, 6f, 4, 4));
         ActivateComponent(new Knockback(this, 15520u, 35f, true, false, false));

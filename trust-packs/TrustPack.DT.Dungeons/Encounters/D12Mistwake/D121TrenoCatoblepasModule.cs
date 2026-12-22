@@ -50,7 +50,7 @@ public sealed class D121TrenoCatoblepasModule : EncounterModule
 
     /// <summary>构造 D121TrenoCatoblepas 副本机制模块并初始化场地边界与初始组件。</summary>
     public D121TrenoCatoblepasModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(84f, 370f), 19.5f, 19.5f, new Vector2(72f, 357.5f), 2.5f, 0f))
     {
         OnInitializeComponents();
     }

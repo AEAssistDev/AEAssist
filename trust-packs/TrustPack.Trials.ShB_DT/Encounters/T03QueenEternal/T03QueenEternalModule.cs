@@ -132,7 +132,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 36621u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 36627u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 36628u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 36610u, 10f, true, true, false));
+        ActivateComponent(new Knockback(this, 36610u, 10f, true, false, false));
         ActivateComponent(new Knockback(this, 36612u, 20f, true, false, false));
         ActivateComponent(new UnavoidableDamage(this, 36612u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 36610u, 4, "raidwide"));
@@ -143,7 +143,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 12f, 0f, true, 327u, 39518u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 40059u, SdkHazardShape.Donut, 70f, 6f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 521u, 36637u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 100f, 2.5f, false, 521u, 36637u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 36647u, SdkHazardShape.Cone, 100f, 0.262f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 36644u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 36645u, 4, "raidwide"));
@@ -214,6 +214,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         private static readonly uint[] WatchedActions = [36614u, 36615u, 36616u, 36617u, 36618u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -226,6 +227,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -238,6 +240,7 @@ public sealed class T03QueenEternalModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -266,7 +269,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36614u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 60f, 2f, _startSec, _endSec, 0f, id: 36614u));
         }
     }
 
@@ -275,6 +278,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         private static readonly uint[] WatchedActions = [36638u, 36639u, 36640u, 36641u, 36643u, 36642u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -287,6 +291,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -299,6 +304,7 @@ public sealed class T03QueenEternalModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -327,7 +333,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36638u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 40f, _startSec, _endSec, 0f, id: 36638u));
         }
     }
 
@@ -336,6 +342,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         private static readonly uint[] WatchedActions = [36657u, 36658u, 36659u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -348,6 +355,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -360,6 +368,7 @@ public sealed class T03QueenEternalModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -388,7 +397,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36657u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 100f, 0.611f, _startSec, _endSec, id: 36657u));
         }
     }
 
@@ -461,7 +470,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36631u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7.28f, _startSec, _endSec, id: 36631u));
         }
     }
 
@@ -471,6 +480,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         private static readonly uint[] WatchedOids = [16834u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -483,6 +493,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -495,6 +506,7 @@ public sealed class T03QueenEternalModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -534,7 +546,7 @@ public sealed class T03QueenEternalModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36634u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 100f, 6f, _startSec, _endSec, 0f, id: 36634u));
         }
     }
 }

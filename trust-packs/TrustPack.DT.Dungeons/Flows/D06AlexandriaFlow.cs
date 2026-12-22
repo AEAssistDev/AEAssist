@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.DtDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D06Alexandria（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D06Alexandria（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1199u, "d06alexandria", ContentFinderConditionId = 827u, MinLevel = 100, MaxLevel = 100, SupportsTrust = true, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D06AlexandriaFlow : DungeonFlowModule
 {
@@ -27,21 +27,64 @@ public sealed class D06AlexandriaFlow : DungeonFlowModule
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.22f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_1", new Vector3(811.226f, 40.369f, 765.591f), PullPolicy.NpcTankLead)
-            .AddPull("pull_2", new Vector3(791.308f, 33.485f, 733.51f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(852f, 0f, 849f), PullPolicy.NpcTankLead)
             .AddBoss<D061AntivirusXModule>("boss_1_d061antivirus_x", 16755u, SdkArenaBounds.Rect(new Vector2(852f, 823f), 22.5f, 17.5f, 0f), new Vector3(852f, 0f, 823f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d061antivirus_x")
-            .AddPull("pull_3", new Vector3(769.311f, 33.55f, 734.441f), PullPolicy.NpcTankLead)
-            .AddPull("pull_4", new Vector3(746.606f, 33.629f, 733.45f), PullPolicy.NpcTankLead)
+            .AddPull("pull_1", new Vector3(811.226f, 40.369f, 765.591f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(769.311f, 33.55f, 734.441f), PullPolicy.NpcTankLead)
+            .AddPull("pull_3", new Vector3(791.297f, 42.359f, 677.194f), PullPolicy.NpcTankLead)
             .AddBoss<D062AmalgamModule>("boss_2_d062amalgam", 16746u, SdkArenaBounds.Rect(new Vector2(-533f, -373f), 23f, 23f, 0f), new Vector3(-533f, 0f, -373f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d062amalgam")
-            .AddPull("pull_5", new Vector3(791.661f, 44.648f, 692.954f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(791.297f, 42.359f, 677.194f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_3", new Vector3(-759f, 0f, -626.5f), PullPolicy.NpcTankLead)
             .AddBoss<D063EliminatorModule>("boss_3_d063eliminator", 16846u, SdkArenaBounds.Rect(new Vector2(-759f, -648f), 15.5f, 15.5f, 0f), new Vector3(-759f, 0f, -648f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d063eliminator");
     }
 }

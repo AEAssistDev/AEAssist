@@ -80,7 +80,7 @@ public sealed class AFatherFirstModule : EncounterModule
 
     /// <summary>构造 AFatherFirst 副本机制模块并初始化场地边界与初始组件。</summary>
     public AFatherFirstModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 14.55f, 19.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 49f), 14.55f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -119,6 +119,7 @@ public sealed class AFatherFirstModule : EncounterModule
         private static readonly uint[] WatchedActions = [35421u, 35422u, 35423u, 35424u, 36390u, 36392u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -131,6 +132,7 @@ public sealed class AFatherFirstModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -143,6 +145,7 @@ public sealed class AFatherFirstModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -171,7 +174,7 @@ public sealed class AFatherFirstModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35421u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 30f, 1.571f, _startSec, _endSec, id: 35421u));
         }
     }
 
@@ -232,7 +235,7 @@ public sealed class AFatherFirstModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36409u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 36409u));
         }
     }
 }

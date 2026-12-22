@@ -109,7 +109,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
 
     /// <summary>构造 Ex7Suzaku 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex7SuzakuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -167,7 +167,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
             p.Timeout(131085u, 8f, "Tank swap");
             p.Timeout(131086u, 6.1f, "Frontal AOE");
             p.Timeout(131087u, 8f, "Panels");
-            p.CastStart(131088u, 13018u, 6f, "MesmerizingMelodyRuthlessRefrain").ActivateOnEnter(m => new Knockback(m, 13018u, 11f, true, false, true)).ActivateOnEnter(m => new Knockback(m, 13019u, 11f, true, true, false));
+            p.CastStart(131088u, 13018u, 6f, "MesmerizingMelodyRuthlessRefrain").ActivateOnEnter(m => new Knockback(m, 13018u, 11f, true, false, true)).ActivateOnEnter(m => new Knockback(m, 13019u, 11f, true, false, false));
             p.CastStart(131089u, 13028u, 7.2f, "Cast").ActivateOnEnter(m => new ForcedMarch(m, 0u, 0u, 0u, 0u, 12f));
             p.Timeout(131090u, 2.5f, "Forced march tethers");
             p.Timeout(131091u, 10.3f, "Forced march starts");
@@ -180,7 +180,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
             p.Timeout(131098u, 8f, "Tank swap");
             p.Timeout(131099u, 6.1f, "Frontal AOE");
             p.Timeout(131100u, 8f, "Panels");
-            p.CastStart(131101u, 13018u, 1.6f, "MesmerizingMelodyRuthlessRefrain").ActivateOnEnter(m => new Knockback(m, 13018u, 11f, true, false, true)).ActivateOnEnter(m => new Knockback(m, 13019u, 11f, true, true, false));
+            p.CastStart(131101u, 13018u, 1.6f, "MesmerizingMelodyRuthlessRefrain").ActivateOnEnter(m => new Knockback(m, 13018u, 11f, true, false, true)).ActivateOnEnter(m => new Knockback(m, 13019u, 11f, true, false, false));
             p.CastStart(131102u, 13023u, 1.4f, "Raidwide");
             p.CastStart(131103u, 13020u, 4f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 13022u, SdkHazardShape.Cone, 41f, 1.571f, 0f, 16)).ActivateOnEnter(m => new TankSwap(m, 13020u, 0u)).Terminal();
         });
@@ -271,7 +271,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13012u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 9f, _startSec, _endSec, id: 13012u));
         }
     }
 
@@ -390,7 +390,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13017u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3.5f, _startSec, _endSec, id: 13017u));
         }
     }
 
@@ -400,6 +400,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
         private static readonly uint[] WatchedOids = [9315u, 9314u, 9313u, 9312u, 9323u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -412,6 +413,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -424,6 +426,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -463,7 +466,7 @@ public sealed class Ex7SuzakuModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13026u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 21f, 0.785f, _startSec, _endSec, id: 13026u));
         }
     }
 }

@@ -66,7 +66,7 @@ public sealed class CE114OnTheHuntModule : EncounterModule
 
     /// <summary>构造 CE114OnTheHunt 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE114OnTheHuntModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 26f))
+        : base(SdkArenaBounds.Circle(new Vector2(636f, -54f), 26f))
     {
         OnInitializeComponents();
     }
@@ -99,6 +99,7 @@ public sealed class CE114OnTheHuntModule : EncounterModule
         private static readonly uint[] WatchedActions = [41402u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -111,6 +112,7 @@ public sealed class CE114OnTheHuntModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -123,6 +125,7 @@ public sealed class CE114OnTheHuntModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -151,7 +154,7 @@ public sealed class CE114OnTheHuntModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41402u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 28f, 6f, _startSec, _endSec, 0f, id: 41402u));
         }
     }
 
@@ -239,7 +242,7 @@ public sealed class CE114OnTheHuntModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41403u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 13f, _startSec, _endSec, id: 41403u));
         }
     }
 }

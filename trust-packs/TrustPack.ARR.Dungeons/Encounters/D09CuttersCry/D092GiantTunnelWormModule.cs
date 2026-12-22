@@ -43,7 +43,7 @@ public sealed class D092GiantTunnelWormModule : EncounterModule
 
     /// <summary>构造 D092GiantTunnelWorm 副本机制模块并初始化场地边界与初始组件。</summary>
     public D092GiantTunnelWormModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-143.49f, 155.02f), 27.87f, 27.53f, 0f))
     {
         OnInitializeComponents();
     }
@@ -123,7 +123,7 @@ public sealed class D092GiantTunnelWormModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44232u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 44232u));
         }
     }
 }

@@ -46,7 +46,7 @@ public sealed class D091SeekerOfSolitudeModule : EncounterModule
 
     /// <summary>构造 D091SeekerOfSolitude 副本机制模块并初始化场地边界与初始组件。</summary>
     public D091SeekerOfSolitudeModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 20.5f, 14.5f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 187f), 20.5f, 14.5f, 0f))
     {
         OnInitializeComponents();
     }

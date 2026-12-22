@@ -68,8 +68,8 @@ public sealed class D103GenbuModule : EncounterModule
         ActivateComponent(new SpreadFromIcon(this, 43u, 10194u, 8f, 3.1f));
         ActivateComponent(new UnavoidableDamage(this, 10195u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 10878u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 10195u, 10f, true, true, false));
-        ActivateComponent(new Knockback(this, 10878u, 10f, true, true, false));
+        ActivateComponent(new Knockback(this, 10195u, 10f, true, false, false));
+        ActivateComponent(new Knockback(this, 10878u, 10f, true, false, false));
         ActivateComponent(new ChelonianGateObstacleComp(this));
         ActivateComponent(new SinisterTideComp(this));
         ActivateComponent(new ShellShowerComp(this));

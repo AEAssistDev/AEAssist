@@ -40,7 +40,7 @@ public sealed class AlphaAlligatorModule : EncounterModule
 
     /// <summary>构造 AlphaAlligator 副本机制模块并初始化场地边界与初始组件。</summary>
     public AlphaAlligatorModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(412.745f, -110.995f), 24.045f, 29.605f, 0f))
     {
         OnInitializeComponents();
     }

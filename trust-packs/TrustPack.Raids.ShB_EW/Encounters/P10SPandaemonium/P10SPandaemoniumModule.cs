@@ -123,7 +123,7 @@ public sealed class P10SPandaemoniumModule : EncounterModule
 
     /// <summary>构造 P10SPandaemonium 副本机制模块并初始化场地边界与初始组件。</summary>
     public P10SPandaemoniumModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 13f, 15f, 0f))
     {
         OnInitializeComponents();
     }
@@ -153,7 +153,7 @@ public sealed class P10SPandaemoniumModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 34736u, SdkHazardShape.Rect, 50f, 3.5f, 0f, 16));
         ActivateComponent(new HarrowingHellComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 33418u, SdkHazardShape.Rect, 30f, 25f, 0f, 16));
-        ActivateComponent(new JadePassageComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 33420u, SdkHazardShape.Rect, 40f, 1f, 40f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 33430u, SdkHazardShape.Cone, 50f, 0.175f, 0f, 16));
         ActivateComponent(new PartedPlumesVoidzoneComp(this));
         ActivateComponent(new Knockback(this, 33416u, 15f, true, false, false));
@@ -403,79 +403,6 @@ public sealed class P10SPandaemoniumModule : EncounterModule
         }
     }
 
-    private sealed class JadePassageComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [33420u];
-        private static readonly uint[] WatchedOids = [16162u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public JadePassageComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33420u));
-        }
-    }
-
     private sealed class PartedPlumesVoidzoneComp : EncounterComponent
     {
         private bool _active;
@@ -506,7 +433,7 @@ public sealed class P10SPandaemoniumModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 9000u));
         }
     }
 }

@@ -88,7 +88,8 @@ public sealed class T05TwintaniaModule : EncounterModule
         ActivateComponent(new P2FireballComp(this));
         ActivateComponent(new P2ConflagrateComp(this));
         ActivateComponent(new P2AIComp(this));
-        ActivateComponent(new P3DivebombComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 1456u, SdkHazardShape.Rect, 35f, 6f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 1247u, SdkHazardShape.Rect, 35f, 6f, 0f, 16));
         ActivateComponent(new P3AddsComp(this));
         ActivateComponent(new CastCounter(this, 1248u));
         ActivateComponent(new P4TwistersComp(this));
@@ -107,7 +108,7 @@ public sealed class T05TwintaniaModule : EncounterModule
         {
             p.Timeout(65536u, 100f, "P1: adds and tankbusters until 85").ActivateOnEnter(m => new Cleave(m, 1240u, SdkHazardShape.Rect, 20f, 6f)).ActivateOnEnter(m => new CastCounter(m, 1458u)).ActivateOnEnter(m => new Voidzone(m, 6f, 2001150u, 1243u)).ActivateOnEnter(m => new P1AIComp(m));
             p.Timeout(65537u, 100f, "P2: fireballsconflags until 55").ActivateOnEnter(m => new P2FireballComp(m)).ActivateOnEnter(m => new P2ConflagrateComp(m)).ActivateOnEnter(m => new P2AIComp(m));
-            p.Timeout(65538u, 8f, "Disappear").ActivateOnEnter(m => new P3DivebombComp(m));
+            p.Timeout(65538u, 8f, "Disappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1456u, SdkHazardShape.Rect, 35f, 6f, 0f, 16));
             p.Timeout(65539u, 8f, "ComponentCondition");
             p.Timeout(65540u, 1.7f, "ComponentCondition");
             p.Timeout(65541u, 8f, "ComponentCondition");
@@ -355,67 +356,6 @@ public sealed class T05TwintaniaModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class P3DivebombComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [1456u, 1247u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public P3DivebombComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1456u));
         }
     }
 

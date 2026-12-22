@@ -61,7 +61,7 @@ public sealed class D060BiocultureNodeModule : EncounterModule
 
     /// <summary>构造 D060BiocultureNode 副本机制模块并初始化场地边界与初始组件。</summary>
     public D060BiocultureNodeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(27.71f, 214.435f), 33.08f, 50.535f, new Vector2(28.122f, 220.05f), 2.5f, 0f))
     {
         OnInitializeComponents();
     }

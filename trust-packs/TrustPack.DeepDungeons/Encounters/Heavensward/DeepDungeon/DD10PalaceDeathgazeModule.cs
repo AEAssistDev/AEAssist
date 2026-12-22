@@ -36,7 +36,7 @@ public sealed class DD10PalaceDeathgazeModule : EncounterModule
 
     /// <summary>构造 DD10PalaceDeathgaze 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD10PalaceDeathgazeModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-300f, -245f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -220f), 24.65f, 24.65f, new Vector2(-300f, -245f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

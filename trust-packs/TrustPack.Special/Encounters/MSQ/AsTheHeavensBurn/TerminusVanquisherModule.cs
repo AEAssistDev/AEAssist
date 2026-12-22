@@ -54,7 +54,7 @@ public sealed class TerminusVanquisherModule : EncounterModule
 
     /// <summary>构造 TerminusVanquisher 副本机制模块并初始化场地边界与初始组件。</summary>
     public TerminusVanquisherModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-260.28f, 80.73f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -67,7 +67,7 @@ public sealed class TerminusVanquisherModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 27012u, 4, "raidwide"));
         ActivateComponent(new Cleave(this, 27031u, SdkHazardShape.Cone, 10f, 1.047f));
         ActivateComponent(new SelfTargetedAoe(this, 26239u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 27030u, 10f, true, true, false));
+        ActivateComponent(new Knockback(this, 27030u, 10f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 27041u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 27040u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromCastTargets(this, 27038u, 6f));

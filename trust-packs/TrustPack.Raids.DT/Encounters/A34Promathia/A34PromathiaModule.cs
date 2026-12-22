@@ -139,7 +139,7 @@ public sealed class A34PromathiaModule : EncounterModule
         ActivateComponent(new AddsPriority(this, 19952u, 80));
         ActivateComponent(new SelfTargetedAoe(this, 50351u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50355u, SdkHazardShape.Rect, 7f, 3.5f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 50353u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Rect, 16f, 3f, 50353u));
         ActivateComponent(new Knockback(this, 50349u, 10f, true, false, false));
         ActivateComponent(new UnavoidableDamage(this, 50347u, 4, "raidwide"));
         ActivateComponent(new Knockback(this, 50347u, 15f, true, false, false));
@@ -223,7 +223,7 @@ public sealed class A34PromathiaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50323u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 13f, _startSec, _endSec, id: 50323u));
         }
     }
 
@@ -284,7 +284,7 @@ public sealed class A34PromathiaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50324u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 8f, 50f, _startSec, _endSec, id: 50324u));
         }
     }
 
@@ -452,7 +452,7 @@ public sealed class A34PromathiaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2.5f, _startSec, _endSec, id: 9000u));
         }
     }
 }

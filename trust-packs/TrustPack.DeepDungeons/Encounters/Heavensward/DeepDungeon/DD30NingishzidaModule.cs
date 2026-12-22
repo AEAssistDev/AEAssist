@@ -37,7 +37,7 @@ public sealed class DD30NingishzidaModule : EncounterModule
 
     /// <summary>构造 DD30Ningishzida 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD30NingishzidaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-299.312f, -261.765f), 20f, 1.325f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300.005f, -236.87f), 24.055f, 23.65f, new Vector2(-299.312f, -261.765f), 20f, 1.325f))
     {
         OnInitializeComponents();
     }
@@ -46,8 +46,8 @@ public sealed class DD30NingishzidaModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new Cleave(this, 6426u, SdkHazardShape.Cone, 10.8f, 0.785f));
-        ActivateComponent(new Voidzone(this, 6427f, 2002331u, 6427u));
-        ActivateComponent(new Voidzone(this, 6428f, 2002332u, 6428u));
+        ActivateComponent(new Voidzone(this, 6f, 2002331u, 6427u));
+        ActivateComponent(new Voidzone(this, 6f, 2002332u, 6428u));
         ActivateComponent(new SelfTargetedAoe(this, 6429u, SdkHazardShape.Donut, 50f, 5f, 0f, 16));
         ActivateComponent(new HintsComp(this));
     }

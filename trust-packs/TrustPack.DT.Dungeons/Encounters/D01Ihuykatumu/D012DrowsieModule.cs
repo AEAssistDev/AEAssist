@@ -66,7 +66,7 @@ public sealed class D012DrowsieModule : EncounterModule
 
     /// <summary>构造 D012Drowsie 副本机制模块并初始化场地边界与初始组件。</summary>
     public D012DrowsieModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(80f, 53f), 19.5f, 19.5f, new Vector2(80f, 74f), 20f, 2.15f))
     {
         OnInitializeComponents();
     }

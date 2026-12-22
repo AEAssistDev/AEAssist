@@ -56,7 +56,7 @@ public sealed class VaultWindSpiritModule : EncounterModule
 
     /// <summary>构造 VaultWindSpirit 副本机制模块并初始化场地边界与初始组件。</summary>
     public VaultWindSpiritModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -69,7 +69,7 @@ public sealed class VaultWindSpiritModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 43622u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43624u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43625u, SdkHazardShape.Rect, 60f, 20f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 4f, true, 0u, 43623u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 4f, false, 0u, 43623u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 43626u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 32302u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32301u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));

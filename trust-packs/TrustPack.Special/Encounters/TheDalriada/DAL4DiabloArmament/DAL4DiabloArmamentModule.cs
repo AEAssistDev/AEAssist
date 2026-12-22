@@ -101,7 +101,7 @@ public sealed class DAL4DiabloArmamentModule : EncounterModule
 
     /// <summary>构造 DAL4DiabloArmament 副本机制模块并初始化场地边界与初始组件。</summary>
     public DAL4DiabloArmamentModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-720f, -760f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -110,7 +110,10 @@ public sealed class DAL4DiabloArmamentModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new ArenaChangeComp(this));
-        ActivateComponent(new RuinousPseudoomenComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 23712u, SdkHazardShape.Rect, 100f, 12f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24911u, SdkHazardShape.Rect, 100f, 12f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24995u, SdkHazardShape.Rect, 100f, 12f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24908u, SdkHazardShape.Rect, 100f, 12f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 23732u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 23751u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 25028u, 4, "raidwide"));
@@ -118,7 +121,7 @@ public sealed class DAL4DiabloArmamentModule : EncounterModule
         ActivateComponent(new Exaflare(this, 10f, 23744u, 23745u, 10f, 1.1f, 5));
         ActivateComponent(new AetheroplasmComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 23726u, SdkHazardShape.Rect, 100f, 3f, 0f, 16));
-        ActivateComponent(new Knockback(this, 23747u, 30f, true, true, false));
+        ActivateComponent(new Knockback(this, 23747u, 30f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 23746u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23718u, SdkHazardShape.Rect, 60f, 11f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23719u, SdkHazardShape.Rect, 60f, 11f, 0f, 16));
@@ -137,7 +140,7 @@ public sealed class DAL4DiabloArmamentModule : EncounterModule
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 70f, 2f, false, 23u, 23740u, 5.1f));
         ActivateComponent(new WildCharge(this, 23741u, 4f, 70f));
         ActivateComponent(new StayMove(this, 2657u, 0u, 0u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 70f, 4f, true, 230u, 23749u, 5.9f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 70f, 4f, false, 230u, 23749u, 5.9f));
     }
 
     /// <inheritdoc />
@@ -208,80 +211,7 @@ public sealed class DAL4DiabloArmamentModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23711u));
-        }
-    }
-
-    private sealed class RuinousPseudoomenComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23712u, 24911u, 24995u, 24908u];
-        private static readonly uint[] WatchedOids = [2011608u, 2011607u, 2011606u, 2011609u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public RuinousPseudoomenComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23712u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 17f, 30f, _startSec, _endSec, id: 23711u));
         }
     }
 

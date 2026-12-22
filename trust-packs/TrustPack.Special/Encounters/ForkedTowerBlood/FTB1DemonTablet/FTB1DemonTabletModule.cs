@@ -125,11 +125,13 @@ public sealed class FTB1DemonTabletModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 41812u, SdkHazardShape.Rect, 6f, 15f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 0u, 41736u, 5.1f));
         ActivateComponent(new Towers(this, 41720u, 4f, 4, 8));
-        ActivateComponent(new LacunateStreamComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 41730u, SdkHazardShape.Rect, 34f, 15f, 3f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 41729u, SdkHazardShape.Rect, 34f, 15f, 3f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 41726u, SdkHazardShape.Rect, 34f, 15f, 3f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 41731u, SdkHazardShape.Cone, 37f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 41732u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 41733u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41702u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 43f, 0f, false, 0u, 41702u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Knockback(this, 41703u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 41704u, 15f, true, false, false));
@@ -154,16 +156,16 @@ public sealed class FTB1DemonTabletModule : EncounterModule
             p.Timeout(65539u, 8f, "Tankbusters").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 5f, 0f, true, 0u, 41736u, 5.1f));
             p.Timeout(65540u, 8f, "Rect AOEs  maybe Knockback").ActivateOnEnter(m => new SelfTargetedAoe(m, 41717u, SdkHazardShape.Rect, 30f, 15f, 0f, 16)).ActivateOnEnter(m => new Towers(m, 41720u, 4f, 4, 8)).ActivateOnEnter(m => new Knockback(m, 43794u, 25f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43293u, SdkHazardShape.Rect, 15f, 15f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41812u, SdkHazardShape.Rect, 6f, 15f, 0f, 16));
             p.Timeout(65541u, 4.5f, "Towers resolve");
-            p.Timeout(65542u, 8f, "Boss rotates 1").ActivateOnEnter(m => new LacunateStreamComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41731u, SdkHazardShape.Cone, 37f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41732u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
+            p.Timeout(65542u, 8f, "Boss rotates 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 41730u, SdkHazardShape.Rect, 34f, 15f, 3f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41731u, SdkHazardShape.Cone, 37f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41732u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
             p.Timeout(65543u, 12.1f, "Boss rotates 2");
             p.Timeout(65544u, 4.2f, "Half-room cleave start");
             p.Timeout(65545u, 4.2f, "Half-room cleave end");
-            p.Timeout(65546u, 8f, "Baited meteors appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41702u, 5.1f));
+            p.Timeout(65546u, 8f, "Baited meteors appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 43f, 0f, false, 0u, 41702u, 5.1f));
             p.Timeout(65547u, 10.5f, "Rect AOEs  maybe Knockback").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41717u, SdkHazardShape.Rect, 30f, 15f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 43794u, 25f, true, false, false)).ActivateOnEnter(m => new Knockback(m, 41703u, 15f, true, false, false)).ActivateOnEnter(m => new SelfTargetedAoe(m, 43293u, SdkHazardShape.Rect, 15f, 15f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41812u, SdkHazardShape.Rect, 6f, 15f, 0f, 16));
             p.Timeout(65548u, 1.7f, "Baits resolve").ActivateOnEnter(m => new SelfTargetedAoe(m, 41702u, SdkHazardShape.Circle, 43f, 0f, 0f, 16));
             p.Timeout(65549u, 5f, "Knockback stacks resolve");
             p.Timeout(65550u, 7f, "Comet AOEs resolve");
-            p.Timeout(65551u, 8f, "Boss rotates 1").ActivateOnEnter(m => new LacunateStreamComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41731u, SdkHazardShape.Cone, 37f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41732u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
+            p.Timeout(65551u, 8f, "Boss rotates 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 41730u, SdkHazardShape.Rect, 34f, 15f, 3f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41731u, SdkHazardShape.Cone, 37f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41732u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
             p.Timeout(65552u, 12.1f, "Boss rotates 2");
             p.Timeout(65553u, 4.2f, "Half-room cleave start");
             p.Timeout(65554u, 4.2f, "Half-room cleave end");
@@ -175,11 +177,11 @@ public sealed class FTB1DemonTabletModule : EncounterModule
             p.Timeout(65560u, 3.5f, "Levitation buffs");
             p.Timeout(65561u, 5.7f, "Towers resolve");
             p.Timeout(65562u, 6.4f, "Circle AOEs").ActivateOnEnter(m => new SelfTargetedAoe(m, 41709u, SdkHazardShape.Circle, 18f, 0f, 0f, 16));
-            p.Timeout(65563u, 8f, "Boss rotates 1").ActivateOnEnter(m => new LacunateStreamComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41731u, SdkHazardShape.Cone, 37f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41732u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
+            p.Timeout(65563u, 8f, "Boss rotates 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 41730u, SdkHazardShape.Rect, 34f, 15f, 3f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41731u, SdkHazardShape.Cone, 37f, 0.785f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 41732u, SdkHazardShape.Rect, 33f, 1.5f, 0f, 16));
             p.Timeout(65564u, 12.1f, "Boss rotates 2");
             p.Timeout(65565u, 4.2f, "Half-room cleave start");
             p.Timeout(65566u, 4.2f, "Half-room cleave end");
-            p.Timeout(65567u, 8f, "Baited meteors appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 41702u, 5.1f)).Terminal();
+            p.Timeout(65567u, 8f, "Baited meteors appear").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 43f, 0f, false, 0u, 41702u, 5.1f)).Terminal();
         });
         return builder.Build();
     }
@@ -215,67 +217,6 @@ public sealed class FTB1DemonTabletModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class LacunateStreamComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [41730u, 41729u, 41726u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public LacunateStreamComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41730u));
         }
     }
 
@@ -336,7 +277,7 @@ public sealed class FTB1DemonTabletModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41707u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 41707u));
         }
     }
 }

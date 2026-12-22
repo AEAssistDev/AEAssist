@@ -7,13 +7,16 @@ namespace AEAssist4.TrustScriptGen.Extract;
 
 /// <summary>
 /// 旧版 TrustConfig JSON 离线语义抽取器（71 份旧配置 / 38 Territory）：
-/// 仅抽取 Boss 房边界、黑白名单技能、拉怪聚怪意图与机关交互意图；
-/// 严格 100% 剔除全部 SetPos、|Y| &gt;= 200 高空/地底坐标、内联 C# 脚本与旧版 BossTriggerLines。
+/// 仅抽取 Boss 房边界、黑白名单技能与单条最佳干净路径的分段拉怪聚怪意图；
+/// 严格 100% 剔除全部 SetPos、|Y| &gt;= 200 高空/地底坐标、内联 C# 脚本、DataId==0 空交互与旧版 BossTriggerLines。
 /// </summary>
 public sealed class LegacyTrustConfigExtractor
 {
     /// <summary>高空/地底异常坐标剔除阈值（雅尔姆）。</summary>
     public const float DisallowedAltitudeThreshold = 200f;
+
+    /// <summary>相邻拉怪聚怪点最小水平间距（小于 8y 视为冗余路点直接合并过滤）。</summary>
+    public const float MinPullSpacingYalms = 8f;
 
     private static readonly Regex FileLevelPrefixRegex = new(@"^(\d{2,3})", RegexOptions.Compiled);
 
@@ -23,6 +26,16 @@ public sealed class LegacyTrustConfigExtractor
     public LegacyTrustConfigExtractor(string trustConfigRoot)
     {
         _trustConfigRoot = trustConfigRoot;
+    }
+
+    private sealed class CandidateRoute
+    {
+        public string FileName = string.Empty;
+        public int Score;
+        public List<List<Vec3Ir>> PullSegments = [];
+        public List<LegacyBossAreaIr> BossAreas = [];
+        public List<LegacyInteractIntentIr> Interacts = [];
+        public Vec3Ir? EntrancePos;
     }
 
     /// <summary>扫描目录并抽取净化后的旧版副本语义 IR。</summary>
@@ -38,6 +51,7 @@ public sealed class LegacyTrustConfigExtractor
         Array.Sort(files, StringComparer.OrdinalIgnoreCase);
 
         var byTerritory = new Dictionary<uint, LegacyDungeonIr>();
+        var bestRouteByTerritory = new Dictionary<uint, CandidateRoute>();
 
         foreach (var file in files)
         {
@@ -78,16 +92,25 @@ public sealed class LegacyTrustConfigExtractor
                 if (fileName.Contains("一波", StringComparison.Ordinal))
                     ir.PrefersWallToWall = true;
 
-                // 1. 抽取黑白名单与需规避技能
+                // 1. 合并黑白名单与需规避技能（多配置并集更全）
                 ExtractSpellIds(root["NeedAddDangerAreaList"], ir.WhitelistActionIds);
                 ExtractSpellIds(root["NeedIgnoreWhenAutoAddDangerArea"], ir.BlacklistActionIds);
                 ExtractSpellIds(root["MonsterSpellNeedAvoidList"], ir.AvoidSpellActionIds);
 
                 // 2. 强制计数并丢弃 BossTriggerLines
+                var fileDiscardedSetPos = 0;
+                var fileDiscardedHighY = 0;
+                var fileDiscardedScripts = 0;
                 if (root["BossTriggerLines"] is JsonArray triggerArr && triggerArr.Count > 0)
-                    ir.DiscardedSetPosCount += triggerArr.Count;
+                    fileDiscardedSetPos += triggerArr.Count;
 
-                // 3. 遍历 AllSteps：丢弃内联 C# 与 |Y|>=200，抽取合法拉怪/交互/Boss 区域语义
+                // 3. 单独解析本文件的有序分段路径（不与其他文件拼接导致坐标跳跃！）
+                var candidate = new CandidateRoute { FileName = fileName };
+                var currentSeg = new List<Vec3Ir>();
+                candidate.PullSegments.Add(currentSeg);
+                var cleanBattleCount = 0;
+                var cleanBossCount = 0;
+
                 if (root["AllSteps"] is JsonArray steps)
                 {
                     foreach (var stepNode in steps)
@@ -102,7 +125,7 @@ public sealed class LegacyTrustConfigExtractor
                         if (actionTypeName.Contains("Script", StringComparison.OrdinalIgnoreCase) ||
                             actionData?.ContainsKey("ScriptOrigin") == true)
                         {
-                            ir.DiscardedInlineScriptCount++;
+                            fileDiscardedScripts++;
                             continue;
                         }
 
@@ -110,7 +133,7 @@ public sealed class LegacyTrustConfigExtractor
                         var hasPos = TryReadVec3(stepObj["TargetPos"], out var pos);
                         if (hasPos && MathF.Abs(pos.Y) >= DisallowedAltitudeThreshold)
                         {
-                            ir.DiscardedHighAltitudeCount++;
+                            fileDiscardedHighY++;
                             continue;
                         }
 
@@ -118,58 +141,101 @@ public sealed class LegacyTrustConfigExtractor
                         var stepText = stepObj.ToJsonString();
                         if (stepText.Contains("SetPos", StringComparison.OrdinalIgnoreCase))
                         {
-                            ir.DiscardedSetPosCount++;
+                            fileDiscardedSetPos++;
                             continue;
                         }
 
+                        if (hasPos && candidate.EntrancePos is null)
+                            candidate.EntrancePos = pos;
+
                         if (actionTypeName.Contains("AgainstBoss", StringComparison.OrdinalIgnoreCase))
                         {
-                            var bossIdx = (int)(ReadUInt(actionData, "BossIndex") ?? (uint)ir.BossAreas.Count);
+                            cleanBossCount++;
+                            var bossIdx = (int)(ReadUInt(actionData, "BossIndex") ?? (uint)candidate.BossAreas.Count);
                             if (actionData?["BossAreas"] is JsonArray bossAreas && bossAreas.Count > 0)
                             {
                                 foreach (var ba in bossAreas)
                                 {
                                     if (ba is not JsonObject baObj)
                                         continue;
-                                    if (TryReadVec3(baObj["Center"] ?? baObj["Position"] ?? baObj["Pos"], out var center))
+                                    var areaShape = baObj["AreaShape"] as JsonObject;
+                                    if (TryReadVec3(baObj["Center"] ?? baObj["Position"] ?? baObj["Pos"] ?? areaShape?["Origin"], out var center))
                                     {
                                         if (MathF.Abs(center.Y) >= DisallowedAltitudeThreshold)
                                         {
-                                            ir.DiscardedHighAltitudeCount++;
+                                            fileDiscardedHighY++;
                                             continue;
                                         }
-                                        var r = ReadFloat(baObj, "Radius") ?? 18f;
-                                        AddBossAreaIfDistinct(ir.BossAreas, bossIdx, center, Math.Clamp(r, 8f, 40f));
+                                        var r = ReadFloat(baObj, "Radius") ?? ReadFloat(areaShape, "Radius") ?? 18f;
+                                        AddBossAreaIfDistinct(candidate.BossAreas, bossIdx, center, Math.Clamp(r, 8f, 40f));
                                     }
                                 }
                             }
                             else if (hasPos)
                             {
-                                AddBossAreaIfDistinct(ir.BossAreas, bossIdx, pos, 18f);
+                                AddBossAreaIfDistinct(candidate.BossAreas, bossIdx, pos, 18f);
                             }
+
+                            // 结束当前 Boss 前波次段，开启下一 Boss 前波次段
+                            currentSeg = [];
+                            candidate.PullSegments.Add(currentSeg);
                         }
                         else if (actionTypeName.Contains("InteractWithUnit", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (hasPos)
+                            // 仅保留拥有明确静态 DataId 的交互点；旧配置仅含中文 UnitName（DataId==0）一律过滤
+                            var dataId = ReadUInt(actionData, "DataId") ?? ReadUInt(actionData, "UnitDataId") ?? 0u;
+                            if (hasPos && dataId != 0u)
                             {
                                 var needYes = actionData?["NeedYes"]?.GetValue<bool>() ?? false;
-                                AddInteractIfDistinct(ir.InteractIntents, pos, needYes);
+                                AddInteractIfDistinct(candidate.Interacts, dataId, pos, needYes);
                             }
                         }
                         else if (actionTypeName.Contains("BattleWithMonster", StringComparison.OrdinalIgnoreCase) ||
                                  actionTypeName.Contains("WaitForNpc", StringComparison.OrdinalIgnoreCase))
                         {
-                            // 将有效清怪节点抽象为干净的拉怪聚怪语义点（而非 SetPos 逐点瞬移）
                             if (hasPos)
-                                AddPullIfDistinct(ir.PullPositions, pos);
+                            {
+                                if (actionTypeName.Contains("BattleWithMonster", StringComparison.OrdinalIgnoreCase))
+                                    cleanBattleCount++;
+
+                                // 剔除团灭回入口兜底步骤（进入后续 Boss 段后坐标突然跳回入口 15y 内）
+                                if (candidate.PullSegments.Count > 1 &&
+                                    candidate.EntrancePos is not null &&
+                                    DistSqXZ(pos, candidate.EntrancePos) < 225f)
+                                {
+                                    continue;
+                                }
+
+                                AddPullIfSpaced(currentSeg, pos, MinPullSpacingYalms);
+                            }
                         }
                         else
                         {
-                            // 其余纯等待/切图类步进记为丢弃的旧步进，不直接照搬
-                            ir.DiscardedSetPosCount++;
+                            fileDiscardedSetPos++;
                         }
                     }
                 }
+
+                ir.DiscardedSetPosCount += fileDiscardedSetPos;
+                ir.DiscardedHighAltitudeCount += fileDiscardedHighY;
+                ir.DiscardedInlineScriptCount += fileDiscardedScripts;
+
+                // 计算本文件作为该副本主路线来源的洁净度评分
+                var totalPulls = candidate.PullSegments.Sum(s => s.Count);
+                var score = (cleanBossCount * 20) + (Math.Min(cleanBattleCount, 12) * 5) + Math.Min(totalPulls, 12) * 2
+                            - (fileDiscardedSetPos * 2) - fileDiscardedHighY - (fileDiscardedScripts * 10);
+                if (fileName.Contains("正攻", StringComparison.Ordinal)) score += 45;
+                if (fileName.Contains("TDH", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.Contains("TND", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.Contains("THD", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.Contains("亲信", StringComparison.Ordinal))
+                    score += 20;
+                if (totalPulls == 0 && cleanBossCount == 0)
+                    score -= 100;
+                candidate.Score = score;
+
+                if (!bestRouteByTerritory.TryGetValue(terrId, out var prevBest) || candidate.Score > prevBest.Score)
+                    bestRouteByTerritory[terrId] = candidate;
             }
             catch (Exception ex)
             {
@@ -177,13 +243,37 @@ public sealed class LegacyTrustConfigExtractor
             }
         }
 
-        // 限制每个副本保留精炼的代表性拉怪点与交互点（最多 10 波 / 6 交互），保证流程图清晰
-        foreach (var ir in byTerritory.Values)
+        // 将单条最佳干净路径写入 IR，并过滤落在 Boss 场地内部或 <8y 冗余点
+        foreach (var (terrId, ir) in byTerritory)
         {
-            if (ir.PullPositions.Count > 10)
-                ir.PullPositions = SampleEvenly(ir.PullPositions, 10);
-            if (ir.InteractIntents.Count > 6)
-                ir.InteractIntents = ir.InteractIntents.Take(6).ToList();
+            if (bestRouteByTerritory.TryGetValue(terrId, out var best))
+            {
+                ir.BossAreas = best.BossAreas;
+                ir.InteractIntents = best.Interacts.Where(i => i.DataId != 0u).Take(6).ToList();
+
+                var cleanedSegments = new List<List<Vec3Ir>>(best.PullSegments.Count);
+                var flatPulls = new List<Vec3Ir>();
+                foreach (var seg in best.PullSegments)
+                {
+                    var cleanedSeg = new List<Vec3Ir>();
+                    foreach (var p in seg)
+                    {
+                        if (IsInsideAnyBossArea(p, ir.BossAreas))
+                            continue;
+                        if (cleanedSeg.Count > 0 && DistSqXZ(cleanedSeg[^1], p) < MinPullSpacingYalms * MinPullSpacingYalms)
+                            continue;
+                        cleanedSeg.Add(p);
+                    }
+                    if (cleanedSeg.Count > 3)
+                        cleanedSeg = SampleEvenly(cleanedSeg, 3);
+                    cleanedSegments.Add(cleanedSeg);
+                    flatPulls.AddRange(cleanedSeg);
+                }
+
+                ir.PullSegments = cleanedSegments;
+                ir.PullPositions = flatPulls;
+            }
+
             ir.WhitelistActionIds.Sort();
             ir.BlacklistActionIds.Sort();
             ir.AvoidSpellActionIds.Sort();
@@ -198,6 +288,24 @@ public sealed class LegacyTrustConfigExtractor
             if (d.TerritoryId != 0u && legacyTerrSet.Contains(d.TerritoryId))
                 d.HasLegacyConfig = true;
         }
+    }
+
+    private static bool IsInsideAnyBossArea(Vec3Ir p, List<LegacyBossAreaIr> areas)
+    {
+        foreach (var ba in areas)
+        {
+            var r = ba.Radius + 2f;
+            if (DistSqXZ(p, ba.Center) <= r * r)
+                return true;
+        }
+        return false;
+    }
+
+    private static float DistSqXZ(Vec3Ir a, Vec3Ir b)
+    {
+        var dx = a.X - b.X;
+        var dz = a.Z - b.Z;
+        return (dx * dx) + (dz * dz);
     }
 
     private static void ExtractSpellIds(JsonNode? arrNode, List<uint> target)
@@ -265,37 +373,34 @@ public sealed class LegacyTrustConfigExtractor
         return null;
     }
 
-    private static void AddPullIfDistinct(List<Vec3Ir> list, Vec3Ir pos)
+    private static void AddPullIfSpaced(List<Vec3Ir> list, Vec3Ir pos, float minDist)
     {
+        var minDistSq = minDist * minDist;
         foreach (var existing in list)
         {
-            var dx = existing.X - pos.X;
-            var dz = existing.Z - pos.Z;
-            if ((dx * dx) + (dz * dz) < 225f) // 15y 内去重聚合为同一波次聚怪点
+            if (DistSqXZ(existing, pos) < minDistSq)
                 return;
         }
         list.Add(pos);
     }
 
-    private static void AddInteractIfDistinct(List<LegacyInteractIntentIr> list, Vec3Ir pos, bool requiresYesNo)
+    private static void AddInteractIfDistinct(List<LegacyInteractIntentIr> list, uint dataId, Vec3Ir pos, bool requiresYesNo)
     {
+        if (dataId == 0u)
+            return;
         foreach (var existing in list)
         {
-            var dx = existing.Position.X - pos.X;
-            var dz = existing.Position.Z - pos.Z;
-            if ((dx * dx) + (dz * dz) < 36f) // 6y 内去重
+            if (existing.DataId == dataId && DistSqXZ(existing.Position, pos) < 36f)
                 return;
         }
-        list.Add(new LegacyInteractIntentIr { Position = pos, RequiresYesNo = requiresYesNo });
+        list.Add(new LegacyInteractIntentIr { DataId = dataId, Position = pos, RequiresYesNo = requiresYesNo });
     }
 
     private static void AddBossAreaIfDistinct(List<LegacyBossAreaIr> list, int bossIndex, Vec3Ir center, float radius)
     {
         foreach (var existing in list)
         {
-            var dx = existing.Center.X - center.X;
-            var dz = existing.Center.Z - center.Z;
-            if ((dx * dx) + (dz * dz) < 100f)
+            if (DistSqXZ(existing.Center, center) < 100f)
                 return;
         }
         list.Add(new LegacyBossAreaIr { BossIndex = bossIndex, Center = center, Radius = radius });

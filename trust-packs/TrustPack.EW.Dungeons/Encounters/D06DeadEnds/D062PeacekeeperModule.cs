@@ -51,7 +51,7 @@ public sealed class D062PeacekeeperModule : EncounterModule
 
     /// <summary>构造 D062Peacekeeper 副本机制模块并初始化场地边界与初始组件。</summary>
     public D062PeacekeeperModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-105f, -190f), 20f, 1.1f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-105f, -210f), 19.406f, 19.406f, new Vector2(-105f, -190f), 20f, 1.1f))
     {
         OnInitializeComponents();
     }
@@ -66,7 +66,7 @@ public sealed class D062PeacekeeperModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 25927u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 25934u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 28352u, SdkHazardShape.Rect, 20f, 2f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 46f, 5f, true, 0u, 25935u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 46f, 5f, false, 0u, 25935u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 25936u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 25931u, 4, "raidwide"));
         ActivateComponent(new Knockback(this, 25931u, 11f, true, false, false));
@@ -140,7 +140,7 @@ public sealed class D062PeacekeeperModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 25936u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 16f, 20f, _startSec, _endSec, id: 25936u));
         }
     }
 }

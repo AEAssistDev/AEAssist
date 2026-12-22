@@ -40,7 +40,7 @@ public sealed class DD90TheGodmotherModule : EncounterModule
 
     /// <summary>构造 DD90TheGodmother 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD90TheGodmotherModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-298.763f, -261.119f), 20f, 1.55f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -236f), 24.5f, 24.5f, new Vector2(-298.763f, -261.119f), 20f, 1.55f))
     {
         OnInitializeComponents();
     }
@@ -211,7 +211,7 @@ public sealed class DD90TheGodmotherModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7106u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6.6f, _startSec, _endSec, id: 7106u));
         }
     }
 }

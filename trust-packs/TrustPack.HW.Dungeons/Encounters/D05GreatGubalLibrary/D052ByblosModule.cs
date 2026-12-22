@@ -56,7 +56,7 @@ public sealed class D052ByblosModule : EncounterModule
 
     /// <summary>构造 D052Byblos 副本机制模块并初始化场地边界与初始组件。</summary>
     public D052ByblosModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(177.78f, 27.11f), 24.37f, 23.85f, 0f))
     {
         OnInitializeComponents();
     }

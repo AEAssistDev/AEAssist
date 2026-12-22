@@ -37,7 +37,7 @@ public sealed class DD130AlfardModule : EncounterModule
 
     /// <summary>构造 DD130Alfard 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD130AlfardModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-300.02f, -235.345f), 24.74f, 24.305f, 0f))
     {
         OnInitializeComponents();
     }
@@ -46,8 +46,8 @@ public sealed class DD130AlfardModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new Cleave(this, 7138u, SdkHazardShape.Cone, 10.8f, 0.785f));
-        ActivateComponent(new Voidzone(this, 7139f, 2002331u, 7139u));
-        ActivateComponent(new Voidzone(this, 7140f, 2002332u, 7140u));
+        ActivateComponent(new Voidzone(this, 6f, 2002331u, 7139u));
+        ActivateComponent(new Voidzone(this, 6f, 2002332u, 7140u));
         ActivateComponent(new SelfTargetedAoe(this, 7141u, SdkHazardShape.Donut, 50f, 5f, 0f, 16));
         ActivateComponent(new HintsComp(this));
     }

@@ -108,6 +108,7 @@ public sealed class A13CuchulainnModule : EncounterModule
         private static readonly uint[] WatchedActions = [5174u, 5175u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -120,6 +121,7 @@ public sealed class A13CuchulainnModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -132,6 +134,7 @@ public sealed class A13CuchulainnModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -160,7 +163,7 @@ public sealed class A13CuchulainnModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5174u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 25f, 0.785f, _startSec, _endSec, id: 5174u));
         }
     }
 
@@ -221,7 +224,7 @@ public sealed class A13CuchulainnModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5184u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 5184u));
         }
     }
 

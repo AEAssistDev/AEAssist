@@ -47,7 +47,7 @@ public sealed class D181LeightonwardModule : EncounterModule
 
     /// <summary>构造 D181Leightonward 副本机制模块并初始化场地边界与初始组件。</summary>
     public D181LeightonwardModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(157.95f, 255.7f), 24.95f, 24.6f, 0f))
     {
         OnInitializeComponents();
     }
@@ -143,7 +143,7 @@ public sealed class D181LeightonwardModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7219u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 7219u));
         }
     }
 }

@@ -51,7 +51,7 @@ public sealed class D163AnantabogaModule : EncounterModule
 
     /// <summary>构造 D163Anantaboga 副本机制模块并初始化场地边界与初始组件。</summary>
     public D163AnantabogaModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 25f, 25f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(10f, 0f), 25f, 25f, 0f))
     {
         OnInitializeComponents();
     }

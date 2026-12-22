@@ -42,7 +42,7 @@ public sealed class D013DennTheOrcatoothedModule : EncounterModule
 
     /// <summary>构造 D013DennTheOrcatoothed 副本机制模块并初始化场地边界与初始组件。</summary>
     public D013DennTheOrcatoothedModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-320.225f, 327.335f), 39.835f, 48.115f, 0f))
     {
         OnInitializeComponents();
     }

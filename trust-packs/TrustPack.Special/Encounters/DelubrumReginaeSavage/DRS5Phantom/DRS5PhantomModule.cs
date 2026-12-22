@@ -55,7 +55,7 @@ public sealed class DRS5PhantomModule : EncounterModule
 
     /// <summary>构造 DRS5Phantom 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRS5PhantomModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(202f, -374f), 23.5f, 29.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -65,7 +65,8 @@ public sealed class DRS5PhantomModule : EncounterModule
     {
         ActivateComponent(new ArenaChangeComp(this));
         ActivateComponent(new CastCounter(this, 23350u));
-        ActivateComponent(new CreepingMiasmaComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 22452u, SdkHazardShape.Rect, 50f, 6f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 22453u, SdkHazardShape.Rect, 50f, 6f, 0f, 16));
         ActivateComponent(new Exaflare(this, 8f, 22454u, 22455u, 6f, 1.6f, 8));
         ActivateComponent(new Exaflare(this, 19f, 22456u, 22457u, 6f, 1.6f, 8));
         ActivateComponent(new MiasmaCounterComp(this));
@@ -81,10 +82,10 @@ public sealed class DRS5PhantomModule : EncounterModule
         {
             p.CastStart(65536u, 22461u, 4f, "Cast");
             p.Timeout(65537u, 0.7f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 23350u));
-            p.CastStart(65538u, 22450u, 3f, "Cast").ActivateOnEnter(m => new CreepingMiasmaComp(m)).ActivateOnEnter(m => new Exaflare(m, 8f, 22454u, 22455u, 6f, 1.6f, 8)).ActivateOnEnter(m => new Exaflare(m, 19f, 22456u, 22457u, 6f, 1.6f, 8)).ActivateOnEnter(m => new MiasmaCounterComp(m));
+            p.CastStart(65538u, 22450u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 22452u, SdkHazardShape.Rect, 50f, 6f, 0f, 16)).ActivateOnEnter(m => new Exaflare(m, 8f, 22454u, 22455u, 6f, 1.6f, 8)).ActivateOnEnter(m => new Exaflare(m, 19f, 22456u, 22457u, 6f, 1.6f, 8)).ActivateOnEnter(m => new MiasmaCounterComp(m));
             p.Timeout(65539u, 7.1f, "Miasma start");
             p.Timeout(65540u, 22.2f, "Miasma resolve");
-            p.CastStart(65541u, 22450u, 3f, "Cast").ActivateOnEnter(m => new CreepingMiasmaComp(m)).ActivateOnEnter(m => new Exaflare(m, 8f, 22454u, 22455u, 6f, 1.6f, 8)).ActivateOnEnter(m => new Exaflare(m, 19f, 22456u, 22457u, 6f, 1.6f, 8)).ActivateOnEnter(m => new MiasmaCounterComp(m));
+            p.CastStart(65541u, 22450u, 3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 22452u, SdkHazardShape.Rect, 50f, 6f, 0f, 16)).ActivateOnEnter(m => new Exaflare(m, 8f, 22454u, 22455u, 6f, 1.6f, 8)).ActivateOnEnter(m => new Exaflare(m, 19f, 22456u, 22457u, 6f, 1.6f, 8)).ActivateOnEnter(m => new MiasmaCounterComp(m));
             p.Timeout(65542u, 7.1f, "Miasma start");
             p.Timeout(65543u, 22.2f, "Miasma resolve");
             p.CastStart(65544u, 22464u, 3f, "Cast");
@@ -140,67 +141,6 @@ public sealed class DRS5PhantomModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class CreepingMiasmaComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [22452u, 22453u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public CreepingMiasmaComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 22452u));
         }
     }
 

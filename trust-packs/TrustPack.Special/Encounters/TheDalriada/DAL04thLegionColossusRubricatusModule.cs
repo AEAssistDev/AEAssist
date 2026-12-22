@@ -36,7 +36,7 @@ public sealed class DAL04thLegionColossusRubricatusModule : EncounterModule
 
     /// <summary>构造 DAL04thLegionColossusRubricatus 副本机制模块并初始化场地边界与初始组件。</summary>
     public DAL04thLegionColossusRubricatusModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(650f, -546.1f), 18.81f, 18.51f, 0f))
     {
         OnInitializeComponents();
     }

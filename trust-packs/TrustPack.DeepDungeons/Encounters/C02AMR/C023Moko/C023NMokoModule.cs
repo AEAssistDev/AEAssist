@@ -168,7 +168,7 @@ public sealed class C023NMokoModule : EncounterModule
 
     /// <summary>构造 C023NMoko 副本机制模块并初始化场地边界与初始组件。</summary>
     public C023NMokoModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-200f, 0f), 24.5f, 24.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -176,14 +176,14 @@ public sealed class C023NMokoModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 34275u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 34317u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.785f, false, 0u, 34275u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.785f, false, 0u, 34317u, 5.1f));
         ActivateComponent(new C023SMokoComp(this));
         ActivateComponent(new ArenaChangeComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 34260u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34307u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34261u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34308u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34260u, SdkHazardShape.Donut, 40f, 6f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34307u, SdkHazardShape.Donut, 40f, 6f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34261u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34308u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
         ActivateComponent(new UpwellComp(this));
         ActivateComponent(new C023NMokoStatesComp(this));
         ActivateComponent(new C023SMokoStatesComp(this));
@@ -194,10 +194,10 @@ public sealed class C023NMokoModule : EncounterModule
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 0u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 34257u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 34304u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34258u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34305u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34259u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 34306u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34258u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34305u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 34259u, SdkHazardShape.Rect, 60f, 15f, 0f, 2));
+        ActivateComponent(new SelfTargetedAoe(this, 34306u, SdkHazardShape.Rect, 60f, 15f, 0f, 2));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new ClearoutComp(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 34264u, 5.1f));
@@ -327,6 +327,7 @@ public sealed class C023NMokoModule : EncounterModule
         private static readonly uint[] WatchedActions = [34262u, 34309u, 34263u, 34310u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -339,6 +340,7 @@ public sealed class C023NMokoModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -351,6 +353,7 @@ public sealed class C023NMokoModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -379,7 +382,7 @@ public sealed class C023NMokoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34262u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 5f, _startSec, _endSec, 30f, id: 34262u));
         }
     }
 
@@ -457,6 +460,7 @@ public sealed class C023NMokoModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2970u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -469,6 +473,7 @@ public sealed class C023NMokoModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -481,6 +486,7 @@ public sealed class C023NMokoModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -523,7 +529,7 @@ public sealed class C023NMokoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34224u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 2.356f, _startSec, _endSec, id: 34224u));
         }
     }
 
@@ -593,6 +599,7 @@ public sealed class C023NMokoModule : EncounterModule
         private static readonly uint[] WatchedOids = [16268u, 16273u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -605,6 +612,7 @@ public sealed class C023NMokoModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -630,7 +638,7 @@ public sealed class C023NMokoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 27f, 1.571f, _startSec, _endSec, id: 9001u));
         }
     }
 
@@ -691,7 +699,7 @@ public sealed class C023NMokoModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 34255u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 34255u));
         }
     }
 }

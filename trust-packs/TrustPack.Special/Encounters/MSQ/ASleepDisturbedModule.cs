@@ -74,8 +74,8 @@ public sealed class ASleepDisturbedModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 19617u, 4, "raidwide"));
         ActivateComponent(new SpreadFromCastTargets(this, 19613u, 8f));
         ActivateComponent(new StackWithCastTargets(this, 19615u, 6f, 2, 8));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 1f, 0f, false, 0u, 0u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 84f, 0f, false, 0u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 2f, false, 0u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 2f, false, 0u, 0u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 19618u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 19629u, SdkHazardShape.Circle, 14f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 19627u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));

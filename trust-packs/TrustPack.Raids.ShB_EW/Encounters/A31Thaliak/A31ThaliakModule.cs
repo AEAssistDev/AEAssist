@@ -185,6 +185,7 @@ public sealed class A31ThaliakModule : EncounterModule
         private static readonly uint[] WatchedActions = [35018u, 35019u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -197,6 +198,7 @@ public sealed class A31ThaliakModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -209,6 +211,7 @@ public sealed class A31ThaliakModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -237,7 +240,7 @@ public sealed class A31ThaliakModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35018u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 16f, 0.524f, _startSec, _endSec, id: 35018u));
         }
     }
 
@@ -246,6 +249,7 @@ public sealed class A31ThaliakModule : EncounterModule
         private static readonly uint[] WatchedActions = [35022u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -258,6 +262,7 @@ public sealed class A31ThaliakModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -270,6 +275,7 @@ public sealed class A31ThaliakModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -298,7 +304,7 @@ public sealed class A31ThaliakModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35022u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 16f, 0.524f, _startSec, _endSec, id: 35022u));
         }
     }
 
@@ -308,6 +314,7 @@ public sealed class A31ThaliakModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2518u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -320,6 +327,7 @@ public sealed class A31ThaliakModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -332,6 +340,7 @@ public sealed class A31ThaliakModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -374,7 +383,7 @@ public sealed class A31ThaliakModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35024u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 12f, 6f, _startSec, _endSec, 0f, id: 35024u));
         }
     }
 }

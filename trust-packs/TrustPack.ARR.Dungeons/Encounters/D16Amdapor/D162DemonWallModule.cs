@@ -66,6 +66,7 @@ public sealed class D162DemonWallModule : EncounterModule
         private static readonly uint[] WatchedOids = [2000561u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -78,6 +79,7 @@ public sealed class D162DemonWallModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -103,7 +105,7 @@ public sealed class D162DemonWallModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 10f, _startSec, _endSec, 0f, id: 9002u));
         }
     }
 }

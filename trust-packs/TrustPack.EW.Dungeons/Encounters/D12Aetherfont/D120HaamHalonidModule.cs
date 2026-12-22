@@ -35,7 +35,7 @@ public sealed class D120HaamHalonidModule : EncounterModule
 
     /// <summary>构造 D120HaamHalonid 副本机制模块并初始化场地边界与初始组件。</summary>
     public D120HaamHalonidModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-360.86f, 265.405f), 53.29f, 37.215f, 0f))
     {
         OnInitializeComponents();
     }

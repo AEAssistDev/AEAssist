@@ -170,7 +170,7 @@ public sealed class M01SBlackCatModule : EncounterModule
 
     /// <summary>构造 M01SBlackCat 副本机制模块并初始化场地边界与初始组件。</summary>
     public M01SBlackCatModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 20f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -179,8 +179,13 @@ public sealed class M01SBlackCatModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new ArenaChangesComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 37948u, 5.1f));
-        ActivateComponent(new QuadrupleCrossingAOEComp(this));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 100f, 0.393f, false, 0u, 37948u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 37951u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37979u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38013u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37952u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 37980u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38014u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
         ActivateComponent(new TankSwap(this, 38037u, 0u));
         ActivateComponent(new OneTwoPawBossComp(this));
         ActivateComponent(new OneTwoPawShadeComp(this));
@@ -215,8 +220,8 @@ public sealed class M01SBlackCatModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.CastStart(65536u, 37948u, 5f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 37948u, 5.1f));
-            p.Timeout(65537u, 0.8f, "Proteans 1").ActivateOnEnter(m => new QuadrupleCrossingAOEComp(m));
+            p.CastStart(65536u, 37948u, 5f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 100f, 0.393f, false, 0u, 37948u, 5.1f));
+            p.Timeout(65537u, 0.8f, "Proteans 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 37951u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
             p.CastStart(65538u, 37949u, 1.2f, "Cast");
             p.Timeout(65539u, 0.8f, "Proteans 2");
             p.CastStart(65540u, 37949u, 1.2f, "Cast");
@@ -235,8 +240,8 @@ public sealed class M01SBlackCatModule : EncounterModule
             p.Timeout(65553u, 2f, "CastEnd");
             p.Timeout(65554u, 1f, "Pairparty stacks");
             p.CastStart(65555u, 37986u, 2.1f, "Cast");
-            p.Timeout(65556u, 2.1f, "CastMulti").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 37948u, 5.1f));
-            p.Timeout(65557u, 1.8f, "Jump  Proteans 1").ActivateOnEnter(m => new QuadrupleCrossingAOEComp(m));
+            p.Timeout(65556u, 2.1f, "CastMulti").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 100f, 0.393f, false, 0u, 37948u, 5.1f));
+            p.Timeout(65557u, 1.8f, "Jump  Proteans 1").ActivateOnEnter(m => new SelfTargetedAoe(m, 37951u, SdkHazardShape.Cone, 100f, 0.393f, 0f, 16));
             p.CastStart(65558u, 37977u, 1.2f, "Cast");
             p.Timeout(65559u, 0.8f, "Proteans 2");
             p.CastStart(65560u, 37977u, 1.2f, "Cast").ActivateOnEnter(m => new StackWithCastTargets(m, 38016u, 4f, 2, 2)).ActivateOnEnter(m => new StackWithCastTargets(m, 38018u, 5f, 4, 4));
@@ -312,72 +317,12 @@ public sealed class M01SBlackCatModule : EncounterModule
         }
     }
 
-    private sealed class QuadrupleCrossingAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [37951u, 37979u, 38013u, 37952u, 37980u, 38014u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public QuadrupleCrossingAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37951u));
-        }
-    }
-
     private sealed class OneTwoPawBossComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [37943u, 37944u, 37947u, 37946u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -390,6 +335,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -402,6 +348,7 @@ public sealed class M01SBlackCatModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -430,7 +377,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37943u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 100f, 1.571f, _startSec, _endSec, id: 37943u));
         }
     }
 
@@ -439,6 +386,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         private static readonly uint[] WatchedActions = [37942u, 37945u, 37989u, 37990u, 37993u, 37992u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -451,6 +399,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -463,6 +412,7 @@ public sealed class M01SBlackCatModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -491,7 +441,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37942u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 100f, 1.571f, _startSec, _endSec, id: 37942u));
         }
     }
 
@@ -500,6 +450,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         private static readonly uint[] WatchedActions = [37955u, 39276u, 39822u, 37956u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -512,6 +463,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -524,6 +476,7 @@ public sealed class M01SBlackCatModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -552,7 +505,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37955u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 5f, _startSec, _endSec, 0f, id: 37955u));
         }
     }
 
@@ -561,6 +514,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         private static readonly uint[] WatchedActions = [37961u, 37959u, 39252u, 39251u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -573,6 +527,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -585,6 +540,7 @@ public sealed class M01SBlackCatModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -613,7 +569,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37961u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 60f, 5f, _startSec, _endSec, id: 37961u));
         }
     }
 
@@ -621,6 +577,7 @@ public sealed class M01SBlackCatModule : EncounterModule
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -633,6 +590,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -647,7 +605,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 5f, _startSec, _endSec, 5f, id: 9002u));
         }
     }
 
@@ -656,6 +614,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         private static readonly uint[] WatchedActions = [37965u, 37966u, 37967u, 37968u, 37970u, 37971u, 37974u, 37973u, 38004u, 38005u, 38008u, 38007u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -668,6 +627,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -680,6 +640,7 @@ public sealed class M01SBlackCatModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -708,7 +669,7 @@ public sealed class M01SBlackCatModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 37965u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 100f, 1.571f, _startSec, _endSec, id: 37965u));
         }
     }
 

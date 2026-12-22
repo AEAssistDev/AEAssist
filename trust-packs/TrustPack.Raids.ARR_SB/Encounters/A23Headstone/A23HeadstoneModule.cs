@@ -52,7 +52,7 @@ public sealed class A23HeadstoneModule : EncounterModule
 
     /// <summary>构造 A23Headstone 副本机制模块并初始化场地边界与初始组件。</summary>
     public A23HeadstoneModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-168.522f, 225f), 20f, 20f, new Vector2(-185.957f, 235.091f), 9f, 0.75f))
     {
         OnInitializeComponents();
     }

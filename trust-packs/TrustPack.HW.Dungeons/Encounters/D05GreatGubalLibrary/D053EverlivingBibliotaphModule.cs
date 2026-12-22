@@ -61,7 +61,7 @@ public sealed class D053EverlivingBibliotaphModule : EncounterModule
 
     /// <summary>构造 D053EverlivingBibliotaph 副本机制模块并初始化场地边界与初始组件。</summary>
     public D053EverlivingBibliotaphModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(353.541f, -59.553f), 1.25f, 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(377.8f, -59.7f), 24.5f, 24.5f, new Vector2(353.541f, -59.553f), 1.25f, 20f))
     {
         OnInitializeComponents();
     }
@@ -69,7 +69,7 @@ public sealed class D053EverlivingBibliotaphModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 23u, 3526u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 8f, 0f, false, 23u, 3526u, 5.1f));
         ActivateComponent(new VoidSparkComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 3528u, SdkHazardShape.Donut, 25f, 12f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 3529u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
@@ -159,7 +159,7 @@ public sealed class D053EverlivingBibliotaphModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3780u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 3780u));
         }
     }
 }

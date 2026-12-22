@@ -65,7 +65,7 @@ public sealed class D112GalateaMagnaModule : EncounterModule
 
     /// <summary>构造 D112GalateaMagna 副本机制模块并初始化场地边界与初始组件。</summary>
     public D112GalateaMagnaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(350f, -394f), 19.5f, 19.5f, new Vector2(350f, -414f), 20f, 2.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(350f, -394f), 19.5f, 19.5f, new Vector2(350f, -373f), 20f, 2.25f))
     {
         OnInitializeComponents();
     }
@@ -98,6 +98,7 @@ public sealed class D112GalateaMagnaModule : EncounterModule
         private static readonly uint[] WatchedActions = [32703u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -110,6 +111,7 @@ public sealed class D112GalateaMagnaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -122,6 +124,7 @@ public sealed class D112GalateaMagnaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -150,7 +153,7 @@ public sealed class D112GalateaMagnaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32703u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 40f, 5f, _startSec, _endSec, id: 32703u));
         }
     }
 }

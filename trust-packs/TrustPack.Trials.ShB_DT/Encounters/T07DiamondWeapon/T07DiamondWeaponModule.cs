@@ -83,7 +83,7 @@ public sealed class T07DiamondWeaponModule : EncounterModule
 
     /// <summary>构造 T07DiamondWeapon 副本机制模块并初始化场地边界与初始组件。</summary>
     public T07DiamondWeaponModule()
-        : base(SdkArenaBounds.Rect(new Vector2(120f, 100f), 11f, 21f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(80f, 100f), 11f, 21f, 0f))
     {
         OnInitializeComponents();
     }
@@ -107,7 +107,10 @@ public sealed class T07DiamondWeaponModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 24914u, SdkHazardShape.Circle, 16f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 24549u, 15f, true, false, false));
         ActivateComponent(new CastHint(this, 24900u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
-        ActivateComponent(new AdamantPurgeComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 24475u, SdkHazardShape.Rect, 22f, 21f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24474u, SdkHazardShape.Rect, 22f, 21f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24537u, SdkHazardShape.Rect, 22f, 21f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24538u, SdkHazardShape.Rect, 22f, 21f, 0f, 16));
         ActivateComponent(new AuriArtsComp(this));
         ActivateComponent(new SDKnockbackAwayFromOriginOutOfBoundsComp(this));
     }
@@ -181,67 +184,6 @@ public sealed class T07DiamondWeaponModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24552u));
-        }
-    }
-
-    private sealed class AdamantPurgeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [24475u, 24474u, 24537u, 24538u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public AdamantPurgeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24475u));
         }
     }
 

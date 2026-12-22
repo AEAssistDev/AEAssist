@@ -66,7 +66,7 @@ public sealed class D123KuribuModule : EncounterModule
 
     /// <summary>构造 D123Kuribu 副本机制模块并初始化场地边界与初始组件。</summary>
     public D123KuribuModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(232.2f, 408.3f), 20.6f, 20.5f, 0f))
     {
         OnInitializeComponents();
     }

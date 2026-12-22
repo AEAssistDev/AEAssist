@@ -53,7 +53,7 @@ public sealed class D061CausticGrebuloffModule : EncounterModule
 
     /// <summary>构造 D061CausticGrebuloff 副本机制模块并初始化场地边界与初始组件。</summary>
     public D061CausticGrebuloffModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(266.5f, -157f), 20f, 2f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(266.5f, -178f), 19.406f, 19.406f, new Vector2(266.5f, -198.75f), 20f, 2f))
     {
         OnInitializeComponents();
     }
@@ -140,7 +140,7 @@ public sealed class D061CausticGrebuloffModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 28347u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 6f, 40f, _startSec, _endSec, id: 28347u));
         }
     }
 }

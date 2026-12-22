@@ -128,7 +128,8 @@ public sealed class A34UltimaP1Module : EncounterModule
         ActivateComponent(new SpreadFromCastTargets(this, 14491u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 14488u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14487u, SdkHazardShape.Rect, 70f, 5f, 0f, 16));
-        ActivateComponent(new GrandCrossComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 14509u, SdkHazardShape.Cross, 60f, 7.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14510u, SdkHazardShape.Cross, 60f, 7.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14509u, SdkHazardShape.Rect, 15f, 7.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14544u, SdkHazardShape.Rect, 20f, 10f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 14545u, SdkHazardShape.Rect, 20f, 10f, 0f, 16));
@@ -140,8 +141,8 @@ public sealed class A34UltimaP1Module : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 14549u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new TowerfallComp(this));
         ActivateComponent(new HammerfallComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 14554u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 14555u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14554u, SdkHazardShape.Rect, 60f, 18f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 14555u, SdkHazardShape.Rect, 60f, 18f, 0f, 16));
         ActivateComponent(new UltimateIllusionComp(this));
         ActivateComponent(new ArenaObstaclesComp(this));
         ActivateComponent(new AddsPriority(this, 9786u, 80));
@@ -158,73 +159,13 @@ public sealed class A34UltimaP1Module : EncounterModule
         return builder.Build();
     }
 
-    private sealed class GrandCrossComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [14509u, 14510u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public GrandCrossComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14509u));
-        }
-    }
-
     private sealed class TowerfallComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [14551u];
         private static readonly uint[] WatchedOids = [2009698u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -237,6 +178,7 @@ public sealed class A34UltimaP1Module : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -249,6 +191,7 @@ public sealed class A34UltimaP1Module : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -288,7 +231,7 @@ public sealed class A34UltimaP1Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14551u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 5f, _startSec, _endSec, 0f, id: 14551u));
         }
     }
 
@@ -361,7 +304,7 @@ public sealed class A34UltimaP1Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14553u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 30f, _startSec, _endSec, id: 14553u));
         }
     }
 

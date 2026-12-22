@@ -62,7 +62,7 @@ public sealed class D061FirstBeastModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new LineOfSightAoe(this, 15563u, 70f, 10716u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 57u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 10f, 0f, false, 57u, 0u, 5.1f));
         ActivateComponent(new SpreadFromCastTargets(this, 15560u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 15558u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 13642u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));

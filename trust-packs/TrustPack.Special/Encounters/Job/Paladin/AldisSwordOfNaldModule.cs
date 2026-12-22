@@ -46,7 +46,7 @@ public sealed class AldisSwordOfNaldModule : EncounterModule
 
     /// <summary>构造 AldisSwordOfNald 副本机制模块并初始化场地边界与初始组件。</summary>
     public AldisSwordOfNaldModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20.5f))
+        : base(SdkArenaBounds.Circle(new Vector2(-89.3f, 0f), 20.5f))
     {
         OnInitializeComponents();
     }

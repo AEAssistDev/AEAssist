@@ -84,9 +84,9 @@ public sealed class ZuPieceModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new CastHint(this, 48489u, SdkCombatHintKind.Interrupt, "interrupt", 4, true));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cross, 50f, 4f, true, 686u, 48491u, 8.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cross, 50f, 4f, false, 686u, 48491u, 8.1f));
         ActivateComponent(new SelfTargetedAoe(this, 48492u, SdkHazardShape.Cross, 50f, 4f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 465u, 48490u, 8.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 465u, 48490u, 5.1f));
         ActivateComponent(new ChasingAoes(this, 6f, 3.5f, 1f, 48501u, 197u, 6));
         ActivateComponent(new SelfTargetedAoe(this, 48501u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, true, 197u, 48501u, 5.1f));
@@ -110,6 +110,7 @@ public sealed class ZuPieceModule : EncounterModule
         private static readonly uint[] WatchedActions = [48493u, 48494u, 48497u, 48499u, 48495u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -122,6 +123,7 @@ public sealed class ZuPieceModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -134,6 +136,7 @@ public sealed class ZuPieceModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -162,7 +165,7 @@ public sealed class ZuPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48493u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 15f, 1.571f, _startSec, _endSec, id: 48493u));
         }
     }
 }

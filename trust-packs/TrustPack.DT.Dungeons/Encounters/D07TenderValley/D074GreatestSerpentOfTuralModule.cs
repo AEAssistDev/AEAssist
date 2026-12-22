@@ -87,9 +87,9 @@ public sealed class D074GreatestSerpentOfTuralModule : EncounterModule
         ActivateComponent(new UnavoidableDamage(this, 36745u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 36756u, 4, "raidwide"));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 3f, 0f, true, 341u, 36757u, 5.3f));
-        ActivateComponent(new StackWithIcon(this, 62u, 39983u, 6f, 5.1f, 2, 8));
-        ActivateComponent(new StackWithIcon(this, 542u, 39982u, 5f, 5.1f, 2, 8));
-        ActivateComponent(new StackWithIcon(this, 543u, 39981u, 4f, 5.1f, 2, 8));
+        ActivateComponent(new StackWithIcon(this, 62u, 39983u, 6f, 4.6f, 4, 4));
+        ActivateComponent(new StackWithIcon(this, 542u, 39982u, 5f, 4.6f, 4, 4));
+        ActivateComponent(new StackWithIcon(this, 543u, 39981u, 4f, 4.6f, 4, 4));
         ActivateComponent(new Voidzone(this, 6f, 2013830u, 0u));
         ActivateComponent(new Voidzone(this, 5f, 2013831u, 0u));
         ActivateComponent(new Voidzone(this, 4f, 2013832u, 0u));

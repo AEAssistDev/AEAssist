@@ -77,10 +77,11 @@ public sealed class Duel6LyonModule : EncounterModule
     {
         ActivateComponent(new OnFireComp(this));
         ActivateComponent(new UnavoidableDamage(this, 23865u, 4, "raidwide"));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 23855u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.262f, 23855u));
         ActivateComponent(new SelfTargetedAoe(this, 23837u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 23845u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 23846u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 30f, InnerRadiusYalms = 20f, DelaySec = 6f, ActionId = 23847u }], 23845u));
-        ActivateComponent(new TasteOfBloodAndDuelOrDieComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 23843u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 23836u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 23854u, SdkHazardShape.Cross, 40f, 7f, 0f, 2));
         ActivateComponent(new SelfTargetedAoe(this, 23850u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 23850u, 15f, true, false, false));
@@ -174,70 +175,6 @@ public sealed class Duel6LyonModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23864u));
-        }
-    }
-
-    private sealed class TasteOfBloodAndDuelOrDieComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [23843u, 23836u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _facingRad;
-        private float _startSec;
-        private float _endSec;
-
-        public TasteOfBloodAndDuelOrDieComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _facingRad = 0f;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _facingRad = cast.RotationRad;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 1.571f, _startSec, _endSec, id: 23843u));
         }
     }
 }

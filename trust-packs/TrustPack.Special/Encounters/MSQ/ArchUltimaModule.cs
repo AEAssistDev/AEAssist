@@ -66,7 +66,8 @@ public sealed class ArchUltimaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 18784u, SdkHazardShape.Rect, 45f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18787u, SdkHazardShape.Rect, 40f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18889u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
-        ActivateComponent(new TerminusEstRectsComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 18889u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 18789u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18959u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 4007u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18794u, SdkHazardShape.Cone, 30f, 0.175f, 0f, 16));
@@ -86,67 +87,6 @@ public sealed class ArchUltimaModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class TerminusEstRectsComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [18889u, 18789u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TerminusEstRectsComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18889u));
-        }
     }
 
     private sealed class AutoEstinienComp : EncounterComponent

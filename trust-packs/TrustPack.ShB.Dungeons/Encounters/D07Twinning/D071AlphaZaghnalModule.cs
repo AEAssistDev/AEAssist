@@ -73,7 +73,7 @@ public sealed class D071AlphaZaghnalModule : EncounterModule
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new StackWithCastTargets(this, 15715u, 8f, 4, 4));
         ActivateComponent(new Voidzone(this, 8f, 2001141u, 0u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 50u, 15713u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 3f, false, 50u, 15713u, 5.1f));
     }
 
     /// <inheritdoc />

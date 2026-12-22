@@ -53,7 +53,7 @@ public sealed class D091MyrmidonPrincessModule : EncounterModule
 
     /// <summary>构造 D091MyrmidonPrincess 副本机制模块并初始化场地边界与初始组件。</summary>
     public D091MyrmidonPrincessModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-27.2f, 201.49f), 23.29f, 23.56f, 0f))
     {
         OnInitializeComponents();
     }

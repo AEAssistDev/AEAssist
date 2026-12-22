@@ -47,7 +47,7 @@ public sealed class D013LoreleiModule : EncounterModule
 
     /// <summary>构造 D013Lorelei 副本机制模块并初始化场地边界与初始组件。</summary>
     public D013LoreleiModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-44.5f, 465f), 21.554f, 21.554f, new Vector2(-44.5f, 443f), 20f, 1f))
     {
         OnInitializeComponents();
     }
@@ -131,7 +131,7 @@ public sealed class D013LoreleiModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8041u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 15.75f, 22f, _startSec, _endSec, id: 8041u));
         }
     }
 }

@@ -44,7 +44,7 @@ public sealed class D011LugatModule : EncounterModule
 
     /// <summary>构造 D011Lugat 副本机制模块并初始化场地边界与初始组件。</summary>
     public D011LugatModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-2.7f, -217f), 21.55f, 21.55f, new Vector2(-3f, -195f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

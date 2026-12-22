@@ -58,8 +58,10 @@ public sealed class D063TherionModule : EncounterModule
         ActivateComponent(new LocationTargetedAoe(this, 15578u, 20f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 15586u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 15587u, 4, "raidwide"));
-        ActivateComponent(new DeathlyRayFacesComp(this));
-        ActivateComponent(new DeathlyRayThereionComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 15580u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 15581u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 17107u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 15585u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
         ActivateComponent(new BorderComp(this));
         ActivateComponent(new ApokalypsisComp(this));
     }
@@ -75,144 +77,11 @@ public sealed class D063TherionModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class DeathlyRayFacesComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [15580u, 15581u];
-        private static readonly uint[] WatchedOids = [10179u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DeathlyRayFacesComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 15580u));
-        }
-    }
-
-    private sealed class DeathlyRayThereionComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [17107u, 15585u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DeathlyRayThereionComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 17107u));
-        }
-    }
-
     private sealed class BorderComp : EncounterComponent
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -225,6 +94,7 @@ public sealed class D063TherionModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -239,7 +109,7 @@ public sealed class D063TherionModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 2f, 2f, _startSec, _endSec, 2f, id: 9002u));
         }
     }
 
@@ -248,6 +118,7 @@ public sealed class D063TherionModule : EncounterModule
         private static readonly uint[] WatchedActions = [15575u, 15577u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -260,6 +131,7 @@ public sealed class D063TherionModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -272,6 +144,7 @@ public sealed class D063TherionModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -300,7 +173,7 @@ public sealed class D063TherionModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 15575u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 76f, 10f, _startSec, _endSec, 0f, id: 15575u));
         }
     }
 }

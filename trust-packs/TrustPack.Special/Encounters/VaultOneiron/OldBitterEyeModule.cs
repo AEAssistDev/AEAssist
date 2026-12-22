@@ -59,7 +59,7 @@ public sealed class OldBitterEyeModule : EncounterModule
 
     /// <summary>构造 OldBitterEye 副本机制模块并初始化场地边界与初始组件。</summary>
     public OldBitterEyeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -70,7 +70,7 @@ public sealed class OldBitterEyeModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 43675u, SdkHazardShape.Circle, 11f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43683u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43678u, SdkHazardShape.Cone, 40f, 0.524f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 65f, 4f, true, 0u, 43682u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 65f, 4f, false, 0u, 43682u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 43681u, SdkHazardShape.Rect, 20f, 3.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43685u, SdkHazardShape.Rect, 19f, 3.5f, 0f, 16));
         ActivateComponent(new CastHint(this, 43677u, SdkCombatHintKind.Interrupt, "interrupt", 4, true));
@@ -154,7 +154,7 @@ public sealed class OldBitterEyeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43684u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 13f, _startSec, _endSec, id: 43684u));
         }
     }
 }

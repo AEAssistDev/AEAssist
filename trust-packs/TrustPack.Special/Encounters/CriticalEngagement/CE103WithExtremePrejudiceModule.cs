@@ -54,7 +54,7 @@ public sealed class CE103WithExtremePrejudiceModule : EncounterModule
 
     /// <summary>构造 CE103WithExtremePrejudice 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE103WithExtremePrejudiceModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-352f, -608f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -134,7 +134,7 @@ public sealed class CE103WithExtremePrejudiceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41420u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 16f, _startSec, _endSec, id: 41420u));
         }
     }
 }

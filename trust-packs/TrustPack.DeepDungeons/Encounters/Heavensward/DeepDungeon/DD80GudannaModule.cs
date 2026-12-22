@@ -38,7 +38,7 @@ public sealed class DD80GudannaModule : EncounterModule
 
     /// <summary>构造 DD80Gudanna 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD80GudannaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-300f, -245.68f), 20f, 1.55f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -220f), 24.94f, 24.94f, new Vector2(-300f, -245.68f), 20f, 1.55f))
     {
         OnInitializeComponents();
     }

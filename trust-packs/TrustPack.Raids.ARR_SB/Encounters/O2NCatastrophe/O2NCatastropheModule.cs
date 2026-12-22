@@ -278,7 +278,7 @@ public sealed class O2NCatastropheModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9467u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 15f, _startSec, _endSec, id: 9467u));
         }
     }
 
@@ -351,7 +351,7 @@ public sealed class O2NCatastropheModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9381u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 14f, _startSec, _endSec, id: 9381u));
         }
     }
 }

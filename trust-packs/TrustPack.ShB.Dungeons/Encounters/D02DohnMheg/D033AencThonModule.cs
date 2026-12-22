@@ -65,7 +65,7 @@ public sealed class D033AencThonModule : EncounterModule
 
     /// <summary>构造 D033AencThon 副本机制模块并初始化场地边界与初始组件。</summary>
     public D033AencThonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-128.5f, -244f), 19.7f, 19.7f, new Vector2(-128.5f, -224f), 20f, 1.5f))
     {
         OnInitializeComponents();
     }
@@ -78,8 +78,10 @@ public sealed class D033AencThonModule : EncounterModule
         ActivateComponent(new Gaze(this, 13552u, false));
         ActivateComponent(new SelfTargetedAoe(this, 13551u, SdkHazardShape.Cone, 19.5f, 1.309f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 13550u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
-        ActivateComponent(new CorrosiveBileComp(this));
-        ActivateComponent(new FlailingTentaclesComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 13547u, SdkHazardShape.Cone, 24.875f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 13548u, SdkHazardShape.Cone, 24.875f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 13952u, SdkHazardShape.Cross, 38.875f, 3.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 13953u, SdkHazardShape.Cross, 38.875f, 3.5f, 0f, 16));
         ActivateComponent(new FunambulistsFantasiaComp(this));
         ActivateComponent(new CastHint(this, 15723u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
     }
@@ -93,128 +95,6 @@ public sealed class D033AencThonModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class CorrosiveBileComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [13547u, 13548u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public CorrosiveBileComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13547u));
-        }
-    }
-
-    private sealed class FlailingTentaclesComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [13952u, 13953u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public FlailingTentaclesComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 13952u));
-        }
     }
 
     private sealed class FunambulistsFantasiaComp : EncounterComponent

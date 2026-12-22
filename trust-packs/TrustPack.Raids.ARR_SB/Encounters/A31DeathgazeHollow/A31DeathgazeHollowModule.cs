@@ -143,6 +143,7 @@ public sealed class A31DeathgazeHollowModule : EncounterModule
         private static readonly uint[] WatchedOids = [2007609u, 2007610u, 2007611u, 2007612u, 2007613u, 2007614u, 2007615u, 2007616u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -155,6 +156,7 @@ public sealed class A31DeathgazeHollowModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -180,7 +182,7 @@ public sealed class A31DeathgazeHollowModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 7.5f, 7.5f, _startSec, _endSec, 7.5f, id: 9002u));
         }
     }
 }

@@ -40,7 +40,7 @@ public sealed class D141ColossusModule : EncounterModule
 
     /// <summary>构造 D141Colossus 副本机制模块并初始化场地边界与初始组件。</summary>
     public D141ColossusModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(177f, 0f), 1.8f, 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(192f, 0f), 14.469f, 14.469f, new Vector2(177f, 0f), 1.8f, 20f))
     {
         OnInitializeComponents();
     }

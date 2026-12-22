@@ -58,7 +58,7 @@ public sealed class CE110FlameOfDuskModule : EncounterModule
 
     /// <summary>构造 CE110FlameOfDusk 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE110FlameOfDuskModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-570f, -160f), 20f))
     {
         OnInitializeComponents();
     }
@@ -153,7 +153,7 @@ public sealed class CE110FlameOfDuskModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41377u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 7f, 50f, _startSec, _endSec, id: 41377u));
         }
     }
 }

@@ -68,7 +68,7 @@ public sealed class D043ZanderModule : EncounterModule
 
     /// <summary>构造 D043Zander 副本机制模块并初始化场地边界与初始组件。</summary>
     public D043ZanderModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(90f, -410f), 20f, 0.85f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(90f, -430f), 19.5f, 19.5f, new Vector2(90f, -410f), 20f, 0.85f))
     {
         OnInitializeComponents();
     }
@@ -166,7 +166,7 @@ public sealed class D043ZanderModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36594u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 17f, 20f, _startSec, _endSec, id: 36594u));
         }
     }
 
@@ -175,6 +175,7 @@ public sealed class D043ZanderModule : EncounterModule
         private static readonly uint[] WatchedActions = [36593u, 36592u, 36591u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -187,6 +188,7 @@ public sealed class D043ZanderModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -199,6 +201,7 @@ public sealed class D043ZanderModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -227,7 +230,7 @@ public sealed class D043ZanderModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36593u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 20f, 1.571f, _startSec, _endSec, id: 36593u));
         }
     }
 }

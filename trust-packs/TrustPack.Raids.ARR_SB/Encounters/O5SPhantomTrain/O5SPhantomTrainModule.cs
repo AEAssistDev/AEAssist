@@ -48,7 +48,7 @@ public sealed class O5SPhantomTrainModule : EncounterModule
 
     /// <summary>构造 O5SPhantomTrain 副本机制模块并初始化场地边界与初始组件。</summary>
     public O5SPhantomTrainModule()
-        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 10f, 20f, 0f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 4f), 10f, 20f, 0f))
     {
         OnInitializeComponents();
     }

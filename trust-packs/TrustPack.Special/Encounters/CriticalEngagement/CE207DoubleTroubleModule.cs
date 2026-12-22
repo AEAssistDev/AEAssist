@@ -74,7 +74,7 @@ public sealed class CE207DoubleTroubleModule : EncounterModule
 
     /// <summary>构造 CE207DoubleTrouble 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE207DoubleTroubleModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-215f, -65f), 22f))
     {
         OnInitializeComponents();
     }
@@ -84,7 +84,8 @@ public sealed class CE207DoubleTroubleModule : EncounterModule
     {
         ActivateComponent(new UnavoidableDamage(this, 47079u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 47080u, 4, "raidwide"));
-        ActivateComponent(new DualCutComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 50691u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50692u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47070u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47072u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47078u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
@@ -103,66 +104,5 @@ public sealed class CE207DoubleTroubleModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class DualCutComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [50691u, 50692u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DualCutComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50691u));
-        }
     }
 }

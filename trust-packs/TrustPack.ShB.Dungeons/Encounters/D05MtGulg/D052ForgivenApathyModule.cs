@@ -43,7 +43,7 @@ public sealed class D052ForgivenApathyModule : EncounterModule
 
     /// <summary>构造 D052ForgivenApathy 副本机制模块并初始化场地边界与初始组件。</summary>
     public D052ForgivenApathyModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(-207f, -110.6f), new Vector2(-204.15f, -117.3f), new Vector2(-199.1f, -124.8f), new Vector2(-176f, -138.1f), new Vector2(-164.1f, -118.5f), new Vector2(-198.8f, -98.4f)]))
     {
         OnInitializeComponents();
     }

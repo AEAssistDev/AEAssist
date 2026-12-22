@@ -95,7 +95,7 @@ public sealed class A21ArachneEveModule : EncounterModule
 
     /// <summary>构造 A21ArachneEve 副本机制模块并初始化场地边界与初始组件。</summary>
     public A21ArachneEveModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(16f, -55f), 29.1f, 29.1f, new Vector2(16f, -84.5f), 22.9f, 1.25f))
     {
         OnInitializeComponents();
     }

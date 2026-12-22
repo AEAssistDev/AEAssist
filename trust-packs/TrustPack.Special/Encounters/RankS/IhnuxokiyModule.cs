@@ -81,6 +81,7 @@ public sealed class IhnuxokiyModule : EncounterModule
         private static readonly uint[] WatchedActions = [39778u, 39779u, 39773u, 39828u, 39781u, 39780u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -93,6 +94,7 @@ public sealed class IhnuxokiyModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -105,6 +107,7 @@ public sealed class IhnuxokiyModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -133,7 +136,7 @@ public sealed class IhnuxokiyModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 39778u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 1.571f, _startSec, _endSec, id: 39778u));
         }
     }
 }

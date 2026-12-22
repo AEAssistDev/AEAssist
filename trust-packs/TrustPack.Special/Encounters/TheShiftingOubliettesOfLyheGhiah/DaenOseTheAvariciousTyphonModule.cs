@@ -79,8 +79,8 @@ public sealed class DaenOseTheAvariciousTyphonModule : EncounterModule
         ActivateComponent(new StackWithCastTargets(this, 21688u, 6f, 8, 8));
         ActivateComponent(new SelfTargetedAoe(this, 21695u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
         ActivateComponent(new SnortsaultCircleComp(this));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 21781u));
-        ActivateComponent(new Knockback(this, 21690u, 20f, true, true, false));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.393f, 21781u));
+        ActivateComponent(new Knockback(this, 21690u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 6449u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6448u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6451u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
@@ -168,7 +168,7 @@ public sealed class DaenOseTheAvariciousTyphonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 21691u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 21691u));
         }
     }
 }

@@ -86,8 +86,9 @@ public sealed class D011PrimePunutiyModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new InhaleComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 36494u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 36494u, SdkHazardShape.Cone, 100f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 36496u, SdkHazardShape.Cone, 100f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 36494u, SdkHazardShape.Cone, 100f, 0.524f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 36492u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 36493u, SdkHazardShape.Cone, 60f, 0.262f, 0f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 36512u, 5.1f));
@@ -106,67 +107,6 @@ public sealed class D011PrimePunutiyModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class InhaleComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [36494u, 36496u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public InhaleComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 36494u));
-        }
     }
 
     private sealed class BuryDecayComp : EncounterComponent

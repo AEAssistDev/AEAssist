@@ -62,10 +62,10 @@ public sealed class DD50ServomechanicalChimera14XModule : EncounterModule
         ActivateComponent(new CacophonyComp(this));
         ActivateComponent(new Tethers(this, 17u, 15f, 0f, 10f));
         ActivateComponent(new RamsDragonVoiceComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 0f, false, 0u, 31856u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 0f, false, 0u, 31855u, 5.1f));
-        ActivateComponent(new SelfTargetedAoe(this, 31863u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 31861u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 4f, false, 0u, 31856u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 4f, false, 0u, 31855u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 31863u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31861u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new Tethers(this, 0u, 15f, 0f, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 25f, 4f, false, 0u, 0u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
@@ -212,7 +212,7 @@ public sealed class DD50ServomechanicalChimera14XModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31851u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 8f, 40f, _startSec, _endSec, id: 31851u));
         }
     }
 }

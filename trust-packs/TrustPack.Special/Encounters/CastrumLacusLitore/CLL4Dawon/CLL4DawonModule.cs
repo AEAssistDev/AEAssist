@@ -91,7 +91,7 @@ public sealed class CLL4DawonModule : EncounterModule
 
     /// <summary>构造 CLL4Dawon 副本机制模块并初始化场地边界与初始组件。</summary>
     public CLL4DawonModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(80f, -813f), 34.5f, 34.5f, new Vector2(80f, -778f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -202,7 +202,7 @@ public sealed class CLL4DawonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20858u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 30f, 35f, _startSec, _endSec, id: 20858u));
         }
     }
 
@@ -211,6 +211,7 @@ public sealed class CLL4DawonModule : EncounterModule
         private static readonly uint[] WatchedActions = [20874u, 20879u, 20877u, 20876u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -223,6 +224,7 @@ public sealed class CLL4DawonModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -235,6 +237,7 @@ public sealed class CLL4DawonModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -263,7 +266,7 @@ public sealed class CLL4DawonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20874u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 20f, 1.571f, _startSec, _endSec, id: 20874u));
         }
     }
 
@@ -336,7 +339,7 @@ public sealed class CLL4DawonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20880u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 20880u));
         }
     }
 
@@ -346,6 +349,7 @@ public sealed class CLL4DawonModule : EncounterModule
         private static readonly uint[] WatchedOids = [2011198u, 2011197u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -358,6 +362,7 @@ public sealed class CLL4DawonModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -370,6 +375,7 @@ public sealed class CLL4DawonModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -409,7 +415,7 @@ public sealed class CLL4DawonModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20864u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 50f, 7f, _startSec, _endSec, id: 20864u));
         }
     }
 }

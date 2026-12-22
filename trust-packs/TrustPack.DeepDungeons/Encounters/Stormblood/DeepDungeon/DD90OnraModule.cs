@@ -40,7 +40,7 @@ public sealed class DD90OnraModule : EncounterModule
 
     /// <summary>构造 DD90Onra 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD90OnraModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-299.839f, -325.43f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -300f), 25f, 25f, new Vector2(-299.839f, -325.43f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -136,7 +136,7 @@ public sealed class DD90OnraModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 12210u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 9f, _startSec, _endSec, id: 12210u));
         }
     }
 }

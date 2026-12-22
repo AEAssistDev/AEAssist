@@ -133,7 +133,7 @@ public sealed class C031SKetudukeModule : EncounterModule
 
     /// <summary>构造 C031SKetuduke 副本机制模块并初始化场地边界与初始组件。</summary>
     public C031SKetudukeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 0f), 20f, 20f, 0f))
     {
         OnInitializeComponents();
     }
@@ -147,10 +147,11 @@ public sealed class C031SKetudukeModule : EncounterModule
         ActivateComponent(new CastCounter(this, 35549u));
         ActivateComponent(new CastCounter(this, 35526u));
         ActivateComponent(new CastCounter(this, 35556u));
-        ActivateComponent(new SelfTargetedAoe(this, 35537u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35563u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35537u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35563u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new C031NKetudukeComp(this));
-        ActivateComponent(new AngrySeasAOEComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 35521u, SdkHazardShape.Rect, 46f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35553u, SdkHazardShape.Rect, 46f, 5f, 0f, 16));
         ActivateComponent(new Knockback(this, 35521u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 35553u, 15f, true, false, false));
         ActivateComponent(new BlowingBubblesComp(this));
@@ -163,7 +164,7 @@ public sealed class C031SKetudukeModule : EncounterModule
         ActivateComponent(new CastCounter(this, 35504u));
         ActivateComponent(new Towers(this, 35522u, 3f, 1, 8));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 35529u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 1.571f, false, 0u, 35529u, 5.1f));
         ActivateComponent(new SpringCrystalsRectMoveComp(this));
         ActivateComponent(new SpringCrystalsRectStayComp(this));
         ActivateComponent(new SpringCrystalsSphereComp(this));
@@ -225,67 +226,6 @@ public sealed class C031SKetudukeModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class AngrySeasAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [35521u, 35553u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public AngrySeasAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35521u));
         }
     }
 
@@ -555,7 +495,7 @@ public sealed class C031SKetudukeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35499u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 35499u));
         }
     }
 
@@ -565,6 +505,7 @@ public sealed class C031SKetudukeModule : EncounterModule
         private static readonly uint[] WatchedOids = [2013494u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -577,6 +518,7 @@ public sealed class C031SKetudukeModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -589,6 +531,7 @@ public sealed class C031SKetudukeModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -628,7 +571,7 @@ public sealed class C031SKetudukeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35516u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 20f, 5f, _startSec, _endSec, 0f, id: 35516u));
         }
     }
 
@@ -689,7 +632,7 @@ public sealed class C031SKetudukeModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35532u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 14f, _startSec, _endSec, id: 35532u));
         }
     }
 }

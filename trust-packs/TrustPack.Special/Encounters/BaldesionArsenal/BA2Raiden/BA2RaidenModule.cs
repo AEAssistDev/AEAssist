@@ -70,7 +70,7 @@ public sealed class BA2RaidenModule : EncounterModule
 
     /// <summary>构造 BA2Raiden 副本机制模块并初始化场地边界与初始组件。</summary>
     public BA2RaidenModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-35.4f, 458f), 20f, 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 458f), 34.6f, 34.6f, new Vector2(-35.4f, 458f), 1.65f, 20f))
     {
         OnInitializeComponents();
     }
@@ -222,7 +222,7 @@ public sealed class BA2RaidenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14463u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 30f, 35f, _startSec, _endSec, id: 14463u));
         }
     }
 
@@ -567,7 +567,7 @@ public sealed class BA2RaidenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 14455u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 14455u));
         }
     }
 }

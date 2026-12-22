@@ -36,7 +36,7 @@ public sealed class D120HaamForlornModule : EncounterModule
 
     /// <summary>构造 D120HaamForlorn 副本机制模块并初始化场地边界与初始组件。</summary>
     public D120HaamForlornModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-345.55f, -105.955f), 29.3f, 38.475f, 0f))
     {
         OnInitializeComponents();
     }

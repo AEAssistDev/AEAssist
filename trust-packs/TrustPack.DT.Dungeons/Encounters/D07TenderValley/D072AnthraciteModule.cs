@@ -55,7 +55,7 @@ public sealed class D072AnthraciteModule : EncounterModule
 
     /// <summary>构造 D072Anthracite 副本机制模块并初始化场地边界与初始组件。</summary>
     public D072AnthraciteModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-130f, -51f), 18f, 18f, new Vector2(-118.001f, -56.999f), 3.3f, 3.3f))
     {
         OnInitializeComponents();
     }

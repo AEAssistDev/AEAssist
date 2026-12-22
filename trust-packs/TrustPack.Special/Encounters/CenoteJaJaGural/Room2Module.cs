@@ -70,7 +70,7 @@ public sealed class Room2Module : EncounterModule
 
     /// <summary>构造 Room2 副本机制模块并初始化场地边界与初始组件。</summary>
     public Room2Module()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 6.15f, new Vector2(0f, 0f), 20f, 1.7f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 192f), 19.426f, 19.426f, new Vector2(0f, 212f), 20f, 1.7f))
     {
         OnInitializeComponents();
     }

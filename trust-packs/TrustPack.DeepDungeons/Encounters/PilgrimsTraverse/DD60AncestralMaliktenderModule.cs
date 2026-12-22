@@ -68,9 +68,10 @@ public sealed class DD60AncestralMaliktenderModule : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 44858u, SdkHazardShape.Rect, 10f, 5f, 0f, 6));
         ActivateComponent(new SelfTargetedAoe(this, 44859u, SdkHazardShape.Rect, 30f, 15f, 0f, 2));
-        ActivateComponent(new SpineshotComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 44866u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 44872u, SdkHazardShape.Cone, 60f, 0.524f, 0f, 16));
         ActivateComponent(new OneTwoStoneMarchComp(this));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 44868u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 60f, 0.524f, 44868u));
     }
 
     /// <inheritdoc />
@@ -84,73 +85,13 @@ public sealed class DD60AncestralMaliktenderModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class SpineshotComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [44866u, 44872u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SpineshotComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44866u));
-        }
-    }
-
     private sealed class OneTwoStoneMarchComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [44862u, 44863u, 44864u, 44865u, 44860u, 44861u];
         private static readonly uint[] WatchedOids = [18911u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -163,6 +104,7 @@ public sealed class DD60AncestralMaliktenderModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -175,6 +117,7 @@ public sealed class DD60AncestralMaliktenderModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -214,7 +157,7 @@ public sealed class DD60AncestralMaliktenderModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44862u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 10f, 5f, _startSec, _endSec, 0f, id: 44862u));
         }
     }
 }

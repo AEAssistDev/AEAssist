@@ -88,7 +88,7 @@ public sealed class MindflayerPieceModule : EncounterModule
         ActivateComponent(new Voidzone(this, 8f, 2005400u, 0u));
         ActivateComponent(new Voidzone(this, 6f, 19679u, 0u));
         ActivateComponent(new ArcaneEnhancementComp(this));
-        ActivateComponent(new SporeSpillComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 49196u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
     }
 
     /// <inheritdoc />
@@ -108,6 +108,7 @@ public sealed class MindflayerPieceModule : EncounterModule
         private static readonly uint[] WatchedOids = [19681u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -120,6 +121,7 @@ public sealed class MindflayerPieceModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -132,6 +134,7 @@ public sealed class MindflayerPieceModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -171,80 +174,7 @@ public sealed class MindflayerPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49203u));
-        }
-    }
-
-    private sealed class SporeSpillComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [49196u];
-        private static readonly uint[] WatchedOids = [19678u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SporeSpillComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49196u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 100f, 2f, _startSec, _endSec, 100f, id: 49203u));
         }
     }
 }

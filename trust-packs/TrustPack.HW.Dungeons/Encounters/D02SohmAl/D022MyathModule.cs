@@ -49,7 +49,7 @@ public sealed class D022MyathModule : EncounterModule
 
     /// <summary>构造 D022Myath 副本机制模块并初始化场地边界与初始组件。</summary>
     public D022MyathModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(158.44f, -94.26f), 32.06f, 32.29f, 0f))
     {
         OnInitializeComponents();
     }

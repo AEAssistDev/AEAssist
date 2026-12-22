@@ -39,7 +39,7 @@ public sealed class D282SabotenderEmperatrizModule : EncounterModule
 
     /// <summary>构造 D282SabotenderEmperatriz 副本机制模块并初始化场地边界与初始组件。</summary>
     public D282SabotenderEmperatrizModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(238f, -0.25f), 17.5f, 19.25f, 0f))
     {
         OnInitializeComponents();
     }

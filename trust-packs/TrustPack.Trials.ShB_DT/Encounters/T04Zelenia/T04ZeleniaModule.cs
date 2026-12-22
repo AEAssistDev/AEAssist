@@ -99,7 +99,7 @@ public sealed class T04ZeleniaModule : EncounterModule
 
     /// <summary>构造 T04Zelenia 副本机制模块并初始化场地边界与初始组件。</summary>
     public T04ZeleniaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 16f))
     {
         OnInitializeComponents();
     }
@@ -111,11 +111,12 @@ public sealed class T04ZeleniaModule : EncounterModule
         ActivateComponent(new AlexandrianThunderIVComp(this));
         ActivateComponent(new AlexandrianThunderIIIComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new ShockAOEComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 43057u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43063u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43112u, SdkHazardShape.Rect, 24f, 32f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43113u, SdkHazardShape.Rect, 24f, 32f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43126u, SdkHazardShape.Cone, 24f, 1.047f, 0f, 2));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 50f, 0.393f, true, 0u, 43129u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 50f, 0.393f, false, 0u, 43129u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 43083u, SdkHazardShape.Cone, 24f, 0.524f, 0f, 4));
         ActivateComponent(new Knockback(this, 43479u, 10f, true, true, false));
         ActivateComponent(new UnavoidableDamage(this, 43479u, 4, "raidwide"));
@@ -193,7 +194,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43092u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 43092u));
         }
     }
 
@@ -254,7 +255,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43084u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 43084u));
         }
     }
 
@@ -263,6 +264,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         private static readonly uint[] WatchedActions = [43102u, 43439u, 43446u, 43447u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -275,6 +277,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -287,6 +290,7 @@ public sealed class T04ZeleniaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -315,68 +319,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43102u));
-        }
-    }
-
-    private sealed class ShockAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [43057u, 43063u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ShockAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43057u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 16f, 0.524f, _startSec, _endSec, id: 43102u));
         }
     }
 
@@ -386,6 +329,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         private static readonly uint[] WatchedOids = [18372u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -398,6 +342,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -410,6 +355,7 @@ public sealed class T04ZeleniaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -449,7 +395,7 @@ public sealed class T04ZeleniaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43074u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 4f, _startSec, _endSec, 0f, id: 43074u));
         }
     }
 }

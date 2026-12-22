@@ -85,8 +85,8 @@ public sealed class ArchaeotaniaModule : EncounterModule
         ActivateComponent(new Knockback(this, 16452u, 48f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 16454u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new Voidzone(this, 5f, 10162u, 0u));
-        ActivateComponent(new SelfTargetedAoe(this, 17089u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16441u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 17089u, SdkHazardShape.Rect, 62f, 7.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16441u, SdkHazardShape.Rect, 62f, 7.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16442u, SdkHazardShape.Circle, 30f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16455u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16456u, SdkHazardShape.Rect, 65f, 4f, 0f, 16));

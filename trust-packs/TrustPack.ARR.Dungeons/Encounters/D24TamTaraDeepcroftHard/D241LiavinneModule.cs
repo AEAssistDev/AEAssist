@@ -53,7 +53,7 @@ public sealed class D241LiavinneModule : EncounterModule
 
     /// <summary>构造 D241Liavinne 副本机制模块并初始化场地边界与初始组件。</summary>
     public D241LiavinneModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(5.77f, 87.67f), new Vector2(26.79f, 70.54f), new Vector2(36.02f, 63.06f), new Vector2(60.6f, 93.26f), new Vector2(30.4f, 117.9f)]))
     {
         OnInitializeComponents();
     }

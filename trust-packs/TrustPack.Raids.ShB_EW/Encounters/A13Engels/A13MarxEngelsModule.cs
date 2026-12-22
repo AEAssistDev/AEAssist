@@ -126,7 +126,10 @@ public sealed class A13MarxEngelsModule : EncounterModule
     {
         ActivateComponent(new DemolishStructureArenaChangeComp(this));
         ActivateComponent(new IncendiarySaturationBombingArenaChangeComp(this));
-        ActivateComponent(new MarxSmashLRComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 18214u, SdkHazardShape.Rect, 30f, 30f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 18215u, SdkHazardShape.Rect, 30f, 30f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 18216u, SdkHazardShape.Rect, 30f, 30f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 18217u, SdkHazardShape.Rect, 30f, 30f, 0f, 16));
         ActivateComponent(new MarxSmashOutsideComp(this));
         ActivateComponent(new MarxSmashInsideComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 18247u, SdkHazardShape.Rect, 15f, 15f, 0f, 16));
@@ -167,6 +170,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         private static readonly uint[] WatchedActions = [18245u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -179,6 +183,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -191,6 +196,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -219,7 +225,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18245u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 2.5f, 2.5f, _startSec, _endSec, 2.5f, id: 18245u));
         }
     }
 
@@ -284,72 +290,12 @@ public sealed class A13MarxEngelsModule : EncounterModule
         }
     }
 
-    private sealed class MarxSmashLRComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [18214u, 18215u, 18216u, 18217u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public MarxSmashLRComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18214u));
-        }
-    }
-
     private sealed class MarxSmashOutsideComp : EncounterComponent
     {
         private static readonly uint[] WatchedActions = [18222u, 18223u, 18226u, 18225u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -362,6 +308,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -374,6 +321,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -402,7 +350,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18222u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 30f, _startSec, _endSec, 5f, id: 18222u));
         }
     }
 
@@ -411,6 +359,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         private static readonly uint[] WatchedActions = [18218u, 18219u, 18221u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -423,6 +372,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -435,6 +385,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -463,7 +414,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18218u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 30f, 30f, _startSec, _endSec, 0f, id: 18218u));
         }
     }
 
@@ -472,6 +423,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         private static readonly uint[] WatchedActions = [18234u, 18235u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -484,6 +436,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -496,6 +449,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -524,7 +478,7 @@ public sealed class A13MarxEngelsModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 18234u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 100f, 10f, _startSec, _endSec, 0f, id: 18234u));
         }
     }
 }

@@ -188,7 +188,7 @@ public sealed class A11MateusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9780u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 2f, _startSec, _endSec, id: 9780u));
         }
     }
 
@@ -249,7 +249,7 @@ public sealed class A11MateusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1429u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 1.4f, _startSec, _endSec, id: 1429u));
         }
     }
 }

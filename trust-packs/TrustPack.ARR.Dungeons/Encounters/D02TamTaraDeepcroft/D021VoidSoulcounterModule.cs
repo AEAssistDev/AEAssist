@@ -34,7 +34,7 @@ public sealed class D021VoidSoulcounterModule : EncounterModule
 
     /// <summary>构造 D021VoidSoulcounter 副本机制模块并初始化场地边界与初始组件。</summary>
     public D021VoidSoulcounterModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(2.155f, -17.135f), 17.175f, 8.735f, 0f))
     {
         OnInitializeComponents();
     }

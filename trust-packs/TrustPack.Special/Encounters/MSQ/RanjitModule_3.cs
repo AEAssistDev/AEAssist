@@ -45,8 +45,8 @@ public sealed class RanjitModule_3 : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SelfTargetedAoe(this, 17622u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 17621u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 17823u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 17621u, SdkHazardShape.Rect, 60.5f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 17823u, SdkHazardShape.Rect, 60.5f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 18035u, SdkHazardShape.Circle, 8f, 0f, 0f, 8));
         ActivateComponent(new Knockback(this, 18036u, 20f, true, false, false));
     }

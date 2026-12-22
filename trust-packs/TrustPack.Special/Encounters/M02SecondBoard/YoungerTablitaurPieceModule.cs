@@ -105,9 +105,11 @@ public sealed class YoungerTablitaurPieceModule : EncounterModule
         ActivateComponent(new Knockback(this, 48202u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 48198u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 48201u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 48210u));
-        ActivateComponent(new EndlessSwingComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 65f, 4f, true, 412u, 48204u, 9.1f));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 40f, 0.524f, 48210u));
+        ActivateComponent(new SelfTargetedAoe(this, 48205u, SdkHazardShape.Capsule, 5f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48206u, SdkHazardShape.Capsule, 5f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 48207u, SdkHazardShape.Capsule, 5f, 8f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 65f, 4f, false, 412u, 48204u, 9.1f));
         ActivateComponent(new HpCheckerComp(this));
     }
 
@@ -120,67 +122,6 @@ public sealed class YoungerTablitaurPieceModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class EndlessSwingComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [48205u, 48206u, 48207u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public EndlessSwingComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48205u));
-        }
     }
 
     private sealed class HpCheckerComp : EncounterComponent

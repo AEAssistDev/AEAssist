@@ -43,7 +43,7 @@ public sealed class D080FlawlessNagaModule : EncounterModule
 
     /// <summary>构造 D080FlawlessNaga 副本机制模块并初始化场地边界与初始组件。</summary>
     public D080FlawlessNagaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-279.975f, 107.315f), 70.515f, 53.915f, 0f))
     {
         OnInitializeComponents();
     }

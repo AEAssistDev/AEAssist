@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.EwDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D10FellCourtOfTroia（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D10FellCourtOfTroia（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1070u, "d10fell_court_of_troia", ContentFinderConditionId = 869u, MinLevel = 90, MaxLevel = 90, SupportsTrust = true, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D10FellCourtOfTroiaFlow : DungeonFlowModule
 {
@@ -16,32 +16,76 @@ public sealed class D10FellCourtOfTroiaFlow : DungeonFlowModule
             .ConfigureRole(NpcRoleCategory.Tank, new NpcRoleBehaviorProfile
             {
                 Role = NpcRoleCategory.Tank,
-                PreferredPullPolicy = PullPolicy.SinglePack,
+                PreferredPullPolicy = PullPolicy.WallToWall,
                 MaxNpcHealerDistanceYalms = 24f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.22f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D100TroianBishopModule>("boss_1_d100troian_bishop", 14723u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_bishop")
-            .AddPull("pull_before_boss_2", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D100TroianButlerModule>("boss_2_d100troian_butler", 14726u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_butler")
-            .AddPull("pull_before_boss_3", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D100TroianFootmanModule>("boss_3_d100troian_footman", 14750u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_footman")
-            .AddPull("pull_before_boss_4", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D100TroianScavangerModule>("boss_4_d100troian_scavanger", 14717u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_scavanger")
-            .AddPull("pull_before_boss_5", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D101EvilDreamersModule>("boss_5_d101evil_dreamers", 14728u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(188.34f, 90.007f), 20f, 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d101evil_dreamers")
-            .AddPull("pull_before_boss_6", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D102BeatriceModule>("boss_6_d102beatrice", 14701u, SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(0f, 0f), 20f, 1.25f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d102beatrice")
-            .AddPull("pull_before_boss_7", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
-            .AddBoss<D103ScarmiglioneModule>("boss_7_d103scarmiglione", 14789u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d103scarmiglione");
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(-39.73f, 0f, -10.21f), PullPolicy.NpcTankLead)
+            .AddBoss<D100TroianBishopModule>("boss_1_d100troian_bishop", 14723u, SdkArenaBounds.Rect(new Vector2(-39.73f, -36.21f), 61.44f, 55.58f, 0f), new Vector3(-39.73f, 0f, -36.21f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_bishop")
+            .AddPull("pull_before_boss_2", new Vector3(2.15f, 0f, -46.665f), PullPolicy.NpcTankLead)
+            .AddBoss<D100TroianButlerModule>("boss_2_d100troian_butler", 14726u, SdkArenaBounds.CustomDiff(new Vector2(2.15f, -72.665f), 40.31f, 60.625f, new Vector2(0f, -116f), 6.778f, 0f), new Vector3(2.15f, 0f, -72.665f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_butler")
+            .AddPull("pull_before_boss_3", new Vector3(-173f, 0f, 109.43f), PullPolicy.NpcTankLead)
+            .AddBoss<D100TroianFootmanModule>("boss_3_d100troian_footman", 14750u, SdkArenaBounds.Rect(new Vector2(-173f, 83.43f), 27.4f, 80.81f, 0f), new Vector3(-173f, 0f, 83.43f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_footman")
+            .AddPull("pull_before_boss_4", new Vector3(80.35f, 0f, 172.47f), PullPolicy.NpcTankLead)
+            .AddBoss<D100TroianScavangerModule>("boss_4_d100troian_scavanger", 14717u, SdkArenaBounds.Rect(new Vector2(80.35f, 146.47f), 36.15f, 32.72f, 0f), new Vector3(80.35f, 0f, 146.47f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d100troian_scavanger")
+            .AddPull("pull_before_boss_5", new Vector3(168f, 0f, 115.405f), PullPolicy.NpcTankLead)
+            .AddBoss<D101EvilDreamersModule>("boss_5_d101evil_dreamers", 14728u, SdkArenaBounds.CustomDiff(new Vector2(168f, 89.999f), 19.406f, 19.406f, new Vector2(168f, 110.25f), 20f, 1.25f), new Vector3(168f, 0f, 89.999f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d101evil_dreamers")
+            .AddPull("pull_before_boss_6", new Vector3(0f, 0f, -122.594f), PullPolicy.NpcTankLead)
+            .AddBoss<D102BeatriceModule>("boss_6_d102beatrice", 14701u, SdkArenaBounds.CustomDiff(new Vector2(0f, -148f), 19.406f, 19.406f, new Vector2(0f, -127.63f), 20f, 1.25f), new Vector3(0f, 0f, -148f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d102beatrice")
+            .AddPull("pull_before_boss_7", new Vector3(-35f, 0f, -272f), PullPolicy.NpcTankLead)
+            .AddBoss<D103ScarmiglioneModule>("boss_7_d103scarmiglione", 14789u, SdkArenaBounds.CustomDiff(new Vector2(-35f, -298f), 24.47f, 24.47f, new Vector2(-41.511f, -279.09f), 5f, 0.95f), new Vector3(-35f, 0f, -298f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d103scarmiglione");
     }
 }

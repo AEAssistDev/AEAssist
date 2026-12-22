@@ -59,7 +59,7 @@ public sealed class D122WingedLionModule : EncounterModule
 
     /// <summary>构造 D122WingedLion 副本机制模块并初始化场地边界与初始组件。</summary>
     public D122WingedLionModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-272.25f, -224.55f), 20.45f, 20.45f, 0f))
     {
         OnInitializeComponents();
     }

@@ -59,7 +59,7 @@ public sealed class D173TheGriffinModule : EncounterModule
 
     /// <summary>构造 D173TheGriffin 副本机制模块并初始化场地边界与初始组件。</summary>
     public D173TheGriffinModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(351.235f, 391.855f), 18.805f, 19.555f, 0f))
     {
         OnInitializeComponents();
     }
@@ -69,7 +69,7 @@ public sealed class D173TheGriffinModule : EncounterModule
     {
         ActivateComponent(new RestraintCollarComp(this));
         ActivateComponent(new Knockback(this, 7367u, 15f, true, false, false));
-        ActivateComponent(new CorrosionComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 7372u, 9f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 7365u, SdkHazardShape.Cone, 41.5f, 1.571f, 0f, 16));
         ActivateComponent(new CastHint(this, 7362u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new UnavoidableDamage(this, 7363u, 4, "raidwide"));
@@ -173,79 +173,6 @@ public sealed class D173TheGriffinModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7369u));
-        }
-    }
-
-    private sealed class CorrosionComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [7372u];
-        private static readonly uint[] WatchedOids = [6463u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public CorrosionComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void OnActorCreated(in EncounterActor actor, float nowSec)
-        {
-            for (var i = 0; i < WatchedOids.Length; i++)
-            {
-                if (actor.DataId != WatchedOids[i])
-                    continue;
-                _originXZ = actor.PosXZ;
-                return;
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7372u));
         }
     }
 }

@@ -31,7 +31,7 @@ public sealed class Stage14Act1Module : EncounterModule
 
     /// <summary>构造 Stage14Act1 副本机制模块并初始化场地边界与初始组件。</summary>
     public Stage14Act1Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(100f, 100f), 25f, 25f, new Vector2(90f, 94.75f), 5f, 0.25f))
     {
         OnInitializeComponents();
     }

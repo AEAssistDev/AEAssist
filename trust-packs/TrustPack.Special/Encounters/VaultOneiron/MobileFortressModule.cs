@@ -66,7 +66,7 @@ public sealed class MobileFortressModule : EncounterModule
 
     /// <summary>构造 MobileFortress 副本机制模块并初始化场地边界与初始组件。</summary>
     public MobileFortressModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(100f, 100f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -76,14 +76,16 @@ public sealed class MobileFortressModule : EncounterModule
     {
         ActivateComponent(new UnavoidableDamage(this, 43744u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 43746u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 46f, 5f, true, 0u, 43748u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 46f, 5f, false, 0u, 43748u, 5.1f));
         ActivateComponent(new SpreadFromCastTargets(this, 43742u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 43732u, SdkHazardShape.Rect, 10f, 20f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43734u, SdkHazardShape.Rect, 10f, 20f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43735u, SdkHazardShape.Rect, 10f, 20f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43736u, SdkHazardShape.Rect, 10f, 20f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43737u, SdkHazardShape.Rect, 10f, 20f, 0f, 16));
-        ActivateComponent(new SystematicBombardmentComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 43739u, SdkHazardShape.Rect, 10f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43740u, SdkHazardShape.Rect, 10f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 43741u, SdkHazardShape.Rect, 10f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43727u, SdkHazardShape.Rect, 20f, 1.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 43726u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32302u, SdkHazardShape.Circle, 7f, 0f, 0f, 16));
@@ -102,66 +104,5 @@ public sealed class MobileFortressModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class SystematicBombardmentComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [43739u, 43740u, 43741u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SystematicBombardmentComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43739u));
-        }
     }
 }

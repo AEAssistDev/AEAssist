@@ -87,7 +87,7 @@ public sealed class DRN3QueensGuardModule : EncounterModule
 
     /// <summary>构造 DRN3QueensGuard 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRN3QueensGuardModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(244f, -162f), 29.5f, 29.5f, new Vector2(244f, -132.145f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -169,7 +169,7 @@ public sealed class DRN3QueensGuardModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 2007457u));
         }
     }
 
@@ -242,7 +242,7 @@ public sealed class DRN3QueensGuardModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23187u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 23187u));
         }
     }
 

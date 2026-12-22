@@ -84,18 +84,19 @@ public sealed class Duel4DabogModule : EncounterModule
     {
         ActivateComponent(new SelfTargetedAoe(this, 24267u, SdkHazardShape.Cone, 10f, 1.571f, 0f, 16));
         ActivateComponent(new Knockback(this, 24258u, 12f, true, false, false));
-        ActivateComponent(new LeftArmMetalCutterAOEComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 24253u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24254u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
         ActivateComponent(new Knockback(this, 24255u, 15f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 24271u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 24256u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 24259u, 25f, true, false, false));
-        ActivateComponent(new SelfTargetedAoe(this, 24265u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 24266u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24265u, SdkHazardShape.Rect, 100f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 24266u, SdkHazardShape.Rect, 100f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 24269u, SdkHazardShape.Circle, 24f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 24251u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 24261u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 0u, 15f, true, false, false));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 24273u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cross, 16f, 3f, 24273u));
         ActivateComponent(new Voidzone(this, 5f, 2011556u, 24275u));
     }
 
@@ -108,14 +109,14 @@ public sealed class Duel4DabogModule : EncounterModule
             p.CastStart(65536u, 24267u, 3f, "Cleave").ActivateOnEnter(m => new SelfTargetedAoe(m, 24267u, SdkHazardShape.Cone, 10f, 1.571f, 0f, 16));
             p.CastStart(65537u, 24257u, 5f, "Cast");
             p.CastStart(65538u, 24251u, 6.1f, "CastStart").ActivateOnEnter(m => new Knockback(m, 24258u, 12f, true, false, false));
-            p.Timeout(65539u, 2.2f, "Tower knockback short").ActivateOnEnter(m => new LeftArmMetalCutterAOEComp(m));
+            p.Timeout(65539u, 2.2f, "Tower knockback short").ActivateOnEnter(m => new SelfTargetedAoe(m, 24253u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
             p.Timeout(65540u, 2.8f, "CastEnd").ActivateOnEnter(m => new Knockback(m, 24255u, 15f, true, false, false));
             p.Timeout(65541u, 0.6f, "Boss knockback short");
             p.Timeout(65542u, 0.5f, "Cones 1");
             p.Timeout(65543u, 5.1f, "Cones 2");
             p.CastStart(65544u, 24249u, 4f, "Cast");
             p.CastStart(65545u, 24270u, 3.3f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 24271u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-            p.CastStart(65546u, 24251u, 3.5f, "Cast").ActivateOnEnter(m => new LeftArmMetalCutterAOEComp(m)).ActivateOnEnter(m => new Knockback(m, 24256u, 15f, true, false, false));
+            p.CastStart(65546u, 24251u, 3.5f, "Cast").ActivateOnEnter(m => new SelfTargetedAoe(m, 24253u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 24256u, 15f, true, false, false));
             p.Timeout(65547u, 0.6f, "Boss knockback long");
             p.Timeout(65548u, 0.5f, "Cones 1");
             p.Timeout(65549u, 2.3f, "Circles");
@@ -123,82 +124,21 @@ public sealed class Duel4DabogModule : EncounterModule
             p.CastStart(65551u, 24250u, 4f, "Cast");
             p.CastStart(65552u, 24257u, 3.3f, "Cast");
             p.CastStart(65553u, 24251u, 5.9f, "CastStart").ActivateOnEnter(m => new Knockback(m, 24259u, 25f, true, false, false));
-            p.Timeout(65554u, 2.4f, "Tower knockback long").ActivateOnEnter(m => new LeftArmMetalCutterAOEComp(m));
+            p.Timeout(65554u, 2.4f, "Tower knockback long").ActivateOnEnter(m => new SelfTargetedAoe(m, 24253u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
             p.Timeout(65555u, 2.6f, "CastEnd").ActivateOnEnter(m => new Knockback(m, 24255u, 15f, true, false, false));
             p.Timeout(65556u, 0.6f, "Boss knockback short");
             p.Timeout(65557u, 0.5f, "Cones 1");
             p.Timeout(65558u, 5.1f, "Cones 2");
             p.CastStart(65559u, 24263u, 4f, "Cast");
-            p.Timeout(65560u, 9.2f, "Lines 1 bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 24265u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65560u, 9.2f, "Lines 1 bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 24265u, SdkHazardShape.Rect, 100f, 3f, 0f, 16));
             p.CastStart(65561u, 24251u, 3.2f, "CastStart");
-            p.Timeout(65562u, 0.8f, "Lines 1 resolve").ActivateOnEnter(m => new LeftArmMetalCutterAOEComp(m)).ActivateOnEnter(m => new Knockback(m, 24255u, 15f, true, false, false));
+            p.Timeout(65562u, 0.8f, "Lines 1 resolve").ActivateOnEnter(m => new SelfTargetedAoe(m, 24253u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 24255u, 15f, true, false, false));
             p.Timeout(65563u, 4.2f, "CastEnd");
             p.Timeout(65564u, 0.6f, "Boss knockback short");
             p.Timeout(65565u, 0.5f, "Cones 1");
-            p.Timeout(65566u, 2.7f, "Lines 2 bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 24265u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+            p.Timeout(65566u, 2.7f, "Lines 2 bait").ActivateOnEnter(m => new SelfTargetedAoe(m, 24265u, SdkHazardShape.Rect, 100f, 3f, 0f, 16));
             p.Timeout(65567u, 2.4f, "Cones 2").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class LeftArmMetalCutterAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [24253u, 24254u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public LeftArmMetalCutterAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24253u));
-        }
     }
 }

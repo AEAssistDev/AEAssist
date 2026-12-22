@@ -46,7 +46,7 @@ public sealed class D060ScrambledIronGiantModule : EncounterModule
 
     /// <summary>构造 D060ScrambledIronGiant 副本机制模块并初始化场地边界与初始组件。</summary>
     public D060ScrambledIronGiantModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-184.925f, -371.935f), 23.985f, 15.445f, 0f))
     {
         OnInitializeComponents();
     }
@@ -54,8 +54,8 @@ public sealed class D060ScrambledIronGiantModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new Cleave(this, 4665u, SdkHazardShape.Circle, 3930f, 1.047f));
-        ActivateComponent(new Cleave(this, 4664u, SdkHazardShape.Circle, 3929f, 1.047f));
+        ActivateComponent(new Cleave(this, 4665u, SdkHazardShape.Circle, 5.225f, 1.047f));
+        ActivateComponent(new Cleave(this, 4664u, SdkHazardShape.Circle, 5.225f, 1.047f));
         ActivateComponent(new SelfTargetedAoe(this, 33030u, SdkHazardShape.Cone, 16f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 609u, SdkHazardShape.Cone, 7.5f, 1.047f, 0f, 16));
         ActivateComponent(new Cleave(this, 4549u, SdkHazardShape.Circle, 6f, 1.047f));

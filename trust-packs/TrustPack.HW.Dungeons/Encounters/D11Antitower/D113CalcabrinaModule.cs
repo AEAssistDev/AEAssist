@@ -64,7 +64,7 @@ public sealed class D113CalcabrinaModule : EncounterModule
 
     /// <summary>构造 D113Calcabrina 副本机制模块并初始化场地边界与初始组件。</summary>
     public D113CalcabrinaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(252f, -182f), 1.15f, 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(232f, -182f), 19.426f, 19.426f, new Vector2(252f, -182f), 1.15f, 20f))
     {
         OnInitializeComponents();
     }

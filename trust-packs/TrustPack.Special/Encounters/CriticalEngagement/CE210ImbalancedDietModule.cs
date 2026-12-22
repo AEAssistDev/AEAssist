@@ -71,7 +71,7 @@ public sealed class CE210ImbalancedDietModule : EncounterModule
 
     /// <summary>构造 CE210ImbalancedDiet 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE210ImbalancedDietModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 24f))
+        : base(SdkArenaBounds.Circle(new Vector2(765f, 0f), 24f))
     {
         OnInitializeComponents();
     }
@@ -92,7 +92,7 @@ public sealed class CE210ImbalancedDietModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 48116u, SdkHazardShape.Rect, 40f, 25f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50424u, SdkHazardShape.Rect, 40f, 25f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50425u, SdkHazardShape.Circle, 11f, 0f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 48113u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 30f, 0.262f, 48113u));
     }
 
     /// <inheritdoc />

@@ -44,7 +44,7 @@ public sealed class D051ForgivenCrueltyModule : EncounterModule
 
     /// <summary>构造 D051ForgivenCruelty 副本机制模块并初始化场地边界与初始组件。</summary>
     public D051ForgivenCrueltyModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(208f, -170f), 1.25f, 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(188f, -170f), 19.5f, 19.5f, new Vector2(168f, -170f), 1.25f, 20f))
     {
         OnInitializeComponents();
     }
@@ -54,8 +54,8 @@ public sealed class D051ForgivenCrueltyModule : EncounterModule
     {
         ActivateComponent(new CastHint(this, 15611u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SelfTargetedAoe(this, 15619u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 15616u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 17153u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 15616u, SdkHazardShape.Cone, 25f, 0.524f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 17153u, SdkHazardShape.Cone, 25f, 0.524f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 15613u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 16818u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 0u, SdkHazardShape.Cone, 25f, 0.524f, 0f, 16));

@@ -50,7 +50,7 @@ public sealed class D021AmikiriModule : EncounterModule
 
     /// <summary>构造 D021Amikiri 副本机制模块并初始化场地边界与初始组件。</summary>
     public D021AmikiriModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(0f, 69.221f), 18.016f))
     {
         OnInitializeComponents();
     }
@@ -59,9 +59,9 @@ public sealed class D021AmikiriModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new Voidzone(this, 3f, 2007255u, 0u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 1u, 8052u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 3f, 0f, false, 1u, 8052u, 5.1f));
         ActivateComponent(new Voidzone(this, 5f, 2004237u, 8057u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 14u, 8057u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, false, 14u, 8057u, 5.1f));
     }
 
     /// <inheritdoc />

@@ -70,8 +70,8 @@ public sealed class D132PoqhirajModule : EncounterModule
         ActivateComponent(new ArenaChangesComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 5778u, SdkHazardShape.Rect, 40.5f, 1f, 0f, 16));
         ActivateComponent(new LocationTargetedAoe(this, 6240u, 25f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 28.5f, 3f, true, 0u, 6011u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 24u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 28.5f, 3f, false, 0u, 6011u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 8f, 0f, false, 24u, 0u, 5.1f));
         ActivateComponent(new LightningBoltComp(this));
         ActivateComponent(new CastHint(this, 6013u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new CastHint(this, 5823u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
@@ -264,7 +264,7 @@ public sealed class D132PoqhirajModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 6010u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 6010u));
         }
     }
 }

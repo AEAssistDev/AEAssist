@@ -146,6 +146,7 @@ public sealed class A14ArgathModule : EncounterModule
         private static readonly uint[] WatchedOids = [2009069u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -158,6 +159,7 @@ public sealed class A14ArgathModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -183,7 +185,7 @@ public sealed class A14ArgathModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5.5f, 5.5f, _startSec, _endSec, 5.5f, id: 9002u));
         }
     }
 

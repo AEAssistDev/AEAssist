@@ -49,7 +49,7 @@ public sealed class D082MinotaurModule : EncounterModule
 
     /// <summary>构造 D082Minotaur 副本机制模块并初始化场地边界与初始组件。</summary>
     public D082MinotaurModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-160.632f, 91.323f), 19.5f, 19.5f, new Vector2(-180.138f, 96.181f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -60,7 +60,7 @@ public sealed class D082MinotaurModule : EncounterModule
         ActivateComponent(new OneOneOneOneTonzeSwingComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 3969u, SdkHazardShape.Cone, 9f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 3970u, SdkHazardShape.Circle, 12f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 3972u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 3972u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 3971u, SdkHazardShape.Cone, 44f, 0.524f, 0f, 16));
     }
 

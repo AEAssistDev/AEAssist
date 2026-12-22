@@ -82,7 +82,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
 
     /// <summary>构造 A23HeavyArtilleryUnit 副本机制模块并初始化场地边界与初始组件。</summary>
     public A23HeavyArtilleryUnitModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(200f, -100f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -94,7 +94,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
         ActivateComponent(new LowerLaserComp(this));
         ActivateComponent(new UpperLaserComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 20476u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, true, 230u, 20482u, 5.4f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 4f, false, 230u, 20482u, 5.4f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 172u, 20484u, 6.8f));
         ActivateComponent(new ManeuverImpactCrusherRevolvingLaserComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 20464u, SdkHazardShape.Rect, 60f, 6f, 0f, 16));
@@ -120,6 +120,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
         private static readonly uint[] WatchedOids = [2007457u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -132,6 +133,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -144,6 +146,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -183,7 +186,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20470u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 40f, 0.524f, _startSec, _endSec, id: 20470u));
         }
     }
 
@@ -320,7 +323,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20479u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 20479u));
         }
     }
 
@@ -393,7 +396,7 @@ public sealed class A23HeavyArtilleryUnitModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20474u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 20474u));
         }
     }
 }

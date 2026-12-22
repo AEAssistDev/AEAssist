@@ -43,7 +43,7 @@ public sealed class D101GargantModule : EncounterModule
 
     /// <summary>构造 D101Gargant 副本机制模块并初始化场地边界与初始组件。</summary>
     public D101GargantModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-248f, 122f), 14.5f))
     {
         OnInitializeComponents();
     }

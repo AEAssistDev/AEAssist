@@ -44,7 +44,7 @@ public sealed class D173TyrantModule : EncounterModule
 
     /// <summary>构造 D173Tyrant 副本机制模块并初始化场地边界与初始组件。</summary>
     public D173TyrantModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(0f, -20f), 4.45f, 0.5f))
     {
         OnInitializeComponents();
     }

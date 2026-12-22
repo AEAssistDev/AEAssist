@@ -109,7 +109,7 @@ public sealed class DRS2StygimolochWarriorModule : EncounterModule
         ActivateComponent(new Knockback(this, 22398u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 22397u, 15f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 22399u, SdkHazardShape.Rect, 44f, 24f, 0f, 16));
-        ActivateComponent(new CastCounter(this, 0u));
+        ActivateComponent(new CastCounter(this, 22430u));
         ActivateComponent(new SelfTargetedAoe(this, 22423u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 22424u, 13f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 22415u, SdkHazardShape.Rect, 20f, 10f, 0f, 2));
@@ -117,9 +117,10 @@ public sealed class DRS2StygimolochWarriorModule : EncounterModule
         ActivateComponent(new CastCounter(this, 22401u));
         ActivateComponent(new CastCounter(this, 22403u));
         ActivateComponent(new CastCounter(this, 22405u));
+        ActivateComponent(new CastCounter(this, 22430u));
         ActivateComponent(new SelfTargetedAoe(this, 22417u, SdkHazardShape.Rect, 10f, 5f, 0f, 1));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 0.524f, false, 0u, 0u, 5.1f));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 22412u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 60f, 0.524f, 22412u));
         ActivateComponent(new ForcedMarch(this, 1293u, 1294u, 1295u, 1296u, 24f));
         ActivateComponent(new CastCounter(this, 22430u));
         ActivateComponent(new CastCounter(this, 22432u));
@@ -142,7 +143,7 @@ public sealed class DRS2StygimolochWarriorModule : EncounterModule
             p.Timeout(65541u, 1.6f, "Knockback 3");
             p.CastStart(65542u, 22397u, 3f, "Cast").ActivateOnEnter(m => new Knockback(m, 22398u, 15f, true, false, false));
             p.Timeout(65543u, 0.8f, "Traps");
-            p.CastStart(65544u, 22399u, 1.3f, "Traps deadline").ActivateOnEnter(m => new SelfTargetedAoe(m, 22399u, SdkHazardShape.Rect, 44f, 24f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 0u));
+            p.CastStart(65544u, 22399u, 1.3f, "Traps deadline").ActivateOnEnter(m => new SelfTargetedAoe(m, 22399u, SdkHazardShape.Rect, 44f, 24f, 0f, 16)).ActivateOnEnter(m => new CastCounter(m, 22430u));
             p.Timeout(65545u, 1f, "Traps resolve");
             p.CastStart(65546u, 22423u, 4f, "Out").ActivateOnEnter(m => new SelfTargetedAoe(m, 22423u, SdkHazardShape.Circle, 15f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 22424u, 13f, true, false, false));
             p.Timeout(65547u, 2f, "Knockback");
@@ -161,7 +162,7 @@ public sealed class DRS2StygimolochWarriorModule : EncounterModule
             p.Timeout(65560u, 0.8f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 22417u, SdkHazardShape.Rect, 10f, 5f, 0f, 1));
             p.Timeout(65561u, 4.7f, "ComponentCondition").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 40f, 0.524f, false, 0u, 0u, 5.1f));
             p.CastStart(65562u, 22412u, 6.1f, "Cone bait");
-            p.Timeout(65563u, 3f, "Cone 1").ActivateOnEnter(m => new RotatingAoe(m, SdkHazardShape.Cone, 20f, 0.524f, 22412u));
+            p.Timeout(65563u, 3f, "Cone 1").ActivateOnEnter(m => new RotatingAoe(m, SdkHazardShape.Cone, 60f, 0.524f, 22412u));
             p.Timeout(65564u, 1.2f, "Tile 1");
             p.Timeout(65565u, 7.5f, "Cone 6");
             p.CastStart(65566u, 22423u, 4f, "Out").ActivateOnEnter(m => new SelfTargetedAoe(m, 22423u, SdkHazardShape.Circle, 15f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 22424u, 13f, true, false, false));

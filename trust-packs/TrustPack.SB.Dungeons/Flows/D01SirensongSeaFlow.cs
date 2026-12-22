@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.SbDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D01SirensongSea（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D01SirensongSea（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1142u, "d01sirensong_sea", ContentFinderConditionId = 238u, MinLevel = 61, MaxLevel = 62, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D01SirensongSeaFlow : DungeonFlowModule
 {
@@ -28,22 +28,64 @@ public sealed class D01SirensongSeaFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
             .AddPull("pull_1", new Vector3(3.622f, 16.367f, -444.674f), PullPolicy.NpcTankLead)
             .AddPull("pull_2", new Vector3(31.506f, 1.554f, -289.824f), PullPolicy.NpcTankLead)
             .AddPull("pull_3", new Vector3(-0.219f, 2.732f, -245.857f), PullPolicy.NpcTankLead)
-            .AddBoss<D011LugatModule>("boss_1_d011lugat", 6907u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d011lugat")
-            .AddPull("pull_4", new Vector3(-9.152f, 5.96f, -50.839f), PullPolicy.NpcTankLead)
-            .AddPull("pull_5", new Vector3(-0.236f, 21.352f, -469.648f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(-13.447f, 16.352f, 10.685f), PullPolicy.NpcTankLead)
-            .AddBoss<D013LoreleiModule>("boss_2_d013lorelei", 6910u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d013lorelei")
+            .AddBoss<D011LugatModule>("boss_1_d011lugat", 6907u, SdkArenaBounds.CustomDiff(new Vector2(-2.7f, -217f), 21.55f, 21.55f, new Vector2(-3f, -195f), 20f, 1.25f), new Vector3(-2.7f, 0f, -217f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d011lugat")
+            .AddPull("pull_4", new Vector3(20.843f, 4.298f, -78.481f), PullPolicy.NpcTankLead)
+            .AddPull("pull_5", new Vector3(-29.959f, 5.962f, -47.79f), PullPolicy.NpcTankLead)
+            .AddPull("pull_6", new Vector3(-1.068f, 4.312f, 57.035f), PullPolicy.NpcTankLead)
+            .AddBoss<D013LoreleiModule>("boss_2_d013lorelei", 6910u, SdkArenaBounds.CustomDiff(new Vector2(-44.5f, 465f), 21.554f, 21.554f, new Vector2(-44.5f, 443f), 20f, 1f), new Vector3(-44.5f, 0f, 465f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d013lorelei")
             .AddPull("pull_7", new Vector3(-13.206f, -0.153f, 152.461f), PullPolicy.NpcTankLead)
-            .AddPull("pull_8", new Vector3(0.024f, -2.853f, 199.683f), PullPolicy.NpcTankLead)
-            .AddPull("pull_9", new Vector3(6.312f, 9.829f, 318.642f), PullPolicy.NpcTankLead)
-            .AddPull("pull_10", new Vector3(-45.017f, 7.751f, 447.828f), PullPolicy.NpcTankLead)
-            .AddBoss<DO12TheGovernorModule>("boss_3_do12the_governor", 6908u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "do12the_governor");
+            .AddPull("pull_8", new Vector3(6.312f, 9.829f, 318.642f), PullPolicy.NpcTankLead)
+            .AddBoss<DO12TheGovernorModule>("boss_3_do12the_governor", 6908u, SdkArenaBounds.CustomDiff(new Vector2(-8f, 79f), 19.25f, 19.25f, new Vector2(-1.5f, 60.5f), 20f, 1.25f), new Vector3(-8f, 0f, 79f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "do12the_governor");
     }
 }

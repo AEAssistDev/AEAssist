@@ -64,7 +64,7 @@ public sealed class Ex4IfritModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new SearingWindComp(this));
-        ActivateComponent(new Cleave(this, 1528u, SdkHazardShape.Cone, 12f, 1.047f));
+        ActivateComponent(new Cleave(this, 1528u, SdkHazardShape.Cone, 21f, 1.047f));
         ActivateComponent(new SelfTargetedAoe(this, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 1676u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new InfernalFettersComp(this));
@@ -86,37 +86,37 @@ public sealed class Ex4IfritModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 8f, "Condition").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
-            p.Timeout(65537u, 8f, "Nails enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.Timeout(65536u, 8f, "Condition").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
+            p.Timeout(65537u, 8f, "Nails enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f));
             p.CastStart(65538u, 1536u, 2.7f, "CastStart").ActivateOnEnter(m => new HellfireComp(m));
             p.Timeout(65539u, 2f, "Raidwide");
             p.Timeout(65540u, 5.1f, "Invincible end");
-            p.CastStart(65541u, 1356u, 7.3f, "CastStart").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.CastStart(65541u, 1356u, 7.3f, "CastStart").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f));
             p.Timeout(65542u, 2.2f, "CastEnd").ActivateOnEnter(m => new SelfTargetedAoe(m, 1359u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(65543u, 0.9f, "Plumes");
-            p.Timeout(65544u, 13.5f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
+            p.Timeout(65544u, 13.5f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
             p.Timeout(65545u, 8f, "Cyclones  Reappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1532u, SdkHazardShape.Rect, 49f, 9f, 0f, 16));
-            p.Timeout(65546u, 8f, "Condition").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
-            p.Timeout(65547u, 8f, "Nails enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.Timeout(65546u, 8f, "Condition").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
+            p.Timeout(65547u, 8f, "Nails enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f));
             p.CastStart(65548u, 1536u, 2.7f, "CastStart").ActivateOnEnter(m => new HellfireComp(m));
             p.Timeout(65549u, 2f, "Raidwide");
             p.Timeout(65550u, 5.1f, "Invincible end");
-            p.CastStart(65551u, 1356u, 7.3f, "CastStart").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.CastStart(65551u, 1356u, 7.3f, "CastStart").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f));
             p.Timeout(65552u, 2.2f, "CastEnd").ActivateOnEnter(m => new SelfTargetedAoe(m, 1359u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(65553u, 0.9f, "Plumes");
-            p.Timeout(65554u, 13.5f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
+            p.Timeout(65554u, 13.5f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
             p.Timeout(65555u, 8f, "Cyclones  Reappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1532u, SdkHazardShape.Rect, 49f, 9f, 0f, 16));
-            p.Timeout(65556u, 8f, "Condition").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
-            p.Timeout(65557u, 8f, "Nails enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.Timeout(65556u, 8f, "Condition").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
+            p.Timeout(65557u, 8f, "Nails enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f));
             p.CastStart(65558u, 1536u, 2.7f, "CastStart").ActivateOnEnter(m => new HellfireComp(m));
             p.Timeout(65559u, 2f, "Raidwide");
             p.Timeout(65560u, 5.1f, "Invincible end");
-            p.CastStart(65561u, 1356u, 7.3f, "CastStart").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f));
+            p.CastStart(65561u, 1356u, 7.3f, "CastStart").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f));
             p.Timeout(65562u, 2.2f, "CastEnd").ActivateOnEnter(m => new SelfTargetedAoe(m, 1359u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(65563u, 0.9f, "Plumes");
-            p.Timeout(65564u, 13.5f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
+            p.Timeout(65564u, 13.5f, "Disappear").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m));
             p.Timeout(65565u, 8f, "Cyclones  Reappear").ActivateOnEnter(m => new SelfTargetedAoe(m, 1532u, SdkHazardShape.Rect, 49f, 9f, 0f, 16));
-            p.Timeout(65566u, 8f, "Enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 12f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m)).Terminal();
+            p.Timeout(65566u, 8f, "Enrage").ActivateOnEnter(m => new Cleave(m, 1528u, SdkHazardShape.Cone, 21f, 1.047f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 1677u, SdkHazardShape.Circle, 8f, 0f, 0f, 16)).ActivateOnEnter(m => new InfernalFettersComp(m)).ActivateOnEnter(m => new Ex4IfritAINormalComp(m)).Terminal();
         });
         return builder.Build();
     }

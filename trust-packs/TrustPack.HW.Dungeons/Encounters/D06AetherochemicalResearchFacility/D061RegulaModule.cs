@@ -51,7 +51,7 @@ public sealed class D061RegulaModule : EncounterModule
 
     /// <summary>构造 D061Regula 副本机制模块并初始化场地边界与初始组件。</summary>
     public D061RegulaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-110.7f, -295.495f), 21.59f, 22.695f, 0f))
     {
         OnInitializeComponents();
     }

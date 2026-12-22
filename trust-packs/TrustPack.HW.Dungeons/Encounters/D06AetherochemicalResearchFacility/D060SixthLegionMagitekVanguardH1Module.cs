@@ -48,7 +48,7 @@ public sealed class D060SixthLegionMagitekVanguardH1Module : EncounterModule
 
     /// <summary>构造 D060SixthLegionMagitekVanguardH1 副本机制模块并初始化场地边界与初始组件。</summary>
     public D060SixthLegionMagitekVanguardH1Module()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-178.085f, -298.31f), 19.345f, 31.35f, new Vector2(147.318f, -368.699f), 1.5f, 0f))
     {
         OnInitializeComponents();
     }

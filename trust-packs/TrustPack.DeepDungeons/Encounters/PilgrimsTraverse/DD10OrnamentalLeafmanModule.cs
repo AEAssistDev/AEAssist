@@ -44,7 +44,7 @@ public sealed class DD10OrnamentalLeafmanModule : EncounterModule
 
     /// <summary>构造 DD10OrnamentalLeafman 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD10OrnamentalLeafmanModule()
-        : base(SdkArenaBounds.Circle(new Vector2(-300f, -300f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-300f, -300f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -53,7 +53,8 @@ public sealed class DD10OrnamentalLeafmanModule : EncounterModule
     protected override void OnInitializeComponents()
     {
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new LeafmashComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 44058u, 14f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 44057u, 14f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 44855u, SdkHazardShape.Circle, 14f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 44854u, SdkHazardShape.Circle, 14f, 0f, 0f, 16));
     }
@@ -67,66 +68,5 @@ public sealed class DD10OrnamentalLeafmanModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class LeafmashComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [44058u, 44057u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public LeafmashComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 44058u));
-        }
     }
 }

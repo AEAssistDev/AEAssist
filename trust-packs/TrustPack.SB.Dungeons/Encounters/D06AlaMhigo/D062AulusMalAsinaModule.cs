@@ -62,7 +62,7 @@ public sealed class D062AulusMalAsinaModule : EncounterModule
 
     /// <summary>构造 D062AulusMalAsina 副本机制模块并初始化场地边界与初始组件。</summary>
     public D062AulusMalAsinaModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(250f, -70f), 19.75f, 19.75f, new Vector2(250f, -90f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(250f, -70f), 19.75f, 19.75f, new Vector2(250f, -50f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

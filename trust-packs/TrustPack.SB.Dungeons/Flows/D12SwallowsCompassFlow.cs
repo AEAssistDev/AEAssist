@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.SbDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D12SwallowsCompass（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D12SwallowsCompass（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(768u, "d12swallows_compass", ContentFinderConditionId = 536u, MinLevel = 70, MaxLevel = 70, SupportsTrust = false, SupportsDutySupport = false, SupportsDutyFinder = true)]
 public sealed class D12SwallowsCompassFlow : DungeonFlowModule
 {
@@ -25,17 +25,61 @@ public sealed class D12SwallowsCompassFlow : DungeonFlowModule
                 WaitForHealerMpRatio = 0.25f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
-            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 12f), PullPolicy.NpcTankLead)
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 25f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
+            .AddPull("pull_before_boss_1", new Vector3(0f, 0f, 26f), PullPolicy.NpcTankLead)
             .AddBoss<D120RiverHikagiriModule>("boss_1_d120river_hikagiri", 8746u, SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f), new Vector3(0f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d120river_hikagiri")
-            .AddPull("pull_before_boss_2", new Vector3(-240f, 0f, 11.7f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_2", new Vector3(-240f, 0f, 25.5f), PullPolicy.NpcTankLead)
             .AddBoss<D121OtenguModule>("boss_2_d121otengu", 8662u, SdkArenaBounds.Circle(new Vector2(-240f, 0f), 19.5f), new Vector3(-240f, 0f, 0f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d121otengu")
-            .AddPull("pull_before_boss_3", new Vector3(25.82f, 0f, 326.2f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_3", new Vector3(25.82f, 0f, 340f), PullPolicy.NpcTankLead)
             .AddBoss<D122DaidarabotchiModule>("boss_3_d122daidarabotchi", 8664u, SdkArenaBounds.Circle(new Vector2(25.82f, 314.5f), 19.5f), new Vector3(25.82f, 0f, 314.5f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d122daidarabotchi")
-            .AddPull("pull_before_boss_4", new Vector3(15f, 0f, -233.3f), PullPolicy.NpcTankLead)
+            .AddPull("pull_before_boss_4", new Vector3(15f, 0f, -219.5f), PullPolicy.NpcTankLead)
             .AddBoss<D123QitianDashengModule>("boss_4_d123qitian_dasheng", 8665u, SdkArenaBounds.Circle(new Vector2(15f, -245f), 19.5f), new Vector3(15f, 0f, -245f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d123qitian_dasheng");
     }
 }

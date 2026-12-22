@@ -46,8 +46,8 @@ public sealed class D054ForgivenRevelryModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 16250u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 16248u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16250u, SdkHazardShape.Rect, 30f, 7.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 16248u, SdkHazardShape.Rect, 30f, 7.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 16251u, SdkHazardShape.Rect, 40f, 2f, 0f, 16));
     }
 

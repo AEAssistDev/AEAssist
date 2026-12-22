@@ -54,7 +54,7 @@ public sealed class CE208FamiliarTacticsModule : EncounterModule
 
     /// <summary>构造 CE208FamiliarTactics 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE208FamiliarTacticsModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-390f, 700f), 29.5f))
     {
         OnInitializeComponents();
     }

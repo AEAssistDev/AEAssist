@@ -94,7 +94,7 @@ public sealed class P2NHippokamposModule : EncounterModule
         ActivateComponent(new SpreadFromIcon(this, 87u, 26624u, 15f, 5.8f));
         ActivateComponent(new WildCharge(this, 27924u, 3f, 60f));
         ActivateComponent(new UnavoidableDamage(this, 26614u, 4, "raidwide"));
-        ActivateComponent(new StackTogether(this, 55u, 3f, 4.9f));
+        ActivateComponent(new StackTogether(this, 55u, 3.5f, 4.9f));
         ActivateComponent(new Knockback(this, 26631u, 15f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 26637u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SewageDelugeArenaComp(this));

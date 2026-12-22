@@ -45,7 +45,7 @@ public sealed class D152DotoliCilocModule : EncounterModule
 
     /// <summary>构造 D152DotoliCiloc 副本机制模块并初始化场地边界与初始组件。</summary>
     public D152DotoliCilocModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(245.288f, 13.621f), 30.414f, 30.414f, new Vector2(243.522f, -6.12f), 2.172f, 1f))
     {
         OnInitializeComponents();
     }

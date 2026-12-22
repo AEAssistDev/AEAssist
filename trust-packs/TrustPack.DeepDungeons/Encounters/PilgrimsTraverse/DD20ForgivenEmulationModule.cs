@@ -57,7 +57,7 @@ public sealed class DD20ForgivenEmulationModule : EncounterModule
 
     /// <summary>构造 DD20ForgivenEmulation 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD20ForgivenEmulationModule()
-        : base(SdkArenaBounds.Circle(new Vector2(-300f, -300f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-300f, -300f), 14.709f))
     {
         OnInitializeComponents();
     }
@@ -156,7 +156,7 @@ public sealed class DD20ForgivenEmulationModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43456u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 11f, _startSec, _endSec, id: 43456u));
         }
     }
 
@@ -166,6 +166,7 @@ public sealed class DD20ForgivenEmulationModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [1909u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -178,6 +179,7 @@ public sealed class DD20ForgivenEmulationModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -190,6 +192,7 @@ public sealed class DD20ForgivenEmulationModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -232,7 +235,7 @@ public sealed class DD20ForgivenEmulationModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43461u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 30f, 3f, _startSec, _endSec, id: 43461u));
         }
     }
 }

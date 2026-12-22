@@ -77,7 +77,7 @@ public sealed class A31AlZahbiModule : EncounterModule
     {
         ActivateComponent(new AddsPriority(this, 19876u, 80));
         ActivateComponent(new SelfTargetedAoe(this, 50085u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 50086u, SdkHazardShape.Rect, 60f, 2.5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50086u, SdkHazardShape.Rect, 60f, 2.5f, 0f, 4));
         ActivateComponent(new Knockback(this, 50481u, 22f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 50482u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50659u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));

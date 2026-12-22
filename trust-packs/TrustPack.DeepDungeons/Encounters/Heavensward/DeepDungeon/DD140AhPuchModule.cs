@@ -39,7 +39,7 @@ public sealed class DD140AhPuchModule : EncounterModule
 
     /// <summary>构造 DD140AhPuch 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD140AhPuchModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-299.98f, -236.05f), 24.69f, 23.62f, 0f))
     {
         OnInitializeComponents();
     }

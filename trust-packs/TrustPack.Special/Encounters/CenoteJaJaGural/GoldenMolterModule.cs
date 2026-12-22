@@ -76,7 +76,7 @@ public sealed class GoldenMolterModule : EncounterModule
 
     /// <summary>构造 GoldenMolter 副本机制模块并初始化场地边界与初始组件。</summary>
     public GoldenMolterModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, -372f), 19.406f, 19.406f, new Vector2(0f, -352f), 20f, 1.65f))
     {
         OnInitializeComponents();
     }
@@ -234,7 +234,7 @@ public sealed class GoldenMolterModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 17f, _startSec, _endSec, id: 9000u));
         }
     }
 }

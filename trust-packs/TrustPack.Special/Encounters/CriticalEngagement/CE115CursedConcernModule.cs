@@ -83,7 +83,7 @@ public sealed class CE115CursedConcernModule : EncounterModule
 
     /// <summary>构造 CE115CursedConcern 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE115CursedConcernModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 25f))
+        : base(SdkArenaBounds.Circle(new Vector2(72f, -545f), 25f))
     {
         OnInitializeComponents();
     }
@@ -196,7 +196,7 @@ public sealed class CE115CursedConcernModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41515u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 7f, _startSec, _endSec, id: 41515u));
         }
     }
 }

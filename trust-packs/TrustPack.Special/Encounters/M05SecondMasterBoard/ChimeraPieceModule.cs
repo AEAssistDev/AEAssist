@@ -156,7 +156,7 @@ public sealed class ChimeraPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 18f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -229,7 +229,7 @@ public sealed class ChimeraPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49318u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 1f, _startSec, _endSec, id: 49318u));
         }
     }
 
@@ -238,6 +238,7 @@ public sealed class ChimeraPieceModule : EncounterModule
         private static readonly uint[] WatchedActions = [49325u, 49324u, 49323u, 49331u, 49329u, 49327u, 49322u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -250,6 +251,7 @@ public sealed class ChimeraPieceModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -262,6 +264,7 @@ public sealed class ChimeraPieceModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -290,7 +293,7 @@ public sealed class ChimeraPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 49325u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 2.094f, _startSec, _endSec, id: 49325u));
         }
     }
 }

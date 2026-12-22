@@ -87,7 +87,7 @@ public sealed class DurgaPieceModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 49265u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 49266u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50688u, SdkHazardShape.Rect, 100f, 2f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 50688u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 100f, 2f, false, 0u, 50688u, 5.1f));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 2f, 0f, true, 23u, 49273u, 5.1f));
         ActivateComponent(new Knockback(this, 49274u, 40f, true, false, false));
     }

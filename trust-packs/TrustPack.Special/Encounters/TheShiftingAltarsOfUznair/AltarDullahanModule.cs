@@ -69,7 +69,7 @@ public sealed class AltarDullahanModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 13644u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new StackWithCastTargets(this, 13315u, 6f, 8, 8));
         ActivateComponent(new UnavoidableDamage(this, 13314u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 13314u, 20f, true, true, false));
+        ActivateComponent(new Knockback(this, 13314u, 20f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 6449u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6448u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6451u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));

@@ -56,7 +56,7 @@ public sealed class ImmaculateWarriorModule : EncounterModule
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 5f, 0f, true, 23u, 0u, 5.1f));
         ActivateComponent(new Voidzone(this, 5f, 0u, 17188u));
         ActivateComponent(new SelfTargetedAoe(this, 17207u, SdkHazardShape.Donut, 20f, 8f, 0f, 16));
-        ActivateComponent(new Knockback(this, 17087u, 18f, true, true, false));
+        ActivateComponent(new Knockback(this, 17087u, 18f, true, false, false));
         ActivateComponent(new SpreadFromCastTargets(this, 17323u, 6f));
         ActivateComponent(new SelfTargetedAoe(this, 17335u, SdkHazardShape.Circle, 10f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 17230u, SdkHazardShape.Circle, 15f, 0f, 0f, 16));

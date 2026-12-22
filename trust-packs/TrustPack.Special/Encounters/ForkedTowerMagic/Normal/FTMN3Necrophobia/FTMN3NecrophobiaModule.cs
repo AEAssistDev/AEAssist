@@ -93,7 +93,7 @@ public sealed class FTMN3NecrophobiaModule : EncounterModule
 
     /// <summary>构造 FTMN3Necrophobia 副本机制模块并初始化场地边界与初始组件。</summary>
     public FTMN3NecrophobiaModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 24f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 800f), 24f))
     {
         OnInitializeComponents();
     }
@@ -112,7 +112,8 @@ public sealed class FTMN3NecrophobiaModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 47458u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47471u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 50357u, SdkHazardShape.Cone, 60f, 0.393f, 0f, 16));
-        ActivateComponent(new DarkCurrentComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 47477u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 47478u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47475u, SdkHazardShape.Rect, 30f, 3f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 47473u, SdkHazardShape.Cone, 30f, 1.571f, 0f, 16));
     }
@@ -126,66 +127,5 @@ public sealed class FTMN3NecrophobiaModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class DarkCurrentComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [47477u, 47478u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DarkCurrentComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 47477u));
-        }
     }
 }

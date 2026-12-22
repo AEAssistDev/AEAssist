@@ -51,7 +51,7 @@ public sealed class D131AmhulukModule : EncounterModule
 
     /// <summary>构造 D131Amhuluk 副本机制模块并初始化场地边界与初始组件。</summary>
     public D131AmhulukModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-500f, 145f), 8.75f, 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-520f, 145f), 19.5f, 19.5f, new Vector2(-500f, 145f), 1.25f, 20f))
     {
         OnInitializeComponents();
     }
@@ -61,7 +61,7 @@ public sealed class D131AmhulukModule : EncounterModule
     {
         ActivateComponent(new UnavoidableDamage(this, 23629u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 23630u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 23628u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 10f, 0f, false, 0u, 23628u, 5.1f));
         ActivateComponent(new ShockComp(this));
         ActivateComponent(new WideBlasterSpikeFlailComp(this));
     }
@@ -146,7 +146,7 @@ public sealed class D131AmhulukModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23634u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 23634u));
         }
     }
 
@@ -155,6 +155,7 @@ public sealed class D131AmhulukModule : EncounterModule
         private static readonly uint[] WatchedActions = [24773u, 23631u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -167,6 +168,7 @@ public sealed class D131AmhulukModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -179,6 +181,7 @@ public sealed class D131AmhulukModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -207,7 +210,7 @@ public sealed class D131AmhulukModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 24773u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 26f, 1.047f, _startSec, _endSec, id: 24773u));
         }
     }
 }

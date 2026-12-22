@@ -33,7 +33,7 @@ public sealed class GuidanceSystemModule : EncounterModule
 
     /// <summary>构造 GuidanceSystem 副本机制模块并初始化场地边界与初始组件。</summary>
     public GuidanceSystemModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-15f, 610f), 59.5f, 59.5f, 0f))
     {
         OnInitializeComponents();
     }

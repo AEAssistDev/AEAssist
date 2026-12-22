@@ -92,7 +92,7 @@ public sealed class CLL3AdrammelechModule : EncounterModule
 
     /// <summary>构造 CLL3Adrammelech 副本机制模块并初始化场地边界与初始组件。</summary>
     public CLL3AdrammelechModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(80f, -606f), 29.5f, 29.5f, new Vector2(80f, -575.788f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -102,8 +102,8 @@ public sealed class CLL3AdrammelechModule : EncounterModule
     {
         ActivateComponent(new ArenaChangeComp(this));
         ActivateComponent(new UnavoidableDamage(this, 20374u, 4, "raidwide"));
-        ActivateComponent(new Knockback(this, 20556u, 15f, true, false, false));
-        ActivateComponent(new Knockback(this, 20356u, 15f, true, false, false));
+        ActivateComponent(new Knockback(this, 20556u, 12f, true, false, false));
+        ActivateComponent(new Knockback(this, 20356u, 12f, true, false, false));
         ActivateComponent(new StayMove(this, 960u, 0u, 0u));
         ActivateComponent(new StayMove(this, 960u, 0u, 0u));
         ActivateComponent(new CastHint(this, 20373u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
@@ -204,7 +204,7 @@ public sealed class CLL3AdrammelechModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20374u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 20374u));
         }
     }
 }

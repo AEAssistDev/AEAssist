@@ -82,7 +82,7 @@ public sealed class D112FourHeadsmenModule : EncounterModule
 
     /// <summary>构造 D112FourHeadsmen 副本机制模块并初始化场地边界与初始组件。</summary>
     public D112FourHeadsmenModule()
-        : base(SdkArenaBounds.Rect(new Vector2(60f, -258f), 29.5f, 22f, 0f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(60f, -258f), 29.5f, 22f, new Vector2(60f, -235.2f), 8f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -119,6 +119,7 @@ public sealed class D112FourHeadsmenModule : EncounterModule
         private static readonly uint[] WatchedOids = [18579u, 18576u, 18577u, 18578u, 18642u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -131,6 +132,7 @@ public sealed class D112FourHeadsmenModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -170,7 +172,7 @@ public sealed class D112FourHeadsmenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 4542u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 8f, 8f, _startSec, _endSec, 8f, id: 9002u));
         }
     }
 
@@ -280,7 +282,7 @@ public sealed class D112FourHeadsmenModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 43587u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 4f, 9f, _startSec, _endSec, id: 43587u));
         }
     }
 }

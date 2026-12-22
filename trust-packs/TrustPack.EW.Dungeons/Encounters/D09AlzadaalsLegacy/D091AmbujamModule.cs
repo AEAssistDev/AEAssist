@@ -46,7 +46,7 @@ public sealed class D091AmbujamModule : EncounterModule
 
     /// <summary>构造 D091Ambujam 副本机制模块并初始化场地边界与初始组件。</summary>
     public D091AmbujamModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(124.05f, -89.88f), 19.53f, 18.46f, 0f))
     {
         OnInitializeComponents();
     }
@@ -128,7 +128,7 @@ public sealed class D091AmbujamModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29158u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 21f, _startSec, _endSec, id: 29158u));
         }
     }
 }

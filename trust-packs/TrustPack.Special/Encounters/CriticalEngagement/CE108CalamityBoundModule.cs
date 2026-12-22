@@ -54,7 +54,7 @@ public sealed class CE108CalamityBoundModule : EncounterModule
 
     /// <summary>构造 CE108CalamityBound 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE108CalamityBoundModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-340f, 800f), 29.5f))
     {
         OnInitializeComponents();
     }

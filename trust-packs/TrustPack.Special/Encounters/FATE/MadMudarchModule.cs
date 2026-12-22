@@ -148,7 +148,7 @@ public sealed class MadMudarchModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 29808u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 16f, _startSec, _endSec, id: 29808u));
         }
     }
 }

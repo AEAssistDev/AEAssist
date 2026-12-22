@@ -38,7 +38,7 @@ public sealed class DD60SuikazuraModule : EncounterModule
 
     /// <summary>构造 DD60Suikazura 副本机制模块并初始化场地边界与初始组件。</summary>
     public DD60SuikazuraModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-300f, -300f), 24.5f, 24.5f, new Vector2(-299.839f, -325.43f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -134,7 +134,7 @@ public sealed class DD60SuikazuraModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 11930u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 6f, 12f, _startSec, _endSec, id: 11930u));
         }
     }
 }

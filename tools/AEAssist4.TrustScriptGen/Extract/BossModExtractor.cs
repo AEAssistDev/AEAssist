@@ -64,9 +64,10 @@ public sealed class BossModExtractor
 
         catalog.ScannedModuleDirectories = moduleDirs.Count;
 
-        // 2. 按命名空间分组（同一命名空间可能拆成 *Enums.cs, *States.cs, *.cs 等多文件）
+        // 2. 按命名空间与目录分组（同一命名空间可能拆成 *Enums.cs, *States.cs, *.cs 等多文件）
         var filesByNamespace = new Dictionary<string, List<ParsedFile>>(StringComparer.Ordinal);
         var filesByDir = new Dictionary<string, List<ParsedFile>>(StringComparer.OrdinalIgnoreCase);
+        var classesByName = new Dictionary<string, List<(ClassDeclarationSyntax Decl, ParsedFile File)>>(StringComparer.Ordinal);
 
         foreach (var pf in parsedFiles)
         {
@@ -83,6 +84,17 @@ public sealed class BossModExtractor
                 filesByDir[pf.RelativeDir] = dirList;
             }
             dirList.Add(pf);
+
+            foreach (var cd in pf.Root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                var cn = cd.Identifier.ValueText;
+                if (!classesByName.TryGetValue(cn, out var cList))
+                {
+                    cList = [];
+                    classesByName[cn] = cList;
+                }
+                cList.Add((cd, pf));
+            }
         }
 
         // 3. 识别全部 103 个四人本目录（<Expansion>/Dungeon/<DungeonFolder>）
@@ -158,6 +170,7 @@ public sealed class BossModExtractor
                             modAttr,
                             filesByNamespace,
                             filesByDir,
+                            classesByName,
                             usedModuleKeys);
                         catalog.Modules.Add(modIr);
 
@@ -220,8 +233,8 @@ public sealed class BossModExtractor
         Dictionary<string, List<ParsedFile>> filesByDir)
     {
         var scopeFiles = CollectScopeFiles(pf, filesByNamespace, filesByDir);
-        var (enums, symbols) = BuildScopeSymbols(scopeFiles);
-        var eval = new ExpressionEvaluator(enums, symbols);
+        var (enums, symbols, methods) = BuildScopeSymbols(scopeFiles, pf.Namespace);
+        var eval = new ExpressionEvaluator(enums, symbols, methods);
 
         uint groupId = 0u;
         if (zoneAttr.ArgumentList is { Arguments.Count: >= 2 })
@@ -257,12 +270,13 @@ public sealed class BossModExtractor
         AttributeSyntax modAttr,
         Dictionary<string, List<ParsedFile>> filesByNamespace,
         Dictionary<string, List<ParsedFile>> filesByDir,
+        Dictionary<string, List<(ClassDeclarationSyntax Decl, ParsedFile File)>> classesByName,
         HashSet<string> usedModuleKeys)
     {
         var className = classDecl.Identifier.ValueText;
         var scopeFiles = CollectScopeFiles(pf, filesByNamespace, filesByDir);
-        var (enums, symbols) = BuildScopeSymbols(scopeFiles, classDecl);
-        var eval = new ExpressionEvaluator(enums, symbols);
+        var (enums, symbols, methods) = BuildScopeSymbols(scopeFiles, pf.Namespace, classDecl);
+        var eval = new ExpressionEvaluator(enums, symbols, methods);
 
         // 解析路径层级（Expansion / Category）
         var segments = pf.RelativeDir.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -395,8 +409,8 @@ public sealed class BossModExtractor
         CopyEnumIfPresent(enums, iconEnumName, ir.IconIds);
         CopyEnumIfPresent(enums, tetherEnumName, ir.TetherIds);
 
-        // 1. 提取场地边界 ArenaBounds
-        ir.Arena = ExtractArenaBounds(classDecl, eval);
+        // 1. 提取场地边界 ArenaBounds（支持跨类 static readonly / BuildArena() / 继承链回溯）
+        ir.Arena = ExtractArenaBounds(classDecl, pf, eval, classesByName, filesByNamespace, filesByDir, depth: 0);
 
         // 2. 收集作用域内全部组件类定义
         var componentClasses = CollectComponentDeclarations(scopeFiles, classDecl);
@@ -467,7 +481,14 @@ public sealed class BossModExtractor
         return ir;
     }
 
-    private static ArenaBoundsIr ExtractArenaBounds(ClassDeclarationSyntax classDecl, ExpressionEvaluator eval)
+    private static ArenaBoundsIr ExtractArenaBounds(
+        ClassDeclarationSyntax classDecl,
+        ParsedFile pf,
+        ExpressionEvaluator eval,
+        Dictionary<string, List<(ClassDeclarationSyntax Decl, ParsedFile File)>> classesByName,
+        Dictionary<string, List<ParsedFile>> filesByNamespace,
+        Dictionary<string, List<ParsedFile>> filesByDir,
+        int depth)
     {
         var bounds = new ArenaBoundsIr
         {
@@ -475,8 +496,9 @@ public sealed class BossModExtractor
             HalfWidthOrRadius = 20f
         };
 
-        // 检查基类构造参数：BossModule(ws, primary, center, bounds) / SimpleBossModule / OpenWorldFate / THTemplate
+        // 检查基类构造参数：BossModule(ws, primary, center, bounds) / SimpleBossModule / OpenWorldFate / 自定义基类
         ArgumentListSyntax? baseArgs = null;
+        ArgumentListSyntax? thisArgs = null;
         string baseTypeName = string.Empty;
 
         if (classDecl.BaseList is not null)
@@ -485,7 +507,8 @@ public sealed class BossModExtractor
             {
                 var tName = ExpressionEvaluator.ExtractShortTypeName(bt.Type);
                 if (tName is "BossModule" or "SimpleBossModule" or "OpenWorldFate" or "THTemplate" ||
-                    tName.EndsWith("Module", StringComparison.Ordinal))
+                    tName.EndsWith("Module", StringComparison.Ordinal) ||
+                    classesByName.ContainsKey(tName))
                 {
                     baseTypeName = tName;
                     if (bt is PrimaryConstructorBaseTypeSyntax pbt)
@@ -499,11 +522,52 @@ public sealed class BossModExtractor
         {
             foreach (var ctor in classDecl.Members.OfType<ConstructorDeclarationSyntax>())
             {
-                if (ctor.Initializer is { ThisOrBaseKeyword.RawKind: (int)SyntaxKind.BaseKeyword } init)
+                if (ctor.Initializer is { ThisOrBaseKeyword.RawKind: (int)SyntaxKind.BaseKeyword } baseInit)
                 {
-                    baseArgs = init.ArgumentList;
-                    break;
+                    baseArgs ??= baseInit.ArgumentList;
                 }
+                else if (ctor.Initializer is { ThisOrBaseKeyword.RawKind: (int)SyntaxKind.ThisKeyword } thisInit)
+                {
+                    thisArgs ??= thisInit.ArgumentList;
+                }
+            }
+        }
+
+        // 优先处理 chained `: this(ws, primary, BuildArena())` 模式（常见于 7.x 4人本/团本/深宫）
+        if (thisArgs is not null)
+        {
+            foreach (var arg in thisArgs.Arguments)
+            {
+                if (arg.Expression is InvocationExpressionSyntax inv &&
+                    eval.TryEvalArenaMethodCall(inv, out var methodBounds))
+                {
+                    bounds = methodBounds;
+                    return NormalizeArenaBounds(bounds);
+                }
+                if (eval.TryEvalArenaBounds(arg.Expression, out var directBounds))
+                {
+                    bounds = directBounds;
+                    return NormalizeArenaBounds(bounds);
+                }
+            }
+        }
+
+        // 若直接继承自模块内/同目录自定义 BossModule 基类（如 SharedBoundsBoss / D012CaptainMadison / HoHArena1）
+        if (depth < 4 &&
+            !string.IsNullOrEmpty(baseTypeName) &&
+            baseTypeName is not ("BossModule" or "SimpleBossModule" or "OpenWorldFate") &&
+            (baseArgs is null || baseArgs.Arguments.Count < 4))
+        {
+            var baseMatch = FindBestClassMatch(baseTypeName, pf, classesByName);
+            if (baseMatch is not null)
+            {
+                var (baseDecl, baseFile) = baseMatch.Value;
+                var baseScope = CollectScopeFiles(baseFile, filesByNamespace, filesByDir);
+                var (baseEnums, baseSyms, baseMethods) = BuildScopeSymbols(baseScope, baseFile.Namespace, baseDecl);
+                var baseEval = new ExpressionEvaluator(baseEnums, baseSyms, baseMethods);
+                var inherited = ExtractArenaBounds(baseDecl, baseFile, baseEval, classesByName, filesByNamespace, filesByDir, depth + 1);
+                if (inherited.CenterX != 0f || inherited.CenterZ != 0f || inherited.HalfWidthOrRadius != 20f || inherited.Shape != "Circle" || inherited.IsDynamicCenter)
+                    return NormalizeArenaBounds(inherited);
             }
         }
 
@@ -515,46 +579,146 @@ public sealed class BossModExtractor
             return bounds;
         }
 
+        var centerEvaluated = false;
+        var boundsEvaluated = false;
+        var explicitZeroCenter = false;
+
         if (baseArgs is { Arguments.Count: >= 4 })
         {
             var centerExpr = baseArgs.Arguments[2].Expression;
             var boundsExpr = baseArgs.Arguments[3].Expression;
 
             if (eval.TryEvalArenaBounds(boundsExpr, out var parsedBounds))
-                bounds = parsedBounds;
-
-            if (eval.TryEvalVec2(centerExpr, out var cx, out var cz))
             {
-                // 避免用 (0,0) 覆盖 ArenaBoundsCustom 已算出的多边形中心（除非明确为 default）
-                if (!(cx == 0f && cz == 0f && (bounds.CenterX != 0f || bounds.CenterZ != 0f)))
-                {
-                    bounds.CenterX = cx;
-                    bounds.CenterZ = cz;
-                }
+                bounds = parsedBounds;
+                boundsEvaluated = true;
+            }
+
+            if (IsExplicitDefaultOrZeroExpr(centerExpr))
+            {
+                explicitZeroCenter = true;
             }
             else if (centerExpr.ToString().Contains("primary.Position", StringComparison.Ordinal))
             {
                 bounds.IsDynamicCenter = true;
             }
+            else if (eval.TryEvalVec2(centerExpr, out var cx, out var cz))
+            {
+                if (!(cx == 0f && cz == 0f && (bounds.CenterX != 0f || bounds.CenterZ != 0f)))
+                {
+                    bounds.CenterX = cx;
+                    bounds.CenterZ = cz;
+                }
+                centerEvaluated = true;
+            }
         }
         else if (baseArgs is { Arguments.Count: 3 })
         {
-            if (eval.TryEvalVec2(baseArgs.Arguments[2].Expression, out var cx, out var cz))
+            var centerExpr = baseArgs.Arguments[2].Expression;
+            if (IsExplicitDefaultOrZeroExpr(centerExpr))
+                explicitZeroCenter = true;
+            else if (eval.TryEvalVec2(centerExpr, out var cx, out var cz))
             {
                 bounds.CenterX = cx;
                 bounds.CenterZ = cz;
+                centerEvaluated = true;
             }
         }
 
-        // 保护边界数值有效性
+        // 兜底：若 base(...) 引用了形参或复杂表达式未能直接求值，尝试类内 BuildArena() 或常见静态字段
+        if (!boundsEvaluated && !bounds.IsDynamicCenter)
+        {
+            var buildArenaKey = $"{classDecl.Identifier.ValueText}.BuildArena";
+            if ((eval.TryGetMethod(buildArenaKey, out var buildMethod) || eval.TryGetMethod("BuildArena", out buildMethod)) &&
+                eval.TryEvalArenaFromMethod(buildMethod, out var methodBounds))
+            {
+                bounds = methodBounds;
+                boundsEvaluated = true;
+            }
+            else
+            {
+                foreach (var symName in new[] { "DefaultBounds", "DefaultArena", "ArenaBounds", "StartingBounds", "DefaultArenaBounds", "Arena", "arena" })
+                {
+                    var qual = $"{classDecl.Identifier.ValueText}.{symName}";
+                    if (eval.TryGetSymbol(qual, out var symExpr) && eval.TryEvalArenaBounds(symExpr, out var parsed))
+                    {
+                        bounds = parsed;
+                        boundsEvaluated = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!centerEvaluated && !explicitZeroCenter && !bounds.IsDynamicCenter &&
+            bounds.CenterX == 0f && bounds.CenterZ == 0f)
+        {
+            foreach (var symName in new[] { "ArenaCenter", "arenaCenter", "DefaultCenter", "StartingArenaCenter", "MainCenter", "InitialCenter", "Phase1Center" })
+            {
+                var qual = $"{classDecl.Identifier.ValueText}.{symName}";
+                if (eval.TryGetSymbol(qual, out var symExpr) && eval.TryEvalVec2(symExpr, out var cx, out var cz) && (cx != 0f || cz != 0f))
+                {
+                    bounds.CenterX = cx;
+                    bounds.CenterZ = cz;
+                    break;
+                }
+            }
+        }
+
+        return NormalizeArenaBounds(bounds);
+    }
+
+    private static ArenaBoundsIr NormalizeArenaBounds(ArenaBoundsIr bounds)
+    {
         if (!float.IsFinite(bounds.CenterX)) bounds.CenterX = 0f;
         if (!float.IsFinite(bounds.CenterZ)) bounds.CenterZ = 0f;
         if (!float.IsFinite(bounds.HalfWidthOrRadius) || bounds.HalfWidthOrRadius <= 0.5f)
             bounds.HalfWidthOrRadius = 20f;
         if (bounds.Shape == "Rect" && (!float.IsFinite(bounds.HalfLength) || bounds.HalfLength <= 0.5f))
             bounds.HalfLength = bounds.HalfWidthOrRadius;
-
         return bounds;
+    }
+
+    private static bool IsExplicitDefaultOrZeroExpr(ExpressionSyntax expr)
+    {
+        if (expr is DefaultExpressionSyntax)
+            return true;
+        if (expr is LiteralExpressionSyntax lit && lit.IsKind(SyntaxKind.DefaultLiteralExpression))
+            return true;
+        return false;
+    }
+
+    private static (ClassDeclarationSyntax Decl, ParsedFile File)? FindBestClassMatch(
+        string className,
+        ParsedFile currentFile,
+        Dictionary<string, List<(ClassDeclarationSyntax Decl, ParsedFile File)>> classesByName)
+    {
+        if (!classesByName.TryGetValue(className, out var list) || list.Count == 0)
+            return null;
+        if (list.Count == 1)
+            return list[0];
+
+        // 优先同命名空间 -> 同目录 -> 父目录 -> 首个匹配
+        foreach (var item in list)
+        {
+            if (string.Equals(item.File.Namespace, currentFile.Namespace, StringComparison.Ordinal))
+                return item;
+        }
+        foreach (var item in list)
+        {
+            if (string.Equals(item.File.RelativeDir, currentFile.RelativeDir, StringComparison.OrdinalIgnoreCase))
+                return item;
+        }
+        var parentDir = Path.GetDirectoryName(currentFile.RelativeDir)?.Replace('\\', '/') ?? string.Empty;
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            foreach (var item in list)
+            {
+                if (string.Equals(item.File.RelativeDir, parentDir, StringComparison.OrdinalIgnoreCase))
+                    return item;
+            }
+        }
+        return list[0];
     }
 
     private static void ExtractStateMachine(
@@ -799,25 +963,36 @@ public sealed class BossModExtractor
         var compName = compDecl.Identifier.ValueText;
         var (baseName, baseArgs) = GetBaseClassAndArgs(compDecl);
 
-        // 若继承自模块内另一个本地组件基类，向上解析一层拿到标准基类与参数
+        // 将组件内部字段/常量与方法叠加到模块级求值表（严禁丢弃模块/目录级符号表）
+        var localSymbols = new Dictionary<string, ExpressionSyntax>(StringComparer.Ordinal);
+        var localMethods = new Dictionary<string, MethodDeclarationSyntax>(StringComparer.Ordinal);
+        CollectTypeMembers(compDecl, localSymbols, localMethods, overwrite: true);
+
+        // 若继承自模块内/同目录另一个本地组件基类，沿继承链向上解析（最多 4 层）并绑定构造形参透传
         var effectiveBaseName = baseName;
         var effectiveArgs = baseArgs;
-        if (!IsKnownStandardBase(effectiveBaseName) && allComponents.TryGetValue(effectiveBaseName, out var parentDecl))
+        var visitedBases = new HashSet<string>(StringComparer.Ordinal) { compName };
+        for (var hop = 0; hop < 4 && !IsKnownStandardBase(effectiveBaseName); hop++)
         {
+            if (string.IsNullOrEmpty(effectiveBaseName) || !visitedBases.Add(effectiveBaseName))
+                break;
+            if (!allComponents.TryGetValue(effectiveBaseName, out var parentDecl))
+                break;
+
+            // 将子类传给父类的构造实参绑定到父类构造形参名（如 TurmoilInner(BossModule module, uint aid)）
+            BindConstructorParameters(parentDecl, effectiveArgs, localSymbols);
+            CollectTypeMembers(parentDecl, localSymbols, localMethods, overwrite: false);
+
             var (parentBase, parentArgs) = GetBaseClassAndArgs(parentDecl);
-            if (IsKnownStandardBase(parentBase))
-            {
-                effectiveBaseName = parentBase;
-                if (effectiveArgs.Count <= 1 && parentArgs.Count > 1)
-                    effectiveArgs = parentArgs;
-            }
+            if (string.IsNullOrEmpty(parentBase))
+                break;
+
+            effectiveBaseName = parentBase;
+            effectiveArgs = parentArgs.Count > 0 ? parentArgs : effectiveArgs;
         }
 
-        // 将组件内部字段/常量也纳入局部求值表
-        var localSymbols = new Dictionary<string, ExpressionSyntax>(StringComparer.Ordinal);
-        CollectClassFields(compDecl, localSymbols);
-        var localEval = localSymbols.Count > 0
-            ? BuildMergedEvaluator(moduleIr, localSymbols)
+        var localEval = (localSymbols.Count > 0 || localMethods.Count > 0)
+            ? eval.WithOverlaySymbols(localSymbols, localMethods)
             : eval;
 
         var ir = new ComponentIr
@@ -835,6 +1010,48 @@ public sealed class BossModExtractor
         return ir;
     }
 
+    private static void BindConstructorParameters(
+        ClassDeclarationSyntax parentDecl,
+        IReadOnlyList<ArgumentSyntax> passedArgs,
+        Dictionary<string, ExpressionSyntax> localSymbols)
+    {
+        if (passedArgs.Count == 0)
+            return;
+
+        ParameterListSyntax? paramList = parentDecl.ParameterList;
+        if (paramList is null)
+        {
+            foreach (var ctor in parentDecl.Members.OfType<ConstructorDeclarationSyntax>())
+            {
+                if (ctor.ParameterList.Parameters.Count >= passedArgs.Count)
+                {
+                    paramList = ctor.ParameterList;
+                    break;
+                }
+            }
+            paramList ??= parentDecl.Members.OfType<ConstructorDeclarationSyntax>().FirstOrDefault()?.ParameterList;
+        }
+
+        if (paramList is null)
+            return;
+
+        var parameters = paramList.Parameters;
+        for (var i = 0; i < passedArgs.Count; i++)
+        {
+            var arg = passedArgs[i];
+            if (arg.NameColon is not null)
+            {
+                localSymbols[arg.NameColon.Name.Identifier.ValueText] = arg.Expression;
+            }
+            else if (i < parameters.Count)
+            {
+                var pName = parameters[i].Identifier.ValueText;
+                if (pName is not ("module" or "ws" or "primary"))
+                    localSymbols[pName] = arg.Expression;
+            }
+        }
+    }
+
     private static void MapStandardComponent(
         string baseName,
         IReadOnlyList<ArgumentSyntax> args,
@@ -842,8 +1059,27 @@ public sealed class BossModExtractor
         ExpressionEvaluator eval,
         ComponentIr ir)
     {
-        // 参数 0 通常是 module，实际业务参数从索引 1 开始
-        ExpressionSyntax? Arg(int idx) => idx < args.Count ? args[idx].Expression : null;
+        // 参数 0 通常是 module，实际业务参数从索引 1 开始；支持命名实参优先匹配
+        ExpressionSyntax? Arg(int idx, params string[] names)
+        {
+            if (names.Length > 0)
+            {
+                for (var i = 0; i < args.Count; i++)
+                {
+                    var nc = args[i].NameColon?.Name.Identifier.ValueText;
+                    if (nc is null)
+                        continue;
+                    for (var n = 0; n < names.Length; n++)
+                    {
+                        if (string.Equals(nc, names[n], StringComparison.OrdinalIgnoreCase))
+                            return args[i].Expression;
+                    }
+                }
+            }
+            return idx >= 0 && idx < args.Count && args[idx].NameColon is null
+                ? args[idx].Expression
+                : null;
+        }
 
         bool hasCustomOverrides = HasSubstantialCustomLogic(compDecl);
 
@@ -855,9 +1091,9 @@ public sealed class BossModExtractor
                 {
                     ir.MappedSdkKind = baseName == "ProximityAOEs" ? "LocationTargetedAoe" : "SelfTargetedAoe";
                     ir.IsStandardMapped = true;
-                    if (eval.TryEvalUInt(Arg(1), out var aid) && aid != 0u)
+                    if (eval.TryEvalUInt(Arg(1, "aid"), out var aid) && aid != 0u)
                         AddUnique(ir.ActionIds, aid);
-                    if (eval.TryEvalAoeShape(Arg(2), out var shape, out var p1, out var p2, out var p3, out var inv))
+                    if (eval.TryEvalAoeShape(Arg(2, "shape", "radius"), out var shape, out var p1, out var p2, out var p3, out var inv))
                     {
                         ir.ShapeKind = shape;
                         ir.Param1 = p1;
@@ -870,7 +1106,7 @@ public sealed class BossModExtractor
                         ir.ShapeKind = "Circle";
                         ir.Param1 = 6f;
                     }
-                    if (args.Count >= 4 && args[3].NameColon is null && eval.TryEvalUInt(Arg(3), out var mc) && mc is > 0 and <= 32)
+                    if (eval.TryEvalUInt(Arg(3, "maxCasts"), out var mc) && mc is > 0 and <= 32)
                         ir.MaxCasts = (int)mc;
                     break;
                 }
@@ -920,15 +1156,27 @@ public sealed class BossModExtractor
                     break;
                 }
 
-            // 4. GenericAOEs（自定义 AOE 逻辑，尽可能抽出静态 Shape 与 AID 并标记 AI 精修）
+            // 4. GenericAOEs（提取静态/隐式 AOEShape 与 AID；纯施法触发单形状变体自动直编为标准 AOE 组件）
             case "GenericAOEs":
                 {
-                    if (eval.TryEvalUInt(Arg(1), out var aid) && aid != 0u)
+                    if (eval.TryEvalUInt(Arg(1, "aid"), out var aid) && aid != 0u)
                         AddUnique(ir.ActionIds, aid);
-                    ExtractFirstShapeFromBody(compDecl, eval, ir);
-                    if (ir.ActionIds.Count > 0 && ir.Param1 > 0f && !hasCustomOverrides)
+                    var distinctShapes = ExtractFirstShapeFromBody(compDecl, eval, ir);
+                    var canPromotePureCastAoe =
+                        ir.ActionIds.Count > 0 &&
+                        ir.Param1 > 0f &&
+                        distinctShapes == 1 &&
+                        !ir.KeepOnPhaseChange &&
+                        ir.ReferencedComponents.Count == 0 &&
+                        !HasNonCastEventHooks(compDecl);
+
+                    if (ir.ActionIds.Count > 0 && ir.Param1 > 0f && (!hasCustomOverrides || canPromotePureCastAoe))
                     {
-                        ir.MappedSdkKind = "SelfTargetedAoe";
+                        var bodyText = compDecl.ToString();
+                        var usesLocTarget = ir.ShapeKind == "Circle" &&
+                                            (bodyText.Contains("spell.LocXZ", StringComparison.Ordinal) ||
+                                             bodyText.Contains("spell.TargetXZ", StringComparison.Ordinal));
+                        ir.MappedSdkKind = usesLocTarget ? "LocationTargetedAoe" : "SelfTargetedAoe";
                         ir.IsStandardMapped = true;
                     }
                     else
@@ -1260,8 +1508,8 @@ public sealed class BossModExtractor
                 {
                     ir.MappedSdkKind = "Cleave";
                     ir.IsStandardMapped = true;
-                    if (eval.TryEvalUInt(Arg(1), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
-                    if (eval.TryEvalAoeShape(Arg(2), out var s, out var p1, out var p2, out _, out _))
+                    if (eval.TryEvalUInt(Arg(1, "aid"), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
+                    if (eval.TryEvalAoeShape(Arg(2, "shape"), out var s, out var p1, out var p2, out _, out _))
                     {
                         ir.ShapeKind = s;
                         ir.Param1 = p1;
@@ -1273,7 +1521,7 @@ public sealed class BossModExtractor
                         ir.Param1 = 12f;
                         ir.Param2 = MathF.PI / 3f;
                     }
-                    foreach (var oid in eval.EvalUIntArray(Arg(3)))
+                    foreach (var oid in eval.EvalUIntArray(Arg(3, "enemyOIDs")))
                         AddUnique(ir.Oids, oid);
                     break;
                 }
@@ -1303,10 +1551,10 @@ public sealed class BossModExtractor
                 {
                     ir.MappedSdkKind = "StackWithCastTargets";
                     ir.IsStandardMapped = true;
-                    if (eval.TryEvalUInt(Arg(1), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
-                    ir.Param1 = eval.TryEvalFloat(Arg(2), out var r) && r > 0f ? r : 6f;
-                    if (eval.TryEvalUInt(Arg(3), out var minS) && minS > 0) ir.MinStacks = (int)minS;
-                    if (eval.TryEvalUInt(Arg(4), out var maxS) && maxS is > 0 and <= 24) ir.MaxStacks = (int)maxS;
+                    if (eval.TryEvalUInt(Arg(1, "aid"), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
+                    ir.Param1 = eval.TryEvalFloat(Arg(2, "radius"), out var r) && r > 0f ? r : 6f;
+                    if (eval.TryEvalUInt(Arg(3, "minStackSize"), out var minS) && minS > 0) ir.MinStacks = (int)minS;
+                    if (eval.TryEvalUInt(Arg(4, "maxStackSize"), out var maxS) && maxS is > 0 and <= 24) ir.MaxStacks = (int)maxS;
                     break;
                 }
 
@@ -1314,8 +1562,8 @@ public sealed class BossModExtractor
                 {
                     ir.MappedSdkKind = "SpreadFromCastTargets";
                     ir.IsStandardMapped = true;
-                    if (eval.TryEvalUInt(Arg(1), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
-                    ir.Param1 = eval.TryEvalFloat(Arg(2), out var r) && r > 0f ? r : 5f;
+                    if (eval.TryEvalUInt(Arg(1, "aid"), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
+                    ir.Param1 = eval.TryEvalFloat(Arg(2, "radius"), out var r) && r > 0f ? r : 5f;
                     break;
                 }
 
@@ -1455,9 +1703,9 @@ public sealed class BossModExtractor
                     ir.IsStandardMapped = true;
                     if (baseName == "LineStack")
                     {
-                        if (eval.TryEvalUInt(Arg(2), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
-                        if (eval.TryEvalFloat(Arg(4), out var len) && len > 0f) ir.Param2 = len;
-                        if (eval.TryEvalFloat(Arg(5), out var hw) && hw > 0f) ir.Param1 = hw;
+                        if (eval.TryEvalUInt(Arg(2, "aidResolve", "aid"), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
+                        if (eval.TryEvalFloat(Arg(4, "length", "maxLength"), out var len) && len > 0f) ir.Param2 = len;
+                        if (eval.TryEvalFloat(Arg(5, "halfWidth"), out var hw) && hw > 0f) ir.Param1 = hw;
                     }
                     else
                     {
@@ -1482,9 +1730,9 @@ public sealed class BossModExtractor
                     if (eval.TryEvalUInt(Arg(1), out var aid) && aid != 0u) AddUnique(ir.ActionIds, aid);
                     if (baseName is "CastTowers" or "CastTowersOpenWorld")
                     {
-                        ir.Param1 = eval.TryEvalFloat(Arg(2), out var r) && r > 0f ? r : 3f;
-                        if (eval.TryEvalUInt(Arg(3), out var minS) && minS > 0) ir.MinStacks = (int)minS;
-                        if (eval.TryEvalUInt(Arg(4), out var maxS) && maxS is > 0 and <= 16) ir.MaxStacks = (int)maxS;
+                        ir.Param1 = eval.TryEvalFloat(Arg(2, "radius"), out var r) && r > 0f ? r : 3f;
+                        if (eval.TryEvalUInt(Arg(3, "minSoakers"), out var minS) && minS > 0) ir.MinStacks = (int)minS;
+                        if (eval.TryEvalUInt(Arg(4, "maxSoakers"), out var maxS) && maxS is > 0 and <= 16) ir.MaxStacks = (int)maxS;
                     }
                     else
                     {
@@ -1554,12 +1802,12 @@ public sealed class BossModExtractor
                 {
                     ir.MappedSdkKind = "Knockback";
                     ir.IsStandardMapped = true;
-                    foreach (var a in eval.EvalUIntArray(Arg(1)))
+                    foreach (var a in eval.EvalUIntArray(Arg(1, "aid", "aids")))
                         AddUnique(ir.ActionIds, a);
                     if (baseName is "SimpleKnockbacks" or "SimpleKnockbackGroups")
                     {
-                        ir.Distance = eval.TryEvalFloat(Arg(2), out var dist) && dist > 0f ? dist : 15f;
-                        if (eval.TryEvalBool(Arg(3), out var ign)) ir.IgnoreImmunity = ign;
+                        ir.Distance = eval.TryEvalFloat(Arg(2, "distance"), out var dist) && dist > 0f ? dist : 15f;
+                        if (eval.TryEvalBool(Arg(3, "ignoreImmunes"), out var ign)) ir.IgnoreImmunity = ign;
                         var kindText = args.Select(a => a.Expression.ToString()).FirstOrDefault(t => t.Contains("Kind.", StringComparison.Ordinal));
                         if (kindText is not null && kindText.Contains("Towards", StringComparison.Ordinal))
                             ir.IsDrawIn = true;
@@ -1660,17 +1908,26 @@ public sealed class BossModExtractor
                     break;
                 }
 
-            // 33. Adds / AddsMulti / AddsPointless / GenericInvincible
+            // 33. Adds / AddsMulti / AddsPointless / GenericInvincible / InvincibleStatus
             case "Adds":
             case "AddsPointless":
             case "AddsMulti":
             case "GenericInvincible":
+            case "InvincibleStatus":
                 {
                     ir.MappedSdkKind = "AddsPriority";
                     ir.IsStandardMapped = true;
-                    foreach (var oid in eval.EvalUIntArray(Arg(1)))
-                        AddUnique(ir.Oids, oid);
-                    if (baseName is "Adds" or "AddsMulti" && eval.TryEvalUInt(Arg(2), out var prio))
+                    if (baseName == "InvincibleStatus")
+                    {
+                        if (eval.TryEvalUInt(Arg(1, "sid"), out var invSid) && invSid != 0u)
+                            AddUnique(ir.StatusIds, invSid);
+                    }
+                    else
+                    {
+                        foreach (var oid in eval.EvalUIntArray(Arg(1, "oid", "oids")))
+                            AddUnique(ir.Oids, oid);
+                    }
+                    if (baseName is "Adds" or "AddsMulti" && eval.TryEvalUInt(Arg(2, "priority"), out var prio))
                         ir.Priority = Math.Clamp((int)prio * 20 + 60, 10, 150);
                     break;
                 }
@@ -1875,23 +2132,74 @@ public sealed class BossModExtractor
         set.Add(phaseIndex);
     }
 
-    private static void ExtractFirstShapeFromBody(ClassDeclarationSyntax compDecl, ExpressionEvaluator eval, ComponentIr ir)
+    private static int ExtractFirstShapeFromBody(ClassDeclarationSyntax compDecl, ExpressionEvaluator eval, ComponentIr ir)
     {
-        foreach (var oc in compDecl.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+        var distinctShapes = new HashSet<string>(StringComparer.Ordinal);
+        var setFirst = false;
+
+        void Record(string s, float p1, float p2, float p3, bool inv)
         {
-            var typeName = ExpressionEvaluator.ExtractShortTypeName(oc.Type);
-            if (!typeName.StartsWith("AOEShape", StringComparison.Ordinal))
-                continue;
-            if (eval.TryEvalAoeShape(oc, out var s, out var p1, out var p2, out var p3, out var inv))
+            distinctShapes.Add($"{s}:{MathF.Round(p1, 2)}:{MathF.Round(p2, 2)}:{MathF.Round(p3, 2)}:{inv}");
+            if (!setFirst)
             {
                 ir.ShapeKind = s;
                 ir.Param1 = p1;
                 ir.Param2 = p2;
                 ir.Param3 = p3;
                 ir.Invert = inv;
-                return;
+                setFirst = true;
             }
         }
+
+        // 1. 显式 new AOEShape*(...)
+        foreach (var oc in compDecl.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+        {
+            var typeName = ExpressionEvaluator.ExtractShortTypeName(oc.Type);
+            if (!typeName.StartsWith("AOEShape", StringComparison.Ordinal))
+                continue;
+            if (eval.TryEvalAoeShape(oc, out var s, out var p1, out var p2, out var p3, out var inv))
+                Record(s, p1, p2, p3, inv);
+        }
+
+        // 2. 隐式目标类型 new(...)（如 private static readonly AOEShapeCone _shape = new(40f, 120f.Degrees());）
+        foreach (var ioc in compDecl.DescendantNodes().OfType<ImplicitObjectCreationExpressionSyntax>())
+        {
+            if (eval.TryEvalAoeShape(ioc, out var s, out var p1, out var p2, out var p3, out var inv))
+                Record(s, p1, p2, p3, inv);
+        }
+
+        // 3. 引用类内/跨类 static readonly AOEShape* 字段
+        if (!setFirst)
+        {
+            foreach (var ma in compDecl.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+            {
+                var full = $"{ExpressionEvaluator.ExtractShortTypeName(ma.Expression)}.{ma.Name.Identifier.ValueText}";
+                if (eval.TryGetSymbol(full, out var sym) &&
+                    eval.TryEvalAoeShape(sym, out var s, out var p1, out var p2, out var p3, out var inv))
+                {
+                    Record(s, p1, p2, p3, inv);
+                }
+            }
+        }
+
+        return distinctShapes.Count;
+    }
+
+    private static bool HasNonCastEventHooks(ClassDeclarationSyntax compDecl)
+    {
+        foreach (var m in compDecl.Members.OfType<MethodDeclarationSyntax>())
+        {
+            var n = m.Identifier.ValueText;
+            if (n is "Update" or "OnMapEffect" or "OnTethered" or "OnUntethered" or
+                "OnStatusGain" or "OnStatusLose" or "OnEventIcon" or "OnActorCreated" or
+                "OnActorDestroyed" or "OnActorNpcYell" or "OnActorEAnim" or
+                "OnActorPlayActionTimelineEvent" or "OnActorModelStateChange" or
+                "OnEventEnvControl" or "OnEventDirectorUpdate" or "OnActorEState")
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void ExtractConcentricShapes(ExpressionSyntax? expr, ExpressionEvaluator eval, ComponentIr ir)
@@ -2024,7 +2332,7 @@ public sealed class BossModExtractor
         "StatusDrivenForcedMarch" or "ActionDrivenForcedMarch" or "GenericGaze" or "CastGaze" or
         "CastGazes" or "CastWeakpoint" or "StayMove" or "ThinIce" or "TemporaryMisdirection" or
         "Spinning" or "DirectionalParry" or "Adds" or "AddsPointless" or "AddsMulti" or
-        "GenericInvincible" or "CleansableDebuff" or "Dispel";
+        "GenericInvincible" or "InvincibleStatus" or "CleansableDebuff" or "Dispel";
 
     private static List<ParsedFile> CollectScopeFiles(
         ParsedFile primaryFile,
@@ -2034,6 +2342,7 @@ public sealed class BossModExtractor
         var result = new List<ParsedFile> { primaryFile };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { primaryFile.FullPath };
 
+        // 1. 同命名空间全部文件优先（保证非限定名称优先命中当前模块）
         if (filesByNamespace.TryGetValue(primaryFile.Namespace, out var sameNs))
         {
             foreach (var f in sameNs)
@@ -2043,15 +2352,31 @@ public sealed class BossModExtractor
             }
         }
 
-        // 若当前文件与父命名空间共享通用枚举/基类，且同目录无冲突则补充同目录非模块共享文件（*Enums.cs / *Common.cs）
+        // 2. 同一模块目录内全部 .cs 文件（支持 Layouts.cs / SharedArenaBounds.cs / ArenaChanges.cs / 同目录基类常量求值）
         if (filesByDir.TryGetValue(primaryFile.RelativeDir, out var sameDir))
         {
             foreach (var f in sameDir)
             {
+                if (seen.Add(f.FullPath))
+                    result.Add(f);
+            }
+        }
+
+        // 3. 父目录共享文件（如 SharedArenaBounds / Common / Enum / Template / FloorModule）
+        var parentDir = Path.GetDirectoryName(primaryFile.RelativeDir)?.Replace('\\', '/') ?? string.Empty;
+        if (!string.IsNullOrEmpty(parentDir) && filesByDir.TryGetValue(parentDir, out var parentFiles))
+        {
+            foreach (var f in parentFiles)
+            {
                 var fn = Path.GetFileNameWithoutExtension(f.FullPath);
                 if (fn.Contains("Enum", StringComparison.OrdinalIgnoreCase) ||
                     fn.Contains("Common", StringComparison.OrdinalIgnoreCase) ||
-                    fn.Contains("Shared", StringComparison.OrdinalIgnoreCase))
+                    fn.Contains("Shared", StringComparison.OrdinalIgnoreCase) ||
+                    fn.Contains("Arena", StringComparison.OrdinalIgnoreCase) ||
+                    fn.Contains("Bounds", StringComparison.OrdinalIgnoreCase) ||
+                    fn.Contains("Layout", StringComparison.OrdinalIgnoreCase) ||
+                    fn.Contains("Template", StringComparison.OrdinalIgnoreCase) ||
+                    fn.Contains("FloorModule", StringComparison.OrdinalIgnoreCase))
                 {
                     if (seen.Add(f.FullPath))
                         result.Add(f);
@@ -2062,16 +2387,26 @@ public sealed class BossModExtractor
         return result;
     }
 
-    private static (Dictionary<string, Dictionary<string, uint>> Enums, Dictionary<string, ExpressionSyntax> Symbols)
-        BuildScopeSymbols(List<ParsedFile> scopeFiles, ClassDeclarationSyntax? primaryClass = null)
+    private static (
+        Dictionary<string, Dictionary<string, uint>> Enums,
+        Dictionary<string, ExpressionSyntax> Symbols,
+        Dictionary<string, MethodDeclarationSyntax> Methods)
+        BuildScopeSymbols(
+            List<ParsedFile> scopeFiles,
+            string primaryNamespace,
+            ClassDeclarationSyntax? primaryClass = null)
     {
         var enums = new Dictionary<string, Dictionary<string, uint>>(StringComparer.Ordinal);
         var symbols = new Dictionary<string, ExpressionSyntax>(StringComparer.Ordinal);
+        var methods = new Dictionary<string, MethodDeclarationSyntax>(StringComparer.Ordinal);
 
-        // 先收枚举（两轮以支持枚举互相引用）
+        // 先收枚举（优先同命名空间两轮，避免同目录其他 Boss 文件的 OID/AID 污染本模块枚举）
+        var sameNsFiles = scopeFiles.Where(f => string.Equals(f.Namespace, primaryNamespace, StringComparison.Ordinal)).ToList();
+        var otherFiles = scopeFiles.Where(f => !string.Equals(f.Namespace, primaryNamespace, StringComparison.Ordinal)).ToList();
+
         for (var pass = 0; pass < 2; pass++)
         {
-            foreach (var pf in scopeFiles)
+            foreach (var pf in sameNsFiles)
             {
                 foreach (var ed in pf.Root.DescendantNodes().OfType<EnumDeclarationSyntax>())
                 {
@@ -2088,27 +2423,69 @@ public sealed class BossModExtractor
             }
         }
 
-        // 再收类级常量与静态字段
-        foreach (var pf in scopeFiles)
+        // 仅当本命名空间缺失某枚举时，从同目录共享文件补充
+        foreach (var pf in otherFiles)
         {
-            foreach (var cd in pf.Root.DescendantNodes().OfType<ClassDeclarationSyntax>())
-                CollectClassFields(cd, symbols);
+            var fn = Path.GetFileNameWithoutExtension(pf.FullPath);
+            if (!fn.Contains("Enum", StringComparison.OrdinalIgnoreCase) &&
+                !fn.Contains("Common", StringComparison.OrdinalIgnoreCase) &&
+                !fn.Contains("Shared", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            foreach (var ed in pf.Root.DescendantNodes().OfType<EnumDeclarationSyntax>())
+            {
+                var name = ed.Identifier.ValueText;
+                var evaluated = ExpressionEvaluator.EvaluateEnumMembers(ed, enums);
+                if (!enums.TryGetValue(name, out var existing))
+                    enums[name] = evaluated;
+                else
+                {
+                    foreach (var kv in evaluated)
+                        existing.TryAdd(kv.Key, kv.Value);
+                }
+            }
         }
 
-        // 主模块类字段覆盖同名符号（优先级最高）
-        if (primaryClass is not null)
-            CollectClassFields(primaryClass, symbols, overwrite: true);
+        // 收同命名空间全部类型（class / struct / record，含嵌套类）的字段、属性与辅助方法
+        foreach (var pf in sameNsFiles)
+        {
+            foreach (var td in pf.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                CollectTypeMembers(td, symbols, methods, overwrite: false);
+        }
 
-        return (enums, symbols);
+        // 收同目录/父目录其余文件的限定名符号（ClassName.MemberName），避免同目录其他 Boss 文件的私有 arena/BuildArena 串入非限定表
+        foreach (var pf in otherFiles)
+        {
+            var fn = Path.GetFileNameWithoutExtension(pf.FullPath);
+            var isSharedFile =
+                fn.Contains("Common", StringComparison.OrdinalIgnoreCase) ||
+                fn.Contains("Shared", StringComparison.OrdinalIgnoreCase) ||
+                fn.Contains("Layout", StringComparison.OrdinalIgnoreCase) ||
+                fn.Contains("Bounds", StringComparison.OrdinalIgnoreCase) ||
+                fn.Contains("Template", StringComparison.OrdinalIgnoreCase) ||
+                fn.Contains("FloorModule", StringComparison.OrdinalIgnoreCase);
+
+            foreach (var td in pf.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                CollectTypeMembers(td, symbols, methods, overwrite: false, qualifiedOnly: !isSharedFile);
+        }
+
+        // 主模块类成员覆盖同名符号（优先级最高）
+        if (primaryClass is not null)
+            CollectTypeMembers(primaryClass, symbols, methods, overwrite: true);
+
+        return (enums, symbols, methods);
     }
 
-    private static void CollectClassFields(
-        ClassDeclarationSyntax cd,
+    private static void CollectTypeMembers(
+        TypeDeclarationSyntax td,
         Dictionary<string, ExpressionSyntax> symbols,
-        bool overwrite = false)
+        Dictionary<string, MethodDeclarationSyntax> methods,
+        bool overwrite = false,
+        bool qualifiedOnly = false)
     {
-        var clsName = cd.Identifier.ValueText;
-        foreach (var field in cd.Members.OfType<FieldDeclarationSyntax>())
+        var clsName = td.Identifier.ValueText;
+        foreach (var field in td.Members.OfType<FieldDeclarationSyntax>())
         {
             foreach (var v in field.Declaration.Variables)
             {
@@ -2117,18 +2494,18 @@ public sealed class BossModExtractor
                 var name = v.Identifier.ValueText;
                 if (overwrite)
                 {
-                    symbols[name] = v.Initializer.Value;
+                    if (!qualifiedOnly) symbols[name] = v.Initializer.Value;
                     symbols[$"{clsName}.{name}"] = v.Initializer.Value;
                 }
                 else
                 {
-                    symbols.TryAdd(name, v.Initializer.Value);
+                    if (!qualifiedOnly) symbols.TryAdd(name, v.Initializer.Value);
                     symbols.TryAdd($"{clsName}.{name}", v.Initializer.Value);
                 }
             }
         }
 
-        foreach (var prop in cd.Members.OfType<PropertyDeclarationSyntax>())
+        foreach (var prop in td.Members.OfType<PropertyDeclarationSyntax>())
         {
             var expr = prop.Initializer?.Value ?? prop.ExpressionBody?.Expression;
             if (expr is null)
@@ -2136,30 +2513,32 @@ public sealed class BossModExtractor
             var name = prop.Identifier.ValueText;
             if (overwrite)
             {
-                symbols[name] = expr;
+                if (!qualifiedOnly) symbols[name] = expr;
                 symbols[$"{clsName}.{name}"] = expr;
             }
             else
             {
-                symbols.TryAdd(name, expr);
+                if (!qualifiedOnly) symbols.TryAdd(name, expr);
                 symbols.TryAdd($"{clsName}.{name}", expr);
             }
         }
-    }
 
-    private static ExpressionEvaluator BuildMergedEvaluator(
-        EncounterModuleIr moduleIr,
-        Dictionary<string, ExpressionSyntax> localSymbols)
-    {
-        var enums = new Dictionary<string, Dictionary<string, uint>>(StringComparer.Ordinal)
+        foreach (var method in td.Members.OfType<MethodDeclarationSyntax>())
         {
-            ["OID"] = moduleIr.Oids,
-            ["AID"] = moduleIr.Aids,
-            ["SID"] = moduleIr.Sids,
-            ["IconID"] = moduleIr.IconIds,
-            ["TetherID"] = moduleIr.TetherIds
-        };
-        return new ExpressionEvaluator(enums, localSymbols);
+            var name = method.Identifier.ValueText;
+            if (method.Body is null && method.ExpressionBody is null)
+                continue;
+            if (overwrite)
+            {
+                if (!qualifiedOnly) methods[name] = method;
+                methods[$"{clsName}.{name}"] = method;
+            }
+            else
+            {
+                if (!qualifiedOnly) methods.TryAdd(name, method);
+                methods.TryAdd($"{clsName}.{name}", method);
+            }
+        }
     }
 
     private static Dictionary<string, ClassDeclarationSyntax> CollectComponentDeclarations(

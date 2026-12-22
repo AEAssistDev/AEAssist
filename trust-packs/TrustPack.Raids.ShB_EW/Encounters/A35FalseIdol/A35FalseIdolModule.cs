@@ -151,6 +151,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         private static readonly uint[] WatchedOids = [2011497u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -163,6 +164,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -175,6 +177,7 @@ public sealed class A35FalseIdolModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -214,7 +217,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23509u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 5f, _startSec, _endSec, 0f, id: 23509u));
         }
     }
 
@@ -467,6 +470,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         private static readonly uint[] WatchedOids = [2011500u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -479,6 +483,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -491,6 +496,7 @@ public sealed class A35FalseIdolModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -530,7 +536,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23522u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 80f, 15f, _startSec, _endSec, 0f, id: 23522u));
         }
     }
 
@@ -539,6 +545,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         private static readonly uint[] WatchedActions = [23525u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -551,6 +558,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -563,6 +571,7 @@ public sealed class A35FalseIdolModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -591,7 +600,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23525u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 50f, 5f, _startSec, _endSec, 0f, id: 23525u));
         }
     }
 
@@ -601,6 +610,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         private static readonly uint[] WatchedOids = [2011501u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -613,6 +623,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -625,6 +636,7 @@ public sealed class A35FalseIdolModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -664,7 +676,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23538u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 70f, 7f, _startSec, _endSec, 0f, id: 23538u));
         }
     }
 
@@ -737,7 +749,7 @@ public sealed class A35FalseIdolModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23528u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 3f, _startSec, _endSec, id: 23528u));
         }
     }
 }

@@ -177,7 +177,7 @@ public sealed class M12S2TheLindwurmModule : EncounterModule
 
     /// <summary>构造 M12S2TheLindwurm 副本机制模块并初始化场地边界与初始组件。</summary>
     public M12S2TheLindwurmModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 20f))
     {
         OnInitializeComponents();
     }
@@ -189,22 +189,24 @@ public sealed class M12S2TheLindwurmModule : EncounterModule
         ActivateComponent(new Replication1SecondBaitComp(this));
         ActivateComponent(new Replication1GuidanceComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 46300u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16));
-        ActivateComponent(new WingedScourgeSecondComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 46298u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 46299u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 46297u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new SelfTargetedAoe(this, 46375u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 40f, 1.571f, false, 598u, 46369u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 46373u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46374u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 10f, 0f, false, 0u, 46374u, 5.1f));
         ActivateComponent(new Replication2StagingComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46308u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 50f, 0.087f, false, 0u, 46308u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46315u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 50f, 0.393f, false, 0u, 46315u, 5.1f));
         ActivateComponent(new Replication2ReenactmentOrderComp(this));
         ActivateComponent(new Replication2ReenactmentAOEsComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46316u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 1.9f, 0f, false, 0u, 46316u, 5.1f));
         ActivateComponent(new Towers(this, 48733u, 3f, 1, 8));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new ManaSphereComp(this));
@@ -226,11 +228,11 @@ public sealed class M12S2TheLindwurmModule : EncounterModule
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Towers(this, 46324u, 3f, 1, 8));
         ActivateComponent(new Knockback(this, 46326u, 15f, true, false, false));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46326u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 50f, 5f, false, 0u, 46326u, 5.1f));
         ActivateComponent(new IdyllicDreamDoomComp(this));
         ActivateComponent(new StayMove(this, 4768u, 0u, 0u));
         ActivateComponent(new SelfTargetedAoe(this, 46327u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46330u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 60f, 0.262f, false, 0u, 46330u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -240,7 +242,7 @@ public sealed class M12S2TheLindwurmModule : EncounterModule
         builder.Phase("P1", p =>
         {
             p.CastStart(65536u, 46376u, 5f, "Raidwide").ActivateOnEnter(m => new UnavoidableDamage(m, 46376u, 4, "raidwide"));
-            p.CastStart(65537u, 46296u, 9.5f, "Cast").ActivateOnEnter(m => new Replication1SecondBaitComp(m)).ActivateOnEnter(m => new Replication1GuidanceComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46300u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16)).ActivateOnEnter(m => new WingedScourgeSecondComp(m)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46375u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
+            p.CastStart(65537u, 46296u, 9.5f, "Cast").ActivateOnEnter(m => new Replication1SecondBaitComp(m)).ActivateOnEnter(m => new Replication1GuidanceComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46300u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46298u, SdkHazardShape.Cone, 50f, 0.262f, 0f, 16)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46375u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
             p.Timeout(65538u, 11.6f, "Fire bait");
             p.Timeout(65539u, 0.8f, "Cones");
             p.Timeout(65540u, 0.5f, "Dark baits");
@@ -251,20 +253,20 @@ public sealed class M12S2TheLindwurmModule : EncounterModule
             p.Timeout(65545u, 0.5f, "Dark baits");
             p.CastStart(65546u, 46368u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 40f, 1.571f, false, 598u, 46369u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46373u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
             p.Timeout(65547u, 5.6f, "Half-room buster");
-            p.Timeout(65548u, 4.6f, "Half-room cleave").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46374u, 5.1f));
+            p.Timeout(65548u, 4.6f, "Half-room cleave").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 10f, 0f, false, 0u, 46374u, 5.1f));
             p.Timeout(65549u, 2.5f, "Double tankbuster");
             p.CastStart(65550u, 46305u, 3f, "Cast").ActivateOnEnter(m => new Replication2StagingComp(m));
             p.Timeout(65551u, 7.9f, "Player clones appear");
             p.CastStart(65552u, 46296u, 3.3f, "Cast");
             p.Timeout(65553u, 16.5f, "Clone tethers");
-            p.CastStart(65554u, 46307u, 5f, "CastStart").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46308u, 5.1f)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46375u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
+            p.CastStart(65554u, 46307u, 5f, "CastStart").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 50f, 0.087f, false, 0u, 46308u, 5.1f)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 46375u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
             p.Timeout(65555u, 5.9f, "Boss jumps spread");
             p.Timeout(65556u, 0.6f, "Proteans");
-            p.Timeout(65557u, 1.4f, "Defamations").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46315u, 5.1f));
+            p.Timeout(65557u, 1.4f, "Defamations").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 50f, 0.393f, false, 0u, 46315u, 5.1f));
             p.Timeout(65558u, 5.5f, "Stacks");
             p.Timeout(65559u, 1.8f, "Cones");
             p.Timeout(65560u, 3.8f, "Half-room cleave");
-            p.CastStart(65561u, 46316u, 7.2f, "Cast").ActivateOnEnter(m => new Replication2ReenactmentOrderComp(m)).ActivateOnEnter(m => new Replication2ReenactmentAOEsComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 46316u, 5.1f)).ActivateOnEnter(m => new Towers(m, 48733u, 3f, 1, 8));
+            p.CastStart(65561u, 46316u, 7.2f, "Cast").ActivateOnEnter(m => new Replication2ReenactmentOrderComp(m)).ActivateOnEnter(m => new Replication2ReenactmentAOEsComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 1.9f, 0f, false, 0u, 46316u, 5.1f)).ActivateOnEnter(m => new Towers(m, 48733u, 3f, 1, 8));
             p.Timeout(65562u, 3.2f, "CastMulti").ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(65563u, 1.2f, "Closefar stack  reenactment start");
             p.Timeout(65564u, 8f, "Timeout");
@@ -397,67 +399,6 @@ public sealed class M12S2TheLindwurmModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 3323u));
-        }
-    }
-
-    private sealed class WingedScourgeSecondComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [46298u, 46299u, 46297u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public WingedScourgeSecondComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46298u));
         }
     }
 
@@ -762,7 +703,7 @@ public sealed class M12S2TheLindwurmModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 46336u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 46336u));
         }
     }
 

@@ -36,7 +36,7 @@ public sealed class D111AllSeeingEyeModule : EncounterModule
 
     /// <summary>构造 D111AllSeeingEye 副本机制模块并初始化场地边界与初始组件。</summary>
     public D111AllSeeingEyeModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(48f, 78f), 19.5f, 19.5f, new Vector2(62.439f, 92.41f), 8f, 1.25f))
     {
         OnInitializeComponents();
     }

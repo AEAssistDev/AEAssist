@@ -36,7 +36,7 @@ public sealed class D080VioletControlUnitModule : EncounterModule
 
     /// <summary>构造 D080VioletControlUnit 副本机制模块并初始化场地边界与初始组件。</summary>
     public D080VioletControlUnitModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-0.115f, -193.995f), 72.915f, 46.355f, new Vector2(-0.181f, -202.993f), 1.39f, 0.9f))
     {
         OnInitializeComponents();
     }

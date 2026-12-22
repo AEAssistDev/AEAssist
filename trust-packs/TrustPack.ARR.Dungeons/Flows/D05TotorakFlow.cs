@@ -5,7 +5,7 @@ using AEAssist4.Trust.EncounterSdk.Flow;
 
 namespace AEAssist4.TrustPacks.ArrDungeons;
 
-/// <summary>四人副本流式 NPC 流程模块：D05Totorak（离线融合 Boss 机制边界与净化旧配置生成）。</summary>
+/// <summary>四人副本流式 NPC 流程模块：D05Totorak（离线融合 Boss 机制边界、空间拓扑单调分段与职能矩阵生成）。</summary>
 [DungeonFlow(1039u, "d05totorak", ContentFinderConditionId = 1u, MinLevel = 24, MaxLevel = 27, SupportsTrust = false, SupportsDutySupport = true, SupportsDutyFinder = true)]
 public sealed class D05TotorakFlow : DungeonFlowModule
 {
@@ -17,28 +17,65 @@ public sealed class D05TotorakFlow : DungeonFlowModule
             {
                 Role = NpcRoleCategory.Tank,
                 PreferredPullPolicy = PullPolicy.SinglePack,
-                MaxNpcHealerDistanceYalms = 24f,
+                MaxNpcHealerDistanceYalms = 20f,
                 FollowOffsetFromNpcTankYalms = 4.0f,
                 DragAggroToNpcTank = false,
                 FollowNpcOracleWeight = 0.35f,
                 EngageDistanceYalms = 18f,
-                WaitForHealerMpRatio = 0.25f,
+                WaitForHealerMpRatio = 0.3f,
                 UseSprintBetweenPulls = true
             })
-            .ConfigureRole(NpcRoleCategory.Healer, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Healer))
-            .ConfigureRole(NpcRoleCategory.Melee, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Melee))
-            .ConfigureRole(NpcRoleCategory.Ranged, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Ranged))
-            .ConfigureRole(NpcRoleCategory.Caster, NpcRoleBehaviorProfile.ForRole(NpcRoleCategory.Caster))
+            .ConfigureRole(NpcRoleCategory.Healer, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Healer,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 30f,
+                FollowOffsetFromNpcTankYalms = -6.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 22f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Melee, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Melee,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -2.5f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.55f,
+                EngageDistanceYalms = 15f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Ranged, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Ranged,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -7.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = true
+            })
+            .ConfigureRole(NpcRoleCategory.Caster, new NpcRoleBehaviorProfile
+            {
+                Role = NpcRoleCategory.Caster,
+                PreferredPullPolicy = PullPolicy.NpcTankLead,
+                MaxNpcHealerDistanceYalms = 22f,
+                FollowOffsetFromNpcTankYalms = -8.0f,
+                DragAggroToNpcTank = true,
+                FollowNpcOracleWeight = 0.65f,
+                EngageDistanceYalms = 24f,
+                WaitForHealerMpRatio = 0.2f,
+                UseSprintBetweenPulls = false
+            })
             .AddPull("pull_1", new Vector3(-250.889f, 3.647f, -79.742f), PullPolicy.NpcTankLead)
-            .AddPull("pull_2", new Vector3(-212.29f, 0.03f, -50.462f), PullPolicy.NpcTankLead)
-            .AddPull("pull_3", new Vector3(-207.714f, -5.639f, 46.758f), PullPolicy.NpcTankLead)
-            .AddPull("pull_4", new Vector3(-158.78f, -4.151f, 108.577f), PullPolicy.NpcTankLead)
-            .AddPull("pull_5", new Vector3(8.006f, -12.989f, 81.645f), PullPolicy.NpcTankLead)
-            .AddPull("pull_6", new Vector3(35.642f, -15.892f, 11.632f), PullPolicy.NpcTankLead)
-            .AddPull("pull_7", new Vector3(-110.67f, -12.038f, -73.486f), PullPolicy.NpcTankLead)
-            .AddPull("pull_8", new Vector3(-65.103f, -13.204f, -138.508f), PullPolicy.NpcTankLead)
-            .AddPull("pull_9", new Vector3(59.888f, -19.842f, -106.676f), PullPolicy.NpcTankLead)
-            .AddPull("pull_10", new Vector3(117.867f, -22.828f, -112.767f), PullPolicy.NpcTankLead)
+            .AddPull("pull_2", new Vector3(47.787f, -16.085f, 62.894f), PullPolicy.NpcTankLead)
+            .AddPull("pull_3", new Vector3(117.867f, -22.828f, -112.767f), PullPolicy.NpcTankLead)
             .AddBoss<D053GraffiasModule>("boss_1_d053graffias", 259u, SdkArenaBounds.Circle(new Vector2(215f, -145f), 20f), new Vector3(215f, 0f, -145f), waitForNpcParty: true, followNpcOracleWeight: 0.6f, bossModuleKey: "d053graffias");
     }
 }

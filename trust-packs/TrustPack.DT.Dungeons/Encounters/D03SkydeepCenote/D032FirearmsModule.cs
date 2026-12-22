@@ -67,10 +67,10 @@ public sealed class D032FirearmsModule : EncounterModule
         ActivateComponent(new DynamicDominanceArenaChangeComp(this));
         ActivateComponent(new UnavoidableDamage(this, 36448u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 36445u, SdkHazardShape.Circle, 35f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 38581u, SdkHazardShape.Circle, 42f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 38582u, SdkHazardShape.Circle, 49f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 38583u, SdkHazardShape.Circle, 35f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 38584u, SdkHazardShape.Circle, 36f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38581u, SdkHazardShape.Rect, 42f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38582u, SdkHazardShape.Rect, 49f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38583u, SdkHazardShape.Rect, 35f, 4f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38584u, SdkHazardShape.Rect, 36f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 38660u, SdkHazardShape.Rect, 10f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 38661u, SdkHazardShape.Rect, 10f, 5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 38662u, SdkHazardShape.Rect, 10f, 5f, 0f, 16));

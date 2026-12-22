@@ -49,7 +49,7 @@ public sealed class A10AquariusModule : EncounterModule
 
     /// <summary>构造 A10Aquarius 副本机制模块并初始化场地边界与初始组件。</summary>
     public A10AquariusModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-454.765f, 756.29f), 52.225f, 69.39f, 0f))
     {
         OnInitializeComponents();
     }

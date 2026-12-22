@@ -118,8 +118,8 @@ public sealed class A24TheCompound2PModule : EncounterModule
         ActivateComponent(new Knockback(this, 21461u, 15f, true, false, false));
         ActivateComponent(new UnavoidableDamage(this, 20912u, 4, "raidwide"));
         ActivateComponent(new SelfTargetedAoe(this, 21535u, SdkHazardShape.Circle, 20f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 21536u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 21537u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 21536u, SdkHazardShape.Rect, 85f, 10f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 21537u, SdkHazardShape.Donut, 43f, 8f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 20906u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new PrimeBladeTransferComp(this));
         ActivateComponent(new RelentlessSpiralTransferComp(this));
@@ -133,7 +133,7 @@ public sealed class A24TheCompound2PModule : EncounterModule
         ActivateComponent(new R011LaserComp(this));
         ActivateComponent(new Towers(this, 20903u, 3f, 1, 8));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 79u, 20895u, 5.1f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 80u, 20896u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 85f, 6f, false, 80u, 20896u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -220,7 +220,7 @@ public sealed class A24TheCompound2PModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20888u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 20f, _startSec, _endSec, id: 20888u));
         }
     }
 
@@ -281,7 +281,7 @@ public sealed class A24TheCompound2PModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20939u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 20939u));
         }
     }
 
@@ -290,6 +290,7 @@ public sealed class A24TheCompound2PModule : EncounterModule
         private static readonly uint[] WatchedActions = [20901u, 21531u, 20898u, 21562u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -302,6 +303,7 @@ public sealed class A24TheCompound2PModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -314,6 +316,7 @@ public sealed class A24TheCompound2PModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -342,7 +345,7 @@ public sealed class A24TheCompound2PModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 20901u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 70f, 7.5f, _startSec, _endSec, 0f, id: 20901u));
         }
     }
 }

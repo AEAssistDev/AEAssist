@@ -40,7 +40,7 @@ public sealed class D150SiegeGobbueModule : EncounterModule
 
     /// <summary>构造 D150SiegeGobbue 副本机制模块并初始化场地边界与初始组件。</summary>
     public D150SiegeGobbueModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(41.33f, -74.31f), 43.57f, 32.7f, 0f))
     {
         OnInitializeComponents();
     }

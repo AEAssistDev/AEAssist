@@ -130,7 +130,7 @@ public sealed class C012SGladiatorModule : EncounterModule
 
     /// <summary>构造 C012SGladiator 副本机制模块并初始化场地边界与初始组件。</summary>
     public C012SGladiatorModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-35f, -271f), 19.5f, 19.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -138,36 +138,36 @@ public sealed class C012SGladiatorModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 30299u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30621u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30300u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30622u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30299u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30621u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30300u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30622u, SdkHazardShape.Cone, 60f, 1.571f, 0f, 16));
         ActivateComponent(new C012NGladiatorComp(this));
         ActivateComponent(new C012NGladiatorStatesComp(this));
         ActivateComponent(new C012SGladiatorStatesComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new SelfTargetedAoe(this, 30301u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30623u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30302u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30624u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30303u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30625u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30304u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30626u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30305u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30627u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30306u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30628u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30312u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30634u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30301u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30623u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30302u, SdkHazardShape.Circle, 13f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30624u, SdkHazardShape.Circle, 13f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30303u, SdkHazardShape.Circle, 18f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30625u, SdkHazardShape.Circle, 18f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30304u, SdkHazardShape.Donut, 30f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30626u, SdkHazardShape.Donut, 30f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30305u, SdkHazardShape.Donut, 30f, 13f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30627u, SdkHazardShape.Donut, 30f, 13f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30306u, SdkHazardShape.Donut, 30f, 18f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30628u, SdkHazardShape.Donut, 30f, 18f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 30312u, SdkHazardShape.Circle, 10f, 0f, 0f, 8));
+        ActivateComponent(new SelfTargetedAoe(this, 30634u, SdkHazardShape.Circle, 10f, 0f, 0f, 8));
         ActivateComponent(new StackSpreadGeneric(this));
-        ActivateComponent(new WildCharge(this, 30316u, 30316f, 0f));
-        ActivateComponent(new WildCharge(this, 30638u, 30638f, 0f));
+        ActivateComponent(new WildCharge(this, 30316u, 4f, 0f));
+        ActivateComponent(new WildCharge(this, 30638u, 4f, 0f));
         ActivateComponent(new GoldenSilverFlameComp(this));
-        ActivateComponent(new SelfTargetedAoe(this, 30308u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 30630u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SpreadFromCastTargets(this, 30348u, 5f));
-        ActivateComponent(new SpreadFromCastTargets(this, 30653u, 5f));
+        ActivateComponent(new SelfTargetedAoe(this, 30308u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 8));
+        ActivateComponent(new SelfTargetedAoe(this, 30630u, SdkHazardShape.Rect, 40f, 2.5f, 0f, 8));
+        ActivateComponent(new SpreadFromCastTargets(this, 30348u, 8f));
+        ActivateComponent(new SpreadFromCastTargets(this, 30653u, 8f));
     }
 
     /// <inheritdoc />

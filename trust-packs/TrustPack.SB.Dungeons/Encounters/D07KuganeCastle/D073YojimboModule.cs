@@ -52,7 +52,7 @@ public sealed class D073YojimboModule : EncounterModule
 
     /// <summary>构造 D073Yojimbo 副本机制模块并初始化场地边界与初始组件。</summary>
     public D073YojimboModule()
-        : base(SdkArenaBounds.Rect(new Vector2(280f, 342.15f), 5.2f, 2f, 0f))
+        : base(SdkArenaBounds.Circle(new Vector2(280f, 359.3f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -151,7 +151,7 @@ public sealed class D073YojimboModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7850u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 7850u));
         }
     }
 

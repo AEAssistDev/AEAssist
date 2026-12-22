@@ -143,7 +143,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
 
     /// <summary>构造 Ex5Rubicante 副本机制模块并初始化场地边界与初始组件。</summary>
     public Ex5RubicanteModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(100f, 100f), 20f))
     {
         OnInitializeComponents();
     }
@@ -201,7 +201,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
             p.Timeout(131084u, 1.1f, "Baited lines");
             p.Timeout(131085u, 2.5f, "CastMulti").ActivateOnEnter(m => new SelfTargetedAoe(m, 32032u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16)).ActivateOnEnter(m => new StackWithCastTargets(m, 32035u, 6f, 8, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 32039u, SdkHazardShape.Rect, 60f, 3f, 0f, 16));
             p.Timeout(131086u, 0.5f, "Spreadstack");
-            p.CastStart(131087u, 32046u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 230u, 32047u, 5.1f));
+            p.CastStart(131087u, 32046u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 60f, 1.047f, false, 230u, 32047u, 5.1f));
             p.Timeout(131088u, 5f, "CastEnd");
             p.Timeout(131089u, 0.9f, "Tankbusters");
             p.CastStart(131090u, 33001u, 5f, "CastStart").ActivateOnEnter(m => new OrdealOfPurgationComp(m));
@@ -211,7 +211,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
             p.Timeout(131094u, 12f, "Shackle");
             p.Timeout(131095u, 8.1f, "Ordeal resolve");
             p.CastStart(131096u, 32044u, 5f, "Raidwide");
-            p.CastStart(131097u, 32040u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 79u, 32371u, 5.1f));
+            p.CastStart(131097u, 32040u, 5f, "CastStart").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Cone, 20f, 0.785f, false, 79u, 32371u, 5.1f));
             p.Timeout(131098u, 6f, "Limit cut start");
             p.Timeout(131099u, 19.5f, "Limit cut resolve");
             p.CastStart(131100u, 32015u, 4f, "Cast").ActivateOnEnter(m => new SpreadFromCastTargets(m, 32016u, 5f));
@@ -229,6 +229,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
         private static readonly uint[] WatchedOids = [15765u, 15766u, 15759u, 15760u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -241,6 +242,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -253,6 +255,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -306,7 +309,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33001u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 0.524f, _startSec, _endSec, id: 33001u));
         }
     }
 
@@ -315,6 +318,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
         private static readonly uint[] WatchedActions = [32025u, 32027u, 32028u, 32030u, 32029u, 32031u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -327,6 +331,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -339,6 +344,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -367,7 +373,7 @@ public sealed class Ex5RubicanteModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 32025u));
+            sink.SubmitHazard(SdkHazardSpec.Cross(_originXZ, _facingRad, 20f, 6f, _startSec, _endSec, id: 32025u));
         }
     }
 }

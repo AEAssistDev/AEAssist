@@ -45,7 +45,7 @@ public sealed class D080CrimsonControlUnitModule : EncounterModule
 
     /// <summary>构造 D080CrimsonControlUnit 副本机制模块并初始化场地边界与初始组件。</summary>
     public D080CrimsonControlUnitModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-119.095f, -411.205f), 60.525f, 69.125f, new Vector2(-89.835f, -468.233f), 1.5f, 0f))
     {
         OnInitializeComponents();
     }
@@ -53,11 +53,13 @@ public sealed class D080CrimsonControlUnitModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
+        ActivateComponent(new InteractComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 2706u, SdkHazardShape.Cone, 7.5f, 1.047f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 2705u, SdkHazardShape.Rect, 5.5f, 2f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 3988u, SdkHazardShape.Rect, 42f, 2.5f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 3987u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
         ActivateComponent(new Cleave(this, 4549u, SdkHazardShape.Circle, 6f, 1.047f));
+        ActivateComponent(new Voidzone(this, 3f, 4135u, 0u));
     }
 
     /// <inheritdoc />
@@ -69,5 +71,39 @@ public sealed class D080CrimsonControlUnitModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
+    }
+
+    private sealed class InteractComp : EncounterComponent
+    {
+        private bool _active;
+        private Vector2 _originXZ;
+        private float _startSec;
+        private float _endSec;
+
+        public InteractComp(EncounterModule module)
+            : base(module)
+        {
+        }
+
+        public override void Reset()
+        {
+            _active = false;
+            _originXZ = Vector2.Zero;
+            _startSec = 0f;
+            _endSec = 0f;
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.15f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+        {
+            if (!_active)
+                return;
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+        }
     }
 }

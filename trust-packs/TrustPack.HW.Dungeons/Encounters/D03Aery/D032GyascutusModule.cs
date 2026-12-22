@@ -42,7 +42,7 @@ public sealed class D032GyascutusModule : EncounterModule
 
     /// <summary>构造 D032Gyascutus 副本机制模块并初始化场地边界与初始组件。</summary>
     public D032GyascutusModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(11.978f, 67.979f), 26.5f, 26.5f, new Vector2(-16.5f, 66.1f), 2.5f, 0.9f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(11.978f, 67.979f), 26.5f, 26.5f, new Vector2(-11.441f, 56.27f), 20f, 0.9f))
     {
         OnInitializeComponents();
     }
@@ -127,7 +127,7 @@ public sealed class D032GyascutusModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 30181u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 19.9f, 27f, _startSec, _endSec, id: 30181u));
         }
     }
 }

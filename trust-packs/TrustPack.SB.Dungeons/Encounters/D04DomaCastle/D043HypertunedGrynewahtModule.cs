@@ -74,13 +74,14 @@ public sealed class D043HypertunedGrynewahtModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 30f, 0f, false, 0u, 0u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 8367u, SdkHazardShape.Circle, 30f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 8369u, SdkHazardShape.Rect, 25f, 4f, 0f, 16));
-        ActivateComponent(new ChainsawComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 8360u, SdkHazardShape.Rect, 4.6f, 1f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8361u, SdkHazardShape.Rect, 4.6f, 1f, 0f, 16));
         ActivateComponent(new ChainMineComp(this));
         ActivateComponent(new SpreadFromIcon(this, 99u, 8365u, 6f, 4f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 8362u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60.9f, 1f, false, 0u, 8362u, 5.1f));
     }
 
     /// <inheritdoc />
@@ -94,71 +95,11 @@ public sealed class D043HypertunedGrynewahtModule : EncounterModule
         return builder.Build();
     }
 
-    private sealed class ChainsawComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [8360u, 8361u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public ChainsawComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8360u));
-        }
-    }
-
     private sealed class ChainMineComp : EncounterComponent
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -171,6 +112,7 @@ public sealed class D043HypertunedGrynewahtModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -185,7 +127,7 @@ public sealed class D043HypertunedGrynewahtModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 40f, 2f, _startSec, _endSec, 10f, id: 9002u));
         }
     }
 }

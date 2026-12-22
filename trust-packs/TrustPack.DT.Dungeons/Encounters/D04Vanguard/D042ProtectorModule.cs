@@ -89,7 +89,7 @@ public sealed class D042ProtectorModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 37151u, SdkHazardShape.Rect, 26f, 2f, 0f, 4));
         ActivateComponent(new SelfTargetedAoe(this, 37156u, SdkHazardShape.Circle, 3f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 37155u, SdkHazardShape.Rect, 50f, 1f, 0f, 16));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 37351u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 30f, 0.262f, 37351u));
         ActivateComponent(new SelfTargetedAoe(this, 39016u, SdkHazardShape.Circle, 5f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 37160u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 37350u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));

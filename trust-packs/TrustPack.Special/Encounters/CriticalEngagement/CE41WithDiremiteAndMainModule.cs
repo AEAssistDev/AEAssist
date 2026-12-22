@@ -65,7 +65,7 @@ public sealed class CE41WithDiremiteAndMainModule : EncounterModule
 
     /// <summary>构造 CE41WithDiremiteAndMain 副本机制模块并初始化场地边界与初始组件。</summary>
     public CE41WithDiremiteAndMainModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-220f, 530f), 29.5f))
     {
         OnInitializeComponents();
     }
@@ -82,7 +82,7 @@ public sealed class CE41WithDiremiteAndMainModule : EncounterModule
         ActivateComponent(new ConcentricAoes(this, [new ConcentricRingStep { Shape = SdkHazardShape.Circle, OuterRadiusYalms = 10f, InnerRadiusYalms = 0f, DelaySec = 2f, ActionId = 24082u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 20f, InnerRadiusYalms = 10f, DelaySec = 4f, ActionId = 24083u }, new ConcentricRingStep { Shape = SdkHazardShape.Donut, OuterRadiusYalms = 30f, InnerRadiusYalms = 20f, DelaySec = 6f, ActionId = 24084u }], 24082u));
         ActivateComponent(new CastHint(this, 24085u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SpreadFromCastTargets(this, 24087u, 5f));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 79u, 24089u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 40f, 2f, false, 79u, 24089u, 5.1f));
     }
 
     /// <inheritdoc />

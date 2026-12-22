@@ -189,7 +189,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
     {
         ActivateComponent(new ArenaChangesComp(this));
         ActivateComponent(new BladeOfDarknessComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 8f, 4f, false, 0u, 0u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 40508u, SdkHazardShape.Rect, 8f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 40511u, SdkHazardShape.Rect, 45f, 4f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 40443u, SdkHazardShape.Rect, 45f, 4f, 0f, 16));
@@ -201,7 +201,13 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         ActivateComponent(new Knockback(this, 40444u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 40446u, 15f, true, false, false));
         ActivateComponent(new EndeathAOEComp(this));
-        ActivateComponent(new EnaeroAOEComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 40524u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 40532u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 40523u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 40526u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 40444u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 40446u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 40448u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
         ActivateComponent(new SpreadFromIcon(this, 346u, 40537u, 25f, 8.1f));
         ActivateComponent(new AddsPriority(this, 17951u, 80));
         ActivateComponent(new AddsPriority(this, 17952u, 80));
@@ -212,14 +218,14 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         ActivateComponent(new CastCounter(this, 41675u));
         ActivateComponent(new SelfTargetedAoe(this, 40497u, SdkHazardShape.Cone, 23f, 0.524f, 0f, 16));
         ActivateComponent(new ChasingAoes(this, 3f, 2.1f, 0.4f, 40478u, 197u, 4));
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 40467u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Rect, 40f, 9f, 40467u));
         ActivateComponent(new Gaze(this, 40527u, false));
         ActivateComponent(new Gaze(this, 40529u, false));
         ActivateComponent(new Gaze(this, 40528u, false));
         ActivateComponent(new Gaze(this, 40530u, false));
         ActivateComponent(new WildCharge(this, 40461u, 3f, 50f));
         ActivateComponent(new CastCounter(this, 40499u));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 40500u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Cone, 25f, 0.131f, false, 0u, 40500u, 5.1f));
         ActivateComponent(new Phase2InnerCellsComp(this));
         ActivateComponent(new Phase2AIHintsComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
@@ -230,7 +236,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         ActivateComponent(new Towers(this, 40474u, 3f, 1, 8));
         ActivateComponent(new WildCharge(this, 40514u, 3f, 50f));
         ActivateComponent(new ThirdArtOfDarknessCleaveComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 0u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 22f, 2.5f, false, 0u, 0u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new StackWithIcon(this, 100u, 41262u, 6f, 8.1f, 4, 8));
     }
@@ -245,8 +251,8 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
             p.Timeout(65537u, 0.7f, "Inout");
             p.Timeout(65538u, 7f, "CastMulti").ActivateOnEnter(m => new BladeOfDarknessComp(m));
             p.Timeout(65539u, 0.7f, "Inout");
-            p.Timeout(65540u, 9.2f, "Debuffs 1").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 0u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 40508u, SdkHazardShape.Rect, 8f, 4f, 0f, 16));
-            p.Timeout(65541u, 3.1f, "Debuffs 2").ActivateOnEnter(m => new SelfTargetedAoe(m, 40511u, SdkHazardShape.Rect, 45f, 4f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 40524u, 15f, true, false, false)).ActivateOnEnter(m => new EndeathAOEComp(m)).ActivateOnEnter(m => new EnaeroAOEComp(m));
+            p.Timeout(65540u, 9.2f, "Debuffs 1").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 8f, 4f, false, 0u, 0u, 5.1f)).ActivateOnEnter(m => new SelfTargetedAoe(m, 40508u, SdkHazardShape.Rect, 8f, 4f, 0f, 16));
+            p.Timeout(65541u, 3.1f, "Debuffs 2").ActivateOnEnter(m => new SelfTargetedAoe(m, 40511u, SdkHazardShape.Rect, 45f, 4f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 40524u, 15f, true, false, false)).ActivateOnEnter(m => new EndeathAOEComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 40524u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
             p.Timeout(65542u, 4f, "ComponentCondition").Terminal();
         });
         return builder.Build();
@@ -309,7 +315,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40456u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 34f, 40f, _startSec, _endSec, id: 40456u));
         }
     }
 
@@ -370,7 +376,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40444u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 60f, _startSec, _endSec, id: 40444u));
         }
     }
 
@@ -435,71 +441,11 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         }
     }
 
-    private sealed class EnaeroAOEComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [40524u, 40532u, 40523u, 40526u, 40444u, 40446u, 40448u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public EnaeroAOEComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40524u));
-        }
-    }
-
     private sealed class Phase2InnerCellsComp : EncounterComponent
     {
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -512,6 +458,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -526,7 +473,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 3f, 3f, _startSec, _endSec, 3f, id: 9002u));
         }
     }
 
@@ -632,6 +579,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         private static readonly uint[] WatchedOids = [17951u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -644,6 +592,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -656,6 +605,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -709,7 +659,7 @@ public sealed class Ch01CloudOfDarknessModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40485u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 15f, 1.571f, _startSec, _endSec, id: 40485u));
         }
     }
 }

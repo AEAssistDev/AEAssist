@@ -36,7 +36,7 @@ public sealed class A10GroundskeeperModule : EncounterModule
 
     /// <summary>构造 A10Groundskeeper 副本机制模块并初始化场地边界与初始组件。</summary>
     public A10GroundskeeperModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-552.9f, -606.705f), 25.7f, 35.635f, 0f))
     {
         OnInitializeComponents();
     }

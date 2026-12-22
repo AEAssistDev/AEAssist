@@ -51,7 +51,7 @@ public sealed class D062BellwetherModule : EncounterModule
 
     /// <summary>构造 D062Bellwether 副本机制模块并初始化场地边界与初始组件。</summary>
     public D062BellwetherModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(60.024f, -340.815f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(60f, -361f), 19.5f, 19.5f, new Vector2(60.024f, -340.815f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }

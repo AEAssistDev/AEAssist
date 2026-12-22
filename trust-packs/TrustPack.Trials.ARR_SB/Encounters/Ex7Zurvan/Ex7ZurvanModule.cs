@@ -135,7 +135,7 @@ public sealed class Ex7ZurvanModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 8f, "ComponentCondition").ActivateOnEnter(m => new Cleave(m, 7743u, SdkHazardShape.Circle, 6448f, 1.047f)).ActivateOnEnter(m => new P1PlatformsComp(m));
+            p.Timeout(65536u, 8f, "ComponentCondition").ActivateOnEnter(m => new Cleave(m, 7743u, SdkHazardShape.Cone, 37.44f, 0.785f)).ActivateOnEnter(m => new P1PlatformsComp(m));
             p.CastStart(65537u, 7246u, 3.2f, "ActorCastStart");
             p.Timeout(65538u, 1.8f, "Platform E").ActivateOnEnter(m => new SelfTargetedAoe(m, 7247u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
             p.Timeout(65539u, 1.2f, "ActorCastEnd");
@@ -149,38 +149,38 @@ public sealed class Ex7ZurvanModule : EncounterModule
             p.Timeout(65547u, 3.6f, "Raidwide").ActivateOnEnter(m => new CastCounter(m, 7248u));
             p.Timeout(65548u, 8f, "Disappear");
             p.Timeout(65549u, 8f, "Reappear");
-            p.Timeout(65550u, 3.2f, "until 89").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(65550u, 3.2f, "until 89").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
         });
         builder.Phase("P2", p =>
         {
-            p.Timeout(131072u, 6f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
-            p.Timeout(131073u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(131072u, 6f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
+            p.Timeout(131073u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
             p.CastStart(131074u, 7689u, 5f, "ActorCastStart");
-            p.Timeout(131075u, 5f, "Soar").ActivateOnEnter(m => new P2SoarTwinSpiritComp(m));
+            p.Timeout(131075u, 5f, "Soar").ActivateOnEnter(m => new SelfTargetedAoe(m, 7250u, SdkHazardShape.Rect, 50f, 5f, 0f, 16));
             p.Timeout(131076u, 8f, "ActorTargetable");
             p.Timeout(131077u, 9f, "Charges").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(131078u, 8f, "ComponentCondition");
             p.Timeout(131079u, 5.1f, "Stack").ActivateOnEnter(m => new Voidzone(m, 8f, 2007716u, 0u));
             p.Timeout(131080u, 0.9f, "Spread");
             p.Timeout(131081u, 8f, "Reappear");
-            p.Timeout(131082u, 3.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
-            p.Timeout(131083u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(131082u, 3.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
+            p.Timeout(131083u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
             p.CastStart(131084u, 7281u, 5f, "ActorCastStart");
             p.Timeout(131085u, 3f, "Knockback tankbuster").ActivateOnEnter(m => new Knockback(m, 7281u, 15f, true, false, false)).ActivateOnEnter(m => new WildCharge(m, 7282u, 5f, 0f));
             p.Timeout(131086u, 2.1f, "ComponentCondition");
             p.Timeout(131087u, 5f, "Shared aoe");
-            p.Timeout(131088u, 6f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
-            p.Timeout(131089u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(131088u, 6f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
+            p.Timeout(131089u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
             p.CastStart(131090u, 7689u, 5f, "ActorCastStart");
-            p.Timeout(131091u, 5f, "Soar").ActivateOnEnter(m => new P2SoarTwinSpiritComp(m));
+            p.Timeout(131091u, 5f, "Soar").ActivateOnEnter(m => new SelfTargetedAoe(m, 7250u, SdkHazardShape.Rect, 50f, 5f, 0f, 16));
             p.Timeout(131092u, 8f, "ActorTargetable");
             p.Timeout(131093u, 9f, "Charges").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(131094u, 8f, "ComponentCondition");
             p.Timeout(131095u, 5.1f, "Stack").ActivateOnEnter(m => new Voidzone(m, 8f, 2007716u, 0u));
             p.Timeout(131096u, 0.9f, "Spread");
             p.Timeout(131097u, 8f, "Reappear");
-            p.Timeout(131098u, 3.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
-            p.Timeout(131099u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(131098u, 3.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
+            p.Timeout(131099u, 5.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
             p.CastStart(131100u, 7281u, 5f, "ActorCastStart");
             p.Timeout(131101u, 3f, "Knockback tankbuster").ActivateOnEnter(m => new Knockback(m, 7281u, 15f, true, false, false)).ActivateOnEnter(m => new WildCharge(m, 7282u, 5f, 0f));
             p.Timeout(131102u, 2.1f, "ComponentCondition");
@@ -188,9 +188,9 @@ public sealed class Ex7ZurvanModule : EncounterModule
         });
         builder.Phase("P3", p =>
         {
-            p.Timeout(196608u, 7.3f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
-            p.Timeout(196609u, 4.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
-            p.Timeout(196610u, 4.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(196608u, 7.3f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
+            p.Timeout(196609u, 4.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
+            p.Timeout(196610u, 4.1f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
             p.CastStart(196611u, 7257u, 5f, "ActorCastStart").ActivateOnEnter(m => new Voidzone(m, 5f, 2007717u, 0u));
             p.Timeout(196612u, 5f, "Frontal cone").ActivateOnEnter(m => new SelfTargetedAoe(m, 7257u, SdkHazardShape.Cone, 55.27f, 2.356f, 0f, 16));
             p.CastStart(196613u, 7260u, 5f, "Puddles bait");
@@ -210,7 +210,7 @@ public sealed class Ex7ZurvanModule : EncounterModule
             p.CastStart(262149u, 7623u, 6.2f, "ActorCast");
             p.Timeout(262150u, 1.2f, "Towers").ActivateOnEnter(m => new SelfTargetedAoe(m, 7257u, SdkHazardShape.Cone, 55.27f, 2.356f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 7258u, SdkHazardShape.Circle, 15f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 7259u, SdkHazardShape.Donut, 20f, 10f, 0f, 16));
             p.Timeout(262151u, 3.8f, "Coneinout");
-            p.Timeout(262152u, 6.2f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(262152u, 6.2f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
             p.CastStart(262153u, 7283u, 5f, "ActorCastStart").ActivateOnEnter(m => new P2BrokenSealComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 55.27f, 5f, false, 0u, 7283u, 5.1f));
             p.Timeout(262154u, 5f, "Wave cannon");
             p.CastStart(262155u, 7277u, 4.4f, "ActorCast");
@@ -218,9 +218,9 @@ public sealed class Ex7ZurvanModule : EncounterModule
             p.CastStart(262157u, 7623u, 6.2f, "ActorCast");
             p.Timeout(262158u, 1.2f, "Towers").ActivateOnEnter(m => new SelfTargetedAoe(m, 7257u, SdkHazardShape.Cone, 55.27f, 2.356f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 7258u, SdkHazardShape.Circle, 15f, 0f, 0f, 16)).ActivateOnEnter(m => new SelfTargetedAoe(m, 7259u, SdkHazardShape.Donut, 20f, 10f, 0f, 16));
             p.Timeout(262159u, 3.8f, "Coneinout");
-            p.Timeout(262160u, 6.2f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Circle, 6449f, 1.047f));
+            p.Timeout(262160u, 6.2f, "MetalCutter").ActivateOnEnter(m => new Cleave(m, 7280u, SdkHazardShape.Cone, 37.44f, 0.785f));
             p.CastStart(262161u, 7689u, 5f, "ActorCastStart");
-            p.Timeout(262162u, 5f, "Soar").ActivateOnEnter(m => new P2SoarTwinSpiritComp(m));
+            p.Timeout(262162u, 5f, "Soar").ActivateOnEnter(m => new SelfTargetedAoe(m, 7250u, SdkHazardShape.Rect, 50f, 5f, 0f, 16));
             p.Timeout(262163u, 8f, "ActorTargetable");
             p.Timeout(262164u, 9f, "Charges").ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new StackSpreadGeneric(m));
             p.Timeout(262165u, 8f, "ComponentCondition");
@@ -351,67 +351,6 @@ public sealed class Ex7ZurvanModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 20f, 0.785f, _startSec, _endSec, id: 9001u));
-        }
-    }
-
-    private sealed class P2SoarTwinSpiritComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [7250u, 7251u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public P2SoarTwinSpiritComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 7250u));
         }
     }
 

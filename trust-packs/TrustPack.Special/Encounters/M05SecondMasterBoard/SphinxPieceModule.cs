@@ -129,6 +129,7 @@ public sealed class SphinxPieceModule : EncounterModule
         private static readonly uint[] WatchedOids = [2015493u, 2015494u, 2015495u, 2015496u, 2015497u, 2015498u, 2015499u, 2015500u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -141,6 +142,7 @@ public sealed class SphinxPieceModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -180,7 +182,7 @@ public sealed class SphinxPieceModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 5148u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 6f, 6f, _startSec, _endSec, 6f, id: 9002u));
         }
     }
 

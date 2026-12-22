@@ -38,7 +38,7 @@ public sealed class D031KottosModule : EncounterModule
 
     /// <summary>构造 D031Kottos 副本机制模块并初始化场地边界与初始组件。</summary>
     public D031KottosModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(43f, -89.8f), 14.75f, 14.75f, new Vector2(47.5f, -74.4f), 1.8f, 2f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(43f, -89.8f), 14.75f, 14.75f, new Vector2(42.9f, -105.9f), 20f, 2f))
     {
         OnInitializeComponents();
     }

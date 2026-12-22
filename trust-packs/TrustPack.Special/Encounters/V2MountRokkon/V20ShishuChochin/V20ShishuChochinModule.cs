@@ -33,7 +33,7 @@ public sealed class V20ShishuChochinModule : EncounterModule
 
     /// <summary>构造 V20ShishuChochin 副本机制模块并初始化场地边界与初始组件。</summary>
     public V20ShishuChochinModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(709.33f, 14.49f), 29.13f, 44.53f, 0f))
     {
         OnInitializeComponents();
     }

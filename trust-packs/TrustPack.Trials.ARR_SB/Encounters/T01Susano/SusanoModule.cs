@@ -109,8 +109,9 @@ public sealed class SusanoModule : EncounterModule
         ActivateComponent(new SelfTargetedAoe(this, 8588u, SdkHazardShape.Rect, 40.5f, 3f, 0f, 16));
         ActivateComponent(new CastHint(this, 9506u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false));
         ActivateComponent(new AmeNoMurakumoOrbsComp(this));
-        ActivateComponent(new SeaSplitterComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 23.5f, 2f, true, 0u, 8227u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 8232u, SdkHazardShape.Rect, 21.5f, 20f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8235u, SdkHazardShape.Rect, 21.5f, 20f, 0f, 16));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 23.5f, 2f, false, 0u, 8227u, 5.1f));
         ActivateComponent(new UnavoidableDamage(this, 8225u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 9506u, 4, "raidwide"));
         ActivateComponent(new TheSealedGateComp(this));
@@ -122,7 +123,7 @@ public sealed class SusanoModule : EncounterModule
         var builder = new EncounterStateMachineBuilder();
         builder.Phase("P1", p =>
         {
-            p.Timeout(65536u, 8f, "SimpleState").ActivateOnEnter(m => new SelfTargetedAoe(m, 8222u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 8223u, 15f, true, false, false)).ActivateOnEnter(m => new UnavoidableDamage(m, 8230u, 4, "raidwide")).ActivateOnEnter(m => new StackWithIcon(m, 62u, 8224u, 6f, 5.1f, 4, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9631u, SdkHazardShape.Rect, 53f, 5f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 8226u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 8588u, SdkHazardShape.Rect, 40.5f, 3f, 0f, 16)).ActivateOnEnter(m => new CastHint(m, 9506u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false)).ActivateOnEnter(m => new AmeNoMurakumoOrbsComp(m)).ActivateOnEnter(m => new SeaSplitterComp(m)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 23.5f, 2f, true, 0u, 8227u, 5.1f)).ActivateOnEnter(m => new UnavoidableDamage(m, 8225u, 4, "raidwide")).ActivateOnEnter(m => new TheSealedGateComp(m)).Terminal();
+            p.Timeout(65536u, 8f, "SimpleState").ActivateOnEnter(m => new SelfTargetedAoe(m, 8222u, SdkHazardShape.Circle, 6f, 0f, 0f, 16)).ActivateOnEnter(m => new Knockback(m, 8223u, 15f, true, false, false)).ActivateOnEnter(m => new UnavoidableDamage(m, 8230u, 4, "raidwide")).ActivateOnEnter(m => new StackWithIcon(m, 62u, 8224u, 6f, 5.1f, 4, 8)).ActivateOnEnter(m => new SelfTargetedAoe(m, 9631u, SdkHazardShape.Rect, 53f, 5f, 0f, 16)).ActivateOnEnter(m => new UnavoidableDamage(m, 8226u, 4, "raidwide")).ActivateOnEnter(m => new SelfTargetedAoe(m, 8588u, SdkHazardShape.Rect, 40.5f, 3f, 0f, 16)).ActivateOnEnter(m => new CastHint(m, 9506u, SdkCombatHintKind.Raidwide, "cast_hint", 4, false)).ActivateOnEnter(m => new AmeNoMurakumoOrbsComp(m)).ActivateOnEnter(m => new SelfTargetedAoe(m, 8232u, SdkHazardShape.Rect, 21.5f, 20f, 0f, 16)).ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 23.5f, 2f, false, 0u, 8227u, 5.1f)).ActivateOnEnter(m => new UnavoidableDamage(m, 8225u, 4, "raidwide")).ActivateOnEnter(m => new TheSealedGateComp(m)).Terminal();
         });
         return builder.Build();
     }
@@ -185,67 +186,6 @@ public sealed class SusanoModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 1271u));
-        }
-    }
-
-    private sealed class SeaSplitterComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [8232u, 8235u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public SeaSplitterComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8232u));
         }
     }
 

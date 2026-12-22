@@ -68,7 +68,7 @@ public sealed class SecretWormModule : EncounterModule
         ActivateComponent(new AquaBurstHydroburstComp(this));
         ActivateComponent(new CastHint(this, 21710u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
         ActivateComponent(new SelfTargetedAoe(this, 21713u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 23u, 21713u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 10f, 0f, false, 23u, 21713u, 5.1f));
         ActivateComponent(new SelfTargetedAoe(this, 6449u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6448u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 6451u, SdkHazardShape.Circle, 6.84f, 0f, 0f, 16));
@@ -156,7 +156,7 @@ public sealed class SecretWormModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 21715u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 10f, _startSec, _endSec, id: 21715u));
         }
     }
 }

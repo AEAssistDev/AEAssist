@@ -42,7 +42,7 @@ public sealed class D061MagitekScorpionModule : EncounterModule
 
     /// <summary>构造 D061MagitekScorpion 副本机制模块并初始化场地边界与初始组件。</summary>
     public D061MagitekScorpionModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-172f, 72f), 20f, 1.25f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-191f, 72f), 19.75f, 19.75f, new Vector2(-210.219f, 72f), 20f, 1.25f))
     {
         OnInitializeComponents();
     }
@@ -50,7 +50,10 @@ public sealed class D061MagitekScorpionModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new TailLaserComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 8266u, SdkHazardShape.Rect, 20.5f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8265u, SdkHazardShape.Rect, 20.5f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8267u, SdkHazardShape.Rect, 20.5f, 5f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 8268u, SdkHazardShape.Rect, 20.5f, 5f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 8269u, 4, "raidwide"));
         ActivateComponent(new Voidzone(this, 5f, 2008685u, 8263u));
         ActivateComponent(new TargetSearchComp(this));
@@ -65,67 +68,6 @@ public sealed class D061MagitekScorpionModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class TailLaserComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [8266u, 8265u, 8267u, 8268u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public TailLaserComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 8266u));
-        }
     }
 
     private sealed class TargetSearchComp : EncounterComponent
@@ -170,7 +112,7 @@ public sealed class D061MagitekScorpionModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 9000u));
         }
     }
 }

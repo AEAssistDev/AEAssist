@@ -48,7 +48,7 @@ public sealed class ArmstrongModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 27472u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cross, 50f, 3.5f, 27472u));
         ActivateComponent(new SelfTargetedAoe(this, 27475u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
         ActivateComponent(new UnavoidableDamage(this, 27476u, 4, "raidwide"));
         ActivateComponent(new CastHint(this, 27477u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));

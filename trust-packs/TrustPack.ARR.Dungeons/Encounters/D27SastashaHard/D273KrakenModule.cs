@@ -36,7 +36,7 @@ public sealed class D273KrakenModule : EncounterModule
 
     /// <summary>构造 D273Kraken 副本机制模块并初始化场地边界与初始组件。</summary>
     public D273KrakenModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-321.75f, 311.5f), 30.75f, 32.5f, new Vector2(-311.5f, 319.3f), 6.8f, 0f))
     {
         OnInitializeComponents();
     }

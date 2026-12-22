@@ -51,7 +51,7 @@ public sealed class D231SasquatchModule : EncounterModule
 
     /// <summary>构造 D231Sasquatch 副本机制模块并初始化场地边界与初始组件。</summary>
     public D231SasquatchModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(219.75f, -11f), 21.25f, 22.5f, 0f))
     {
         OnInitializeComponents();
     }

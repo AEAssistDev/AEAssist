@@ -50,7 +50,7 @@ public sealed class D090VelveteenAntModule : EncounterModule
 
     /// <summary>构造 D090VelveteenAnt 副本机制模块并初始化场地边界与初始组件。</summary>
     public D090VelveteenAntModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(-100.085f, -113.11f), 56.405f, 78f, 0f))
     {
         OnInitializeComponents();
     }

@@ -39,7 +39,7 @@ public sealed class V07StonePuppetModule : EncounterModule
 
     /// <summary>构造 V07StonePuppet 副本机制模块并初始化场地边界与初始组件。</summary>
     public V07StonePuppetModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.ConvexPolygon([new Vector2(120.31f, -649.2f), new Vector2(171.5f, -656.5f), new Vector2(181f, -650.64f), new Vector2(181f, -644.64f), new Vector2(152.34f, -619.77f), new Vector2(126.16f, -615.1f)]))
     {
         OnInitializeComponents();
     }

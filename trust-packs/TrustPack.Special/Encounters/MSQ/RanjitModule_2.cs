@@ -67,7 +67,7 @@ public sealed class RanjitModule_2 : EncounterModule
 
     /// <summary>构造 Ranjit 副本机制模块并初始化场地边界与初始组件。</summary>
     public RanjitModule_2()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(-203f, 395f), 19.5f))
     {
         OnInitializeComponents();
     }

@@ -52,7 +52,12 @@ public sealed class DD60ServomechanicalMinotaur16Module : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new OctupleSwipeComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 31867u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31868u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31869u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31870u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31871u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 31872u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 32795u, SdkHazardShape.Cone, 40f, 0.785f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 31875u, SdkHazardShape.Circle, 13f, 0f, 0f, 16));
         ActivateComponent(new Knockback(this, 31876u, 15f, true, false, false));
@@ -68,67 +73,6 @@ public sealed class DD60ServomechanicalMinotaur16Module : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class OctupleSwipeComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [31867u, 31868u, 31869u, 31870u, 31871u, 31872u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public OctupleSwipeComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31867u));
-        }
     }
 
     private sealed class ShockComp : EncounterComponent
@@ -200,7 +144,7 @@ public sealed class DD60ServomechanicalMinotaur16Module : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 31874u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 5f, _startSec, _endSec, id: 31874u));
         }
     }
 }

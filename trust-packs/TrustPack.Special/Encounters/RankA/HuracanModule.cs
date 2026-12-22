@@ -119,7 +119,7 @@ public sealed class HuracanModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 17498u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 10f, 20f, _startSec, _endSec, id: 17498u));
         }
     }
 }

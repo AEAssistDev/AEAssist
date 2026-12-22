@@ -128,7 +128,8 @@ public sealed class A14ShadowLordModule : EncounterModule
         ActivateComponent(new Knockback(this, 41532u, 15f, true, false, false));
         ActivateComponent(new Knockback(this, 40785u, 15f, true, false, false));
         ActivateComponent(new StackWithIcon(this, 545u, 41900u, 5f, 9.2f, 2, 8));
-        ActivateComponent(new BindingSigilComp(this));
+        ActivateComponent(new LocationTargetedAoe(this, 41513u, 9f, 16));
+        ActivateComponent(new LocationTargetedAoe(this, 41514u, 9f, 16));
         ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 100f, 4f, false, 471u, 40808u, 5.9f));
         ActivateComponent(new UnavoidableDamage(this, 40806u, 4, "raidwide"));
         ActivateComponent(new UnavoidableDamage(this, 40809u, 4, "raidwide"));
@@ -156,6 +157,7 @@ public sealed class A14ShadowLordModule : EncounterModule
         private static readonly uint[] WatchedActions = [40774u, 40776u, 40777u, 40775u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -168,6 +170,7 @@ public sealed class A14ShadowLordModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -180,6 +183,7 @@ public sealed class A14ShadowLordModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -208,7 +212,7 @@ public sealed class A14ShadowLordModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40774u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 12f, 1.571f, _startSec, _endSec, id: 40774u));
         }
     }
 
@@ -217,6 +221,7 @@ public sealed class A14ShadowLordModule : EncounterModule
         private static readonly uint[] WatchedActions = [40766u, 40767u, 42020u, 42021u, 42022u, 42023u, 40768u, 40769u, 40770u, 40771u, 42024u, 42025u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -229,6 +234,7 @@ public sealed class A14ShadowLordModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -241,6 +247,7 @@ public sealed class A14ShadowLordModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -269,7 +276,7 @@ public sealed class A14ShadowLordModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 40766u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 1.963f, _startSec, _endSec, id: 40766u));
         }
     }
 
@@ -392,67 +399,6 @@ public sealed class A14ShadowLordModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 8f, _startSec, _endSec, id: 40780u));
-        }
-    }
-
-    private sealed class BindingSigilComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [41513u, 41514u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public BindingSigilComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 41513u));
         }
     }
 }

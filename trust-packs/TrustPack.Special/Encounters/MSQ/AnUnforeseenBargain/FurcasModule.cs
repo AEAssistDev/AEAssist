@@ -54,7 +54,7 @@ public sealed class FurcasModule : EncounterModule
 
     /// <summary>构造 Furcas 副本机制模块并初始化场地边界与初始组件。</summary>
     public FurcasModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(97.85f, 286f), 19.5f))
     {
         OnInitializeComponents();
     }

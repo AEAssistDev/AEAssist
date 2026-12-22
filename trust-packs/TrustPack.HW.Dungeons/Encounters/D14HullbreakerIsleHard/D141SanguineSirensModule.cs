@@ -57,7 +57,7 @@ public sealed class D141SanguineSirensModule : EncounterModule
 
     /// <summary>构造 D141SanguineSirens 副本机制模块并初始化场地边界与初始组件。</summary>
     public D141SanguineSirensModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(219.7f, -14.15f), 22.3f, 24.95f, 0f))
     {
         OnInitializeComponents();
     }

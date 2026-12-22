@@ -40,7 +40,7 @@ public sealed class D031SnatcherModule : EncounterModule
 
     /// <summary>构造 D031Snatcher 副本机制模块并初始化场地边界与初始组件。</summary>
     public D031SnatcherModule()
-        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 0f), 20f, 20f, new Vector2(-375f, 61f), 20f, 2f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(-375f, 85f), 19.426f, 19.426f, new Vector2(-375f, 61f), 20f, 2f))
     {
         OnInitializeComponents();
     }

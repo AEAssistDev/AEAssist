@@ -95,7 +95,7 @@ public sealed class DRN1TrinitySeekerModule : EncounterModule
 
     /// <summary>构造 DRN1TrinitySeeker 副本机制模块并初始化场地边界与初始组件。</summary>
     public DRN1TrinitySeekerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.CustomDiff(new Vector2(0f, 278f), 30f, 30f, new Vector2(0f, 248f), 7.5f, 0.75f))
     {
         OnInitializeComponents();
     }
@@ -187,7 +187,7 @@ public sealed class DRN1TrinitySeekerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23222u));
+            sink.SubmitHazard(SdkHazardSpec.Donut(_originXZ, 25f, 30f, _startSec, _endSec, id: 23222u));
         }
     }
 
@@ -319,6 +319,7 @@ public sealed class DRN1TrinitySeekerModule : EncounterModule
         private static readonly uint[] WatchedStatuses = [2056u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -331,6 +332,7 @@ public sealed class DRN1TrinitySeekerModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -343,6 +345,7 @@ public sealed class DRN1TrinitySeekerModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -385,7 +388,7 @@ public sealed class DRN1TrinitySeekerModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 23348u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 50f, 1.571f, _startSec, _endSec, id: 23348u));
         }
     }
 }

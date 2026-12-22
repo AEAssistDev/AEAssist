@@ -73,7 +73,7 @@ public sealed class C030SRayModule : EncounterModule
 
     /// <summary>构造 C030SRay 副本机制模块并初始化场地边界与初始组件。</summary>
     public C030SRayModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(0f, 100f), 20f, 30f, 0f))
     {
         OnInitializeComponents();
     }
@@ -81,12 +81,12 @@ public sealed class C030SRayModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new SelfTargetedAoe(this, 35773u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35915u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35775u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35790u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35774u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35789u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35773u, SdkHazardShape.Rect, 15f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35915u, SdkHazardShape.Rect, 15f, 3f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35775u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35790u, SdkHazardShape.Circle, 8f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35774u, SdkHazardShape.Donut, 60f, 8f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35789u, SdkHazardShape.Donut, 60f, 8f, 0f, 16));
         ActivateComponent(new C030NRayStatesComp(this));
         ActivateComponent(new C030SRayStatesComp(this));
         ActivateComponent(new C030NRayComp(this));
@@ -96,8 +96,8 @@ public sealed class C030SRayModule : EncounterModule
         ActivateComponent(new CastCounter(this, 35783u));
         ActivateComponent(new CastCounter(this, 35782u));
         ActivateComponent(new CastCounter(this, 35924u));
-        ActivateComponent(new SelfTargetedAoe(this, 35768u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new SelfTargetedAoe(this, 35785u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35768u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 35785u, SdkHazardShape.Circle, 4f, 0f, 0f, 16));
         ActivateComponent(new C030NKiwakinStatesComp(this));
         ActivateComponent(new C030SKiwakinStatesComp(this));
         ActivateComponent(new C030NKiwakinComp(this));
@@ -108,8 +108,8 @@ public sealed class C030SRayModule : EncounterModule
         ActivateComponent(new C030SMonkStatesComp(this));
         ActivateComponent(new C030NMonkComp(this));
         ActivateComponent(new C030SMonkComp(this));
-        ActivateComponent(new StackWithCastTargets(this, 35940u, 6f, 2, 8));
-        ActivateComponent(new StackWithCastTargets(this, 35788u, 6f, 2, 8));
+        ActivateComponent(new StackWithCastTargets(this, 35940u, 8f, 4, 4));
+        ActivateComponent(new StackWithCastTargets(this, 35788u, 8f, 4, 4));
         ActivateComponent(new BubbleShowerCrabDribbleComp(this));
         ActivateComponent(new C030NSnipperStatesComp(this));
         ActivateComponent(new C030SSnipperStatesComp(this));
@@ -568,6 +568,7 @@ public sealed class C030SRayModule : EncounterModule
         private static readonly uint[] WatchedActions = [35769u, 35786u, 35770u, 35787u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -580,6 +581,7 @@ public sealed class C030SRayModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -592,6 +594,7 @@ public sealed class C030SRayModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -620,7 +623,7 @@ public sealed class C030SRayModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 35769u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 9f, 0.785f, _startSec, _endSec, id: 35769u));
         }
     }
 

@@ -36,7 +36,7 @@ public sealed class D060ClonedConjurerModule : EncounterModule
 
     /// <summary>构造 D060ClonedConjurer 副本机制模块并初始化场地边界与初始组件。</summary>
     public D060ClonedConjurerModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Rect(new Vector2(276.32f, 241.505f), 18.31f, 13.995f, 0f))
     {
         OnInitializeComponents();
     }

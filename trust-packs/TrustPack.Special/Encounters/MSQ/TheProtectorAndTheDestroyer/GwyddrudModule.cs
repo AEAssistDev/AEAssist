@@ -68,7 +68,7 @@ public sealed class GwyddrudModule : EncounterModule
 
     /// <summary>构造 Gwyddrud 副本机制模块并初始化场地边界与初始组件。</summary>
     public GwyddrudModule()
-        : base(SdkArenaBounds.Circle(new Vector2(0f, 0f), 20f))
+        : base(SdkArenaBounds.Circle(new Vector2(349f, -14f), 19.5f))
     {
         OnInitializeComponents();
     }
@@ -89,9 +89,10 @@ public sealed class GwyddrudModule : EncounterModule
         ActivateComponent(new SpreadFromCastTargets(this, 19181u, 5f));
         ActivateComponent(new StackWithCastTargets(this, 19276u, 6f, 5, 5));
         ActivateComponent(new SelfTargetedAoe(this, 38231u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new Knockback(this, 38230u, 12f, true, true, false));
+        ActivateComponent(new Knockback(this, 38230u, 12f, true, false, false));
         ActivateComponent(new SelfTargetedAoe(this, 38224u, SdkHazardShape.Cone, 20f, 0.393f, 0f, 6));
-        ActivateComponent(new VioletVoltageComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 38220u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 38221u, SdkHazardShape.Cone, 20f, 1.571f, 0f, 16));
         ActivateComponent(new CastHint(this, 38222u, SdkCombatHintKind.Mitigation, "tankbuster", 4, false));
     }
 
@@ -104,66 +105,5 @@ public sealed class GwyddrudModule : EncounterModule
             p.Timeout(256u, 60f, "TrivialPhase").Terminal();
         });
         return builder.Build();
-    }
-
-    private sealed class VioletVoltageComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [38220u, 38221u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public VioletVoltageComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 38220u));
-        }
     }
 }

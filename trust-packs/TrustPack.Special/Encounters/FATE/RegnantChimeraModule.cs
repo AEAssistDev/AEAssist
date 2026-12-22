@@ -73,14 +73,17 @@ public sealed class RegnantChimeraModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 20f, 0.524f, 48631u));
+        ActivateComponent(new RotatingAoe(this, SdkHazardShape.Cone, 30f, 1.047f, 48631u));
         ActivateComponent(new SelfTargetedAoe(this, 48633u, SdkHazardShape.Circle, 9f, 0f, 0f, 16));
         ActivateComponent(new GlacipotentOrbComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 48636u, SdkHazardShape.Donut, 30f, 8f, 0f, 16));
         ActivateComponent(new SelfTargetedAoe(this, 48634u, SdkHazardShape.Donut, 30f, 8f, 0f, 16));
         ActivateComponent(new CacophonyComp(this));
         ActivateComponent(new SelfTargetedAoe(this, 50114u, SdkHazardShape.Circle, 6f, 0f, 0f, 16));
-        ActivateComponent(new DuobreathComp(this));
+        ActivateComponent(new SelfTargetedAoe(this, 50111u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50112u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50116u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
+        ActivateComponent(new SelfTargetedAoe(this, 50115u, SdkHazardShape.Cone, 40f, 1.571f, 0f, 16));
     }
 
     /// <inheritdoc />
@@ -163,7 +166,7 @@ public sealed class RegnantChimeraModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 48633u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 12f, _startSec, _endSec, id: 48633u));
         }
     }
 
@@ -237,67 +240,6 @@ public sealed class RegnantChimeraModule : EncounterModule
             if (!_active)
                 return;
             sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50114u));
-        }
-    }
-
-    private sealed class DuobreathComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [50111u, 50112u, 50116u, 50115u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public DuobreathComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 50111u));
         }
     }
 }

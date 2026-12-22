@@ -170,13 +170,13 @@ public sealed class P12S1AthenaModule : EncounterModule
     /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33520u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 100f, 2f, false, 0u, 33520u, 5.1f));
         ActivateComponent(new TrinityOfSoulsComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33521u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 3f, false, 0u, 33521u, 5.1f));
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Towers(this, 33550u, 3f, 1, 8));
         ActivateComponent(new SelfTargetedAoe(this, 33518u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33532u, 5.1f));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 60f, 2.5f, false, 0u, 33532u, 5.1f));
         ActivateComponent(new SuperchainTheory1Comp(this));
         ActivateComponent(new EngravementOfSouls2LinesComp(this));
         ActivateComponent(new StackSpreadGeneric(this));
@@ -194,8 +194,8 @@ public sealed class P12S1AthenaModule : EncounterModule
         ActivateComponent(new StackSpreadGeneric(this));
         ActivateComponent(new Voidzone(this, 6f, 2002922u, 33526u));
         ActivateComponent(new PalladionClearCutComp(this));
-        ActivateComponent(new BaitAway(this, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33519u, 5.1f));
-        ActivateComponent(new PalladionDestroyPlatformsComp(this));
+        ActivateComponent(new BaitAway(this, SdkHazardShape.Rect, 100f, 2f, false, 0u, 33519u, 5.1f));
+        ActivateComponent(new SelfTargetedAoe(this, 33529u, SdkHazardShape.Rect, 10f, 20f, 10f, 16));
         ActivateComponent(new SuperchainTheory2AComp(this));
         ActivateComponent(new SuperchainTheory2BComp(this));
         ActivateComponent(new UnnaturalEnchainmentComp(this));
@@ -208,7 +208,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         builder.Phase("P1", p =>
         {
             p.CastStart(65536u, 33540u, 6.2f, "OnTheSoul");
-            p.CastStart(65537u, 33517u, 3f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33520u, 5.1f));
+            p.CastStart(65537u, 33517u, 3f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 100f, 2f, false, 0u, 33520u, 5.1f));
             p.Timeout(65538u, 10f, "Wings 1").ActivateOnEnter(m => new TrinityOfSoulsComp(m));
             p.Timeout(65539u, 0.8f, "Baits 1");
             p.Timeout(65540u, 8f, "Wings 2");
@@ -216,13 +216,13 @@ public sealed class P12S1AthenaModule : EncounterModule
             p.Timeout(65542u, 0.7f, "Baits 2");
             p.CastStart(65543u, 33517u, 3f, "Cast");
             p.CastStart(65544u, 33541u, 3.7f, "Cast");
-            p.Timeout(65545u, 9.9f, "Tethers").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33521u, 5.1f)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new Towers(m, 33550u, 3f, 1, 8));
+            p.Timeout(65545u, 9.9f, "Tethers").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 60f, 3f, false, 0u, 33521u, 5.1f)).ActivateOnEnter(m => new StackSpreadGeneric(m)).ActivateOnEnter(m => new Towers(m, 33550u, 3f, 1, 8));
             p.Timeout(65546u, 1f, "Tower baits");
             p.Timeout(65547u, 1f, "ComponentCondition").ActivateOnEnter(m => new SelfTargetedAoe(m, 33518u, SdkHazardShape.Rect, 60f, 5f, 0f, 16));
             p.Timeout(65548u, 2f, "Towers");
             p.Timeout(65549u, 3f, "Lines");
             p.CastStart(65550u, 33540u, 2f, "OnTheSoul");
-            p.CastStart(65551u, 33532u, 5f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Circle, 6f, 0f, false, 0u, 33532u, 5.1f));
+            p.CastStart(65551u, 33532u, 5f, "Cast").ActivateOnEnter(m => new BaitAway(m, SdkHazardShape.Rect, 60f, 2.5f, false, 0u, 33532u, 5.1f));
             p.Timeout(65552u, 8f, "Tankbuster 1");
             p.Timeout(65553u, 3.2f, "Tankbuster 2");
             p.CastStart(65554u, 33498u, 5f, "Cast").ActivateOnEnter(m => new SuperchainTheory1Comp(m));
@@ -248,6 +248,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         private static readonly uint[] WatchedActions = [33505u, 33506u, 33511u, 33512u, 33507u, 33508u, 33509u, 33510u, 33513u, 33514u, 33515u, 33516u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -260,6 +261,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -272,6 +274,7 @@ public sealed class P12S1AthenaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -300,7 +303,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33505u));
+            sink.SubmitHazard(SdkHazardSpec.Cone(_originXZ, _facingRad, 60f, 1.571f, _startSec, _endSec, id: 33505u));
         }
     }
 
@@ -691,68 +694,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 9000u));
-        }
-    }
-
-    private sealed class PalladionDestroyPlatformsComp : EncounterComponent
-    {
-        private static readonly uint[] WatchedActions = [33529u];
-        private bool _active;
-        private Vector2 _originXZ;
-        private float _startSec;
-        private float _endSec;
-
-        public PalladionDestroyPlatformsComp(EncounterModule module)
-            : base(module)
-        {
-        }
-
-        public override void Reset()
-        {
-            _active = false;
-            _originXZ = Vector2.Zero;
-            _startSec = 0f;
-            _endSec = 0f;
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId != WatchedActions[i])
-                    continue;
-                _active = true;
-                _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
-                _startSec = nowSec;
-                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
-                return;
-            }
-        }
-
-        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            for (var i = 0; i < WatchedActions.Length; i++)
-            {
-                if (cast.ActionId == WatchedActions[i])
-                {
-                    _active = false;
-                    return;
-                }
-            }
-        }
-
-        public override void Update(in EncounterWorldView world)
-        {
-            if (_active && world.NowSec > _endSec + 0.15f)
-                _active = false;
-        }
-
-        public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
-        {
-            if (!_active)
-                return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33529u));
+            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 4f, _startSec, _endSec, id: 9000u));
         }
     }
 
@@ -829,6 +771,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         private static readonly uint[] WatchedActions = [33504u];
         private bool _active;
         private Vector2 _originXZ;
+        private float _facingRad;
         private float _startSec;
         private float _endSec;
 
@@ -841,6 +784,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         {
             _active = false;
             _originXZ = Vector2.Zero;
+            _facingRad = 0f;
             _startSec = 0f;
             _endSec = 0f;
         }
@@ -853,6 +797,7 @@ public sealed class P12S1AthenaModule : EncounterModule
                     continue;
                 _active = true;
                 _originXZ = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;
                 return;
@@ -881,7 +826,7 @@ public sealed class P12S1AthenaModule : EncounterModule
         {
             if (!_active)
                 return;
-            sink.SubmitHazard(SdkHazardSpec.Circle(_originXZ, 6f, _startSec, _endSec, id: 33504u));
+            sink.SubmitHazard(SdkHazardSpec.Rect(_originXZ, _facingRad, 5f, 10f, _startSec, _endSec, 5f, id: 33504u));
         }
     }
 }
