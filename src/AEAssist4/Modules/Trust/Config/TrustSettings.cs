@@ -1,5 +1,6 @@
 using AEAssist4.Framework.MemApi;
 using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.Trust.EncounterSdk;
 
 namespace AEAssist4.Trust;
 
@@ -376,6 +377,9 @@ public sealed class TrustSettings
     /// <summary>用户自定义副本清单目录覆盖路径（空串表示使用默认目录）。</summary>
     public string CustomManifestDirectory { get; set; } = string.Empty;
 
+    /// <summary>按副本模块键（如 <c>ucob</c>/<c>fru</c>/<c>top</c>）独立持久化的多攻略选择与机制选项覆写。</summary>
+    public Dictionary<string, EncounterStrategySelection> EncounterStrategies { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>反序列化后的空值兜底与范围归一化。</summary>
     public TrustSettings Normalize()
     {
@@ -407,7 +411,72 @@ public sealed class TrustSettings
         ActiveStrategyProfileId = NormalizeStrategyProfileId(ActiveStrategyProfileId);
 
         CustomManifestDirectory ??= string.Empty;
+        NormalizeEncounterStrategies();
         return this;
+    }
+
+    /// <summary>获取指定副本模块键的生效攻略选择（已配置独立方案则返回其副本，否则回落全局攻略流派）。</summary>
+    public EncounterStrategySelection GetEffectiveSelection(string? moduleKey)
+    {
+        if (!string.IsNullOrWhiteSpace(moduleKey)
+            && EncounterStrategies is not null
+            && EncounterStrategies.TryGetValue(moduleKey.Trim(), out var saved)
+            && saved is not null)
+        {
+            var effective = saved.Clone();
+            if (string.IsNullOrWhiteSpace(effective.PresetId))
+                effective.PresetId = NormalizeStrategyProfileId(ActiveStrategyProfileId);
+            return effective;
+        }
+
+        return new EncounterStrategySelection
+        {
+            PresetId = NormalizeStrategyProfileId(ActiveStrategyProfileId)
+        };
+    }
+
+    /// <summary>获取或创建指定副本模块键的可变持久化攻略选择条目（供 UI 与命令修改后保存）。</summary>
+    public EncounterStrategySelection GetOrCreateEncounterSelection(string moduleKey)
+    {
+        if (string.IsNullOrWhiteSpace(moduleKey))
+            throw new ArgumentException("ModuleKey must not be empty.", nameof(moduleKey));
+
+        EncounterStrategies ??= new Dictionary<string, EncounterStrategySelection>(StringComparer.OrdinalIgnoreCase);
+        var trimmedKey = moduleKey.Trim();
+        if (!EncounterStrategies.TryGetValue(trimmedKey, out var existing) || existing is null)
+        {
+            existing = new EncounterStrategySelection();
+            EncounterStrategies[trimmedKey] = existing;
+        }
+
+        return existing.Normalize();
+    }
+
+    /// <summary>清除指定副本模块键的独立攻略覆写，恢复默认攻略。</summary>
+    public bool ResetEncounterStrategy(string? moduleKey)
+    {
+        if (string.IsNullOrWhiteSpace(moduleKey) || EncounterStrategies is null)
+            return false;
+
+        return EncounterStrategies.Remove(moduleKey.Trim());
+    }
+
+    private void NormalizeEncounterStrategies()
+    {
+        var normalized = new Dictionary<string, EncounterStrategySelection>(StringComparer.OrdinalIgnoreCase);
+        if (EncounterStrategies is not null)
+        {
+            foreach (var kv in EncounterStrategies)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value is null)
+                    continue;
+
+                var trimmedKey = kv.Key.Trim();
+                normalized[trimmedKey] = kv.Value.Normalize();
+            }
+        }
+
+        EncounterStrategies = normalized;
     }
 
     /// <summary>将流派标识规范化为内置标准名称（兼容 <c>wild-unified</c>/<c>na-pf</c> 等小写别名；空串回落 Game8）。</summary>

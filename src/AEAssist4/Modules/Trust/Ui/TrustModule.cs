@@ -5,6 +5,7 @@ using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
+using AEAssist4.Trust.EncounterSdk;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
 
@@ -40,6 +41,7 @@ internal sealed class TrustModule : IModule
     private readonly Action _drawManifestsList;
     private readonly Action _drawLegacyMigration;
     private readonly Action _drawSolverStatus;
+    private readonly Action _drawEncounterStrategy;
     private readonly Action _drawSolverParams;
     private readonly Action _drawRadarConfig;
     private readonly Action _drawRadar3D;
@@ -49,6 +51,8 @@ internal sealed class TrustModule : IModule
     private readonly Action _drawLootRuleOptions;
     private readonly Action _drawRadarOrientationOptions;
     private readonly Action _drawStrategyProfileOptions;
+    private readonly Action _drawEncounterPresetOptions;
+    private readonly Action _drawEncounterOptionValues;
 
     private readonly Card _runControlCard;
     private readonly Card _runPrepCard;
@@ -56,12 +60,14 @@ internal sealed class TrustModule : IModule
     private readonly Card _manifestsListCard;
     private readonly Card _legacyMigrationCard;
     private readonly Card _solverStatusCard;
+    private readonly Card _encounterStrategyCard;
     private readonly Card _solverParamsCard;
     private readonly Card _radarConfigCard;
     private readonly Card _radar3DCard;
 
     private IReadOnlyList<DungeonManifest> _cachedManifests = [];
     private int _stepJumpInput;
+    private int _drawingEncounterOptionIndex = -1;
     private string _customDirInput = string.Empty;
     private string _legacyFilePathInput = string.Empty;
     private int _lastReloadedCount = -1;
@@ -107,6 +113,7 @@ internal sealed class TrustModule : IModule
         _drawManifestsList = DrawManifestsListContent;
         _drawLegacyMigration = DrawLegacyMigrationContent;
         _drawSolverStatus = DrawSolverStatusContent;
+        _drawEncounterStrategy = DrawEncounterStrategyContent;
         _drawSolverParams = DrawSolverParamsContent;
         _drawRadarConfig = DrawRadarConfigContent;
         _drawRadar3D = DrawRadar3DContent;
@@ -116,6 +123,8 @@ internal sealed class TrustModule : IModule
         _drawLootRuleOptions = DrawLootRuleOptions;
         _drawRadarOrientationOptions = DrawRadarOrientationOptions;
         _drawStrategyProfileOptions = DrawStrategyProfileOptions;
+        _drawEncounterPresetOptions = DrawEncounterPresetOptions;
+        _drawEncounterOptionValues = DrawEncounterOptionValues;
 
         _runControlCard = new Card { Id = "trust-run-control", ContentsAction = _drawRunControl };
         _runPrepCard = new Card { Id = "trust-run-prep", ContentsAction = _drawRunPrep };
@@ -123,6 +132,7 @@ internal sealed class TrustModule : IModule
         _manifestsListCard = new Card { Id = "trust-manifests-list", ContentsAction = _drawManifestsList };
         _legacyMigrationCard = new Card { Id = "trust-legacy-migration", ContentsAction = _drawLegacyMigration };
         _solverStatusCard = new Card { Id = "trust-solver-status", ContentsAction = _drawSolverStatus };
+        _encounterStrategyCard = new Card { Id = "trust-encounter-strategy", ContentsAction = _drawEncounterStrategy };
         _solverParamsCard = new Card { Id = "trust-solver-params", ContentsAction = _drawSolverParams };
         _radarConfigCard = new Card { Id = "trust-radar-config", ContentsAction = _drawRadarConfig };
         _radar3DCard = new Card { Id = "trust-radar-3d", ContentsAction = _drawRadar3D };
@@ -173,6 +183,7 @@ internal sealed class TrustModule : IModule
                 break;
             case 2:
                 _solverStatusCard.Draw();
+                _encounterStrategyCard.Draw();
                 _solverParamsCard.Draw();
                 break;
             default:
@@ -622,6 +633,78 @@ internal sealed class TrustModule : IModule
         }
     }
 
+    private void DrawEncounterStrategyContent()
+    {
+        UiText.Label(App.Loc("trust.encounter_strategy_card")); // 当前副本攻略方案
+        UiLayout.Divider();
+
+        if (_encounterHost is not { IsModuleActive: true, ActiveModule: { } activeModule }
+            || string.IsNullOrWhiteSpace(_encounterHost.ActiveModuleKey))
+        {
+            using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
+                UiText.Wrapped(App.Loc("trust.encounter_strategy_none_hint")); // 未进入支持独立攻略的副本，当前沿用全局攻略流派。
+            return;
+        }
+
+        var moduleKey = _encounterHost.ActiveModuleKey!;
+        var catalog = activeModule.StrategyCatalog;
+        if (!catalog.HasStrategies)
+        {
+            using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
+                UiText.Wrapped(App.Loc("trust.encounter_strategy_default_desc", moduleKey)); // 当前副本（{0}）使用默认解法，无额外攻略预设。
+            return;
+        }
+
+        var runtime = activeModule.ActiveStrategy;
+        MetricGrid.MetricRow(
+            App.Loc("trust.encounter_strategy_module"), // 当前副本模块
+            moduleKey);
+
+        if (catalog.Presets.Count > 0)
+        {
+            using (UiLayout.WithItemWidth(ControlWidth))
+            {
+                UiSelect.Combo(
+                    $"{App.Loc("trust.encounter_strategy_preset")}##trust-encounter-preset", // 副本攻略预设
+                    runtime.ActivePresetDisplayCode,
+                    _drawEncounterPresetOptions);
+            }
+            UiTooltip.ForLast(App.Loc("trust.encounter_strategy_preset_hint")); // 为当前副本独立选择攻略预设，不影响其他副本配置。
+        }
+
+        if (catalog.Options.Count > 0)
+        {
+            UiLayout.Spacer();
+            UiText.Label(App.Loc("trust.encounter_strategy_options")); // 机制选项覆写
+
+            for (var i = 0; i < catalog.Options.Count; i++)
+            {
+                var opt = catalog.Options[i];
+                var currentVal = runtime.GetOption(opt.OptionKey, opt.DefaultValue);
+                var label = App.Loc(opt.DisplayKey); // 机制选项标签（由副本攻略声明）
+                _drawingEncounterOptionIndex = i;
+                using (UiLayout.WithItemWidth(ControlWidth))
+                {
+                    UiSelect.Combo(
+                        string.Create(CultureInfo.InvariantCulture, $"{label}##trust-enc-opt-{i}"),
+                        currentVal,
+                        _drawEncounterOptionValues);
+                }
+            }
+
+            _drawingEncounterOptionIndex = -1;
+        }
+
+        UiLayout.Spacer();
+        if (ScaledButton.Draw(App.Loc("trust.encounter_strategy_reset"), 130f)) // 恢复默认攻略
+        {
+            _configuration.Trust.ResetEncounterStrategy(moduleKey);
+            activeModule.ApplyStrategySelection(null);
+            _coordinator.InvalidateAsyncEpoch();
+            _changed = true;
+        }
+    }
+
     private void DrawSolverParamsContent()
     {
         var trust = _configuration.Trust;
@@ -924,6 +1007,65 @@ internal sealed class TrustModule : IModule
             _strategyCatalog.SelectPreset(preset);
             _coordinator.InvalidateAsyncEpoch();
             _changed = true;
+        }
+    }
+
+    private void DrawEncounterPresetOptions()
+    {
+        if (_encounterHost is not { IsModuleActive: true, ActiveModule: { } activeModule }
+            || string.IsNullOrWhiteSpace(_encounterHost.ActiveModuleKey))
+        {
+            return;
+        }
+
+        var moduleKey = _encounterHost.ActiveModuleKey!;
+        var presets = activeModule.StrategyCatalog.Presets;
+        var activePresetId = activeModule.ActiveStrategy.ActivePresetId;
+        for (var i = 0; i < presets.Count; i++)
+        {
+            var preset = presets[i];
+            var selected = string.Equals(activePresetId, preset.PresetId, StringComparison.OrdinalIgnoreCase);
+            if (UiSelect.Selectable(preset.DisplayCode, selected))
+            {
+                var selection = _configuration.Trust.GetOrCreateEncounterSelection(moduleKey);
+                selection.PresetId = preset.PresetId;
+                activeModule.ApplyStrategySelection(selection);
+                _coordinator.InvalidateAsyncEpoch();
+                _changed = true;
+            }
+        }
+    }
+
+    private void DrawEncounterOptionValues()
+    {
+        if (_encounterHost is not { IsModuleActive: true, ActiveModule: { } activeModule }
+            || string.IsNullOrWhiteSpace(_encounterHost.ActiveModuleKey))
+        {
+            return;
+        }
+
+        var options = activeModule.StrategyCatalog.Options;
+        if ((uint)_drawingEncounterOptionIndex >= (uint)options.Count)
+            return;
+
+        var moduleKey = _encounterHost.ActiveModuleKey!;
+        var opt = options[_drawingEncounterOptionIndex];
+        var currentVal = activeModule.ActiveStrategy.GetOption(opt.OptionKey, opt.DefaultValue);
+        var values = opt.AllowedValues;
+        for (var i = 0; i < values.Count; i++)
+        {
+            var value = values[i];
+            var selected = string.Equals(currentVal, value, StringComparison.OrdinalIgnoreCase);
+            if (UiSelect.Selectable(value, selected))
+            {
+                var selection = _configuration.Trust.GetOrCreateEncounterSelection(moduleKey);
+                if (string.IsNullOrWhiteSpace(selection.PresetId))
+                    selection.PresetId = activeModule.ActiveStrategy.ActivePresetId;
+                selection.OptionOverrides[opt.OptionKey] = value;
+                activeModule.ApplyStrategySelection(selection);
+                _coordinator.InvalidateAsyncEpoch();
+                _changed = true;
+            }
         }
     }
 

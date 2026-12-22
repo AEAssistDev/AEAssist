@@ -503,6 +503,21 @@ public enum SdkPairSymbol : byte
     Square = 4
 }
 
+/// <summary>槽位输出保持（Uptime）职能亲和偏好，用于在合法攻略候选槽位内最小化全队输出损失。</summary>
+public enum SlotUptimeAffinity : byte
+{
+    /// <summary>无特殊输出亲和偏好（按攻略基线与移动距离分配）。</summary>
+    Default = 0,
+    /// <summary>近战最大输出保持（优先分配给近战 DPS 与双坦克，避免离 Boss 丢 GCD）。</summary>
+    MeleeMaxUptime = 1,
+    /// <summary>法系与读条治疗低移动保读条（优先分配给法系与治疗，叠加更强移动惩罚减少断条）。</summary>
+    CasterLowMove = 2,
+    /// <summary>远程高机动灵活位（优先分配给远敏等全移动无损职业）。</summary>
+    RangedFlex = 3,
+    /// <summary>外圈/远端引导位（优先分配给远敏等无损引导职业，避免拉走近战）。</summary>
+    OuterBait = 4
+}
+
 /// <summary>单个离散候选槽位规约（纯值类型）。</summary>
 public readonly struct SdkSlotCandidate
 {
@@ -529,6 +544,9 @@ public readonly struct SdkSlotCandidate
 
     /// <summary>是否为致命必踩槽位。</summary>
     public bool IsVitalSlot { get; init; }
+
+    /// <summary>槽位输出保持（Uptime）职能亲和偏好（默认 <see cref="SlotUptimeAffinity.Default"/>）。</summary>
+    public SlotUptimeAffinity UptimeAffinity { get; init; }
 }
 
 /// <summary>8 槽位定长内联缓冲（零堆分配）。</summary>

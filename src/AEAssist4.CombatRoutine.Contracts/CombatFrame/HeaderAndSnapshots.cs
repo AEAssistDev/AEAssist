@@ -158,6 +158,8 @@ public readonly record struct PartyMemberSnapshot(
     public bool? IsTargetable { get; init; }
     /// <summary>是否为经战斗伙伴栏（<c>IBuddyList</c>）融入小队的亲信战友/剧情辅助 NPC。</summary>
     public bool IsNpcBuddy { get; init; }
+    /// <summary>宿主解析的该成员队内位置标记（MT/ST/H1/H2/D1/D2/D3/D4，未解析时为 <see cref="PartyPosition.None"/>）。</summary>
+    public PartyPosition ResolvedPartyPosition { get; init; }
 }
 
 /// <summary>实体（敌对/友好/任意可交互单位）在采样时刻的快照。</summary>

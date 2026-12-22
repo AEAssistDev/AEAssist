@@ -11,6 +11,9 @@ public abstract class EncounterModule
 
     private readonly EncounterComponent[] _components = new EncounterComponent[MaxActiveComponents];
     private int _componentCount;
+    private EncounterStrategyCatalog? _strategyCatalog;
+    private EncounterStrategyRuntime _activeStrategy = EncounterStrategyRuntime.Default;
+    private bool _strategiesInitialized;
 
     /// <summary>构造副本机制模块并初始化默认场地边界与状态机。</summary>
     protected EncounterModule(SdkArenaBounds defaultBounds)
@@ -39,8 +42,42 @@ public abstract class EncounterModule
     /// <summary>当前激活的组件数量。</summary>
     public int ActiveComponentCount => _componentCount;
 
+    /// <summary>当前副本声明的多攻略方案目录（未声明时零开销返回空目录）。</summary>
+    public EncounterStrategyCatalog StrategyCatalog
+    {
+        get
+        {
+            EnsureStrategiesInitialized();
+            return _strategyCatalog!;
+        }
+    }
+
+    /// <summary>当前生效的预烘焙攻略运行态（热路径 O(1) 零堆分配查询）。</summary>
+    public EncounterStrategyRuntime ActiveStrategy
+    {
+        get
+        {
+            EnsureStrategiesInitialized();
+            return _activeStrategy;
+        }
+    }
+
     /// <summary>子类覆写以构建本副本状态机；默认返回空状态机。</summary>
     protected virtual EncounterStateMachine BuildStateMachine() => EncounterStateMachine.Empty;
+
+    /// <summary>子类覆写以声明本副本支持的多套攻略预设与细粒度机制选项；普通副本无需覆写，零开销退回默认策略。</summary>
+    protected virtual void DeclareStrategies(IEncounterStrategyBuilder builder) { }
+
+    /// <summary>策略选择切换后的扩展钩子（子类可按需刷新内部缓存）。</summary>
+    protected virtual void OnStrategyChanged(EncounterStrategyRuntime activeStrategy) { }
+
+    /// <summary>应用指定副本攻略选择并即时重烘焙 <see cref="ActiveStrategy"/>；传入 null 恢复本副本默认攻略。</summary>
+    public void ApplyStrategySelection(EncounterStrategySelection? selection)
+    {
+        EnsureStrategiesInitialized();
+        _activeStrategy = _strategyCatalog!.CreateRuntime(selection);
+        OnStrategyChanged(_activeStrategy);
+    }
 
     /// <summary>子类覆写以注册整场战斗初始常驻组件（在首次初始化与 <see cref="ResetRun"/> 时调用）。</summary>
     protected virtual void OnInitializeComponents() { }
@@ -145,7 +182,22 @@ public abstract class EncounterModule
         Blackboard.ResetRun();
         StateMachine.Reset();
         CurrentBounds = DefaultBounds;
+        EnsureStrategiesInitialized();
         OnInitializeComponents();
+    }
+
+    private void EnsureStrategiesInitialized()
+    {
+        if (_strategiesInitialized)
+            return;
+
+        _strategiesInitialized = true;
+        var builder = new EncounterStrategyBuilder();
+        DeclareStrategies(builder);
+        _strategyCatalog = builder.Build();
+        _activeStrategy = _strategyCatalog.HasStrategies
+            ? _strategyCatalog.CreateRuntime(null)
+            : EncounterStrategyRuntime.Default;
     }
 
     /// <summary>每帧推进状态机与全部激活组件（零堆分配）。</summary>

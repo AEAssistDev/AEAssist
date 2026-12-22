@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Trust.EncounterSdk;
 
 namespace AEAssist4.Trust;
 
@@ -298,7 +299,7 @@ public sealed class CombinatorialSlotSolver
     private const float CrossingPenalty = 25_000f;
     private const float DistanceBandPenaltyBase = 10_000f;
     private const float RoleImbalancePenalty = 8_000f;
-    private const float StandardSlotBonus = -250f;
+    private const float StandardSlotBonus = -400f;
     private const float SymbolMatchBonus = -120f;
     private const float DeadMemberOnVitalSlotPenalty = 50_000f;
 
@@ -320,6 +321,8 @@ public sealed class CombinatorialSlotSolver
     private readonly int[] _bestAssign = new int[MaxSize];
     private readonly bool[] _usedSlot = new bool[MaxSize];
     private readonly int[] _slotByMember = new int[MaxSize];
+    private readonly int[] _canonicalOrder = new int[MaxSize];
+    private readonly SlotMemberState[] _canonicalMembers = new SlotMemberState[MaxSize];
     private readonly bool[] _slotOccupiedByLiveAlly = new bool[MaxSize];
     private readonly ChoreographySlotCandidate[] _slotScratch = new ChoreographySlotCandidate[MaxSize];
 
@@ -402,8 +405,12 @@ public sealed class CombinatorialSlotSolver
             _lastUpdateSec = nowSec;
         }
 
-        // 步骤 1：先求解当前 8 人全局精确匹配（独立槽位用 8×8 匈牙利，强耦合用 Exact B&B）。
-        BuildUnaryCostMatrix(in rule, strategy, members[..memberCount], slotCount, applyTabuForSelf: false, selfIdx, nowSec);
+        // 步骤 1：先将成员按确定性规范键 (RoleRank, PartyPosition, EntityId) 排序，
+        // 保证无论 8 台客户端的 PartyList 输入顺序如何打乱，匈牙利与 Exact B&B 均产出 100% 比特级一致解。
+        BuildCanonicalMemberOrder(strategy, members[..memberCount], out var canonicalSelfIdx);
+        var canonicalSpan = _canonicalMembers.AsSpan(0, memberCount);
+
+        BuildUnaryCostMatrix(in rule, strategy, canonicalSpan, slotCount, applyTabuForSelf: false, canonicalSelfIdx, nowSec);
 
         var mode = rule.RequiresCoupledExactSearch
             ? SlotSolveMode.ExactBranchAndBound
@@ -413,13 +420,16 @@ public sealed class CombinatorialSlotSolver
         float totalCost;
         if (mode == SlotSolveMode.ExactBranchAndBound)
         {
-            totalCost = SolveExactBranchAndBound(in rule, strategy, members[..memberCount], slotCount, out exploredNodes);
+            totalCost = SolveExactBranchAndBound(in rule, strategy, canonicalSpan, slotCount, out exploredNodes);
         }
         else
         {
             exploredNodes = 0;
             totalCost = SolveHungarian(memberCount, slotCount);
         }
+
+        // 将规范序求解结果回映射到调用方成员索引，保持 result.GetAssignment(i) 与输入 members[i] 严格对齐。
+        RemapCanonicalSlotsToInputOrder(memberCount);
 
         // 记录标准基线槽位。
         var solvedSelfSlot = selfIdx >= 0 ? _slotByMember[selfIdx] : -1;
@@ -967,6 +977,69 @@ public sealed class CombinatorialSlotSolver
         return nearest;
     }
 
+    private void BuildCanonicalMemberOrder(
+        StrategyProfile strategy,
+        ReadOnlySpan<SlotMemberState> members,
+        out int canonicalSelfIdx)
+    {
+        var count = members.Length;
+        for (var i = 0; i < count; i++)
+            _canonicalOrder[i] = i;
+
+        for (var a = 1; a < count; a++)
+        {
+            var keyIdx = _canonicalOrder[a];
+            ref readonly var keyMember = ref members[keyIdx];
+            var keyRank = strategy.GetRoleRank(keyMember.PartyPosition);
+            var keyPos = (int)keyMember.PartyPosition;
+            var keyId = keyMember.EntityId;
+            var b = a - 1;
+            while (b >= 0)
+            {
+                var prevIdx = _canonicalOrder[b];
+                ref readonly var prevMember = ref members[prevIdx];
+                var prevRank = strategy.GetRoleRank(prevMember.PartyPosition);
+                var prevPos = (int)prevMember.PartyPosition;
+                var prevId = prevMember.EntityId;
+                var greater = prevRank > keyRank
+                              || (prevRank == keyRank && prevPos > keyPos)
+                              || (prevRank == keyRank && prevPos == keyPos && prevId > keyId);
+                if (!greater)
+                    break;
+
+                _canonicalOrder[b + 1] = prevIdx;
+                b--;
+            }
+
+            _canonicalOrder[b + 1] = keyIdx;
+        }
+
+        canonicalSelfIdx = -1;
+        for (var c = 0; c < count; c++)
+        {
+            var srcIdx = _canonicalOrder[c];
+            _canonicalMembers[c] = members[srcIdx];
+            if (members[srcIdx].IsSelf)
+                canonicalSelfIdx = c;
+        }
+    }
+
+    private void RemapCanonicalSlotsToInputOrder(int memberCount)
+    {
+        Span<int> temp = stackalloc int[MaxSize];
+        for (var i = 0; i < MaxSize; i++)
+            temp[i] = -1;
+
+        for (var c = 0; c < memberCount; c++)
+        {
+            var origIdx = _canonicalOrder[c];
+            temp[origIdx] = _slotByMember[c];
+        }
+
+        for (var i = 0; i < MaxSize; i++)
+            _slotByMember[i] = temp[i];
+    }
+
     private void BuildUnaryCostMatrix(
         in SlotAssignmentRule rule,
         StrategyProfile strategy,
@@ -992,7 +1065,8 @@ public sealed class CombinatorialSlotSolver
                 ref readonly var slot = ref _slotScratch[j];
                 var roleRank = strategy.GetRoleRank(member.PartyPosition);
 
-                var cost = Vector2.Distance(member.PositionXZ, slot.AnchorXZ);
+                var dist = Vector2.Distance(member.PositionXZ, slot.AnchorXZ);
+                var cost = dist;
 
                 if (!slot.EffectiveAllowedPositions.Matches(member.PartyPosition))
                     cost += InfeasiblePenalty;
@@ -1003,11 +1077,22 @@ public sealed class CombinatorialSlotSolver
                 if (!member.IsAlive && slot.IsVitalSlot)
                     cost += DeadMemberOnVitalSlotPenalty;
 
-                // 攻略标准推荐职能位强优先。
-                if (slot.PreferredPosition != PartyPosition.None && slot.PreferredPosition == member.PartyPosition)
-                    cost += StandardSlotBonus;
-                else if (rule.Mode == SlotAssignmentMode.PriorityQueue && roleRank == j)
+                // 攻略标准推荐职能位强优先（硬约束优先于 Uptime 亲和）。
+                if (slot.PreferredPosition != PartyPosition.None)
+                {
+                    if (slot.PreferredPosition == member.PartyPosition)
+                        cost += StandardSlotBonus;
+                }
+                else if (slot.UptimeAffinity == SlotUptimeAffinity.Default
+                         && rule.Mode == SlotAssignmentMode.PriorityQueue
+                         && roleRank == j)
+                {
                     cost += StandardSlotBonus * 0.6f;
+                }
+
+                // 输出保持（Uptime）职能亲和收益（仅在合法候选集内作用，绝不覆写 AllowedPositions/PreferredPosition）。
+                if (slot.UptimeAffinity != SlotUptimeAffinity.Default)
+                    cost += ComputeUptimeAffinityCost(slot.UptimeAffinity, in member, dist);
 
                 // PlayStation 符号一致性：成员与槽位均标有符号时必须一致。
                 if (member.Symbol != PairSymbol.None && slot.Symbol != PairSymbol.None)
@@ -1035,12 +1120,65 @@ public sealed class CombinatorialSlotSolver
                 if (member.GroupTag != SlotGroupTag.None && slot.GroupTag != SlotGroupTag.None && member.GroupTag != slot.GroupTag)
                     cost += InfeasiblePenalty * 0.5f;
 
-                // 确定性微小破对称项（保证 100% 比特级可复现）。
-                cost += ((roleRank * MaxSize) + j) * 1e-4f;
+                // 双线性确定性 PartyPosition 优先级偏置（非可加项，按重排不等式严格打破对称并保高优优先，0 B 分配）。
+                cost += -((MaxSize - 1 - i) * (MaxSize - 1 - j)) * 0.002f;
 
                 _costMatrix[idx] = cost;
             }
         }
+    }
+
+    private static float ComputeUptimeAffinityCost(
+        SlotUptimeAffinity affinity,
+        in SlotMemberState member,
+        float distanceYalms)
+    {
+        var isMeleeDps = member.PartyPosition is PartyPosition.D1 or PartyPosition.D2
+                         || (member.PartyPosition == PartyPosition.None && member.Role == JobRole.MeleeDps);
+        var isTank = member.PartyPosition is PartyPosition.MT or PartyPosition.ST
+                     || (member.PartyPosition == PartyPosition.None && member.Role == JobRole.Tank);
+        var isCaster = member.PartyPosition == PartyPosition.D4
+                       || (member.PartyPosition == PartyPosition.None && member.Role == JobRole.MagicDps);
+        var isHealer = member.PartyPosition is PartyPosition.H1 or PartyPosition.H2
+                       || (member.PartyPosition == PartyPosition.None && member.Role == JobRole.Healer);
+        var isPhysRanged = member.PartyPosition == PartyPosition.D3
+                           || (member.PartyPosition == PartyPosition.None && member.Role == JobRole.RangedDps);
+
+        return affinity switch
+        {
+            SlotUptimeAffinity.MeleeMaxUptime =>
+                isMeleeDps ? -65f
+                : isTank ? -50f
+                : isHealer ? 10f
+                : isCaster ? 15f
+                : isPhysRanged ? 30f
+                : 0f,
+
+            SlotUptimeAffinity.CasterLowMove =>
+                isCaster ? -65f + (distanceYalms * 1.5f)
+                : isHealer ? -50f + (distanceYalms * 1.0f)
+                : isPhysRanged ? 15f
+                : (isMeleeDps || isTank) ? 20f
+                : 0f,
+
+            SlotUptimeAffinity.RangedFlex =>
+                isPhysRanged ? -60f
+                : isCaster ? -15f
+                : isHealer ? -10f
+                : isTank ? 25f
+                : isMeleeDps ? 35f
+                : 0f,
+
+            SlotUptimeAffinity.OuterBait =>
+                isPhysRanged ? -70f
+                : isHealer ? -20f
+                : isCaster ? -5f
+                : isTank ? 30f
+                : isMeleeDps ? 45f
+                : 0f,
+
+            _ => 0f
+        };
     }
 
     /// <summary>

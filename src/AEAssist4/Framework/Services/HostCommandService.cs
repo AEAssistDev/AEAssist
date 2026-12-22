@@ -41,6 +41,8 @@ internal sealed class HostCommandService : IDisposable
     private readonly DutyCycleOrchestrator? _dutyCycle;
     private readonly DungeonFlowEngine? _flowEngine;
     private readonly MovementArbiter? _movementArbiter;
+    private readonly TrustEncounterHost? _trustEncounterHost;
+    private readonly StrategyProfileCatalog? _strategyCatalog;
     private bool _registered;
     private bool _disposed;
 
@@ -59,7 +61,9 @@ internal sealed class HostCommandService : IDisposable
         TrustCombatCoordinator? trustCoordinator = null,
         DutyCycleOrchestrator? dutyCycle = null,
         DungeonFlowEngine? flowEngine = null,
-        MovementArbiter? movementArbiter = null)
+        MovementArbiter? movementArbiter = null,
+        TrustEncounterHost? trustEncounterHost = null,
+        StrategyProfileCatalog? strategyCatalog = null)
     {
         _commandManager = commandManager;
         _chatGui = chatGui;
@@ -76,6 +80,8 @@ internal sealed class HostCommandService : IDisposable
         _dutyCycle = dutyCycle;
         _flowEngine = flowEngine;
         _movementArbiter = movementArbiter;
+        _trustEncounterHost = trustEncounterHost;
+        _strategyCatalog = strategyCatalog;
     }
 
     /// <summary>向 Dalamud 命令管理器注册宿主命令。</summary>
@@ -333,7 +339,119 @@ internal sealed class HostCommandService : IDisposable
             return;
         }
 
+        if (string.Equals(action, "strat", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(action, "strategy", StringComparison.OrdinalIgnoreCase))
+        {
+            HandleTrustStratCommand(settings, args[1..]);
+            return;
+        }
+
         PrintTrustUsage();
+    }
+
+    private void HandleTrustStratCommand(TrustSettings settings, ReadOnlySpan<string> args)
+    {
+        const string GlobalBuiltInList = "Game8, Moogle, WildUnified, NaPf";
+
+        if (args.Length > 1)
+        {
+            HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_strat_usage")); // 副本攻略命令用法提示
+            return;
+        }
+
+        if (_trustEncounterHost is { IsModuleActive: true, ActiveModule: { } activeModule }
+            && !string.IsNullOrWhiteSpace(_trustEncounterHost.ActiveModuleKey)
+            && activeModule.StrategyCatalog.HasStrategies)
+        {
+            var moduleKey = _trustEncounterHost.ActiveModuleKey!;
+            var catalog = activeModule.StrategyCatalog;
+            var presetIds = new string[catalog.Presets.Count];
+            for (var i = 0; i < catalog.Presets.Count; i++)
+                presetIds[i] = catalog.Presets[i].PresetId;
+            var availableList = presetIds.Length > 0 ? string.Join(", ", presetIds) : "default";
+
+            if (args.Length == 0)
+            {
+                var current = activeModule.ActiveStrategy;
+                var currentLabel = string.Equals(current.ActivePresetDisplayCode, current.ActivePresetId, StringComparison.OrdinalIgnoreCase)
+                    ? current.ActivePresetId
+                    : $"{current.ActivePresetDisplayCode} ({current.ActivePresetId})";
+                HostChatFormatter.Print(
+                    _chatGui,
+                    _localization.Translate("command.trust_strat_current", moduleKey, currentLabel, availableList)); // 当前副本攻略状态
+                return;
+            }
+
+            var target = args[0];
+            if (string.Equals(target, "reset", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(target, "default", StringComparison.OrdinalIgnoreCase))
+            {
+                settings.ResetEncounterStrategy(moduleKey);
+                activeModule.ApplyStrategySelection(null);
+                _trustCoordinator?.InvalidateAsyncEpoch();
+                _configuration.Save(_pluginInterface);
+                HostChatFormatter.Print(
+                    _chatGui,
+                    _localization.Translate("command.trust_strat_reset", moduleKey, activeModule.ActiveStrategy.ActivePresetId)); // 已恢复默认副本攻略
+                return;
+            }
+
+            if (!catalog.TryGetPreset(target, out var preset))
+            {
+                HostChatFormatter.PrintError(
+                    _chatGui,
+                    _localization.Translate("command.trust_strat_unknown", target, moduleKey, availableList)); // 未知攻略预设
+                return;
+            }
+
+            var selection = settings.GetOrCreateEncounterSelection(moduleKey);
+            selection.PresetId = preset.PresetId;
+            activeModule.ApplyStrategySelection(selection);
+            _trustCoordinator?.InvalidateAsyncEpoch();
+            _configuration.Save(_pluginInterface);
+            HostChatFormatter.Print(
+                _chatGui,
+                _localization.Translate("command.trust_strat_switched", moduleKey, preset.DisplayCode, preset.PresetId)); // 已切换当前副本攻略
+            return;
+        }
+
+        if (args.Length == 0)
+        {
+            HostChatFormatter.Print(
+                _chatGui,
+                _localization.Translate("command.trust_strat_global_current", settings.ActiveStrategyProfileId, GlobalBuiltInList)); // 全局攻略状态
+            return;
+        }
+
+        var globalArg = args[0];
+        if (string.Equals(globalArg, "reset", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(globalArg, "default", StringComparison.OrdinalIgnoreCase))
+        {
+            settings.ActiveStrategyProfileId = TrustSettings.StrategyProfileGame8;
+            _strategyCatalog?.SelectPreset(StrategyPresetKind.Game8);
+            _trustCoordinator?.InvalidateAsyncEpoch();
+            _configuration.Save(_pluginInterface);
+            HostChatFormatter.Print(
+                _chatGui,
+                _localization.Translate("command.trust_strat_global_reset", settings.ActiveStrategyProfileId)); // 已恢复全局默认攻略
+            return;
+        }
+
+        if (TrustSettings.TryParseBuiltInPreset(globalArg, out var builtInPreset))
+        {
+            settings.ActiveStrategyProfileId = TrustSettings.NormalizeStrategyProfileId(globalArg);
+            _strategyCatalog?.SelectPreset(builtInPreset);
+            _trustCoordinator?.InvalidateAsyncEpoch();
+            _configuration.Save(_pluginInterface);
+            HostChatFormatter.Print(
+                _chatGui,
+                _localization.Translate("command.trust_strat_global_switched", settings.ActiveStrategyProfileId)); // 已切换全局攻略
+            return;
+        }
+
+        HostChatFormatter.PrintError(
+            _chatGui,
+            _localization.Translate("command.trust_strat_unknown", globalArg, "global", GlobalBuiltInList)); // 未知攻略预设
     }
 
     private void PrintTrustStatus(TrustSettings settings)

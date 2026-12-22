@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Trust.EncounterSdk;
 
 namespace AEAssist4.Trust;
 
@@ -125,6 +126,9 @@ public readonly struct ChoreographySlotCandidate
 
     /// <summary>是否属于必踩/致命空缺槽位（队友阵亡时优先补位）。</summary>
     public bool IsVitalSlot { get; init; }
+
+    /// <summary>槽位输出保持（Uptime）职能亲和偏好（默认 <see cref="SlotUptimeAffinity.Default"/>）。</summary>
+    public SlotUptimeAffinity UptimeAffinity { get; init; }
 
     /// <summary>获取有效核心半径（未指定时默认 1.8y）。</summary>
     public float EffectiveCoreRadiusYalms => CoreRadiusYalms > 0.1f ? CoreRadiusYalms : 1.8f;

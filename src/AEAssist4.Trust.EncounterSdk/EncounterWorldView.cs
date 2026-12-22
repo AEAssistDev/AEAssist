@@ -1,3 +1,5 @@
+using AEAssist4.CombatRoutine.Contracts;
+
 namespace AEAssist4.Trust.EncounterSdk;
 
 /// <summary>
@@ -131,6 +133,53 @@ public readonly ref struct EncounterWorldView
         }
 
         member = default;
+        return false;
+    }
+
+    /// <summary>按 0-based 队内槽位查询成员的解析站位标记（MT..D4，零堆分配）。</summary>
+    public PartyPosition GetPartyPosition(int slot) =>
+        TryGetPartyMember(slot, out var member) ? member.PartyPosition : PartyPosition.None;
+
+    /// <summary>按实体 ObjectId 查询其解析站位标记（MT..D4，零堆分配）。</summary>
+    public PartyPosition GetEntityPartyPosition(ulong entityId)
+    {
+        if (entityId == 0UL)
+            return PartyPosition.None;
+
+        if (Player.EntityId == entityId && Player.PartyPosition != PartyPosition.None)
+            return Player.PartyPosition;
+
+        for (var i = 0; i < Party.Length; i++)
+        {
+            if (Party[i].EntityId == entityId)
+                return Party[i].PartyPosition;
+        }
+
+        return Player.EntityId == entityId ? Player.PartyPosition : PartyPosition.None;
+    }
+
+    /// <summary>按队内站位标记（MT..D4）反向查找对应成员实体 ObjectId（零堆分配）。</summary>
+    public bool TryFindEntityByPartyPosition(PartyPosition pos, out ulong entityId)
+    {
+        if (pos != PartyPosition.None)
+        {
+            for (var i = 0; i < Party.Length; i++)
+            {
+                if (Party[i].PartyPosition == pos && Party[i].EntityId != 0UL)
+                {
+                    entityId = Party[i].EntityId;
+                    return true;
+                }
+            }
+
+            if (Player.PartyPosition == pos && Player.EntityId != 0UL)
+            {
+                entityId = Player.EntityId;
+                return true;
+            }
+        }
+
+        entityId = 0UL;
         return false;
     }
 
