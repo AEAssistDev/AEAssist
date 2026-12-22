@@ -147,7 +147,13 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=Ba
    dotnet build AEAssist4.Headless.slnf -c Debug -p:Platform=x64 -t:Rebuild
    dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
    node .agents/scripts/verify.mjs --scope host
+   # 多进程分片跑测（适用于全量宿主或 ACR 测试套件）
+   node .agents/scripts/run-tests.mjs --dll test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll --shards 4
    ```
+
+3. **Dev Container 与 Linux CI**：
+   - 仓库提供 `.devcontainer/devcontainer.json`（GitHub Codespaces / VS Code Dev Containers 开箱即用，预装 `.NET 10`、`Node 22`、`Python 3.12` 与 `p7zip-full`，默认拉取国服依赖，设置环境变量 `AEASSIST_DALAMUD_REGION=global` 可切换国际服）。
+   - `.github/workflows/linux-headless.yml` 在 PR 中自动运行 Ubuntu 无头编译、宿主分片单元测试及时间轴/ACR 烟雾检查，也支持手动触发切换 `cn` / `global`。
 
 **已知限制**
 

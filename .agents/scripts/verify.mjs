@@ -29,6 +29,7 @@ Options:
   --no-test                    Build only, skip running tests
   --fast                       Skip [Trait("suite","slow")] tests
   --all-tests                  Disable single-job test narrowing
+  --shards <n>                 Parallel test shards passed to run-tests.mjs (0 = auto)
   --max-lines <n>              Max error lines printed per failure (default: 25)
   -h, --help                   Show this help message`)
 }
@@ -43,6 +44,7 @@ function parseArgs(argv) {
     noTest: false,
     fast: false,
     allTests: false,
+    shards: 0,
     maxLines: 25,
     help: false,
   }
@@ -73,6 +75,9 @@ function parseArgs(argv) {
       case '--all-tests':
         opts.allTests = true
         break
+      case '--shards':
+        opts.shards = Number(argv[++i] ?? 0)
+        break
       case '--max-lines':
         opts.maxLines = Number(argv[++i] ?? 25)
         break
@@ -89,6 +94,9 @@ function parseArgs(argv) {
   }
   if (opts.config !== 'Debug' && opts.config !== 'Release') {
     throw new Error(`Invalid --config "${opts.config}". Expected Debug|Release.`)
+  }
+  if (!Number.isInteger(opts.shards) || opts.shards < 0) {
+    throw new Error('--shards must be a non-negative integer.')
   }
   if (!Number.isInteger(opts.maxLines) || opts.maxLines <= 0) {
     throw new Error('--max-lines must be a positive integer.')
@@ -461,18 +469,22 @@ function main() {
     return
   }
 
+  const runTestsScript = join(ROOT, '.agents', 'scripts', 'run-tests.mjs')
   for (const key of runTests) {
     const proj = TEST_PROJECTS[key]
     const name = basename(proj, extname(proj))
     const dll = join(dirname(proj), 'bin', 'x64', opts.config, `${name}.dll`)
     const logPath = join(LOG_DIR, `${stamp}-test-${name}.log`)
-    const testArgs = [dll, '-noColor']
+    const runnerArgs = [runTestsScript, '--dll', dll, '--max-failures', String(opts.maxLines)]
+
+    if (opts.shards > 0) runnerArgs.push('--shards', String(opts.shards))
+    if (opts.config === 'Release') runnerArgs.push('--no-timing-update')
 
     if (opts.methodFilter) {
-      testArgs.push('-method', opts.methodFilter)
+      runnerArgs.push('--method', opts.methodFilter)
     } else if (opts.classFilter) {
       for (const c of opts.classFilter.split(',').map(s => s.trim()).filter(Boolean)) {
-        testArgs.push('-class', c)
+        runnerArgs.push('--class', c)
       }
     } else if (key === 'host' && hostOnlyJobs && jobHint) {
       const hostJobClasses = [
@@ -482,30 +494,42 @@ function main() {
         '*JobSimulationHooksTests',
         '*GameFactsSnapshotTests',
       ]
-      for (const c of hostJobClasses) testArgs.push('-class', c)
+      for (const c of hostJobClasses) runnerArgs.push('--class', c)
       console.log(`note : narrowed host suite to ${hostJobClasses.join(',')} (only src/AEAssist4.Jobs/${jobHint}/ changed; --all-tests to override)`)
     } else if (key === 'acr' && jobHint) {
-      testArgs.push('-class', `*${jobHint}*`)
+      runnerArgs.push('--class', `*${jobHint}*`)
       console.log(`note : narrowed ACR suite to *${jobHint}* (only that job changed; --all-tests to override)`)
     }
 
-    if (opts.fast) testArgs.push('-trait-', 'suite=slow')
+    if (opts.fast) runnerArgs.push('--trait-not', 'suite=slow')
 
     const sw = Date.now()
-    const res = runDotnet(testArgs)
+    const nodeRes = spawnSync(process.execPath, runnerArgs, {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: 'pipe',
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    const combined = `${nodeRes.stdout ?? ''}\n${nodeRes.stderr ?? ''}`
+    const lines = combined.split(/\r?\n/).filter(Boolean)
+    const status = nodeRes.status ?? 1
     const elapsed = Math.round((Date.now() - sw) / 1000)
-    writeFileSync(logPath, res.raw, 'utf8')
-    const summary = [...res.lines].reverse().find(l => /^Total:\s/.test(l))
-    const ok = res.status === 0
-    console.log(`test  ${name.padEnd(48)} ${ok ? 'ok  ' : 'FAIL'} ${String(elapsed).padStart(4)}s  ${summary ?? `exit=${res.status}`}`)
+    writeFileSync(logPath, combined, 'utf8')
+
+    const summaryLine = [...lines].reverse().find(l => l.startsWith('test  '))
+    const retryLines = lines.filter(l => l.includes('isolated retry:'))
+    const ok = status === 0
+    if (summaryLine) {
+      console.log(summaryLine)
+    } else {
+      console.log(`test  ${name.padEnd(48)} ${ok ? 'ok  ' : 'FAIL'} ${String(elapsed).padStart(4)}s  exit=${status}`)
+    }
+    for (const rl of retryLines) console.log(rl)
     if (!ok) {
       failed = true
-      const fails = [...new Set(res.lines.filter(l => l.includes('[FAIL]')).map(l => l.trim()))].sort()
-      for (const f of fails.slice(0, opts.maxLines)) console.log(`  ${f}`)
-      if (fails.length > opts.maxLines) console.log(`  ... ${fails.length - opts.maxLines} more`)
-      if (fails.length === 0) {
-        for (const l of res.lines.slice(-10)) console.log(`  ${l}`)
-      }
+      const detailLines = lines.filter(l => !l.startsWith('test  ') && !l.includes('isolated retry:'))
+      for (const d of detailLines.slice(0, opts.maxLines)) console.log(`  ${d.trimEnd()}`)
+      if (detailLines.length > opts.maxLines) console.log(`  ... ${detailLines.length - opts.maxLines} more`)
       console.log(`  log: ${toRel(logPath)}`)
     }
   }

@@ -109,7 +109,7 @@ function parseArgs(argv) {
 function githubHeaders(url) {
   const headers = { 'user-agent': 'AEAssist4-setup-dalamud-dev' }
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN
-  if (token && /^https:\/\/(api\.)?github\.com\//i.test(url)) {
+  if (token && /^https:\/\/api\.github\.com\//i.test(url)) {
     headers.authorization = `Bearer ${token}`
   }
   return headers
