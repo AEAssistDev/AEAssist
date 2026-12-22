@@ -5,6 +5,7 @@ using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
+using AEAssist4.Trust;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
 using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
@@ -527,16 +528,10 @@ public sealed partial class CombatRoutineService
             return ContractErrorCode.CapabilityDenied;
         }
 
-        if (_configuration.CombatRoutine.BossModIntegrationEnabled && _configuration.CombatRoutine.BossModManualDashSafety)
+        if (_configuration.CombatRoutine.BossModManualDashSafety)
         {
             var lastFrame = _execution.LastFrame;
-            if (!_bossModReborn.IsMovementActionSafe(
-                in lastFrame,
-                actual,
-                target,
-                live,
-                _source,
-                _configuration.CombatRoutine.BossModSkipDashSafetyActionIds))
+            if (!IsMovementActionSafeByWorldHints(in lastFrame, actual, target, live))
             {
                 if (CombatLog.IsActive)
                 {
@@ -744,15 +739,8 @@ public sealed partial class CombatRoutineService
                 return blockedCode;
             }
             if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok
-                && _configuration.CombatRoutine.BossModIntegrationEnabled
                 && (!isCustomHotkey || _configuration.CombatRoutine.BossModManualDashSafety)
-                && !_bossModReborn.IsMovementActionSafe(
-                    in frame,
-                    actual,
-                    target,
-                    liveTarget,
-                    _source,
-                    _configuration.CombatRoutine.BossModSkipDashSafetyActionIds))
+                && !IsMovementActionSafeByWorldHints(in frame, actual, target, liveTarget))
             {
                 if (CombatLog.IsActive)
                 {
@@ -779,6 +767,67 @@ public sealed partial class CombatRoutineService
             };
         }
         return ContractErrorCode.None;
+    }
+
+    private bool IsMovementActionSafeByWorldHints(
+        in CombatFrame frame,
+        uint actual,
+        ResolvedActionTarget target,
+        EntitySnapshot? liveTarget)
+    {
+        var skipIds = _configuration.CombatRoutine.BossModSkipDashSafetyActionIds;
+        if (_worldHintsProvider is CompositeWorldHintsProvider { IsTrustSolverActive: true } trustProvider)
+        {
+            if (frame.Encounter.IsPvp == true
+                || !MovementActionCatalog.TryGet(actual, out var spec)
+                || (skipIds is not null && skipIds.Contains(actual)))
+            {
+                return true;
+            }
+
+            if (frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
+                return false;
+
+            switch (spec.Kind)
+            {
+                case MovementActionKind.TargetDash:
+                    if (frame.Player.PositionYalms is { } playerPos)
+                    {
+                        var targetPos = liveTarget?.PositionYalms
+                            ?? (target.Kind == ResolvedActionTargetKind.ObjectId && FrameQuery.TryFindEntity(in frame, target.ObjectId, out var e)
+                                ? e.PositionYalms
+                                : null);
+                        if (targetPos is { } resolvedPos)
+                        {
+                            var hitbox = liveTarget?.HitboxRadiusYalms ?? 0f;
+                            var dest = MovementActionCatalog.ComputeTargetDashDestination(playerPos, resolvedPos, hitbox);
+                            return trustProvider.IsDashSafe(in frame, playerPos, dest);
+                        }
+                    }
+                    return true;
+
+                case MovementActionKind.ObjectTeleport:
+                    if (_source.TryReadOwnedObjectPosition(spec.OwnedObjectDataId, out var objPos))
+                    {
+                        if (!trustProvider.IsPositionSafe(in frame, objPos))
+                            return false;
+                        return frame.Player.PositionYalms is not { } objPlayerPos
+                            || trustProvider.IsDashSafe(in frame, objPlayerPos, objPos);
+                    }
+                    return true;
+
+                case MovementActionKind.GroundTeleport:
+                    return target.Kind != ResolvedActionTargetKind.Location
+                        || frame.Player.PositionYalms is not { } groundPlayerPos
+                        || trustProvider.IsDashSafe(in frame, groundPlayerPos, target.Location);
+
+                default:
+                    return true;
+            }
+        }
+
+        return !_configuration.CombatRoutine.BossModIntegrationEnabled
+            || _bossModReborn.IsMovementActionSafe(in frame, actual, target, liveTarget, _source, skipIds);
     }
 
     private ContractErrorCode ReportUnavailableAction(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget)
