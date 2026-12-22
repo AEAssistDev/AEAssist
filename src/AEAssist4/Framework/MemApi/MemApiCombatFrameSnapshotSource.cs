@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
@@ -16,6 +18,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using GameObjectId = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObjectId;
 using NativeGameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using VisibilityFlags = FFXIVClientStructs.FFXIV.Client.Game.Object.VisibilityFlags;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -440,7 +443,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                     sanitizedSource == 0 ? null : sanitizedSource, Math.Max(0, (long)(Math.Abs(status.RemainingTime) * 1000)),
                     stacks)
                 {
-                    CanDispel = canDispel
+                    CanDispel = canDispel,
+                    ExtraParam = status.Param
                 };
             }
             count++;
@@ -1009,6 +1013,22 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         var markerTargetId = !targetMarkers.IsEmpty
             && (gameObject.ObjectKind == ObjectKind.BattleNpc || (isPvp && category == CombatEntityCategory.Hostile))
             ? gameObject.GameObjectId : 0;
+        byte? eventState = null;
+        int? renderFlags = null;
+        byte? modelState = null;
+        byte? animState1 = null;
+        byte? animState2 = null;
+        if (_trustActiveSampling)
+        {
+            ReadTrustNativeFields(
+                gameObject.Address,
+                isCharacter: gameObject is ICharacter,
+                out eventState,
+                out renderFlags,
+                out modelState,
+                out animState1,
+                out animState2);
+        }
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
             IsMoving: null, IsCasting: cast?.IsCasting, CastActionId: CastingActionId(cast),
@@ -1035,6 +1055,14 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             CastTargetObjectId = ResolveCastTarget(cast, useFrameMap),
             CastLocation = ReadCastLocation(cast),
             CastRotation = ReadCastRotation(cast),
+            ObjectKind = ToEntityObjectKind(gameObject.ObjectKind),
+            OwnerObjectId = gameObject.OwnerId is > 0 and not 0xE0000000 and var ownerId ? ownerId : null,
+            EventState = eventState,
+            ModelState = modelState,
+            AnimState1 = animState1,
+            AnimState2 = animState2,
+            RenderFlags = renderFlags,
+            CastTotalMs = CastTotalMs(cast),
             FateId = sampleTargetActivity ? ReadFateId(gameObject.Address) : null,
             IsHuntMark = sampleTargetActivity && battleChara is not null && isDummy != true
                 ? data.IsHuntMark(gameObject.BaseId, battleChara.NameId) : null,
@@ -1073,6 +1101,89 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     private static unsafe bool? ReadTreasureHuntMarker(nint address) =>
         address == 0 ? null : ((NativeGameObject*)address)->NamePlateIconId == TreasureHuntEnemyIconId;
+
+    // 仅在 Trust 活跃采样期间读取原生对象状态/模型姿态/动画与渲染标志，全部经进程内有界复制防止野指针崩溃。
+    // 字段偏移在类型加载期基于 FFXIVClientStructs 真实字段布局一次计算，避免运行时解引用无效基址触发硬件异常。
+    private static unsafe void ReadTrustNativeFields(
+        nint address,
+        bool isCharacter,
+        out byte? eventState,
+        out int? renderFlags,
+        out byte? modelState,
+        out byte? animState1,
+        out byte? animState2)
+    {
+        eventState = null;
+        renderFlags = null;
+        modelState = null;
+        animState1 = null;
+        animState2 = null;
+
+        if (address == 0)
+            return;
+
+        var basePtr = (byte*)address;
+        byte rawEventState = 0;
+        if (NativeCaptureMemory.TryCopy(basePtr + NativeTrustOffsets.EventState, MemoryMarshal.CreateSpan(ref rawEventState, 1)))
+            eventState = rawEventState;
+
+        VisibilityFlags rawRenderFlags = default;
+        if (NativeCaptureMemory.TryCopy((VisibilityFlags*)(basePtr + NativeTrustOffsets.RenderFlags), MemoryMarshal.CreateSpan(ref rawRenderFlags, 1)))
+            renderFlags = unchecked((int)(ulong)rawRenderFlags);
+
+        if (!isCharacter)
+            return;
+
+        byte rawModelState = 0;
+        if (NativeCaptureMemory.TryCopy(basePtr + NativeTrustOffsets.ModelState, MemoryMarshal.CreateSpan(ref rawModelState, 1)))
+            modelState = rawModelState;
+
+        Span<byte> animStates = stackalloc byte[2];
+        if (NativeCaptureMemory.TryCopy(basePtr + NativeTrustOffsets.AnimState, animStates))
+        {
+            animState1 = animStates[0];
+            animState2 = animStates[1];
+        }
+    }
+
+    private static unsafe class NativeTrustOffsets
+    {
+        public static readonly nuint EventState;
+        public static readonly nuint RenderFlags;
+        public static readonly nuint ModelState;
+        public static readonly nuint AnimState;
+
+        static NativeTrustOffsets()
+        {
+            NativeGameObject obj = default;
+            EventState = (nuint)((byte*)&obj.EventState - (byte*)&obj);
+            RenderFlags = (nuint)((byte*)&obj.RenderFlags - (byte*)&obj);
+
+            Character chara = default;
+            ModelState = (nuint)((byte*)&chara.Timeline.ModelState - (byte*)&chara);
+            AnimState = (nuint)((byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(chara.Timeline.AnimationState)) - (byte*)&chara);
+        }
+    }
+
+    private static EntityObjectKind ToEntityObjectKind(ObjectKind kind) => kind switch
+    {
+        ObjectKind.Pc => EntityObjectKind.Player,
+        ObjectKind.BattleNpc => EntityObjectKind.BattleNpc,
+        ObjectKind.EventNpc => EntityObjectKind.EventNpc,
+        ObjectKind.Treasure => EntityObjectKind.Treasure,
+        ObjectKind.Aetheryte => EntityObjectKind.Aetheryte,
+        ObjectKind.GatheringPoint => EntityObjectKind.GatheringPoint,
+        ObjectKind.EventObj => EntityObjectKind.EventObj,
+        ObjectKind.Mount => EntityObjectKind.MountType,
+        ObjectKind.Companion => EntityObjectKind.Companion,
+        ObjectKind.Retainer => EntityObjectKind.Retainer,
+        ObjectKind.AreaObject => EntityObjectKind.Area,
+        ObjectKind.HousingEventObject => EntityObjectKind.Housing,
+        ObjectKind.Cutscene => EntityObjectKind.Cutscene,
+        ObjectKind.CardStand => EntityObjectKind.CardStand,
+        ObjectKind.Ornament => EntityObjectKind.Ornament,
+        _ => EntityObjectKind.Unknown
+    };
 
     private ulong? ResolveEntityIdFromMap(ulong gameObjectId)
     {
@@ -1120,6 +1231,15 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         if (!local)
             remaining += NpcCastFinishDelaySeconds;
         return (long)Math.Max(0f, remaining * 1000f);
+    }
+
+    private static long? CastTotalMs(in CastInfo? cast)
+    {
+        if (cast is not { IsCasting: true } value)
+            return null;
+        return float.IsFinite(value.TotalCastTime) && value.TotalCastTime >= 0f
+            ? (long)(value.TotalCastTime * 1000f)
+            : null;
     }
 
     // NPC 读条上报偏差（秒）。取自 BossMod 的硬编码值，本机没有独立复测过。

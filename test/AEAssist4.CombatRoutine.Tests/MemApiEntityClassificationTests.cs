@@ -217,7 +217,7 @@ public sealed class MemApiEntityClassificationTests
 
         Assert.True(source.TryCopyStatuses(statuses, out var count));
         Assert.Equal(1, count);
-        Assert.Equal(new StatusSnapshot(7, 1457, 7, 2500, 255) { CanDispel = true }, statuses[0]);
+        Assert.Equal(new StatusSnapshot(7, 1457, 7, 2500, 255) { CanDispel = true, ExtraParam = 280 }, statuses[0]);
     }
 
     [Fact]

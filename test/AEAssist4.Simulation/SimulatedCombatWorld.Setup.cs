@@ -359,7 +359,11 @@ public sealed partial class SimulatedCombatWorld
         float hitboxRadiusYalms = 0.5f,
         bool isTargetable = true,
         bool isInteractable = true,
-        uint eventId = 0)
+        uint eventId = 0,
+        ulong? ownerObjectId = null,
+        byte? eventState = null,
+        byte? modelState = null,
+        int? renderFlags = null)
     {
         var snapshot = new EntitySnapshot(
             objectId,
@@ -380,7 +384,14 @@ public sealed partial class SimulatedCombatWorld
             MaxHp: null,
             CurrentMp: null,
             MaxMp: null,
-            CurrentTargetObjectId: null);
+            CurrentTargetObjectId: null)
+        {
+            ObjectKind = ToEntityObjectKind(kind),
+            OwnerObjectId = ownerObjectId,
+            EventState = eventState,
+            ModelState = modelState,
+            RenderFlags = renderFlags
+        };
         var entity = new SimEntity(snapshot, name)
         {
             ObjectKind = kind,
@@ -403,9 +414,26 @@ public sealed partial class SimulatedCombatWorld
     public void AddTreasureChest(ulong objectId, uint dataId, Vector3 positionYalms, string name = "Treasure Coffer")
         => AddInteractable(objectId, dataId, SimObjectKind.Treasure, positionYalms, name);
 
-    /// <summary>向模拟世界添加一个可交互机关/出口/事件物体实体。</summary>
-    public void AddEventObject(ulong objectId, uint dataId, Vector3 positionYalms, string name = "Event Object", uint eventId = 0)
-        => AddInteractable(objectId, dataId, SimObjectKind.EventObj, positionYalms, name, eventId: eventId);
+    /// <summary>向模拟世界添加一个可交互机关/出口/事件物体实体（如绝巴哈拘束器 Neurolink）。</summary>
+    public void AddEventObject(
+        ulong objectId,
+        uint dataId,
+        Vector3 positionYalms,
+        string name = "Event Object",
+        uint eventId = 0,
+        ulong? ownerObjectId = null,
+        byte? eventState = null,
+        int? renderFlags = null)
+        => AddInteractable(
+            objectId,
+            dataId,
+            SimObjectKind.EventObj,
+            positionYalms,
+            name,
+            eventId: eventId,
+            ownerObjectId: ownerObjectId,
+            eventState: eventState,
+            renderFlags: renderFlags);
 
     /// <summary>按 ObjectId 原地更新单个实体条目；找不到时返回 false。</summary>
     public bool TryUpdateEntity(ulong objectId, Func<SimEntity, SimEntity> updater)

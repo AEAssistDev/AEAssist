@@ -209,6 +209,64 @@ internal sealed unsafe class MemApiCombatEventCapture(
         _count++;
     }
 
+    internal void EnqueueEventVfx(ulong targetObjectId, uint vfxId, long observedAtMs,
+        ulong? sourceObjectId = null, uint auxiliaryValue = 0)
+    {
+        if (TryDecodeEventVfx(targetObjectId, vfxId, sourceObjectId, out var actorId, out var actionId, out var resolvedTarget))
+            Enqueue(CombatEventKind.EventVfx, actorId, actionId, observedAtMs, resolvedTarget, auxiliaryValue);
+    }
+
+    internal void EnqueueLegacyMapEffect(byte sequence, byte param, ReadOnlySpan<byte> data, long observedAtMs,
+        ulong actorObjectId = 0)
+    {
+        if (TryDecodeLegacyMapEffect(sequence, param, data, out var actionId, out var auxiliaryValue))
+            Enqueue(CombatEventKind.LegacyMapEffect, actorObjectId, actionId, observedAtMs, targetObjectId: null, auxiliaryValue);
+    }
+
+    internal static bool TryDecodeEventVfx(
+        ulong targetObjectId,
+        uint vfxId,
+        ulong? sourceObjectId,
+        out ulong actorObjectId,
+        out uint actionId,
+        out ulong? resolvedTargetObjectId)
+    {
+        actorObjectId = 0;
+        actionId = 0;
+        resolvedTargetObjectId = null;
+
+        if (vfxId == 0)
+            return false;
+
+        var sanitizedTarget = SanitizeObjectId(targetObjectId);
+        var sanitizedSource = sourceObjectId is { } src ? SanitizeObjectId(src) : 0UL;
+        actorObjectId = sanitizedSource != 0 ? sanitizedSource : sanitizedTarget;
+        resolvedTargetObjectId = sanitizedTarget != 0 ? sanitizedTarget : null;
+        actionId = vfxId;
+        return true;
+    }
+
+    internal static bool TryDecodeLegacyMapEffect(
+        byte sequence,
+        byte param,
+        ReadOnlySpan<byte> data,
+        out uint actionId,
+        out uint auxiliaryValue)
+    {
+        actionId = 0;
+        auxiliaryValue = 0;
+        if (sequence == 0 && param == 0 && data.IsEmpty)
+            return false;
+
+        actionId = (uint)sequence | ((uint)param << 8);
+        var packed = 0u;
+        var count = Math.Min(4, data.Length);
+        for (var i = 0; i < count; i++)
+            packed |= (uint)data[i] << (i * 8);
+        auxiliaryValue = packed;
+        return true;
+    }
+
     internal static ulong SanitizeObjectId(ulong id) => id == InvalidObjectId ? 0 : id;
 
     internal static bool TryDecodeActionEffect(
@@ -610,17 +668,26 @@ internal sealed unsafe class MemApiCombatEventCapture(
         {
             if (_started)
             {
+                var nowMs = clock.ElapsedMs;
                 uint param1 = 0;
-                if (unionDataBuffer != null && length >= 4)
+                Span<byte> payloadBuffer = stackalloc byte[4];
+                var copiedLength = 0;
+                if (unionDataBuffer != null && length > 0)
                 {
-                    Span<byte> buf = stackalloc byte[4];
-                    if (NativeCaptureMemory.TryCopy(unionDataBuffer, buf))
-                        param1 = BinaryPrimitives.ReadUInt32LittleEndian(buf);
+                    var toCopy = (int)Math.Min(length, 4UL);
+                    if (NativeCaptureMemory.TryCopy(unionDataBuffer, payloadBuffer[..toCopy]))
+                    {
+                        copiedLength = toCopy;
+                        if (toCopy >= 4)
+                            param1 = BinaryPrimitives.ReadUInt32LittleEndian(payloadBuffer);
+                    }
                 }
 
                 var actionId = sequence != 0 ? (uint)sequence : eventId.Id;
                 if (actionId != 0)
-                    Enqueue(CombatEventKind.DirectorUpdate, eventId.Id, actionId, clock.ElapsedMs, auxiliaryValue: param1);
+                    Enqueue(CombatEventKind.DirectorUpdate, eventId.Id, actionId, nowMs, auxiliaryValue: param1);
+                if (copiedLength > 0)
+                    EnqueueLegacyMapEffect(sequence, unknown, payloadBuffer[..copiedLength], nowMs, actorObjectId: eventId.Id);
             }
         }
         catch (Exception exception)
