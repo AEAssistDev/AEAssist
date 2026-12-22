@@ -22,6 +22,8 @@
     <ProjectReference Include="..\..\tools\AEAssist4.ReleaseTool.Core\AEAssist4.ReleaseTool.Core.csproj" />
     <!-- Trust FFLogs 离线闭环仿真与多攻略 A/B 对比引擎。 -->
     <ProjectReference Include="..\..\tools\AEAssist4.TrustReplay\AEAssist4.TrustReplay.csproj" />
+    <!-- Trust Studio 外部可视化流程/策略编辑器嵌入式回环 HTTP 服务。 -->
+    <ProjectReference Include="..\..\tools\AEAssist4.TrustStudio\AEAssist4.TrustStudio.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.Timeline.Scripting\AEAssist4.Timeline.Scripting.csproj" />
