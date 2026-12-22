@@ -56,16 +56,18 @@ internal sealed class NinjaCommands
             return Defer(frame, CommandFeint);
         Forget(CommandFeint);
 
-        return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
+        return ExecuteFeint(frame);
     }
 
     public NamedCommandResult MitSelfShadeShift(ICombatFrame frame, INamedCommandContext context)
     {
+        if (!CanExecuteCommand(frame, ShadeShiftLevel))
+            return NamedCommandResult.Rejected;
         if (!CanExecuteMudraFree(frame))
             return Defer(frame, CommandShadeShift);
         Forget(CommandShadeShift);
 
-        return SelfOgcd(frame, in ShadeShift, ShadeShiftLevel);
+        return ExecuteShadeShift(frame);
     }
 
     public NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
@@ -76,16 +78,18 @@ internal sealed class NinjaCommands
             return Defer(frame, CommandTrueNorth);
         Forget(CommandTrueNorth);
 
-        return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
+        return ExecuteTrueNorth(frame);
     }
 
     public NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context)
     {
+        if (!CanExecuteCommand(frame, ArmsLengthLevel))
+            return NamedCommandResult.Rejected;
         if (!CanExecuteMudraFree(frame))
             return Defer(frame, CommandAntiKb);
         Forget(CommandAntiKb);
 
-        return SelfOgcd(frame, in ArmsLength, ArmsLengthLevel);
+        return ExecuteAntiKb(frame);
     }
 
     /// <summary>
@@ -104,13 +108,13 @@ internal sealed class NinjaCommands
         if (!frame.ExecutionWindow.CanSubmitOgcd && !frame.ExecutionWindow.CanSubmitIdleOgcd)
             return false;
 
+        // 先把队头弹出来，再走不带队列操作的执行路径：执行过程不会再次 Forget / Defer，避免重复出队。
         var name = _deferred[0].Name;
-        var result = InvokeByName(name, frame);
-        // 补发窗口只有一次：无论成功还是已经不可执行都出队，避免以后误发过期的减伤。
         for (var i = 1; i < _deferredCount; i++)
             _deferred[i - 1] = _deferred[i];
         _deferredCount--;
 
+        var result = InvokeByName(name, frame);
         if (result.Outcome != NamedCommandOutcome.Execute)
             return false;
 
@@ -119,12 +123,22 @@ internal sealed class NinjaCommands
         return true;
     }
 
+    private static NamedCommandResult ExecuteFeint(ICombatFrame frame) =>
+        MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
+
+    private NamedCommandResult ExecuteShadeShift(ICombatFrame frame) =>
+        SelfOgcd(frame, in ShadeShift, ShadeShiftLevel);
+
+    private static NamedCommandResult ExecuteTrueNorth(ICombatFrame frame) =>
+        MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
+
+    private NamedCommandResult ExecuteAntiKb(ICombatFrame frame) =>
+        SelfOgcd(frame, in ArmsLength, ArmsLengthLevel);
+
     private NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, in action, JobId.Ninja, requiredLevel, MaxLevel);
 
-    private static bool CanExecuteMudraFree(ICombatFrame frame) =>
-        !NinjaPolicy.HasStatus(frame, MudraStatus)
-        && !NinjaPolicy.HasStatus(frame, TenChiJinStatus);
+    private static bool CanExecuteMudraFree(ICombatFrame frame) => !NinjaPolicy.IsMudraOrTcjLocked(frame);
 
     private static bool CanExecuteCommand(ICombatFrame frame, byte requiredLevel) =>
         NinjaPolicy.TryLevel(frame, out var level)
@@ -195,10 +209,10 @@ internal sealed class NinjaCommands
 
     private NamedCommandResult InvokeByName(string name, ICombatFrame frame) => name switch
     {
-        CommandFeint => MitPartyFeint(frame, null!),
-        CommandShadeShift => MitSelfShadeShift(frame, null!),
-        CommandTrueNorth => UtilTrueNorth(frame, null!),
-        CommandAntiKb => UtilAntiKb(frame, null!),
+        CommandFeint => ExecuteFeint(frame),
+        CommandShadeShift => ExecuteShadeShift(frame),
+        CommandTrueNorth => ExecuteTrueNorth(frame),
+        CommandAntiKb => ExecuteAntiKb(frame),
         _ => NamedCommandResult.Rejected
     };
 }
