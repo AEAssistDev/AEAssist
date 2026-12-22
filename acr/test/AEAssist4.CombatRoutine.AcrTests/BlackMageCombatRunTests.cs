@@ -1045,6 +1045,34 @@ public sealed class BlackMageCombatRunTests
         Assert.DoesNotContain(gcdDecision.Intent.ActionKey.Value, new[] { "high-thunder", "high-thunder-ii" });
     }
 
+    [Theory]
+    [InlineData(40, 100, 16f, true, false)] // 圈外满血怪不能让残血怪群达标。
+    [InlineData(50, 10, 16f, true, true)]   // 圈外残血怪也不能压低当前怪群的均血。
+    [InlineData(40, 100, 5.5f, true, true)] // 碰撞箱与圆周相切，应计入。
+    [InlineData(40, 100, 5.6f, true, false)]
+    [InlineData(40, 100, 3f, false, false)] // 未进战的旁怪不计入。
+    [InlineData(45, 45, 3f, true, true)]
+    [InlineData(44, 44, 3f, true, false)]
+    public void DungeonTrashLeyLinesUsesHealthOfCurrentSplashGroup(
+        int localHp, int otherHp, float offset, bool engaged, bool shouldPlace)
+    {
+        var frozen = LoadFrozenRotation();
+        var pack = BuildHostilePack(4, inCombat: true, hp: (uint)localHp, maxHp: 100);
+        pack[3] = pack[3] with { PositionYalms = new Vector3(offset, 0, 5), CurrentHp = (uint)otherHp, InCombat = engaged };
+        var gauge = new BlackMageGauge(3, 0, 3, 0, 0, 15_000, false, false, true, true);
+        CombatFrame Frame(long now) => BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 10_000, inCombat: true,
+            nowMs: now, canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, entities: pack,
+            actionOverride: s => s.ActionKey.Value == "ley-lines"
+                ? s with { CurrentCharges = 2, MaximumCharges = 2, NextChargeRemainingMs = 0 } : s);
+
+        var lifecycle = new LifecycleContext(1, default);
+        frozen.Update?.Invoke(Frame(2_000), lifecycle);
+        var settled = Frame(3_500);
+        frozen.Update?.Invoke(settled, lifecycle);
+        var result = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](settled, new ResolverContext(1, default));
+        Assert.Equal(shouldPlace, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "ley-lines");
+    }
+
     [Fact]
     public void DungeonTrashLeyLinesRequiresSettledStationaryAndReservesChargeForBoss()
     {

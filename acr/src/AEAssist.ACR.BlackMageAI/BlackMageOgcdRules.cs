@@ -383,6 +383,17 @@ internal static class BlackMageOgcdRules
         return next.Outcome == ResolverOutcome.Execute && next.Intent.ActionKey == action.Key;
     }
 
+    // 实际放纹和预判穿插窗口共用同一组道中条件。
+    private static bool CanPlaceDungeonLeyLines(in BlackMageContext ctx, long capGuardMs)
+    {
+        var action = FrameQuery.Action(ctx.Frame, LeyLines.Key);
+        var chargeReady = (action?.MaximumCharges ?? 1) < 2
+            || (action?.CurrentCharges ?? 0) >= 2
+            || WillCap(ctx.Frame, LeyLines, capGuardMs);
+        return chargeReady && ctx.TrackerSnapshot.IsSettled(ctx.Frame, 1_500)
+            && ctx.CircleHits >= 3 && ctx.Policy.HasHealthyLeyLinesPack(ctx.Frame, ctx.Target);
+    }
+
     // 2. 黑魔纹：开场或团辅窗口/不溢出 2 层充能时释放（允许在 UI3 爆发窗/准备泄通晓时提前铺纹打破 2m 冰相锁死）。
     private static ResolverResult LeyLinesRule(in BlackMageContext ctx)
     {
@@ -431,14 +442,7 @@ internal static class BlackMageOgcdRules
         bool llOpen;
         if (ctx.IsDungeonTrash && ctx.SaveBurst)
         {
-            var llAction = FrameQuery.Action(ctx.Frame, LeyLines.Key);
-            var chargeReady = (llAction?.MaximumCharges ?? 1) < 2
-                || (llAction?.CurrentCharges ?? 0) >= 2
-                || WillCap(ctx.Frame, LeyLines, capGuardMs);
-            llOpen = ctx.TrackerSnapshot.IsSettled(ctx.Frame, 1_500)
-                && ctx.CircleHits >= 3
-                && ctx.PackAvgHpPercent >= 45
-                && chargeReady;
+            llOpen = CanPlaceDungeonLeyLines(in ctx, capGuardMs);
         }
         else
         {
@@ -821,11 +825,7 @@ internal static class BlackMageOgcdRules
             var endFightDumpMs = (long)Math.Round(tune.LeyLinesEndFightDumpMs);
             if (ctx.IsDungeonTrash && ctx.SaveBurst)
             {
-                var llAction = FrameQuery.Action(ctx.Frame, LeyLines.Key);
-                var chargeReady = (llAction?.MaximumCharges ?? 1) < 2
-                    || (llAction?.CurrentCharges ?? 0) >= 2
-                    || WillCap(ctx.Frame, LeyLines, capGuardMs);
-                if (ctx.TrackerSnapshot.IsSettled(ctx.Frame, 1_500) && ctx.CircleHits >= 3 && ctx.PackAvgHpPercent >= 45 && chargeReady)
+                if (CanPlaceDungeonLeyLines(in ctx, capGuardMs))
                     return true;
             }
             else
