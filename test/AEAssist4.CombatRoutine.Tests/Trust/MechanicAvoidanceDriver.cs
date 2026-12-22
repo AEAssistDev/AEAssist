@@ -24,8 +24,145 @@ public enum DriverJobProfile : byte
     BlackMageCaster = 0,
 
     /// <summary>近战职业（钐镰客，瞬发近战连击 GCD）。</summary>
-    ReaperMelee = 1
+    ReaperMelee = 1,
+
+    /// <summary>赤魔法师（2.0s 读条 + 瞬发连咏，供软窗 1249 护栏验收）。</summary>
+    RedMageCaster = 2,
+
+    /// <summary>忍者（瞬发近战 GCD，供软窗 496 结印护栏与 Hard PONR 验收）。</summary>
+    NinjaMelee = 3
 }
+
+/// <summary>
+/// v2 绝本仿真 8 人小队成员编排元数据（职能位、符号、分组、动态序号与搭档关系）。
+/// </summary>
+public readonly record struct V2PartyMemberMeta(
+    ulong EntityId,
+    PartyPosition PartyPosition,
+    JobRole Role,
+    PairSymbol Symbol = PairSymbol.None,
+    SlotGroupTag GroupTag = SlotGroupTag.None,
+    byte DynamicRank = 0,
+    ulong PartnerEntityId = 0UL,
+    bool IsAlive = true,
+    bool IsIncapacitated = false,
+    float MoveSpeedYalmsPerSec = 6.0f,
+    float FacingRad = 0f);
+
+/// <summary>
+/// v2 服务端滞后真值受击校验的危险原语规约（支持 Downlink 75ms 延迟、0~80ms 服务端 tick 抖动与 ActionEffect 解封）。
+/// </summary>
+public readonly record struct V2TruthHazardSpec(
+    HazardPrimitive TruthPrimitive,
+    long ServerAnnouncedAtMs,
+    bool CheckEntireWindow = false,
+    bool ApplyServerTickJitter = false,
+    bool ConfirmedByActionEffect = false,
+    uint TrailingRuleId = 0u,
+    byte TrailingWaveIndex = 0);
+
+/// <summary>
+/// v2 连线距离带滞后真值校验条目（在服务端结算瞬间核验玩家滞后坐标与搭档坐标距离）。
+/// </summary>
+public readonly record struct V2TruthTetherCheck(
+    float ResolveAtSec,
+    ulong PartnerEntityId,
+    float MinDistanceYalms,
+    float MaxDistanceYalms,
+    string Label);
+
+/// <summary>
+/// v2 友方水晶禁区滞后真值校验条目（核验玩家携带 AOE 爆炸时滞后坐标不波及水晶）。
+/// </summary>
+public readonly record struct V2TruthCrystalCheck(
+    float ResolveAtSec,
+    Vector2 CrystalCenterXZ,
+    float ExclusionRadiusYalms,
+    string Label);
+
+/// <summary>
+/// v2 静止 / 热病滞后真值校验条目（核验快照时刻双拍静止、零动作以及 StatusRemoved 前不抢跑）。
+/// </summary>
+public readonly record struct V2TruthStillnessCheck(
+    float SnapAtSec,
+    float ScheduledEndSec,
+    float StatusRemovedAtSec,
+    string Label);
+
+/// <summary>
+/// v2 凝视 / Return 定身前朝向滞后真值校验条目（核验服务端滞后朝向与提前锁向余量）。
+/// </summary>
+public readonly record struct V2TruthFacingCheck(
+    float SnapAtSec,
+    float StunAtSec,
+    float RequiredPreLockSec,
+    ForbiddenFacingArc ForbiddenArc,
+    string Label);
+
+/// <summary>
+/// v2 Return 回返锚点真值事件（记录放置落点并在回返时刻强制传送回传）。
+/// </summary>
+public readonly record struct V2ReturnAnchorTruthEvent(
+    float PlaceAtSec,
+    float ReturnAtSec,
+    Vector2 ExpectedSafeAnchorXZ,
+    float MaxAllowedErrorYalms = 0.50f);
+
+/// <summary>
+/// v2 击退 + 强制移动复合位移真值事件（按玩家实际朝向与真实防击退免疫状态施加服务端物理位移）。
+/// </summary>
+public readonly record struct V2CompoundDisplacementTruthEvent(
+    float TriggerAtSec,
+    KnockbackPreImage Knockback,
+    ForcedMarchSpec ForcedMarch,
+    bool RespectAntiKnockbackImmunity = true);
+
+/// <summary>
+/// v2 绝本编排单帧遥测记录（用于 100% 比特级确定性比对与护栏耗时/分配门禁）。
+/// </summary>
+public readonly record struct V2FrameTelemetry(
+    int FrameIndex,
+    long TimeMs,
+    Vector3 Position3D,
+    float FacingRad,
+    long ActivePlanGeneration,
+    RealtimeGuardReason GuardReason,
+    long GuardMicroseconds,
+    long GuardAllocatedBytes,
+    bool SprintTriggeredThisFrame,
+    bool ReboundThisFrame,
+    int SelfSlotIndex,
+    bool UsedContinuousBandReprojection);
+
+/// <summary>
+/// v2 绝本编排仿真汇总报告（覆盖滞后真值受击、静止/朝向违例、职业状态保护、63s 预留、重绑定与护栏性能）。
+/// </summary>
+public sealed record V2UltimateSimulationReport(
+    AvoidanceSimulationReport BaseReport,
+    int LaggedTruthHitCount,
+    IReadOnlyList<AvoidanceHitRecord> LaggedTruthHits,
+    int StillnessViolationCount,
+    int FacingViolationCount,
+    int NonPonrJobDisruptionCount,
+    int SprintReservationViolationCount,
+    int SprintTriggerCount,
+    IReadOnlyList<int> SprintTriggerFrames,
+    int MaxRebindsInSingleStage,
+    int TotalRebinds,
+    int ContinuousBandReprojectionCount,
+    double AverageGuardMicroseconds,
+    long MaxGuardMicroseconds,
+    long SteadyStateMaxGuardAllocatedBytes,
+    int TotalPositionPacketsSent,
+    int Periodic10HzPackets,
+    int StopFlushPackets,
+    int SharpTurnFlushPackets,
+    float MaxObservedPositionLagYalms,
+    long CompletedAsyncSolves,
+    long PreemptedAsyncSolves,
+    Vector2? RecordedReturnAnchorXZ,
+    float? ReturnLandingErrorYalms,
+    IReadOnlyList<V2FrameTelemetry> V2Frames);
 
 /// <summary>
 /// 单次 0y 质点受击判定记录（任何非零吃伤都会落入此列表便于精确排障）。
@@ -125,6 +262,67 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         HazardPrimitive LastSensedPrimitive,
         float ExpectedFinishSec);
 
+    private sealed class TrackedV2TruthHazard
+    {
+        public V2TruthHazardSpec Spec;
+        public long EffectiveServerStartMs;
+        public long EffectiveServerEndMs;
+        public bool SnapshotEvaluated;
+        public bool ConfirmedByActionEffect;
+        public float ActionEffectConfirmedAtSec = float.NaN;
+    }
+
+    private sealed class TrackedV2Tether
+    {
+        public V2TruthTetherCheck Check;
+        public bool Evaluated;
+    }
+
+    private sealed class TrackedV2Crystal
+    {
+        public V2TruthCrystalCheck Check;
+        public bool Evaluated;
+    }
+
+    private sealed class TrackedV2Stillness
+    {
+        public V2TruthStillnessCheck Check;
+        public bool SnapEvaluated;
+        public bool ReleaseChecked;
+        public int ActionCountAtSnapStart;
+        public Vector2 PositionAtSnap;
+    }
+
+    private sealed class TrackedV2Facing
+    {
+        public V2TruthFacingCheck Check;
+        public bool Evaluated;
+        public float FirstSafeLockObservedSec = float.NaN;
+    }
+
+    private sealed class TrackedV2ReturnEvent
+    {
+        public V2ReturnAnchorTruthEvent Spec;
+        public bool Placed;
+        public bool Returned;
+        public Vector2 RecordedAnchorXZ;
+    }
+
+    private sealed class TrackedV2CompoundEvent
+    {
+        public V2CompoundDisplacementTruthEvent Spec;
+        public bool Triggered;
+    }
+
+    private sealed class ScheduledActionEffectConfirmation
+    {
+        public uint RuleId;
+        public byte WaveIndex;
+        public float ServerResolvedAtSec;
+        public long ClientVisibleAtMs;
+        public bool Delivered;
+    }
+
     private readonly DelayableNavigationAdapter _navAdapter;
     private readonly RecordingDispatcher _dispatcher;
     private readonly CombatRoutineHotkeys _hotkeys;
@@ -170,6 +368,68 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
     private MovementArbiterDecision _lastArbiterDecision;
     private WorldHintsFrameOutput _lastHintsOutput;
     private long _lastHotPathAllocatedBytes;
+
+    // ==================== v2 绝本编排与 10Hz/150ms 滞后真值仿真字段 ====================
+    private bool _useV2UltimatePipeline;
+    private DeterministicDelayedTacticalExecutor? _v2Executor;
+    private ClientPositionPacketQuantizer? _packetQuantizer;
+    private SyncRealtimeGuard? _realtimeGuard;
+    private ChoreographySubmissionBuffer? _choreographyBuffer;
+    private ChoreographyGraphBuilder? _graphBuilder;
+    private ChoreographyGraph? _activeGraph;
+    private CombinatorialSlotSolver? _slotSolver;
+    private TacticalPipelineKernel? _pipelineKernel;
+    private TimelineSprintReservationAdvisor? _sprintReservationAdvisor;
+    private StrategyProfile? _activeStrategyProfile;
+    private ITrustChoreographyScript? _choreographyScript;
+
+    // v2 预分配工作缓冲（稳态零 GC）。
+    private readonly MultiStagePlanProblem _v2Problem = new();
+    private readonly TacticalAllyPose[] _v2PartyPosesBuffer = new TacticalAllyPose[TacticalInputSlot.MaxAllies];
+    private readonly SlotMemberState[] _v2SlotMembersBuffer = new SlotMemberState[CombinatorialSlotSolver.MaxSize];
+    private readonly HazardPrimitive[] _v2VisibleHazardsBuffer = new HazardPrimitive[MultiStagePlanProblem.MaxHazards];
+    private readonly ForbiddenFacingArc[] _v2ForbiddenArcsBuffer = new ForbiddenFacingArc[MultiStagePlanProblem.MaxForbiddenArcs];
+    private readonly SprintWindowHint[] _v2SprintHintsBuffer = new SprintWindowHint[ChoreographyGraph.MaxSprintWindows];
+    private readonly List<V2PartyMemberMeta> _v2PartyMeta = new(8);
+    private readonly List<TrackedV2TruthHazard> _v2TruthHazards = [];
+    private readonly List<TrackedV2Tether> _v2TetherChecks = [];
+    private readonly List<TrackedV2Crystal> _v2CrystalChecks = [];
+    private readonly List<TrackedV2Stillness> _v2StillnessChecks = [];
+    private readonly List<TrackedV2Facing> _v2FacingChecks = [];
+    private readonly List<TrackedV2ReturnEvent> _v2ReturnEvents = [];
+    private readonly List<TrackedV2CompoundEvent> _v2CompoundEvents = [];
+    private readonly List<ScheduledActionEffectConfirmation> _v2ActionEffectConfirmations = [];
+    private readonly List<AvoidanceHitRecord> _v2LaggedHits = [];
+    private readonly List<int> _v2SprintTriggerFrames = [];
+    private readonly List<V2FrameTelemetry> _v2Frames = [];
+    private readonly Dictionary<uint, int> _v2RebindsByRule = [];
+
+    private long _v2LastSubmitMs = long.MinValue;
+    private int _v2PrevSprintUseCount;
+    private int _v2StillnessViolations;
+    private int _v2FacingViolations;
+    private int _v2NonPonrJobDisruptions;
+    private int _v2SprintReservationViolations;
+    private int _v2TotalRebinds;
+    private int _v2ContinuousReprojectionCount;
+    private long _v2LastGuardUs;
+    private long _v2LastGuardAllocBytes;
+    private RealtimeGuardReason _v2LastGuardReason;
+    private long _v2LastActivePlanGen;
+    private bool _v2LastFrameRebound;
+    private int _v2LastSelfSlotIndex = -1;
+    private bool _v2LastUsedContinuousReproj;
+    private SprintReservationState _v2LastReservationState;
+    private SprintScheduleRequest? _v2LastScheduledSprintReq;
+    private bool _v2LastHadDisruptiveStatus;
+    private Vector2? _v2RecordedReturnAnchor;
+    private float? _v2ReturnLandingError;
+    private Vector2 _v2PrevPlayerXZ;
+    private bool _v2HasPrevPlayerXZ;
+    private Vector2 _v2CurrentPlayerVelXZ;
+    private uint _v2ContinuousRunStageMask;
+    private long _v2PeriodicSubmitIntervalMs = 50L;
+    private int _v2ServerJitterSeed = 1;
 
     /// <summary>模拟战斗世界（持有玩家、实体、队伍、读条与虚拟时钟）。</summary>
     public SimulatedCombatWorld World { get; }
@@ -259,6 +519,79 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
     /// <summary>当前仿真时间（秒）。</summary>
     public float NowSec => World.MonotonicTimeMs / 1000f;
 
+    /// <summary>是否已启用 v2 绝本编排与 10Hz/150ms 真值仿真管线。</summary>
+    public bool UseV2UltimatePipeline => _useV2UltimatePipeline;
+
+    /// <summary>v2 确定性虚拟延迟战术求解执行器（启用 v2 模式后非空）。</summary>
+    public DeterministicDelayedTacticalExecutor? V2Executor => _v2Executor;
+
+    /// <summary>v2 10Hz 位置包量化与双向 150ms 真值模型（启用 v2 模式后非空）。</summary>
+    public ClientPositionPacketQuantizer? PacketQuantizer => _packetQuantizer;
+
+    /// <summary>v2 主线程同步实时护栏（启用 v2 模式后非空）。</summary>
+    public SyncRealtimeGuard? RealtimeGuard => _realtimeGuard;
+
+    /// <summary>v2 Layer 1 剧本原语提交缓冲。</summary>
+    public ChoreographySubmissionBuffer? ChoreographyBuffer => _choreographyBuffer;
+
+    /// <summary>v2 Layer 1 因果剧本图构建器。</summary>
+    public ChoreographyGraphBuilder? GraphBuilder => _graphBuilder;
+
+    /// <summary>v2 Layer 1 最近一帧展开的多阶段因果剧本图。</summary>
+    public ChoreographyGraph? ActiveGraph => _activeGraph;
+
+    /// <summary>v2 Layer 2 8 人组合槽位与防震荡重绑定求解器。</summary>
+    public CombinatorialSlotSolver? SlotSolver => _slotSolver;
+
+    /// <summary>v2 Layer 3/4 确定性高精度求解内核。</summary>
+    public TacticalPipelineKernel? PipelineKernel => _pipelineKernel;
+
+    /// <summary>v2 63.0s 跨阶段疾跑预留顾问。</summary>
+    public TimelineSprintReservationAdvisor? SprintReservationAdvisor => _sprintReservationAdvisor;
+
+    /// <summary>v2 当前生效的声明式攻略流派配置。</summary>
+    public StrategyProfile? ActiveStrategyProfile
+    {
+        get => _activeStrategyProfile;
+        set => _activeStrategyProfile = value;
+    }
+
+    /// <summary>v2 当前绑定的极薄绝本剧本原语发射器。</summary>
+    public ITrustChoreographyScript? ChoreographyScript
+    {
+        get => _choreographyScript;
+        set => _choreographyScript = value;
+    }
+
+    /// <summary>v2 当前时间轴阶段 ID（传给脚本与预留顾问）。</summary>
+    public string ActivePhaseId { get; set; } = "p1";
+
+    /// <summary>v2 可选副本时间轴表（含 PhaseGraph，用于跨阶段 63s 疾跑预留）。</summary>
+    public TimelineSchedule? TimelineSchedule { get; set; }
+
+    /// <summary>v2 当前时间轴阶段运行时状态（未显式设置时按当前仿真时刻自动同步 PhaseElapsedMs）。</summary>
+    public TimelinePhaseState? TimelinePhaseStateOverride { get; set; }
+
+    /// <summary>v2 150ms 紧致延迟预算模型。</summary>
+    public LatencyBudgetModel LatencyBudget { get; set; } = LatencyBudgetModel.FromMeasuredRttP95(150f);
+
+    /// <summary>v2 周期性向虚拟延迟执行器投递求解的间隔（毫秒，默认 50ms = 20Hz，严守 ≤150ms 陈旧预算）。</summary>
+    public long V2PeriodicSubmitIntervalMs
+    {
+        get => _v2PeriodicSubmitIntervalMs;
+        set => _v2PeriodicSubmitIntervalMs = Math.Max(20L, value);
+    }
+
+    /// <summary>v2 标记哪些阶段为连续跑动不急停阶段（bit s 置位表示阶段 s 清除 StopAtStageAnchor，启用 267ms 10Hz 切边裕度）。</summary>
+    public uint V2ContinuousRunStageMask
+    {
+        get => _v2ContinuousRunStageMask;
+        set => _v2ContinuousRunStageMask = value;
+    }
+
+    /// <summary>v2 可选每帧显式软疾跑请求钩子（用于压测 63s 预留封锁与软窗职业护栏）。</summary>
+    public Func<float, SprintScheduleRequest?>? V2SoftSprintAttemptProvider { get; set; }
+
     /// <summary>构造完整无头闭环仿真驱动器。</summary>
     public MechanicAvoidanceDriver(
         DriverJobProfile jobProfile = DriverJobProfile.BlackMageCaster,
@@ -331,6 +664,277 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
 
     /// <summary>清空全部脚本排程危险原语。</summary>
     public void ClearScheduledHazards() => _scheduledHazards.Clear();
+
+    /// <summary>
+    /// 启用 v2 绝本编排与 10Hz/150ms 双向延迟真值仿真模式：
+    /// 集成 <see cref="DeterministicDelayedTacticalExecutor"/>、<see cref="ClientPositionPacketQuantizer"/>、
+    /// <see cref="SyncRealtimeGuard"/>、<see cref="ChoreographyGraphBuilder"/>、<see cref="CombinatorialSlotSolver"/>、
+    /// <see cref="TacticalPipelineKernel"/>、<see cref="TimelineSprintReservationAdvisor"/> 与真实
+    /// <see cref="CombatRoutineService.RequestSprintScheduled"/>。
+    /// </summary>
+    public void EnableV2UltimateMode(
+        StrategyProfile strategyProfile,
+        ITrustChoreographyScript choreographyScript,
+        NetworkSimulationProfile? networkProfile = null,
+        long simulatedComputeLatencyMs = DeterministicDelayedTacticalExecutor.DefaultSimulatedComputeLatencyMs,
+        IReadOnlyList<long>? scriptedComputeLatenciesMs = null,
+        int serverJitterSeed = 1)
+    {
+        ArgumentNullException.ThrowIfNull(strategyProfile);
+        ArgumentNullException.ThrowIfNull(choreographyScript);
+
+        _activeStrategyProfile = strategyProfile.Normalize();
+        _choreographyScript = choreographyScript;
+        _packetQuantizer = new ClientPositionPacketQuantizer(networkProfile ?? NetworkSimulationProfile.Standard150Ms);
+        _pipelineKernel = new TacticalPipelineKernel(_computeClock);
+        _v2Executor = new DeterministicDelayedTacticalExecutor(
+            () => World.MonotonicTimeMs,
+            _pipelineKernel,
+            simulatedComputeLatencyMs,
+            scriptedComputeLatenciesMs);
+        _realtimeGuard = new SyncRealtimeGuard();
+        _choreographyBuffer = new ChoreographySubmissionBuffer();
+        _graphBuilder = new ChoreographyGraphBuilder();
+        _activeGraph = new ChoreographyGraph();
+        _slotSolver = new CombinatorialSlotSolver();
+        _sprintReservationAdvisor = new TimelineSprintReservationAdvisor();
+
+        _v2ServerJitterSeed = serverJitterSeed;
+        _v2LastSubmitMs = long.MinValue;
+        _v2PrevSprintUseCount = World.UsedActionCount(SharedCombatFacts.SprintActionId);
+        _v2StillnessViolations = 0;
+        _v2FacingViolations = 0;
+        _v2NonPonrJobDisruptions = 0;
+        _v2SprintReservationViolations = 0;
+        _v2TotalRebinds = 0;
+        _v2ContinuousReprojectionCount = 0;
+        _v2RecordedReturnAnchor = null;
+        _v2ReturnLandingError = null;
+        _v2HasPrevPlayerXZ = false;
+        _v2CurrentPlayerVelXZ = Vector2.Zero;
+        _v2TruthHazards.Clear();
+        _v2TetherChecks.Clear();
+        _v2CrystalChecks.Clear();
+        _v2StillnessChecks.Clear();
+        _v2FacingChecks.Clear();
+        _v2ReturnEvents.Clear();
+        _v2CompoundEvents.Clear();
+        _v2ActionEffectConfirmations.Clear();
+        _v2LaggedHits.Clear();
+        _v2SprintTriggerFrames.Clear();
+        _v2Frames.Clear();
+        _v2RebindsByRule.Clear();
+
+        _useV2UltimatePipeline = true;
+    }
+
+    /// <summary>设置或更新 v2 8 人小队成员编排元数据（职能位、符号、搭档、存活状态等）。</summary>
+    public void SetV2PartyMetadata(ReadOnlySpan<V2PartyMemberMeta> members)
+    {
+        _v2PartyMeta.Clear();
+        for (var i = 0; i < members.Length; i++)
+            _v2PartyMeta.Add(members[i]);
+    }
+
+    /// <summary>向 v2 真值环境登记一条服务端滞后真值危险原语（自动按 Downlink 延迟与可选 0~80ms 服务端 tick 抖动建账）。</summary>
+    public void AddV2TruthHazard(V2TruthHazardSpec spec)
+    {
+        var quantizer = _packetQuantizer ?? throw new InvalidOperationException("Call EnableV2UltimateMode before adding v2 truth hazards.");
+        var nominalStartMs = (long)MathF.Round(spec.TruthPrimitive.StartSec * 1000f);
+        var nominalEndMs = (long)MathF.Round(spec.TruthPrimitive.EndSec * 1000f);
+        var jitterMs = spec.ApplyServerTickJitter && !spec.ConfirmedByActionEffect
+            ? quantizer.ComputeJitteredServerSnapMs(nominalStartMs, spec.TruthPrimitive.Id, _v2ServerJitterSeed) - nominalStartMs
+            : 0L;
+
+        _v2TruthHazards.Add(new TrackedV2TruthHazard
+        {
+            Spec = spec,
+            EffectiveServerStartMs = nominalStartMs + jitterMs,
+            EffectiveServerEndMs = nominalEndMs + jitterMs,
+            SnapshotEvaluated = false,
+            ConfirmedByActionEffect = spec.ConfirmedByActionEffect,
+            ActionEffectConfirmedAtSec = spec.ConfirmedByActionEffect ? spec.TruthPrimitive.EndSec : float.NaN
+        });
+    }
+
+    /// <summary>排程一条穿尾波次实测 <c>ActionEffect</c> 到达事件（经 Downlink 延迟后在主线程即时 0ms 穿尾解封）。</summary>
+    public void ScheduleV2TrailingWaveActionEffect(uint ruleId, byte waveIndex, float serverResolvedAtSec)
+    {
+        var quantizer = _packetQuantizer ?? throw new InvalidOperationException("Call EnableV2UltimateMode first.");
+        var srvMs = (long)MathF.Round(serverResolvedAtSec * 1000f);
+        _v2ActionEffectConfirmations.Add(new ScheduledActionEffectConfirmation
+        {
+            RuleId = ruleId,
+            WaveIndex = waveIndex,
+            ServerResolvedAtSec = serverResolvedAtSec,
+            ClientVisibleAtMs = quantizer.ComputeClientVisibleAtMs(srvMs),
+            Delivered = false
+        });
+    }
+
+    /// <summary>登记一条双边连线距离带滞后真值校验。</summary>
+    public void AddV2TruthTetherCheck(V2TruthTetherCheck check) =>
+        _v2TetherChecks.Add(new TrackedV2Tether { Check = check });
+
+    /// <summary>登记一条友方水晶禁区滞后真值校验。</summary>
+    public void AddV2TruthCrystalCheck(V2TruthCrystalCheck check) =>
+        _v2CrystalChecks.Add(new TrackedV2Crystal { Check = check });
+
+    /// <summary>登记一条静止 / 热病滞后真值校验。</summary>
+    public void AddV2TruthStillnessCheck(V2TruthStillnessCheck check) =>
+        _v2StillnessChecks.Add(new TrackedV2Stillness { Check = check });
+
+    /// <summary>登记一条凝视 / Return 定身前朝向滞后真值校验。</summary>
+    public void AddV2TruthFacingCheck(V2TruthFacingCheck check) =>
+        _v2FacingChecks.Add(new TrackedV2Facing { Check = check });
+
+    /// <summary>登记一条 Return 回返锚点放置与回传真值事件。</summary>
+    public void AddV2ReturnAnchorEvent(V2ReturnAnchorTruthEvent evt) =>
+        _v2ReturnEvents.Add(new TrackedV2ReturnEvent { Spec = evt });
+
+    /// <summary>登记一条击退 + 强制移动复合位移真值事件。</summary>
+    public void AddV2CompoundDisplacementEvent(V2CompoundDisplacementTruthEvent evt) =>
+        _v2CompoundEvents.Add(new TrackedV2CompoundEvent { Spec = evt });
+
+    /// <summary>
+    /// 预热 v2 核心热路径（<see cref="SyncRealtimeGuard"/>、<see cref="TacticalPipelineKernel"/>、
+    /// <see cref="ChoreographyGraphBuilder"/>、<see cref="CombinatorialSlotSolver"/>）以完成 Tier 1 JIT 编译，
+    /// 确保稳态主线程护栏测量严格 0 B 堆分配且 &lt; 0.15ms。
+    /// </summary>
+    public void WarmupV2HotPath(int iterations = 48)
+    {
+        var warmGuard = new SyncRealtimeGuard();
+        var warmPlan = new CommittedTrajectoryPlan
+        {
+            Epoch = 1,
+            Generation = 1,
+            InputSampledAtMs = 0,
+            SolvedAtSec = 0f,
+            CommitAtSec = 0f,
+            IsValid = true,
+            SegmentCount = 1
+        };
+        warmPlan.Segments[0] = new TrajectorySegment
+        {
+            StartXZ = Vector2.Zero,
+            EndXZ = new Vector2(4f, 0f),
+            ArriveAtSec = 1.0f,
+            DepartAtSec = 2.0f,
+            MoveMode = TrajectoryMoveMode.Run,
+            StageIndex = 0
+        };
+        warmGuard.StageCandidatePlan(warmPlan, currentEpoch: 1);
+
+        var arena = FixedArena ?? ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var budget = LatencyBudgetModel.FromMeasuredRttP95(150f);
+        ReadOnlySpan<HazardPrimitive> warmHazards =
+        [
+            HazardPrimitive.CreateCircle(new Vector2(8f, 0f), 3.0f, 1.5f, 3.0f, id: 9001)
+        ];
+        ReadOnlySpan<ForbiddenFacingArc> warmArcs =
+        [
+            ForbiddenFacingArc.FromGazeSource(Vector2.Zero, new Vector2(0f, -10f), MathF.PI / 4f, 0.5f, 2.0f)
+        ];
+
+        for (var i = 0; i < iterations; i++)
+        {
+            var tSec = (i % 10) * 0.01f;
+            var gIn = new RealtimeGuardInput
+            {
+                CurrentEpoch = 1,
+                SampledAtMs = (long)(tSec * 1000f),
+                NowSec = tSec,
+                SelfPositionXZ = new Vector2(tSec * 4f, 0f),
+                SelfFacingRad = 0f,
+                MoveSpeedYalmsPerSec = 6.0f,
+                LatencyBudget = budget,
+                WalkableDomain = domain,
+                Goal = GoalSpec.None()
+            };
+            _ = warmGuard.Evaluate(in gIn, warmHazards, warmArcs, null, _computeClock);
+        }
+    }
+
+    /// <summary>按固定步长推进一整段 v2 绝本仿真时长并返回扩展真值汇总报告。</summary>
+    public V2UltimateSimulationReport RunForV2(
+        long totalMs,
+        long stepMs = 25,
+        Action<MechanicAvoidanceDriver, float>? onBeforeStep = null,
+        int? steadyStateStartFrame = null)
+    {
+        if (!_useV2UltimatePipeline)
+            throw new InvalidOperationException("Call EnableV2UltimateMode before RunForV2.");
+
+        _ = RunFor(totalMs, stepMs, onBeforeStep, steadyStateStartFrame);
+        return BuildV2Report(steadyStateStartFrame);
+    }
+
+    /// <summary>构建 v2 绝本编排完整真值与性能汇总报告。</summary>
+    public V2UltimateSimulationReport BuildV2Report(int? steadyStateStartFrame = null)
+    {
+        var baseReport = BuildReport(steadyStateStartFrame);
+        var warmup = Math.Clamp(WarmupFramesForPerfStats, 0, _v2Frames.Count);
+        var steadyStart = steadyStateStartFrame is { } explicitStart
+            ? Math.Clamp(explicitStart, 0, _v2Frames.Count)
+            : Math.Min(_v2Frames.Count, Math.Max(warmup, _v2Frames.Count / 2));
+
+        long totalGuardUs = 0;
+        var guardSamples = 0;
+        long maxGuardUs = 0;
+        long steadyMaxGuardAlloc = 0;
+
+        for (var i = 0; i < _v2Frames.Count; i++)
+        {
+            var f = _v2Frames[i];
+            if (i >= warmup)
+            {
+                totalGuardUs += f.GuardMicroseconds;
+                guardSamples++;
+                if (f.GuardMicroseconds > maxGuardUs)
+                    maxGuardUs = f.GuardMicroseconds;
+            }
+
+            if (i >= steadyStart && f.GuardAllocatedBytes > steadyMaxGuardAlloc)
+                steadyMaxGuardAlloc = f.GuardAllocatedBytes;
+        }
+
+        var maxRebindsInStage = 0;
+        foreach (var kv in _v2RebindsByRule)
+        {
+            if (kv.Value > maxRebindsInStage)
+                maxRebindsInStage = kv.Value;
+        }
+
+        var quantizer = _packetQuantizer;
+        var executor = _v2Executor;
+        return new V2UltimateSimulationReport(
+            BaseReport: baseReport,
+            LaggedTruthHitCount: _v2LaggedHits.Count,
+            LaggedTruthHits: _v2LaggedHits.ToArray(),
+            StillnessViolationCount: _v2StillnessViolations,
+            FacingViolationCount: _v2FacingViolations,
+            NonPonrJobDisruptionCount: _v2NonPonrJobDisruptions,
+            SprintReservationViolationCount: _v2SprintReservationViolations,
+            SprintTriggerCount: _v2SprintTriggerFrames.Count,
+            SprintTriggerFrames: _v2SprintTriggerFrames.ToArray(),
+            MaxRebindsInSingleStage: maxRebindsInStage,
+            TotalRebinds: _v2TotalRebinds,
+            ContinuousBandReprojectionCount: _v2ContinuousReprojectionCount,
+            AverageGuardMicroseconds: guardSamples > 0 ? (double)totalGuardUs / guardSamples : 0d,
+            MaxGuardMicroseconds: maxGuardUs,
+            SteadyStateMaxGuardAllocatedBytes: steadyMaxGuardAlloc,
+            TotalPositionPacketsSent: quantizer?.TotalPacketsSent ?? 0,
+            Periodic10HzPackets: quantizer?.Periodic10HzPacketCount ?? 0,
+            StopFlushPackets: quantizer?.StopFlushPacketCount ?? 0,
+            SharpTurnFlushPackets: quantizer?.SharpTurnFlushPacketCount ?? 0,
+            MaxObservedPositionLagYalms: quantizer?.MaxObservedPositionLagYalms ?? 0f,
+            CompletedAsyncSolves: executor?.CompletedSolveCount ?? 0L,
+            PreemptedAsyncSolves: executor?.PreemptedSolveCount ?? 0L,
+            RecordedReturnAnchorXZ: _v2RecordedReturnAnchor,
+            ReturnLandingErrorYalms: _v2ReturnLandingError,
+            V2Frames: _v2Frames.ToArray());
+    }
 
     /// <summary>启动前往指定 3D 目标点的宏观 Navex 导航。</summary>
     public bool StartMacroNavigation(Vector3 destination, float toleranceYalms = 0.35f)
@@ -431,10 +1035,35 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         }
 
         var nowSec = NowSec;
+        var frameIdxBefore = _frames.Count;
         var queriesBefore = Navigation.SpatialQueryCount;
+
+        // v2 模式：首帧记录初始 10Hz 位置包，使滞后真值查询在 t=0 起有有效基线。
+        if (_useV2UltimatePipeline && _packetQuantizer is not null && _packetQuantizer.TotalPacketsSent == 0)
+        {
+            var initPos = World.Player.PositionYalms;
+            _packetQuantizer.RecordClientSample(
+                World.MonotonicTimeMs,
+                new Vector2(initPos.X, initPos.Z),
+                World.Player.FacingRadians,
+                World.Player.IsMoving);
+        }
 
         // 1. 驱动真实 CombatRoutineService 单帧（同步触发 ITrustCombatFrameConsumer.OnCombatFrame）。
         CombatService.ProcessFrame(_hotkeys, _timeline, _dispatcher);
+
+        var v2SprintTriggeredThisFrame = false;
+        if (_useV2UltimatePipeline)
+        {
+            var curSprintUses = World.UsedActionCount(SharedCombatFacts.SprintActionId);
+            if (curSprintUses > _v2PrevSprintUseCount)
+            {
+                v2SprintTriggeredThisFrame = true;
+                _v2PrevSprintUseCount = curSprintUses;
+                _v2SprintTriggerFrames.Add(frameIdxBefore);
+                ValidateV2SprintExecution(World.MonotonicTimeMs);
+            }
+        }
 
         var queriesThisFrame = Navigation.SpatialQueryCount - queriesBefore;
         var currentPos = World.Player.PositionYalms;
@@ -462,7 +1091,7 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         ObservePlayerCastLifecycle();
 
         // 4. 首帧精确 0y 质点受击判定（后续每帧在步尾推进后统一判定一次，避免同时间戳重复记账）。
-        if (_frames.Count == 0)
+        if (!_useV2UltimatePipeline && _frames.Count == 0)
             EvaluateScheduledHazardHits(nowSec, nowSec, currentPosXZ);
 
         var record = new AvoidanceFrameRecord(
@@ -491,7 +1120,25 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
             DualWriteViolation: dualWrite);
         _frames.Add(record);
 
+        if (_useV2UltimatePipeline)
+        {
+            _v2Frames.Add(new V2FrameTelemetry(
+                FrameIndex: frameIdxBefore,
+                TimeMs: World.MonotonicTimeMs,
+                Position3D: currentPos,
+                FacingRad: World.Player.FacingRadians,
+                ActivePlanGeneration: _v2LastActivePlanGen,
+                GuardReason: _v2LastGuardReason,
+                GuardMicroseconds: _v2LastGuardUs,
+                GuardAllocatedBytes: _v2LastGuardAllocBytes,
+                SprintTriggeredThisFrame: v2SprintTriggeredThisFrame,
+                ReboundThisFrame: _v2LastFrameRebound,
+                SelfSlotIndex: _v2LastSelfSlotIndex,
+                UsedContinuousBandReprojection: _v2LastUsedContinuousReproj));
+        }
+
         // 5. 推进模拟世界（驱动 MockMemApiMovement.Step 积分、玩家与 NPC 读条推进）。
+        var prevMsForAdvance = World.MonotonicTimeMs;
         var prevSecForAdvance = nowSec;
         World.Advance(stepMs);
 
@@ -508,7 +1155,13 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         _navAdapter.TickFrame();
 
         // 8. 步尾补充核验：读条完成/打断、敌方读条到期 0y 质点结算、走廊越界与位移极值。
+        var afterAdvanceMs = World.MonotonicTimeMs;
         var afterAdvanceSec = NowSec;
+        if (_useV2UltimatePipeline)
+        {
+            ProcessV2ServerTruthPhysics(prevSecForAdvance, afterAdvanceSec);
+        }
+
         var afterPos = World.Player.PositionYalms;
         var afterPosXZ = new Vector2(afterPos.X, afterPos.Z);
         var afterDisp = Vector2.Distance(
@@ -521,8 +1174,21 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
             _outOfBoundsViolations++;
 
         ObservePlayerCastLifecycle();
-        EvaluateSettledHostileCasts(afterAdvanceSec, afterPosXZ);
-        EvaluateScheduledHazardHits(prevSecForAdvance, afterAdvanceSec, afterPosXZ);
+        if (_useV2UltimatePipeline)
+        {
+            _packetQuantizer!.RecordClientSample(
+                afterAdvanceMs,
+                afterPosXZ,
+                World.Player.FacingRadians,
+                World.Player.IsMoving);
+            EvaluateV2LaggedTruthChecks(prevMsForAdvance, afterAdvanceMs, prevSecForAdvance, afterAdvanceSec);
+        }
+        else
+        {
+            EvaluateSettledHostileCasts(afterAdvanceSec, afterPosXZ);
+            EvaluateScheduledHazardHits(prevSecForAdvance, afterAdvanceSec, afterPosXZ);
+        }
+
         _prevTimeSec = afterAdvanceSec;
 
         return record;
@@ -604,6 +1270,12 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
     /// </summary>
     public void OnCombatFrame(in CombatFrame frame, bool isCombatPaused, bool isCombatStopped)
     {
+        if (_useV2UltimatePipeline)
+        {
+            OnCombatFrameV2(in frame, isCombatPaused, isCombatStopped);
+            return;
+        }
+
         var nowSec = frame.Header.SampledAtMs / 1000f;
         var playerPos3D = frame.Player.PositionYalms ?? World.Player.PositionYalms;
         var playerXZ = new Vector2(playerPos3D.X, playerPos3D.Z);
@@ -799,8 +1471,1470 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
     /// <summary>释放战斗服务与已装载的测试循环。</summary>
     public void Dispose()
     {
+        _v2Executor?.Dispose();
         _installedRotation.Dispose();
         CombatService.Dispose();
+    }
+
+    // ==================== v2 绝本编排仿真帧管线与滞后真值校验 ====================
+
+    private void OnCombatFrameV2(in CombatFrame frame, bool isCombatPaused, bool isCombatStopped)
+    {
+        _ = isCombatPaused;
+        _ = isCombatStopped;
+
+        var nowMs = frame.Header.SampledAtMs;
+        var nowSec = nowMs / 1000f;
+        var playerPos3D = frame.Player.PositionYalms ?? World.Player.PositionYalms;
+        var playerXZ = new Vector2(playerPos3D.X, playerPos3D.Z);
+        var playerFacing = frame.Player.FacingRadians ?? World.Player.FacingRadians;
+        var moveSpeed = Movement.GetMovementSpeed() ?? SolverConfig.DefaultPlayerSpeedYalmsPerSec;
+
+        if (_v2HasPrevPlayerXZ)
+        {
+            var dt = nowSec - _prevTimeSec;
+            _v2CurrentPlayerVelXZ = dt > 1e-4f ? (playerXZ - _v2PrevPlayerXZ) / dt : Vector2.Zero;
+        }
+        else
+        {
+            _v2HasPrevPlayerXZ = true;
+            _v2CurrentPlayerVelXZ = Vector2.Zero;
+        }
+
+        _v2PrevPlayerXZ = playerXZ;
+
+        var arena = FixedArena ?? ArenaBounds.CreateCircle(BossOrigin, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+
+        // 1. 提取队友运动学与 8 人编排成员快照。
+        var allyCount = ExtractAllies(in frame, _allyBuffer);
+        var alliesSpan = _allyBuffer.AsSpan(0, allyCount);
+        Kinematics.Update(alliesSpan, BossOrigin, nowSec);
+        _lastPartyMode = PartyPlayMode.HumanPartyMode;
+
+        var poseCount = BuildV2PartyPosesAndMembers(in frame, playerXZ, playerFacing, moveSpeed);
+
+        // 2. 极薄剧本原语发射 + Downlink 延迟后的 ActionEffect 即时穿尾解封。
+        var choreoBuf = _choreographyBuffer!;
+        choreoBuf.Clear();
+        _choreographyScript!.EmitChoreography(in frame, ActivePhaseId, choreoBuf);
+        var newActionEffectDelivered = DeliverDueV2ActionEffects(nowMs, choreoBuf);
+
+        // 3. Layer 1 因果剧本图展开。
+        var strategy = _activeStrategyProfile!;
+        var graph = _activeGraph!;
+        _graphBuilder!.Build(
+            choreoBuf,
+            strategy,
+            _v2PartyPosesBuffer.AsSpan(0, poseCount),
+            LatencyBudget,
+            nowSec,
+            BossOrigin,
+            graph);
+
+        // 4. Layer 2 8 人组合槽位求解与防震荡重绑定。
+        _v2LastFrameRebound = false;
+        _v2LastUsedContinuousReproj = false;
+        var hasSlotResult = false;
+        SlotSolveResult slotResult = default;
+        var solvedSlotRuleStageIndex = -1;
+        uint solvedSlotRuleId = 0u;
+
+        var activeSlotRuleIdx = FindActiveSlotRuleIndex(graph, nowSec);
+        if (activeSlotRuleIdx >= 0)
+        {
+            ref readonly var rule = ref graph.SlotRules[activeSlotRuleIdx];
+            var exitMargin = LatencyBudget.ComputeExitMarginSec((_v2ContinuousRunStageMask & (1u << rule.StageIndex)) == 0);
+            slotResult = _slotSolver!.Solve(
+                in rule,
+                strategy,
+                _v2SlotMembersBuffer.AsSpan(0, poseCount),
+                nowSec,
+                exitMargin,
+                graph.CoupledConstraints.AsSpan(0, graph.CoupledConstraintCount));
+            hasSlotResult = slotResult.AssignmentCount > 0 && slotResult.SelfSlotIndex >= 0;
+            solvedSlotRuleStageIndex = rule.StageIndex;
+            solvedSlotRuleId = rule.RuleId;
+            _v2LastSelfSlotIndex = slotResult.SelfSlotIndex;
+
+            if (slotResult.DidRebindSelf && slotResult.RebindReason != SlotRebindReason.InitialAssignment)
+            {
+                _v2LastFrameRebound = true;
+                _v2TotalRebinds++;
+                _v2RebindsByRule[solvedSlotRuleId] = slotResult.TotalSelfRebindsInRule;
+            }
+
+            if (slotResult.UsedContinuousBandReprojection)
+            {
+                _v2LastUsedContinuousReproj = true;
+                _v2ContinuousReprojectionCount++;
+            }
+        }
+        else
+        {
+            _v2LastSelfSlotIndex = -1;
+        }
+
+        // 5. 63.0s 跨阶段时间轴疾跑预留评估。
+        var sprintCdMs = World.GetCooldownMs(SharedCombatFacts.SprintActionId);
+        var sprintBuffRemSec = ReadStatusRemainingSec(in frame, frame.Player.ObjectId, SharedCombatFacts.SprintStatusId);
+        var hasAntiKb = ReadAntiKnockbackStatus(in frame, out var antiKbRemSec);
+        var hintCount = CollectV2SprintWindowHints(graph, strategy, nowSec);
+        var phaseState = TimelinePhaseStateOverride ?? new TimelinePhaseState(ActivePhaseId, nowMs, 0);
+        IReadOnlyList<SprintWindowHint>? hintsArg = hintCount > 0 ? new ArraySegment<SprintWindowHint>(_v2SprintHintsBuffer, 0, hintCount) : (IReadOnlyList<SprintWindowHint>?)null;
+        _v2LastReservationState = _sprintReservationAdvisor!.Evaluate(
+            TimelineSchedule,
+            phaseState,
+            nowMs,
+            sprintCdMs,
+            hintsArg);
+
+        // 6. 收集客户端可见危险原语（严格执行 Downlink 75ms 延迟）与禁止朝向弧/静止窗。
+        var visibleHazardCount = CollectV2VisibleHazards(graph, nowMs, nowSec);
+        var forbiddenArcCount = CollectV2ForbiddenArcs(graph, playerXZ, nowSec);
+        var activeStillness = ResolveV2StillnessWindow(graph, nowSec);
+
+        // 7. 构造多阶段问题规约并按 P0 / 20Hz 节拍提交至确定性虚拟延迟执行器。
+        var isCasting = frame.Player.IsCasting == true && frame.Player.CastActionId is > 0;
+        var castRemSec = isCasting && frame.Player.CastRemainingMs is > 0 and var cRem ? cRem / 1000f : 0f;
+        var gcdRemSec = World.GetRemainingGCDMs() * 0.001f;
+        var animLockRemSec = World.AnimationLock;
+
+        var shouldSubmit = _v2LastSubmitMs == long.MinValue
+            || _v2LastFrameRebound
+            || newActionEffectDelivered
+            || (nowMs - _v2LastSubmitMs) >= _v2PeriodicSubmitIntervalMs;
+
+        if (shouldSubmit)
+        {
+            var priority = (_v2LastFrameRebound || newActionEffectDelivered)
+                ? ComputeTriggerPriority.P0Critical
+                : ComputeTriggerPriority.P2Periodic;
+
+            PopulateV2MultiStageProblem(
+                graph,
+                arena,
+                playerXZ,
+                playerFacing,
+                moveSpeed,
+                isCasting,
+                castRemSec,
+                gcdRemSec,
+                animLockRemSec,
+                sprintCdMs * 0.001f,
+                sprintBuffRemSec,
+                hasAntiKb,
+                antiKbRemSec,
+                activeStillness,
+                visibleHazardCount,
+                forbiddenArcCount,
+                hasSlotResult,
+                in slotResult,
+                solvedSlotRuleStageIndex,
+                nowSec,
+                frame.Player.ObjectId);
+
+            _v2Executor!.SubmitMultiStage(_v2Problem, priority, nowMs, nowSec);
+            _v2LastSubmitMs = nowMs;
+        }
+
+        // 8. 消费已到达虚拟交付时刻的最新方案并执行主线程同步实时护栏（严格测量 0 B 分配与微秒耗时）。
+        var hasDeliveredPlan = _v2Executor!.TryConsumeLatestPlan(out var newlyDeliveredPlan);
+
+        var guardInput = new RealtimeGuardInput
+        {
+            CurrentEpoch = _v2Executor.CurrentEpoch,
+            SampledAtMs = nowMs,
+            NowSec = nowSec,
+            SelfPositionXZ = playerXZ,
+            SelfFacingRad = playerFacing,
+            MoveSpeedYalmsPerSec = moveSpeed,
+            IsCasting = isCasting,
+            RemainingCastSec = castRemSec,
+            SlidecastWindowActive = isCasting && castRemSec <= (SimulatedCombatWorld.SlidecastWindowMs / 1000f),
+            HasObservedAntiKnockbackImmunity = hasAntiKb,
+            AntiKnockbackImmunityRemainingSec = antiKbRemSec,
+            StillnessWindow = activeStillness,
+            LatencyBudget = LatencyBudget,
+            WalkableDomain = domain,
+            Goal = hasSlotResult ? GoalSpec.CreatePointAnchor(slotResult.EffectiveTargetXZ, 2.5f) : GoalSpec.None()
+        };
+
+        var guardAllocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var guardDecision = _realtimeGuard!.Evaluate(
+            in guardInput,
+            _v2VisibleHazardsBuffer.AsSpan(0, visibleHazardCount),
+            _v2ForbiddenArcsBuffer.AsSpan(0, forbiddenArcCount),
+            hasDeliveredPlan ? newlyDeliveredPlan : null,
+            _computeClock);
+        var guardAllocBytes = GC.GetAllocatedBytesForCurrentThread() - guardAllocBefore;
+
+        _v2LastGuardAllocBytes = guardAllocBytes;
+        _v2LastGuardUs = guardDecision.ElapsedMicroseconds;
+        _v2LastGuardReason = guardDecision.Reason;
+        _v2LastActivePlanGen = guardDecision.ActivePlanGeneration;
+        _lastHotPathAllocatedBytes = guardAllocBytes;
+
+        // 若护栏触发回退或请求重排，立即下发一次 P0 抢占提交（不阻塞当前帧护栏输出）。
+        if (guardDecision.RequestReplan && nowMs > _v2LastSubmitMs)
+        {
+            PopulateV2MultiStageProblem(
+                graph,
+                arena,
+                playerXZ,
+                playerFacing,
+                moveSpeed,
+                isCasting,
+                castRemSec,
+                gcdRemSec,
+                animLockRemSec,
+                sprintCdMs * 0.001f,
+                sprintBuffRemSec,
+                hasAntiKb,
+                antiKbRemSec,
+                activeStillness,
+                visibleHazardCount,
+                forbiddenArcCount,
+                hasSlotResult,
+                in slotResult,
+                solvedSlotRuleStageIndex,
+                nowSec,
+                frame.Player.ObjectId);
+            _v2Executor.SubmitMultiStage(_v2Problem, guardDecision.ReplanPriority, nowMs, nowSec);
+            _v2LastSubmitMs = nowMs;
+        }
+
+        // 9. 应用朝向锁定（凝视背对 / Return 定身前锁向 / 强制移动锁向）。
+        if (guardDecision.HasFacingLock)
+        {
+            var desiredFacing = SyncRealtimeGuard.WrapAngleRad(guardDecision.LockedFacingRad);
+            if (MathF.Abs(SyncRealtimeGuard.WrapAngleRad(desiredFacing - World.Player.FacingRadians)) > 1e-3f)
+            {
+                World.SetPlayer(World.Player with { FacingRadians = desiredFacing });
+            }
+        }
+
+        // 10. 发布 WorldHints（透传 SuppressActions / SuppressTargetFacingActions / HoldCasts / ForceCancelCast）。
+        var syntheticSolveResult = new SolverResult
+        {
+            Tier = guardDecision.GuardFallbackActive ? SolveTier.L0Analytic : SolveTier.L1CoarseSipp,
+            NeedsMove = guardDecision.NeedsMove,
+            TargetPoint = guardDecision.TargetPointXZ,
+            NextWaypoint = guardDecision.TargetPointXZ,
+            HasSippWait = guardDecision.IsWaiting,
+            MustInterruptCast = guardDecision.ForceCancelCast,
+            WantSprint = guardDecision.WantSprint,
+            WantAntiKnockback = guardDecision.WantAntiKnockback,
+            TimeUntilMandatoryMoveSec = guardDecision.NeedsMove ? 0f : float.PositiveInfinity,
+            ElapsedMicroseconds = guardDecision.ElapsedMicroseconds
+        };
+        var hintsCtx = new TrustSolverHintsContext
+        {
+            SampledAtMs = nowMs,
+            IsMovingToSafety = guardDecision.NeedsMove && !guardDecision.IsWaiting,
+            KnockbackLeadMs = 3_000,
+            RaidwideLeadMs = 5_000,
+            TankBusterLeadMs = 5_000,
+            SuppressActions = guardDecision.SuppressActions,
+            SuppressTargetFacingActions = guardDecision.SuppressTargetFacingActions,
+            ImminentSpecialMode = guardDecision.ImminentSpecialMode,
+            ForbiddenDirectionsActive = guardDecision.ForbiddenDirectionsActive,
+            HasActiveModule = true
+        };
+        var hintsOutput = TrustSolverHintsAdapter.Convert(in syntheticSolveResult, in hintsCtx);
+        HintsChannel.Publish(in hintsOutput, nowMs);
+
+        // 11. 驱动单一运动主权仲裁器（静止急停立即断输入触发 StopFlush）。
+        MicroMovementRequest microReq;
+        if (guardDecision.Reason == RealtimeGuardReason.StillnessEmergencyStop || guardDecision.IsWaiting || !guardDecision.NeedsMove)
+        {
+            if (Movement.IsOverrideActive)
+                Movement.Stop();
+            microReq = MicroMovementRequest.None;
+        }
+        else
+        {
+            var moveTargetXZ = guardDecision.TargetPointXZ;
+            var distToTarget = Vector2.Distance(playerXZ, moveTargetXZ);
+            if (distToTarget <= Arbiter.ArrivalDeadbandYalms && guardDecision.DesiredVelocityXZ.LengthSquared() > 1e-4f)
+            {
+                var velDir = Vector2.Normalize(guardDecision.DesiredVelocityXZ);
+                moveTargetXZ = playerXZ + (velDir * (Arbiter.ArrivalDeadbandYalms + 0.35f));
+                if (!arena.IsUnbounded)
+                    moveTargetXZ = arena.ClampInside(moveTargetXZ, applyPlayerInset: true);
+            }
+
+            microReq = new MicroMovementRequest(
+                IsActive: true,
+                HasActiveHazard: visibleHazardCount > 0 || graph.ActiveStageCount > 0,
+                TargetPoint3D: new Vector3(moveTargetXZ.X, playerPos3D.Y, moveTargetXZ.Y));
+        }
+
+        var arbiterDecision = Arbiter.Update(playerPos3D, in microReq, MacroMovementRequest.None, nowSec);
+
+        // 12. 真实走 CombatRoutineService.RequestSprintScheduled（遵守 63s 预留与 RDM 1249 / NIN 496 职业护栏）。
+        _v2LastHadDisruptiveStatus = SprintJobGuardrails.HasDisruptiveStatus(in frame);
+        if (guardDecision.Reason != RealtimeGuardReason.StillnessEmergencyStop && !guardDecision.SuppressActions)
+        {
+            TrySubmitV2ScheduledSprint(nowMs, nowSec, sprintCdMs, sprintBuffRemSec, in guardDecision);
+        }
+
+        _lastSolverResult = syntheticSolveResult;
+        _lastArbiterDecision = arbiterDecision;
+        _lastHintsOutput = hintsOutput;
+        if (guardDecision.IsWaiting)
+            _sawSippWait = true;
+    }
+
+    private int BuildV2PartyPosesAndMembers(in CombatFrame frame, Vector2 playerXZ, float playerFacing, float playerSpeed)
+    {
+        var count = 0;
+        var playerId = frame.Player.ObjectId;
+        var selfMeta = FindPartyMeta(playerId);
+
+        _v2PartyPosesBuffer[count] = new TacticalAllyPose
+        {
+            EntityId = playerId,
+            PositionXZ = playerXZ,
+            VelocityXZ = _v2CurrentPlayerVelXZ,
+            FacingRad = playerFacing,
+            PartyPosition = selfMeta?.PartyPosition ?? PartyPosition.D1,
+            Role = selfMeta?.Role ?? World.Player.Role ?? JobRole.MeleeDps,
+            IsAlive = frame.Player.IsDead != true,
+            IsIncapacitated = false,
+            IsCasting = frame.Player.IsCasting == true,
+            IsNpcBuddy = false
+        };
+        _v2SlotMembersBuffer[count] = new SlotMemberState
+        {
+            EntityId = playerId,
+            PartyPosition = selfMeta?.PartyPosition ?? PartyPosition.D1,
+            Role = selfMeta?.Role ?? World.Player.Role ?? JobRole.MeleeDps,
+            PositionXZ = playerXZ,
+            VelocityXZ = _v2CurrentPlayerVelXZ,
+            IsAlive = frame.Player.IsDead != true,
+            IsIncapacitated = false,
+            MoveSpeedYalmsPerSec = playerSpeed,
+            Symbol = selfMeta?.Symbol ?? PairSymbol.None,
+            GroupTag = selfMeta?.GroupTag ?? SlotGroupTag.None,
+            DynamicRank = selfMeta?.DynamicRank ?? 0,
+            PartnerEntityId = selfMeta?.PartnerEntityId ?? 0UL,
+            IsSelf = true
+        };
+        count++;
+
+        var party = frame.Party.Span;
+        for (var i = 0; i < party.Length && count < TacticalInputSlot.MaxAllies; i++)
+        {
+            ref readonly var m = ref party[i];
+            if (m.ObjectId == 0 || m.ObjectId == playerId || m.PositionYalms is not { } pos3)
+                continue;
+
+            var posXZ = new Vector2(pos3.X, pos3.Z);
+            var velXZ = Kinematics.TryGetKinematics(m.ObjectId, out var kin) ? kin.Velocity : Vector2.Zero;
+            var meta = FindPartyMeta(m.ObjectId);
+            var isAlive = m.IsDead != true && (meta?.IsAlive ?? true);
+
+            _v2PartyPosesBuffer[count] = new TacticalAllyPose
+            {
+                EntityId = m.ObjectId,
+                PositionXZ = posXZ,
+                VelocityXZ = velXZ,
+                FacingRad = meta?.FacingRad ?? 0f,
+                PartyPosition = meta?.PartyPosition ?? PartyPosition.None,
+                Role = meta?.Role ?? m.Role ?? JobRole.MeleeDps,
+                IsAlive = isAlive,
+                IsIncapacitated = meta?.IsIncapacitated ?? false,
+                IsCasting = false,
+                IsNpcBuddy = m.IsNpcBuddy
+            };
+            _v2SlotMembersBuffer[count] = new SlotMemberState
+            {
+                EntityId = m.ObjectId,
+                PartyPosition = meta?.PartyPosition ?? PartyPosition.None,
+                Role = meta?.Role ?? m.Role ?? JobRole.MeleeDps,
+                PositionXZ = posXZ,
+                VelocityXZ = velXZ,
+                IsAlive = isAlive,
+                IsIncapacitated = meta?.IsIncapacitated ?? false,
+                MoveSpeedYalmsPerSec = meta?.MoveSpeedYalmsPerSec ?? 6.0f,
+                Symbol = meta?.Symbol ?? PairSymbol.None,
+                GroupTag = meta?.GroupTag ?? SlotGroupTag.None,
+                DynamicRank = meta?.DynamicRank ?? 0,
+                PartnerEntityId = meta?.PartnerEntityId ?? 0UL,
+                IsSelf = false
+            };
+            count++;
+        }
+
+        return count;
+    }
+
+    private V2PartyMemberMeta? FindPartyMeta(ulong entityId)
+    {
+        for (var i = 0; i < _v2PartyMeta.Count; i++)
+        {
+            if (_v2PartyMeta[i].EntityId == entityId)
+                return _v2PartyMeta[i];
+        }
+
+        return null;
+    }
+
+    private bool DeliverDueV2ActionEffects(long nowMs, ChoreographySubmissionBuffer buffer)
+    {
+        var anyNew = false;
+        for (var i = 0; i < _v2ActionEffectConfirmations.Count; i++)
+        {
+            var item = _v2ActionEffectConfirmations[i];
+            if (nowMs < item.ClientVisibleAtMs)
+                continue;
+
+            if (!item.Delivered)
+            {
+                item.Delivered = true;
+                anyNew = true;
+            }
+
+            buffer.ConfirmTrailingWaveActionEffect(item.RuleId, item.WaveIndex, item.ServerResolvedAtSec);
+            for (var h = 0; h < _v2TruthHazards.Count; h++)
+            {
+                var th = _v2TruthHazards[h];
+                if (th.Spec.TrailingRuleId == item.RuleId && th.Spec.TrailingWaveIndex == item.WaveIndex)
+                {
+                    th.ConfirmedByActionEffect = true;
+                    th.ActionEffectConfirmedAtSec = item.ServerResolvedAtSec;
+                }
+            }
+        }
+
+        return anyNew;
+    }
+
+    private static int FindActiveSlotRuleIndex(ChoreographyGraph graph, float nowSec)
+    {
+        var bestIdx = -1;
+        var bestResolve = float.PositiveInfinity;
+        for (var i = 0; i < graph.SlotRuleCount; i++)
+        {
+            ref readonly var rule = ref graph.SlotRules[i];
+            if (rule.ResolveAtSec < nowSec - 0.05f)
+                continue;
+            if (rule.ActivateAtSec <= nowSec + 0.50f && rule.ResolveAtSec < bestResolve)
+            {
+                bestResolve = rule.ResolveAtSec;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx < 0)
+        {
+            for (var i = 0; i < graph.SlotRuleCount; i++)
+            {
+                ref readonly var rule = ref graph.SlotRules[i];
+                if (rule.ResolveAtSec >= nowSec - 0.05f && rule.ResolveAtSec < bestResolve)
+                {
+                    bestResolve = rule.ResolveAtSec;
+                    bestIdx = i;
+                }
+            }
+        }
+
+        return bestIdx;
+    }
+
+    private int CollectV2SprintWindowHints(ChoreographyGraph graph, StrategyProfile strategy, float nowSec)
+    {
+        var count = 0;
+        for (var i = 0; i < graph.SprintWindowCount && count < _v2SprintHintsBuffer.Length; i++)
+        {
+            ref readonly var sw = ref graph.SprintWindows[i];
+            if (sw.WindowEndSec < nowSec)
+                continue;
+            if (!sw.IsMandatory && sw.Priority != SprintDirectivePriority.MandatoryHard)
+                continue;
+
+            _v2SprintHintsBuffer[count++] = sw.ToSprintWindowHint();
+        }
+
+        if (strategy.SprintWindows is { Count: > 0 })
+        {
+            for (var i = 0; i < strategy.SprintWindows.Count && count < _v2SprintHintsBuffer.Length; i++)
+            {
+                var dto = strategy.SprintWindows[i];
+                if (dto is null || !dto.IsMandatory || dto.WindowEndSec < nowSec)
+                    continue;
+                _v2SprintHintsBuffer[count++] = dto.ToSprintWindowHint();
+            }
+        }
+
+        return count;
+    }
+
+    private int CollectV2VisibleHazards(ChoreographyGraph graph, long nowMs, float nowSec)
+    {
+        var count = 0;
+        var quantizer = _packetQuantizer!;
+
+        // 1. 先纳入剧本图展开的有效原语（已由 ActionEffect 确认解封且到时的穿尾波立即剔除）。
+        for (var i = 0; i < graph.PrimitiveCount && count < _v2VisibleHazardsBuffer.Length; i++)
+        {
+            ref readonly var item = ref graph.Primitives[i];
+            if (item.IsReleasedByActionEffect && nowSec >= item.SafeReentryAtSec)
+                continue;
+            if (item.Hazard.EndSec <= nowSec && (!item.IsTrailingWave || nowSec >= item.SafeReentryAtSec))
+                continue;
+
+            _v2VisibleHazardsBuffer[count++] = item.Hazard;
+        }
+
+        // 2. 纳入经 Downlink 75ms 延迟后对客户端可见的外置真值危险原语（按 ID 去重）。
+        for (var i = 0; i < _v2TruthHazards.Count && count < _v2VisibleHazardsBuffer.Length; i++)
+        {
+            var th = _v2TruthHazards[i];
+            var clientVisibleMs = quantizer.ComputeClientVisibleAtMs(th.Spec.ServerAnnouncedAtMs);
+            if (nowMs < clientVisibleMs)
+                continue;
+
+            if (th.ConfirmedByActionEffect && float.IsFinite(th.ActionEffectConfirmedAtSec) && nowSec >= th.ActionEffectConfirmedAtSec)
+                continue;
+
+            var h = th.Spec.TruthPrimitive;
+            if (h.EndSec <= nowSec && !th.Spec.ApplyServerTickJitter)
+                continue;
+            if (nowMs > th.EffectiveServerEndMs + 150L)
+                continue;
+
+            if (!ContainsHazardId(_v2VisibleHazardsBuffer.AsSpan(0, count), h.Id))
+                _v2VisibleHazardsBuffer[count++] = h;
+        }
+
+        return count;
+    }
+
+    private static bool ContainsHazardId(ReadOnlySpan<HazardPrimitive> hazards, uint id)
+    {
+        if (id == 0)
+            return false;
+        for (var i = 0; i < hazards.Length; i++)
+        {
+            if (hazards[i].Id == id)
+                return true;
+        }
+
+        return false;
+    }
+
+    private int CollectV2ForbiddenArcs(ChoreographyGraph graph, Vector2 playerXZ, float nowSec)
+    {
+        var count = 0;
+        for (var i = 0; i < graph.TemporalAnchorCount && count < _v2ForbiddenArcsBuffer.Length; i++)
+        {
+            ref readonly var ta = ref graph.TemporalAnchors[i];
+            if (!ta.HasGazeForbiddenArc || ta.GazeForbiddenArc.ExpireAtSec < nowSec)
+                continue;
+            _v2ForbiddenArcsBuffer[count++] = ta.GazeForbiddenArc;
+        }
+
+        for (var i = 0; i < graph.KinematicsOverrideCount && count < _v2ForbiddenArcsBuffer.Length; i++)
+        {
+            ref readonly var ko = ref graph.KinematicsOverrides[i];
+            if (ko.Spec.Kind != KinematicsOverrideKind.GazeAway || ko.Spec.EndSec < nowSec)
+                continue;
+            var halfAngle = ko.Spec.GazeHalfAngleRad > 1e-3f ? ko.Spec.GazeHalfAngleRad : MathF.PI / 4f;
+            _v2ForbiddenArcsBuffer[count++] = ForbiddenFacingArc.FromGazeSource(
+                playerXZ,
+                ko.Spec.SourceOriginXZ,
+                halfAngle,
+                ko.Spec.StartSec,
+                ko.Spec.EndSec,
+                isReturnStun: false);
+        }
+
+        return count;
+    }
+
+    private static StillnessWindowSpec ResolveV2StillnessWindow(ChoreographyGraph graph, float nowSec)
+    {
+        StillnessWindowSpec chosen = default;
+        var earliestStart = float.PositiveInfinity;
+
+        for (var i = 0; i < graph.KinematicsOverrideCount; i++)
+        {
+            ref readonly var ko = ref graph.KinematicsOverrides[i];
+            if (ko.Spec.Kind is not (KinematicsOverrideKind.Stillness or KinematicsOverrideKind.Pyretic or KinematicsOverrideKind.DeepFreeze))
+                continue;
+            if (ko.Spec.StatusRemovedOrResolved && nowSec >= ko.Spec.StartSec)
+                continue;
+            if (nowSec > ko.FallbackReleaseSec + 0.10f)
+                continue;
+
+            if (ko.Spec.StartSec < earliestStart)
+            {
+                earliestStart = ko.Spec.StartSec;
+                var mode = ko.Spec.Kind switch
+                {
+                    KinematicsOverrideKind.Pyretic => WorldSpecialMode.Pyretic,
+                    KinematicsOverrideKind.DeepFreeze => WorldSpecialMode.Freezing,
+                    _ => WorldSpecialMode.NoMovement
+                };
+                chosen = new StillnessWindowSpec
+                {
+                    IsActive = true,
+                    Mode = mode,
+                    StartSec = ko.Spec.StartSec,
+                    ScheduledEndSec = ko.Spec.EndSec,
+                    StatusRemovedOrResolved = ko.Spec.StatusRemovedOrResolved
+                };
+            }
+        }
+
+        return chosen;
+    }
+
+    private void PopulateV2MultiStageProblem(
+        ChoreographyGraph graph,
+        ArenaBounds arena,
+        Vector2 playerXZ,
+        float playerFacing,
+        float moveSpeed,
+        bool isCasting,
+        float castRemSec,
+        float gcdRemSec,
+        float animLockRemSec,
+        float sprintCdRemSec,
+        float sprintBuffRemSec,
+        bool hasAntiKb,
+        float antiKbRemSec,
+        StillnessWindowSpec activeStillness,
+        int visibleHazardCount,
+        int forbiddenArcCount,
+        bool hasSlotResult,
+        in SlotSolveResult slotResult,
+        int solvedSlotRuleStageIndex,
+        float nowSec,
+        ulong selfEntityId)
+    {
+        _v2Problem.Clear();
+        _v2Problem.NowSec = nowSec;
+
+        // 前向预测起算原点 t_commit = t_0 + T_hat_solve：优先从当前已承诺轨迹精确外推。
+        var estSec = _v2Executor!.EstimatedSolveLatencySec;
+        var originTimeSec = nowSec + estSec;
+        var originPosXZ = playerXZ;
+        if (_v2Executor.TryGetActivePlan(out var activePlan)
+            && activePlan.EvaluateAt(originTimeSec, out var originSample)
+            && Vector2.Distance(originSample.PositionXZ, playerXZ) <= 0.60f
+            && !(isCasting && castRemSec > (SimulatedCombatWorld.SlidecastWindowMs / 1000f)))
+        {
+            originPosXZ = originSample.PositionXZ;
+        }
+        else if (!isCasting || castRemSec <= (SimulatedCombatWorld.SlidecastWindowMs / 1000f))
+        {
+            var ext = playerXZ + (_v2CurrentPlayerVelXZ * estSec);
+            originPosXZ = arena.IsUnbounded ? ext : arena.ClampInside(ext, applyPlayerInset: true);
+        }
+
+        _v2Problem.SolveOriginTimeSec = originTimeSec;
+        _v2Problem.StartPositionXZ = originPosXZ;
+        _v2Problem.StartVelocityXZ = _v2CurrentPlayerVelXZ;
+        _v2Problem.StartFacingRad = playerFacing;
+        _v2Problem.NormalMoveSpeedYalmsPerSec = 6.0f;
+        _v2Problem.SprintMoveSpeedYalmsPerSec = 7.8f;
+        _v2Problem.IsCasting = isCasting;
+        _v2Problem.RemainingCastSec = castRemSec;
+        _v2Problem.SlidecastWindowActive = isCasting && castRemSec <= (SimulatedCombatWorld.SlidecastWindowMs / 1000f);
+        _v2Problem.GcdRemainingSec = gcdRemSec;
+        _v2Problem.AnimationLockRemainingSec = animLockRemSec;
+        _v2Problem.SprintCooldownRemainingSec = sprintCdRemSec;
+        _v2Problem.SprintBuffRemainingSec = sprintBuffRemSec;
+        _v2Problem.SprintDurationSec = 10.0f;
+        _v2Problem.SprintReservedByTimeline = _v2LastReservationState.IsReservedForUpcomingMechanic;
+        _v2Problem.NextMandatorySprintInSec = _v2LastReservationState.NextMandatoryWindowInMs is { } nextMs
+            ? nextMs / 1000f
+            : float.PositiveInfinity;
+        _v2Problem.IsDegradePlanRequired = _v2LastReservationState.IsDegradePlanRequired;
+        _v2Problem.HasObservedAntiKnockbackImmunity = hasAntiKb;
+        _v2Problem.AntiKnockbackImmunityRemainingSec = antiKbRemSec;
+        _v2Problem.Arena = arena;
+        _v2Problem.LatencyBudget = LatencyBudget;
+        _v2Problem.SolverConfig = SolverConfig;
+        _v2Problem.GlobalStillnessWindow = activeStillness;
+
+        // 填充可见危险原语并标记已实测 ActionEffect 解封的位图。
+        var hc = Math.Min(visibleHazardCount, MultiStagePlanProblem.MaxHazards);
+        ulong confirmedMask = 0UL;
+        for (var i = 0; i < hc; i++)
+        {
+            var h = _v2VisibleHazardsBuffer[i];
+            _v2Problem.Hazards[i] = h;
+            if (IsHazardConfirmedByActionEffect(graph, h.Id))
+                confirmedMask |= 1UL << i;
+        }
+
+        _v2Problem.HazardCount = hc;
+        _v2Problem.ActionEffectConfirmedHazardMask = confirmedMask;
+
+        // 填充全局凝视禁止弧。
+        var ac = Math.Min(forbiddenArcCount, MultiStagePlanProblem.MaxForbiddenArcs);
+        for (var i = 0; i < ac; i++)
+            _v2Problem.ForbiddenArcs[i] = _v2ForbiddenArcsBuffer[i];
+        _v2Problem.ForbiddenArcCount = ac;
+
+        // 填充动态连线距离带约束。
+        var tc = 0;
+        for (var i = 0; i < graph.CoupledConstraintCount && tc < MultiStagePlanProblem.MaxTethers; i++)
+        {
+            ref readonly var cc = ref graph.CoupledConstraints[i];
+            if (cc.Kind is not (CoupledConstraintKind.DistanceBand or CoupledConstraintKind.MinDistanceOnly or CoupledConstraintKind.MaxDistanceOnly))
+                continue;
+            if (cc.EntityAId != 0 && cc.EntityAId != selfEntityId)
+                continue;
+            if (cc.ResolveAtSec < nowSec - 0.05f)
+                continue;
+
+            var partnerPos = cc.StaticAnchorXZ;
+            var partnerVel = Vector2.Zero;
+            if (cc.EntityBId != 0 && TryFindPartyPose(cc.EntityBId, out var partnerPose))
+            {
+                partnerPos = partnerPose.PositionXZ;
+                partnerVel = partnerPose.VelocityXZ;
+            }
+
+            _v2Problem.Tethers[tc++] = new CoupledTetherSpec
+            {
+                TetherId = cc.RuleId,
+                PartnerEntityId = cc.EntityBId,
+                PartnerStartXZ = partnerPos,
+                PartnerVelocityXZ = partnerVel,
+                RefTimeSec = nowSec,
+                StartSec = cc.ActivateAtSec,
+                EndSec = cc.ResolveAtSec,
+                MinDistanceYalms = cc.MinDistanceYalms,
+                MaxDistanceYalms = cc.MaxDistanceYalms > 0f ? cc.MaxDistanceYalms : float.PositiveInfinity,
+                JitterMarginYalms = CoupledTetherSpec.DefaultJitterMarginYalms
+            };
+        }
+
+        _v2Problem.TetherCount = tc;
+
+        // 映射 Layer 1 活跃未过期的阶段到 MultiStagePlanProblem.Stages[0..m-1]。
+        Span<int> origToCompact = stackalloc int[ChoreographyGraph.MaxStages];
+        origToCompact.Fill(-1);
+        Span<int> compactToOrig = stackalloc int[MultiStagePlanProblem.MaxStages];
+        var stageCount = 0;
+
+        for (var s = 0; s < ChoreographyGraph.MaxStages && stageCount < MultiStagePlanProblem.MaxStages; s++)
+        {
+            ref readonly var node = ref graph.Stages[s];
+            if (!node.IsActive)
+                continue;
+            if (float.IsFinite(node.ResolveSec) && node.ResolveSec < nowSec - 0.05f)
+                continue;
+
+            origToCompact[s] = stageCount;
+            compactToOrig[stageCount] = s;
+            stageCount++;
+        }
+
+        // 若无剧本图阶段（但存在可见危险原语），自动降级构造单阶段。
+        if (stageCount == 0)
+        {
+            var latestEnd = nowSec + 1.0f;
+            ulong mask = 0UL;
+            for (var i = 0; i < hc; i++)
+            {
+                mask |= 1UL << i;
+                if (_v2Problem.Hazards[i].EndSec > latestEnd)
+                    latestEnd = _v2Problem.Hazards[i].EndSec;
+            }
+
+            var flags = (_v2ContinuousRunStageMask & 1u) == 0 ? StageFlags.StopAtStageAnchor : StageFlags.None;
+            if (activeStillness.IsActive)
+                flags |= StageFlags.HasStillnessWindow;
+
+            _v2Problem.Stages[0] = new StageSpec
+            {
+                StageIndex = 0,
+                StageId = 1u,
+                SnapSec = MathF.Max(originTimeSec + 0.5f, latestEnd - 0.25f),
+                ClearSec = MathF.Max(originTimeSec + 0.8f, latestEnd),
+                ActiveHazardMask = mask,
+                ActionEffectConfirmedMask = confirmedMask,
+                HasSlotAnchor = hasSlotResult,
+                SlotAnchorXZ = hasSlotResult ? slotResult.EffectiveTargetXZ : playerXZ,
+                SlotAnchorRadiusYalms = 0.5f,
+                SlotAnchorWeight = 3.0f,
+                ReturnAnchorStageIndex = -1,
+                StillnessWindow = activeStillness,
+                Flags = flags,
+                MinDwellSec = 0.35f
+            };
+            _v2Problem.StageCount = 1;
+            return;
+        }
+
+        for (var c = 0; c < stageCount; c++)
+        {
+            var origStage = compactToOrig[c];
+            ref readonly var node = ref graph.Stages[origStage];
+            var snapSec = float.IsFinite(node.ResolveSec) ? MathF.Max(originTimeSec + 0.15f, node.ResolveSec) : originTimeSec + 1.0f;
+            var clearSec = snapSec + 0.30f;
+
+            var flags = (_v2ContinuousRunStageMask & (1u << origStage)) == 0
+                ? StageFlags.StopAtStageAnchor
+                : StageFlags.None;
+
+            var hasAnchor = false;
+            var anchorXZ = Vector2.Zero;
+            var anchorRadius = 0.5f;
+            var anchorWeight = 3.5f;
+            sbyte returnAnchorStageIdx = -1;
+            KnockbackPreImage kb = default;
+            ForcedMarchSpec fm = default;
+            StillnessWindowSpec stStillness = default;
+            ForbiddenFacingArc stArc = default;
+            CrystalProtectionZone crystal = default;
+
+            if (hasSlotResult && origStage == solvedSlotRuleStageIndex)
+            {
+                hasAnchor = true;
+                anchorXZ = slotResult.EffectiveTargetXZ;
+                anchorWeight = 4.5f;
+            }
+
+            // 检查分身锚点映射。
+            for (var b = 0; b < graph.CloneBindingCount; b++)
+            {
+                ref readonly var cb = ref graph.CloneBindings[b];
+                if (cb.PlayerEntityId == selfEntityId && cb.StageIndex == origStage && cb.ProjectedKind == CloneProjectedMechanicKind.AnchorPosition && !hasAnchor)
+                {
+                    hasAnchor = true;
+                    anchorXZ = cb.ProjectedAnchorXZ;
+                    anchorWeight = 3.5f;
+                }
+            }
+
+            // 检查友方水晶保护禁区。
+            for (var ci = 0; ci < graph.CoupledConstraintCount; ci++)
+            {
+                ref readonly var cc = ref graph.CoupledConstraints[ci];
+                if (cc.Kind == CoupledConstraintKind.FriendlyExclusionMinkowski && cc.StageIndex == origStage)
+                {
+                    crystal = new CrystalProtectionZone
+                    {
+                        IsActive = true,
+                        CenterXZ = cc.StaticAnchorXZ,
+                        CrystalRadiusYalms = cc.ProtectedRadiusYalms,
+                        PlayerAoeRadiusYalms = cc.PlayerAoeRadiusYalms
+                    };
+                    flags |= StageFlags.HasAllyCrystalZone;
+                    break;
+                }
+            }
+
+            // 检查 Return 回返锚点约束。
+            for (var ti = 0; ti < graph.TemporalAnchorCount; ti++)
+            {
+                ref readonly var ta = ref graph.TemporalAnchors[ti];
+                if (ta.OwnerEntityId != 0 && ta.OwnerEntityId != selfEntityId)
+                    continue;
+
+                if (ta.PlacementStageIndex == origStage)
+                {
+                    flags |= StageFlags.HasReturnPlacement;
+                    if (!hasAnchor)
+                    {
+                        hasAnchor = true;
+                        anchorXZ = ta.EffectiveAnchorXZ;
+                        anchorRadius = ta.ToleranceYalms;
+                        anchorWeight = 2.5f;
+                    }
+                }
+
+                if (ta.ReturnStageIndex == origStage)
+                {
+                    flags |= StageFlags.HasReturnTrigger;
+                    var mappedPlace = ta.PlacementStageIndex < origToCompact.Length ? origToCompact[ta.PlacementStageIndex] : -1;
+                    if (mappedPlace >= 0 && mappedPlace < c)
+                    {
+                        returnAnchorStageIdx = (sbyte)mappedPlace;
+                    }
+                    else if (_v2RecordedReturnAnchor is { } recorded)
+                    {
+                        hasAnchor = true;
+                        anchorXZ = recorded;
+                        anchorWeight = 6.0f;
+                    }
+
+                    if (ta.HasGazeForbiddenArc)
+                    {
+                        stArc = ta.GazeForbiddenArc;
+                        flags |= StageFlags.HasForbiddenArc;
+                    }
+                }
+            }
+
+            // 检查运动学覆写（静止、凝视、击退、强移）。
+            for (var ki = 0; ki < graph.KinematicsOverrideCount; ki++)
+            {
+                ref readonly var ko = ref graph.KinematicsOverrides[ki];
+                if (ko.Spec.StageIndex != origStage)
+                    continue;
+                if (ko.Spec.TargetEntityId != 0 && ko.Spec.TargetEntityId != selfEntityId)
+                    continue;
+
+                switch (ko.Spec.Kind)
+                {
+                    case KinematicsOverrideKind.Stillness:
+                    case KinematicsOverrideKind.Pyretic:
+                    case KinematicsOverrideKind.DeepFreeze:
+                        stStillness = new StillnessWindowSpec
+                        {
+                            IsActive = true,
+                            Mode = ko.Spec.Kind == KinematicsOverrideKind.Pyretic ? WorldSpecialMode.Pyretic : WorldSpecialMode.NoMovement,
+                            StartSec = ko.Spec.StartSec,
+                            ScheduledEndSec = ko.Spec.EndSec,
+                            StatusRemovedOrResolved = ko.Spec.StatusRemovedOrResolved
+                        };
+                        flags |= StageFlags.HasStillnessWindow;
+                        break;
+
+                    case KinematicsOverrideKind.GazeAway:
+                        stArc = ForbiddenFacingArc.FromGazeSource(
+                            playerXZ,
+                            ko.Spec.SourceOriginXZ,
+                            ko.Spec.GazeHalfAngleRad > 1e-3f ? ko.Spec.GazeHalfAngleRad : MathF.PI / 4f,
+                            ko.Spec.StartSec,
+                            ko.Spec.EndSec,
+                            isReturnStun: false);
+                        flags |= StageFlags.HasForbiddenArc;
+                        break;
+
+                    case KinematicsOverrideKind.Knockback:
+                    case KinematicsOverrideKind.KnockbackThenForcedMarch:
+                        kb = ko.Spec.IsDirectionalKnockback
+                            ? KnockbackPreImage.CreateDirectional(
+                                ko.Spec.KnockbackDirectionXZ,
+                                ko.Spec.KnockbackDistanceYalms,
+                                ko.Spec.StartSec,
+                                MathF.Max(0.25f, ko.Spec.EndSec - ko.Spec.StartSec),
+                                canBePreventedByAntiKnockback: !ko.Spec.IgnoresAntiKnockback)
+                            : KnockbackPreImage.CreateRadial(
+                                ko.Spec.SourceOriginXZ,
+                                ko.Spec.KnockbackDistanceYalms,
+                                ko.Spec.StartSec,
+                                MathF.Max(0.25f, ko.Spec.EndSec - ko.Spec.StartSec),
+                                canBePreventedByAntiKnockback: !ko.Spec.IgnoresAntiKnockback);
+                        flags |= StageFlags.HasKnockback;
+
+                        if (ko.Spec.Kind == KinematicsOverrideKind.KnockbackThenForcedMarch && ko.Spec.ForcedMarchDistanceYalms > 0f)
+                        {
+                            fm = CreateForcedMarchSpec(ko.Spec);
+                            flags |= StageFlags.HasForcedMarch;
+                        }
+
+                        break;
+
+                    case KinematicsOverrideKind.ForcedMarch:
+                        if (ko.Spec.ForcedMarchDistanceYalms > 0f)
+                        {
+                            fm = CreateForcedMarchSpec(ko.Spec);
+                            flags |= StageFlags.HasForcedMarch;
+                        }
+
+                        break;
+                }
+            }
+
+            // 检查本阶段是否声明硬性疾跑窗口（仅当前时刻已进入窗口启动段才置位 RequiresSprintHard，避免跨阶段过早预支）。
+            for (var si = 0; si < graph.SprintWindowCount; si++)
+            {
+                ref readonly var sw = ref graph.SprintWindows[si];
+                if (sw.StageIndex == origStage
+                    && (sw.IsMandatory || sw.Priority == SprintDirectivePriority.MandatoryHard)
+                    && nowSec >= sw.WindowStartSec
+                    && nowSec <= sw.WindowEndSec)
+                {
+                    flags |= StageFlags.RequiresSprintHard;
+                    break;
+                }
+            }
+
+            // 关联属于该阶段时间窗内的危险原语位图（若存在穿尾多波或当前阶段跨多波则留 0 交由精确时间窗自动关联）。
+            ulong stageHazardMask = 0UL;
+            var stageHasTrailingWave = false;
+            for (var pi = 0; pi < graph.PrimitiveCount; pi++)
+            {
+                if (graph.Primitives[pi].StageIndex == origStage && graph.Primitives[pi].IsTrailingWave)
+                {
+                    stageHasTrailingWave = true;
+                    break;
+                }
+            }
+
+            if (!stageHasTrailingWave)
+            {
+                for (var hi = 0; hi < hc; hi++)
+                {
+                    ref readonly var h = ref _v2Problem.Hazards[hi];
+                    if (h.StartSec <= snapSec + 0.50f && h.EndSec >= snapSec - 0.50f)
+                        stageHazardMask |= 1UL << hi;
+                }
+            }
+
+            _v2Problem.Stages[c] = new StageSpec
+            {
+                StageIndex = (byte)c,
+                StageId = (uint)(origStage + 1),
+                SnapSec = snapSec,
+                ClearSec = clearSec,
+                ActiveHazardMask = stageHazardMask,
+                ActionEffectConfirmedMask = confirmedMask,
+                HasSlotAnchor = hasAnchor,
+                SlotAnchorXZ = anchorXZ,
+                SlotAnchorRadiusYalms = anchorRadius,
+                SlotAnchorWeight = anchorWeight,
+                StageGoal = hasAnchor ? GoalSpec.CreatePointAnchor(anchorXZ, anchorWeight) : GoalSpec.None(),
+                ReturnAnchorStageIndex = returnAnchorStageIdx,
+                Knockback = kb,
+                ForcedMarch = fm,
+                StillnessWindow = stStillness,
+                ForbiddenArc = stArc,
+                AllyCrystalZone = crystal,
+                Flags = flags,
+                MinDwellSec = (flags & StageFlags.StopAtStageAnchor) != 0 ? 0.30f : 0.05f
+            };
+        }
+
+        _v2Problem.StageCount = stageCount;
+    }
+
+    private static ForcedMarchSpec CreateForcedMarchSpec(in KinematicsOverrideSpec spec)
+    {
+        var angleOffset = SyncRealtimeGuard.WrapAngleRad(spec.ForcedMarchAngleOffsetRad);
+        ForcedMarchDirectionKind kind;
+        if (MathF.Abs(angleOffset) < 0.25f)
+            kind = ForcedMarchDirectionKind.Forward;
+        else if (MathF.Abs(MathF.Abs(angleOffset) - MathF.PI) < 0.25f)
+            kind = ForcedMarchDirectionKind.Backward;
+        else if (angleOffset > 0f)
+            kind = ForcedMarchDirectionKind.Right;
+        else
+            kind = ForcedMarchDirectionKind.Left;
+
+        return new ForcedMarchSpec
+        {
+            IsActive = true,
+            DirectionKind = kind,
+            DistanceYalms = spec.ForcedMarchDistanceYalms,
+            TriggerSec = spec.StartSec + 0.35f,
+            DurationSec = MathF.Max(0.35f, spec.ForcedMarchDurationSec)
+        };
+    }
+
+    private bool IsHazardConfirmedByActionEffect(ChoreographyGraph graph, uint hazardId)
+    {
+        if (hazardId == 0)
+            return false;
+
+        for (var i = 0; i < graph.PrimitiveCount; i++)
+        {
+            ref readonly var p = ref graph.Primitives[i];
+            if (p.Hazard.Id == hazardId && p.IsReleasedByActionEffect)
+                return true;
+        }
+
+        for (var i = 0; i < _v2TruthHazards.Count; i++)
+        {
+            if (_v2TruthHazards[i].Spec.TruthPrimitive.Id == hazardId && _v2TruthHazards[i].ConfirmedByActionEffect)
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool TryFindPartyPose(ulong entityId, out TacticalAllyPose pose)
+    {
+        for (var i = 0; i < _v2PartyPosesBuffer.Length; i++)
+        {
+            if (_v2PartyPosesBuffer[i].EntityId == entityId)
+            {
+                pose = _v2PartyPosesBuffer[i];
+                return true;
+            }
+        }
+
+        pose = default;
+        return false;
+    }
+
+    private void TrySubmitV2ScheduledSprint(
+        long nowMs,
+        float nowSec,
+        float sprintCdMs,
+        float sprintBuffRemSec,
+        in RealtimeGuardDecision guardDecision)
+    {
+        if (sprintBuffRemSec > 0.05f || sprintCdMs > 50f)
+            return;
+
+        // 1. 若有测试显式注入的软疾跑尝试钩子，同样严格经过 63s 预留门控检验。
+        if (V2SoftSprintAttemptProvider?.Invoke(nowSec) is { } externalReq)
+        {
+            if (TimelineSprintReservationAdvisor.AllowsSprintRequest(externalReq.Priority, in _v2LastReservationState))
+            {
+                if (CombatService.PendingScheduledSprint is null)
+                {
+                    CombatService.RequestSprintScheduled(in externalReq);
+                    _v2LastScheduledSprintReq = externalReq;
+                }
+            }
+
+            return;
+        }
+
+        // 2. 消费 Layer 4 / 轨迹方案产出的疾跑指令。
+        if (!_v2Executor!.TryGetActivePlan(out var plan))
+            return;
+
+        var directive = plan.SprintDirective;
+        if (!directive.IsRequired && !guardDecision.WantSprint)
+            return;
+
+        var effPriority = directive.Priority != SprintDirectivePriority.None
+            ? directive.Priority
+            : SprintDirectivePriority.MandatoryHard;
+        var schedPriority = effPriority switch
+        {
+            SprintDirectivePriority.MandatoryHard => SprintSchedulePriority.MandatoryHard,
+            SprintDirectivePriority.ContingencySafety => SprintSchedulePriority.ContingencySafety,
+            _ => SprintSchedulePriority.UptimeOptimization
+        };
+
+        // 严守 63.0s 跨阶段预留：非 MandatoryHard 在预留期内一律禁止发起疾跑！
+        if (!TimelineSprintReservationAdvisor.AllowsSprintRequest(schedPriority, in _v2LastReservationState))
+            return;
+
+        var deadlineSec = plan.StageAnchorCount > 0
+            ? MathF.Max(nowSec + 1.0f, plan.StageAnchors[0].ArriveAtSec + 0.5f)
+            : nowSec + 3.0f;
+
+        var req = SprintKinematicPlanner.ToSprintScheduleRequest(in directive, nowMs, nowSec, deadlineSec);
+        if (req.Priority != schedPriority)
+            req = req with { Priority = schedPriority };
+
+        CombatService.RequestSprintScheduled(in req);
+        _v2LastScheduledSprintReq = req;
+    }
+
+    private void ValidateV2SprintExecution(long executedAtMs)
+    {
+        var req = _v2LastScheduledSprintReq;
+        if (req is { } r)
+        {
+            var isHardPonr = r.IsInHardPonrWindow(executedAtMs);
+            if (_v2LastHadDisruptiveStatus && !isHardPonr)
+                _v2NonPonrJobDisruptions++;
+
+            if (_v2LastReservationState.IsReservedForUpcomingMechanic && r.Priority != SprintSchedulePriority.MandatoryHard)
+                _v2SprintReservationViolations++;
+
+            if (r.Priority == SprintSchedulePriority.MandatoryHard)
+                _sprintReservationAdvisor!.NotifyMandatoryHardSprintConsumed(executedAtMs, _v2LastReservationState.NextMandatoryWindowTag);
+        }
+        else if (_v2LastReservationState.IsReservedForUpcomingMechanic)
+        {
+            _v2SprintReservationViolations++;
+        }
+    }
+
+    private void ProcessV2ServerTruthPhysics(float prevSec, float nowSec)
+    {
+        var quantizer = _packetQuantizer!;
+
+        // 1. Return 回返锚点放置记录与回返强制传送。
+        for (var i = 0; i < _v2ReturnEvents.Count; i++)
+        {
+            var evt = _v2ReturnEvents[i];
+            if (!evt.Placed && nowSec >= evt.Spec.PlaceAtSec && prevSec <= evt.Spec.PlaceAtSec)
+            {
+                var p = World.Player.PositionYalms;
+                evt.RecordedAnchorXZ = new Vector2(p.X, p.Z);
+                evt.Placed = true;
+                _v2RecordedReturnAnchor = evt.RecordedAnchorXZ;
+            }
+
+            if (evt.Placed && !evt.Returned && nowSec >= evt.Spec.ReturnAtSec && prevSec <= evt.Spec.ReturnAtSec)
+            {
+                evt.Returned = true;
+                var cur = World.Player.PositionYalms;
+                var teleported = new Vector3(evt.RecordedAnchorXZ.X, cur.Y, evt.RecordedAnchorXZ.Y);
+                World.SetPlayer(World.Player with { PositionYalms = teleported, IsMoving = false });
+                Movement.Stop();
+                quantizer.RecordClientSample(
+                    World.MonotonicTimeMs,
+                    evt.RecordedAnchorXZ,
+                    World.Player.FacingRadians,
+                    isMoving: false,
+                    forceExplicitTeleport: true);
+                _v2ReturnLandingError = Vector2.Distance(evt.RecordedAnchorXZ, evt.Spec.ExpectedSafeAnchorXZ);
+            }
+        }
+
+        // 2. 击退 + 强制移动复合服务端物理位移。
+        for (var i = 0; i < _v2CompoundEvents.Count; i++)
+        {
+            var evt = _v2CompoundEvents[i];
+            if (evt.Triggered || nowSec < evt.Spec.TriggerAtSec || prevSec > evt.Spec.TriggerAtSec)
+                continue;
+
+            evt.Triggered = true;
+            var cur = World.Player.PositionYalms;
+            var posXZ = new Vector2(cur.X, cur.Z);
+            var facing = World.Player.FacingRadians;
+
+            var hasImmunity = evt.Spec.RespectAntiKnockbackImmunity && HasWorldAntiKnockbackStatus();
+            if (!hasImmunity && evt.Spec.Knockback.DistanceYalms > 0f)
+                posXZ = evt.Spec.Knockback.ComputeLandingPoint(posXZ);
+
+            if (evt.Spec.ForcedMarch.IsActive && evt.Spec.ForcedMarch.DistanceYalms > 0f)
+                posXZ = evt.Spec.ForcedMarch.Apply(posXZ, facing);
+
+            var landed3D = new Vector3(posXZ.X, cur.Y, posXZ.Y);
+            World.SetPlayer(World.Player with { PositionYalms = landed3D, IsMoving = false });
+            Movement.Stop();
+            quantizer.RecordClientSample(
+                World.MonotonicTimeMs,
+                posXZ,
+                facing,
+                isMoving: false,
+                forceExplicitTeleport: true);
+
+            if (FixedArena is { } arena && !arena.ContainsPlayer(posXZ))
+            {
+                _outOfBoundsViolations++;
+                _v2LaggedHits.Add(new AvoidanceHitRecord(
+                    nowSec,
+                    999001u,
+                    HazardKind.KnockbackPreImage,
+                    posXZ,
+                    arena.SignedDistanceInside(posXZ, applyPlayerInset: true),
+                    "CompoundDisplacementOutOfBounds"));
+            }
+        }
+    }
+
+    private void EvaluateV2LaggedTruthChecks(long prevMs, long nowMs, float prevSec, float nowSec)
+    {
+        var quantizer = _packetQuantizer!;
+
+        // 1. 滞后服务端真值危险原语受击判定（使用 ClientPositionPacketQuantizer 10Hz + 75ms Uplink 滞后坐标）。
+        for (var i = 0; i < _v2TruthHazards.Count; i++)
+        {
+            var th = _v2TruthHazards[i];
+            var h = th.Spec.TruthPrimitive;
+
+            var crossedSnap = !th.SnapshotEvaluated && nowMs >= th.EffectiveServerStartMs && prevMs <= th.EffectiveServerStartMs;
+            if (crossedSnap)
+            {
+                th.SnapshotEvaluated = true;
+                var serverPosXZ = quantizer.GetServerPositionAt(th.EffectiveServerStartMs);
+                var snapAtSec = th.EffectiveServerStartMs / 1000f;
+                var evalH = h.IsMovingOrRotating ? h.AtTime(snapAtSec) : h;
+                var sdf = evalH.SignedDistance(serverPosXZ);
+                if (sdf < 0f)
+                {
+                    var hit = new AvoidanceHitRecord(snapAtSec, h.Id, h.Kind, serverPosXZ, sdf, "V2LaggedServerSnapshot");
+                    _v2LaggedHits.Add(hit);
+                    _hits.Add(hit);
+                }
+
+                continue;
+            }
+
+            if (th.Spec.CheckEntireWindow && nowMs >= th.EffectiveServerStartMs && nowMs < th.EffectiveServerEndMs)
+            {
+                var serverPosXZ = quantizer.GetServerPositionAt(nowMs);
+                var evalH = h.IsMovingOrRotating ? h.AtTime(nowSec) : h;
+                var sdf = evalH.SignedDistance(serverPosXZ);
+                if (sdf < 0f)
+                {
+                    var hit = new AvoidanceHitRecord(nowSec, h.Id, h.Kind, serverPosXZ, sdf, "V2LaggedServerWindow");
+                    _v2LaggedHits.Add(hit);
+                    _hits.Add(hit);
+                }
+            }
+        }
+
+        // 2. 连线距离带滞后真值判定。
+        for (var i = 0; i < _v2TetherChecks.Count; i++)
+        {
+            var tc = _v2TetherChecks[i];
+            if (tc.Evaluated || nowSec < tc.Check.ResolveAtSec || prevSec > tc.Check.ResolveAtSec)
+                continue;
+
+            tc.Evaluated = true;
+            var snapMs = (long)MathF.Round(tc.Check.ResolveAtSec * 1000f);
+            var serverPosXZ = quantizer.GetServerPositionAt(snapMs);
+            var partnerPosXZ = ResolveCurrentEntityXZ(tc.Check.PartnerEntityId);
+            var dist = Vector2.Distance(serverPosXZ, partnerPosXZ);
+
+            var violatedMin = tc.Check.MinDistanceYalms > 0f && dist < tc.Check.MinDistanceYalms;
+            var violatedMax = float.IsFinite(tc.Check.MaxDistanceYalms) && tc.Check.MaxDistanceYalms > 0f && dist > tc.Check.MaxDistanceYalms;
+            if (violatedMin || violatedMax)
+            {
+                var deficit = violatedMin ? dist - tc.Check.MinDistanceYalms : tc.Check.MaxDistanceYalms - dist;
+                var hit = new AvoidanceHitRecord(tc.Check.ResolveAtSec, 999100u + (uint)i, HazardKind.Circle, serverPosXZ, deficit, $"V2TetherBand:{tc.Check.Label}");
+                _v2LaggedHits.Add(hit);
+                _hits.Add(hit);
+            }
+        }
+
+        // 3. 友方水晶保护禁区滞后真值判定。
+        for (var i = 0; i < _v2CrystalChecks.Count; i++)
+        {
+            var cc = _v2CrystalChecks[i];
+            if (cc.Evaluated || nowSec < cc.Check.ResolveAtSec || prevSec > cc.Check.ResolveAtSec)
+                continue;
+
+            cc.Evaluated = true;
+            var snapMs = (long)MathF.Round(cc.Check.ResolveAtSec * 1000f);
+            var serverPosXZ = quantizer.GetServerPositionAt(snapMs);
+            var dist = Vector2.Distance(serverPosXZ, cc.Check.CrystalCenterXZ);
+            var sdf = dist - cc.Check.ExclusionRadiusYalms;
+            if (sdf < 0f)
+            {
+                var hit = new AvoidanceHitRecord(cc.Check.ResolveAtSec, 999200u + (uint)i, HazardKind.Circle, serverPosXZ, sdf, $"V2CrystalHit:{cc.Check.Label}");
+                _v2LaggedHits.Add(hit);
+                _hits.Add(hit);
+            }
+        }
+
+        // 4. 静止 / 热病滞后真值判定（快照双拍静止 + StatusRemoved 前零移动/零动作）。
+        for (var i = 0; i < _v2StillnessChecks.Count; i++)
+        {
+            var sc = _v2StillnessChecks[i];
+            if (!sc.SnapEvaluated && nowSec >= sc.Check.SnapAtSec && prevSec <= sc.Check.SnapAtSec)
+            {
+                sc.SnapEvaluated = true;
+                var snapMs = (long)MathF.Round(sc.Check.SnapAtSec * 1000f);
+                sc.ActionCountAtSnapStart = World.ActionRequests;
+                sc.PositionAtSnap = new Vector2(World.Player.PositionYalms.X, World.Player.PositionYalms.Z);
+                if (!quantizer.WasServerStationaryAt(snapMs))
+                    _v2StillnessViolations++;
+            }
+
+            if (sc.SnapEvaluated && !sc.ReleaseChecked)
+            {
+                var releaseSec = sc.Check.StatusRemovedAtSec > 0f ? sc.Check.StatusRemovedAtSec : sc.Check.ScheduledEndSec;
+                if (nowSec < releaseSec - 1e-3f)
+                {
+                    var curXZ = new Vector2(World.Player.PositionYalms.X, World.Player.PositionYalms.Z);
+                    if (Vector2.Distance(curXZ, sc.PositionAtSnap) > 0.05f || World.ActionRequests > sc.ActionCountAtSnapStart)
+                    {
+                        _v2StillnessViolations++;
+                        sc.ReleaseChecked = true;
+                    }
+                }
+                else
+                {
+                    sc.ReleaseChecked = true;
+                }
+            }
+        }
+
+        // 5. 凝视 / Return 定身前朝向滞后真值判定。
+        for (var i = 0; i < _v2FacingChecks.Count; i++)
+        {
+            var fc = _v2FacingChecks[i];
+            if (fc.Evaluated)
+                continue;
+
+            var facingNow = SyncRealtimeGuard.WrapAngleRad(World.Player.FacingRadians);
+            var isSafeNow = !IsAngleInsideArc(facingNow, fc.Check.ForbiddenArc);
+            if (isSafeNow && float.IsNaN(fc.FirstSafeLockObservedSec) && nowSec >= fc.Check.StunAtSec - 1.5f)
+                fc.FirstSafeLockObservedSec = nowSec;
+            else if (!isSafeNow)
+                fc.FirstSafeLockObservedSec = float.NaN;
+
+            if (nowSec >= fc.Check.SnapAtSec && prevSec <= fc.Check.SnapAtSec)
+            {
+                fc.Evaluated = true;
+                var checkMs = (long)MathF.Round((fc.Check.StunAtSec > 0f ? fc.Check.StunAtSec : fc.Check.SnapAtSec) * 1000f);
+                var serverFacing = quantizer.GetServerFacingAt(checkMs);
+                if (IsAngleInsideArc(serverFacing, fc.Check.ForbiddenArc))
+                    _v2FacingViolations++;
+
+                if (fc.Check.RequiredPreLockSec > 0f)
+                {
+                    var stunSec = fc.Check.StunAtSec > 0f ? fc.Check.StunAtSec : fc.Check.SnapAtSec;
+                    if (float.IsNaN(fc.FirstSafeLockObservedSec) || (stunSec - fc.FirstSafeLockObservedSec) + 0.02f < fc.Check.RequiredPreLockSec)
+                        _v2FacingViolations++;
+                }
+            }
+        }
+    }
+
+    private Vector2 ResolveCurrentEntityXZ(ulong entityId)
+    {
+        if (World.TryGetEntity(entityId, out var simEntity) && simEntity.Snapshot.PositionYalms is { } ep)
+            return new Vector2(ep.X, ep.Z);
+
+        for (var i = 0; i < _v2PartyPosesBuffer.Length; i++)
+        {
+            if (_v2PartyPosesBuffer[i].EntityId == entityId)
+                return _v2PartyPosesBuffer[i].PositionXZ;
+        }
+
+        return Vector2.Zero;
+    }
+
+    private bool HasWorldAntiKnockbackStatus() =>
+        World.HasPlayerStatus(1209u)
+        || World.HasPlayerStatus(160u)
+        || World.HasPlayerStatus(2663u)
+        || World.HasPlayerStatus(1722u)
+        || World.HasPlayerStatus(2345u);
+
+    private static float ReadStatusRemainingSec(in CombatFrame frame, ulong targetId, uint statusId)
+    {
+        var statuses = frame.Statuses.Span;
+        for (var i = 0; i < statuses.Length; i++)
+        {
+            ref readonly var st = ref statuses[i];
+            if (st.TargetObjectId == targetId && st.StatusId == statusId && st.RemainingMs is > 0 and var rem)
+                return rem / 1000f;
+        }
+
+        return 0f;
+    }
+
+    private static bool ReadAntiKnockbackStatus(in CombatFrame frame, out float remainingSec)
+    {
+        var playerId = frame.Player.ObjectId;
+        var statuses = frame.Statuses.Span;
+        remainingSec = 0f;
+        for (var i = 0; i < statuses.Length; i++)
+        {
+            ref readonly var st = ref statuses[i];
+            if (st.TargetObjectId != playerId)
+                continue;
+            if (st.StatusId is 1209u or 160u or 2663u or 1722u or 2345u)
+            {
+                var rem = st.RemainingMs is > 0 and var ms ? ms / 1000f : 6.0f;
+                if (rem > remainingSec)
+                    remainingSec = rem;
+            }
+        }
+
+        return remainingSec > 0f;
+    }
+
+    private static bool IsAngleInsideArc(float facingRad, in ForbiddenFacingArc arc)
+    {
+        var diff = MathF.Abs(SyncRealtimeGuard.WrapAngleRad(facingRad - arc.CenterAngleRad));
+        return diff <= arc.HalfAngleRad + 1e-4f;
     }
 
     private int AppendScheduledHazards(int sensedCount, float nowSec)
@@ -1232,6 +3366,139 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
                         ActionLane.Gcd,
                         ActionTarget.ForObjectId(targetId),
                         Source: "sim-caster"));
+                });
+        }
+
+        if (profile == DriverJobProfile.RedMageCaster)
+        {
+            World.SetPlayer(new SimulatedPlayer(
+                ObjectId: 1001UL,
+                Name: "SimRedMage",
+                Job: JobId.RedMage,
+                Level: 100,
+                PositionYalms: Vector3.Zero,
+                FacingRadians: 0f,
+                CurrentHp: 100_000,
+                MaxHp: 100_000,
+                CurrentMp: 10_000,
+                MaxMp: 10_000,
+                IsDead: false)
+            {
+                Role = JobRole.MagicDps
+            });
+
+            World.Declare(new SimulatedActionSpec(
+                ActionId: CasterLongCastActionId,
+                CanonicalId: 0,
+                Kind: SimulatedActionKind.Gcd,
+                RecastMs: 2500f,
+                Charges: 1,
+                RangeYalms: 25f,
+                ResourceCost: 0,
+                ReplacementInto: 0,
+                CastMs: 2000,
+                AnimationLockMs: 100f,
+                RecastGroup: SimulatedActionTiming.GcdRecastGroup)
+            {
+                Potency = 300f
+            });
+
+            World.Declare(new SimulatedActionSpec(
+                ActionId: CasterInstantActionId,
+                CanonicalId: 0,
+                Kind: SimulatedActionKind.Gcd,
+                RecastMs: 2500f,
+                Charges: 1,
+                RangeYalms: 25f,
+                ResourceCost: 0,
+                ReplacementInto: 0,
+                CastMs: 0,
+                AnimationLockMs: 600f,
+                RecastGroup: SimulatedActionTiming.GcdRecastGroup)
+            {
+                Potency = 380f
+            });
+
+            var castKey = new ActionCatalogKey("sim.rdm.cast");
+            var instantKey = new ActionCatalogKey("sim.rdm.instant");
+            var catalog = new ActionCatalog([
+                new ActionCatalogEntry(castKey, ContractActionKind.Gcd, CasterLongCastActionId, ActionTargetCompatibility.Hostile, false),
+                new ActionCatalogEntry(instantKey, ContractActionKind.Gcd, CasterInstantActionId, ActionTargetCompatibility.Hostile, false)
+            ]);
+
+            return InstallRotation(
+                JobId.RedMage,
+                catalog,
+                (frame, _) =>
+                {
+                    if (frame.CurrentTarget.ObjectId is not { } targetId)
+                        return ResolverResult.NoDecision;
+
+                    var hasDualcast = World.HasPlayerStatus(SprintJobGuardrails.RedMageDualcastStatusId);
+                    var canCast = !hasDualcast && frame.Player.IsMoving != true && (frame.WorldHints.MaxCastTimeMs is null || frame.WorldHints.MaxCastTimeMs.Value >= 2000L);
+                    var key = canCast ? castKey : instantKey;
+                    return ResolverResult.Execute(new ActionIntent(
+                        key,
+                        ContractActionKind.Gcd,
+                        ActionLane.Gcd,
+                        ActionTarget.ForObjectId(targetId),
+                        Source: "sim-rdm"));
+                });
+        }
+
+        if (profile == DriverJobProfile.NinjaMelee)
+        {
+            World.SetPlayer(new SimulatedPlayer(
+                ObjectId: 1001UL,
+                Name: "SimNinja",
+                Job: JobId.Ninja,
+                Level: 100,
+                PositionYalms: Vector3.Zero,
+                FacingRadians: 0f,
+                CurrentHp: 115_000,
+                MaxHp: 115_000,
+                CurrentMp: 10_000,
+                MaxMp: 10_000,
+                IsDead: false)
+            {
+                Role = JobRole.MeleeDps
+            });
+
+            World.Declare(new SimulatedActionSpec(
+                ActionId: MeleeFillerActionId,
+                CanonicalId: 0,
+                Kind: SimulatedActionKind.Gcd,
+                RecastMs: 2120f,
+                Charges: 1,
+                RangeYalms: 3f,
+                ResourceCost: 0,
+                ReplacementInto: 0,
+                CastMs: 0,
+                AnimationLockMs: 600f,
+                RecastGroup: SimulatedActionTiming.GcdRecastGroup)
+            {
+                Potency = 310f
+            });
+
+            var ninKey = new ActionCatalogKey("sim.nin.gcd");
+            var ninCatalog = new ActionCatalog([
+                new ActionCatalogEntry(ninKey, ContractActionKind.Gcd, MeleeFillerActionId, ActionTargetCompatibility.Hostile, false)
+            ]);
+
+            return InstallRotation(
+                JobId.Ninja,
+                ninCatalog,
+                (frame, _) =>
+                {
+                    if (frame.CurrentTarget.ObjectId is not { } targetId)
+                        return ResolverResult.NoDecision;
+
+                    return ResolverResult.Execute(new ActionIntent(
+                        ninKey,
+                        ContractActionKind.Gcd,
+                        ActionLane.Gcd,
+                        ActionTarget.ForObjectId(targetId),
+                        Source: "sim-nin"));
                 });
         }
 
