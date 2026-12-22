@@ -4,6 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.BlackMage;
 using AEAssist4.Simulation;
@@ -932,12 +933,8 @@ public sealed class BlackMageCombatRunTests
         var activeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: false,
             canSubmitGcd: true, canSubmitOgcd: true);
         frozen.Update?.Invoke(activeFrame, lifecycleCtx);
-        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
-        {
-            ["auto-umbral-soul"] = SettingValue.FromBool(false)
-        });
-        var disabledDecision = frozen.ResolverHandlers["Pull:blackmage-pull"](activeFrame, disabledCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, disabledDecision.Outcome);
+        var activeDecision = frozen.ResolverHandlers["Pull:blackmage-pull"](activeFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, activeDecision.Outcome);
     }
 
     [Fact]
@@ -1043,6 +1040,34 @@ public sealed class BlackMageCombatRunTests
         var gcdDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
         Assert.DoesNotContain(gcdDecision.Intent.ActionKey.Value, new[] { "high-thunder", "high-thunder-ii" });
+    }
+
+    [Theory]
+    [InlineData(40, 100, 16f, true, false)] // 圈外满血怪不能让残血怪群达标。
+    [InlineData(50, 10, 16f, true, true)]   // 圈外残血怪也不能压低当前怪群的均血。
+    [InlineData(40, 100, 5.5f, true, true)] // 碰撞箱与圆周相切，应计入。
+    [InlineData(40, 100, 5.6f, true, false)]
+    [InlineData(40, 100, 3f, false, false)] // 未进战的旁怪不计入。
+    [InlineData(45, 45, 3f, true, true)]
+    [InlineData(44, 44, 3f, true, false)]
+    public void DungeonTrashLeyLinesUsesHealthOfCurrentSplashGroup(
+        int localHp, int otherHp, float offset, bool engaged, bool shouldPlace)
+    {
+        var frozen = LoadFrozenRotation();
+        var pack = BuildHostilePack(4, inCombat: true, hp: (uint)localHp, maxHp: 100);
+        pack[3] = pack[3] with { PositionYalms = new Vector3(offset, 0, 5), CurrentHp = (uint)otherHp, InCombat = engaged };
+        var gauge = new BlackMageGauge(3, 0, 3, 0, 0, 15_000, false, false, true, true);
+        CombatFrame Frame(long now) => BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 10_000, inCombat: true,
+            nowMs: now, canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, entities: pack,
+            actionOverride: s => s.ActionKey.Value == "ley-lines"
+                ? s with { CurrentCharges = 2, MaximumCharges = 2, NextChargeRemainingMs = 0 } : s);
+
+        var lifecycle = new LifecycleContext(1, default);
+        frozen.Update?.Invoke(Frame(2_000), lifecycle);
+        var settled = Frame(3_500);
+        frozen.Update?.Invoke(settled, lifecycle);
+        var result = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](settled, new ResolverContext(1, default));
+        Assert.Equal(shouldPlace, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "ley-lines");
     }
 
     [Fact]
@@ -1216,10 +1241,7 @@ public sealed class BlackMageCombatRunTests
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var noCountdownPullCtx = new ResolverContext(1, default);
         var emptyGauge = new BlackMageGauge(0, 0, 0, 0, 0, 0, false, false, false, false);
         var dummy = new EntitySnapshot[]
         {
@@ -1929,38 +1951,20 @@ public sealed class BlackMageCombatRunTests
         var ui = Assert.IsType<RotationUi>(frozen.Ui);
         Assert.Equal(3, ui.Hotkeys.Count);
         Assert.Equal("4.3.0", ui.Changelog[0].Version);
+        Assert.Empty(ui.Controls);
+        Assert.Empty(ui.Settings);
+        Assert.Empty(ui.Presets);
 
-        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
-        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
-        var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
-
-        Assert.Contains("mut.countdown_pull.on", highEnd.MutationKeys);
-        Assert.Contains("mut.auto_umbral_soul.on", highEnd.MutationKeys);
-        Assert.Contains("mut.dungeon_save_burst.off", highEnd.MutationKeys);
-        Assert.True(mutations["mut.countdown_pull.on"].Value.Bool);
-        Assert.True(mutations["mut.auto_umbral_soul.on"].Value.Bool);
-        Assert.False(mutations["mut.dungeon_save_burst.off"].Value.Bool);
-
-        Assert.Contains("mut.countdown_pull.on", dungeon.MutationKeys);
-        Assert.Contains("mut.auto_umbral_soul.on", dungeon.MutationKeys);
-        Assert.Contains("mut.dungeon_save_burst.on", dungeon.MutationKeys);
-        Assert.Contains("mut.potion.off", dungeon.MutationKeys);
-        Assert.True(mutations["mut.dungeon_save_burst.on"].Value.Bool);
-        Assert.False(mutations["mut.potion.off"].Value.Bool);
-
-        // 验证对应高难预设（dungeon-save-burst = false）时，残血小怪不再扣留魔泉与高震雷。
+        // 验证宿主关闭道中留爆发（DungeonSaveBurstDisabled = true）时，残血小怪不再扣留魔泉与高震雷。
         var lifecycleCtx = new LifecycleContext(1, default);
-        var highEndCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["dungeon-save-burst"] = SettingValue.FromBool(false)
-        });
+        var defaultCtx = new ResolverContext(1, default);
         var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
         var afZeroMpGauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
         var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, afZeroMpGauge, mp: 0, inCombat: true,
             nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: false,
-            entities: dyingPack);
+            entities: dyingPack) with { DungeonSaveBurstDisabled = true };
         frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
-        var ogcdDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdFrame, highEndCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdFrame, defaultCtx);
         Assert.Equal(ResolverOutcome.Execute, ogcdDecision.Outcome);
         Assert.Equal("manafont", ogcdDecision.Intent.ActionKey.Value);
 
@@ -1968,9 +1972,9 @@ public sealed class BlackMageCombatRunTests
         var gcdFrame = BuildResolverFrame(frozen.ActionCatalog, afMpGauge, mp: 8_000, inCombat: true,
             nowMs: 5_000, statuses: new StatusSnapshot[] { new(1, 3870, 1, 25_000, 1) },
             canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: false,
-            entities: dyingPack);
+            entities: dyingPack) with { DungeonSaveBurstDisabled = true };
         frozen.Update?.Invoke(gcdFrame, lifecycleCtx);
-        var gcdDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdFrame, highEndCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdFrame, defaultCtx);
         Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
         Assert.Equal("high-thunder-ii", gcdDecision.Intent.ActionKey.Value);
     }
@@ -2013,7 +2017,7 @@ public sealed class BlackMageCombatRunTests
 
         var medicatedStatusLanded = false;
         var potionAttempts = Run(100, enemyCount: 1, duration: 25_000, countdownMs: 4_000,
-            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            configure: _ => App.Resolve<Configuration>().CombatRoutine.AutoPotion = true,
             inspect: world => medicatedStatusLanded = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
 
         Assert.Contains(potionAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
@@ -2119,7 +2123,7 @@ public sealed class BlackMageCombatRunTests
                 ? s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 120_000, CooldownRemainingMs = 110_000, CurrentCharges = 0 }
                 : s) with { Party = partyWithBuffer };
         frozen.Update?.Invoke(inBuffFrame, lifecycleCtx);
-        var inBuffOgcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](inBuffFrame, potionCtx);
+        var inBuffOgcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](inBuffFrame with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, inBuffOgcd.Outcome);
         Assert.Equal("potion", inBuffOgcd.Intent.ActionKey.Value);
     }
@@ -2222,7 +2226,7 @@ public sealed class BlackMageCombatRunTests
             [],
             [new TimelineBurstWindow(1_400, 25_400, TimelineBurstMode.Allowed)]);
         var m1sAttempts = Run(100, enemyCount: 1, duration: 30_000, timeline: m1sSchedule,
-            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))));
+            configure: _ => App.Resolve<Configuration>().CombatRoutine.AutoPotion = true);
 
         var ampAttempt = Assert.Single(m1sAttempts, a => a.ActualId == BlackMageActions.Amplifier.CanonicalId);
         var tripleAttempt = m1sAttempts.First(a => a.ActualId == BlackMageActions.Triplecast.CanonicalId);
@@ -2233,7 +2237,7 @@ public sealed class BlackMageCombatRunTests
         Assert.Contains(m1sAttempts, a => a.ActionKind == ActionKind.Potion);
 
         var freeAttempts = Run(100, enemyCount: 1, duration: 30_000,
-            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))));
+            configure: _ => App.Resolve<Configuration>().CombatRoutine.AutoPotion = true);
         var freeAmp = Assert.Single(freeAttempts, a => a.ActualId == BlackMageActions.Amplifier.CanonicalId);
         var freeTriple = freeAttempts.First(a => a.ActualId == BlackMageActions.Triplecast.CanonicalId);
         Assert.InRange(freeAmp.SubmittedAtMs, 0, 6_000);
@@ -2381,7 +2385,7 @@ public sealed class BlackMageCombatRunTests
             ExecutionWindow = prePotionFrame.ExecutionWindow with { GcdRemainingMs = 400 }
         };
         frozen.Update?.Invoke(prePotionFrame, lifecycleCtx);
-        var heldGcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](prePotionFrame, potionCtx);
+        var heldGcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](prePotionFrame with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, heldGcd.Outcome);
         Assert.Equal("fire-iv", heldGcd.Intent.ActionKey.Value);
 
@@ -2469,7 +2473,7 @@ public sealed class BlackMageCombatRunTests
                 _ => s
             }) with { Party = partyWithBuffer };
         frozen.Update?.Invoke(shiftedPotionFrame, lifecycleCtx);
-        var potionDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](shiftedPotionFrame, potionCtx);
+        var potionDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](shiftedPotionFrame with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, potionDecision.Outcome);
         Assert.Equal("potion", potionDecision.Intent.ActionKey.Value);
     }
@@ -2509,7 +2513,7 @@ public sealed class BlackMageCombatRunTests
                 _ => s
             }) with { Party = partyWithBuffer };
         frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
-        var ogcdDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdFrame, potionCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdFrame with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, ogcdDecision.Outcome);
         Assert.Equal("potion", ogcdDecision.Intent.ActionKey.Value);
 
@@ -2685,6 +2689,53 @@ public sealed class BlackMageCombatRunTests
         var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](ui1MiniFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
         Assert.Equal("paradox", gcd.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(4_000, 0, "blizzard-iii")]
+    [InlineData(2_000, 1, "xenoglossy")]
+    [InlineData(1_200, 1, "xenoglossy")]
+    public void BeforeManafontMiniIceDoesNotYieldGcdToUnavailableTranspose(int cooldownMs, int polyglot, string expected)
+    {
+        var frozen = LoadFrozenRotation();
+        var frame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge((byte)polyglot, 1, 0, 0, 0, 14_000, false, true, false, true),
+            mp: 0, inCombat: true, nowMs: 114_500, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: state => state.ActionKey.Value == "manafont"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = cooldownMs }
+                : state);
+        frozen.Update?.Invoke(frame, new LifecycleContext(1, default));
+        var resolverCtx = new ResolverContext(1, default);
+        Assert.True(frame.ExecutionWindow.CanSubmitIdleOgcd);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](frame, resolverCtx).Outcome);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal(expected, gcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void BeforeManafontMiniIceKeepsIdleTransposeWhenNoFillerRemains()
+    {
+        var frozen = LoadFrozenRotation();
+        var frame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 14_000, false, true, false, true),
+            mp: 0, inCombat: true, nowMs: 114_500, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: state => state.ActionKey.Value == "manafont"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 1_200 }
+                : state);
+        var queued = frame with { ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = 200 } };
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        frozen.Update?.Invoke(queued, lifecycleCtx);
+        Assert.False(queued.ExecutionWindow.CanSubmitIdleOgcd);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](queued, resolverCtx).Outcome);
+
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx).Outcome);
+        var idle = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, idle.Outcome);
+        Assert.Equal("transpose", idle.Intent.ActionKey.Value);
+        Assert.True(idle.Intent.AllowIdleOgcd);
     }
 
     [Fact]
