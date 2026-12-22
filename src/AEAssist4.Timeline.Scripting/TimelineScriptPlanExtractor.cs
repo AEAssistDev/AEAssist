@@ -785,40 +785,34 @@ public static class TimelineScriptPlanExtractor
         => left.OffsetMs == right.OffsetMs && left.ImpactAtMs == right.ImpactAtMs;
 
     private static TimelineBurstWindow[] ProjectBurstWindows(
-        IReadOnlyList<TimelineDeclaredBurstWindow> declared,
+        List<TimelineDeclaredBurstWindow> declared,
         TimelineSchedule? schedule)
     {
         if (declared.Count == 0)
             return [];
 
         Dictionary<string, long>? phaseStarts = null;
-        if (schedule?.PhaseGraph is { } graph)
-            phaseStarts = ComputeNominalPhaseStarts(graph, schedule.LengthMs);
-
-        var projected = new List<TimelineBurstWindow>(declared.Count);
+        var projected = new TimelineBurstWindow[declared.Count];
+        var count = 0;
         for (var i = 0; i < declared.Count; i++)
         {
             var bw = declared[i];
             if (bw.StartMs < 0 || bw.EndMs <= bw.StartMs)
                 continue;
 
-            long baseStartMs;
-            if (phaseStarts is not null)
+            var baseStartMs = 0L;
+            if (bw.PhaseId != "*" && schedule?.PhaseGraph is { } graph)
             {
-                if (bw.PhaseId == "*")
-                    baseStartMs = 0L;
-                else if (!phaseStarts.TryGetValue(bw.PhaseId, out baseStartMs))
+                phaseStarts ??= ComputeNominalPhaseStarts(graph, schedule.LengthMs);
+                if (!phaseStarts.TryGetValue(bw.PhaseId, out baseStartMs))
                     continue;
             }
-            else
-            {
-                baseStartMs = 0L;
-            }
 
-            projected.Add(new TimelineBurstWindow(baseStartMs + bw.StartMs, baseStartMs + bw.EndMs, bw.Mode));
+            projected[count++] = new TimelineBurstWindow(baseStartMs + bw.StartMs, baseStartMs + bw.EndMs, bw.Mode);
         }
 
-        projected.Sort(static (a, b) =>
+        Array.Resize(ref projected, count);
+        Array.Sort(projected, static (a, b) =>
         {
             var cmp = a.StartMs.CompareTo(b.StartMs);
             if (cmp != 0)
@@ -827,12 +821,12 @@ public static class TimelineScriptPlanExtractor
             return cmp != 0 ? cmp : a.Mode.CompareTo(b.Mode);
         });
 
-        return projected.ToArray();
+        return projected;
     }
 
     private static Dictionary<string, long> ComputeNominalPhaseStarts(TimelinePhaseGraph graph, long scheduleLengthMs)
     {
-        var starts = new Dictionary<string, long>(StringComparer.Ordinal)
+        var starts = new Dictionary<string, long>(graph.Phases.Count, StringComparer.Ordinal)
         {
             [graph.InitialPhaseId] = 0L,
         };
