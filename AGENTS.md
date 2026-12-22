@@ -27,7 +27,7 @@
 | ACR 契约、帧数据、作者 UI | `src/AEAssist4.CombatRoutine.Contracts/`、`docs/combat-routine-package-authoring.md` |
 | 游戏内存、动作读写 | `src/AEAssist4/Framework/MemApi/`（唯一接触 ClientStructs 处） |
 | 自动选敌 | `src/AEAssist4/Modules/TargetSelector/`、`docs/target-selector.md` |
-| 亲信战友 / 副本辅助器 / 机制避险 | `src/AEAssist4/Modules/Trust/AGENTS.md`、`src/AEAssist4.Trust.EncounterSdk/AGENTS.md`、`trust-packs/AGENTS.md`、`docs/trust-module.md`、`docs/trust-coverage-matrix.md` |
+| 亲信战友 / 副本辅助器 / 机制避险 | `src/AEAssist4/Modules/Trust/AGENTS.md`、`src/AEAssist4.Trust.EncounterSdk/AGENTS.md`、`trust-packs/AGENTS.md`、`docs/trust-module.md`、`tools/AEAssist4.TrustReplay`、`tools/AEAssist4.TrustStudio`（`open-trust-studio.bat`） |
 | 新增职业 / 职业事实 | `docs/simulation-add-a-job.md`、`docs/contracts/jobs.md`、`src/AEAssist4.Jobs/<Job>/` |
 | 某职业循环 | `acr/src/AEAssist.ACR.<Job>AI/`、`acr/docs/ai-acr/<job>-baseline.md` |
 | 诗人 AI 决策、调参、评估 | `acr/docs/ai-acr/README.md`；skill `bard-eval` |
@@ -65,7 +65,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口/版本握手、作者 UI、命令、宿主能力、帧快照、时间轴及 API schema。 |
 | `src/AEAssist4.Jobs` | 内置职业事实纯库：`IJobDefinition`、`JobCatalog`、23 职业目录与 `Simulation/`/`Client/`。 |
 | `src/AEAssist4.Timeline.Scripting` | 时间轴 `scripts[]` 的 Roslyn 动态编译、`TimelineScriptEntryAnalyzer` 入口校验与可回收 ALC。 |
-| `src/AEAssist4.Trust.EncounterSdk` | Trust v3 机制与流式 NPC 副本流程纯库（零 Core/Dalamud 依赖），供宿主与 14 分区剧本包 `trust-packs/` 共用。 |
+| `src/AEAssist4.Trust.EncounterSdk` | Trust v3/v4 机制、多攻略与流式 NPC 流程纯库（零 Core/Dalamud 依赖），供宿主、14 分区剧本包 `trust-packs/` 与 `TrustReplay`/`TrustStudio` 共用。 |
 | `test/AEAssist4.Simulation` | 零 Dalamud/Lumina 依赖的模拟战斗世界，由虚拟时钟推进，回填帧并应答动作。 |
 | `test/AEAssist4.Simulator.Mocks` | Dalamud/MemApi 离线替身、`WorldGameObject` 与 `SimulatorEnvironment`。 |
 | `test/AEAssist4.Simulator` | 离线模拟器 WinExe 壳，支持 `--smoke` / `--combat-smoke` / `--headless-smoke` / `--ui-test`。 |

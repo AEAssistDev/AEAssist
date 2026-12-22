@@ -45,7 +45,7 @@
 
 - [architecture.md](architecture.md) — 工程组成、依赖方向、三条接入路径、DI 组合根、每帧管线与游戏数据访问层。
 - [target-selector.md](target-selector.md) — 自动选敌设置、场景策略、候选来源与副本规则接入。
-- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构（含 v1→v2→v3 演进与审校裁决）：双轨异步高精度联合规划、绝本三层编排与防震荡 CSP、150ms/10Hz 延迟口径、非阻塞疾跑与 63s 预留、v3 跨阶段黑板 SDK、按需可回收 14 分区剧本包、流式 C# 四人本流程与 2D 战术雷达遥测。
+- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构（含 v1→v4 演进与审校裁决）：双轨异步高精度联合规划、150ms/10Hz 延迟口径、非阻塞疾跑与 63s 预留、全宿主共享黑板（`IRunBlackboard`）、源码优先按需单副本 Roslyn 编译与磁盘缓存、8 人确定性站位与输出保持槽位、按副本独立多攻略方案（`/ae trust strat`）、14 分区剧本包与 103 流式 C# 流程、FFLogs 闭环仿真（`TrustReplay`）、外部可视化工作台（`Trust Studio` / `open-trust-studio.bat`）与 2D 战术雷达。
 - [trust-coverage-matrix.md](trust-coverage-matrix.md) — Trust v3 14 分区剧本包覆盖矩阵（Gate 1–5 审计、1,366 Boss 模块、8 大绝境战精修与跨阶段黑板清单、103 个四人本流式 C# 流程明细）。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令、CI 流水线、目录约束与客户端基线。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）。
@@ -66,7 +66,7 @@
 - [contracts/fight-schedule.md](contracts/fight-schedule.md) — 副本轴 JSON 格式（schema 4）、应对轴信封与边界规则。
 - [contracts/timeline-repository-v1.md](contracts/timeline-repository-v1.md) — 时间轴仓库规范（`Timelines/<repo>/`、`timeline-repo.json` v1、`_baseline` 独占、界面填 GitHub/Gitee 地址检测/更新/下载安装与编辑器打开）。
 - [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md) — 运行时版本索引 `versions.json` 与每版本清单 `manifest.json` v1：字段、路径与模块、版本保留、发布顺序与兼容规则。
-- [combat-log-schema-v1.md](combat-log-schema-v1.md) — 单场战斗结构化日志（`combat-log-v1` `.jsonl`）事件模式与打包分析口径。
+- [combat-log-schema-v1.md](combat-log-schema-v1.md) — 单场战斗结构化日志（`combat-log-v1` `.jsonl`）事件模式（含 `cat="trust"` 11 类事件与 `--focus trust`）及打包分析口径。
 - ACR 侧文档与职业基线见 [acr/docs/README.md](../acr/docs/README.md)。
 
 ## 规范与图

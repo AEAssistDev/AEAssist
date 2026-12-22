@@ -1,6 +1,6 @@
 # 亲信战友、副本辅助器与机制避险模块（Trust）
 
-本模块（目录 `src/AEAssist4/Modules/Trust/`，命名空间 `AEAssist4.Trust`）为 AEAssist4 提供合法零瞬移的自动刷本编排（亲信战友 `Trust` / 副本辅助器 `DutySupport` / 常规 `DutyFinder`）、宏观 Navex + 微观内置双层导航、**v2 双轨异步高精度联合规划引擎**（主线程 `< 0.15ms` 硬实时护栏 + 专用单后台线程 Layer 1–4 绝本多人联动与多阶段时空耦合求解）、非阻塞疾跑全生命周期调度与 63s 跨阶段预留、高难队友协同 SRD 状态机、**v3 跨阶段黑板机制 SDK 与按需可回收 14 分区全副本剧本包**（覆盖 1,366 Boss 模块、8 大绝境战深度精修与 103 个 2.0–7.0 流式 C# NPC 四人本流程），以及独立 2D 战术雷达与 3D 贴地指引。完整覆盖清单见 [trust-coverage-matrix.md](trust-coverage-matrix.md)。
+本模块（目录 `src/AEAssist4/Modules/Trust/`，命名空间 `AEAssist4.Trust`）为 AEAssist4 提供合法零瞬移的自动刷本编排（亲信战友 `Trust` / 副本辅助器 `DutySupport` / 常规 `DutyFinder`）、宏观 Navex + 微观内置双层导航、**v2 双轨异步高精度联合规划引擎**（主线程 `< 0.15ms` 硬实时护栏 + 专用单后台线程 Layer 1–4 绝本多人联动与多阶段时空耦合求解）、非阻塞疾跑全生命周期调度与 63s 跨阶段预留、高难队友协同 SRD 状态机、**v3 跨阶段黑板机制 SDK 与 14 分区全副本剧本包**（覆盖 1,366 Boss 模块、8 大绝境战深度精修与 103 个 2.0–7.0 流式 C# NPC 四人本流程）、**v4 全宿主共享黑板、源码优先按需单副本 Roslyn 编译与磁盘缓存、8 人确定性站位与输出保持槽位、按副本独立多攻略方案、`combat-log-v1` `cat="trust"` 诊断、FFLogs 闭环仿真（`TrustReplay`）及外部可视化工作台（`Trust Studio`）**，以及独立 2D 战术雷达与 3D 贴地指引。完整覆盖清单见 [trust-coverage-matrix.md](trust-coverage-matrix.md)。
 
 ## 1. v1 → v2 架构演进、核心改进对照与审校裁决
 
@@ -417,4 +417,90 @@ dotnet build trust-packs/AEAssist4.TrustPacks.sln -c Release -p:Platform=x64
 # 离线抽取与 Gate 1–3/5 审计（刷新 pack-index.json SHA-256 与 docs/trust-coverage-matrix.md）
 dotnet Output/Tools/TrustScriptGen/AEAssist4.TrustScriptGen.dll extract
 dotnet Output/Tools/TrustScriptGen/AEAssist4.TrustScriptGen.dll audit
+```
+
+## 12. v3 → v4 架构演进：共享黑板、源码按需编译、8 人确定性站位与可视化工具链
+
+Trust v3 建立了纯库机制 SDK、14 分区预编译剧本包与 103 个四人本流式 C# 流程，但在跨子系统状态共享、单副本快速定制与热重载、多客户端 8 人站位零冲突、按副本多攻略与输出保持优化、实机受击取证以及离线回放与可视化编辑上仍有明显缺口。Trust v4 在**严守 `CombatRoutineContractVersion = 2` 零破坏 ABI、`IDalamudHost`/`AEAssist4.Loader` 零改动、零 `SetPos` 瞬移与热路径 0 B 堆分配**的前提下完成六大支柱升级。
+
+### 12.1 全宿主 Run 级共享黑板（`IRunBlackboard` & `RunBlackboardService`）
+
+- **契约与零分配实现（`src/AEAssist4.CombatRoutine.Contracts/Encounter/`）**：新增 `SharedBlackboardTypes`、`IRunBlackboard` / `IRunBlackboardRead` 与定长零堆分配实现 `SharedEncounterBlackboard`（覆盖变量、标志位、`Int64`/`Float`/`Vector2`/`EntityId`/`BitMask`、32 槽持久化空间地标与 8 条字节序列槽），并在 `ITimelineEncounterContext` 与 `ITimelineJobContext` 增量暴露带默认实现的 `Blackboard` 属性（零破坏既有脚本 ABI）。
+- **宿主唯一生命周期与双边打通**：`RunBlackboardService`（`[Service]` 单例，`Modules/CombatRoutine/Timeline/`）同时接线 `EncounterSensorHost`、`TimelineScriptHost`、`CombatRoutineService` 与 `TrustEncounterHost`；`AEAssist4.Trust.EncounterSdk.EncounterBlackboard` 通过 `AttachSharedBlackboard` 透明直通宿主共享黑板（100% 兼容 14 分区剧本包既有调用）。
+- **严格 Run 级语义**：仅当 `TimelineInterpreter.RunGeneration` 变化（开怪/团灭重开/切本）调用 `SyncRun` 时才清空，**转阶段绝不清空**；所有变更边沿自动按来源记入结构化战斗日志（时间轴侧记 `enc.bb.write` / `enc.bb.reset`，Trust 侧记 `trust.bb.write`）。
+
+### 12.2 源码优先 + 进本按需单副本 Roslyn 编译与磁盘缓存
+
+```mermaid
+flowchart LR
+    Src["TrustScripts/trust-index.json + 纯 .cs 源码"] --> Loader["TrustPackLoader (v4 源码优先 / 优雅回退 v3 DLL)"]
+    Ovr["Config/Trust/Overrides/<DutyKey>/*.cs 用户覆写"] --> Loader
+    Loader --> Compiler["TrustScriptCompiler (安全静态扫描 + SHA-256 指纹)"]
+    Compiler -- "命中缓存" --> Cache["TrustScripts/.cache/<DutyKey>_<hash>.dll"]
+    Compiler -- "首次或改动" --> Roslyn["单副本 1~N 个 .cs 按需 Roslyn 编译 -> 写入 .cache/"]
+    Cache --> Alc["TrustPackLoadContext (可回收 ALC, 不锁盘)"]
+    Roslyn --> Alc
+    Alc --> Host["TrustEncounterHost + DungeonFlowEngine"]
+    V3["TrustPacks/pack-index.json + 14 包预编译 DLL"] -. "源码缺失时优雅回退" .-> Loader
+```
+
+- **源码真源与导出（`TrustSourceIndex` & `TrustScriptGen export-sources`）**：`trust-packs/` 作为唯一源码真源，`TrustScriptGen export-sources` 静态解析全部 `[EncounterModule]`（含 `DeclareStrategies` 声明的 `StrategyPresetIds`）与 `[DungeonFlow]`（含 `AddBoss<T>` 引用及同目录配套组件），生成确定性 `trust-packs/trust-index.json` 并将纯 `.cs` 与索引导出至 `Output/{Debug,Release}/TrustScripts/`。
+- **按需单副本编译与安全门禁（`TrustScriptCompiler`）**：进本按 `TerritoryId` / `ContentFinderConditionId` 仅提取当前副本所需的 1~N 个 `.cs`，在 Roslyn 编译前强制执行安全静态扫描（阻断 `SetPos`/`SetPosition`、`System.IO`/`System.Net`/`System.Threading`/`Process`/`InteropServices`、`unsafe`、非法中文字面量与 `Stopwatch`），以全部源码内容 SHA-256 命中 `TrustScripts/.cache/` 磁盘缓存，经可回收 `TrustPackLoadContext` 装载且绝不锁定磁盘文件。
+- **双模加载、后台预热与单文件热重载（`TrustPackLoader`）**：支持同步 `CompileDutyOnDemand`、非阻塞后台预热 `EnsureDutyCompiledAsync` 及 `HotReloadDuty` 热重载；优先叠加 `Config/Trust/Overrides/<DutyKey>/*.cs` 用户覆写，当源码目录缺失时自动优雅回退至 v3 `TrustPacks/pack-index.json` 预编译 DLL 模式。
+
+### 12.3 8 人确定性站位解析与输出保持（Uptime）槽位优化
+
+- **8 客户端乱序零冲突站位（`PartyPositionResolver` & `PartyRosterSnapshot`）**：
+  - 在 `PartyMemberSnapshot` 增量追加 `ResolvedPartyPosition`，在 `EncounterWorldView` 新增零分配站位查询（`GetPartyPosition` / `GetEntityPartyPosition`）；
+  - `PartyPositionResolver`（`Modules/Trust/Cooperative/`）按 `(JobSortRank, EntityId)` 确定性推导全队最多 8 人的无碰撞双射 `EntityId ↔ PartyPosition`（`MT..D4`），并支持 `PartyPositionOverrideTable` 按 `EntityId` 或槽位显式锁定，保证 8 台小队顺序各异的客户端解析结果 **100% 一致**且热路径 0 B GC。
+- **Uptime 感知槽位求解（`SlotUptimeAffinity` & `CombinatorialSlotSolver`）**：
+  - 在 `SdkPayloads` 与 `ChoreographyPrimitives` 新增 `SlotUptimeAffinity`（`Neutral` / `MeleeMaxUptime` 近战内圈贴 Boss / `CasterLowMove` 法系低移动 / `OuterBait` 远敏外圈引导）；
+  - `CombinatorialSlotSolver` 在 8×8 匈牙利与 Exact B&B 双路径均引入规范序成员排序、双线性优先级破对称与 `SlotUptimeAffinity` 收益项，在**严守 `AllowedPositions` / `PreferredPosition` 攻略硬约束**的前提下最大化近战与读条输出保持，稳态保持 0 B 堆分配。
+
+### 12.4 按副本独立多攻略方案体系与 `/ae trust strat`
+
+- **独立声明与热切换（`src/AEAssist4.Trust.EncounterSdk/Strategy/`）**：新增 `EncounterStrategyModels`、`EncounterStrategyCatalog`、`EncounterStrategyRuntime` 与 `EncounterModule.DeclareStrategies` 钩子；每个副本独立声明多套主流攻略预设与细粒度机制选项，并持久化于 `TrustSettings.EncounterStrategies`（不污染其余副本）。
+- **浮岛 UI 与聊天命令热切换**：主窗口 `TrustModule` 展示当前副本活跃攻略预设与各机制选项覆写；支持 `/ae trust strat [预设名|reset]` 实时查询、切换当前副本攻略或恢复默认（非独立攻略副本自动回退切换全局 `StrategyProfileCatalog` 预设）。
+- **六大核心绝本多攻略与 Uptime 升级**：`TrustPack.Ultimates` 已为 **UCOB / FRU / TOP / TEA / DSW2 / UWU** 六大绝境战落地 `DeclareStrategies`（各含 3 套主流预设及 2–3 项真实驱动站位与优先级的独立机制选项，默认预设与 v3 行为 100% 兼容），全量对接 `ActiveStrategy`、`GetPartyPosition` 与 `SlotUptimeAffinity`。
+
+### 12.5 `combat-log-v1` `cat="trust"` 诊断与未规划受击抓拍
+
+- **11 类低频边沿 `trust.*` 事件**：在 `CombatLogCategory` 新增 `Trust`（`"trust"`），由 `CombatLog.Trust.cs` / `CombatLogSession.Trust.cs` 提供零分配守卫入口，涵盖 `trust.load`、`trust.compile`、`trust.flow.node`、`trust.phase`、`trust.bb.write`、`trust.slot.assign`、`trust.slot.rebind`、`trust.move.plan`、`trust.sprint.plan`、`trust.guard.fallback` 及 **`trust.hit.unplanned`**（当玩家受到未在活跃机制计划中的高危伤害时自动抓拍 `actionId`/`sourceDataId`/`damage`/`playerX`/`playerZ` 与阶段上下文）。
+- **离线诊断闭环**：`tools/combat-log-analyzer.mjs` 升级支持 `diagnose --focus trust` 与 HTML 报告 Trust 诊断面板，自动汇总加载/编译耗时、流程推进、黑板写入、槽位重绑定、护栏熔断与按 `actionId` 归类的未规划受击补洞建议；详细字段定义见 [combat-log-schema-v1.md](combat-log-schema-v1.md)。
+
+### 12.6 FFLogs 闭环仿真（`TrustReplay`）与外部可视化工作台（`Trust Studio`）
+
+- **离线闭环仿真与多攻略 A/B 对比（`tools/AEAssist4.TrustReplay` → `Output/Tools/TrustReplay/`）**：
+  - 支持 `replay`（兼容国服 FFLogs 缓存 JSON + 可选 `.replay-augment.json`）、`replay-log`（直接回放 `combat-log-v1` JSONL）与 `compare`（`StrategyAbComparator` 多攻略/多视角 A/B 差异对比）；
+  - 复用真实 10Hz/150ms 滞后真值（`ReplayPacketQuantizer`、`ReplayDelayedTacticalExecutor`）与队友对抗扰动，量化输出 `AvoidableHits`、`UnavoidableHits`、`MeleeOutOfRangeSec`、`TotalMoveDistanceYalms`、`AvgScriptFrameUs` 与 `SteadyStateAllocBytes`，并可导出 `combat-log-v1` JSONL 与 2D 轨迹 JSON。
+- **外部可视化工作台（`tools/AEAssist4.TrustStudio` → `Output/Tools/TrustStudio/`，一键入口 `open-trust-studio.bat`）**：
+  - 仅绑定 `127.0.0.1` 回环地址的本地 HTTP 服务，全部写接口强制校验 `X-Studio-Token`，`TrustStudioPathGuard` 严格拒绝任何路径穿越，保存用户覆写前强制通过 `TrustScriptCompiler` 安全静态扫描与 Roslyn 编译校验；
+  - 提供 `/api/index`、`/api/flow`、`/api/duty`、`/api/encounter`、`/api/compile-check`、`/api/save-override`、`DELETE /api/override`、`/api/replay` 与 `/api/parse-combat-log`；
+  - 内嵌零 npm 依赖暗色浮岛风格三合一 SPA（副本流程 DAG 可视化 / Boss 机制与 8 人多攻略工作台 / 2D 轨迹回放与 `combat-log-v1` 日志诊断一键跳转，支持中英切换）。
+
+### 12.7 v4 复审导航与本地验收命令
+
+| 复审关注点 | 优先阅读路径 |
+|---|---|
+| 全宿主共享黑板与 `cat="trust"` 日志 | `src/AEAssist4.CombatRoutine.Contracts/Encounter/SharedEncounterBlackboard.cs`、`src/AEAssist4/Modules/CombatRoutine/Timeline/RunBlackboardService.cs`、`src/AEAssist4/Framework/Log/CombatLog.Trust.cs`、`TrustSharedBlackboardAndLogTests.cs` |
+| 源码优先编译缓存与热重载 | `src/AEAssist4/Modules/Trust/Encounters/TrustScriptCompiler.cs`、`TrustPackLoader.cs`、`tools/AEAssist4.TrustScriptGen/Generate/SourceExporter.cs`、`TrustSourceCompileAndCacheTests.cs` |
+| 8 人确定性站位、Uptime 与多攻略 | `src/AEAssist4/Modules/Trust/Cooperative/PartyPositionResolver.cs`、`src/AEAssist4.Trust.EncounterSdk/Strategy/`、`TrustPartyPositionAndStrategyTests.cs`、`TrustUltimateMultiStrategyTests.cs` |
+| FFLogs 闭环仿真与 Trust Studio | `tools/AEAssist4.TrustReplay/`、`tools/AEAssist4.TrustStudio/`、`open-trust-studio.bat`、`TrustFflogsReplayTests.cs`、`TrustStudioServerTests.cs` |
+
+```powershell
+# 1. 构建 v4 工具链（Release x64，0 Warning）并导出源码索引与全量审计
+dotnet build tools/AEAssist4.TrustScriptGen -c Release -p:Platform=x64
+dotnet build tools/AEAssist4.TrustReplay -c Release -p:Platform=x64
+dotnet build tools/AEAssist4.TrustStudio -c Release -p:Platform=x64
+dotnet Output/Tools/TrustScriptGen/AEAssist4.TrustScriptGen.dll export-sources
+dotnet Output/Tools/TrustScriptGen/AEAssist4.TrustScriptGen.dll extract
+dotnet Output/Tools/TrustScriptGen/AEAssist4.TrustScriptGen.dll audit
+
+# 2. 启动外部可视化工作台（127.0.0.1 回环，默认自动打开浏览器）
+.\open-trust-studio.bat
+
+# 3. 离线回放与多攻略 A/B 对比 / 战斗日志 Trust 诊断
+dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll replay --fflogs <fflogs.json> --pos D1 --strategy game8
+dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll compare --fflogs <fflogs.json> --strat-a game8 --strat-b moogle
+node tools/combat-log-analyzer.mjs diagnose <log.jsonl|zip> --focus trust
 ```

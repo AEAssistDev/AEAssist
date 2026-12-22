@@ -536,10 +536,11 @@ public sealed class SourceExporter
 
     private static string[] ExtractDeclaredStrategyPresetIds(ClassDeclarationSyntax cls)
     {
+        var constStrings = CollectClassConstStrings(cls);
         var ids = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var inv in cls.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        foreach (var inv in cls.DescendantNodes().OfType<InvocationExpressionSyntax>().OrderBy(static n => n.ArgumentList.SpanStart))
         {
             var methodName = inv.Expression switch
             {
@@ -555,7 +556,7 @@ public sealed class SourceExporter
             if (args.Count == 0)
                 continue;
 
-            var presetId = TryParseStringLiteral(args[0].Expression);
+            var presetId = TryResolveStringExpression(args[0].Expression, constStrings);
             if (!string.IsNullOrWhiteSpace(presetId) && seen.Add(presetId))
                 ids.Add(presetId);
         }
@@ -570,12 +571,49 @@ public sealed class SourceExporter
             if (args is null || args.Value.Count == 0)
                 continue;
 
-            var presetId = TryParseStringLiteral(args.Value[0].Expression);
+            var presetId = TryResolveStringExpression(args.Value[0].Expression, constStrings);
             if (!string.IsNullOrWhiteSpace(presetId) && seen.Add(presetId))
                 ids.Add(presetId);
         }
 
         return ids.ToArray();
+    }
+
+    private static Dictionary<string, string> CollectClassConstStrings(ClassDeclarationSyntax cls)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var field in cls.Members.OfType<FieldDeclarationSyntax>())
+        {
+            if (!field.Modifiers.Any(SyntaxKind.ConstKeyword))
+                continue;
+
+            foreach (var variable in field.Declaration.Variables)
+            {
+                if (variable.Initializer?.Value is not { } initExpr)
+                    continue;
+
+                var lit = TryParseStringLiteral(initExpr);
+                if (!string.IsNullOrWhiteSpace(lit))
+                    map[variable.Identifier.ValueText] = lit;
+            }
+        }
+
+        return map;
+    }
+
+    private static string? TryResolveStringExpression(ExpressionSyntax expr, Dictionary<string, string> constStrings)
+    {
+        var lit = TryParseStringLiteral(expr);
+        if (lit is not null)
+            return lit;
+
+        if (expr is IdentifierNameSyntax id && constStrings.TryGetValue(id.Identifier.ValueText, out var byId))
+            return byId;
+
+        if (expr is MemberAccessExpressionSyntax ma && constStrings.TryGetValue(ma.Name.Identifier.ValueText, out var byMember))
+            return byMember;
+
+        return null;
     }
 
     private static string[] ExtractAddBossTypeReferences(ClassDeclarationSyntax cls)

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAtUtc": "2026-12-22T09:09:44.6031523\u002B00:00",
+  "generatedAtUtc": "2026-12-22T09:41:09.5108774\u002B00:00",
   "duties": [
     {
       "territoryId": 0,
@@ -7399,7 +7399,11 @@
             "TrustPack.Ultimates/Encounters/UCOB/UCOBComponents.cs",
             "TrustPack.Ultimates/Encounters/UCOB/UCOBModule.cs"
           ],
-          "strategyPresetIds": []
+          "strategyPresetIds": [
+            "cn-guozi",
+            "jp-game8",
+            "na-naur"
+          ]
         }
       ]
     },
@@ -8331,7 +8335,11 @@
             "TrustPack.Ultimates/Encounters/UWU/UWUComponents.cs",
             "TrustPack.Ultimates/Encounters/UWU/UWUModule.cs"
           ],
-          "strategyPresetIds": []
+          "strategyPresetIds": [
+            "cn-wild",
+            "jp-game8",
+            "na-pf"
+          ]
         }
       ]
     },
@@ -9981,7 +9989,11 @@
             "TrustPack.Ultimates/Encounters/TEA/TEAComponents.cs",
             "TrustPack.Ultimates/Encounters/TEA/TEAModule.cs"
           ],
-          "strategyPresetIds": []
+          "strategyPresetIds": [
+            "cn-wild",
+            "jp-game8",
+            "na-pf"
+          ]
         }
       ]
     },
@@ -11331,7 +11343,11 @@
             "TrustPack.Ultimates/Encounters/DSW2/DSW2Components.cs",
             "TrustPack.Ultimates/Encounters/DSW2/DSW2Module.cs"
           ],
-          "strategyPresetIds": []
+          "strategyPresetIds": [
+            "cn-wild",
+            "jp-game8",
+            "na-pf"
+          ]
         }
       ]
     },
@@ -15665,7 +15681,11 @@
             "TrustPack.Ultimates/Encounters/TOP/TOPComponentsP5P6.cs",
             "TrustPack.Ultimates/Encounters/TOP/TOPModule.cs"
           ],
-          "strategyPresetIds": []
+          "strategyPresetIds": [
+            "cn-moogle",
+            "cn-wild",
+            "jp-game8"
+          ]
         }
       ]
     },
@@ -16747,7 +16767,11 @@
             "TrustPack.Ultimates/Encounters/FRU/FRUComponentsP3P4P5.cs",
             "TrustPack.Ultimates/Encounters/FRU/FRUModule.cs"
           ],
-          "strategyPresetIds": []
+          "strategyPresetIds": [
+            "cn-moogle",
+            "jp-game8",
+            "na-pf"
+          ]
         }
       ]
     },
