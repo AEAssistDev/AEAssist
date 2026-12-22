@@ -3,7 +3,7 @@ using AEAssist4.Jobs.Machinist;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>同场首领换成小型敌群后，用同一对象的连续掉血辅助判断短命目标。</summary>
+/// <summary>按同一对象的连续掉血估算首领收尾余量或换场后的小型敌群寿命。</summary>
 internal struct MachinistTargetTrend
 {
     private uint _bossHp;
@@ -38,8 +38,7 @@ internal struct MachinistTargetTrend
         {
             _target = target.ObjectId;
             _maximum = max;
-            _initial = _last = _checkpointHp = hp;
-            _startMs = _checkpointMs = _lastHitMs = _previousHitMs = now;
+            ResetWindow(now, hp);
             _pack = false;
         }
         _sampleMs = now;
@@ -47,9 +46,16 @@ internal struct MachinistTargetTrend
             _bossHp = Math.Max(_bossHp, max);
 
         // 量级差只用于识别换场候选，不能单独据此扣留爆发。
-        if (max > _bossHp / 10)
+        var small = max <= _bossHp / 10;
+        if (!small && target.IsBoss != true)
             return;
-        if (!_pack)
+        // 停伤后第一击不能让旧斜率复活。小怪仍使用自己的短窗，首领识别所需的最大血量保留。
+        if (!small && now - _lastHitMs >= MachinistJobFacts.BaseGcdMs)
+        {
+            ResetWindow(now, hp);
+            return;
+        }
+        if (small && !_pack)
         {
             foreach (ref readonly var other in frame.Entities.Span)
             {
@@ -61,8 +67,9 @@ internal struct MachinistTargetTrend
                 break;
             }
         }
-        // 每半个野火窗口换一次基点，保留上一段作对照，不让最初几次掉血影响整个阶段。
-        if (now - _checkpointMs >= MachinistJobFacts.WildfireDurationMs / 2)
+        // 首领保留至少一个完整野火窗，短命敌群每半窗轮换基点。
+        var interval = small ? MachinistJobFacts.WildfireDurationMs / 2 : MachinistJobFacts.WildfireDurationMs;
+        if (now - _checkpointMs >= interval)
         {
             _startMs = _checkpointMs;
             _initial = _checkpointHp;
@@ -75,6 +82,32 @@ internal struct MachinistTargetTrend
             _lastHitMs = now;
             _last = hp;
         }
+    }
+
+    private void ResetWindow(long now, uint hp)
+    {
+        _initial = _last = _checkpointHp = hp;
+        _startMs = _checkpointMs = _lastHitMs = _previousHitMs = now;
+    }
+
+    // 只用于留热，不据此宣告终战或提前倾泻其他资源。
+    public readonly long? BossRemainingMs(ICombatFrame frame, ulong objectId)
+    {
+        var now = frame.Header.SampledAtMs;
+        var elapsed = now - _startMs;
+        if (_maximum <= _bossHp / 10 || objectId != _target || _sampleMs != now || _previousHitMs <= _startMs
+            || elapsed < MachinistJobFacts.WildfireDurationMs || now - _lastHitMs >= MachinistJobFacts.BaseGcdMs
+            || _last >= _initial)
+            return null;
+
+        // 范围攻击命中数不能证明是单首领。第二首领暂时不可选中或处于射程外时也不能推定终战。
+        foreach (ref readonly var other in frame.Entities.Span)
+        {
+            if (other.ObjectId != _target && other.IsHostile == true && other.IsDead != true
+                && other.IsDummy != true && (other.IsBoss == true || other.IsTargetable == true))
+                return null;
+        }
+        return _last * elapsed / (_initial - _last);
     }
 
     // 同对象连续两次掉血后才采用趋势。每次插入复查，超过一拍未掉血就放行。

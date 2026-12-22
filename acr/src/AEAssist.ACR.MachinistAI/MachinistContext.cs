@@ -446,8 +446,10 @@ internal readonly ref struct MachinistContext
             && Tracker.MayLoseTarget(targetId, Frame.Header.SampledAtMs, requiredMs, extraHp);
     }
 
-    public bool WildfireReady =>
-        AllowWildfire && !DeferWildfire && TimelineBurstAllowed && Ready(WildfireState, MachinistActions.Wildfire, Attack.NativeTarget);
+    private bool WildfireAvailableNow =>
+        AllowWildfire && TimelineBurstAllowed && Ready(WildfireState, MachinistActions.Wildfire, Attack.NativeTarget);
+
+    public bool WildfireReady => WildfireAvailableNow && !DeferWildfire;
 
     private static long WildfireReserveMs => (long)Math.Round(MachinistTuning.Active.WildfireHeatReserveMs);
 
@@ -493,7 +495,7 @@ internal readonly ref struct MachinistContext
         get
         {
             if (!WildfireSoon)
-                return false;
+                return ReserveForLastWildfire() || ReserveForReturningWildfire();
 
             var wildfireLeadMs = WildfireLeadMs;
             if (FreeHeat)
@@ -508,11 +510,89 @@ internal readonly ref struct MachinistContext
         }
     }
 
-    private bool ReserveForNextWildfire =>
-        WildfireSoon && !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
+    // 当前打不完野火。仅在已知回场首拍能双插且能引爆时，为已就绪的野火保护超荷。
+    private bool ReserveForReturningWildfire()
+    {
+        var stop = NextDowntimeInMs;
+        if (stop is < DowntimeHeatMinMs or >= DowntimeWildfireMinMs
+            || !Burst || !HasAttack || Attack.Target is not { IsBoss: true, IsDummy: false }
+            || Coverage.IsPack || WildfireUp || !TimelineBurstAllowed
+            || !Ready(WildfireState, MachinistActions.Wildfire, Attack.NativeTarget)
+            || DowntimeEndInMs(stop) is not { } resume || resume <= stop)
+            return false;
+
+        var lockMs = Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
+        var unlock = AtSample(lockMs);
+        if (2 * unlock + lockMs + TimingMarginMs >= NormalGcdMs)
+            return false;
+
+        var returnGcd = AtSample(resume);
+        var wildfireAt = returnGcd + unlock;
+        var pairAt = wildfireAt + unlock;
+        var freeMs = FreeHeatRemainingMs;
+        if (freeMs <= pairAt && Gauge.Heat < MachinistJobFacts.HeatCost)
+            return false;
+
+        var now = EffectiveNowMs;
+        var nextStop = Timeline.NextDowntimeStartMs(now, now + resume) - now ?? long.MaxValue;
+        var end = Math.Min(nextStop, Math.Min(FightRemainingMs, TargetDespawnRemainingMs));
+        if (wildfireAt + DowntimeWildfireMinMs > end || !MachinistBurstForecast.Allows(in this, now + wildfireAt))
+            return false;
+
+        var costNow = freeMs > 0 ? 0 : MachinistJobFacts.HeatCost;
+        if (Gauge.Heat < costNow + MachinistJobFacts.HeatCost)
+            return true;
+
+        // CanPrepareWildfire 要求第一插时超荷就绪。若两次都付得起，允许在回场同拍等复唱再双插。
+        var ready = AtSample(MachinistJobFacts.HyperchargeRecastMs);
+        return ready > wildfireAt
+            && (ready + unlock + lockMs + TimingMarginMs >= returnGcd + NormalGcdMs
+                || ready + DowntimeWildfireMinMs > end
+                || !MachinistBurstForecast.Allows(in this, now + ready));
+    }
+
+    // 常规留热窗外，仅在首领收尾时补查。乐观地假设过热后的每一拍都能产热。
+    private bool ReserveForLastWildfire()
+    {
+        if (!HasGauge || FreeHeat || Gauge.Heat >= 2 * MachinistJobFacts.HeatCost
+            || !AllowWildfire || Attack.Target is not { IsBoss: true, IsDummy: false }
+            || !TimelineBurstAllowed || Coverage.IsPack || WildfireState is not
+            {
+                Availability: Availability.Available, IsUnlocked: true, ResolvedId: MachinistJobFacts.Wildfire,
+                CooldownRemainingMs: > 0 and var lead
+            } wf || lead <= WildfireReserveMs || !AcceptsTarget(wf, Attack.NativeTarget))
+            return false;
+
+        var firstCombo = OgcdNextGcdMs + HeatSequenceMs;
+        var gcd = NormalGcdMs;
+        var needed = (2 * MachinistJobFacts.HeatCost - Gauge.Heat + MachinistJobFacts.ComboHeat - 1)
+            / MachinistJobFacts.ComboHeat;
+        if (firstCombo + (needed - 1) * gcd <= lead || lead + DowntimeWildfireMinMs > TargetRemainingMs
+            || BarrelState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var barrel } && barrel <= lead
+            || !MachinistBurstForecast.Allows(in this, TimelineNowMs + lead))
+            return false;
+
+        var remaining = FightRemainingMs;
+        if (remaining == long.MaxValue)
+        {
+            // 掉血速度只能外推到下一次停手或当前目标退场之前。
+            if (Tracker.BossRemainingMs(Frame, Attack.Target.ObjectId) is not { } estimate || estimate >= TargetRemainingMs)
+                return false;
+            remaining = estimate;
+        }
+        var finish = lead + DowntimeWildfireMinMs;
+        return remaining >= finish && remaining < finish + needed * gcd;
+    }
+
+    private bool CanReserveForWildfire =>
+        !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
         && UptimeRemainingMs > DowntimeAbilityDumpMs;
 
-    public bool PoolForWildfire => ReserveForNextWildfire && !DeferWildfire;
+    public bool PoolForWildfire => CanReserveForWildfire && WildfireSoon && !DeferWildfire;
+
+    // 仅整备覆盖零等待。野火已就绪但当前目标短命时，下一目标可立即接续。
+    private bool ReserveReassemble => CanReserveForWildfire
+        && (WildfireSoon || (WildfireAvailableNow && DeferWildfire));
 
     private bool HoldWildfireForSupport
     {
@@ -539,7 +619,7 @@ internal readonly ref struct MachinistContext
     public bool PairWithWildfire =>
         CanPrepareWildfire && !HoldWildfireForSupport && Frame.ExecutionWindow.GcdRemainingMs is > 0
         && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2 || Frame.ExecutionWindow.SecondHalfOpen)
-        && HasHeatForWildfirePair;
+        && CanFundHyperchargeAt(NextWeaveDelayMs(forWildfire: false));
 
     // 野火确认会改变团辅窗判断。若配对还缺一发连击的热量，仍须留出这一拍。
     public bool NeedsComboForWildfirePair =>
@@ -549,32 +629,25 @@ internal readonly ref struct MachinistContext
         && FreeHeatRemainingMs <= NextWeaveDelayMs(forWildfire: false, afterGcd: true)
         && FillerReady;
 
-    // 只在实际安排野火时预测下一发战技。钻头前瞻本身会查询 CanPrepareWildfire。
-    private bool HasHeatForWildfirePair
+    // 野火配对与提前清层共用支付判断。钻头前瞻不能反向调用这里预测下一发战技。
+    private bool CanFundHyperchargeAt(long heatAtMs)
     {
-        get
+        if (Gauge.Heat >= MachinistJobFacts.HeatCost || FreeHeatRemainingMs > heatAtMs)
+            return true;
+
+        // 仅跨过战技时计入该发的确定产热，不能把钻头等工具技当成连击。
+        if (heatAtMs < OgcdNextGcdMs || Gauge.Heat + MachinistJobFacts.ScattergunHeat < MachinistJobFacts.HeatCost)
+            return false;
+
+        var gain = NextGcd?.CanonicalId switch
         {
-            if (Gauge.Heat >= MachinistJobFacts.HeatCost)
-                return true;
-
-            var heatAtMs = NextWeaveDelayMs(forWildfire: false);
-            if (FreeHeatRemainingMs > heatAtMs)
-                return true;
-
-            // 仅跨过战技时计入该发的确定产热，不能把钻头等工具技当成连击。
-            if (heatAtMs < OgcdNextGcdMs || Gauge.Heat + MachinistJobFacts.ScattergunHeat < MachinistJobFacts.HeatCost)
-                return false;
-
-            var gain = NextGcd?.CanonicalId switch
-            {
-                MachinistJobFacts.SplitShot or MachinistJobFacts.SlugShot or MachinistJobFacts.CleanShot
-                    => MachinistJobFacts.ComboHeat,
-                MachinistJobFacts.SpreadShot => Level >= MachinistJobFacts.ScattergunLevel
-                    ? MachinistJobFacts.ScattergunHeat : MachinistJobFacts.ComboHeat,
-                _ => 0,
-            };
-            return Gauge.Heat + gain >= MachinistJobFacts.HeatCost;
-        }
+            MachinistJobFacts.SplitShot or MachinistJobFacts.SlugShot or MachinistJobFacts.CleanShot
+                => MachinistJobFacts.ComboHeat,
+            MachinistJobFacts.SpreadShot => Level >= MachinistJobFacts.ScattergunLevel
+                ? MachinistJobFacts.ScattergunHeat : MachinistJobFacts.ComboHeat,
+            _ => 0,
+        };
+        return Gauge.Heat + gain >= MachinistJobFacts.HeatCost;
     }
 
     // 爆发药只为当前确实可安排的野火配对让出第一插。
@@ -925,7 +998,8 @@ internal readonly ref struct MachinistContext
                 heatWaitMs = AtSample(OgcdNextGcdMs) + remainingDrains / slotsPerGcd * AtSample(gcdMs)
                     + (1 + remainingDrains % slotsPerGcd) * unlockMs;
             }
-            return !OverlapsWildfire(heatWaitMs)
+            return CanFundHyperchargeAt(heatWaitMs)
+                && !OverlapsWildfire(heatWaitMs)
                 && (!WildfireSoon || WildfireLeadMs - heatWaitMs >= MachinistJobFacts.HyperchargeRecastMs);
         }
     }
@@ -955,7 +1029,7 @@ internal readonly ref struct MachinistContext
 
             // 整备可留给下一个目标，当前目标短命不会让最后一层提前放行。
             var holdReassemble = reassemble is { CurrentCharges: 1, MaximumCharges: > 1, NextChargeRemainingMs: { } nextReassembleMs }
-                && ReserveForNextWildfire && nextReassembleMs > WildfireLeadMs
+                && ReserveReassemble && nextReassembleMs > WildfireLeadMs
                 && !SupportWindow.InSupportWindow;
             if (holdReassemble)
                 return false;

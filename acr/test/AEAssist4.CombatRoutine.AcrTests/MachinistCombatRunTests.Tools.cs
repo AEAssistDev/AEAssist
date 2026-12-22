@@ -141,9 +141,13 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(45, 608, true, false, 16, 6_000, true)]
     [InlineData(45, 609, true, true, 16, 6_000, true)]
     [InlineData(50, 200, true, true, 16, 6_000, true)]
+    [InlineData(45, 609, true, false, 16, 6_000, true, 17, 17)]
+    [InlineData(45, 609, true, true, 17, 6_000, true, 16, 16)]
+    [InlineData(45, 609, true, true, 16, 6_000, true, 16, 17, false)]
+    [InlineData(50, 609, true, true, 16, 6_000, true, 16, 17)]
     public void DrillReservesOverheatTimeOnlyWhenThePairCanAffordHypercharge(
         byte heat, int freeAfterGcdMs, bool wildfire, bool drill, int sampleMs = 0, int capAfterGcdMs = 6_000,
-        bool confirmWildfire = false)
+        bool confirmWildfire = false, int queueSampleMs = 0, int lockSampleMs = 0, bool pairAtUnlock = true)
     {
         InMachinistRotation((rotation, gcdKey, ogcdKey) =>
         {
@@ -182,27 +186,68 @@ public sealed partial class MachinistCombatRunTests
             else
                 Assert.Equal(ResolverOutcome.NoDecision, ogcd.Outcome);
 
-            var queued = At(400, confirmWildfire);
-            if (sampleMs > 0)
-                rotation.OnUpdate(At(400 + sampleMs, confirmWildfire), 1);
+            var queueMs = queueSampleMs == 17 ? 408 : 400;
+            var queued = At(queueMs, confirmWildfire);
+            var gap = queueSampleMs == 0 ? sampleMs : queueSampleMs;
+            if (gap > 0)
+                rotation.OnUpdate(At(queueMs + gap, confirmWildfire), 1);
             rotation.OnUpdate(queued, 1);
             var gcd = rotation.Resolve(queued, gcdKey, 1);
             Assert.Equal(drill ? MachinistActions.Drill.Key : MachinistActions.Split.Key, gcd.Intent.ActionKey);
 
-            if (confirmWildfire && !drill)
+            if (confirmWildfire)
             {
-                // 野火确认后仍须兑现前瞻依赖的连击产热，免费超荷失效后消耗刚补足的 50 热。
+                // 排队后按实际战技结算热量。只在锁结束的第一个采样帧尝试配对。
+                var split = gcd.Intent.ActionKey == MachinistActions.Split.Key;
+                var actualHeat = (byte)(heat + (split ? ComboHeat : 0));
                 var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is SplitShot or Hypercharge or HeatBlast);
-                var after = SingleTargetFrame(120_608, 1_892, states, 50) with
+                var history = new ExecutionHistory(new[]
                 {
-                    ExecutionHistory = new ExecutionHistory(new[]
+                    Confirmed(1, MachinistActions.Wildfire, DummyId, 119_200),
+                    Confirmed(2, split ? MachinistActions.Split : MachinistActions.Drill, DummyId, 120_000),
+                });
+                var step = lockSampleMs == 0 ? 16 : lockSampleMs;
+                for (var elapsed = 0; ; elapsed += step)
+                {
+                    var after = SingleTargetFrame(120_000 + elapsed, 2_500 - elapsed, states, actualHeat, gcdCycle: 11);
+                    var player = after.Player.ObjectId;
+                    after = after with
                     {
-                        Confirmed(1, MachinistActions.Wildfire, DummyId, 119_200),
-                        Confirmed(2, MachinistActions.Split, DummyId, 120_000),
-                    }),
-                };
-                rotation.OnUpdate(after, 1);
-                Assert.Equal(MachinistActions.Hypercharge.Key, rotation.Resolve(after, ogcdKey, 1).Intent.ActionKey);
+                        ExecutionHistory = history,
+                        Statuses = elapsed >= freeAfterGcdMs ? default
+                            : new[] { new StatusSnapshot(player, Hypercharged, player, freeAfterGcdMs - elapsed, 0) },
+                        ExecutionWindow = after.ExecutionWindow with { CanSubmitOgcd = elapsed >= 600 },
+                    };
+                    rotation.OnUpdate(after, 1);
+                    if (elapsed < 600)
+                        continue;
+                    var result = rotation.Resolve(after, ogcdKey, 1);
+                    if (pairAtUnlock)
+                        Assert.Equal(MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
+                    else
+                    {
+                        Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+                        // 钻头提交后才变帧，错过首插。下一拍补热仍须兑现原目标的野火配对。
+                        var retry = SingleTargetFrame(122_100, 400, states, actualHeat, gcdCycle: 11) with
+                        {
+                            ExecutionHistory = history,
+                        };
+                        rotation.OnUpdate(retry, 1);
+                        Assert.Equal(MachinistActions.Split.Key, rotation.Resolve(retry, gcdKey, 1).Intent.ActionKey);
+                        var paid = SingleTargetFrame(123_112, 1_888, states, (byte)(actualHeat + ComboHeat), gcdCycle: 12) with
+                        {
+                            ExecutionHistory = new ExecutionHistory(new[]
+                            {
+                                Confirmed(1, MachinistActions.Wildfire, DummyId, 119_200),
+                                Confirmed(2, MachinistActions.Drill, DummyId, 120_000),
+                                Confirmed(3, MachinistActions.Split, DummyId, 122_500),
+                            }),
+                        };
+                        rotation.OnUpdate(paid, 1);
+                        Assert.Equal(MachinistActions.Hypercharge.Key, rotation.Resolve(paid, ogcdKey, 1).Intent.ActionKey);
+                    }
+                    break;
+                }
             }
         });
     }

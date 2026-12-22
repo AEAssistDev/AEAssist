@@ -56,6 +56,9 @@ internal sealed class MachinistTracker
     public bool MayLoseTarget(ulong targetId, long nowMs, long requiredMs, long extraHp = 0) =>
         _targetTrend.MayExpireBefore(targetId, nowMs, requiredMs, extraHp);
 
+    public long? BossRemainingMs(ICombatFrame frame, ulong targetId) =>
+        _targetTrend.BossRemainingMs(frame, targetId);
+
     /// <summary>倒计时提前取消且尚未进战时暂停主动开怪。</summary>
     public bool IsCountdownCancelled => _countdownCancelled;
 

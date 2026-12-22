@@ -84,6 +84,10 @@ public sealed partial class MachinistCombatRunTests
 
     // 暂缓对短命目标放野火时，仍给下一次爆发留一层整备。整备能及时回层则可给本拍空气锚。
     [Theory]
+    [InlineData(0, null, 30_000, false)]
+    [InlineData(0, null, 0, true)]
+    [InlineData(0, 110_000, 30_000, true)]
+    [InlineData(1, null, 30_000, false)]
     [InlineData(15_000, null, 30_000, false)]
     [InlineData(0, 135_000, 30_000, false)]  // 野火已就绪，等 15 秒后开窗。
     [InlineData(0, 135_000, 15_001, false)]

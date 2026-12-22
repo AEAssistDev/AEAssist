@@ -11,7 +11,7 @@
 - `MachinistQueenPlanner` 根据停手前、短暂接敌和回场首个插槽前的回电量安排自动召唤。
 - `MachinistBarrelPlanner` 根据已知的停手、回场、爆发窗与复唱比较枪管加热的插槽，保护全金属、免费超荷与后续使用次数。
 - `MachinistBurstForecast` 区分宿主当前许可和未来窗口预告，供野火留热、晚插和枪管加热顺延判断使用。
-- `MachinistTargetTrend` 在同场首领换到小型敌群后按对象观测掉血，供缺少预告时复查资源投入。仅保存数值，由 `MachinistTracker` 随会话和死亡重置。
+- `MachinistTargetTrend` 按对象观测首领与小型敌群的掉血，供缺少预告时复查终战留热和短命目标。仅保存数值，由 `MachinistTracker` 随会话、脱战和死亡重置。
 - `MachinistOverdrive` 评估自然收尾、提前结算和共享复唱，保留野火配对插槽。
 - `MachinistContext`（含 `MachinistAttackContext`、`MachinistQueenDispatch`、`MachinistSupportWindow`）：零分配只读栈上帧上下文，仅承载轻量帧核、目标与量谱，其余扇形覆盖、小怪健康度、团辅与四分流停手／退场／终战时间轴前瞻按需通过 `readonly` 属性延迟求值并复用 `FrameSliceMemo`。
 - `MachinistGcdRules` / `MachinistOgcdRules`：`PriorityPhase<MachinistContext>[]` 分阶段零分配 GCD / oGCD 优先级规则表，包含防溢出人偶先于爆发药与枪管、野火配对超荷及三段连击先于安全掘地补满逻辑。

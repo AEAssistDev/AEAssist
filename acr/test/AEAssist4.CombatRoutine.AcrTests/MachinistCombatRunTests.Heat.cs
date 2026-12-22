@@ -10,6 +10,107 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <summary>实机野火冷却、免费超荷与过热尾发事件顺序的回归。</summary>
 public sealed partial class MachinistCombatRunTests
 {
+    // 相同的累计掉血和最终血量。双首领、长时间不掉血后刚恢复、以及回血都不能当作终战。
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, false, false, false, null, false)] // 另一首领暂时无法选中。
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, false, 120_000)] // 已知战斗还很长，实测掉血不能覆盖时间轴。
+    [InlineData(false, true, false, true, 45_000)]    // 终战时间可直接使用。
+    [InlineData(false, false, false, false, null, true, 38_000)] // 预计击杀落在已知转场中，不能当作终战。
+    public void BossHeatEstimateNeedsContinuousSingleTargetDamage(
+        bool otherBoss, bool pause, bool heal, bool reserve, int? fightRemaining = null,
+        bool targetable = true, int? stop = null)
+    {
+        const int now = 110_000;
+        var schedule = fightRemaining.HasValue
+            ? new TimelineSchedule(now + fightRemaining.Value, [], [], [], []) : null;
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Hypercharge or HeatBlast or SplitShot or Wildfire,
+                state => state.CanonicalId == Wildfire
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 25_300 } : state);
+            CombatFrame frame = default;
+            for (var tick = 0; tick <= 10; tick++)
+            {
+                frame = SingleTargetFrame(now - 10_000 + tick * 1_000, 1_800, states, HeatCost);
+                var hp = 11_000 - tick * 200;
+                if (pause && tick is >= 4 and < 10)
+                    hp = 10_400;
+                if (heal && tick == 8)
+                    hp = 10_000;
+                var boss = frame.Entities.Span[0] with
+                {
+                    IsDummy = false, IsBoss = true, CurrentHp = (uint)hp, MaxHp = 100_000
+                };
+                frame = frame with
+                {
+                    WorldHints = new WorldHints
+                    {
+                        IsAvailable = stop.HasValue, NextDowntimeInMs = stop, NextDowntimeEndInMs = stop + 12_000
+                    },
+                    Entities = otherBoss
+                        ? new[] { boss, boss with { ObjectId = DummyId + 1, CurrentHp = 90_000, IsTargetable = targetable } }
+                        : new[] { boss }
+                };
+                rotation.OnUpdate(frame, 1);
+            }
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (reserve)
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            else
+                Assert.Equal(MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
+        }, schedule);
+    }
+
+    // 0005，407.69 秒刚攒到 50 热。只用此刻之前的首领快照，野火约 25.3 秒后转好。
+    [Theory]
+    [InlineData(50, 11_507_715, true)]
+    [InlineData(60, 11_507_715, true)]
+    [InlineData(65, 11_507_715, false)] // 七次普通战技足以补齐。
+    [InlineData(50, 9_500_000, false)]  // 估算连野火引爆都来不及。
+    [InlineData(50, 12_000_000, false)] // 回热时间充裕。
+    [InlineData(50, 11_507_715, false, 20_000)] // 枪管能在野火前恢复。
+    [InlineData(50, 11_507_715, false, 75_000, true)] // 中途换目标。
+    public void LastWildfireReservesOnlyTheHeatThatCannotBeRebuilt(
+        byte heat, uint hp, bool reserve, int barrelMs = 75_000, bool switchTarget = false)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Hypercharge or HeatBlast or SplitShot or Wildfire or BarrelStabilizer,
+                state => state.CanonicalId is Wildfire or BarrelStabilizer ? state with
+                {
+                    IsUsable = false, IsOffCooldown = false,
+                    CooldownRemainingMs = state.CanonicalId == Wildfire ? 25_300 : barrelMs
+                } : state);
+            CombatFrame frame = default;
+            foreach (var (ms, current) in new (int, uint)[]
+            {
+                (396_756, 14_082_752), (398_769, 13_541_622), (400_774, 12_958_461),
+                (402_787, 12_670_921), (404_797, 12_101_435), (406_805, hp), (407_690, hp)
+            })
+            {
+                frame = SingleTargetFrame(ms, 1_800, states, heat);
+                var boss = frame.Entities.Span[0] with
+                {
+                    IsDummy = false, IsBoss = true, CurrentHp = current, MaxHp = 92_718_920,
+                    ObjectId = switchTarget && ms == 407_690 ? DummyId + 1 : DummyId
+                };
+                frame = frame with { CurrentTarget = new CurrentTargetSnapshot(boss.ObjectId), Entities = new[] { boss } };
+                rotation.OnUpdate(frame, 1);
+            }
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (reserve)
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            else
+                Assert.Equal(MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
+        });
+    }
+
     // 第六场 06:29.238，野火还差约 902 ms，免费超荷约剩 1615 ms。
     [Theory]
     [InlineData(902, 55, true, false)]
@@ -143,9 +244,80 @@ public sealed partial class MachinistCombatRunTests
         int cooldownMs, bool expectDrain, int sampleMs = 0, int gcdMs = 900, int slots = 1,
         byte secondCharges = 2, int lockMs = 600)
     {
+        WithChargeDrainFrame(GaugeMax, 0, gcdMs, sampleMs, cooldownMs, (rotation, key, frame) =>
+        {
+            var result = rotation.Resolve(frame, key, 1);
+            if (expectDrain)
+                Assert.Contains(result.Intent.ActionKey, new[] { MachinistActions.Gauss.Key, MachinistActions.Ricochet.Key });
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }, slots, secondCharges, lockMs);
+    }
+
+    [Theory]
+    [InlineData(20, 607, false)]
+    [InlineData(20, 608, false)]
+    [InlineData(20, 609, true)]
+    [InlineData(50, 608, true)]
+    [InlineData(45, 608, false)]
+    [InlineData(45, 608, true, 900)] // 跨过一发分裂弹才能补足热量。
+    [InlineData(20, 608, false, 900)]
+    public void ChargeDrainRequiresHeatAtUnlock(byte heat, int freeMs, bool drain, int gcdMs = 1_600)
+    {
+        WithChargeDrainFrame(heat, freeMs, gcdMs, 16, 10_000, (rotation, key, frame) =>
+        {
+            var result = rotation.Resolve(frame, key, 1);
+            if (drain)
+                Assert.Equal(MachinistActions.Gauss.Key, result.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }, slots: gcdMs == 900 ? 1 : 2);
+    }
+
+    [Theory]
+    [InlineData(600, true)]
+    [InlineData(649, false)]
+    public void ChargeDrainRechecksWildfireOnActualUnlock(int unlockMs, bool canHeat)
+    {
+        WithChargeDrainFrame(GaugeMax, 0, 1_600, 50, 8_120, (rotation, key, frame) =>
+        {
+            Assert.Equal(MachinistActions.Gauss.Key, rotation.Resolve(frame, key, 1).Intent.ActionKey);
+            // 两条路径在清层时完全相同。599 ms 仍锁定，下一帧已落入野火保护区。
+            foreach (var elapsed in Enumerable.Range(1, 11).Select(i => i * 50)
+                         .Concat(unlockMs == 600 ? new[] { 600 } : new[] { 599, 649 }))
+            {
+                var states = frame.ActionStates.Span.ToArray().Select(state => state.CanonicalId switch
+                {
+                    GaussRound => state with { CurrentCharges = 1 },
+                    Wildfire => state with { CooldownRemainingMs = 8_120 - elapsed },
+                    _ => state,
+                }).ToArray();
+                var next = SingleTargetFrame(113_200 + elapsed, 1_600 - elapsed, states, GaugeMax);
+                next = next with
+                {
+                    Party = frame.Party,
+                    ExecutionHistory = new ExecutionHistory(new[] { Confirmed(1, MachinistActions.Gauss, DummyId, 113_200) }),
+                    ExecutionWindow = next.ExecutionWindow with
+                    {
+                        ConfirmedWeaveCount = 1, RemainingWeaveCapacity = 1, CanSubmitOgcd = elapsed == unlockMs,
+                    },
+                };
+                rotation.OnUpdate(next, 1);
+                var result = rotation.Resolve(next, key, 1);
+                if (elapsed == unlockMs && canHeat)
+                    Assert.Equal(MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
+                else
+                    Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            }
+        });
+    }
+
+    private static void WithChargeDrainFrame(byte heat, int freeMs, int gcdMs, int sampleMs, int cooldownMs,
+        Action<IRotationCallbackHost, string, CombatFrame> check, int slots = 2, byte secondCharges = 1, int lockMs = 600)
+    {
         var timeline = new TimelineSchedule(240_000, [], [], [],
             [new TimelineBurstWindow(140_000, 180_000, TimelineBurstMode.Allowed)]);
-        InMachinistRotation((rotation, _, ogcdKey) =>
+        InMachinistRotation((rotation, _, key) =>
         {
             var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
                 id => id is Hypercharge or HeatBlast or SplitShot or Wildfire or GaussRound or Ricochet,
@@ -159,24 +331,22 @@ public sealed partial class MachinistCombatRunTests
                     Wildfire => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = cooldownMs },
                     _ => state,
                 });
-            var frame = SingleTargetFrame(113_200, gcdMs, states, GaugeMax);
+            var frame = SingleTargetFrame(113_200, gcdMs, states, heat);
+            var player = frame.Player.ObjectId;
             frame = frame with
             {
                 Party = BuildMachinistBardParty(),
+                Statuses = freeMs == 0 ? default : new[] { new StatusSnapshot(player, Hypercharged, player, freeMs, 0) },
                 ExecutionWindow = frame.ExecutionWindow with
                 {
-                    ConfirmedWeaveCount = 2 - slots, RemainingWeaveCapacity = slots, WeaveLockBudgetMs = lockMs,
-                    EstimatedLatencyMs = 80, SafetyMarginMs = 100,
+                    RemainingWeaveCapacity = slots, ConfirmedWeaveCount = 2 - slots,
+                    WeaveLockBudgetMs = lockMs, EstimatedLatencyMs = 80, SafetyMarginMs = 100,
                 },
             };
             if (sampleMs > 0)
-                rotation.OnUpdate(SingleTargetFrame(113_200 - sampleMs, gcdMs + sampleMs, states, GaugeMax), 1);
+                rotation.OnUpdate(SingleTargetFrame(113_200 - sampleMs, gcdMs + sampleMs, states, heat), 1);
             rotation.OnUpdate(frame, 1);
-            var result = rotation.Resolve(frame, ogcdKey, 1);
-            if (expectDrain)
-                Assert.Contains(result.Intent.ActionKey, new[] { MachinistActions.Gauss.Key, MachinistActions.Ricochet.Key });
-            else
-                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            check(rotation, key, frame);
         }, timeline);
     }
 
