@@ -239,6 +239,5 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         public bool BurstDisabled => _source!.BurstDisabled;
         public bool AoeDisabled => _source!.AoeDisabled;
         public bool DungeonSaveBurstDisabled => _source!.DungeonSaveBurstDisabled;
-        public bool CountdownPullDisabled => _source!.CountdownPullDisabled;
     }
 }

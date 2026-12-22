@@ -105,8 +105,7 @@ internal static class ViperGcdRules
         if (countdown is not > 0 || countdown > CountdownLeadMs || ctx.Level < WrithingSnapLevel || !ctx.HasTarget)
             return ResolverResult.NoDecision;
 
-        if (!ctx.Frame.CountdownPullDisabled
-            && (ctx.Target.IsBoss == true || ctx.Target.IsDummy == true)
+        if ((ctx.Target.IsBoss == true || ctx.Target.IsDummy == true)
             && ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native))
         {
             return IntentBuild.Gcd(WrithingSnap.Key, ctx.Hostile, prePull: true);

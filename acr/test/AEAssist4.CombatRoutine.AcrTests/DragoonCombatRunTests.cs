@@ -130,10 +130,7 @@ public sealed class DragoonCombatRunTests
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var emptyCtx = new ResolverContext(1, default);
         var dummy = new EntitySnapshot[]
         {
             new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
@@ -143,23 +140,22 @@ public sealed class DragoonCombatRunTests
 
         var idleFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0), inCombat: false, targetInCombat: false, entities: dummy);
         frozen.Update?.Invoke(idleFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, emptyCtx).Outcome);
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 },
-            CountdownPullDisabled = true,
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 800 },
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
+        Assert.Equal(ResolverOutcome.StopLane, gcd(activeCountdownFrame, emptyCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
             ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
-        var decision = gcd(pullWindowFrame, noCountdownPullCtx);
+        var decision = gcd(pullWindowFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("true-thrust", decision.Intent.ActionKey.Value);
 
@@ -169,7 +165,7 @@ public sealed class DragoonCombatRunTests
             ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
-        var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
+        var zeroDecision = gcd(zeroCountdownFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
         Assert.Equal("true-thrust", zeroDecision.Intent.ActionKey.Value);
     }

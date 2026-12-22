@@ -378,10 +378,9 @@ public sealed class WarriorCombatRunTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void CountdownPullIsOptInAndHonorsCancellation(bool enabled, bool cancelled)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CountdownPullDefaultsOnAndHonorsCancellation(bool cancelled)
     {
         var world = World();
         world.SetEncounter(world.Encounter with { CountdownRemainingMs = 4000, InCombat = false, CombatElapsedMs = null });
@@ -394,19 +393,16 @@ public sealed class WarriorCombatRunTests
         {
             if (cancelled && elapsed == 2000)
                 scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
-        }, ("countdown-pull", enabled));
+        });
 
-        if (enabled && !cancelled)
+        if (!cancelled)
         {
             var pull = Assert.Single(attempts, a => a.SubmittedAtMs < 4000);
             Assert.Equal(46u, pull.ActualId);
             Assert.InRange(pull.SubmittedAtMs, 3500, 3999);
         }
-        else if (cancelled)
-            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);
         else
-            // 最后 100ms 开怪窗口（PullWindowOpen）允许无预拉抢开，仅验证 100ms 之前保持静默。
-            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 3_900);
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);
     }
 
     [Theory]
@@ -2807,8 +2803,6 @@ public sealed class WarriorCombatRunTests
             {
                 if (key == "potion")
                     App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
-                else if (key == "countdown-pull")
-                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
                 else if (key == "auto-invuln")
                     Assert.True(ui.SetSetting(key, SettingValue.FromBool(enabled)));
                 else

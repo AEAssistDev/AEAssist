@@ -305,7 +305,7 @@ public sealed class MonkCombatRunTests
         var world = World(100);
         world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 6_000 });
 
-        var attempts = Run(world, 6_500, ("countdown-pull", true));
+        var attempts = Run(world, 6_500);
         Assert.Contains(attempts, a => a.ActualId == ForbiddenMeditationId && a.SubmittedAtMs < 6_000);
         Assert.Contains(attempts, a => a.ActualId == FormShiftId && a.SubmittedAtMs < 6_000);
         Assert.Contains(attempts, a => a.ActualId == DragonKickId && a.SubmittedAtMs is >= 5_500 and < 6_000);
@@ -318,7 +318,6 @@ public sealed class MonkCombatRunTests
         var lifecycleCtx = new LifecycleContext(1, default);
         var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
         {
-            ["countdown-pull"] = SettingValue.FromBool(false),
             ["auto-meditation"] = SettingValue.FromBool(false),
             ["auto-form-shift"] = SettingValue.FromBool(false)
         });
@@ -337,9 +336,8 @@ public sealed class MonkCombatRunTests
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 },
-            CountdownPullDisabled = true,
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 800 },
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
@@ -704,8 +702,6 @@ public sealed class MonkCombatRunTests
             {
                 if (key == "potion")
                     App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
-                else if (key == "countdown-pull")
-                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
                 else if (key is "auto-meditation" or "auto-form-shift")
                     continue;
                 else
@@ -1178,16 +1174,12 @@ public sealed class MonkCombatRunTests
             Player = basePullFrame.Player with { IsMoving = true },
             ExecutionWindow = basePullFrame.ExecutionWindow with { PrePullOpenMs = 300 }
         };
-        var pullHoldCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(true)
-        });
+        var pullHoldCtx = new ResolverContext(1, default);
         frozen.Update?.Invoke(movingPullFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:monk-pull"](movingPullFrame, pullHoldCtx).Outcome);
 
         var pullAllowCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
         {
-            ["countdown-pull"] = SettingValue.FromBool(true),
             ["hold-thunderclap-moving"] = SettingValue.FromBool(false)
         });
         var dashDecision = frozen.ResolverHandlers["Pull:monk-pull"](movingPullFrame, pullAllowCtx);

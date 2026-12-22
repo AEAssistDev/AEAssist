@@ -390,8 +390,6 @@
   "combat.auto_potion_hint": "爆发窗口内自动使用当前职业对应的爆发药（全职业共用，默认关闭）。",
   "combat.dungeon_save_burst": "副本道中保留爆发",
   "combat.dungeon_save_burst_hint": "四人本小怪快打完时保留长冷却爆发与持续伤害，首领、高难与训练假人自动放行。",
-  "combat.auto_countdown_pull": "倒计时开怪",
-  "combat.auto_countdown_pull_hint": "倒计时末段自动执行预读或开怪技能（全职业共用，默认开启）。",
   "combat.reset_defaults": "恢复本页默认值",
   "combat.reset_defaults_confirm": "再点一次确认恢复默认",
   "combat.authoring_diagnostics_enabled": "显示开发诊断",

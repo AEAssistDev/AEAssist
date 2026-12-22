@@ -390,8 +390,6 @@
   "combat.auto_potion_hint": "Automatically uses the selected primary-stat potion during burst windows (shared across all jobs, off by default).",
   "combat.dungeon_save_burst": "Save burst on dungeon trash",
   "combat.dungeon_save_burst_hint": "Holds long-cooldown bursts and DoTs on dying 4-player dungeon trash; bosses, high-end duties, and dummies are unaffected.",
-  "combat.auto_countdown_pull": "Countdown Pull",
-  "combat.auto_countdown_pull_hint": "Automatically precasts or uses a pull action near the end of countdowns (shared across all jobs, on by default).",
   "combat.reset_defaults": "Restore Page Defaults",
   "combat.reset_defaults_confirm": "Click Again to Confirm Reset",
   "combat.authoring_diagnostics_enabled": "Show Authoring Diagnostics",

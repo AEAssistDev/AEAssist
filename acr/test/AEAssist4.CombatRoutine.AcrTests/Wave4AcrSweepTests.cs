@@ -429,15 +429,7 @@ public sealed class Wave4AcrSweepTests
         var movingDecision = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, movingFrame, defaultSettings);
         Assert.Equal(ResolverOutcome.StopLane, movingDecision.Outcome);
 
-        // 5. 关闭 countdown-pull 用户开关：停止预读。
-        var disabledSettings = new Dictionary<string, SettingValue>
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false),
-        };
-        var disabledDecision = EvaluateLane(loaded.Frozen, ResolverLane.Gcd, castAt1200, disabledSettings);
-        Assert.Equal(ResolverOutcome.StopLane, disabledDecision.Outcome);
-
-        // 6. 无有效目标：停止预读。
+        // 5. 无有效目标：停止预读。
         var noTargetFrame = BuildHealerPrePullFrame(
             job, level, loaded.Frozen.ActionCatalog, expectedActionKey, resolvedFillerId,
             prePullOpenMs: 1_200, isMoving: false, hasTarget: false);
@@ -697,8 +689,6 @@ public sealed class Wave4AcrSweepTests
         {
             if (settings.TryGetValue("potion", out var potionVal) && potionVal.Kind == SettingValueKind.Bool)
                 frame = frame with { AutoPotionEnabled = potionVal.Bool };
-            if (settings.TryGetValue("countdown-pull", out var pullVal) && pullVal.Kind == SettingValueKind.Bool)
-                frame = frame with { CountdownPullDisabled = !pullVal.Bool };
         }
         var context = new ResolverContext(1, default, settings);
         for (var i = 0; i < frozen.Resolvers.Count; i++)

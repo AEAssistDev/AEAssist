@@ -92,9 +92,6 @@ internal static class DancerOpener
         }
 
         // 归零前完成标准舞步结束或直接起手
-        if (frame.CountdownPullDisabled)
-            return PlanStepResult.Skip;
-
         if (remaining > PullLeadMs)
             return PlanStepResult.Wait;
 

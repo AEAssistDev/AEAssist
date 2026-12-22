@@ -93,7 +93,6 @@ internal sealed class WhiteMagePolicy
             : SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.BuildBloodLily, true);
         var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
         var potion = frame.AutoPotionEnabled;
-        var countdownPull = !frame.CountdownPullDisabled;
         var lilies = frame.JobGauge?.WhiteMage;
         var tracker = _tracker.CaptureSnapshot();
         // 输出开关关闭时仅提前一轮防溢出，不为填补空转额外消耗蓝花。
@@ -113,8 +112,7 @@ internal sealed class WhiteMagePolicy
             allowLilyForDamage,
             dungeonSaveBurst,
             potion,
-            aimedAt,
-            countdownPull);
+            aimedAt);
 
         return WhiteMageGcdRules.Evaluate(in ctx, out ruleId);
     }

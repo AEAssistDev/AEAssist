@@ -102,7 +102,6 @@ internal static class MonkGcdRules
         var target = MonkPolicy.AttackTarget(frame);
 
         if (prePullMs is > 0 and <= PullLeadMs
-            && !frame.CountdownPullDisabled
             && target is { } pullTarget
             && TargetQuery.IsBossOrHighEndTarget(frame, in pullTarget))
         {

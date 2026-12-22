@@ -187,7 +187,6 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             var hasEnhancedHarpe = HasStatus(frame, EnhancedHarpeStatus);
             var pullLeadMs = hasEnhancedHarpe ? EnhancedHarpePullLeadMs : HarpePullLeadMs;
             if (countdown <= pullLeadMs
-                && !frame.CountdownPullDisabled
                 && (hasEnhancedHarpe || !FrameQuery.CannotHardcast(frame))
                 && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedRange)
                 && TargetQuery.IsBossOrHighEndTarget(frame, in target)
@@ -686,7 +685,6 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             | (frame.Player.IsMoving == true ? 1UL << 5 : 0UL)
             | (frame.Encounter.InCombat == true ? 1UL << 6 : 0UL)
             | (!frame.DungeonSaveBurstDisabled ? 1UL << 7 : 0UL)
-            | (!frame.CountdownPullDisabled ? 1UL << 9 : 0UL)
             | (frame.ExecutionWindow.PullWindowOpen ? 1UL << 10 : 0UL)
             | (frame.AutoPotionEnabled ? 1UL << 11 : 0UL)
             | (SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoEnshroud, true) ? 1UL << 12 : 0UL)

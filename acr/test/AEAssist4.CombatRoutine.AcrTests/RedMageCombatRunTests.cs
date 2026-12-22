@@ -99,10 +99,7 @@ public sealed class RedMageCombatRunTests
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var noCountdownPullCtx = new ResolverContext(1, default);
         var dummy = new EntitySnapshot[]
         {
             new(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5f), 0.5f, 0f,

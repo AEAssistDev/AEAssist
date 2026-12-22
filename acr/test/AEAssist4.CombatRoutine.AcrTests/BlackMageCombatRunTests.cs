@@ -1241,10 +1241,7 @@ public sealed class BlackMageCombatRunTests
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var noCountdownPullCtx = new ResolverContext(1, default);
         var emptyGauge = new BlackMageGauge(0, 0, 0, 0, 0, 0, false, false, false, false);
         var dummy = new EntitySnapshot[]
         {

@@ -96,7 +96,6 @@ internal static class SamuraiGcdRules
             return ResolverResult.NoDecision;
 
         if (TargetQuery.IsBossOrHighEndTarget(ctx.Frame, in preTarget)
-            && !ctx.Frame.CountdownPullDisabled
             && ReadyOnTarget(ctx.Frame, preTarget, ctx.Distance is <= EnpiRange, Enpi))
         {
             return IntentBuild.Gcd(Enpi.Key, ctx.Hostile, prePull: true);

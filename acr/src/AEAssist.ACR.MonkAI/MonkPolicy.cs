@@ -271,8 +271,6 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     private static ulong PackForecastFlags(ICombatFrame frame, ICallbackContext? context)
     {
         ulong flags = 0;
-        if (!frame.CountdownPullDisabled)
-            flags |= 1UL << 2;
         if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.HoldThunderclapWhileMoving, true))
             flags |= 1UL << 3;
         if (frame.AoeDisabled)

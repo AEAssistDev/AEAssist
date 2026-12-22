@@ -152,7 +152,6 @@ internal sealed class ScholarPolicy
         var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
         var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
         var potion = frame.AutoPotionEnabled;
-        var countdownPull = !frame.CountdownPullDisabled;
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(
@@ -168,8 +167,7 @@ internal sealed class ScholarPolicy
             reserveMode,
             aimedAt.HasValue ? null : _counters,
             potion,
-            aimedAt,
-            countdownPull);
+            aimedAt);
 
         return ScholarGcdRules.Evaluate(in ctx, out ruleId);
     }

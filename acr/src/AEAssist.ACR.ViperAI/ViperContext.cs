@@ -201,7 +201,6 @@ internal readonly ref struct ViperContext
     public bool AllowMeleeOrAoe => AllowStandardGcd && (MeleeReach || (Aoe && !InCoilCombo));
 
     public bool AllowCountdownZeroPull => HasTarget
-        && !Frame.CountdownPullDisabled
         && TargetQuery.IsBossOrHighEndTarget(Frame, in Target)
         && Frame.Encounter.CountdownRemainingMs is >= 0 and <= CountdownLeadMs;
 

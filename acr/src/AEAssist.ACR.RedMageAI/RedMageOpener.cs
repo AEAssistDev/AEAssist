@@ -32,8 +32,7 @@ internal static class RedMageOpener
         var custom = RedMagePolicy.ReadBoolSetting(context, RedMageSettings.CustomOpener);
         if (context.StepKey == "burst-potion")
         {
-            if (!custom || level < 100 || frame.BurstDisabled
-                || frame.CountdownPullDisabled)
+            if (!custom || level < 100 || frame.BurstDisabled)
                 return PlanStepResult.Complete;
             if (frame.Encounter.InCombat != true)
                 return PlanStepResult.Wait;
@@ -45,8 +44,7 @@ internal static class RedMageOpener
         }
         if (context.StepKey.StartsWith("burst-", StringComparison.Ordinal))
         {
-            if (!custom || level < 100 || frame.BurstDisabled
-                || frame.CountdownPullDisabled)
+            if (!custom || level < 100 || frame.BurstDisabled)
                 return PlanStepResult.Complete;
             if (frame.Encounter.InCombat != true) return PlanStepResult.Wait;
             var index = int.Parse(context.StepKey.AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
@@ -108,8 +106,7 @@ internal static class RedMageOpener
         if (frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
             return PlanStepResult.Complete;
 
-        if (frame.CountdownPullDisabled
-            || frame.Player.IsMoving == true || frame.Player.IsCasting == true
+        if (frame.Player.IsMoving == true || frame.Player.IsCasting == true
             || FrameQuery.CannotHardcast(frame)
             || !TargetQuery.TryAttackTarget(frame, out _, out var target, SpellRange))
             return PlanStepResult.Skip;

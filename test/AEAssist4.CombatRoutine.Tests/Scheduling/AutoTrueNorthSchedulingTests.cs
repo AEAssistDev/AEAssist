@@ -170,18 +170,15 @@ public sealed class AutoTrueNorthSchedulingTests
     }
 
     [Theory]
-    [InlineData(false, false, true, false)]
-    [InlineData(true, true, false, true)]
-    public void HostPropagatesAutoPotionAndCountdownPullToCombatFrame(
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void HostPropagatesAutoPotionToCombatFrame(
         bool autoPotion,
-        bool expectedPotionEnabled,
-        bool autoCountdownPull,
-        bool expectedCountdownPullDisabled)
+        bool expectedPotionEnabled)
     {
         var settings = new CombatRoutineSettings
         {
             AutoPotion = autoPotion,
-            AutoCountdownPull = autoCountdownPull,
         };
         var scheduler = CreateScheduler(settings, trueNorthReady: false, out _);
         var executor = new HarnessExecutionHost();
@@ -196,7 +193,6 @@ public sealed class AutoTrueNorthSchedulingTests
             paused: false);
 
         Assert.Equal(expectedPotionEnabled, scheduler.LastFrame.AutoPotionEnabled);
-        Assert.Equal(expectedCountdownPullDisabled, scheduler.LastFrame.CountdownPullDisabled);
     }
 
     [Fact]

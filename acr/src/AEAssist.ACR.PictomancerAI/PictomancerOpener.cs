@@ -33,8 +33,7 @@ internal static class PictomancerOpener
         var remaining = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs;
         if (context.StepKey == PullWithRainbow)
         {
-            if (frame.CountdownPullDisabled
-                || frame.Player.IsMoving == true || frame.Player.IsCasting == true
+            if (frame.Player.IsMoving == true || frame.Player.IsCasting == true
                 || FrameQuery.CannotHardcast(frame)
                 || !TargetQuery.TryAttackTarget(frame, out _, out var target, AttackRange)
                 || !PictomancerPolicy.Ready(frame, Rainbow, target)

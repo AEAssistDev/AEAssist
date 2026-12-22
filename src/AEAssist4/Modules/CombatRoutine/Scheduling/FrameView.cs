@@ -67,7 +67,6 @@ internal sealed class FrameView(
     public bool IsProactiveAttack { get; internal set; }
     public bool AoeDisabled { get; private set; }
     public bool DungeonSaveBurstDisabled { get; private set; }
-    public bool CountdownPullDisabled { get; private set; }
     public float? DamageDashMaxRangeYalms { get; private set; }
     public WorldHints WorldHints { get; private set; }
     public bool HoldCasts { get; private set; }
@@ -125,7 +124,6 @@ internal sealed class FrameView(
         IsProactiveAttack = false;
         AoeDisabled = false;
         DungeonSaveBurstDisabled = false;
-        CountdownPullDisabled = false;
         DamageDashMaxRangeYalms = null;
         WorldHints = default;
         HoldCasts = false;
@@ -163,7 +161,6 @@ internal sealed class FrameView(
         _burstDisabled = frame.BurstDisabled;
         AoeDisabled = frame.AoeDisabled;
         DungeonSaveBurstDisabled = frame.DungeonSaveBurstDisabled;
-        CountdownPullDisabled = frame.CountdownPullDisabled;
         DamageDashMaxRangeYalms = frame.DamageDashMaxRangeYalms;
         WorldHints = frame.WorldHints;
         HoldCasts = holdCasts || frame.HoldCasts;

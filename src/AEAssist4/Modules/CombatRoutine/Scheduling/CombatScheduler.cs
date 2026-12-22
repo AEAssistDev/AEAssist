@@ -608,7 +608,6 @@ public sealed class CombatScheduler
         var burstDisabled = inputFrame.BurstDisabled || _settings?.BurstEnabled == false;
         var aoeDisabled = inputFrame.AoeDisabled || _settings?.AoeEnabled == false;
         var dungeonSaveBurstDisabled = inputFrame.DungeonSaveBurstDisabled || _settings?.DungeonSaveBurst == false;
-        var countdownPullDisabled = inputFrame.CountdownPullDisabled || _settings?.AutoCountdownPull == false;
         var autoPotionEnabled = _settings?.AutoPotion ?? inputFrame.AutoPotionEnabled;
         var encounter = _settings is { EffectiveDutyMode: var dutyMode }
             ? CombatRoutineService.ApplyDutyModeOverride(inputFrame.Encounter, dutyMode)
@@ -616,7 +615,6 @@ public sealed class CombatScheduler
         var toggled = burstDisabled != inputFrame.BurstDisabled
             || aoeDisabled != inputFrame.AoeDisabled
             || dungeonSaveBurstDisabled != inputFrame.DungeonSaveBurstDisabled
-            || countdownPullDisabled != inputFrame.CountdownPullDisabled
             || autoPotionEnabled != inputFrame.AutoPotionEnabled
             || encounter != inputFrame.Encounter;
         var frame = toggled
@@ -625,7 +623,6 @@ public sealed class CombatScheduler
                 BurstDisabled = burstDisabled,
                 AoeDisabled = aoeDisabled,
                 DungeonSaveBurstDisabled = dungeonSaveBurstDisabled,
-                CountdownPullDisabled = countdownPullDisabled,
                 AutoPotionEnabled = autoPotionEnabled,
                 Encounter = encounter,
             }
@@ -1836,7 +1833,6 @@ public sealed class CombatScheduler
             BurstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false,
             AoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false,
             DungeonSaveBurstDisabled = frame.DungeonSaveBurstDisabled || _settings?.DungeonSaveBurst == false,
-            CountdownPullDisabled = frame.CountdownPullDisabled || _settings?.AutoCountdownPull == false,
             ExecutionWindow = LastWindow,
             AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
             AutoPotionEnabled = _settings?.AutoPotion ?? frame.AutoPotionEnabled,
@@ -1855,12 +1851,10 @@ public sealed class CombatScheduler
         var burstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false;
         var aoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false;
         var dungeonSaveBurstDisabled = frame.DungeonSaveBurstDisabled || _settings?.DungeonSaveBurst == false;
-        var countdownPullDisabled = frame.CountdownPullDisabled || _settings?.AutoCountdownPull == false;
         var autoPotionEnabled = _settings?.AutoPotion ?? frame.AutoPotionEnabled;
         return burstDisabled == frame.BurstDisabled
             && aoeDisabled == frame.AoeDisabled
             && dungeonSaveBurstDisabled == frame.DungeonSaveBurstDisabled
-            && countdownPullDisabled == frame.CountdownPullDisabled
             && autoPotionEnabled == frame.AutoPotionEnabled
             ? frame
             : frame with
@@ -1868,7 +1862,6 @@ public sealed class CombatScheduler
                 BurstDisabled = burstDisabled,
                 AoeDisabled = aoeDisabled,
                 DungeonSaveBurstDisabled = dungeonSaveBurstDisabled,
-                CountdownPullDisabled = countdownPullDisabled,
                 AutoPotionEnabled = autoPotionEnabled,
             };
     }

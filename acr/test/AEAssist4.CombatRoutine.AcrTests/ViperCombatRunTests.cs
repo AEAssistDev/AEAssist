@@ -238,12 +238,11 @@ public sealed class ViperCombatRunTests
     }
 
     [Theory]
-    [InlineData(true, 2_000, true, 12f, true)]
-    [InlineData(false, 2_000, true, 12f, false)]
-    [InlineData(true, null, true, 12f, false)]
-    [InlineData(true, 2_000, false, 12f, false)]
-    [InlineData(true, 2_000, true, 40f, false)]
-    public void CountdownWrithingSnapRequiresOptInAndEligibleTarget(bool? enabled, int? countdownMs,
+    [InlineData(2_000, true, 12f, true)]
+    [InlineData(null, true, 12f, false)]
+    [InlineData(2_000, false, 12f, false)]
+    [InlineData(2_000, true, 40f, false)]
+    public void CountdownWrithingSnapDefaultsOnAndRequiresEligibleTarget(int? countdownMs,
         bool dummy, float distance, bool shouldPull)
     {
         var world = World();
@@ -254,7 +253,7 @@ public sealed class ViperCombatRunTests
             enemy with { Snapshot = enemy.Snapshot with { InCombat = false, IsDummy = dummy } }
         ]);
 
-        var attempts = RunWithTimeline(world, null, 1_900, null, countdownPull: enabled);
+        var attempts = RunWithTimeline(world, null, 1_900, null);
         if (!shouldPull)
         {
             if (countdownMs is null)
@@ -281,7 +280,7 @@ public sealed class ViperCombatRunTests
             boss with { Snapshot = boss.Snapshot with { InCombat = false, IsBoss = true } }
         ]);
 
-        var attempts = RunWithTimeline(world, null, 1_900, null, countdownPull: true);
+        var attempts = RunWithTimeline(world, null, 1_900, null);
         Assert.Empty(attempts);
     }
 
@@ -290,32 +289,28 @@ public sealed class ViperCombatRunTests
     {
         var frozen = FreezeViperRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var emptyCtx = new ResolverContext(1, default);
         var gauge = new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None);
         var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
 
         var idleFrame = BuildViperFrame(frozen.ActionCatalog, gauge, inCombat: false, isDummy: true, prePullOpenMs: null);
         frozen.Update?.Invoke(idleFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, emptyCtx).Outcome);
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 },
-            CountdownPullDisabled = true,
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 800 },
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, emptyCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
             ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
-        var decision = gcd(pullWindowFrame, noCountdownPullCtx);
+        var decision = gcd(pullWindowFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Contains(decision.Intent.ActionKey.Value, new[] { "vicewinder", "steel-fangs" });
 
@@ -325,7 +320,7 @@ public sealed class ViperCombatRunTests
             ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
-        var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
+        var zeroDecision = gcd(zeroCountdownFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
         Assert.True(zeroDecision.Intent.PrePull);
     }
@@ -439,7 +434,7 @@ public sealed class ViperCombatRunTests
             frozen.ActionCatalog,
             new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
             distance: 4f,
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+            actionOverride: DisableViperProcs);
         var frame = baseFrame with
         {
             AoeDisabled = true,
@@ -631,7 +626,7 @@ public sealed class ViperCombatRunTests
             frozen.ActionCatalog,
             new ViperGauge(1, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
             distance: 2f,
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+            actionOverride: DisableViperProcs);
         var withCoilFrame = new ReachabilityFrame(
             withCoilBase,
             (key, _) => key.Value is "uncoiled-fury" or "writhing-snap" ? true : false);
@@ -644,7 +639,7 @@ public sealed class ViperCombatRunTests
             frozen.ActionCatalog,
             new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
             distance: 2f,
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+            actionOverride: DisableViperProcs);
         var noCoilFrame = new ReachabilityFrame(
             noCoilBase,
             (key, _) => key.Value == "writhing-snap" ? true : false);
@@ -670,7 +665,7 @@ public sealed class ViperCombatRunTests
             frozen.ActionCatalog,
             new ViperGauge(2, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
             distance: 22f,
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+            actionOverride: DisableViperProcs);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(farFrame, emptyCtx).Outcome);
 
         // 18m 内但原生判定飞蛇技能不可达，同样返回 NoDecision。
@@ -678,7 +673,7 @@ public sealed class ViperCombatRunTests
             frozen.ActionCatalog,
             new ViperGauge(2, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
             distance: 18f,
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+            actionOverride: DisableViperProcs);
         var midBlocked = new ReachabilityFrame(midBase, (_, _) => false);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(midBlocked, emptyCtx).Outcome);
     }
@@ -829,8 +824,10 @@ public sealed class ViperCombatRunTests
             inCombat: false,
             prePullOpenMs: 300,
             isDummy: true,
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(prePullFrame, emptyCtx).Outcome);
+            actionOverride: DisableViperProcs);
+        var prePullDecision = gcd(prePullFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, prePullDecision.Outcome);
+        Assert.Equal("writhing-snap", prePullDecision.Intent.ActionKey.Value);
     }
 
     private static ActionStateSnapshot DisableViperProcs(ActionStateSnapshot state) =>
@@ -1132,7 +1129,7 @@ public sealed class ViperCombatRunTests
             frozen.ActionCatalog,
             new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
             distance: 15f,
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+            actionOverride: DisableViperProcs);
         var snapResult = gcd(snapOnlyFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, snapResult.Outcome);
         Assert.Equal("writhing-snap", snapResult.Intent.ActionKey.Value);
@@ -1585,7 +1582,7 @@ public sealed class ViperCombatRunTests
                 new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
                 new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
             ],
-            actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+            actionOverride: DisableViperProcs);
         var downtimeReawakenFrame = downtimeReawakenBase with
         {
             Header = downtimeReawakenBase.Header with { SampledAtMs = 60_000 },
@@ -1614,7 +1611,7 @@ public sealed class ViperCombatRunTests
                     new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
                     new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
                 ],
-                actionOverride: DisableViperProcs) with { CountdownPullDisabled = true };
+                actionOverride: DisableViperProcs);
             var lastGcdFrame = lastGcdBase with
             {
                 Header = lastGcdBase.Header with { SampledAtMs = 60_000 },
@@ -1664,11 +1661,9 @@ public sealed class ViperCombatRunTests
         RunWithTimeline(world, null, duration, beforeFrame);
 
     private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
-        Action<SimulatedCombatWorld, int>? beforeFrame, bool? countdownPull = null, bool? potion = null) =>
+        Action<SimulatedCombatWorld, int>? beforeFrame, bool? potion = null) =>
         InRotation(world, (host, loaded) =>
         {
-            if (countdownPull is { } enabled)
-                App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
             if (potion is { } potionEnabled)
                 App.Resolve<Configuration>().CombatRoutine.AutoPotion = potionEnabled;
             loaded.Ui.PublishFrame();

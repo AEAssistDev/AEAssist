@@ -1225,8 +1225,10 @@ public sealed class SamuraiCombatRunTests
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
             inCombat: false,
             prePullOpenMs: 300,
-            isDummy: true) with { CountdownPullDisabled = true };
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(prePullFrame, emptyCtx).Outcome);
+            isDummy: true);
+        var prePullDecision = gcd(prePullFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, prePullDecision.Outcome);
+        Assert.Equal("enpi", prePullDecision.Intent.ActionKey.Value);
 
         var potionAndTrueNorthFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
@@ -1577,23 +1579,23 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
-    public void PullWindowOpenWithoutPrePullCountdownEngagesDummyEvenWhenCountdownPullDisabled()
+    public void PullWindowOpenWithoutPrePullCountdownEngagesDummy()
     {
         var frozen = FreezeSamuraiRotation();
         var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
         var emptyCtx = new ResolverContext(1, default);
 
-        // 1. 倒计时 > 100ms（PrePullOpenMs > 0）且关闭 countdown-pull 时，即使 PullWindowOpen 为 true 也不得提前抢跑。
+        // 1. 倒计时仍超出 500ms 燕飞窗口（PrePullOpenMs == 800）时，即使 PullWindowOpen 为 true 也不得提前抢跑。
         var stillCountdownFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
             inCombat: false,
-            prePullOpenMs: 200,
+            prePullOpenMs: 800,
             pullWindowOpen: true,
-            isDummy: true) with { CountdownPullDisabled = true };
+            isDummy: true);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, emptyCtx).Outcome);
 
-        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：即使关闭 countdown-pull 也立即接战。
+        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：立即接战。
         var pullWindowFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
@@ -2176,8 +2178,6 @@ public sealed class SamuraiCombatRunTests
             {
                 if (key == "potion")
                     App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
-                else if (key == "countdown-pull")
-                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
                 else
                     Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
             }

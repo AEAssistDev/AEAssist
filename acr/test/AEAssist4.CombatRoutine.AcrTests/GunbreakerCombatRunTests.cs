@@ -1995,8 +1995,6 @@ public sealed class GunbreakerCombatRunTests
             {
                 if (key == "potion")
                     App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
-                else if (key == "countdown-pull")
-                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
                 else if (key == "auto-invuln")
                     Assert.True(ui.SetSetting(key, SettingValue.FromBool(enabled)));
                 else

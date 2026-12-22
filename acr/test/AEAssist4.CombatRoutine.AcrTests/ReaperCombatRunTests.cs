@@ -224,7 +224,7 @@ public sealed class ReaperCombatRunTests
         var idle = Hostile(Enemy, 12f, dummy: true);
         enabledWorld.SetEntities([Self(), idle with { Snapshot = idle.Snapshot with { InCombat = false } }]);
 
-        var enabledAttempts = Run(enabledWorld, 4_800, countdownPull: true);
+        var enabledAttempts = Run(enabledWorld, 4_800);
         Assert.Contains(enabledAttempts, a => a.ActualId == SoulsowId && a.TargetObjectId == enabledWorld.Player.ObjectId);
         var pull = Assert.Single(enabledAttempts, a => a.ActualId == HarpeId && a.SubmittedAtMs < 4_000);
         Assert.Equal(Enemy, pull.TargetObjectId);
@@ -236,7 +236,7 @@ public sealed class ReaperCombatRunTests
         {
             if (elapsed == 2_000)
                 scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
-        }, countdownPull: true);
+        });
         Assert.DoesNotContain(cancelledAttempts, a => a.ActualId == HarpeId);
     }
 
@@ -1504,27 +1504,24 @@ public sealed class ReaperCombatRunTests
     }
 
     [Fact]
-    public void PullWindowOpenWithoutPrePullCountdownEngagesDummyEvenWhenCountdownPullDisabled()
+    public void PullWindowOpenWithoutPrePullCountdownEngagesDummy()
     {
         var frozen = FreezeReaperRotation();
         var pull = frozen.ResolverHandlers["Pull:reaper-pull"];
         var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
-        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var emptyCtx = new ResolverContext(1, default);
 
-        // 1. 倒计时 > 100ms（PrePullOpenMs > 0）且关闭 countdown-pull 时，不提前进入常规战斗 GCD。
+        // 1. 倒计时仍超出 1.4s 勾刃窗口（PrePullOpenMs == 2000）时，不提前进入常规战斗 GCD。
         var stillCountdownFrame = BuildReaperFrame(
             frozen.ActionCatalog,
             new ReaperGauge(0, 0, 0, 0, 0),
             inCombat: false,
             isDummy: true,
-            prePullOpenMs: 200,
+            prePullOpenMs: 2_000,
             pullWindowOpen: true,
-            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]) with { CountdownPullDisabled = true };
-        Assert.Equal(ResolverOutcome.NoDecision, pull(stillCountdownFrame, disabledCtx).Outcome);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, disabledCtx).Outcome);
+            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]);
+        Assert.Equal(ResolverOutcome.NoDecision, pull(stillCountdownFrame, emptyCtx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, emptyCtx).Outcome);
 
         // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：退出 Pull 并立即打常规起手 GCD。
         var pullWindowFrame = BuildReaperFrame(
@@ -1535,8 +1532,8 @@ public sealed class ReaperCombatRunTests
             prePullOpenMs: null,
             pullWindowOpen: true,
             statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]);
-        Assert.Equal(ResolverOutcome.NoDecision, pull(pullWindowFrame, disabledCtx).Outcome);
-        var gcdDecision = gcd(pullWindowFrame, disabledCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, pull(pullWindowFrame, emptyCtx).Outcome);
+        var gcdDecision = gcd(pullWindowFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
         Assert.Equal("shadow-of-death", gcdDecision.Intent.ActionKey.Value);
     }
@@ -3232,19 +3229,16 @@ public sealed class ReaperCombatRunTests
     private static ActionAttempt[] Run(
         SimulatedCombatWorld world,
         int durationMs,
-        bool aoeEnabled = true,
-        bool countdownPull = true) =>
-        RunWithFrames(world, durationMs, null, aoeEnabled, countdownPull);
+        bool aoeEnabled = true) =>
+        RunWithFrames(world, durationMs, null, aoeEnabled);
 
     private static ActionAttempt[] RunWithFrames(
         SimulatedCombatWorld world,
         int durationMs,
         Action<SimulatedCombatWorld, int>? beforeFrame,
-        bool aoeEnabled = true,
-        bool countdownPull = true) =>
+        bool aoeEnabled = true) =>
         InRotation(world, (host, combat, loaded) =>
         {
-            App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = countdownPull;
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsBurstEnabled = true;

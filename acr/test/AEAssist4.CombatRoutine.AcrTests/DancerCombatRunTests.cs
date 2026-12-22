@@ -1235,10 +1235,7 @@ public sealed class DancerCombatRunTests
     {
         var frozen = LoadFrozenDancerRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var noCountdownPullCtx = new ResolverContext(1, default);
         var gcd = frozen.ResolverHandlers["Gcd:dancer-gcd"];
 
         var sim = World(100);

@@ -145,13 +145,6 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
             dungeonSaveBurstCheckbox.Click();
             Require(cr.DungeonSaveBurst, "DungeonSaveBurst did not turn back on after second click");
 
-            Require(cr.AutoCountdownPull, "AutoCountdownPull should default to true");
-            var countdownPullCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.auto_countdown_pull"));
-            countdownPullCheckbox.Click();
-            Require(!cr.AutoCountdownPull, "AutoCountdownPull did not turn off after checkbox click");
-            countdownPullCheckbox.Click();
-            Require(cr.AutoCountdownPull, "AutoCountdownPull did not turn back on after second click");
-
             session.CaptureWindow(MainWin, "07_combat_overview.png");
         });
 

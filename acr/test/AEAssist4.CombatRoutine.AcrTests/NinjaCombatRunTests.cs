@@ -340,14 +340,12 @@ public sealed class NinjaCombatRunTests
     }
 
     [Theory]
-    [InlineData(null, null)]
-    [InlineData(false, null)]
-    [InlineData(true, null)]
-    [InlineData(true, 2_000)]
-    [InlineData(true, 2_800)]
-    [InlineData(true, 4_200)]
-    [InlineData(true, 4_600)]
-    public void CountdownSuitonDefaultsOnAndHonorsCancellation(bool? enabled, int? cancelAtMs)
+    [InlineData(null)]
+    [InlineData(2_000)]
+    [InlineData(2_800)]
+    [InlineData(4_200)]
+    [InlineData(4_600)]
+    public void CountdownSuitonDefaultsOnAndHonorsCancellation(int? cancelAtMs)
     {
         var world = World();
         world.SetEncounter(world.Encounter with { CountdownRemainingMs = 6000, InCombat = false, CombatElapsedMs = null });
@@ -365,9 +363,9 @@ public sealed class NinjaCombatRunTests
                     Assert.True(scenario.TryGetStatus(MudraStatusId, (uint)scenario.Player.ObjectId, out _));
                 scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
             }
-        }, enabled is { } value ? [("countdown-pull", value)] : []);
+        });
 
-        if (enabled != false && cancelAtMs is null)
+        if (cancelAtMs is null)
         {
             var suiton = Assert.Single(attempts, a => a.ActualId == NinjutsuId && a.SubmittedAtMs < 6000);
             Assert.InRange(suiton.SubmittedAtMs, 4000, 5999);
@@ -721,8 +719,6 @@ public sealed class NinjaCombatRunTests
             {
                 if (key == "potion")
                     App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
-                else if (key == "countdown-pull")
-                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
                 else if (key == "auto-hide")
                     Assert.True(ui.SetSetting(key, SettingValue.FromBool(enabled)));
                 else
@@ -1463,23 +1459,20 @@ public sealed class NinjaCombatRunTests
     }
 
     [Fact]
-    public void PullWindowOpenWithoutPrePullCountdownEngagesDummyEvenWhenCountdownPullDisabled()
+    public void PullWindowOpenWithoutPrePullCountdownEngagesDummy()
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var resolverCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var resolverCtx = new ResolverContext(1, default);
         var gcd = frozen.ResolverHandlers["Gcd:ninja-gcd"];
 
-        // 1. 倒计时 > 100ms（PrePullOpenMs > 0）且关闭 countdown-pull 时，保持脱战静默。
+        // 1. 倒计时仍远超 3.5s 结印窗口（PrePullOpenMs == 4000）时，保持脱战静默。
         var stillCountdownFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: false,
-            targetInCombat: false, prePullOpenMs: 200, pullWindowOpen: true) with { CountdownPullDisabled = true };
+            targetInCombat: false, prePullOpenMs: 4_000, pullWindowOpen: true);
         frozen.Update?.Invoke(stillCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, resolverCtx).Outcome);
 
-        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：即使关闭 countdown-pull 也立即接战。
+        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：立即接战。
         var pullWindowFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: false,
             targetInCombat: false, prePullOpenMs: null, pullWindowOpen: true);
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);

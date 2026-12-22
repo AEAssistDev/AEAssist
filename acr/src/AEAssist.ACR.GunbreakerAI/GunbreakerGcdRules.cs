@@ -61,7 +61,6 @@ internal static class GunbreakerGcdRules
 
         return countdown <= LightningShotLeadMs
             && TargetQuery.IsBossOrHighEndTarget(ctx.Frame, ctx.Target)
-            && !ctx.Frame.CountdownPullDisabled
             && ReadyOnTarget(ctx.Frame, LightningShot, ctx.Target, ctx.WithinRangedReach)
             ? IntentBuild.Gcd(LightningShot.Key, ctx.Hostile, prePull: true)
             : ResolverResult.StopLane;

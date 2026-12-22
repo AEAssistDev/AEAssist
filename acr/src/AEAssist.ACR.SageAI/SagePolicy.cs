@@ -90,7 +90,6 @@ internal sealed class SagePolicy
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
         var potion = frame.AutoPotionEnabled;
-        var countdownPull = !frame.CountdownPullDisabled;
         var gauge = frame.JobGauge?.Sage;
 
         var ctx = new SageContext(
@@ -104,8 +103,7 @@ internal sealed class SagePolicy
             autoKardia,
             dungeonSaveBurst,
             potion,
-            aimedAt,
-            countdownPull);
+            aimedAt);
 
         return SageGcdRules.Evaluate(in ctx, out ruleId);
     }

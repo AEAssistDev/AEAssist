@@ -255,8 +255,7 @@ internal readonly ref struct SamuraiContext
 
     public bool AllowCountdownZeroPull =>
         (Frame.ExecutionWindow.PullWindowOpen && Frame.ExecutionWindow.PrePullOpenMs is not > 0)
-        || (!Frame.CountdownPullDisabled
-            && HasTarget
+        || (HasTarget
             && TargetQuery.IsBossOrHighEndTarget(Frame, in _target)
             && Frame.Encounter.CountdownRemainingMs is >= 0 and <= EnpiPullLeadMs);
 
