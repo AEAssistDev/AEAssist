@@ -131,6 +131,8 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=Ba
 
 在无图形界面的云端 Linux 容器或 CI 环境中，可直接完成宿主与 23 个 ACR 的完整编译（含全部 Roslyn 分析器与源生成器）及绝大多数单元测试：
 
+> Ubuntu / Debian 云端环境可直接运行 `bash tools/setup-linux-env.sh` 一键完成初始化（自动安装缺失的 `.NET 10 SDK` 与 `p7zip-full`、执行 `setup-dalamud-dev.mjs` 并预热 NuGet `restore`；支持 `AEASSIST_DALAMUD_REGION=global` 切国际服）。支持 `.agents/environment.json` 的云端 Agent 会话在启动时会自动调用该脚本。
+
 1. **拉取 Dalamud dev 依赖**（缓存到已 gitignore 的 `artifacts/dalamud-dev/`，按哈希复用）：
 
    ```bash
