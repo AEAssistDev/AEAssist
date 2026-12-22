@@ -744,27 +744,45 @@ internal sealed class UwuTitanGaolsComponent : EncounterComponent
             : UWUModule.ArenaCenterXZ + new Vector2(0f, -15f);
         var toBoss = SdkMath.NormalizeOrDefault(titanPos - UWUModule.ArenaCenterXZ, new Vector2(0f, -1f));
 
-        // 按队内槽位升序排序 3 名点名者（零堆分配冒泡/插入）
+        // 按 p3.gaol_priority（PartySlotOrder / H1MTSTD1D2D3D4H2 / DpsFirst_D1D2D3D4）排序 3 名点名者（零堆分配）。
+        var strategy = Module.ActiveStrategy;
+        var isGame8Priority = strategy.IsOption(UWUModule.OptP3GaolPriority, "H1MTSTD1D2D3D4H2");
+        var isDpsFirst = strategy.IsOption(UWUModule.OptP3GaolPriority, "DpsFirst_D1D2D3D4");
+
         Span<ulong> ordered = stackalloc ulong[3];
         Span<int> orderedPartySlots = stackalloc int[3];
+        Span<int> orderedRanks = stackalloc int[3];
+        Span<PartyPosition> orderedPositions = stackalloc PartyPosition[3];
         for (var i = 0; i < _targetCount; i++)
         {
             ordered[i] = _targetIds[i];
-            orderedPartySlots[i] = world.TryFindPartySlot(_targetIds[i], out var s) ? s : i;
+            var pSlot = world.TryFindPartySlot(_targetIds[i], out var s) ? s : i;
+            orderedPartySlots[i] = pSlot;
+            var pPos = world.GetEntityPartyPosition(_targetIds[i]);
+            if (pPos == PartyPosition.None)
+                pPos = world.GetPartyPosition(pSlot);
+            orderedPositions[i] = pPos;
+            orderedRanks[i] = ResolveGaolRank(pPos, pSlot, isGame8Priority, isDpsFirst);
         }
         for (var i = 1; i < _targetCount; i++)
         {
             var keyId = ordered[i];
             var keySlot = orderedPartySlots[i];
+            var keyRank = orderedRanks[i];
+            var keyPos = orderedPositions[i];
             var j = i - 1;
-            while (j >= 0 && orderedPartySlots[j] > keySlot)
+            while (j >= 0 && (orderedRanks[j] > keyRank || (orderedRanks[j] == keyRank && orderedPartySlots[j] > keySlot)))
             {
                 ordered[j + 1] = ordered[j];
                 orderedPartySlots[j + 1] = orderedPartySlots[j];
+                orderedRanks[j + 1] = orderedRanks[j];
+                orderedPositions[j + 1] = orderedPositions[j];
                 j--;
             }
             ordered[j + 1] = keyId;
             orderedPartySlots[j + 1] = keySlot;
+            orderedRanks[j + 1] = keyRank;
+            orderedPositions[j + 1] = keyPos;
         }
 
         var slots = default(SdkSlotBuffer8);
@@ -773,13 +791,18 @@ internal sealed class UwuTitanGaolsComponent : EncounterComponent
         for (var i = 0; i < _targetCount; i++)
         {
             var anchor = UWUModule.ArenaCenterXZ + (toBoss * (6.7f * (1 - i)));
+            var affinity = i == 0
+                ? SlotUptimeAffinity.MeleeMaxUptime
+                : (i == 1 ? SlotUptimeAffinity.CasterLowMove : SlotUptimeAffinity.OuterBait);
             slots[i] = new SdkSlotCandidate
             {
                 SlotIndex = (byte)i,
                 AnchorXZ = anchor,
                 CoreRadiusYalms = 1.2f,
+                PreferredPosition = orderedPositions[i],
                 AllowedPositions = PartyPositionMask.All,
-                IsVitalSlot = true
+                IsVitalSlot = true,
+                UptimeAffinity = affinity
             };
             allowedMask = allowedMask.With(orderedPartySlots[i]);
             if (ordered[i] == world.Player.EntityId)
@@ -812,6 +835,44 @@ internal sealed class UwuTitanGaolsComponent : EncounterComponent
                 IsMandatory = true
             });
         }
+    }
+
+    private static int ResolveGaolRank(PartyPosition pos, int fallbackSlot, bool isGame8Priority, bool isDpsFirst)
+    {
+        if (!isGame8Priority && !isDpsFirst)
+            return fallbackSlot;
+
+        if (pos == PartyPosition.None)
+            return fallbackSlot;
+
+        if (isDpsFirst)
+        {
+            return pos switch
+            {
+                PartyPosition.D1 => 0,
+                PartyPosition.D2 => 1,
+                PartyPosition.D3 => 2,
+                PartyPosition.D4 => 3,
+                PartyPosition.H1 => 4,
+                PartyPosition.H2 => 5,
+                PartyPosition.ST => 6,
+                PartyPosition.MT => 7,
+                _ => fallbackSlot
+            };
+        }
+
+        return pos switch
+        {
+            PartyPosition.H1 => 0,
+            PartyPosition.MT => 1,
+            PartyPosition.ST => 2,
+            PartyPosition.D1 => 3,
+            PartyPosition.D2 => 4,
+            PartyPosition.D3 => 5,
+            PartyPosition.D4 => 6,
+            PartyPosition.H2 => 7,
+            _ => fallbackSlot
+        };
     }
 }
 
@@ -1066,5 +1127,67 @@ internal sealed class UwuUltimateSuppressionComponent : EncounterComponent
 
         if (_mistralConeActive)
             sink.SubmitHazard(SdkHazardSpec.Cone(_mistralConeOrigin, _mistralConeFacing, 21.7f, 75f * (MathF.PI / 180f), world.NowSec, _mistralConeEndSec, id: 111500u, dangerWeight: 4.5f));
+
+        // 乱击八方分散构型（p4.suppression_spread: ClockSpread / RoleSplit_NS / CounterClockSpread）+ SlotUptimeAffinity。
+        if (world.NowSec <= _suppressionStartSec + 16.0f)
+        {
+            var strategy = Module.ActiveStrategy;
+            var isRoleSplit = strategy.IsOption(UWUModule.OptP4SuppressionSpread, "RoleSplit_NS");
+            var isCcw = strategy.IsOption(UWUModule.OptP4SuppressionSpread, "CounterClockSpread");
+            var roleOrder = strategy.RolePriorityOrder;
+            var cwSign = isCcw ? -1f : 1f;
+            var spreadSlots = default(SdkSlotBuffer8);
+
+            for (var i = 0; i < 8; i++)
+            {
+                var pref = roleOrder[i];
+                var isSupport = pref is PartyPosition.MT or PartyPosition.ST or PartyPosition.H1 or PartyPosition.H2;
+                var isMeleeOrTank = pref is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2;
+
+                Vector2 anchor;
+                if (isRoleSplit)
+                {
+                    var laneIdx = isSupport
+                        ? (pref switch { PartyPosition.MT => 0, PartyPosition.ST => 1, PartyPosition.H1 => 2, _ => 3 })
+                        : (pref switch { PartyPosition.D1 => 0, PartyPosition.D2 => 1, PartyPosition.D4 => 2, _ => 3 });
+                    var xOff = (laneIdx - 1.5f) * 6.5f;
+                    var zOff = isSupport ? -10.5f : (pref == PartyPosition.D3 ? 15.5f : 10.5f);
+                    anchor = UWUModule.ArenaCenterXZ + new Vector2(xOff, zOff);
+                }
+                else
+                {
+                    var angle = i * (MathF.PI * 0.25f) * cwSign;
+                    var radius = isMeleeOrTank ? 8.5f : (pref == PartyPosition.D3 ? 16.5f : 12.5f);
+                    anchor = UWUModule.ArenaCenterXZ + (SdkMath.DirectionFromFacing(angle) * radius);
+                }
+
+                var affinity = isMeleeOrTank
+                    ? SlotUptimeAffinity.MeleeMaxUptime
+                    : (pref == PartyPosition.D3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
+
+                spreadSlots[i] = new SdkSlotCandidate
+                {
+                    SlotIndex = (byte)i,
+                    AnchorXZ = anchor,
+                    CoreRadiusYalms = 2.0f,
+                    PairGroupId = (byte)(isSupport ? 1 : 2),
+                    PreferredPosition = pref,
+                    AllowedPositions = PartyPositionMask.All,
+                    IsVitalSlot = true,
+                    UptimeAffinity = affinity
+                };
+            }
+
+            sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
+            {
+                RuleId = (uint)UWUModule.Aid.UltimateSuppression,
+                StageIndex = 0,
+                Mode = SdkSlotAssignmentMode.PriorityQueue,
+                SlotCount = 8,
+                Slots = spreadSlots,
+                ResolveAtSec = _suppressionStartSec + 10.0f,
+                AllowedPartyMask = PartyBitMask.All8
+            });
+        }
     }
 }

@@ -216,27 +216,42 @@ internal sealed class TopP1ProgramLoopComponent : EncounterComponent
         var nextTetherOrder = ((roundIdx + 2) & 3) + 1;
         var resolveSec = _nextWaveResolveSec > nowSec ? _nextWaveResolveSec : nowSec + 6f;
 
+        var strategy = Module.ActiveStrategy;
+        var useStandardPriority = strategy.IsOption(TOPModule.OptP1LooperPriority, "MTSTH1H2D1D2D3D4");
         var selfSlot = world.PlayerSlot;
         var selfOrder = (uint)selfSlot < 8u ? _playerOrder[selfSlot] : (byte)0;
+        var selfPos = world.GetPartyPosition(selfSlot);
+        if (selfPos == PartyPosition.None)
+            selfPos = world.Player.PartyPosition;
 
         var slots = default(SdkSlotBuffer8);
         byte slotCount = 0;
 
-        // 当前轮次的 2 座塔（若已生成）加入 8 人槽位分配，否则给出标准南北参考塔位。
+        // 当前轮次的 2 座塔（若已生成）按策略优先级排序后加入 8 人槽位分配并标注 SlotUptimeAffinity。
         var startTowerIdx = Math.Min(NumTowersDone, Math.Max(0, _towerCount - 2));
         var activeTowers = Math.Min(2, Math.Max(0, _towerCount - startTowerIdx));
+        var firstTowerPos = activeTowers > 0 ? _towers[startTowerIdx] : center;
+        var secondTowerPos = activeTowers > 1 ? _towers[startTowerIdx + 1] : firstTowerPos;
+        var flipTowerOrder = activeTowers == 2 && ((!strategy.PreferClockwise && firstTowerPos.Y < secondTowerPos.Y)
+            || (useStandardPriority && firstTowerPos.Y > secondTowerPos.Y));
+
         for (var i = 0; i < activeTowers; i++)
         {
-            var towerPos = _towers[startTowerIdx + i];
+            var towerIdx = flipTowerOrder ? (1 - i) : i;
+            var towerPos = _towers[startTowerIdx + towerIdx];
+            var prefPos = useStandardPriority
+                ? (i == 0 ? PartyPosition.MT : PartyPosition.ST)
+                : (i == 0 ? PartyPosition.H1 : PartyPosition.MT);
             slots[slotCount] = new SdkSlotCandidate
             {
                 SlotIndex = slotCount,
                 AnchorXZ = towerPos,
                 CoreRadiusYalms = TowerRadius,
                 PairGroupId = (byte)nextTowerOrder,
-                PreferredPosition = i == 0 ? PartyPosition.MT : PartyPosition.ST,
+                PreferredPosition = prefPos,
                 AllowedPositions = PartyPositionMask.All,
-                IsVitalSlot = true
+                IsVitalSlot = true,
+                UptimeAffinity = i == 0 ? SlotUptimeAffinity.MeleeMaxUptime : SlotUptimeAffinity.CasterLowMove
             };
             slotCount++;
 
@@ -262,10 +277,11 @@ internal sealed class TopP1ProgramLoopComponent : EncounterComponent
             }
         }
 
-        // 添加 2 个安全连线外侧拉线点（避开当前塔方位）。
+        // 添加 2 个安全连线外侧拉线点（避开当前塔方位，远敏外圈优先 OuterBait）。
+        var cwSign = strategy.PreferClockwise ? 1f : -1f;
         for (var k = 0; k < 2 && slotCount < 8; k++)
         {
-            var angle = (k == 0 ? MathF.PI * 0.5f : -MathF.PI * 0.5f) + (roundIdx * MathF.PI * 0.25f);
+            var angle = ((k == 0 ? MathF.PI * 0.5f : -MathF.PI * 0.5f) + (roundIdx * MathF.PI * 0.25f)) * cwSign;
             var spot = center + (SdkMath.DirectionFromFacing(angle) * 18f);
             slots[slotCount] = new SdkSlotCandidate
             {
@@ -273,9 +289,10 @@ internal sealed class TopP1ProgramLoopComponent : EncounterComponent
                 AnchorXZ = spot,
                 CoreRadiusYalms = 1.5f,
                 PairGroupId = (byte)nextTetherOrder,
-                PreferredPosition = k == 0 ? PartyPosition.D1 : PartyPosition.D2,
+                PreferredPosition = k == 0 ? PartyPosition.D3 : PartyPosition.D4,
                 AllowedPositions = PartyPositionMask.All,
-                IsVitalSlot = true
+                IsVitalSlot = true,
+                UptimeAffinity = k == 0 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.RangedFlex
             };
             slotCount++;
         }
@@ -294,14 +311,15 @@ internal sealed class TopP1ProgramLoopComponent : EncounterComponent
             });
         }
 
-        // 自身任务目标：当前轮踩塔或接外侧连线。
+        // 自身任务目标：根据同号两人按 p1.looper_priority 优先级比较决定踩塔/拉线槽位。
+        var selfIsHigherPriorityInPair = IsHigherPriorityInSameOrderPair(in world, selfSlot, selfOrder, selfPos, useStandardPriority);
         if (selfOrder == nextTowerOrder && activeTowers > 0)
         {
-            var chosenIdx = (selfSlot & 1) < activeTowers ? (selfSlot & 1) : 0;
+            var chosenSlotIdx = selfIsHigherPriorityInPair ? 0 : Math.Min(1, activeTowers - 1);
             sink.SubmitGoal(new SdkGoalSpec
             {
                 Kind = SdkGoalKind.SoakDisk,
-                TargetXZ = _towers[startTowerIdx + chosenIdx],
+                TargetXZ = slots[chosenSlotIdx].AnchorXZ,
                 RadiusYalms = TowerRadius,
                 Weight = 12f,
                 StartSec = nowSec,
@@ -312,7 +330,8 @@ internal sealed class TopP1ProgramLoopComponent : EncounterComponent
         }
         else if (selfOrder == nextTetherOrder)
         {
-            var tetherSpot = slots[Math.Min((int)slotCount - 1, activeTowers + (selfSlot & 1))].AnchorXZ;
+            var tetherIdx = activeTowers + (selfIsHigherPriorityInPair ? 0 : 1);
+            var tetherSpot = slots[Math.Min((int)slotCount - 1, tetherIdx)].AnchorXZ;
             sink.SubmitGoal(new SdkGoalSpec
             {
                 Kind = SdkGoalKind.PointAnchor,
@@ -356,6 +375,65 @@ internal sealed class TopP1ProgramLoopComponent : EncounterComponent
                 (uint)(0x7B0A00 + mSlot),
                 dangerWeight: 4f));
         }
+    }
+
+    private bool IsHigherPriorityInSameOrderPair(
+        in EncounterWorldView world,
+        int selfSlot,
+        byte selfOrder,
+        PartyPosition selfPos,
+        bool useStandardPriority)
+    {
+        if (selfOrder == 0)
+            return (selfSlot & 1) == 0;
+
+        var selfRank = GetLooperPriorityRank(selfPos, useStandardPriority, selfSlot);
+        for (var i = 0; i < 8; i++)
+        {
+            if (i == selfSlot || _playerOrder[i] != selfOrder)
+                continue;
+
+            var partnerPos = world.GetPartyPosition(i);
+            var partnerRank = GetLooperPriorityRank(partnerPos, useStandardPriority, i);
+            return selfRank < partnerRank || (selfRank == partnerRank && selfSlot < i);
+        }
+
+        return (selfSlot & 1) == 0;
+    }
+
+    private static int GetLooperPriorityRank(PartyPosition pos, bool useStandardPriority, int fallbackSlot)
+    {
+        if (pos == PartyPosition.None)
+            return fallbackSlot >= 0 ? fallbackSlot : 4;
+
+        if (useStandardPriority)
+        {
+            return pos switch
+            {
+                PartyPosition.MT => 0,
+                PartyPosition.ST => 1,
+                PartyPosition.H1 => 2,
+                PartyPosition.H2 => 3,
+                PartyPosition.D1 => 4,
+                PartyPosition.D2 => 5,
+                PartyPosition.D3 => 6,
+                PartyPosition.D4 => 7,
+                _ => 4
+            };
+        }
+
+        return pos switch
+        {
+            PartyPosition.H1 => 0,
+            PartyPosition.MT => 1,
+            PartyPosition.ST => 2,
+            PartyPosition.D1 => 3,
+            PartyPosition.D2 => 4,
+            PartyPosition.D3 => 5,
+            PartyPosition.D4 => 6,
+            PartyPosition.H2 => 7,
+            _ => 4
+        };
     }
 
     private void PersistOrdersToBlackboard()
@@ -1055,9 +1133,17 @@ internal sealed class TopP2PartySynergyComponent : EncounterComponent
 
         if (hasAnySymbol || _activeGlitch != 0)
         {
+            var strategy = Module.ActiveStrategy;
+            var isAllFlex = strategy.IsOption(TOPModule.OptP2PsGlitchSwap, "AllFlex");
+            var roleOrder = strategy.RolePriorityOrder;
             var isRemote = _activeGlitch == 2;
             var slots = default(SdkSlotBuffer8);
-            var orderedSymbols = (SdkPairSymbol.Cross, SdkPairSymbol.Square, SdkPairSymbol.Circle, SdkPairSymbol.Triangle);
+
+            // SouthPairSwap（CN-Moogle）: ×□○△ 经典排列；AllFlex（CN-Wild / JP-Game8）: ○△□× 全员顺位自适应。
+            var orderedSymbols = isAllFlex
+                ? (SdkPairSymbol.Circle, SdkPairSymbol.Triangle, SdkPairSymbol.Square, SdkPairSymbol.Cross)
+                : (SdkPairSymbol.Cross, SdkPairSymbol.Square, SdkPairSymbol.Circle, SdkPairSymbol.Triangle);
+
             for (var pairIdx = 0; pairIdx < 4; pairIdx++)
             {
                 var sym = pairIdx switch
@@ -1068,14 +1154,26 @@ internal sealed class TopP2PartySynergyComponent : EncounterComponent
                     _ => orderedSymbols.Item4
                 };
 
-                var northOffset = (1.5f - pairIdx) * 8.5f;
-                var lateral = isRemote && pairIdx is 1 or 2 ? 18.2f : 11.2f;
-                var g1Pos = center + (relNorth * northOffset) - (relRight * lateral);
-                var g2NorthOffset = isRemote ? (pairIdx - 1.5f) * 8.5f : northOffset;
-                var g2Pos = center + (relNorth * g2NorthOffset) + (relRight * lateral);
+                var northOffset = (1.5f - pairIdx) * (isAllFlex ? 7.5f : 8.5f);
+                var lateral = isRemote && pairIdx is 1 or 2
+                    ? 18.2f
+                    : (isAllFlex && pairIdx is 1 or 2 ? 10.2f : 11.2f);
+                var sideSign = strategy.PreferClockwise ? 1f : -1f;
+
+                var g1Pos = center + (relNorth * northOffset) - (relRight * (lateral * sideSign));
+                var g2NorthOffset = isRemote
+                    ? (isAllFlex ? -(1.5f - pairIdx) * 7.5f : (pairIdx - 1.5f) * 8.5f)
+                    : northOffset;
+                var g2Pos = center + (relNorth * g2NorthOffset) + (relRight * (lateral * sideSign));
 
                 var leftSlotIdx = (byte)(pairIdx * 2);
                 var rightSlotIdx = (byte)((pairIdx * 2) + 1);
+                var leftPref = roleOrder[pairIdx];
+                var rightPref = roleOrder[pairIdx + 4];
+                var pairAffinity = pairIdx is 1 or 2
+                    ? SlotUptimeAffinity.MeleeMaxUptime
+                    : (pairIdx == 0 ? SlotUptimeAffinity.CasterLowMove : SlotUptimeAffinity.OuterBait);
+
                 slots[leftSlotIdx] = new SdkSlotCandidate
                 {
                     SlotIndex = leftSlotIdx,
@@ -1083,9 +1181,10 @@ internal sealed class TopP2PartySynergyComponent : EncounterComponent
                     CoreRadiusYalms = 1.5f,
                     Symbol = sym,
                     PairGroupId = (byte)pairIdx,
-                    PreferredPosition = (PartyPosition)(pairIdx + 1),
+                    PreferredPosition = leftPref,
                     AllowedPositions = PartyPositionMask.All,
-                    IsVitalSlot = true
+                    IsVitalSlot = true,
+                    UptimeAffinity = pairAffinity
                 };
                 slots[rightSlotIdx] = new SdkSlotCandidate
                 {
@@ -1094,9 +1193,10 @@ internal sealed class TopP2PartySynergyComponent : EncounterComponent
                     CoreRadiusYalms = 1.5f,
                     Symbol = sym,
                     PairGroupId = (byte)pairIdx,
-                    PreferredPosition = (PartyPosition)(pairIdx + 5),
+                    PreferredPosition = rightPref,
                     AllowedPositions = PartyPositionMask.All,
-                    IsVitalSlot = true
+                    IsVitalSlot = true,
+                    UptimeAffinity = pairAffinity
                 };
             }
 

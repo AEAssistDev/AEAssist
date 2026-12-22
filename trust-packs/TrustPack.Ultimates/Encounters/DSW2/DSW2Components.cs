@@ -127,8 +127,12 @@ internal sealed class Dsw2MortalVowTracker : EncounterComponent
             _ => PartyPosition.D3
         };
 
+        var selfPos = world.GetPartyPosition(world.PlayerSlot);
+        if (selfPos == PartyPosition.None)
+            selfPos = world.Player.PartyPosition;
+
         var isSelfHolder = _holderEntityId == world.Player.EntityId;
-        var isSelfReceiver = world.Player.PartyPosition == expectedTargetPos && !isSelfHolder;
+        var isSelfReceiver = selfPos == expectedTargetPos && !isSelfHolder;
 
         if (isSelfReceiver)
         {
@@ -315,6 +319,124 @@ internal sealed class Dsw2BroadSwingComponent : EncounterComponent
 }
 
 /// <summary>
+/// P2 圣杖陨石（Sanctity of the Ward / Prey）策略化 8 人槽位组件：
+/// 读取 <c>p2.sanctity_meteor</c>（<c>Standard_Clockwise</c> / <c>Game8_FixedRole</c> / <c>NaPf_CounterClockwise</c>）与 <see cref="EncounterWorldView.GetPartyPosition"/>，
+/// 输出带 <see cref="SlotUptimeAffinity"/> 的 8 人陨石/踩塔站位槽位，零堆分配。
+/// </summary>
+internal sealed class Dsw2P2SanctityMeteorComponent : EncounterComponent
+{
+    private bool _active;
+    private float _endSec;
+    private PartyBitMask _preyMask;
+
+    /// <summary>构造 P2 圣杖陨石策略组件。</summary>
+    public Dsw2P2SanctityMeteorComponent(EncounterModule module)
+        : base(module)
+    {
+    }
+
+    /// <inheritdoc />
+    public override void Reset()
+    {
+        _active = false;
+        _endSec = 0f;
+        _preyMask = PartyBitMask.Empty;
+    }
+
+    /// <inheritdoc />
+    public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+    {
+        if (cast.ActionId == (uint)DSW2Module.Aid.SanctityofTheWard)
+        {
+            _active = true;
+            _endSec = nowSec + 18.0f;
+        }
+    }
+
+    /// <inheritdoc />
+    public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
+    {
+        if (iconId == (uint)DSW2Module.IconId.Prey)
+        {
+            _active = true;
+            _endSec = nowSec + 12.0f;
+            var slot = actor.PartySlot >= 0 ? actor.PartySlot : (actor.IsPlayer ? 0 : -1);
+            if ((uint)slot < 8u)
+                _preyMask = _preyMask.With(slot);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+    {
+        if (status.StatusId == (uint)DSW2Module.Sid.Prey)
+        {
+            _active = true;
+            _endSec = nowSec + MathF.Max(8.0f, status.RemainingSec);
+            var slot = actor.PartySlot >= 0 ? actor.PartySlot : (actor.IsPlayer ? 0 : -1);
+            if ((uint)slot < 8u)
+                _preyMask = _preyMask.With(slot);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Update(in EncounterWorldView world)
+    {
+        if (_active && world.NowSec > _endSec + 0.2f)
+            Reset();
+    }
+
+    /// <inheritdoc />
+    public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+    {
+        if (!_active)
+            return;
+
+        var strategy = Module.ActiveStrategy;
+        var isGame8 = strategy.IsOption(DSW2Module.OptP2SanctityMeteor, "Game8_FixedRole");
+        var isCcw = strategy.IsOption(DSW2Module.OptP2SanctityMeteor, "NaPf_CounterClockwise");
+        var roleOrder = strategy.RolePriorityOrder;
+        var cwSign = isCcw ? -1f : 1f;
+        var basePhaseOffset = isGame8 ? 0f : (MathF.PI * 0.25f * cwSign);
+
+        var slots = default(SdkSlotBuffer8);
+        for (var i = 0; i < 8; i++)
+        {
+            var pref = roleOrder[i];
+            var isMeleeOrTank = pref is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2;
+            var angle = basePhaseOffset + (i * (MathF.PI * 0.25f) * cwSign);
+            var radius = isMeleeOrTank ? 11.5f : (pref == PartyPosition.D3 ? 17.0f : 14.5f);
+            var affinity = isMeleeOrTank
+                ? SlotUptimeAffinity.MeleeMaxUptime
+                : (pref == PartyPosition.D3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
+
+            slots[i] = new SdkSlotCandidate
+            {
+                SlotIndex = (byte)i,
+                AnchorXZ = DSW2Module.ArenaCenterXZ + (SdkMath.DirectionFromFacing(angle) * radius),
+                CoreRadiusYalms = 2.0f,
+                PairGroupId = (byte)(i & 3),
+                PreferredPosition = pref,
+                AllowedPositions = PartyPositionMask.All,
+                IsVitalSlot = true,
+                UptimeAffinity = affinity
+            };
+        }
+
+        sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
+        {
+            RuleId = (uint)DSW2Module.Aid.SanctityofTheWard,
+            StageIndex = 0,
+            Mode = SdkSlotAssignmentMode.PriorityQueue,
+            SlotCount = 8,
+            Slots = slots,
+            ResolveAtSec = _endSec,
+            AllowedPartyMask = PartyBitMask.All8
+        });
+    }
+}
+
+/// <summary>
 /// P3 尼德霍格先钢后月 / 先月后钢（Gnash and Lash）两段连招组件。
 /// </summary>
 internal sealed class Dsw2P3GnashLashComponent : EncounterComponent
@@ -466,16 +588,83 @@ internal sealed class Dsw2P3DiveFromGraceComponent : EncounterComponent
 
         if (_towerCount > 0)
         {
+            var strategy = Module.ActiveStrategy;
+            var useGame8Order = strategy.IsOption(DSW2Module.OptP3NidhoggTowerPriority, "H1MTSTD1D2D3D4H2");
+            var roleOrder = strategy.RolePriorityOrder;
+            var cwSign = strategy.PreferClockwise ? 1f : -1f;
+            var bossPos = world.HasPrimaryBoss ? world.PrimaryBoss.PosXZ : DSW2Module.ArenaCenterXZ;
+
+            Span<int> sorted = stackalloc int[4];
+            Span<float> angles = stackalloc float[4];
+            for (var i = 0; i < _towerCount; i++)
+            {
+                sorted[i] = i;
+                var off = _towers[i] - DSW2Module.ArenaCenterXZ;
+                var ang = MathF.Atan2(off.X, -off.Y) * cwSign;
+                if (ang < 0f)
+                    ang += MathF.PI * 2f;
+                angles[i] = ang;
+            }
+
+            for (var i = 1; i < _towerCount; i++)
+            {
+                var ki = sorted[i];
+                var ka = angles[i];
+                var j = i - 1;
+                while (j >= 0 && angles[j] > ka)
+                {
+                    sorted[j + 1] = sorted[j];
+                    angles[j + 1] = angles[j];
+                    j--;
+                }
+                sorted[j + 1] = ki;
+                angles[j + 1] = ka;
+            }
+
+            var closestIdx = 0;
+            var farthestIdx = 0;
+            var closestDistSq = float.MaxValue;
+            var farthestDistSq = -1f;
+            for (var i = 0; i < _towerCount; i++)
+            {
+                var dSq = Vector2.DistanceSquared(_towers[sorted[i]], bossPos);
+                if (dSq < closestDistSq)
+                {
+                    closestDistSq = dSq;
+                    closestIdx = i;
+                }
+                if (dSq > farthestDistSq)
+                {
+                    farthestDistSq = dSq;
+                    farthestIdx = i;
+                }
+            }
+
             var slots = default(SdkSlotBuffer8);
             for (var i = 0; i < _towerCount; i++)
             {
+                var towerPos = _towers[sorted[i]];
+                var pref = useGame8Order
+                    ? (i switch
+                    {
+                        0 => PartyPosition.H1,
+                        1 => PartyPosition.MT,
+                        2 => PartyPosition.ST,
+                        _ => PartyPosition.D1
+                    })
+                    : roleOrder[i % roleOrder.Length];
+                var affinity = i == closestIdx
+                    ? SlotUptimeAffinity.MeleeMaxUptime
+                    : (i == farthestIdx && _towerCount >= 3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
                 slots[i] = new SdkSlotCandidate
                 {
                     SlotIndex = (byte)i,
-                    AnchorXZ = _towers[i],
+                    AnchorXZ = towerPos,
                     CoreRadiusYalms = 5.0f,
+                    PreferredPosition = pref,
                     AllowedPositions = PartyPositionMask.All,
-                    IsVitalSlot = true
+                    IsVitalSlot = true,
+                    UptimeAffinity = affinity
                 };
             }
 

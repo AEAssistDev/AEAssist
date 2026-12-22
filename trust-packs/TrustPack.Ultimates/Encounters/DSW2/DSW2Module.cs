@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.Trust.EncounterSdk.Components;
 using AEAssist4.Trust.EncounterSdk.Packs;
@@ -38,6 +39,33 @@ public sealed class DSW2Module : EncounterModule
 
     /// <summary>黑板中记录灭杀誓言持有者地标标签。</summary>
     public const string MortalVowTag = "dsw2_mortal_vow";
+
+    /// <summary>攻略预设：国服野队主流（默认）。</summary>
+    public const string PresetCnWild = "cn-wild";
+
+    /// <summary>攻略预设：日服 Game8。</summary>
+    public const string PresetJpGame8 = "jp-game8";
+
+    /// <summary>攻略预设：欧美 PF。</summary>
+    public const string PresetNaPf = "na-pf";
+
+    /// <summary>攻略选项键：P2 圣杖陨石顺逆时针与职能锚点规则。</summary>
+    public const string OptP2SanctityMeteor = "p2.sanctity_meteor";
+
+    /// <summary>攻略选项键：P3 尼德霍格麻将踩塔职能优先级。</summary>
+    public const string OptP3NidhoggTowerPriority = "p3.nidhogg_tower_priority";
+
+    private static readonly PartyPosition[] PriorityStandardRoles =
+    [
+        PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
+        PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
+    ];
+
+    private static readonly PartyPosition[] PriorityGame8 =
+    [
+        PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
+        PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
+    ];
 
     /// <summary>实体 DataId 常量（核对自 BossModReborn DSW2Enums）。</summary>
     public enum Oid : uint
@@ -374,6 +402,7 @@ public sealed class DSW2Module : EncounterModule
     private readonly Knockback _faithUnmoving;
     private readonly Dsw2DragonsGazeComponent _dragonsGaze;
     private readonly Dsw2BroadSwingComponent _broadSwing;
+    private readonly Dsw2P2SanctityMeteorComponent _p2SanctityMeteor;
 
     // P3 尼德霍格
     private readonly SelfTargetedAoe _p3Drachenlance;
@@ -444,6 +473,7 @@ public sealed class DSW2Module : EncounterModule
         _faithUnmoving = new Knockback(this, (uint)Aid.FaithUnmoving, 16f, isRadial: true);
         _dragonsGaze = new Dsw2DragonsGazeComponent(this);
         _broadSwing = new Dsw2BroadSwingComponent(this);
+        _p2SanctityMeteor = new Dsw2P2SanctityMeteorComponent(this);
 
         _p3Drachenlance = new SelfTargetedAoe(this, (uint)Aid.DrachenlanceAOE, SdkHazardShape.Cone, 13f, MathF.PI / 4f);
         _p3Geirskogul = new SelfTargetedAoe(this, (uint)Aid.Geirskogul, SdkHazardShape.Rect, 62f, 4f);
@@ -489,6 +519,52 @@ public sealed class DSW2Module : EncounterModule
     }
 
     /// <inheritdoc />
+    protected override void DeclareStrategies(IEncounterStrategyBuilder builder)
+    {
+        builder
+            .AddOption(
+                OptP2SanctityMeteor,
+                "dsw2.strat.p2_sanctity_meteor",
+                ["Standard_Clockwise", "Game8_FixedRole", "NaPf_CounterClockwise"],
+                "Standard_Clockwise")
+            .AddOption(
+                OptP3NidhoggTowerPriority,
+                "dsw2.strat.p3_nidhogg_tower_priority",
+                ["MTSTH1H2D1D2D3D4", "H1MTSTD1D2D3D4H2"],
+                "MTSTH1H2D1D2D3D4")
+            .AddPreset(
+                PresetCnWild,
+                "CN-Wild",
+                PriorityStandardRoles,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2SanctityMeteor] = "Standard_Clockwise",
+                    [OptP3NidhoggTowerPriority] = "MTSTH1H2D1D2D3D4"
+                })
+            .AddPreset(
+                PresetJpGame8,
+                "JP-Game8",
+                PriorityGame8,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2SanctityMeteor] = "Game8_FixedRole",
+                    [OptP3NidhoggTowerPriority] = "H1MTSTD1D2D3D4H2"
+                })
+            .AddPreset(
+                PresetNaPf,
+                "NA-PF",
+                PriorityStandardRoles,
+                preferClockwise: false,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2SanctityMeteor] = "NaPf_CounterClockwise",
+                    [OptP3NidhoggTowerPriority] = "MTSTH1H2D1D2D3D4"
+                });
+    }
+
+    /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
         ActivateComponent(_mortalVowTracker);
@@ -523,6 +599,7 @@ public sealed class DSW2Module : EncounterModule
                     d.ActivateComponent(d._faithUnmoving);
                     d.ActivateComponent(d._dragonsGaze);
                     d.ActivateComponent(d._broadSwing);
+                    d.ActivateComponent(d._p2SanctityMeteor);
                 })
                 .TransitionWhen(static (_, in w) => HasOidOrCast(in w, Oid.BossP3, (uint)Aid.DiveFromGrace, (uint)Aid.GnashAndLash), 0x300u);
         });

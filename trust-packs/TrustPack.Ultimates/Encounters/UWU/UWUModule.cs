@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.Trust.EncounterSdk.Components;
 using AEAssist4.Trust.EncounterSdk.Packs;
@@ -37,6 +38,33 @@ public sealed class UWUModule : EncounterModule
 
     /// <summary>超越界限光球黑板标签。</summary>
     public const string BeyondLimitsTag = "uwu_beyond_limits";
+
+    /// <summary>攻略预设：国服野队主流（默认，兼容既有测试）。</summary>
+    public const string PresetCnWild = "cn-wild";
+
+    /// <summary>攻略预设：日服 Game8。</summary>
+    public const string PresetJpGame8 = "jp-game8";
+
+    /// <summary>攻略预设：欧美 PF。</summary>
+    public const string PresetNaPf = "na-pf";
+
+    /// <summary>攻略选项键：P3 泰坦三连石牢站位优先级。</summary>
+    public const string OptP3GaolPriority = "p3.gaol_priority";
+
+    /// <summary>攻略选项键：P4/P5 乱击八方分散构型。</summary>
+    public const string OptP4SuppressionSpread = "p4.suppression_spread";
+
+    private static readonly PartyPosition[] PriorityStandardRoles =
+    [
+        PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
+        PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
+    ];
+
+    private static readonly PartyPosition[] PriorityGame8 =
+    [
+        PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
+        PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
+    ];
 
     private static readonly string[] NailLabels = ["NAIL-1", "NAIL-2", "NAIL-3", "NAIL-4"];
     private static readonly string[] BeyondLimitsLabels = ["LB-1", "LB-2", "LB-3", "LB-4"];
@@ -350,6 +378,52 @@ public sealed class UWUModule : EncounterModule
         _p5Suppression = new UwuUltimateSuppressionComponent(this);
 
         OnInitializeComponents();
+    }
+
+    /// <inheritdoc />
+    protected override void DeclareStrategies(IEncounterStrategyBuilder builder)
+    {
+        builder
+            .AddOption(
+                OptP3GaolPriority,
+                "uwu.strat.p3_gaol_priority",
+                ["PartySlotOrder", "H1MTSTD1D2D3D4H2", "DpsFirst_D1D2D3D4"],
+                "PartySlotOrder")
+            .AddOption(
+                OptP4SuppressionSpread,
+                "uwu.strat.p4_suppression_spread",
+                ["ClockSpread", "RoleSplit_NS", "CounterClockSpread"],
+                "ClockSpread")
+            .AddPreset(
+                PresetCnWild,
+                "CN-Wild",
+                PriorityStandardRoles,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP3GaolPriority] = "PartySlotOrder",
+                    [OptP4SuppressionSpread] = "ClockSpread"
+                })
+            .AddPreset(
+                PresetJpGame8,
+                "JP-Game8",
+                PriorityGame8,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP3GaolPriority] = "H1MTSTD1D2D3D4H2",
+                    [OptP4SuppressionSpread] = "RoleSplit_NS"
+                })
+            .AddPreset(
+                PresetNaPf,
+                "NA-PF",
+                PriorityStandardRoles,
+                preferClockwise: false,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP3GaolPriority] = "DpsFirst_D1D2D3D4",
+                    [OptP4SuppressionSpread] = "CounterClockSpread"
+                });
     }
 
     /// <inheritdoc />

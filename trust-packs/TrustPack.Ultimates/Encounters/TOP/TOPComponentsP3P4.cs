@@ -236,6 +236,7 @@ internal sealed class TopP3HelloWorldComponent : EncounterComponent
         var selfRole = (uint)selfSlot < 8u ? RoleForRound(selfSlot, round) : RoleNone;
         if (_towerCount > 0)
         {
+            var roleOrder = Module.ActiveStrategy.RolePriorityOrder;
             var slots = default(SdkSlotBuffer8);
             byte slotCount = 0;
             for (var i = 0; i < _towerCount && slotCount < 8; i++)
@@ -255,14 +256,17 @@ internal sealed class TopP3HelloWorldComponent : EncounterComponent
                         dangerWeight: 4f));
                 }
 
+                var pref = roleOrder[slotCount % roleOrder.Length];
                 slots[slotCount] = new SdkSlotCandidate
                 {
                     SlotIndex = slotCount,
                     AnchorXZ = t.PosXZ,
                     CoreRadiusYalms = 6f,
                     PairGroupId = requiredRole,
+                    PreferredPosition = pref,
                     AllowedPositions = PartyPositionMask.All,
-                    IsVitalSlot = true
+                    IsVitalSlot = true,
+                    UptimeAffinity = isDefTower ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.MeleeMaxUptime
                 };
                 slotCount++;
             }

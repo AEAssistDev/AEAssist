@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.Trust.EncounterSdk.Components;
 using AEAssist4.Trust.EncounterSdk.Packs;
@@ -41,6 +42,36 @@ public sealed class UCOBModule : EncounterModule
 
     /// <summary>黑板中记录当前玩家被动态分配的拘束器坐标键。</summary>
     public const string AssignedNeurolinkKey = "ucob_my_neurolink";
+
+    /// <summary>攻略预设：国服果子 / 野生主流（顺时针 [0]=OT,[1]=Party,[2]=MT）。</summary>
+    public const string PresetCnGuozi = "cn-guozi";
+
+    /// <summary>攻略预设：日服 Game8（逆时针反转分配）。</summary>
+    public const string PresetJpGame8 = "jp-game8";
+
+    /// <summary>攻略预设：欧美 NAUR（按 P1 生成先后固定分配）。</summary>
+    public const string PresetNaNaur = "na-naur";
+
+    /// <summary>攻略选项键：P3 灾厄三重奏拘束器分配规则。</summary>
+    public const string OptFellruinNeurolinkRule = "fellruin.neurolink_rule";
+
+    /// <summary>攻略选项键：P3 天地三重奏踩塔优先级序列。</summary>
+    public const string OptHeavensfallTowerPriority = "heavensfall.tower_priority";
+
+    /// <summary>攻略选项键：P1 拘束器落点排布构型。</summary>
+    public const string OptP1NeurolinkLayout = "p1.neurolink_layout";
+
+    private static readonly PartyPosition[] PriorityHealerBookends =
+    [
+        PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
+        PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
+    ];
+
+    private static readonly PartyPosition[] PriorityStandardRoles =
+    [
+        PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
+        PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
+    ];
 
     private static readonly string[] NeurolinkRadarLabels = ["NL-1", "NL-2", "NL-3"];
 
@@ -364,7 +395,7 @@ public sealed class UCOBModule : EncounterModule
     private readonly TankSwap _p3Flatten;
     private readonly UnavoidableDamage _p3Gigaflare;
     private readonly Tethers _p3TempestWing;
-    private readonly Towers _p3MegaflareTowers;
+    private readonly UcobP3TowerPriorityComponent _p3MegaflareTowers;
     private readonly UcobP3DiveSupportComponent _p3DiveSupport;
     private readonly UcobP3EarthShakerComponent _p3EarthShaker;
     private readonly UcobP3FellruinNeurolinkComponent _p3Fellruin;
@@ -410,7 +441,7 @@ public sealed class UCOBModule : EncounterModule
         _p3Flatten = new TankSwap(this, (uint)Aid.Flatten);
         _p3Gigaflare = new UnavoidableDamage(this, (uint)Aid.Gigaflare, severity: 5, hintCode: "ucob_gigaflare");
         _p3TempestWing = new Tethers(this, (uint)TetherId.TempestWing, minStretchDistanceYalms: 14f, durationSec: 9f);
-        _p3MegaflareTowers = new Towers(this, (uint)Aid.MegaflareTower, 3f, 1, 1);
+        _p3MegaflareTowers = new UcobP3TowerPriorityComponent(this);
         _p3DiveSupport = new UcobP3DiveSupportComponent(this);
         _p3EarthShaker = new UcobP3EarthShakerComponent(this);
         _p3Fellruin = new UcobP3FellruinNeurolinkComponent(this);
@@ -433,6 +464,60 @@ public sealed class UCOBModule : EncounterModule
             maxShown: 4);
 
         OnInitializeComponents();
+    }
+
+    /// <inheritdoc />
+    protected override void DeclareStrategies(IEncounterStrategyBuilder builder)
+    {
+        builder
+            .AddOption(
+                OptFellruinNeurolinkRule,
+                "ucob.strat.fellruin_neurolink_rule",
+                ["Clockwise_OT_Party_MT", "CounterClockwise_MT_Party_OT", "Fixed_SpawnOrder"],
+                "Clockwise_OT_Party_MT")
+            .AddOption(
+                OptHeavensfallTowerPriority,
+                "ucob.strat.heavensfall_tower_priority",
+                ["H1MTSTD1D2D3D4H2", "MTSTH1H2D1D2D3D4"],
+                "H1MTSTD1D2D3D4H2")
+            .AddOption(
+                OptP1NeurolinkLayout,
+                "ucob.strat.p1_neurolink_layout",
+                ["CenterTriangle", "EdgeLine"],
+                "CenterTriangle")
+            .AddPreset(
+                PresetCnGuozi,
+                "CN-Guozi",
+                PriorityHealerBookends,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptFellruinNeurolinkRule] = "Clockwise_OT_Party_MT",
+                    [OptHeavensfallTowerPriority] = "H1MTSTD1D2D3D4H2",
+                    [OptP1NeurolinkLayout] = "CenterTriangle"
+                })
+            .AddPreset(
+                PresetJpGame8,
+                "JP-Game8",
+                PriorityHealerBookends,
+                preferClockwise: false,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptFellruinNeurolinkRule] = "CounterClockwise_MT_Party_OT",
+                    [OptHeavensfallTowerPriority] = "H1MTSTD1D2D3D4H2",
+                    [OptP1NeurolinkLayout] = "CenterTriangle"
+                })
+            .AddPreset(
+                PresetNaNaur,
+                "NA-NAUR",
+                PriorityStandardRoles,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptFellruinNeurolinkRule] = "Fixed_SpawnOrder",
+                    [OptHeavensfallTowerPriority] = "MTSTH1H2D1D2D3D4",
+                    [OptP1NeurolinkLayout] = "EdgeLine"
+                });
     }
 
     /// <inheritdoc />

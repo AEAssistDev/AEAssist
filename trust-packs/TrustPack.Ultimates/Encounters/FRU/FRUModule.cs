@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.Trust.EncounterSdk.Components;
 using AEAssist4.Trust.EncounterSdk.Packs;
@@ -21,6 +22,36 @@ public sealed class FRUModule : EncounterModule
 
     /// <summary>时间轴同步等级（PlanLevel）。</summary>
     public const int SourcePlanLevel = 100;
+
+    /// <summary>攻略预设：国服莫古力主流（默认）。</summary>
+    public const string PresetCnMoogle = "cn-moogle";
+
+    /// <summary>攻略预设：日服 Game8。</summary>
+    public const string PresetJpGame8 = "jp-game8";
+
+    /// <summary>攻略预设：欧美 PF。</summary>
+    public const string PresetNaPf = "na-pf";
+
+    /// <summary>攻略选项键：P2 光之暴走拓扑。</summary>
+    public const string OptP2LightRampant = "p2.light_rampant";
+
+    /// <summary>攻略选项键：P3 启示录换位侧。</summary>
+    public const string OptP3ApocSwap = "p3.apoc_swap";
+
+    /// <summary>攻略选项键：P4 结晶时间站位锚点构型。</summary>
+    public const string OptP4CtAnchor = "p4.ct_anchor";
+
+    private static readonly PartyPosition[] PriorityStandardRoles =
+    [
+        PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
+        PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
+    ];
+
+    private static readonly PartyPosition[] PriorityGame8 =
+    [
+        PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
+        PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
+    ];
 
     /// <summary>实体 DataId 常量。</summary>
     public enum Oid : uint
@@ -419,6 +450,60 @@ public sealed class FRUModule : EncounterModule
     }
 
     /// <inheritdoc />
+    protected override void DeclareStrategies(IEncounterStrategyBuilder builder)
+    {
+        builder
+            .AddOption(
+                OptP2LightRampant,
+                "fru.strat.p2_light_rampant",
+                ["MoogleSwap", "Game8Box", "NaPf"],
+                "MoogleSwap")
+            .AddOption(
+                OptP3ApocSwap,
+                "fru.strat.p3_apoc_swap",
+                ["SupportSwap", "DpsSwap"],
+                "SupportSwap")
+            .AddOption(
+                OptP4CtAnchor,
+                "fru.strat.p4_ct_anchor",
+                ["YShape", "Hourglass"],
+                "YShape")
+            .AddPreset(
+                PresetCnMoogle,
+                "CN-Moogle",
+                PriorityStandardRoles,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2LightRampant] = "MoogleSwap",
+                    [OptP3ApocSwap] = "SupportSwap",
+                    [OptP4CtAnchor] = "YShape"
+                })
+            .AddPreset(
+                PresetJpGame8,
+                "JP-Game8",
+                PriorityGame8,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2LightRampant] = "Game8Box",
+                    [OptP3ApocSwap] = "DpsSwap",
+                    [OptP4CtAnchor] = "Hourglass"
+                })
+            .AddPreset(
+                PresetNaPf,
+                "NA-PF",
+                PriorityStandardRoles,
+                preferClockwise: false,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2LightRampant] = "NaPf",
+                    [OptP3ApocSwap] = "SupportSwap",
+                    [OptP4CtAnchor] = "Hourglass"
+                });
+    }
+
+    /// <inheritdoc />
     protected override void OnInitializeComponents()
     {
         // KeepOnPhaseChange = true：跨阶段持久追踪北侧友方水晶入黑板与 2D 雷达（"CRYSTAL"）。
@@ -446,9 +531,14 @@ public sealed class FRUModule : EncounterModule
                 })
                 .TransitionWhen(static (_, in world) =>
                     HasActorDataId(in world, (uint)Oid.BossP2)
+                    || HasActorDataId(in world, (uint)Oid.BossP3)
+                    || HasActorDataId(in world, (uint)Oid.UsurperOfFrostP4)
+                    || HasActorDataId(in world, (uint)Oid.OracleOfDarknessP4)
+                    || HasActorDataId(in world, (uint)Oid.BossP5)
                     || IsCastingAction(in world, (uint)Aid.DiamondDust)
                     || IsCastingAction(in world, (uint)Aid.LightRampant)
-                    || IsCastingAction(in world, (uint)Aid.MirrorMirror));
+                    || IsCastingAction(in world, (uint)Aid.MirrorMirror)
+                    || IsCastingAction(in world, (uint)Aid.CrystallizeTimeUsurper));
         });
 
         // P2: Usurper of Frost (Diamond Dust / Mirror Mirror / Light Rampant / Intermission)

@@ -249,20 +249,52 @@ internal sealed class TeaLimitCutComponent : EncounterComponent
         if (!_active || _numCasts >= 8)
             return;
 
-        // 8 个标准麻将站位槽位（沿场地外环按 1..8 奇偶对分布）
+        // 按 p2.limit_cut 攻略构型构建 8 个麻将站位槽位并标注 SlotUptimeAffinity。
+        var strategy = Module.ActiveStrategy;
+        var isGame8 = strategy.IsOption(TEAModule.OptP2LimitCut, "Game8_ClockwiseSplit");
+        var isNaPf = strategy.IsOption(TEAModule.OptP2LimitCut, "NaPf_BackWall");
+        var roleOrder = strategy.RolePriorityOrder;
         var slots = default(SdkSlotBuffer8);
         for (var i = 0; i < 8; i++)
         {
-            var angle = (i * (MathF.PI * 0.25f)) - (MathF.PI * 0.5f);
+            float angle;
+            float radius;
+            if (isGame8)
+            {
+                angle = (i * (MathF.PI * 0.25f)) - (MathF.PI * 0.5f);
+                radius = 15.5f;
+            }
+            else if (isNaPf)
+            {
+                angle = -(i * (MathF.PI * 0.25f)) + (MathF.PI * 0.5f);
+                radius = 17.5f;
+            }
+            else
+            {
+                // 1256 北半场 / 3478 南半场
+                var isNorthGroup = i is 0 or 1 or 4 or 5;
+                var localIdx = i is 0 or 2 ? 0 : (i is 1 or 3 ? 1 : (i is 4 or 6 ? 2 : 3));
+                angle = isNorthGroup
+                    ? (-MathF.PI * 0.85f) + (localIdx * (MathF.PI * 0.23f))
+                    : (MathF.PI * 0.15f) + (localIdx * (MathF.PI * 0.23f));
+                radius = 16.5f;
+            }
+
+            var pref = roleOrder[i];
+            var affinity = pref is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                ? SlotUptimeAffinity.MeleeMaxUptime
+                : (pref == PartyPosition.D3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
             var dir = SdkMath.DirectionFromFacing(angle);
             slots[i] = new SdkSlotCandidate
             {
                 SlotIndex = (byte)i,
-                AnchorXZ = TEAModule.ArenaCenterXZ + (dir * 16.5f),
+                AnchorXZ = TEAModule.ArenaCenterXZ + (dir * radius),
                 CoreRadiusYalms = 1.5f,
                 PairGroupId = (byte)(i / 2),
+                PreferredPosition = pref,
                 AllowedPositions = PartyPositionMask.All,
-                IsVitalSlot = true
+                IsVitalSlot = true,
+                UptimeAffinity = affinity
             };
         }
 
@@ -581,17 +613,37 @@ internal sealed class TeaP3WormholeComponent : EncounterComponent
         };
 
         var radius = _soakWave switch { 0 => 8f, 1 => 6f, _ => 3f };
+        var strategy = Module.ActiveStrategy;
+        var isWestOddEastEven = strategy.IsOption(TEAModule.OptP3WormholePriority, "Game8_WestOddEastEven");
+        var isNaPfReverse = strategy.IsOption(TEAModule.OptP3WormholePriority, "NaPf_OddLeftEvenRight");
+        var roleOrder = strategy.RolePriorityOrder;
+
+        var firstHole = _wormholes[0];
+        var secondHole = _wormholeCount > 1 ? _wormholes[1] : firstHole;
+        if (_wormholeCount > 1)
+        {
+            if ((isWestOddEastEven && firstHole.X > secondHole.X)
+                || (isNaPfReverse && firstHole.X < secondHole.X))
+            {
+                (firstHole, secondHole) = (secondHole, firstHole);
+            }
+        }
+
         var slots = default(SdkSlotBuffer8);
         var slotCount = Math.Min(_wormholeCount, 2);
         for (var i = 0; i < slotCount; i++)
         {
+            var pos = i == 0 ? firstHole : secondHole;
+            var pref = roleOrder[i % roleOrder.Length];
             slots[i] = new SdkSlotCandidate
             {
                 SlotIndex = (byte)i,
-                AnchorXZ = _wormholes[i],
+                AnchorXZ = pos,
                 CoreRadiusYalms = radius,
+                PreferredPosition = pref,
                 AllowedPositions = PartyPositionMask.All,
-                IsVitalSlot = true
+                IsVitalSlot = true,
+                UptimeAffinity = i == 0 ? SlotUptimeAffinity.MeleeMaxUptime : SlotUptimeAffinity.RangedFlex
             };
         }
 
@@ -608,7 +660,7 @@ internal sealed class TeaP3WormholeComponent : EncounterComponent
 
         if (shouldSoak)
         {
-            var chosen = _wormholes[(myOrder & 1) != 0 ? 0 : Math.Min(1, _wormholeCount - 1)];
+            var chosen = (myOrder & 1) != 0 ? firstHole : secondHole;
             sink.SubmitGoal(new SdkGoalSpec
             {
                 Kind = SdkGoalKind.SoakDisk,

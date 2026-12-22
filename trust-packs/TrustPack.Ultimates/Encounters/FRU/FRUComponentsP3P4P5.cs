@@ -479,6 +479,55 @@ internal sealed class FruP3ApocalypseComponent : EncounterComponent
                 MinDistanceYalms = 14f,
                 ReasonCode = "fru_p3_apocalypse_dodge"
             });
+
+            // 启示录安全象限 8 人换位槽位（p3.apoc_swap: SupportSwap vs DpsSwap + SlotUptimeAffinity）。
+            var isDpsSwap = Module.ActiveStrategy.IsOption(FRUModule.OptP3ApocSwap, "DpsSwap");
+            var safeDir = new Vector2(-dir.Y, dir.X);
+            var apocSlots = default(SdkSlotBuffer8);
+            var selfPos = world.GetPartyPosition(world.PlayerSlot);
+            if (selfPos == PartyPosition.None)
+                selfPos = world.Player.PartyPosition;
+
+            for (var i = 0; i < 8; i++)
+            {
+                var posEnum = (PartyPosition)(i + 1);
+                var isDps = posEnum is PartyPosition.D1 or PartyPosition.D2 or PartyPosition.D3 or PartyPosition.D4;
+                var side = (i & 1) == 0 ? 1f : -1f;
+                if ((isDpsSwap && isDps) || (!isDpsSwap && !isDps))
+                    side = -side;
+
+                var radius = posEnum is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                    ? 6.5f
+                    : (posEnum == PartyPosition.D3 ? 13.5f : 10.5f);
+                var laneOffset = (isDps ? -1.8f : 1.8f) * dir;
+                var anchor = center + (safeDir * (side * radius)) + laneOffset;
+                var affinity = posEnum is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                    ? SlotUptimeAffinity.MeleeMaxUptime
+                    : (posEnum == PartyPosition.D3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
+
+                apocSlots[i] = new SdkSlotCandidate
+                {
+                    SlotIndex = (byte)i,
+                    AnchorXZ = anchor,
+                    CoreRadiusYalms = 1.6f,
+                    PairGroupId = (byte)(side > 0f ? 1 : 2),
+                    PreferredPosition = posEnum,
+                    AllowedPositions = PartyPositionMask.All,
+                    IsVitalSlot = true,
+                    UptimeAffinity = affinity
+                };
+            }
+
+            sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
+            {
+                RuleId = (uint)FRUModule.Aid.Apocalypse,
+                StageIndex = (byte)waveStep,
+                Mode = SdkSlotAssignmentMode.RoleBalancedPairStack,
+                SlotCount = 8,
+                Slots = apocSlots,
+                ResolveAtSec = hitSec,
+                AllowedPartyMask = PartyBitMask.All8
+            });
         }
 
         if (_darkestDanceKbActive)
@@ -773,7 +822,95 @@ internal sealed class FruP4CrystallizeTimeComponent : EncounterComponent
             });
         }
 
-        // 6. 结晶时间二次回返锚点（TemporalAnchorConstraint）。
+        // 6. 结晶时间站位锚点构型（p4.ct_anchor: YShape vs Hourglass，全部远离北侧水晶禁区 >= 16.5y）+ SlotUptimeAffinity。
+        var isHourglass = Module.ActiveStrategy.IsOption(FRUModule.OptP4CtAnchor, "Hourglass");
+        var ctSlots = default(SdkSlotBuffer8);
+        var selfPos = world.GetPartyPosition(world.PlayerSlot);
+        if (selfPos == PartyPosition.None)
+            selfPos = world.Player.PartyPosition;
+        var myCtSlot = -1;
+        for (var i = 0; i < 8; i++)
+        {
+            var posEnum = (PartyPosition)(i + 1);
+            Vector2 anchor;
+            if (isHourglass)
+            {
+                // Hourglass 沙漏构型：东西两侧对称展开，近战在东西内缘（距中心 ~11y），远程在南外缘。
+                anchor = posEnum switch
+                {
+                    PartyPosition.MT => center + new Vector2(-9.5f, 6.5f),
+                    PartyPosition.ST => center + new Vector2(9.5f, 6.5f),
+                    PartyPosition.D1 => center + new Vector2(-7.5f, 9.5f),
+                    PartyPosition.D2 => center + new Vector2(7.5f, 9.5f),
+                    PartyPosition.H1 => center + new Vector2(-12.5f, 11.5f),
+                    PartyPosition.H2 => center + new Vector2(12.5f, 11.5f),
+                    PartyPosition.D4 => center + new Vector2(-5.0f, 14.5f),
+                    _ => center + new Vector2(5.0f, 16.0f)
+                };
+            }
+            else
+            {
+                // YShape Y 字构型（CN-Moogle 默认）：近战靠中南贴 Boss（Z=+3.5..+6.5），法系中南稳站，远敏最南外圈引导。
+                anchor = posEnum switch
+                {
+                    PartyPosition.MT => center + new Vector2(-3.5f, 4.0f),
+                    PartyPosition.ST => center + new Vector2(3.5f, 4.0f),
+                    PartyPosition.D1 => center + new Vector2(-3.0f, 6.0f),
+                    PartyPosition.D2 => center + new Vector2(3.0f, 6.0f),
+                    PartyPosition.H1 => center + new Vector2(-8.5f, 10.0f),
+                    PartyPosition.H2 => center + new Vector2(8.5f, 10.0f),
+                    PartyPosition.D4 => center + new Vector2(0.0f, 11.5f),
+                    _ => center + new Vector2(0.0f, 16.5f)
+                };
+            }
+
+            var affinity = posEnum is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                ? SlotUptimeAffinity.MeleeMaxUptime
+                : (posEnum == PartyPosition.D3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
+
+            ctSlots[i] = new SdkSlotCandidate
+            {
+                SlotIndex = (byte)i,
+                AnchorXZ = anchor,
+                CoreRadiusYalms = 1.8f,
+                PairGroupId = (byte)(i / 2),
+                PreferredPosition = posEnum,
+                AllowedPositions = PartyPositionMask.All,
+                IsVitalSlot = true,
+                UptimeAffinity = affinity
+            };
+
+            if (selfPos == posEnum)
+                myCtSlot = i;
+        }
+
+        sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
+        {
+            RuleId = (uint)FRUModule.Aid.CrystallizeTimeUsurper,
+            StageIndex = 0,
+            Mode = SdkSlotAssignmentMode.PriorityQueue,
+            SlotCount = 8,
+            Slots = ctSlots,
+            ResolveAtSec = nowSec + 10f,
+            AllowedPartyMask = PartyBitMask.All8
+        });
+
+        if (myCtSlot >= 0 && !_secondReturnActive)
+        {
+            sink.SubmitGoal(new SdkGoalSpec
+            {
+                Kind = SdkGoalKind.SoakDisk,
+                TargetXZ = ctSlots[myCtSlot].AnchorXZ,
+                RadiusYalms = 1.8f,
+                Weight = 12f,
+                StartSec = nowSec,
+                EndSec = nowSec + 10f,
+                DeadbandYalms = 0.25f,
+                IsMandatory = true
+            });
+        }
+
+        // 7. 结晶时间二次回返锚点（TemporalAnchorConstraint）。
         if (_secondReturnActive)
         {
             var returnAt = _secondReturnAtSec > nowSec ? _secondReturnAtSec : nowSec + 4f;
@@ -968,17 +1105,24 @@ internal sealed class FruP5PandoraComponent : EncounterComponent
         // 2. 失乐园踩塔（2 人塔）与光暗翼极值连线引导。
         if (_towerCount > 0)
         {
+            var roleOrder = Module.ActiveStrategy.RolePriorityOrder;
             var slots = default(SdkSlotBuffer8);
             var count = Math.Min(_towerCount, 3);
             for (var i = 0; i < count; i++)
             {
+                var pref = roleOrder[i % roleOrder.Length];
+                var aff = pref is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                    ? SlotUptimeAffinity.MeleeMaxUptime
+                    : (pref == PartyPosition.D3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
                 slots[i] = new SdkSlotCandidate
                 {
                     SlotIndex = (byte)i,
                     AnchorXZ = _towers[i],
                     CoreRadiusYalms = 3f,
+                    PreferredPosition = pref,
                     AllowedPositions = PartyPositionMask.All,
-                    IsVitalSlot = true
+                    IsVitalSlot = true,
+                    UptimeAffinity = aff
                 };
             }
 

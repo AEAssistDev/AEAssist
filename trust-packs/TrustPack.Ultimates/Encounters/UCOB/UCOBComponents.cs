@@ -135,9 +135,64 @@ internal sealed class UcobHatchTracker : EncounterComponent
         var selfSlot = world.PlayerSlot >= 0 ? world.PlayerSlot : 0;
         var isTarget = _targetMask.Has(selfSlot);
 
+        // 根据 p1.neurolink_layout 与 Boss 位置提交带 SlotUptimeAffinity 的拘束器接球槽位。
+        var bossPos = world.HasPrimaryBoss ? world.PrimaryBoss.PosXZ : Vector2.Zero;
+        var isEdgeLine = Module.ActiveStrategy.IsOption(UCOBModule.OptP1NeurolinkLayout, "EdgeLine");
+        var hatchSlots = default(SdkSlotBuffer8);
+        var slotCount = Math.Min(linkCount, 3);
+        var closestIdx = 0;
+        var farthestIdx = 0;
+        var closestDistSq = float.MaxValue;
+        var farthestDistSq = -1f;
+        for (var i = 0; i < slotCount; i++)
+        {
+            var dSq = Vector2.DistanceSquared(links[i].PosXZ, bossPos);
+            if (dSq < closestDistSq)
+            {
+                closestDistSq = dSq;
+                closestIdx = i;
+            }
+            if (dSq > farthestDistSq)
+            {
+                farthestDistSq = dSq;
+                farthestIdx = i;
+            }
+        }
+
+        for (var i = 0; i < slotCount; i++)
+        {
+            var affinity = i == closestIdx
+                ? SlotUptimeAffinity.MeleeMaxUptime
+                : (i == farthestIdx && slotCount >= 3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
+            var preferred = isEdgeLine
+                ? (i == 0 ? PartyPosition.D1 : (i == 1 ? PartyPosition.D4 : PartyPosition.D3))
+                : (i == closestIdx ? PartyPosition.D1 : (i == farthestIdx ? PartyPosition.D3 : PartyPosition.D4));
+            hatchSlots[i] = new SdkSlotCandidate
+            {
+                SlotIndex = (byte)i,
+                AnchorXZ = links[i].PosXZ,
+                CoreRadiusYalms = 1.8f,
+                PreferredPosition = preferred,
+                AllowedPositions = PartyPositionMask.All,
+                IsVitalSlot = true,
+                UptimeAffinity = affinity
+            };
+        }
+
+        sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
+        {
+            RuleId = (uint)UCOBModule.Aid.Hatch,
+            StageIndex = (byte)Mode,
+            Mode = SdkSlotAssignmentMode.PriorityQueue,
+            SlotCount = (byte)slotCount,
+            Slots = hatchSlots,
+            ResolveAtSec = _targetDeadlineSec > world.NowSec ? _targetDeadlineSec : world.NowSec + 4f,
+            AllowedPartyMask = _targetMask.IsEmpty ? PartyBitMask.All8 : _targetMask
+        });
+
         if (isTarget)
         {
-            var chosenIdx = SelectNeurolinkIndex(in world, links, linkCount, selfSlot);
+            var chosenIdx = SelectNeurolinkIndex(in world, links, linkCount, selfSlot, isEdgeLine);
             var targetPos = links[chosenIdx].PosXZ;
             sink.SubmitGoal(new SdkGoalSpec
             {
@@ -179,7 +234,7 @@ internal sealed class UcobHatchTracker : EncounterComponent
         }
     }
 
-    private int SelectNeurolinkIndex(in EncounterWorldView world, SpatialMarkerBuffer8 links, int count, int selfSlot)
+    private int SelectNeurolinkIndex(in EncounterWorldView world, SpatialMarkerBuffer8 links, int count, int selfSlot, bool isEdgeLine)
     {
         if (count <= 1)
             return 0;
@@ -200,14 +255,35 @@ internal sealed class UcobHatchTracker : EncounterComponent
             return bestIdx;
         }
 
+        var selfPos = world.GetPartyPosition(selfSlot);
+        if (selfPos == PartyPosition.None)
+            selfPos = world.Player.PartyPosition;
+
         if (Mode == HatchPhaseMode.Adds && count >= 3)
         {
-            return world.Player.PartyPosition switch
+            if (isEdgeLine)
+            {
+                return selfPos switch
+                {
+                    PartyPosition.D1 or PartyPosition.MT => 0,
+                    PartyPosition.D2 or PartyPosition.ST => 1,
+                    _ => 2
+                };
+            }
+
+            return selfPos switch
             {
                 PartyPosition.D1 => 0,
                 PartyPosition.D2 => 1,
                 _ => 2
             };
+        }
+
+        if (isEdgeLine && count >= 2)
+        {
+            return selfPos is PartyPosition.D3 or PartyPosition.D4 or PartyPosition.H1 or PartyPosition.H2
+                ? count - 1
+                : 0;
         }
 
         return selfSlot % count;
@@ -1125,6 +1201,35 @@ internal sealed class UcobP2CauterizeComponent : EncounterComponent
                 IsMandatory = true
             });
         }
+
+        if (_baitsAssigned > 0 && nextOrder <= 3)
+        {
+            var baitSlots = default(SdkSlotBuffer8);
+            for (var i = 0; i < 3; i++)
+            {
+                baitSlots[i] = new SdkSlotCandidate
+                {
+                    SlotIndex = (byte)i,
+                    AnchorXZ = StandardBaits[i],
+                    CoreRadiusYalms = 1.2f,
+                    PreferredPosition = i == 0 ? PartyPosition.D3 : (i == 1 ? PartyPosition.D4 : PartyPosition.H2),
+                    AllowedPositions = PartyPositionMask.All,
+                    IsVitalSlot = true,
+                    UptimeAffinity = i == 0 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.RangedFlex
+                };
+            }
+
+            sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
+            {
+                RuleId = (uint)UCOBModule.Aid.Cauterize1,
+                StageIndex = (byte)(nextOrder - 1),
+                Mode = SdkSlotAssignmentMode.PriorityQueue,
+                SlotCount = 3,
+                Slots = baitSlots,
+                ResolveAtSec = world.NowSec + 5.0f,
+                AllowedPartyMask = PartyBitMask.All8
+            });
+        }
     }
 
     private static bool IsCauterizeAid(uint aid) =>
@@ -1432,37 +1537,72 @@ internal sealed class UcobP3FellruinNeurolinkComponent : EncounterComponent
         var refNorth = ResolveReferenceNorth(in world);
         Blackboard.SetVector2(UCOBModule.FellruinRefNorthKey, refNorth);
 
-        EncounterBlackboard.SortClockwiseAround(Vector2.Zero, refNorth, _sortedScratch.AsSpan(0, 3));
+        var strategy = Module.ActiveStrategy;
+        var isFixedSpawn = strategy.IsOption(UCOBModule.OptFellruinNeurolinkRule, "Fixed_SpawnOrder");
+        var isCounterClockwise = strategy.IsOption(UCOBModule.OptFellruinNeurolinkRule, "CounterClockwise_MT_Party_OT");
 
-        // 顺时针映射：[0] = OT (ST), [1] = Party (D1/全体非坦), [2] = MT。
+        int otIdx;
+        int partyIdx;
+        int mtIdx;
+
+        if (isFixedSpawn)
+        {
+            // 按 P1 生成先后顺序固定：0=MT, 1=Party, 2=OT。
+            SortBySpawnOrder(_sortedScratch.AsSpan(0, 3));
+            mtIdx = 0;
+            partyIdx = 1;
+            otIdx = 2;
+        }
+        else
+        {
+            EncounterBlackboard.SortClockwiseAround(Vector2.Zero, refNorth, _sortedScratch.AsSpan(0, 3));
+            if (isCounterClockwise)
+            {
+                // 逆时针反转分配：[0]=MT, [1]=Party, [2]=OT。
+                mtIdx = 0;
+                partyIdx = 1;
+                otIdx = 2;
+            }
+            else
+            {
+                // 顺时针默认（cn-guozi）：[0]=OT (ST), [1]=Party, [2]=MT。
+                otIdx = 0;
+                partyIdx = 1;
+                mtIdx = 2;
+            }
+        }
+
         var resolveSec = _resolveDeadlineSec > world.NowSec ? _resolveDeadlineSec : world.NowSec + 5.0f;
         var slots = default(SdkSlotBuffer8);
         slots[0] = new SdkSlotCandidate
         {
             SlotIndex = 0,
-            AnchorXZ = _sortedScratch[0].PosXZ,
+            AnchorXZ = _sortedScratch[otIdx].PosXZ,
             CoreRadiusYalms = 1.8f,
             PreferredPosition = PartyPosition.ST,
             AllowedPositions = PartyPositionMask.All,
-            IsVitalSlot = true
+            IsVitalSlot = true,
+            UptimeAffinity = SlotUptimeAffinity.MeleeMaxUptime
         };
         slots[1] = new SdkSlotCandidate
         {
             SlotIndex = 1,
-            AnchorXZ = _sortedScratch[1].PosXZ,
+            AnchorXZ = _sortedScratch[partyIdx].PosXZ,
             CoreRadiusYalms = 1.8f,
-            PreferredPosition = PartyPosition.D1,
+            PreferredPosition = PartyPosition.D4,
             AllowedPositions = PartyPositionMask.All,
-            IsVitalSlot = true
+            IsVitalSlot = true,
+            UptimeAffinity = SlotUptimeAffinity.CasterLowMove
         };
         slots[2] = new SdkSlotCandidate
         {
             SlotIndex = 2,
-            AnchorXZ = _sortedScratch[2].PosXZ,
+            AnchorXZ = _sortedScratch[mtIdx].PosXZ,
             CoreRadiusYalms = 1.8f,
             PreferredPosition = PartyPosition.MT,
             AllowedPositions = PartyPositionMask.All,
-            IsVitalSlot = true
+            IsVitalSlot = true,
+            UptimeAffinity = SlotUptimeAffinity.MeleeMaxUptime
         };
 
         sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
@@ -1476,11 +1616,15 @@ internal sealed class UcobP3FellruinNeurolinkComponent : EncounterComponent
             AllowedPartyMask = PartyBitMask.All8
         });
 
-        var assignedIdx = world.Player.PartyPosition switch
+        var selfPos = world.GetPartyPosition(world.PlayerSlot);
+        if (selfPos == PartyPosition.None)
+            selfPos = world.Player.PartyPosition;
+
+        var assignedIdx = selfPos switch
         {
-            PartyPosition.ST => 0,
-            PartyPosition.MT => 2,
-            _ => 1
+            PartyPosition.ST => otIdx,
+            PartyPosition.MT => mtIdx,
+            _ => partyIdx
         };
         var myNeurolinkPos = _sortedScratch[assignedIdx].PosXZ;
         Blackboard.SetVector2(UCOBModule.AssignedNeurolinkKey, myNeurolinkPos);
@@ -1508,6 +1652,21 @@ internal sealed class UcobP3FellruinNeurolinkComponent : EncounterComponent
         });
     }
 
+    private static void SortBySpawnOrder(Span<PersistedSpatialMarker> span)
+    {
+        for (var i = 1; i < span.Length; i++)
+        {
+            var key = span[i];
+            var j = i - 1;
+            while (j >= 0 && span[j].SpawnOrder > key.SpawnOrder)
+            {
+                span[j + 1] = span[j];
+                j--;
+            }
+            span[j + 1] = key;
+        }
+    }
+
     private Vector2 ResolveReferenceNorth(in EncounterWorldView world)
     {
         if (UCOBModule.TryFindByOid(in world, UCOBModule.Oid.BahamutPrime, out var baha) && baha.PosXZ.LengthSquared() > 1f)
@@ -1524,6 +1683,173 @@ internal sealed class UcobP3FellruinNeurolinkComponent : EncounterComponent
             return Vector2.Normalize(nael.PosXZ);
 
         return SdkMath.TrueNorthXZ;
+    }
+}
+
+/// <summary>
+/// P3 百万核爆/天地三重奏踩塔优先级组件：
+/// 按攻略选项 <c>heavensfall.tower_priority</c>（<c>H1MTSTD1D2D3D4H2</c> / <c>MTSTH1H2D1D2D3D4</c>）与 <see cref="EncounterWorldView.GetPartyPosition"/>
+/// 为 8 座以内踩塔分配 <see cref="PartyPosition"/> 与 <see cref="SlotUptimeAffinity"/>，零堆分配。
+/// </summary>
+internal sealed class UcobP3TowerPriorityComponent : EncounterComponent
+{
+    private static readonly PartyPosition[] OrderHealerBookends =
+    [
+        PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
+        PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
+    ];
+
+    private static readonly PartyPosition[] OrderStandardRoles =
+    [
+        PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
+        PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
+    ];
+
+    private readonly Vector2[] _towers = new Vector2[8];
+    private readonly float[] _endSec = new float[8];
+    private int _count;
+
+    /// <summary>构造 P3 策略化踩塔优先级组件。</summary>
+    public UcobP3TowerPriorityComponent(EncounterModule module)
+        : base(module)
+    {
+    }
+
+    /// <inheritdoc />
+    public override void Reset() => _count = 0;
+
+    /// <inheritdoc />
+    public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+    {
+        if (cast.ActionId != (uint)UCOBModule.Aid.MegaflareTower || _count >= _towers.Length)
+            return;
+
+        _towers[_count] = cast.LocationXZ.LengthSquared() > 1e-4f ? cast.LocationXZ : caster.PosXZ;
+        _endSec[_count] = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.0f;
+        _count++;
+    }
+
+    /// <inheritdoc />
+    public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+    {
+        if (cast.ActionId == (uint)UCOBModule.Aid.MegaflareTower)
+            _count = 0;
+    }
+
+    /// <inheritdoc />
+    public override void Update(in EncounterWorldView world)
+    {
+        for (var i = _count - 1; i >= 0; i--)
+        {
+            if (world.NowSec > _endSec[i] + 0.15f)
+            {
+                var rem = _count - i - 1;
+                if (rem > 0)
+                {
+                    Array.Copy(_towers, i + 1, _towers, i, rem);
+                    Array.Copy(_endSec, i + 1, _endSec, i, rem);
+                }
+                _count--;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Emit(in EncounterWorldView world, ITrustMechanicSink sink)
+    {
+        if (_count == 0)
+            return;
+
+        var useStandard = Module.ActiveStrategy.IsOption(UCOBModule.OptHeavensfallTowerPriority, "MTSTH1H2D1D2D3D4");
+        var order = useStandard ? OrderStandardRoles : OrderHealerBookends;
+        var cwSign = Module.ActiveStrategy.PreferClockwise ? 1f : -1f;
+
+        Span<int> sortedIndices = stackalloc int[8];
+        Span<float> angles = stackalloc float[8];
+        for (var i = 0; i < _count; i++)
+        {
+            sortedIndices[i] = i;
+            var ang = MathF.Atan2(_towers[i].X, -_towers[i].Y) * cwSign;
+            if (ang < 0f)
+                ang += MathF.PI * 2f;
+            angles[i] = ang;
+        }
+
+        for (var i = 1; i < _count; i++)
+        {
+            var kIdx = sortedIndices[i];
+            var kAng = angles[i];
+            var j = i - 1;
+            while (j >= 0 && angles[j] > kAng)
+            {
+                sortedIndices[j + 1] = sortedIndices[j];
+                angles[j + 1] = angles[j];
+                j--;
+            }
+            sortedIndices[j + 1] = kIdx;
+            angles[j + 1] = kAng;
+        }
+
+        var selfPos = world.GetPartyPosition(world.PlayerSlot);
+        if (selfPos == PartyPosition.None)
+            selfPos = world.Player.PartyPosition;
+
+        var slots = default(SdkSlotBuffer8);
+        var earliestSec = float.MaxValue;
+        var myAssignedTower = -1;
+        for (var i = 0; i < _count; i++)
+        {
+            var srcIdx = sortedIndices[i];
+            var pos = _towers[srcIdx];
+            var preferred = order[i % order.Length];
+            var distFromCenter = pos.Length();
+            var affinity = preferred is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                ? SlotUptimeAffinity.MeleeMaxUptime
+                : (preferred == PartyPosition.D3 || distFromCenter >= 14f
+                    ? SlotUptimeAffinity.OuterBait
+                    : SlotUptimeAffinity.CasterLowMove);
+
+            slots[i] = new SdkSlotCandidate
+            {
+                SlotIndex = (byte)i,
+                AnchorXZ = pos,
+                CoreRadiusYalms = 3.0f,
+                PreferredPosition = preferred,
+                AllowedPositions = PartyPositionMask.All,
+                IsVitalSlot = true,
+                UptimeAffinity = affinity
+            };
+
+            if (_endSec[srcIdx] < earliestSec)
+                earliestSec = _endSec[srcIdx];
+            if (selfPos == preferred)
+                myAssignedTower = srcIdx;
+        }
+
+        sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
+        {
+            RuleId = (uint)UCOBModule.Aid.MegaflareTower,
+            StageIndex = 0,
+            Mode = SdkSlotAssignmentMode.PriorityQueue,
+            SlotCount = (byte)_count,
+            Slots = slots,
+            ResolveAtSec = earliestSec,
+            AllowedPartyMask = PartyBitMask.All8
+        });
+
+        if (myAssignedTower >= 0)
+        {
+            sink.SubmitGoal(new SdkGoalSpec
+            {
+                Kind = SdkGoalKind.SoakDisk,
+                TargetXZ = _towers[myAssignedTower],
+                RadiusYalms = 2.6f,
+                Weight = 11.0f,
+                StartSec = world.NowSec,
+                EndSec = _endSec[myAssignedTower],
+                IsMandatory = true
+            });
+        }
     }
 }
 

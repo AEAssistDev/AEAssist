@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.Trust.EncounterSdk.Components;
 using AEAssist4.Trust.EncounterSdk.Packs;
@@ -21,6 +22,36 @@ public sealed class TOPModule : EncounterModule
 
     /// <summary>时间轴同步等级（PlanLevel）。</summary>
     public const int SourcePlanLevel = 90;
+
+    /// <summary>攻略预设：国服莫古力主流（默认）。</summary>
+    public const string PresetCnMoogle = "cn-moogle";
+
+    /// <summary>攻略预设：国服野队主流。</summary>
+    public const string PresetCnWild = "cn-wild";
+
+    /// <summary>攻略预设：日服 Game8。</summary>
+    public const string PresetJpGame8 = "jp-game8";
+
+    /// <summary>攻略选项键：P1 循环程序踩塔与连线优先级。</summary>
+    public const string OptP1LooperPriority = "p1.looper_priority";
+
+    /// <summary>攻略选项键：P2 协同程序远近线符号交换方式。</summary>
+    public const string OptP2PsGlitchSwap = "p2.ps_glitch_swap";
+
+    /// <summary>攻略选项键：P5 Sigma 踩塔排序基准。</summary>
+    public const string OptP5SigmaTowers = "p5.sigma_towers";
+
+    private static readonly PartyPosition[] PriorityHealerBookends =
+    [
+        PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
+        PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
+    ];
+
+    private static readonly PartyPosition[] PriorityStandardRoles =
+    [
+        PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
+        PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
+    ];
 
     /// <summary>实体 DataId 常量。</summary>
     public enum Oid : uint
@@ -400,6 +431,60 @@ public sealed class TOPModule : EncounterModule
         _p6MagicNumber = new UnavoidableDamage(this, (uint)Aid.MagicNumber, 5, "top_p6_magic_number_lb3");
 
         OnInitializeComponents();
+    }
+
+    /// <inheritdoc />
+    protected override void DeclareStrategies(IEncounterStrategyBuilder builder)
+    {
+        builder
+            .AddOption(
+                OptP1LooperPriority,
+                "top.strat.p1_looper_priority",
+                ["H1MTSTD1D2D3D4H2", "MTSTH1H2D1D2D3D4"],
+                "H1MTSTD1D2D3D4H2")
+            .AddOption(
+                OptP2PsGlitchSwap,
+                "top.strat.p2_ps_glitch_swap",
+                ["SouthPairSwap", "AllFlex"],
+                "SouthPairSwap")
+            .AddOption(
+                OptP5SigmaTowers,
+                "top.strat.p5_sigma_towers",
+                ["SouthPriority", "ClockPriority"],
+                "SouthPriority")
+            .AddPreset(
+                PresetCnMoogle,
+                "CN-Moogle",
+                PriorityHealerBookends,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP1LooperPriority] = "H1MTSTD1D2D3D4H2",
+                    [OptP2PsGlitchSwap] = "SouthPairSwap",
+                    [OptP5SigmaTowers] = "SouthPriority"
+                })
+            .AddPreset(
+                PresetCnWild,
+                "CN-Wild",
+                PriorityStandardRoles,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP1LooperPriority] = "MTSTH1H2D1D2D3D4",
+                    [OptP2PsGlitchSwap] = "AllFlex",
+                    [OptP5SigmaTowers] = "SouthPriority"
+                })
+            .AddPreset(
+                PresetJpGame8,
+                "JP-Game8",
+                PriorityHealerBookends,
+                preferClockwise: false,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP1LooperPriority] = "H1MTSTD1D2D3D4H2",
+                    [OptP2PsGlitchSwap] = "AllFlex",
+                    [OptP5SigmaTowers] = "ClockPriority"
+                });
     }
 
     /// <inheritdoc />

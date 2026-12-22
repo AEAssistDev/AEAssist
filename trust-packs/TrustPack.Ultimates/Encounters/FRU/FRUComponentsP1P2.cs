@@ -289,6 +289,7 @@ internal sealed class FruP1FallOfFaithComponent : EncounterComponent
         var tetherSpot = center + new Vector2(sideSign * 5.5f, 0f);
         var resolveSec = _nextResolveSec > nowSec ? _nextResolveSec : nowSec + 3f;
 
+        var roleOrder = Module.ActiveStrategy.RolePriorityOrder;
         var slots = default(SdkSlotBuffer8);
         slots[0] = new SdkSlotCandidate
         {
@@ -296,8 +297,10 @@ internal sealed class FruP1FallOfFaithComponent : EncounterComponent
             AnchorXZ = tetherSpot,
             CoreRadiusYalms = 1.5f,
             PairGroupId = (byte)(round + 1),
+            PreferredPosition = roleOrder[0],
             AllowedPositions = PartyPositionMask.All,
-            IsVitalSlot = true
+            IsVitalSlot = true,
+            UptimeAffinity = SlotUptimeAffinity.MeleeMaxUptime
         };
         slots[1] = new SdkSlotCandidate
         {
@@ -305,8 +308,10 @@ internal sealed class FruP1FallOfFaithComponent : EncounterComponent
             AnchorXZ = tetherSpot + new Vector2(sideSign * 2.5f, 0f),
             CoreRadiusYalms = 1.5f,
             PairGroupId = (byte)(round + 1),
+            PreferredPosition = roleOrder[4],
             AllowedPositions = PartyPositionMask.All,
-            IsVitalSlot = true
+            IsVitalSlot = true,
+            UptimeAffinity = SlotUptimeAffinity.MeleeMaxUptime
         };
         slots[2] = new SdkSlotCandidate
         {
@@ -314,8 +319,10 @@ internal sealed class FruP1FallOfFaithComponent : EncounterComponent
             AnchorXZ = tetherSpot + new Vector2(0f, isFire ? 0f : -2.5f),
             CoreRadiusYalms = 1.5f,
             PairGroupId = (byte)(round + 1),
+            PreferredPosition = roleOrder[7],
             AllowedPositions = PartyPositionMask.All,
-            IsVitalSlot = true
+            IsVitalSlot = true,
+            UptimeAffinity = SlotUptimeAffinity.CasterLowMove
         };
         slots[3] = new SdkSlotCandidate
         {
@@ -323,8 +330,10 @@ internal sealed class FruP1FallOfFaithComponent : EncounterComponent
             AnchorXZ = tetherSpot + new Vector2(0f, isFire ? 0f : 2.5f),
             CoreRadiusYalms = 1.5f,
             PairGroupId = (byte)(round + 1),
+            PreferredPosition = roleOrder[6],
             AllowedPositions = PartyPositionMask.All,
-            IsVitalSlot = true
+            IsVitalSlot = true,
+            UptimeAffinity = SlotUptimeAffinity.OuterBait
         };
 
         sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
@@ -723,23 +732,94 @@ internal sealed class FruP2LightRampantComponent : EncounterComponent
         var center = world.Arena.Shape != SdkArenaShape.Unbounded ? world.Arena.CenterXZ : ArenaCenter;
         var resolveSec = _resolveSec > nowSec ? _resolveSec : nowSec + 6f;
 
-        // 1. 6 座正六边形外环光塔槽位 + TopologyUncrossing 拓扑防交叉求解规约。
+        // 1. 按攻略选项 p2.light_rampant（MoogleSwap / Game8Box / NaPf）构建 6 座光塔槽位与 TopologyUncrossing 求解规约。
+        var strategy = Module.ActiveStrategy;
+        var isGame8Box = strategy.IsOption(FRUModule.OptP2LightRampant, "Game8Box");
+        var isNaPf = strategy.IsOption(FRUModule.OptP2LightRampant, "NaPf");
+
         var slots = default(SdkSlotBuffer8);
+        var selfPos = world.GetPartyPosition(world.PlayerSlot);
+        if (selfPos == PartyPosition.None)
+            selfPos = world.Player.PartyPosition;
+        var selfAssignedSlot = -1;
+
         for (var i = 0; i < 6; i++)
         {
-            var deg = 240f - (i * 60f);
+            float deg;
+            float radius;
+            PartyPosition preferred;
+            SlotUptimeAffinity affinity;
+
+            if (isGame8Box)
+            {
+                // Game8 方框构型：近战塔更贴近 Boss（12.5y），法系中距（15y），远敏外围（17.5y）。
+                deg = 270f - (i * 60f);
+                preferred = i switch
+                {
+                    0 => PartyPosition.MT,
+                    1 => PartyPosition.D1,
+                    2 => PartyPosition.D2,
+                    3 => PartyPosition.ST,
+                    4 => PartyPosition.D4,
+                    _ => PartyPosition.D3
+                };
+                radius = preferred is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                    ? 12.5f
+                    : (preferred == PartyPosition.D4 ? 15.0f : 17.5f);
+            }
+            else if (isNaPf)
+            {
+                // NA-PF 逆时针双蝴蝶结构型：北半场职能 + 南半场 DPS。
+                deg = 120f + (i * 60f);
+                preferred = i switch
+                {
+                    0 => PartyPosition.MT,
+                    1 => PartyPosition.H1,
+                    2 => PartyPosition.ST,
+                    3 => PartyPosition.D1,
+                    4 => PartyPosition.D3,
+                    _ => PartyPosition.D2
+                };
+                radius = preferred is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                    ? 14.0f
+                    : 16.5f;
+            }
+            else
+            {
+                // CN-Moogle 默认正六边形构型（兼容既有测试）。
+                deg = 240f - (i * 60f);
+                preferred = i switch
+                {
+                    0 => PartyPosition.MT,
+                    1 => PartyPosition.ST,
+                    2 => PartyPosition.D1,
+                    3 => PartyPosition.D2,
+                    4 => PartyPosition.D4,
+                    _ => PartyPosition.D3
+                };
+                radius = 16.0f;
+            }
+
+            affinity = preferred is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                ? SlotUptimeAffinity.MeleeMaxUptime
+                : (preferred == PartyPosition.D3 ? SlotUptimeAffinity.OuterBait : SlotUptimeAffinity.CasterLowMove);
+
             var rad = deg * (MathF.PI / 180f);
-            var pos = center + (SdkMath.DirectionFromFacing(rad) * 16f);
+            var pos = center + (SdkMath.DirectionFromFacing(rad) * radius);
             slots[i] = new SdkSlotCandidate
             {
                 SlotIndex = (byte)i,
                 AnchorXZ = pos,
                 CoreRadiusYalms = 4f,
                 PairGroupId = (byte)(i / 3),
-                PreferredPosition = (PartyPosition)(i + 1),
+                PreferredPosition = preferred,
                 AllowedPositions = PartyPositionMask.All,
-                IsVitalSlot = true
+                IsVitalSlot = true,
+                UptimeAffinity = affinity
             };
+
+            if (selfPos == preferred)
+                selfAssignedSlot = i;
         }
 
         sink.SubmitSlotAssignment(new SdkSlotAssignmentSpec
@@ -755,6 +835,7 @@ internal sealed class FruP2LightRampantComponent : EncounterComponent
 
         // 2. 光链连线渲染与双边最小链长 >= 8y 距离带约束。
         var selfId = world.Player.EntityId;
+        var selfHasChain = false;
         for (var i = 0; i < _linkCount; i++)
         {
             ref readonly var link = ref _links[i];
@@ -773,6 +854,7 @@ internal sealed class FruP2LightRampantComponent : EncounterComponent
 
             if (selfId == link.SourceId || selfId == link.TargetId)
             {
+                selfHasChain = true;
                 var partner = selfId == link.SourceId ? dst : src;
                 sink.SubmitCoupledBand(new SdkCoupledBandSpec
                 {
@@ -798,6 +880,21 @@ internal sealed class FruP2LightRampantComponent : EncounterComponent
                     IsMandatory = true
                 });
             }
+        }
+
+        if (!selfHasChain && selfAssignedSlot >= 0)
+        {
+            sink.SubmitGoal(new SdkGoalSpec
+            {
+                Kind = SdkGoalKind.SoakDisk,
+                TargetXZ = slots[selfAssignedSlot].AnchorXZ,
+                RadiusYalms = 2.0f,
+                Weight = 10f,
+                StartSec = nowSec,
+                EndSec = resolveSec,
+                DeadbandYalms = 0.25f,
+                IsMandatory = true
+            });
         }
     }
 }

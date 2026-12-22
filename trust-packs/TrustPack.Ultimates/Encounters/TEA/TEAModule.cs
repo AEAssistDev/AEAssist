@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.Trust.EncounterSdk.Components;
 using AEAssist4.Trust.EncounterSdk.Packs;
@@ -41,6 +42,33 @@ public sealed class TEAModule : EncounterModule
     [
         "tea_clone_slot_0", "tea_clone_slot_1", "tea_clone_slot_2", "tea_clone_slot_3",
         "tea_clone_slot_4", "tea_clone_slot_5", "tea_clone_slot_6", "tea_clone_slot_7"
+    ];
+
+    /// <summary>攻略预设：国服野队主流（默认）。</summary>
+    public const string PresetCnWild = "cn-wild";
+
+    /// <summary>攻略预设：日服 Game8。</summary>
+    public const string PresetJpGame8 = "jp-game8";
+
+    /// <summary>攻略预设：欧美 PF。</summary>
+    public const string PresetNaPf = "na-pf";
+
+    /// <summary>攻略选项键：P2 麻将 1-8 站位分布构型。</summary>
+    public const string OptP2LimitCut = "p2.limit_cut";
+
+    /// <summary>攻略选项键：P3 次元断绝虫洞左右分配规则。</summary>
+    public const string OptP3WormholePriority = "p3.wormhole_priority";
+
+    private static readonly PartyPosition[] PriorityStandardRoles =
+    [
+        PartyPosition.MT, PartyPosition.ST, PartyPosition.H1, PartyPosition.H2,
+        PartyPosition.D1, PartyPosition.D2, PartyPosition.D3, PartyPosition.D4
+    ];
+
+    private static readonly PartyPosition[] PriorityGame8 =
+    [
+        PartyPosition.H1, PartyPosition.MT, PartyPosition.ST, PartyPosition.D1,
+        PartyPosition.D2, PartyPosition.D3, PartyPosition.D4, PartyPosition.H2
     ];
 
     /// <summary>实体 DataId 常量（核对自 BossModReborn TEAEnums）。</summary>
@@ -395,6 +423,52 @@ public sealed class TEAModule : EncounterModule
         _p4OrdainedPunishment = new BaitAway(this, SdkHazardShape.Circle, 5f, actionId: (uint)Aid.OrdainedPunishment);
 
         OnInitializeComponents();
+    }
+
+    /// <inheritdoc />
+    protected override void DeclareStrategies(IEncounterStrategyBuilder builder)
+    {
+        builder
+            .AddOption(
+                OptP2LimitCut,
+                "tea.strat.p2_limit_cut",
+                ["1256_North_3478_South", "Game8_ClockwiseSplit", "NaPf_BackWall"],
+                "1256_North_3478_South")
+            .AddOption(
+                OptP3WormholePriority,
+                "tea.strat.p3_wormhole_priority",
+                ["Standard_567812", "Game8_WestOddEastEven", "NaPf_OddLeftEvenRight"],
+                "Standard_567812")
+            .AddPreset(
+                PresetCnWild,
+                "CN-Wild",
+                PriorityStandardRoles,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2LimitCut] = "1256_North_3478_South",
+                    [OptP3WormholePriority] = "Standard_567812"
+                })
+            .AddPreset(
+                PresetJpGame8,
+                "JP-Game8",
+                PriorityGame8,
+                preferClockwise: true,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2LimitCut] = "Game8_ClockwiseSplit",
+                    [OptP3WormholePriority] = "Game8_WestOddEastEven"
+                })
+            .AddPreset(
+                PresetNaPf,
+                "NA-PF",
+                PriorityStandardRoles,
+                preferClockwise: false,
+                optionValues: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [OptP2LimitCut] = "NaPf_BackWall",
+                    [OptP3WormholePriority] = "NaPf_OddLeftEvenRight"
+                });
     }
 
     /// <inheritdoc />

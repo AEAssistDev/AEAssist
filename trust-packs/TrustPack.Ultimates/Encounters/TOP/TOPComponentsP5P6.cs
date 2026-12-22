@@ -455,44 +455,100 @@ internal sealed class TopP5DynamisTrioComponent : EncounterComponent
 
         if (hasDynamisState || _activeSubPhase > 0)
         {
+            var strategy = Module.ActiveStrategy;
+            var roleOrder = strategy.RolePriorityOrder;
+            var isClockPriority = strategy.IsOption(TOPModule.OptP5SigmaTowers, "ClockPriority");
+            var cwSign = strategy.PreferClockwise ? 1f : -1f;
             var slots = default(SdkSlotBuffer8);
             byte slotCount = 0;
 
             if (_sigmaTowerCount > 0)
             {
-                for (var i = 0; i < _sigmaTowerCount && slotCount < 8; i++)
+                // 按 p5.sigma_towers（SouthPriority 南向优先 vs ClockPriority 顺逆时针优先）对 Sigma 塔排序并标注 UptimeAffinity。
+                Span<int> sorted = stackalloc int[6];
+                Span<float> sortKeys = stackalloc float[6];
+                var count = Math.Min(_sigmaTowerCount, 6);
+                for (var i = 0; i < count; i++)
                 {
+                    sorted[i] = i;
+                    var off = _sigmaTowers[i] - center;
+                    if (isClockPriority)
+                    {
+                        var ang = MathF.Atan2(off.X, -off.Y) * cwSign;
+                        if (ang < 0f)
+                            ang += MathF.PI * 2f;
+                        sortKeys[i] = ang;
+                    }
+                    else
+                    {
+                        // SouthPriority：最南 (+Z) 优先，其次按 X 从西到东。
+                        sortKeys[i] = (-off.Y * 100f) + off.X;
+                    }
+                }
+
+                for (var i = 1; i < count; i++)
+                {
+                    var ki = sorted[i];
+                    var kv = sortKeys[i];
+                    var j = i - 1;
+                    while (j >= 0 && sortKeys[j] > kv)
+                    {
+                        sorted[j + 1] = sorted[j];
+                        sortKeys[j + 1] = sortKeys[j];
+                        j--;
+                    }
+                    sorted[j + 1] = ki;
+                    sortKeys[j + 1] = kv;
+                }
+
+                for (var i = 0; i < count && slotCount < 8; i++)
+                {
+                    var towerPos = _sigmaTowers[sorted[i]];
+                    var pref = roleOrder[i % roleOrder.Length];
+                    var distFromCenter = Vector2.Distance(towerPos, center);
+                    var affinity = pref is PartyPosition.MT or PartyPosition.ST or PartyPosition.D1 or PartyPosition.D2
+                        ? SlotUptimeAffinity.MeleeMaxUptime
+                        : (pref == PartyPosition.D3 || distFromCenter >= 15f
+                            ? SlotUptimeAffinity.OuterBait
+                            : SlotUptimeAffinity.CasterLowMove);
                     slots[slotCount] = new SdkSlotCandidate
                     {
                         SlotIndex = slotCount,
-                        AnchorXZ = _sigmaTowers[i],
+                        AnchorXZ = towerPos,
                         CoreRadiusYalms = 3f,
                         PairGroupId = (byte)(i + 1),
+                        PreferredPosition = pref,
                         AllowedPositions = PartyPositionMask.All,
-                        IsVitalSlot = true
+                        IsVitalSlot = true,
+                        UptimeAffinity = affinity
                     };
                     slotCount++;
                 }
             }
             else
             {
-                // 按 Dynamis 层数高低 + Near/Distant 归属映射 8 人站位锚点。
+                // 按 Dynamis 层数高低 + Near/Distant 归属与策略职能序列映射 8 人站位锚点。
                 for (var i = 0; i < 8; i++)
                 {
                     var stacks = (byte)((packedStacks >> (i * 4)) & 0xF);
                     var isNear = nearMask.Has(i);
                     var isDist = distantMask.Has(i);
-                    var angle = i * (MathF.PI * 0.25f);
+                    var angle = i * (MathF.PI * 0.25f) * cwSign;
                     var radius = isNear ? 10f : (isDist ? 18f : (stacks >= 2 ? 15f : 12f));
+                    var pref = roleOrder[i];
+                    var affinity = isDist
+                        ? SlotUptimeAffinity.OuterBait
+                        : (isNear || radius <= 12f ? SlotUptimeAffinity.MeleeMaxUptime : SlotUptimeAffinity.CasterLowMove);
                     slots[i] = new SdkSlotCandidate
                     {
                         SlotIndex = (byte)i,
                         AnchorXZ = center + (SdkMath.DirectionFromFacing(angle) * radius),
                         CoreRadiusYalms = 1.8f,
                         PairGroupId = stacks,
-                        PreferredPosition = (PartyPosition)(i + 1),
+                        PreferredPosition = pref,
                         AllowedPositions = PartyPositionMask.All,
-                        IsVitalSlot = true
+                        IsVitalSlot = true,
+                        UptimeAffinity = affinity
                     };
                 }
                 slotCount = 8;
