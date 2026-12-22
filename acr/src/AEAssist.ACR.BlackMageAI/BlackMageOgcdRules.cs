@@ -108,7 +108,7 @@ internal static class BlackMageOgcdRules
     }
 
     // 1.6. 魔泉将好（约 1.5–4.5 GCD）时跳过冰三+冰四：星灵移位切灵极冰 I 吃冰悖论与瞬发填充，再切回星极火 I 衔接魔泉。
-    private static ResolverResult TransposeBeforeManafont(in BlackMageContext ctx)
+    internal static ResolverResult TransposeBeforeManafont(in BlackMageContext ctx)
     {
         if (PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
             || !ctx.Ready(Transpose))
