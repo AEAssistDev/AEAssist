@@ -98,18 +98,14 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
 internal sealed class HostDutyPrepPort : IDutyPrepPort
 {
     private readonly IMemApiDutyControl _dutyControl;
-    private readonly IMemApiWorldInteraction _worldInteraction;
+    private readonly IMemApiNpcRepair _npcRepair;
 
     /// <summary>Constructs the host preparation port.</summary>
-    public HostDutyPrepPort(IMemApiDutyControl dutyControl, IMemApiWorldInteraction worldInteraction)
+    public HostDutyPrepPort(IMemApiDutyControl dutyControl, IMemApiNpcRepair npcRepair)
     {
         _dutyControl = dutyControl;
-        _worldInteraction = worldInteraction;
+        _npcRepair = npcRepair;
     }
-
-    /// <inheritdoc />
-    /// <remarks>宿主只能与 NPC 交互，既不能识别修理 NPC，也不能操作修理窗口。</remarks>
-    public bool SupportsNpcRepair => false;
 
     /// <inheritdoc />
     public DutyDurabilitySnapshot ReadDurability(int thresholdPercent)
@@ -135,15 +131,16 @@ internal sealed class HostDutyPrepPort : IDutyPrepPort
             : DutyFlowPortResult.Failed("SelfRepairUnavailable");
 
     /// <inheritdoc />
-    public DutyFlowPortResult RequestNpcRepair(ulong npcGameObjectId, uint dataId)
-    {
-        if (npcGameObjectId == 0)
-            return DutyFlowPortResult.Failed("InvalidRepairNpcId");
-
-        return _worldInteraction.TryInteract(npcGameObjectId, checkLineOfSight: true)
+    public DutyFlowPortResult AdvanceNpcRepair(ulong npcGameObjectId)
+        => _npcRepair.TryAdvance(npcGameObjectId)
             ? DutyFlowPortResult.Succeeded
-            : DutyFlowPortResult.Waiting("RepairNpcInteractRetry");
-    }
+            : DutyFlowPortResult.Waiting("RepairNpcWindowPending");
+
+    /// <inheritdoc />
+    public DutyFlowPortResult CloseNpcRepair()
+        => _npcRepair.TryClose()
+            ? DutyFlowPortResult.Succeeded
+            : DutyFlowPortResult.Waiting("RepairNpcWindowClosing");
 
     /// <inheritdoc />
     public bool IsRepairConfirmed(in DutyDurabilitySnapshot before, in DutyDurabilitySnapshot after)

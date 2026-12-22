@@ -11,11 +11,19 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
     {
         public DutyDurabilitySnapshot CurrentDurability { get; set; } = new(12, 10, 4, true);
         public bool ConfirmRepair { get; set; }
-        public bool SupportsNpcRepair => true;
+        public bool SelfRepairAccepted { get; init; } = true;
+        public bool NpcWindowCloses { get; init; } = true;
+        public int CloseCalls { get; private set; }
         public DutyDurabilitySnapshot ReadDurability(int thresholdPercent) => CurrentDurability;
         public DutyFlowPortResult EquipRecommendedGear() => DutyFlowPortResult.Succeeded;
-        public DutyFlowPortResult RequestSelfRepair() => DutyFlowPortResult.Succeeded;
-        public DutyFlowPortResult RequestNpcRepair(ulong npcGameObjectId, uint dataId) => DutyFlowPortResult.Succeeded;
+        public DutyFlowPortResult RequestSelfRepair() =>
+            SelfRepairAccepted ? DutyFlowPortResult.Succeeded : DutyFlowPortResult.Failed("NoDarkMatter");
+        public DutyFlowPortResult AdvanceNpcRepair(ulong npcGameObjectId) => DutyFlowPortResult.Succeeded;
+        public DutyFlowPortResult CloseNpcRepair()
+        {
+            CloseCalls++;
+            return NpcWindowCloses ? DutyFlowPortResult.Succeeded : DutyFlowPortResult.Waiting();
+        }
         public bool IsRepairConfirmed(in DutyDurabilitySnapshot before, in DutyDurabilitySnapshot after) =>
             ConfirmRepair && after.LowestConditionPercent > before.LowestConditionPercent;
         public bool HasExtractableMateria() => false;
@@ -117,6 +125,53 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
         Assert.Equal(DutyPrepState.Failed, failedStatus.State);
         Assert.Equal(DutyPrepFailureReason.RepairNotConfirmed, failedStatus.FailureReason);
         Assert.False(failedStatus.RepairConfirmed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelfRepairThatFailsOrDoesNothingFallsBackToTheRepairNpc(bool accepted)
+    {
+        var port = new FakePrepPort { SelfRepairAccepted = accepted };
+        var status = RunPrep(port, DutyRepairMode.SelfThenNpc, untilSec: 40f);
+
+        Assert.Equal(DutyPrepFailureReason.RepairNotConfirmed, status.FailureReason);
+        Assert.True(status.UsedNpcRepair);
+        Assert.Equal(1, port.CloseCalls);
+    }
+
+    [Fact]
+    public void ARepairWindowThatStaysOpenIsReportedInsteadOfQueueing()
+    {
+        var port = new FakePrepPort { ConfirmRepair = true, NpcWindowCloses = false };
+        var status = RunPrep(port, DutyRepairMode.NpcRepair, untilSec: 40f, onTick: now =>
+        {
+            if (now > 2f)
+                port.CurrentDurability = new DutyDurabilitySnapshot(12, 100, 0, false);
+        });
+
+        Assert.Equal(DutyPrepFailureReason.NpcRepairNotClosed, status.FailureReason);
+        Assert.True(status.RepairConfirmed);
+    }
+
+    private static DutyPrepStatus RunPrep(FakePrepPort port, DutyRepairMode mode, float untilSec, Action<float>? onTick = null)
+    {
+        var planner = new PrepAndRecoveryPlanner(port);
+        var options = new DutyPrepOptions { RepairMode = mode };
+        DutyFlowActor[] npcs =
+        [
+            new DutyFlowActor { GameObjectId = 7UL, Kind = DutyFlowActorKind.Npc, IsInteractable = true, IsRepairNpc = true }
+        ];
+        planner.BeginPrep(options);
+        DutyPrepStatus status = default;
+        for (var now = 0f; now < untilSec && status.State != DutyPrepState.Failed; now += 0.25f)
+        {
+            onTick?.Invoke(now);
+            var ctx = new DutyFlowContext { NowSec = now, NearbyActors = npcs };
+            status = planner.Tick(in ctx, options, default);
+        }
+
+        return status;
     }
 
     [Fact]

@@ -60,6 +60,9 @@ public readonly struct DutyFlowActor
     /// <summary>是否为亲信/辅助 NPC 队友。</summary>
     public bool IsNpcBuddy { get; init; }
 
+    /// <summary>是否为提供修理服务的 NPC。</summary>
+    public bool IsRepairNpc { get; init; }
+
     /// <summary>是否敌对存活可攻击。</summary>
     public bool IsHostile { get; init; }
 

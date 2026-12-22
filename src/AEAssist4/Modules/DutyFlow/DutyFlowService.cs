@@ -18,7 +18,9 @@ namespace AEAssist4.DutyFlow;
 [Service]
 public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IDisposable
 {
-    private const int MaxNearbyBuffer = 192;
+    private const int MaxNearbyBuffer = 256;
+    // 主城里事件 NPC 密集且不按距离排序，容量过小会漏掉修理 NPC。
+    private const int MaxInteractables = 128;
     private const float InteractableScanRangeYalms = 60f;
     private const float CutsceneSkipIntervalSec = 1f;
 
@@ -33,10 +35,11 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
     private readonly IMemApiDutyControl _dutyControl;
     private readonly IMemApiAura _auras;
     private readonly IMemApiWorldInteraction _worldInteraction;
+    private readonly IMemApiNpcRepair _npcRepair;
     private readonly IClock _clock;
 
     private readonly DutyFlowActor[] _nearbyBuffer = new DutyFlowActor[MaxNearbyBuffer];
-    private readonly WorldInteractableSnapshot[] _interactScratch = new WorldInteractableSnapshot[32];
+    private readonly WorldInteractableSnapshot[] _interactScratch = new WorldInteractableSnapshot[MaxInteractables];
 
     private bool _running;
     private bool _skipCutscenes;
@@ -55,6 +58,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         IMemApiDutyControl dutyControl,
         IMemApiAura auras,
         IMemApiWorldInteraction worldInteraction,
+        IMemApiNpcRepair npcRepair,
         IClock clock,
         RuntimePathLayout? pathLayout = null)
     {
@@ -68,6 +72,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _dutyControl = dutyControl;
         _auras = auras;
         _worldInteraction = worldInteraction;
+        _npcRepair = npcRepair;
         _clock = clock;
         _pathLayout = pathLayout;
 
@@ -254,7 +259,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
                     _ => DutyFlowActorKind.Interactable
                 },
                 Position = item.PositionYalms,
-                IsInteractable = item.IsInteractable
+                IsInteractable = item.IsInteractable,
+                IsRepairNpc = item.Kind == WorldInteractableKind.EventNpc && _npcRepair.IsRepairNpc(item.DataId)
             };
         }
 

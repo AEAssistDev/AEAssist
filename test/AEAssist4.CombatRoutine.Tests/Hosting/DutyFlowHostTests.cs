@@ -35,6 +35,7 @@ public sealed class DutyFlowHostTests : IDisposable
     private readonly Configuration _configuration;
     private readonly MockMemApiDutyControl _control;
     private readonly MockMemApiNavigation _navigation;
+    private readonly MockMemApiNpcRepair _repair;
 
     public DutyFlowHostTests()
     {
@@ -59,6 +60,7 @@ public sealed class DutyFlowHostTests : IDisposable
         _movement = _provider.GetRequiredService<MovementService>();
         _control = (MockMemApiDutyControl)_provider.GetRequiredService<IMemApiDutyControl>();
         _navigation = (MockMemApiNavigation)_provider.GetRequiredService<IMemApiNavigation>();
+        _repair = (MockMemApiNpcRepair)_provider.GetRequiredService<IMemApiNpcRepair>();
         // 直线移动由模拟世界积分，便于让角色真的走到节点。
         _navigation.IsAvailable = false;
 
@@ -172,7 +174,26 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
-    public void WornGearWithoutSelfRepairFailsWithoutWalkingToANearbyNpc()
+    public void WornGearIsRepairedAtTheRepairNpcBeforeQueueing()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
+        _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
+        _repair.RepairNpcDataIds.Add(2u);
+        _repair.OnPaid = () => _control.Durability = new EquipmentDurabilitySummary(12, 100, 0, false);
+        // 更近的普通 NPC 不能被当成修理 NPC。
+        _world.AddInteractable(77UL, 1u, SimObjectKind.EventNpc, new Vector3(-6f, 1f, 0f), "Npc");
+        _world.AddInteractable(78UL, 2u, SimObjectKind.EventNpc, new Vector3(20f, 1f, 0f), "Mender");
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+
+        Assert.Equal(78UL, _repair.LastNpcObjectId);
+        Assert.False(_repair.IsWindowOpen);
+        Assert.Equal(100, _control.Durability.LowestConditionPercent);
+        Assert.InRange(_world.Player.PositionYalms.X, 15f, 20f);
+    }
+
+    [Fact]
+    public void WornGearWithoutARepairNpcNearbyStopsWithoutWalkingToAnotherNpc()
     {
         _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
         _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
@@ -181,8 +202,23 @@ public sealed class DutyFlowHostTests : IDisposable
         RunSeconds(5f);
 
         Assert.Equal(DutyCycleState.Error, _duty.CycleState);
-        Assert.Contains("NPC repair", _duty.ErrorDetail);
+        Assert.Contains("No repair NPC", _duty.ErrorDetail);
         Assert.Equal(0f, _world.Player.PositionYalms.X);
+    }
+
+    [Fact]
+    public void UnpaidNpcRepairStopsWithTheWindowClosedAndDoesNotQueue()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
+        _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
+        _repair.RepairNpcDataIds.Add(2u);
+        _world.AddInteractable(78UL, 2u, SimObjectKind.EventNpc, new Vector3(3f, 1f, 0f), "Mender");
+        _duty.StartCycle();
+        RunSeconds(30f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.False(_repair.IsWindowOpen);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
     }
 
     [Fact]

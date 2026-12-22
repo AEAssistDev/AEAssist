@@ -50,7 +50,7 @@ public enum DutyPrepState : byte
     /// <summary>正在靠近附近修理 NPC。</summary>
     ApproachingRepairNpc = 4,
 
-    /// <summary>已向修理 NPC 发起交互，等待耐久真正恢复确认。</summary>
+    /// <summary>已提交自修或 NPC 修理，等待耐久真正恢复确认。</summary>
     WaitingRepairConfirmation = 5,
 
     /// <summary>正在检查并提交魔晶石精炼请求。</summary>
@@ -66,7 +66,13 @@ public enum DutyPrepState : byte
     Completed = 9,
 
     /// <summary>战备流程因未确认或超时而失败。</summary>
-    Failed = 10
+    Failed = 10,
+
+    /// <summary>正在修理 NPC 的窗口中依次选择修理并确认费用。</summary>
+    RepairingAtNpc = 11,
+
+    /// <summary>NPC 修理已确认，正在关闭窗口；窗口不关闭会占用角色，无法排本。</summary>
+    ClosingNpcRepair = 12
 }
 
 /// <summary>战备失败原因。</summary>
@@ -90,8 +96,8 @@ public enum DutyPrepFailureReason : byte
     /// <summary>精炼魔晶石未获得真实完成确认。</summary>
     MateriaNotConfirmed = 5,
 
-    /// <summary>宿主不支持 NPC 修理。</summary>
-    NpcRepairUnsupported = 6
+    /// <summary>修理完成后未能关闭 NPC 窗口。</summary>
+    NpcRepairNotClosed = 6
 }
 
 /// <summary>战备维护配置选项。</summary>
@@ -166,9 +172,6 @@ public readonly record struct DutyPrepStatus(
 /// <summary>战备与恢复宿主端口接口（要求显式确认结果，杜绝“点任意 NPC 就报已修理”）。</summary>
 public interface IDutyPrepPort
 {
-    /// <summary>宿主能否识别修理 NPC 并完成修理；为 false 时不会走向任何 NPC。</summary>
-    bool SupportsNpcRepair { get; }
-
     /// <summary>读取当前装备耐久快照。</summary>
     DutyDurabilitySnapshot ReadDurability(int thresholdPercent);
 
@@ -178,8 +181,13 @@ public interface IDutyPrepPort
     /// <summary>发起暗物质自修。</summary>
     DutyFlowPortResult RequestSelfRepair();
 
-    /// <summary>按真实 64 位 <paramref name="npcGameObjectId"/> 与 <paramref name="dataId"/> 请求修理 NPC。</summary>
-    DutyFlowPortResult RequestNpcRepair(ulong npcGameObjectId, uint dataId);
+    /// <summary>
+    /// 推进一步 NPC 修理（交互、选择修理、确认费用）；未提交费用确认前返回 <see cref="DutyFlowPortStatus.Waiting"/>。
+    /// </summary>
+    DutyFlowPortResult AdvanceNpcRepair(ulong npcGameObjectId);
+
+    /// <summary>关闭 NPC 修理窗口；窗口已关闭且角色空闲时返回 <see cref="DutyFlowPortStatus.Succeeded"/>。</summary>
+    DutyFlowPortResult CloseNpcRepair();
 
     /// <summary>根据前后耐久快照判断修理是否已真实完成。</summary>
     bool IsRepairConfirmed(in DutyDurabilitySnapshot before, in DutyDurabilitySnapshot after);
@@ -203,6 +211,9 @@ public interface IDutyPrepPort
 /// </summary>
 public sealed class PrepAndRecoveryPlanner
 {
+    // 每步都要等原生窗口出现或消失，逐帧重复点击没有意义。
+    private const float NpcWindowStepIntervalSec = 0.5f;
+
     private readonly IDutyPrepPort _port;
 
     private DutyPrepState _state = DutyPrepState.Idle;
@@ -215,7 +226,7 @@ public sealed class PrepAndRecoveryPlanner
     private bool _repairConfirmed;
     private bool _usedNpcRepair;
     private bool _materiaConfirmed;
-    private bool _npcInteractSubmitted;
+    private float _nextNpcWindowStepSec;
     private ulong _targetRepairNpcId;
     private float _waitStartSec = float.NegativeInfinity;
 
@@ -262,7 +273,7 @@ public sealed class PrepAndRecoveryPlanner
         _repairConfirmed = false;
         _usedNpcRepair = false;
         _materiaConfirmed = false;
-        _npcInteractSubmitted = false;
+        _nextNpcWindowStepSec = 0f;
         _targetRepairNpcId = 0UL;
         _waitStartSec = float.NegativeInfinity;
         _nextActionAllowedSec = 0f;
@@ -352,29 +363,24 @@ public sealed class PrepAndRecoveryPlanner
                     return BuildStatus(0u, DutyFlowMoveRequest.None);
                 }
 
-                if (options.RepairMode == DutyRepairMode.SelfThenNpc && _port.SupportsNpcRepair)
-                {
-                    _state = DutyPrepState.ApproachingRepairNpc;
-                    return BuildStatus(0u, DutyFlowMoveRequest.None);
-                }
+                if (options.RepairMode == DutyRepairMode.SelfThenNpc)
+                    return FallBackToNpc();
 
                 return Fail(DutyPrepFailureReason.SelfRepairFailed, res.Reason);
             }
 
             case DutyPrepState.ApproachingRepairNpc:
             {
-                if (!_port.SupportsNpcRepair)
-                    return Fail(DutyPrepFailureReason.NpcRepairUnsupported, "NPC repair is not supported by this host; repair manually.");
-
                 if (float.IsNegativeInfinity(_waitStartSec))
                     _waitStartSec = ctx.NowSec;
 
                 if (!TryFindRepairNpc(in ctx, options.RepairNpcSearchRangeYalms, out var npc))
-                    return Fail(DutyPrepFailureReason.RepairNpcNotFound, "No interactable repair NPC found within search range.");
+                    return Fail(DutyPrepFailureReason.RepairNpcNotFound, $"No repair NPC within {options.RepairNpcSearchRangeYalms:0} yalms; move near one or repair manually.");
 
                 _targetRepairNpcId = npc.GameObjectId;
 
-                var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, npc.Position);
+                // 计入高度差，避免在修理 NPC 的正上方或正下方误判为到达。
+                var distSq = Vector3.DistanceSquared(ctx.PlayerPosition, npc.Position);
                 var interactDist = MathF.Max(1.0f, options.RepairNpcInteractDistanceYalms);
                 if (distSq > interactDist * interactDist)
                 {
@@ -392,18 +398,33 @@ public sealed class PrepAndRecoveryPlanner
                     return BuildStatus(0u, move);
                 }
 
-                var res = _port.RequestNpcRepair(npc.GameObjectId, npc.DataId);
-                if (res.IsWaiting)
-                    return BuildStatus(0u, DutyFlowMoveRequest.None);
-
-                if (res.IsFailed)
-                    return Fail(DutyPrepFailureReason.RepairNotConfirmed, res.Reason);
-
-                // 即使 NPC 交互调用返回 Succeeded，也绝不立即标记已修理，必须等待耐久恢复确认。
-                _usedNpcRepair = true;
-                _npcInteractSubmitted = true;
                 _waitStartSec = ctx.NowSec;
-                _state = DutyPrepState.WaitingRepairConfirmation;
+                _state = DutyPrepState.RepairingAtNpc;
+                return BuildStatus(0u, DutyFlowMoveRequest.None);
+            }
+
+            case DutyPrepState.RepairingAtNpc:
+            {
+                if (ctx.NowSec >= _nextNpcWindowStepSec)
+                {
+                    _nextNpcWindowStepSec = ctx.NowSec + NpcWindowStepIntervalSec;
+                    var res = _port.AdvanceNpcRepair(_targetRepairNpcId);
+                    if (res.IsFailed)
+                        return FailAtNpc(DutyPrepFailureReason.RepairNotConfirmed, res.Reason);
+
+                    if (res.IsSucceeded)
+                    {
+                        // 费用确认已提交也不算修好，必须等待耐久恢复确认。
+                        _usedNpcRepair = true;
+                        _waitStartSec = ctx.NowSec;
+                        _state = DutyPrepState.WaitingRepairConfirmation;
+                        return BuildStatus(0u, DutyFlowMoveRequest.None);
+                    }
+                }
+
+                if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
+                    return FailAtNpc(DutyPrepFailureReason.RepairNotConfirmed, "Timed out using the repair NPC window.");
+
                 return BuildStatus(0u, DutyFlowMoveRequest.None);
             }
 
@@ -415,25 +436,46 @@ public sealed class PrepAndRecoveryPlanner
                 if (_port.IsRepairConfirmed(in _durabilityBeforeRepair, in after))
                 {
                     _repairConfirmed = true;
-                    _targetRepairNpcId = 0UL;
-                    _npcInteractSubmitted = false;
-                    _state = options.AutoExtractMateria
-                        ? DutyPrepState.ExtractingMateria
-                        : DutyPrepState.MaintainingConsumables;
+                    if (_usedNpcRepair)
+                    {
+                        _waitStartSec = ctx.NowSec;
+                        _state = DutyPrepState.ClosingNpcRepair;
+                    }
+                    else
+                    {
+                        _state = StateAfterRepair(options);
+                    }
+
                     return BuildStatus(0u, DutyFlowMoveRequest.None);
                 }
 
-                var timeout = float.IsFinite(options.RepairConfirmTimeoutSec) && options.RepairConfirmTimeoutSec > 0f
-                    ? options.RepairConfirmTimeoutSec
-                    : 15f;
-                if ((ctx.NowSec - _waitStartSec) >= timeout)
+                if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
                 {
-                    return Fail(
-                        DutyPrepFailureReason.RepairNotConfirmed,
-                        _npcInteractSubmitted
-                            ? "NPC repair interaction completed without confirmed durability recovery."
-                            : "Self repair request completed without confirmed durability recovery.");
+                    if (_usedNpcRepair)
+                        return FailAtNpc(DutyPrepFailureReason.RepairNotConfirmed, "Paid the repair NPC but durability did not recover; check your gil.");
+                    if (options.RepairMode == DutyRepairMode.SelfThenNpc)
+                        return FallBackToNpc();
+                    return Fail(DutyPrepFailureReason.RepairNotConfirmed, "Self repair request completed without confirmed durability recovery.");
                 }
+
+                return BuildStatus(0u, DutyFlowMoveRequest.None);
+            }
+
+            case DutyPrepState.ClosingNpcRepair:
+            {
+                if (ctx.NowSec >= _nextNpcWindowStepSec)
+                {
+                    _nextNpcWindowStepSec = ctx.NowSec + NpcWindowStepIntervalSec;
+                    if (_port.CloseNpcRepair().IsSucceeded)
+                    {
+                        _targetRepairNpcId = 0UL;
+                        _state = StateAfterRepair(options);
+                        return BuildStatus(0u, DutyFlowMoveRequest.None);
+                    }
+                }
+
+                if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
+                    return Fail(DutyPrepFailureReason.NpcRepairNotClosed, "Gear was repaired but the repair NPC window did not close.");
 
                 return BuildStatus(0u, DutyFlowMoveRequest.None);
             }
@@ -565,6 +607,28 @@ public sealed class PrepAndRecoveryPlanner
         return true;
     }
 
+    private static DutyPrepState StateAfterRepair(DutyPrepOptions options) =>
+        options.AutoExtractMateria ? DutyPrepState.ExtractingMateria : DutyPrepState.MaintainingConsumables;
+
+    private static float RepairTimeoutSec(DutyPrepOptions options) =>
+        float.IsFinite(options.RepairConfirmTimeoutSec) && options.RepairConfirmTimeoutSec > 0f
+            ? options.RepairConfirmTimeoutSec
+            : 15f;
+
+    private DutyPrepStatus FallBackToNpc()
+    {
+        _waitStartSec = float.NegativeInfinity;
+        _state = DutyPrepState.ApproachingRepairNpc;
+        return BuildStatus(0u, DutyFlowMoveRequest.None);
+    }
+
+    /// <summary>失败时尽力关闭已打开的 NPC 窗口，不让角色停在占用状态。</summary>
+    private DutyPrepStatus FailAtNpc(DutyPrepFailureReason reason, string detail)
+    {
+        _port.CloseNpcRepair();
+        return Fail(reason, detail);
+    }
+
     private DutyPrepStatus Fail(DutyPrepFailureReason reason, string detail)
     {
         _state = DutyPrepState.Failed;
@@ -620,7 +684,7 @@ public sealed class PrepAndRecoveryPlanner
         for (var i = 0; i < span.Length; i++)
         {
             ref readonly var actor = ref span[i];
-            if (actor.Kind != DutyFlowActorKind.Npc || !actor.IsInteractable || actor.GameObjectId == 0UL)
+            if (!actor.IsRepairNpc || !actor.IsInteractable || actor.GameObjectId == 0UL)
                 continue;
 
             var dSq = HorizontalDistanceSquared(ctx.PlayerPosition, actor.Position);
