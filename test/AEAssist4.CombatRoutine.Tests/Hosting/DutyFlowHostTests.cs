@@ -355,6 +355,36 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Contains(_routine.Snapshot.LastFrame.Statuses.ToArray(), status => status.StatusId == 48u);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DutyFinderOptionsReturnToTheUsersChoiceWhenTheRunEnds(bool stoppedByUser)
+    {
+        var usersChoice = new AEAssist4.Framework.MemApi.DutyQueueOptions(SilenceEcho: true);
+        _control.QueueOptions = usersChoice;
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.EntryMode = DutyEntryMode.DutyFinder;
+        plan.UnrestrictedParty = true;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.True(_control.QueueOptions.UnrestrictedParty);
+
+        if (stoppedByUser)
+        {
+            _duty.StopCycle();
+        }
+        else
+        {
+            // 未通关就离开，循环自行停止。
+            Inside(started: true);
+            RunSeconds(1f);
+            Outside();
+            RunUntil(DutyCycleState.Error);
+        }
+
+        Assert.Equal(usersChoice, _control.QueueOptions);
+    }
+
     [Fact]
     public void MissingFoodIsReportedButDoesNotStopTheRun()
     {

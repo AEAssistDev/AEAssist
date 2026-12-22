@@ -139,6 +139,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         }
 
         _cycle.Stop();
+        _dutyControl.RestoreQueueOptions();
         _catalog.Clear();
     }
 
@@ -251,6 +252,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _configuration.DutyFlow.Enabled = false;
         _running = false;
         _flowEngine.Stop();
+        _dutyControl.RestoreQueueOptions();
         _catalog.Clear();
         if (step.State == DutyCycleState.Error)
             CoreLogger.Warning($"DutyFlow stopped: {step.ErrorDetail}");

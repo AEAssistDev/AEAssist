@@ -185,7 +185,7 @@ public sealed class DutyFlowCatalog
             document = null;
             error = new DutyFlowLoadError(
                 sourceName,
-                $"Validation failed with {validation.Issues.Count} issue(s).",
+                DescribeErrors(validation.Issues),
                 validation.Issues);
             return false;
         }
@@ -194,6 +194,12 @@ public sealed class DutyFlowCatalog
         error = null;
         return true;
     }
+
+    /// <summary>把错误级问题写成一行，日志里能直接看出是哪个节点、哪条规则。</summary>
+    private static string DescribeErrors(IReadOnlyList<DutyFlowValidationIssue> issues) =>
+        string.Join("; ", issues
+            .Where(issue => issue.Severity == DutyFlowValidationSeverity.Error)
+            .Select(issue => $"[{issue.Code}] {issue.NodeId}: {issue.Message}"));
 
     /// <summary>从指定文件路径读取、解析并校验单个流程文档。</summary>
     public bool TryLoadFile(string filePath, out DutyFlowDocument? document, out DutyFlowLoadError? error)
