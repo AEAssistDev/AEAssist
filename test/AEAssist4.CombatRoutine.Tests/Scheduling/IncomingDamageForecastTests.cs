@@ -20,7 +20,7 @@ public sealed class IncomingDamageForecastTests
         Assert.True(effects.DamageSamplingActive);
 
         // 观测时铁壁（1191）减伤 20%：还原基准 8000 / 0.8 = 10000。
-        effects.EnqueueDamage(SourceId, 100, new EnemyActionDamageHit(PlayerId, 8_000, false, false, false));
+        effects.EnqueueDamage(Hit(100, 8_000));
         tracker.Observe(Frame(1_100, hp: 6_000, maxHp: 10_000,
             statuses: [new StatusSnapshot(PlayerId, 1191, PlayerId, 20_000, 1)]));
 
@@ -58,7 +58,7 @@ public sealed class IncomingDamageForecastTests
         var effects = new FakeEnemyActionEffects();
         using var tracker = new IncomingDamageForecastTracker(effects);
         tracker.Observe(Frame(1_000, hp: 50_000, maxHp: 50_000));
-        effects.EnqueueDamage(SourceId, 200, new EnemyActionDamageHit(PlayerId, 10_000, false, false, false));
+        effects.EnqueueDamage(Hit(200, 10_000));
         tracker.Observe(Frame(1_100, hp: 50_000, maxHp: 50_000));
 
         // 弃明投暗（746）：物理 10% / 魔法 20%；未知属性只吃全体减伤（此处无）。
@@ -78,32 +78,76 @@ public sealed class IncomingDamageForecastTests
         var reprisal = tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 50_000, statuses: debuffs),
             new MitigationRequest(SourceId, 200, 5_000) { DamageType = TimelineDamageType.Physical });
         Assert.Equal(9_000u, reprisal!.Value.PredictedDamage);
+
+        // 施法者未知时不假设敌方减伤：不能把多个敌对目标的状态叠在一起。
+        var unknownCaster = tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 50_000, statuses: debuffs),
+            new MitigationRequest(0, 200, 5_000) { DamageType = TimelineDamageType.Physical });
+        Assert.Equal(10_000u, unknownCaster!.Value.PredictedDamage);
     }
 
     [Fact]
-    public void InvulnerabilityInvalidSamplesAndExpiredStatusesAreHandled()
+    public void SourceGroupsCountOnceAndRemovedStatusesAreIgnored()
+    {
+        var effects = new FakeEnemyActionEffects();
+        using var tracker = new IncomingDamageForecastTracker(effects);
+        tracker.Observe(Frame(1_000, hp: 50_000, maxHp: 50_000));
+        effects.EnqueueDamage(Hit(700, 10_000));
+        tracker.Observe(Frame(1_100, hp: 50_000, maxHp: 50_000));
+        var request = new MitigationRequest(SourceId, 700, 5_000) { DamageType = TimelineDamageType.Physical };
+
+        // 节制：自身状态 1872 与团队状态 1873 同源，只计一次 10%。
+        var temperance = new[]
+        {
+            new StatusSnapshot(PlayerId, 1872, PlayerId, 20_000, 1),
+            new StatusSnapshot(PlayerId, 1873, PlayerId, 20_000, 1)
+        };
+        Assert.Equal(9_000u, tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 50_000, statuses: temperance), request)!.Value.PredictedDamage);
+
+        // 野战治疗阵：光环与施放者状态同源（298/299/1944），只计一次 10%。
+        var sacredSoil = new[]
+        {
+            new StatusSnapshot(PlayerId, 298, PlayerId, 20_000, 1),
+            new StatusSnapshot(PlayerId, 299, PlayerId, 20_000, 1),
+            new StatusSnapshot(PlayerId, 1944, PlayerId, 20_000, 1)
+        };
+        Assert.Equal(9_000u, tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 50_000, statuses: sacredSoil), request)!.Value.PredictedDamage);
+
+        // 武装戍卫自身状态 1175 是格挡，不再按 15% 全减计入。
+        var passageSelf = new[] { new StatusSnapshot(PlayerId, 1175, PlayerId, 20_000, 1) };
+        Assert.Equal(10_000u, tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 50_000, statuses: passageSelf), request)!.Value.PredictedDamage);
+    }
+
+    [Fact]
+    public void InvulnerabilityPreventsDeathInvalidSamplesAndExpiredStatusesAreHandled()
     {
         var effects = new FakeEnemyActionEffects();
         using var tracker = new IncomingDamageForecastTracker(effects);
         tracker.Observe(Frame(1_000, hp: 10_000, maxHp: 10_000));
 
         // 被吸收/格挡/招架的命中不能作基线。
-        effects.EnqueueDamage(SourceId, 300, new EnemyActionDamageHit(PlayerId, 0, true, false, false));
-        effects.EnqueueDamage(SourceId, 301, new EnemyActionDamageHit(PlayerId, 7_000, false, true, false));
-        effects.EnqueueDamage(SourceId, 302, new EnemyActionDamageHit(PlayerId, 7_000, false, false, true));
+        effects.EnqueueDamage(Hit(300, 0, absorbed: true));
+        effects.EnqueueDamage(Hit(301, 7_000, blocked: true));
+        effects.EnqueueDamage(Hit(302, 7_000, parried: true));
         tracker.Observe(Frame(1_100, hp: 10_000, maxHp: 10_000));
         var request = new MitigationRequest(SourceId, 300, 5_000) { DamageType = TimelineDamageType.Physical };
         Assert.Null(tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 10_000), request));
         Assert.Null(tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 10_000), request with { EnemyActionId = 301 }));
 
         // 无敌状态（神圣领域 82）覆盖命中时预计伤害为 0。
-        effects.EnqueueDamage(SourceId, 300, new EnemyActionDamageHit(PlayerId, 10_000, false, false, false));
+        effects.EnqueueDamage(Hit(300, 10_000));
         tracker.Observe(Frame(1_200, hp: 10_000, maxHp: 10_000));
         var invuln = tracker.Predict(Frame(1_200, hp: 100, maxHp: 10_000,
             statuses: [new StatusSnapshot(PlayerId, 82, PlayerId, 20_000, 1)]), request);
         Assert.Equal(0u, invuln!.Value.PredictedDamage);
         Assert.Equal(1f, invuln.Value.MitigationPercent);
         Assert.False(invuln.Value.Lethal);
+
+        // 死斗（409）只保不死：伤害照算，但不判致死。
+        var preventsDeath = tracker.Predict(Frame(1_200, hp: 100, maxHp: 10_000,
+            statuses: [new StatusSnapshot(PlayerId, 409, PlayerId, 20_000, 1)]), request);
+        Assert.Equal(10_000u, preventsDeath!.Value.PredictedDamage);
+        Assert.True(preventsDeath.Value.PreventsDeath);
+        Assert.False(preventsDeath.Value.Lethal);
 
         // 减伤状态在命中前到期：不计入。
         var expired = tracker.Predict(Frame(1_200, hp: 10_000, maxHp: 10_000,
@@ -112,12 +156,38 @@ public sealed class IncomingDamageForecastTests
     }
 
     [Fact]
+    public void ShieldedHitsAndDeadFramesDoNotPolluteBaseline()
+    {
+        var effects = new FakeEnemyActionEffects();
+        using var tracker = new IncomingDamageForecastTracker(effects);
+        tracker.Observe(Frame(1_000, hp: 10_000, maxHp: 10_000));
+
+        // 受击前带盾：读数是扣盾后的 HP 伤害，不能还原无盾基线。
+        effects.EnqueueDamage(Hit(600, 7_000, preHitShield: 20));
+        tracker.Observe(Frame(1_100, hp: 10_000, maxHp: 10_000));
+        var request = new MitigationRequest(SourceId, 600, 5_000) { DamageType = TimelineDamageType.Physical };
+        Assert.Null(tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 10_000), request));
+
+        // 阵亡帧状态会被清空，其上的读数不得覆盖已有基线。
+        effects.EnqueueDamage(Hit(601, 9_000));
+        tracker.Observe(Frame(1_200, hp: 10_000, maxHp: 10_000));
+        Assert.NotNull(tracker.Predict(Frame(1_200, hp: 10_000, maxHp: 10_000),
+            new MitigationRequest(SourceId, 601, 5_000) { DamageType = TimelineDamageType.Physical }));
+        effects.EnqueueDamage(Hit(601, 1_000));
+        tracker.Observe(Frame(1_300, hp: 0, maxHp: 10_000, isDead: true));
+        var forecast = tracker.Predict(Frame(1_300, hp: 1, maxHp: 10_000),
+            new MitigationRequest(SourceId, 601, 5_000) { DamageType = TimelineDamageType.Physical });
+        Assert.Equal(9_000u, forecast!.Value.BaselineDamage);
+        Assert.Equal(1, forecast.Value.Samples);
+    }
+
+    [Fact]
     public void NonHostileSourceSamplesAreIgnored()
     {
         var effects = new FakeEnemyActionEffects();
         using var tracker = new IncomingDamageForecastTracker(effects);
         tracker.Observe(Frame(1_000, hp: 10_000, maxHp: 10_000));
-        effects.EnqueueDamage(PlayerId, 400, new EnemyActionDamageHit(PlayerId, 10_000, false, false, false));
+        effects.EnqueueDamage(Hit(400, 10_000, source: PlayerId));
         tracker.Observe(Frame(1_100, hp: 10_000, maxHp: 10_000));
         var request = new MitigationRequest(PlayerId, 400, 5_000) { DamageType = TimelineDamageType.Physical };
         Assert.Null(tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 10_000), request));
@@ -129,8 +199,8 @@ public sealed class IncomingDamageForecastTests
         var effects = new FakeEnemyActionEffects();
         using var tracker = new IncomingDamageForecastTracker(effects);
         tracker.Observe(Frame(1_000, hp: 10_000, maxHp: 10_000));
-        effects.EnqueueDamage(SourceId, 500, new EnemyActionDamageHit(PlayerId, 8_000, false, false, false));
-        effects.EnqueueDamage(SourceId, 500, new EnemyActionDamageHit(PlayerId, 12_000, false, false, false));
+        effects.EnqueueDamage(Hit(500, 8_000));
+        effects.EnqueueDamage(Hit(500, 12_000));
         tracker.Observe(Frame(1_100, hp: 10_000, maxHp: 10_000));
         var request = new MitigationRequest(SourceId, 500, 5_000) { DamageType = TimelineDamageType.Physical };
         var forecast = tracker.Predict(Frame(1_100, hp: 10_000, maxHp: 10_000), request);
@@ -142,15 +212,19 @@ public sealed class IncomingDamageForecastTests
         Assert.Null(tracker.Predict(Frame(1_200, hp: 10_000, maxHp: 10_000), request));
 
         // 新基线落地后切换运行时会话同样清空。
-        effects.EnqueueDamage(SourceId, 500, new EnemyActionDamageHit(PlayerId, 9_000, false, false, false));
+        effects.EnqueueDamage(Hit(500, 9_000));
         tracker.Observe(Frame(1_300, hp: 10_000, maxHp: 10_000) with { Header = new(1_300, 2, 1) });
         Assert.NotNull(tracker.Predict(Frame(1_300, hp: 10_000, maxHp: 10_000), request));
         tracker.Observe(Frame(1_400, hp: 10_000, maxHp: 10_000) with { Header = new(1_400, 2, 2) });
         Assert.Null(tracker.Predict(Frame(1_400, hp: 10_000, maxHp: 10_000), request));
     }
 
+    private static EnemyActionDamage Hit(uint action, uint amount, bool absorbed = false, bool blocked = false,
+        bool parried = false, byte preHitShield = 0, ulong target = PlayerId, ulong source = SourceId) =>
+        new(source, action, 0, target, amount, absorbed, blocked, parried, preHitShield);
+
     private static CombatFrame Frame(long now, uint hp, uint maxHp, uint? shieldPercent = null,
-        StatusSnapshot[]? statuses = null, EntitySnapshot[]? entities = null) => new(
+        StatusSnapshot[]? statuses = null, EntitySnapshot[]? entities = null, bool isDead = false) => new(
         new CombatFrameHeader(now, 1, 1),
         new PlayerSnapshot(
             ObjectId: PlayerId,
@@ -162,7 +236,7 @@ public sealed class IncomingDamageForecastTests
             MaxHp: maxHp,
             CurrentMp: 10_000,
             MaxMp: 10_000,
-            IsDead: false,
+            IsDead: isDead,
             InCombat: true,
             CurrentTargetObjectId: SourceId)
         {
@@ -208,6 +282,5 @@ internal sealed class FakeEnemyActionEffects : IMemApiEnemyActionEffects
     public void StopDamageSampling() { DamageSamplingActive = false; _damage.Clear(); }
     public bool TryReadDamage(out EnemyActionDamage damage) => _damage.TryDequeue(out damage);
 
-    public void EnqueueDamage(ulong source, uint action, params EnemyActionDamageHit[] hits) =>
-        _damage.Enqueue(new EnemyActionDamage(source, action, 0, hits));
+    public void EnqueueDamage(EnemyActionDamage damage) => _damage.Enqueue(damage);
 }

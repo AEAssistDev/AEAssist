@@ -47,8 +47,8 @@ public readonly record struct IncomingDamageForecast(
     /// <summary>是否有可用的同动作伤害基线。</summary>
     public bool HasBaseline => Samples > 0;
 
-    /// <summary>按 5% 伤害浮动上限估算仍会死亡。</summary>
-    public bool Lethal => HasBaseline && PredictedDamage * DamageVarianceSafety >= EffectiveHp;
+    /// <summary>按 5% 伤害浮动上限估算仍会死亡（不适用于只保不死、仍会掉血的技能）。</summary>
+    public bool Lethal => HasBaseline && !PreventsDeath && PredictedDamage * DamageVarianceSafety >= EffectiveHp;
 
     /// <summary>预计剩余生命（HP + 护盾 − 预计伤害）；负值表示还差多少。</summary>
     public int MarginHp => (int)EffectiveHp - (int)PredictedDamage;
@@ -58,6 +58,9 @@ public readonly record struct IncomingDamageForecast(
 
     /// <summary>命中时的护盾百分比（0–100）。</summary>
     public int ShieldPercent { get; init; }
+
+    /// <summary>命中时处于“不会死亡”而非免疫伤害的状态（如死斗、行尸走肉）。</summary>
+    public bool PreventsDeath { get; init; }
 }
 
 /// <summary>在线特效名单识别出的伤害标记。</summary>

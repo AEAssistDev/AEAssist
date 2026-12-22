@@ -1166,7 +1166,7 @@ public sealed class MitigationSchedulingTests
             }
         };
         tracker.Observe(frame);
-        effects.EnqueueDamage(30, 42, new EnemyActionDamageHit(7, 8_000, false, false, false));
+        effects.EnqueueDamage(new EnemyActionDamage(30, 42, 0, 7, 8_000, false, false, false, 0));
         tracker.Observe(frame with { Header = new(1_100, 1, 1) });
 
         Assert.True(scheduler.ExecuteFrame(frame, State(1_000, gcd: 0) with { TankBusterAtMs = 2_800 },

@@ -105,6 +105,7 @@ public static class TankMitigationPlanner
     private enum TrashMitigationState { NotApplicable, Hold, Ready }
     private const long PreparationMarginMs = 1_400;
     private const int EmergencyInvulnHpPercent = 55;
+    private const long EmergencyInvulnWindowMs = 1_500;
 
     /// <summary>小怪群优先铁壁，铁壁不可用时接雪仇。两者的持续时间不重叠。</summary>
     public static ResolverResult? TrashMitigation(
@@ -263,9 +264,12 @@ public static class TankMitigationPlanner
             || (set.InvulnAction.Key.Value is { Length: > 0 } && FrameQuery.RecentlyUsedAction(frame, set.InvulnAction.Key, StatusLandingDebounceMs)))
             return null;
 
+        var shortPending = player != 0
+            && PendingEffectQuery.IsActionOnDebounce(frame, set.ShortAction.Key, StatusLandingDebounceMs, player);
         var hasShort = TankMitigationQuery.HasAnyStatusCoveringImpact(frame, player, set.ShortStatuses, remaining)
-            || (player != 0 && PendingEffectQuery.IsActionOnDebounce(frame, set.ShortAction.Key, StatusLandingDebounceMs, player));
+            || shortPending;
         var hasLong = HasLongCoverage(frame, player, request.DamageType, in set, remaining);
+        var longPending = HasLongPending(frame, player, request.DamageType, in set);
         var stack = TankMitigationQuery.ShouldStackTankBuster(frame, request);
         var shortReady = FrameQuery.ActionReady(frame, set.ShortAction.Key);
 
@@ -299,25 +303,47 @@ public static class TankMitigationPlanner
             if (PickLongCooldown(frame, player, request.DamageType, in set, remaining) is { } fallbackLong)
                 return new(fallbackLong.Key, ActionTarget.Self);
 
-            if (set.AllowInvuln
-                && (request.Forecast is { Lethal: true } || FrameQuery.HpPercent(frame.Player) is <= EmergencyInvulnHpPercent)
-                && FrameQuery.ActionReady(frame, set.InvulnAction.Key))
-                return new(set.InvulnAction.Key, ActionTarget.Self);
-
-            return null;
+            return EmergencyInvuln(frame, request, in set, remaining, shortPending, longPending);
         }
 
         if (hasLong && !hasShort)
-            return stack && shortReady ? new(set.ShortAction.Key, ActionTarget.Self) : null;
+            return stack && shortReady
+                ? new(set.ShortAction.Key, ActionTarget.Self)
+                : EmergencyInvuln(frame, request, in set, remaining, shortPending, longPending);
 
         if (hasShort && !hasLong && stack && PickLongCooldown(frame, player, request.DamageType, in set, remaining) is { } stackLong)
             return new(stackLong.Key, ActionTarget.Self);
 
-        // 短减/长减都已覆盖（或补不齐）但宿主预测仍会致死：直接交无敌兜底。
-        if (set.AllowInvuln && request.Forecast is { Lethal: true } && FrameQuery.ActionReady(frame, set.InvulnAction.Key))
-            return new(set.InvulnAction.Key, ActionTarget.Self);
+        return EmergencyInvuln(frame, request, in set, remaining, shortPending, longPending);
+    }
 
-        return null;
+    // 无敌兜底只在临近命中的最后窗口考虑；在途减伤尚未落地时预测未含其减伤，不据此提前交无敌。
+    private static MitigationAction? EmergencyInvuln(ICombatFrame frame, in MitigationRequest request,
+        in TankSelfMitigationSet set, long remaining, bool shortPending, bool longPending)
+    {
+        if (!set.AllowInvuln || remaining > EmergencyInvulnWindowMs || shortPending || longPending)
+            return null;
+        if (!FrameQuery.ActionReady(frame, set.InvulnAction.Key))
+            return null;
+        return request.Forecast is { Lethal: true } || FrameQuery.HpPercent(frame.Player) is <= EmergencyInvulnHpPercent
+            ? new MitigationAction(set.InvulnAction.Key, ActionTarget.Self)
+            : null;
+    }
+
+    private static bool HasLongPending(ICombatFrame frame, ulong player, TimelineDamageType damageType, in TankSelfMitigationSet set)
+    {
+        if (PendingEffectQuery.IsActionOnDebounce(frame, set.RampartAction.Key, StatusLandingDebounceMs)
+            || PendingEffectQuery.IsActionOnDebounce(frame, set.MajorAction.Key, StatusLandingDebounceMs))
+            return true;
+
+        if ((!set.SecondaryPrefersMagic || damageType != TimelineDamageType.Physical)
+            && set.SecondaryAction is { } secondary
+            && PendingEffectQuery.IsActionOnDebounce(frame, secondary.Key, StatusLandingDebounceMs))
+            return true;
+
+        return set.TertiaryAction is { } tertiary
+            && player != 0
+            && PendingEffectQuery.IsActionOnDebounce(frame, tertiary.Key, StatusLandingDebounceMs, player);
     }
 
     /// <summary>

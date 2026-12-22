@@ -616,7 +616,7 @@ public sealed class PendingEffectQueryTests
             ActionStates = new[] { ReadyState(PaladinActions.HallowedGround, PaladinActions.HallowedGround.CanonicalId) },
             AutoMitigationEnabled = true
         };
-        var request = new MitigationRequest(99, 100, 4_000)
+        var request = new MitigationRequest(99, 100, 3_500)
         {
             MarkerKind = DamageMarkerKind.TankBuster,
             MarkerTargetObjectId = PlayerId
@@ -635,6 +635,29 @@ public sealed class PendingEffectQueryTests
         };
         Assert.Equal(PaladinActions.HallowedGround.Key,
             TankMitigationPlanner.SelectSelfTankBuster(sheltronOnFrame, in lethal, in selfSet)?.ActionKey);
+
+        // 已有长减（铁壁）、短减不可用且预测仍致死：同样交无敌，不能提前 return null。
+        var rampartOnFrame = frame with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, PaladinJobFacts.RampartStatus, PlayerId, 20_000, 1) },
+        };
+        Assert.Equal(PaladinActions.HallowedGround.Key,
+            TankMitigationPlanner.SelectSelfTankBuster(rampartOnFrame, in lethal, in selfSet)?.ActionKey);
+
+        // 距命中 1600ms 尚未进入最后兜底窗口：不交无敌。
+        var earlyLethal = lethal with { ImpactAtMs = 3_600 };
+        Assert.Null(TankMitigationPlanner.SelectSelfTankBuster(frame, in earlyLethal, in selfSet));
+
+        // 有在途短减（已提交待落地）时，预测未含该减伤，不据 Forecast 交无敌。
+        var pendingFrame = frame with
+        {
+            ExecutionHistory = new ExecutionHistory(new[]
+            {
+                HistoryEntry(1, PaladinActions.Sheltron.Key, PaladinActions.Sheltron.CanonicalId, PlayerId, 1_900,
+                    ExecutionHistoryState.Submitted)
+            })
+        };
+        Assert.Null(TankMitigationPlanner.SelectSelfTankBuster(pendingFrame, in lethal, in selfSet));
     }
 
     private static ExecutionHistoryEntry HistoryEntry(

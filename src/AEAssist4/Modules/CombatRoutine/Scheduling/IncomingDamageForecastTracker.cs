@@ -16,7 +16,7 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
     private const float MinMitigationFactor = 0.05f;
 
     private readonly Dictionary<uint, Baseline> _baselines = new();
-    private readonly record struct MitigationFactors(float All, float Physical, float Magical, bool Invulnerable);
+    private readonly record struct MitigationFactors(float All, float Physical, float Magical, bool Invulnerable, bool PreventsDeath);
 
     private uint _territoryId;
     private ulong _runtimeSessionId;
@@ -85,7 +85,8 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
         return new IncomingDamageForecast((uint)Math.Round(baseDamage), predicted, effectiveHp, baseline.Count)
         {
             MitigationPercent = mitigation.Invulnerable ? 1f : 1f - factor,
-            ShieldPercent = shieldPercent
+            ShieldPercent = shieldPercent,
+            PreventsDeath = mitigation.PreventsDeath
         };
     }
 
@@ -93,34 +94,30 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
     {
         if (damage.ActionId == 0 || !IsHostileTarget(in frame, damage.SourceObjectId))
             return;
-        var playerId = frame.Player.ObjectId;
-        if (playerId == 0)
+        var player = frame.Player;
+        if (player.ObjectId == 0 || damage.TargetObjectId != player.ObjectId)
+            return;
+        // 阵亡帧可能已经清掉减伤状态；带盾受击的读数是扣盾后的 HP 伤害，二者都不能还原无减伤基线。
+        if (player.IsDead == true || player.CurrentHp == 0 || damage.PreHitShieldPercent > 0)
+            return;
+        if (damage.Absorbed || damage.Blocked || damage.Parried || damage.Amount == 0)
             return;
 
         // 观测帧的减伤状态通常仍保留着，据此还原无减伤基准。
-        var mitigation = ActiveMitigation(in frame, playerId, damage.SourceObjectId, 0);
-        if (mitigation.Invulnerable || mitigation.All < MinMitigationFactor)
+        var mitigation = ActiveMitigation(in frame, player.ObjectId, damage.SourceObjectId, 0);
+        if (mitigation.Invulnerable || mitigation.PreventsDeath || mitigation.All < MinMitigationFactor)
             return;
 
-        var physicalFactor = mitigation.All * mitigation.Physical;
-        var magicalFactor = mitigation.All * mitigation.Magical;
-        foreach (ref readonly var hit in damage.Hits.Span)
-        {
-            if (hit.TargetObjectId != playerId || hit.Absorbed || hit.Blocked || hit.Parried || hit.Amount == 0)
-                continue;
-
-            _baselines.TryGetValue(damage.ActionId, out var baseline);
-            if (baseline.Count >= MaxSamplesPerAction)
-                baseline = baseline.Halved();
-            var amount = (double)hit.Amount;
-            baseline.All += amount / Math.Max(MinMitigationFactor, mitigation.All);
-            baseline.Physical += amount / Math.Max(MinMitigationFactor, physicalFactor);
-            baseline.Magical += amount / Math.Max(MinMitigationFactor, magicalFactor);
-            baseline.Count++;
-            _baselines[damage.ActionId] = baseline;
-            if (_baselines.Count > MaxBaselines)
-                _baselines.Clear();
-        }
+        if (!_baselines.TryGetValue(damage.ActionId, out var baseline) && _baselines.Count >= MaxBaselines)
+            return;
+        if (baseline.Count >= MaxSamplesPerAction)
+            baseline = baseline.Halved();
+        var amount = (double)damage.Amount;
+        baseline.All += amount / Math.Max(MinMitigationFactor, mitigation.All);
+        baseline.Physical += amount / Math.Max(MinMitigationFactor, mitigation.All * mitigation.Physical);
+        baseline.Magical += amount / Math.Max(MinMitigationFactor, mitigation.All * mitigation.Magical);
+        baseline.Count++;
+        _baselines[damage.ActionId] = baseline;
     }
 
     private static MitigationFactors ActiveMitigation(in CombatFrame frame, ulong playerId, ulong casterId, long untilMs)
@@ -129,6 +126,8 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
         var physical = 1f;
         var magical = 1f;
         var invulnerable = false;
+        var preventsDeath = false;
+        var seenGroups = 0UL;
         foreach (ref readonly var status in frame.Statuses.Span)
         {
             if (status.StatusId == 0 || status.RemainingMs is { } remaining && remaining <= untilMs)
@@ -137,24 +136,33 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
             {
                 if (!DefensiveMitigationTable.TryGetIncoming(status.StatusId, out var profile))
                     continue;
+                if (profile.Group != 0)
+                {
+                    var bit = 1UL << (profile.Group - 1);
+                    if ((seenGroups & bit) != 0)
+                        continue;
+                    seenGroups |= bit;
+                }
                 if (profile.Invulnerable)
                 {
                     invulnerable = true;
                     continue;
                 }
+                if (profile.PreventsDeath)
+                    preventsDeath = true;
                 all *= 1f - profile.All;
                 physical *= 1f - profile.Physical;
                 magical *= 1f - profile.Magical;
             }
-            else if (DefensiveMitigationTable.TryGetOutgoing(status.StatusId, out var debuff)
-                && (casterId != 0 ? status.TargetObjectId == casterId : IsHostileTarget(in frame, status.TargetObjectId)))
+            else if (casterId != 0 && status.TargetObjectId == casterId
+                && DefensiveMitigationTable.TryGetOutgoing(status.StatusId, out var debuff))
             {
                 all *= 1f - debuff.All;
                 physical *= 1f - debuff.Physical;
                 magical *= 1f - debuff.Magical;
             }
         }
-        return new(all, physical, magical, invulnerable);
+        return new(all, physical, magical, invulnerable, preventsDeath);
     }
 
     private static bool IsHostileTarget(in CombatFrame frame, ulong objectId)

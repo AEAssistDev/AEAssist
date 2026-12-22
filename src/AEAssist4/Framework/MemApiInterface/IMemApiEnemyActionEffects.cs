@@ -31,8 +31,10 @@ public interface IMemApiEnemyActionEffects
 /// <summary>单次动作结算的来源、时刻和收到伤害的目标。尚未判定来源敌我。</summary>
 public readonly record struct EnemyActionEffect(ulong SourceObjectId, uint ActionId, long ReceivedAtMs, ReadOnlyMemory<ulong> DamagedTargets);
 
-/// <summary>单次动作结算对本地玩家的伤害读数合计（不区分来源敌我）。</summary>
-public readonly record struct EnemyActionDamage(ulong SourceObjectId, uint ActionId, long ReceivedAtMs, ReadOnlyMemory<EnemyActionDamageHit> Hits);
-
-/// <summary>单个目标本次结算的伤害合计与减免标记；被吸收/格挡/招架时不得作为基线样本。</summary>
-public readonly record struct EnemyActionDamageHit(ulong TargetObjectId, uint Amount, bool Absorbed, bool Blocked, bool Parried);
+/// <summary>
+/// 单次动作结算对本地玩家的伤害读数（不区分来源敌我）：Amount 为扣盾后的 HP 伤害，
+/// 被吸收/格挡/招架时不得作为基线样本；PreHitShieldPercent 是结算前的护盾百分比。
+/// </summary>
+public readonly record struct EnemyActionDamage(
+    ulong SourceObjectId, uint ActionId, long ReceivedAtMs, ulong TargetObjectId,
+    uint Amount, bool Absorbed, bool Blocked, bool Parried, byte PreHitShieldPercent);

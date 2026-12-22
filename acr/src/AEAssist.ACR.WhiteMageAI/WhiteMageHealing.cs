@@ -331,7 +331,10 @@ internal sealed class WhiteMageHealing
         if (request.Forecast is not { Lethal: true }
             || !Ready(frame, Benison)
             || HasStatus(frame, self, BenisonStatus, impact)
-            || PendingEffectQuery.IsActionOnDebounce(frame, Benison.Key, 1_500, self))
+            || PendingEffectQuery.IsActionOnDebounce(frame, Benison.Key, 1_500, self)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Temperance.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Plenary.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Caress.Key, 1_500))
             return null;
         return new(Benison.Key, ActionTarget.Self);
     }

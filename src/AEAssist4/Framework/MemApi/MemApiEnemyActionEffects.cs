@@ -27,6 +27,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
     private const byte ParriedDamageEffect = 6;
     private const byte AbsorbedDamageFlags = 6;
     private const byte EffectAtSource = 0x80;
+    private const byte HighDamageFlag = 0x40;
     private readonly Channel<EnemyActionEffect> _pending = Channel.CreateBounded<EnemyActionEffect>(
         new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly Channel<EnemyActionDamage> _pendingDamage = Channel.CreateBounded<EnemyActionDamage>(
@@ -110,7 +111,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
         if (_aoeStarted && _captureActive && TryReadDamagedTargets(source, header, effects, targets, clock.ElapsedMs, out var result))
             _pending.Writer.TryWrite(result);
         if (_damageStarted && _damageCaptureActive && LocalPlayerId() is { } localPlayerId
-            && TryReadDamageHits(source, header, effects, targets, clock.ElapsedMs, localPlayerId, out var damage))
+            && TryReadDamageHits(source, header, effects, targets, clock.ElapsedMs, localPlayerId, LocalPlayerShieldPercent(), out var damage))
             _pendingDamage.Writer.TryWrite(damage);
 
         Volatile.Read(ref _eventObserver)?.Invoke(source, caster, position, header, effects, targets);
@@ -175,7 +176,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
             if (_aoeStarted && _captureActive && TryReadDamagedTargets(source, header, effects, targets, clock.ElapsedMs, out var result))
                 _pending.Writer.TryWrite(result);
             if (_damageStarted && _damageCaptureActive && LocalPlayerId() is { } localPlayerId
-                && TryReadDamageHits(source, header, effects, targets, clock.ElapsedMs, localPlayerId, out var damage))
+                && TryReadDamageHits(source, header, effects, targets, clock.ElapsedMs, localPlayerId, LocalPlayerShieldPercent(), out var damage))
                 _pendingDamage.Writer.TryWrite(damage);
             Volatile.Read(ref _eventObserver)?.Invoke(source, caster, position, header, effects, targets);
         }
@@ -211,7 +212,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
                 continue;
             foreach (ref readonly var effect in effectCopy[i].Effects)
                 if ((effect.Param4 & EffectAtSource) == 0 && effect.Type is DamageEffect or BlockedDamageEffect or ParriedDamageEffect
-                    && (effect.Value > 0 || (effect.Param0 & AbsorbedDamageFlags) == AbsorbedDamageFlags))
+                    && (DecodeDamage(in effect) > 0 || (effect.Param0 & AbsorbedDamageFlags) == AbsorbedDamageFlags))
                 {
                     damaged[count++] = targetIds[i];
                     break;
@@ -226,9 +227,15 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
 
     private uint LocalPlayerId() => objectTable?.LocalPlayer?.EntityId ?? 0;
 
+    private byte LocalPlayerShieldPercent() => objectTable?.LocalPlayer?.ShieldPercentage ?? 0;
+
+    // Value 只有 16 位；>= 65536 的伤害会置位 Param4 的 0x40 并把高 8 位放进 Param3。
+    internal static uint DecodeDamage(in ActionEffectHandler.Effect effect) =>
+        effect.Value + ((effect.Param4 & HighDamageFlag) != 0 ? (uint)effect.Param3 << 16 : 0u);
+
     internal static bool TryReadDamageHits(uint source, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets, long receivedAtMs, uint targetObjectId,
-        out EnemyActionDamage result)
+        byte preHitShieldPercent, out EnemyActionDamage result)
     {
         result = default;
         if (source == 0 || targetObjectId == 0)
@@ -263,7 +270,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
                         if ((effect.Param0 & AbsorbedDamageFlags) == AbsorbedDamageFlags)
                             absorbed = true;
                         else
-                            amount += effect.Value;
+                            amount += DecodeDamage(in effect);
                         break;
                     case BlockedDamageEffect:
                         saw = true;
@@ -278,8 +285,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
             if (!saw || (amount == 0 && !absorbed && !blocked && !parried))
                 return false;
 
-            result = new(source, action.ActionId, receivedAtMs,
-                new[] { new EnemyActionDamageHit(targetObjectId, amount, absorbed, blocked, parried) });
+            result = new(source, action.ActionId, receivedAtMs, targetObjectId, amount, absorbed, blocked, parried, preHitShieldPercent);
             return true;
         }
         return false;
