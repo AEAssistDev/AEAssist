@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Trust.EncounterSdk;
 
@@ -55,4 +56,10 @@ public readonly record struct PartyBitMask(ulong Bits)
 
     /// <summary>按位取反。</summary>
     public static PartyBitMask operator ~(PartyBitMask a) => new(~a.Bits);
+
+    /// <summary>转换为契约层共享小队位掩码（零分配）。</summary>
+    public SharedPartyBitMask ToShared() => new(Bits);
+
+    /// <summary>从契约层共享小队位掩码构造（零分配）。</summary>
+    public static PartyBitMask FromShared(SharedPartyBitMask shared) => new(shared.Bits);
 }
