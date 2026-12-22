@@ -61,6 +61,8 @@ internal static class MachinistGcdRules
             ? IntentBuild.Gcd(heatGcd.Key)
             : ResolverResult.NoDecision;
 
+    private const uint MedicatedStatusId = 49;
+
     // 排队和整备预测都以战技出手时刻判断满层。
     private static ResolverResult DrillCapRule(in MachinistContext ctx)
     {
@@ -71,6 +73,9 @@ internal static class MachinistGcdRules
         var nextMs = ctx.NextGcdMs + ctx.NormalGcdMs;
         if (capMs > nextMs || ctx.Coverage.IsPack
             || !ReadyForGcd(ctx.Frame, MachinistActions.Drill, ctx.Attack.NativeTarget, ctx.ForecastMs))
+            return ResolverResult.NoDecision;
+
+        if (ctx.FullMetal && InFullMetalBuffTail(in ctx))
             return ResolverResult.NoDecision;
 
         // 脱战主动开怪时先用上一战残留且即将消失的全金属预备。
@@ -94,10 +99,25 @@ internal static class MachinistGcdRules
             : ResolverResult.NoDecision;
     }
 
+    // 仅在当前战技能吃到增伤且增伤接近结束时，才让满层钻头让位。
+    private static bool InFullMetalBuffTail(in MachinistContext ctx)
+    {
+        var raidBuffMs = ctx.SupportWindow.RaidBuffRemainingMs;
+        var medicatedMs = FrameQuery.OwnedStatusRemaining(ctx.Frame, ctx.Frame.Player.ObjectId, MedicatedStatusId) ?? 0;
+        var tailWindowMs = ctx.NextGcdMs + 2 * ctx.NormalGcdMs;
+        return (raidBuffMs > ctx.NextGcdMs && raidBuffMs <= tailWindowMs)
+            || (medicatedMs > ctx.NextGcdMs && medicatedMs <= tailWindowMs);
+    }
+
     // 全金属预备允许先开空气锚／飞锯的复唱，安全时最后一层钻头留作野火第六发。
     private static ResolverResult FullMetalRule(in MachinistContext ctx)
     {
-        if (!ctx.FullMetal || ctx.HoldFullMetalForSupport)
+        if (!ctx.FullMetal)
+            return ResolverResult.NoDecision;
+
+        if (InFullMetalBuffTail(in ctx))
+            return IntentBuild.Gcd(MachinistActions.FullMetal.Key);
+        if (ctx.HoldFullMetalForSupport)
             return ResolverResult.NoDecision;
 
         var window = ctx.Frame.ExecutionWindow;

@@ -205,8 +205,9 @@ internal sealed class UpdateVersionCatalog
     private static int GetModuleSortRank(string moduleId) => moduleId switch
     {
         "timelines" => 0,
-        "timeline-skills" => 1,
-        _ => 2,
+        "duties" => 1,
+        "timeline-skills" => 2,
+        _ => 3,
     };
 
     public static bool TryParse(Stream stream, out UpdateVersionCatalog? catalog, out string? error)

@@ -12,7 +12,7 @@ internal static class UpdatePathRules
 
     public const int MaxAcrPackageNameLength = 64;
 
-    private static readonly string[] ManagedRoots = ["Core", "Resources", "TimelineSkills", "ACR", "Timelines"];
+    private static readonly string[] ManagedRoots = ["Core", "Resources", "TimelineSkills", "ACR", "Timelines", "Duties"];
 
     private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -43,6 +43,13 @@ internal static class UpdatePathRules
         "Serilog",
         "TerraFX",
     ];
+
+    // Duties/ 数据包只允许纯 JSON 与非编译 .cs 脚本，拒绝二进制/可执行文件。
+    private static readonly HashSet<string> AllowedDutiesExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".json",
+        ".cs",
+    };
 
     private static readonly HashSet<string> AllowedLoaderImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -182,6 +189,9 @@ internal static class UpdatePathRules
         if (normalizedPath.StartsWith("Timelines/", StringComparison.Ordinal))
             return "timelines";
 
+        if (normalizedPath.StartsWith("Duties/", StringComparison.Ordinal))
+            return "duties";
+
         return null;
     }
 
@@ -312,6 +322,31 @@ internal static class UpdatePathRules
         return true;
     }
 
+    // Duties 数据包只允许写 `Duties/<file>`，且限定纯 JSON 与非编译 .cs 脚本（禁止二进制/可执行载荷）。
+    public static bool TryValidateDutiesPath(string normalizedPath, out string? error)
+    {
+        error = null;
+
+        if (!normalizedPath.StartsWith("Duties/", StringComparison.Ordinal))
+            return true;
+
+        var remainder = normalizedPath["Duties/".Length..];
+        if (remainder.Length == 0 || remainder.EndsWith('/'))
+        {
+            error = $"Duties path '{normalizedPath}' must name a file under Duties/.";
+            return false;
+        }
+
+        var ext = Path.GetExtension(remainder);
+        if (!AllowedDutiesExtensions.Contains(ext))
+        {
+            error = $"Duties path '{normalizedPath}' must be a .json or .cs file.";
+            return false;
+        }
+
+        return true;
+    }
+
     public static bool IsForbiddenFile(string normalizedPath)
     {
         var fileName = normalizedPath[(normalizedPath.LastIndexOf('/') + 1)..];
@@ -321,6 +356,9 @@ internal static class UpdatePathRules
             if (fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
+
+        if (normalizedPath.StartsWith("Duties/", StringComparison.Ordinal))
+            return !TryValidateDutiesPath(normalizedPath, out _);
 
         if (!normalizedPath.StartsWith("ACR/", StringComparison.Ordinal))
             return false;

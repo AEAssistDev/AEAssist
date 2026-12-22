@@ -175,7 +175,9 @@ public sealed class BlueMageCombatRunTests
         var run = Run(world, 26_000, burstEnabled: false, aoeEnabled: false);
 
         Assert.DoesNotContain(run, a => a.ActualId is NightbloomId or SurpanakhaId or BreathOfMagicId or SeaShantyId or BeingMortalId);
-        Assert.Contains(run, a => a.ActualId is SharpenedKnifeId or SonicBoomId or WaterCannonId);
+        Assert.Contains(run, a => a.ActualId is SharpenedKnifeId or SonicBoomId or WaterCannonId
+            or 18305u or 34578u or 34576u or 34574u or 23265u);
+        Assert.Contains(run, a => a.ActualId is 11429u or 18325u);
     }
 
     [Fact]
@@ -1169,7 +1171,6 @@ public sealed class BlueMageCombatRunTests
             var configuration = App.Resolve<Configuration>();
             configuration.TargetSelector.Enabled = false;
             configuration.CombatRoutine.AutoMitigation = mitigate;
-            configuration.CombatRoutine.DisableAutoMitigationInHighEndDuty = false;
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
             host.MockFramework.TriggerFrame();

@@ -13,6 +13,11 @@ namespace AEAssist.ACR.NinjaAI;
 /// </summary>
 internal sealed class NinjaPolicy
 {
+    private NinjaCommands? _commands;
+
+    /// <summary>绑定本会话的命名命令实例，用于补发结印期间被延迟的命令。</summary>
+    internal void AttachCommands(NinjaCommands commands) => _commands = commands;
+
     internal const long ProcMarginMs = 250;
     internal const long BurstHoldWindowMs = 8_500;
     internal const long BurstHoldArriveThresholdMs = 600;
@@ -221,6 +226,13 @@ internal sealed class NinjaPolicy
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
+        }
+
+        // 结印/天地人期间被延迟的命名命令：解除后按原命令语义在第一个可提交窗口补发。
+        if (_commands is not null && _commands.TryConsumeDeferred(frame, out var deferredIntent, out var deferredRuleId))
+        {
+            matchedRuleId = deferredRuleId;
+            return ResolverResult.Execute(deferredIntent);
         }
 
         var adviceState = new AdviceEvalState(this, context, timeline, motion);
@@ -438,6 +450,15 @@ internal sealed class NinjaPolicy
             cachedRaidRemainingMs: ReadRaidBuffRemainingCached(frame, target?.ObjectId));
     }
 
+    internal static long EffectiveDowntimeInMs(ICombatFrame frame, AcrTimelineView? timeline, long timelineNowMs)
+    {
+        var timelineDowntime = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var hintDowntime = frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
+            ? hintMs
+            : long.MaxValue;
+        return Math.Min(timelineDowntime, hintDowntime);
+    }
+
     internal static long TimelineNowMs(ICombatFrame frame) =>
         frame.Encounter.InCombat == true && frame.Encounter.CombatElapsedMs is { } elapsed
             ? Math.Max(0L, elapsed)
@@ -489,17 +510,14 @@ internal sealed class NinjaPolicy
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
         StatusQuery.RemainingMs(frame, statusId);
 
-    internal static (byte Stacks, long RemainingMs) ReadRaiju(ICombatFrame frame)
-    {
-        var raiju = FrameQuery.Status(frame, frame.Player.ObjectId, RaijuReadyStatus);
-        var stacks = raiju is { RemainingMs: null or > 0 } ? raiju.Value.Stacks ?? 1 : (byte)0;
-        var remaining = raiju?.RemainingMs ?? 0;
-        return (stacks, remaining);
-    }
+    internal static (byte Stacks, long RemainingMs) ReadRaiju(ICombatFrame frame) =>
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, RaijuReadyStatus, out var stacks, out var remaining)
+            ? ((byte)Math.Clamp(stacks, 0, byte.MaxValue), remaining == long.MaxValue ? 0 : remaining)
+            : ((byte)0, 0L);
 
     internal static byte MudraStacks(ICombatFrame frame) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, MudraStatus) is { RemainingMs: null or > 0 } mudra
-            ? mudra.Stacks ?? 0
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, MudraStatus, out var stacks, out _, defaultStacks: 0)
+            ? (byte)Math.Clamp(stacks, 0, byte.MaxValue)
             : (byte)0;
 
     internal static bool HasPendingMudra(ICombatFrame frame)

@@ -8,9 +8,7 @@ public sealed class P07_P6Script : ITimelineJobScript
     {
         plan.Phases("p6");
 
-        plan.AllowBurstWindow("p6", 40381, 55381);
         plan.AllowBurstWindow("p6", 160381, 175381);
-        plan.AllowBurstWindow("p6", 218287, 226287);
         plan.HoldBurstWindow("p6", 241126, 245884);
 
         plan.OnMechanic("p6_32788_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
@@ -35,10 +33,6 @@ public sealed class P07_P6Script : ITimelineJobScript
             .Note("P6 代码：＊能＊（欧米茄致命AOE交雪仇）", "P6 Run: ****mi* (Omega Version) (Magical Raidwide / Lethal) - Reprisal (party mitigation)")
             .UseCommand("mit.party.reprisal")
             .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
-        plan.OnMechanic("p6_31746_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
-            .Note("P6 攻击（欧米茄前平A开复仇）", "P6 Attack (Magical Tankbuster / Medium) - Damnation (major personal mitigation) [6 hits]")
-            .UseCommand("mit.self.vengeance")
-            .Confirm("vengeance", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p6_33040_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P6 你好，远处世界（欧米茄运动会开原初的血气）", "P6 Hello, Distant World (Magical Tankbuster / High) - Bloodwhetting (personal mitigation & heal)")
             .UseCommand("mit.self.bloodwhetting");

@@ -10,8 +10,7 @@ public sealed class P07_P6Script : ITimelineJobScript
 
         plan.AllowBurstWindow("p6", 31_927, 46_927);
         plan.AllowBurstWindow("p6", 116_852, 124_852);
-        plan.AllowBurstWindow("p6", 151_927, 166_927);
-        plan.AllowBurstWindow("p6", 176_852, 184_852);
+        plan.AllowBurstWindow("p6", 151927, 158970);
 
         plan.OnMechanic("p6_27970_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P6 无尽轮回1（双龙息致命全团AOE交天眼通）", "P6 Akh Afah (Magical Raidwide / Lethal) - Tengentsu (personal mitigation)")
@@ -27,11 +26,6 @@ public sealed class P07_P6Script : ITimelineJobScript
             .Note("P6 无尽轮回2（双龙息致命全团AOE交天眼通）", "P6 Akh Afah (Magical Raidwide / Lethal) - Tengentsu (personal mitigation)")
             .UseCommand("mit.self.tengentsu")
             .Confirm("third-eye", timeoutMs: 4000, phaseBound: true);
-
-        plan.OnMechanic("p6_27946_5", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
-            .Note("P6 真龙爪击5（俯冲前物理平A交牵制）", "P6 Wyrmclaw (Physical Tankbuster / Low) - Feint (party physical mitigation)")
-            .UseCommand("mit.party.feint")
-            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
 
         plan.OnMechanic("p6_27967_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P6 圣力俯冲（双俯冲致命全团AOE交天眼通）", "P6 Cauterize (Magical Raidwide / Lethal) - Tengentsu (personal mitigation)")

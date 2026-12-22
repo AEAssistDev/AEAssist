@@ -8,9 +8,7 @@ public sealed class P07_P6Script : ITimelineJobScript
     {
         plan.Phases("p6");
 
-        plan.AllowBurstWindow("p6", 40_381, 55_381);
         plan.AllowBurstWindow("p6", 160_381, 175_381);
-        plan.AllowBurstWindow("p6", 218_287, 226_287);
         plan.HoldBurstWindow("p6", 241_126, 245_884);
 
         plan.OnMechanic("p6", "p6_32788_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
@@ -65,7 +63,7 @@ public sealed class P07_P6Script : ITimelineJobScript
             .Note("P6 太阳射线 #3（欧米茄后致命死刑叠石之心）", "P6 Solar Ray (Magical Tankbuster / Lethal) - Heart of Corundum (personal mitigation) [tank swap]")
             .UseCommand("mit.self.heart_of_corundum");
 
-        plan.OnMechanic("p6", "p6_32626_1", TimelineAnchor.Impact, leadMs: 3500, windowMs: 2000)
+        plan.OnMechanic("p6", "p6_32626_1", TimelineAnchor.Impact, leadMs: 4500, windowMs: 2000)
             .Note("P6 盲信（转场前上天前先挂雪仇覆盖AOE）", "P6 Blind Faith (Magical Raidwide / High) - Reprisal (party mitigation) [pre-intermission]")
             .UseCommand("mit.party.reprisal");
     }

@@ -10,9 +10,7 @@ public sealed class P07_P6Script : ITimelineJobScript
     {
         plan.Phases("p6");
 
-        plan.AllowBurstWindow("p6", 40381, 55381);
         plan.AllowBurstWindow("p6", 160381, 175381);
-        plan.AllowBurstWindow("p6", 218287, 226287);
         plan.HoldBurstWindow("p6", 241126, 245884);
 
         plan.OnMechanic("p6_32788_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
@@ -44,9 +42,6 @@ public sealed class P07_P6Script : ITimelineJobScript
             .Note("P5 代码：＊能＊（欧米茄）（致命AOE交雪仇）", "P5 Run: ****mi* (Omega Version) (Magical Raidwide / Lethal) - Reprisal (party mitigation)")
             .UseCommand("mit.party.reprisal")
             .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
-        plan.OnMechanic("p6_31746_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
-            .Note("P5 欧米茄 攻击（魔力充足时开启黑盾）", "P5 Attack (Magical Tankbuster / Medium) - The Blackest Night (poll until MP ready) [6 hits]")
-            .Poll(TryBlackestNight);
         plan.OnMechanic("p6_33040_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P5 欧米茄 你好远处世界（魔力充足时开启黑盾）", "P5 Hello, Distant World (Magical Tankbuster / High) - The Blackest Night (poll until MP ready)")
             .Poll(TryBlackestNight);

@@ -36,6 +36,7 @@ internal sealed class MachinistTracker
     private byte _lastOverheatStacks;
     private long _confirmedOverheatSequence;
     private AttemptId? _confirmedOverheatAttempt;
+    private long? _lastNormalGcdMs;
     private SelfBurstCadenceTracker _burstCadence;
     private MachinistTargetTrend _targetTrend;
     private bool _hasReassembleTrackAttempt;
@@ -45,6 +46,9 @@ internal sealed class MachinistTracker
 
     /// <summary>当前帧自身核心爆发节拍只读快照（零堆分配）。</summary>
     public SelfBurstCadenceSnapshot BurstCadence => _burstCadence.Snapshot;
+
+    /// <summary>最近采样到的非过热常规战技 GCD 时长（毫秒）。</summary>
+    public long? LastNormalGcdMs => _lastNormalGcdMs;
 
     /// <summary>最近两帧采样间隔（毫秒）。</summary>
     public long SampleGapMs => _sampleGapMs;
@@ -90,13 +94,16 @@ internal sealed class MachinistTracker
         {
             if (_combatStartSampledAtMs == long.MinValue)
                 _combatStartSampledAtMs = now;
+            if (frame.ExecutionWindow.GcdDurationMs is > MachinistJobFacts.BlazingGcdMs and <= MachinistJobFacts.BaseGcdMs and var gcdMs)
+                _lastNormalGcdMs = gcdMs;
         }
         else
         {
             _combatStartSampledAtMs = long.MinValue;
+            _lastNormalGcdMs = null;
         }
 
-        var overheatStacks = FrameQuery.Status(frame, frame.Player.ObjectId, MachinistJobFacts.OverheatedStatus)?.Stacks ?? 0;
+        var overheatStacks = (byte)StatusQuery.OwnedStacks(frame, frame.Player.ObjectId, MachinistJobFacts.OverheatedStatus);
         if (overheatStacks < _lastOverheatStacks
             || (overheatStacks >= MachinistJobFacts.OverheatStacks && _lastOverheatStacks == 0))
         {
@@ -227,7 +234,7 @@ internal sealed class MachinistTracker
 
     /// <summary>判断仅剩 1 层过热时是否已有第 5 发烈焰弹/自动弩在途，防止过热结束前多排队一发。</summary>
     public bool IsLastOverheatStackSpent(ICombatFrame frame) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, MachinistJobFacts.OverheatedStatus) is { Stacks: <= 1 }
+        StatusQuery.OwnedStacks(frame, frame.Player.ObjectId, MachinistJobFacts.OverheatedStatus) == 1
         && FrameQuery.TryFindLatestActiveAction(in frame, OverheatSpendKeys, OverheatSpendDebounceMs, out var latest)
         // 降到一层可能早于第四发的确认，同一次提交的确认序号虽更新，仍然只消耗一层。
         && latest.Sequence > _confirmedOverheatSequence && latest.AttemptId != _confirmedOverheatAttempt;
@@ -406,6 +413,7 @@ internal sealed class MachinistTracker
         _lastOverheatStacks = 0;
         _confirmedOverheatSequence = 0;
         _confirmedOverheatAttempt = null;
+        _lastNormalGcdMs = null;
         _burstCadence.Reset();
         ClearVolatileCombatMemory();
     }

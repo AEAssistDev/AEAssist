@@ -14,6 +14,7 @@ internal sealed class PriorityRequestFacade
     private readonly PriorityRequestQueue _priority = new(HistoryCapacity);
     private readonly HashSet<string> _namedCommands = new(StringComparer.Ordinal);
     private ActionIntent? _pendingUtility;
+    private SprintScheduleRequest? _pendingSprint;
 
     // 给 CombatScheduler 的帧内操作（Select / Expire / 提交后反馈 / 结算反馈）。
     // 这些是队列自己的 API，门面只是把它挂在自己名下，好让队列的所有权只有一处。
@@ -29,6 +30,13 @@ internal sealed class PriorityRequestFacade
     {
         get => _pendingUtility;
         set => _pendingUtility = value;
+    }
+
+    // 非阻塞疾跑预约项：按窗口与职业护栏异步织入，绝不阻塞下游减伤/防击退/GCD；提交、过期或换 scope 后清空。
+    public SprintScheduleRequest? PendingSprint
+    {
+        get => _pendingSprint;
+        set => _pendingSprint = value;
     }
 
     public bool HasCommand(string name) => _namedCommands.Contains(name);
@@ -47,14 +55,15 @@ internal sealed class PriorityRequestFacade
     public void ClearQueue(PriorityRequestHistoryState state, ContractErrorCode code, long nowMs)
         => _priority.Clear(state, code, nowMs);
 
-    public int CancelBySourceKind(InvocationKind sourceKind, long nowMs)
-        => _priority.CancelBySourceKind(sourceKind, nowMs);
+    public int CancelBySourceKind(InvocationKind sourceKind, long nowMs, long createdBeforeMs = long.MaxValue)
+        => _priority.CancelBySourceKind(sourceKind, nowMs, createdBeforeMs);
 
     // 卸载 publication：队列、命令名、待提交的 utility 一起清——旧包的东西一个都不留。
     public void UnloadPublication(PriorityRequestHistoryState state, ContractErrorCode code, long nowMs)
     {
         _namedCommands.Clear();
         _pendingUtility = null;
+        _pendingSprint = null;
         _priority.Clear(state, code, nowMs);
     }
 

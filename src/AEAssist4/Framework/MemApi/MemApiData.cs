@@ -21,7 +21,9 @@ internal sealed class MemApiData : IMemApiData
     private readonly Dictionary<uint, bool> _omnidirectionalByBaseId = new(64);
     private readonly Dictionary<JobId, IReadOnlyList<JobActionInfo>> _jobActionsByJob = new();
     private readonly Dictionary<uint, ActionTargetInfo?> _actionTargetInfoCache = new();
+    private readonly Dictionary<uint, ActionGeometryInfo?> _actionGeometryCache = new();
     private IReadOnlyList<PotionItemInfo>? _potionItems;
+    private IReadOnlyList<StatusTextInfo>? _statusTexts;
     private HashSet<(uint BaseId, uint NameId)>? _huntMarks;
     private bool _huntMarksLoaded;
 
@@ -62,6 +64,29 @@ internal sealed class MemApiData : IMemApiData
 
     public bool? GetStatusCanDispel(uint statusId) =>
         _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.CanDispel : null;
+
+    // 状态说明只在这里读一次：目标选择器据此推断「未持有某状态则免伤」之类的通用限制。
+    public IReadOnlyList<StatusTextInfo> GetStatusTexts()
+    {
+        if (_statusTexts is not null)
+            return _statusTexts;
+        if (_dataManager.GameData?.GetExcelSheet<Status>() is not { } sheet)
+        {
+            _statusTexts = [];
+            return _statusTexts;
+        }
+
+        var list = new List<StatusTextInfo>(sheet.Count);
+        foreach (var row in sheet)
+        {
+            var name = row.Name.ToString();
+            if (name.Length == 0)
+                continue;
+            list.Add(new StatusTextInfo(row.RowId, name, row.Description.ToString(), row.Icon));
+        }
+        _statusTexts = list;
+        return list;
+    }
 
     public bool? IsHuntMark(uint baseId, uint nameId)
     {
@@ -230,6 +255,35 @@ internal sealed class MemApiData : IMemApiData
             : null;
         _actionTargetInfoCache[actionId] = info;
         return info;
+    }
+
+    public bool TryGetActionGeometry(uint actionId, out ActionGeometryInfo info)
+    {
+        if (actionId == 0)
+        {
+            info = default;
+            return false;
+        }
+
+        if (_actionGeometryCache.TryGetValue(actionId, out var cached))
+        {
+            info = cached ?? default;
+            return cached.HasValue;
+        }
+
+        ActionGeometryInfo? resolved = _dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>() is { } sheet
+            && sheet.TryGetRow(actionId, out var row)
+            ? new ActionGeometryInfo(
+                CastType: row.CastType,
+                EffectRange: row.EffectRange,
+                XAxisModifier: row.XAxisModifier,
+                Range: row.Range,
+                TargetArea: row.TargetArea,
+                OmenId: (ushort)row.Omen.RowId)
+            : null;
+        _actionGeometryCache[actionId] = resolved;
+        info = resolved ?? default;
+        return resolved.HasValue;
     }
 
     private static ActionTargetInfo CreateTargetInfo(in global::Lumina.Excel.Sheets.Action row) => new(

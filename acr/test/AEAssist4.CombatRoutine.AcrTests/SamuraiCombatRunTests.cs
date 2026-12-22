@@ -387,6 +387,21 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
+    public void AoeDisabledAtFiveYalmsStillUsesIkishotenAndKeepsAoeSkillsDisabled()
+    {
+        var attempts = RunWithFrames(World(enemies: 1, distance: 4.5f), 10_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == IkishotenId);
+        Assert.Contains(attempts, a => a.ActualId == MeikyoShisuiId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is FukoId or MangetsuId or OkaId
+            or TenkaGokenId or TendoGokenId or KaeshiGokenId or TendoKaeshiGokenId or KyutenId or GurenId);
+    }
+
+    [Fact]
     public void OutsideMeleeUsesEnpiFallback()
     {
         var world = World(distance: 12f);
@@ -995,6 +1010,51 @@ public sealed class SamuraiCombatRunTests
         };
         Assert.Equal(ResolverOutcome.Execute, gcd(resumedFrame, emptyCtx).Outcome);
         Assert.Equal(ResolverOutcome.Execute, ogcd(resumedFrame, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void HostDamageDashMaxRangeLimitsGyotenOutOfMeleeUntilWithinRange()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+        ActionStateSnapshot GyotenOnlyStates(ActionStateSnapshot state) =>
+            state.CanonicalId is IkishotenId or MeikyoShisuiId or SeneiId or GurenId
+                or ZanshinId or ShohaId or HagakureId or ShintenId or KyutenId
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : state;
+
+        var outOfMelee = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(15, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 8f,
+            moving: false,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: GyotenOnlyStates);
+        Assert.Equal("gyoten", ogcd(outOfMelee, emptyCtx).Intent.ActionKey.Value);
+
+        // 宿主下发 3 码上限后，8 码外的离战晓天被拦下；近战位内的爆发尾窗倾泻仍可用。
+        Assert.Equal(ResolverOutcome.NoDecision,
+            ogcd(outOfMelee with { DamageDashMaxRangeYalms = 3f }, emptyCtx).Outcome);
+
+        var burstTailInMelee = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(15, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 2.5f,
+            moving: false,
+            isBoss: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, 141 /* Battle Voice */, 2, 1_500, 1)
+            ],
+            actionOverride: GyotenOnlyStates) with { DamageDashMaxRangeYalms = 3f };
+        Assert.Equal("gyoten", ogcd(burstTailInMelee, emptyCtx).Intent.ActionKey.Value);
     }
 
     [Fact]
@@ -1883,6 +1943,66 @@ public sealed class SamuraiCombatRunTests
         var result = gcd(frame, ctx);
         Assert.Equal(ResolverOutcome.Execute, result.Outcome);
         Assert.Equal(expectedActionKey, result.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DisengageTwoSenWithTendoPreservesTendoAndDualBossMultiDotsHiganbanaAndWorldHintsDowntimeSkipsDot()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 单目标 4.5y 脱离近战且持天道 + 2 闪时，不得烧掉天道去打单目标天道五剑/天下五剑。
+        var disengageTendoFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None),
+            distance: 4.5f,
+            isBoss: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.TendoStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId is KaeshiGokenId or KaeshiSetsugekkaId
+                or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId or KaeshiNamikiriId or OgiNamikiriId
+                ? s with { IsUsable = false }
+                : s);
+        var disengageResult = gcd(disengageTendoFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, disengageResult.Outcome);
+        Assert.NotEqual("tendo-goken", disengageResult.Intent.ActionKey.Value);
+        Assert.NotEqual("tenka-goken", disengageResult.Intent.ActionKey.Value);
+
+        // 2. 双 Boss 4.5y 范围内主目标已挂彼岸花且持有 1 闪（非明镜止水）时，自动给 6y 内副 Boss 补 1200 威力彼岸花。
+        const ulong secondBossId = Enemy + 1;
+        var dualBossFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.Getsu, SamuraiKaeshi.None),
+            distance: 4.5f,
+            isBoss: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(Enemy, HiganbanaStatus, 1, 45_000, 1)
+            ],
+            actionOverride: HiganbanaOnlyStates);
+        var primaryBoss = dualBossFrame.Entities.Span[0];
+        var offBoss = primaryBoss with { ObjectId = secondBossId, DataId = (uint)secondBossId, PositionYalms = new Vector3(-4.5f, 0f, 0f) };
+        dualBossFrame = dualBossFrame with { Entities = new[] { primaryBoss, offBoss } };
+        var multiDotResult = gcd(dualBossFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, multiDotResult.Outcome);
+        Assert.Equal("higanbana", multiDotResult.Intent.ActionKey.Value);
+        Assert.Equal(ActionTargetKind.ObjectId, multiDotResult.Intent.Target.Kind);
+        Assert.Equal(secondBossId, multiDotResult.Intent.Target.Value);
+
+        // 3. WorldHints 指示 3s 后停手时，即使无时间轴也跳过 60s 彼岸花。
+        var downtimeHintFrame = dualBossFrame with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 3_000 }
+        };
+        var downtimeResult = gcd(downtimeHintFrame, ctx);
+        Assert.NotEqual("higanbana", downtimeResult.Intent.ActionKey.Value);
     }
 
     private static FrozenRotation FreezeSamuraiRotation()

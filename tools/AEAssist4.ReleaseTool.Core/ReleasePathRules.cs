@@ -75,6 +75,20 @@ public static class ReleasePathRules
             }
         }
 
+        if (path.StartsWith("Duties/", StringComparison.Ordinal))
+        {
+            const string dutiesPrefix = "Duties/";
+            if (path.Length <= dutiesPrefix.Length || path.EndsWith('/'))
+                return $"Duties path '{path}' must name a file under Duties/.";
+
+            var dutiesExt = Path.GetExtension(path);
+            if (!string.Equals(dutiesExt, ".json", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(dutiesExt, ".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"Duties path '{path}' must be a .json or .cs file.";
+            }
+        }
+
         var fileName = path[(path.LastIndexOf('/') + 1)..];
         if (IsForbiddenLoaderFile(fileName))
             return $"bundle must not contain loader assembly '{fileName}'";
@@ -200,6 +214,8 @@ public static class ReleasePathRules
         // 只有官方 _baseline 仓库随发布包分发；第三方仓库目录各自管理，不进清单。
         if (path.StartsWith("Timelines/_baseline/", StringComparison.Ordinal))
             return "timelines";
+        if (path.StartsWith("Duties/", StringComparison.Ordinal))
+            return "duties";
         if (path.StartsWith("Loader/", StringComparison.Ordinal))
             return "loader";
         return null;
@@ -212,6 +228,7 @@ public static class ReleasePathRules
         "timeline-skills" => "TimelineSkills/",
         "acr" => "ACR/",
         "timelines" => "Timelines/",
+        "duties" => "Duties/",
         "loader" => "Loader/",
         _ => null,
     };

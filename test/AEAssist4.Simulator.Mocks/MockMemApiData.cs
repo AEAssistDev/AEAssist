@@ -172,5 +172,14 @@ public sealed class MockMemApiData : IMemApiData
     public string? GetItemName(uint itemId) =>
         Items.TryGetValue(itemId, out var name) ? name : null;
 
+    private readonly Dictionary<uint, ActionGeometryInfo> _actionGeometries = new();
+
+    /// <summary>在模拟环境中注册指定动作的几何元数据，供机制求解器与测试查询。</summary>
+    public void SetActionGeometry(uint actionId, ActionGeometryInfo info) =>
+        _actionGeometries[actionId] = info;
+
+    public bool TryGetActionGeometry(uint actionId, out ActionGeometryInfo info) =>
+        _actionGeometries.TryGetValue(actionId, out info);
+
     public IReadOnlyList<PotionItemInfo> GetPotionItems() => Potions;
 }

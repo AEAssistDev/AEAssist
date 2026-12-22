@@ -982,6 +982,28 @@ internal sealed partial class RotationPanel
         });
         UiTooltip.ForLast(App.Loc("combat.policy_target_switch_ms_hint")); // 目标切换延迟说明及推荐值
 
+        var damageDashRole = _combatRoutine.Snapshot.LastFrame.Player.Role;
+        var damageDashRange = _configuration.CombatRoutine.EffectiveDamageDashMaxRangeYalms(damageDashRole);
+        UiLayout.Width(200f, () =>
+        {
+            if (UiInput.SliderFloat(App.Loc("combat.damage_dash_max_range"), ref damageDashRange, 0f,
+                    CombatRoutineSettings.MaximumDamageDashMaxRangeYalms, "%.1f")) // 自动突进伤害技能距离上限（雅尔姆）
+            {
+                _configuration.CombatRoutine.DamageDashMaxRangeYalms = damageDashRange;
+                SaveConfiguration();
+            }
+        });
+        UiTooltip.ForLast(App.Loc("combat.damage_dash_max_range_hint")); // 自动突进伤害技能距离上限说明
+        UiLayout.SameLine(() =>
+        {
+            if (ScaledButton.Draw($"{App.Loc("combat.damage_dash_max_range_reset")}##combat-damage-dash-range-reset")) // 恢复默认
+            {
+                _configuration.CombatRoutine.DamageDashMaxRangeYalms = null;
+                SaveConfiguration();
+            }
+            UiTooltip.ForLast(App.Loc("combat.damage_dash_max_range_reset_hint")); // 恢复按职业默认值说明
+        });
+
         using (UiLayout.WithItemWidth(200f))
             UiSelect.Combo(App.Loc("combat.duty_mode.label"), StatusCapsule.DutyModeOptionLabel(_combatRoutine.DutyMode), _drawDutyModeOptions); // 副本模式
         UiTooltip.ForLast(App.Loc("combat.duty_mode.tip")); // 自动：按当前副本识别高难或日常（含木人讨伐歼灭战）；也可手动强制指定。
@@ -1014,22 +1036,6 @@ internal sealed partial class RotationPanel
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Burst));
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Aoe));
         DrawFrameworkToggle(FrameworkCombatToggle.AutoInterrupt);
-
-        var disableAutoMitHighEnd = _configuration.CombatRoutine.DisableAutoMitigationInHighEndDuty;
-        if (ConfigCheckbox.Draw(App.Loc("combat.disable_auto_mitigation_in_high_end"), ref disableAutoMitHighEnd)) // 高难副本内禁用自动减伤
-        {
-            _configuration.CombatRoutine.DisableAutoMitigationInHighEndDuty = disableAutoMitHighEnd;
-            SaveConfiguration();
-        }
-        UiTooltip.ForLast(App.Loc("combat.disable_auto_mitigation_in_high_end_hint")); // 高难副本中自动跳过自保、团减与死刑减伤，避免打乱团队减伤轴。
-
-        var disableAutoInterruptHighEnd = _configuration.CombatRoutine.DisableAutoInterruptInHighEndDuty;
-        if (ConfigCheckbox.Draw(App.Loc("actions.disable_auto_interrupt_in_high_end"), ref disableAutoInterruptHighEnd)) // 高难副本内禁用自动打断读条
-        {
-            _configuration.CombatRoutine.DisableAutoInterruptInHighEndDuty = disableAutoInterruptHighEnd;
-            SaveConfiguration();
-        }
-        UiTooltip.ForLast(App.Loc("actions.disable_auto_interrupt_in_high_end_hint")); // 高难副本中自动跳过打断读条，避免与团队打断分工冲突。
     }
 
     private void DrawDutyModeOptions()

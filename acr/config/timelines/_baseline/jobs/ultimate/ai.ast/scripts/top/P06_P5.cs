@@ -8,7 +8,7 @@ public sealed class P06_P5Script : ITimelineJobScript
     {
         plan.Phases("p5");
 
-        plan.AllowBurstWindow("p5", 19301, 38705);
+        plan.AllowBurstWindow("p5", 19301, 24605);
 
         plan.OnMechanic("p5_33196_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P5 德尔塔·开场太阳射线（双T死刑交擢升）", "P5 Solar Ray (Magical Tankbuster / Lethal) - Exaltation (single-target mitigation) [opener, tank swap]")
@@ -17,11 +17,6 @@ public sealed class P06_P5Script : ITimelineJobScript
 
         plan.OnMechanic("p5_31489_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P5 德尔塔·第二段太阳射线（双T死刑交天星交错）", "P5 Solar Ray (Magical Tankbuster / Lethal) - Celestial Intersection (single-target shield) [tank swap]")
-            .UseCommand("mit.ally.celestial_intersection")
-            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
-
-        plan.OnMechanic("p5_31745_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
-            .Note("P5 德尔塔·射线后平A死刑（交天星交错第二层）", "P5 Attack (Physical Tankbuster / High) - Celestial Intersection (single-target shield) [tank swap]")
             .UseCommand("mit.ally.celestial_intersection")
             .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
 

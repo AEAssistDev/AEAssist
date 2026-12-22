@@ -23,6 +23,9 @@ public interface IMemApiData
     /// <summary>读取状态是否可驱散，来源未提供时返回 null。</summary>
     bool? GetStatusCanDispel(uint statusId) => null;
 
+    /// <summary>列出状态表里带名称的全部状态（客户端当前语言），供按说明文本推断机制规则；来源未提供时返回空表。</summary>
+    IReadOnlyList<StatusTextInfo> GetStatusTexts() => [];
+
     /// <summary>按战斗 NPC 的 BaseId 和 NameId 查询精英狩猎表，来源未提供时返回 null。</summary>
     bool? IsHuntMark(uint baseId, uint nameId) => null;
 
@@ -50,6 +53,13 @@ public interface IMemApiData
 
     /// <summary>读取指定动作的目标兼容性与冷却组类型信息，未找到时返回 null。</summary>
     ActionTargetInfo? GetActionTargetInfo(uint actionId) => null;
+
+    /// <summary>读取动作的几何形状与范围参数（Lumina <c>Action</c> 的 <c>CastType</c>/<c>EffectRange</c>/<c>XAxisModifier</c>）；未找到时返回 false。</summary>
+    bool TryGetActionGeometry(uint actionId, out ActionGeometryInfo info)
+    {
+        info = default;
+        return false;
+    }
 }
 
 /// <summary>职业可用技能摘要（供自定义热键技能选择器使用）。</summary>
@@ -67,6 +77,9 @@ public readonly record struct JobActionInfo(
     bool CanTargetAlly,
     bool CanTargetDead);
 
+/// <summary>状态表的一行文本摘要：状态 id、名称、说明原文与图标 id。</summary>
+public readonly record struct StatusTextInfo(uint StatusId, string Name, string Description, uint Icon);
+
 /// <summary>动作的目标兼容性与 GCD 判定摘要。</summary>
 public readonly record struct ActionTargetInfo(
     bool IsGcd,
@@ -76,6 +89,15 @@ public readonly record struct ActionTargetInfo(
     bool CanTargetParty,
     bool CanTargetAlly,
     bool CanTargetDead);
+
+/// <summary>动作的几何形状与范围参数（来自 Lumina <c>Action</c> 表）。</summary>
+public readonly record struct ActionGeometryInfo(
+    byte CastType,
+    byte EffectRange,
+    byte XAxisModifier,
+    sbyte Range = 0,
+    bool TargetArea = false,
+    ushort OmenId = 0);
 
 // 用于判断仅能抵御某种伤害的技能能否生效。
 public enum ActionDamageType : byte

@@ -240,6 +240,8 @@ internal static class ViperMicroRollout
         var comboDur = (state.BaseGcdMs * 34L) / 10L;
         if (state.RaidRemainingMs > 0)
             return state.RaidRemainingMs >= reawakenDur + comboDur;
+        if (state.RaidExpectedInMs <= comboDur + 2_000)
+            return false;
 
         return true;
     }
@@ -329,10 +331,7 @@ internal static class ViperMicroRollout
             && minBuffMs >= 10_000
             && !comboNearFinish
             && !ireReadyWithoutOvercap
-            && (state.RattlingCoilStacks >= 2
-                || state.ReawakenedMs > 0
-                || state.ReadyToReawakenMs > 0
-                || state.SerpentsIreCdMs >= 100_000))
+            && state.RattlingCoilStacks >= 2)
         {
             return true;
         }

@@ -7,8 +7,8 @@
 ## 会话启动（先读）
 
 1. 本文件常驻上下文；**子目录 `AGENTS.md` 不会自动加载**。改动或深入分析前先取整条规则链（根除外）：
-   `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/rules.ps1 <文件或目录> [...]`（`-List` 列全部）。
-2. 按「任务入口」直达，不从目录树盲扫；改完用 `.agents/scripts/verify.ps1` 验证，不默认跑整 `.sln`。
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/rules.ps1 <文件或目录> [...]`（`-List` 列全部）；Linux/云端用 `node .agents/scripts/rules.mjs <文件或目录> [...]`（`--list` 列全部）。
+2. 按「任务入口」直达，不从目录树盲扫；改完用 `.agents/scripts/verify.ps1`（Linux/云端用 `node .agents/scripts/verify.mjs`）验证，不默认跑整 `.sln`。
 
 ## 工具规程（Windows PowerShell 5.1）
 
@@ -27,10 +27,11 @@
 | ACR 契约、帧数据、作者 UI | `src/AEAssist4.CombatRoutine.Contracts/`、`docs/combat-routine-package-authoring.md` |
 | 游戏内存、动作读写 | `src/AEAssist4/Framework/MemApi/`（唯一接触 ClientStructs 处） |
 | 自动选敌 | `src/AEAssist4/Modules/TargetSelector/`、`docs/target-selector.md` |
+| 机制避险 / 副本流程 / 统一运动 | `src/AEAssist4.Mechanics/AGENTS.md`、`src/AEAssist4.DutyFlow/AGENTS.md`、`data/duties/AGENTS.md`、`docs/mechanics-and-dutyflow.md`、`tools/AEAssist4.DutyDataGen`、`tools/AEAssist4.CombatReplay`、`tools/AEAssist4.Studio`（`open-studio.bat`） |
 | 新增职业 / 职业事实 | `docs/simulation-add-a-job.md`、`docs/contracts/jobs.md`、`src/AEAssist4.Jobs/<Job>/` |
 | 某职业循环 | `acr/src/AEAssist.ACR.<Job>AI/`、`acr/docs/ai-acr/<job>-baseline.md` |
 | 诗人 AI 决策、调参、评估 | `acr/docs/ai-acr/README.md`；skill `bard-eval` |
-| 时间轴（副本机制轴 / 职业对策轴 schema v4、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Timeline.Scripting/` |
+| 时间轴（副本机制轴 / 职业对策轴 schema v4、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Scripting/` |
 | FFLogs 数据下载与分析 | skill `fflogs-cn-data` |
 | 模拟世界、离线模拟器、UI 自动化 | `test/AEAssist4.Simulation/`、`test/AEAssist4.Simulator/`、`docs/combat-routine-simulator-fixtures.md`、`docs/imgui-ui-automation.md` |
 | 界面风格、控件、动效（浮岛风格） | skill `aeassist-ui-islands`；`docs/ui-islands.md`、`src/AEAssist4.ImGuiEx/AGENTS.md` |
@@ -44,14 +45,12 @@
 ## 验证
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 按 git 改动增量构建 + 跑对应测试
-#   -Scope host|acr|all   -Project <目录>   -Class <全限定类名>   -Method <全限定方法名>   -NoTest
-#   -Fast                 跳 `[Trait("suite","slow")]`（23 策略基准 + Timeline L4/Studio 重例，省约 25%）
-#   -AllTests             关闭“仅改单职业定义收窄为 *<Job>*Tests”
-#   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release/Rebuild；默认 -Tier quick，配 -Configuration Release 跑 -Tier std）
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 增量构建+测试（Linux: node .agents/scripts/verify.mjs）
+#   -Scope host|acr|all   -Project <目录>   -Class <类名>   -Method <方法名>   -NoTest
+#   -Fast 跳 suite=slow（省约 25%）  -AllTests 关单职业收窄  -Full 门禁 = gate-run.ps1
 ```
 
-屏幕输出 ≤40 行，日志落 `artifacts/agent-logs/`；改 `Directory.Build.props`/`.editorconfig`/Analyzers 自动升为 `all`。`.agents/scripts/run-tests.ps1` 按耗时分片（默认 8 片，xunit v3）并隔离重试并发失败（`-Dll <dll> -Class <类名> [-Shards N]`）。
+日志落 `artifacts/agent-logs/`，屏幕 ≤40 行；改 `Directory.Build.props`/`.editorconfig`/Analyzers 升为 `all`。分片 runner：`.agents/scripts/run-tests.ps1 -Dll <dll> -Class <类名> [-Shards N]`（Linux：`node .agents/scripts/run-tests.mjs --dll <dll> [--class <类名>] [--shards N]`）。
 
 ## 宿主工程
 
@@ -60,10 +59,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 | `src/AEAssist4` | 宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
 | `src/AEAssist4.Loader` | Dalamud 入口，零 Core 编译依赖；反射调 `CoreEntry.Initialize` 并将 Core 装入可回收 ALC，含启动期 `Updater/`。 |
 | `src/AEAssist4.ImGuiEx` | 浮岛控件、布局、主题、动效与 UI 自动化探针，不引用 Core；详见其 `AGENTS.md`。 |
-| `src/AEAssist4.Analyzers` | 13 条诊断（`AEAS0001`–`AEAS0004`、`AEAS0006`–`AEAS0014`，已移除 `AEAS0005`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册，`AEAS0007` 并入 `ModuleStartupGenerator`）。 |
+| `src/AEAssist4.Analyzers` | 14 条诊断（`AEAS0001`–`AEAS0004`、`AEAS0006`–`AEAS0015`，已移除 `AEAS0005`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册，`AEAS0007` 并入 `ModuleStartupGenerator`）。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口/版本握手、作者 UI、命令、宿主能力、帧快照、时间轴及 API schema。 |
 | `src/AEAssist4.Jobs` | 内置职业事实纯库：`IJobDefinition`、`JobCatalog`、23 职业目录与 `Simulation/`/`Client/`。 |
-| `src/AEAssist4.Timeline.Scripting` | 时间轴 `scripts[]` 的 Roslyn 动态编译、`TimelineScriptEntryAnalyzer` 入口校验与可回收 ALC。 |
+| `src/AEAssist4.Scripting` | 统一 Roslyn 动态编译、SemanticModel 安全扫描、负缓存与可回收 ALC（含时间轴 `scripts[]` 编译与计划提取）。 |
+| `src/AEAssist4.Mechanics` | 通用机制避险、声明式 JSON 引擎、分阶段槽位求解与惰性后台求解宿主纯库（零 Dalamud/Roslyn/Core）。 |
+| `src/AEAssist4.DutyFlow` | 通用副本流程状态机、进退本编排、战备确认与防卡死看门狗纯库（零 Dalamud/Core/Mechanics）。 |
 | `test/AEAssist4.Simulation` | 零 Dalamud/Lumina 依赖的模拟战斗世界，由虚拟时钟推进，回填帧并应答动作。 |
 | `test/AEAssist4.Simulator.Mocks` | Dalamud/MemApi 离线替身、`WorldGameObject` 与 `SimulatorEnvironment`。 |
 | `test/AEAssist4.Simulator` | 离线模拟器 WinExe 壳，支持 `--smoke` / `--combat-smoke` / `--headless-smoke` / `--ui-test`。 |
@@ -76,7 +77,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## 构建
 
-输出统一落 `Output\`（关闭 TFM/RID 子目录）。`Output/<Config>/` 含 `AEAssist4/`（Loader，Core 在 `Core/`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`OssRelease/`（`manifest.json` + `version.json` 描述全量版本，含 `Loader/` + `Core/` + `TimelineSkills/` + `Timelines/_baseline/`，不含 `ACR/`）、`Simulator/`，日志在 `Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建运行须显式带 `-p:Platform=x64`）。
+`Output/` 下按 `<Config>` 放 `AEAssist4/`（Loader，Core 在 `Core/`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`Duties/`（自 `data/duties/` staging）、`OssRelease/`（不含 `ACR/`）、`Simulator/`，日志 `Log/`，工具 `Output/Tools/`。配置 `Debug`/`Release`，固定 `-p:Platform=x64`。
 
 ```powershell
 .\build-release.bat     # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease → Timelines staging → zip
@@ -90,9 +91,10 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 
 ## 环境要求
 
-.NET 10 SDK；Node ≥ 20；FFXIV + XIVLauncherCN（dev DLL 在 `%AppData%\XIVLauncherCN\addon\Hooks\dev\`）；Windows 10+ x64。
+.NET 10 SDK；Node ≥ 20；Windows 10+ x64 + XIVLauncherCN（`%AppData%\XIVLauncherCN\addon\Hooks\dev\`）。
 
-macOS（社群实测，main 不承诺支持）：Apple Silicon + XIV on Mac 可构建，`Directory.Build.props` 的 `DalamudDevPath` 需改为 `$(HOME)/Library/Application Support/XIV on Mac/dalamud/Hooks/<版本>/`（MSBuild 不展开 `~`），构建加 `-p:EnableWindowsTargeting=true`，ACR 另加 `-p:GenerateTimelineApiDocs=false`；步骤与限制见 README「macOS 开发指引」。
+- **Linux / 云端无头**：`bash tools/setup-linux-env.sh`（自动安装 `.NET 10`/`p7zip-full`、拉取 `artifacts/dalamud-dev/` 并 restore；`.agents/environment.json` 自动触发）或 `node tools/setup-dalamud-dev.mjs [--region cn|global]`，再构建 `AEAssist4.Headless.slnf` 或跑 `node .agents/scripts/verify.mjs`（CI 见 `.github/workflows/linux-headless.yml` 与 `.devcontainer/devcontainer.json`）。
+- **macOS**（社群实测）：`DalamudDevPath` 改为 `$(HOME)/Library/Application Support/XIV on Mac/dalamud/Hooks/<版本>/`，加 `-p:EnableWindowsTargeting=true`（ACR 另加 `-p:GenerateTimelineApiDocs=false`）；详见 README。
 
 ## 提交与更新日志
 
@@ -122,7 +124,7 @@ macOS（社群实测，main 不承诺支持）：Apple Silicon + XIV on Mac 可�
 
 ## 目录与命名空间错位
 
-1. `Modules/` 不入命名空间：`CombatRoutine` → `AEAssist4.CombatRoutine`、`Home` → `AEAssist4.Home`、`Actions` → `AEAssist4.Actions`、`TargetSelector` → `AEAssist4.TargetSelector`。
+1. `Modules/` 不入命名空间：`CombatRoutine` → `AEAssist4.CombatRoutine`、`Home` → `AEAssist4.Home`、`Actions` → `AEAssist4.Actions`、`TargetSelector` → `AEAssist4.TargetSelector`、`Mechanics` → `AEAssist4.Mechanics`、`DutyFlow` → `AEAssist4.DutyFlow`、`Movement` → `AEAssist4.Movement`。
 2. `AEAssist4.CombatRoutine.Contracts` 命名空间同名，但程序集独立且不引用 Core。
 3. `Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.NativeActionKind`（Action/Item/Potion）已消歧，无需再别名。
 4. `Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用 `AEAssist4.Framework.MemApi`，区分接口层与适配层须看类型名。

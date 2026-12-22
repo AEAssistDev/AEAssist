@@ -20,6 +20,7 @@ $CoreSrc = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\Core"
 $LoaderSrc = Join-Path $RepoRoot "Output\$Configuration\AEAssist4"
 $TimelineSkillsSrc = Join-Path $RepoRoot "Output\$Configuration\TimelineSkills"
 $TimelinesSrc = Join-Path $RepoRoot "acr\config\timelines\_baseline"
+$DutiesSrc = Join-Path $RepoRoot "data\duties"
 $LoaderManifestPath = Join-Path $LoaderSrc "AEAssist4.Loader.json"
 $ContractVersionSource = Join-Path $RepoRoot "src\AEAssist4.CombatRoutine.Contracts\Identity\PackageIdentity.cs"
 $VersionFile = if ([string]::IsNullOrWhiteSpace($env:AEAssistVersionFile)) { Join-Path $RepoRoot "version.json" } else { $env:AEAssistVersionFile }
@@ -40,6 +41,10 @@ if (-not (Test-Path (Join-Path $TimelinesSrc "timeline-repo.json"))) {
     throw "Official baseline timeline repository not found: $TimelinesSrc. Expected timeline-repo.json under acr/config/timelines/_baseline."
 }
 
+if (-not (Test-Path (Join-Path $DutiesSrc "manifest.json"))) {
+    throw "Declarative duty data repository not found: $DutiesSrc. Expected manifest.json under data/duties."
+}
+
 if (Test-Path $OutDir) {
     Remove-Item -Recurse -Force $OutDir
 }
@@ -49,7 +54,8 @@ $CoreDest = Join-Path $OutDir "Core"
 $LoaderDest = Join-Path $OutDir "Loader"
 $TimelineSkillsDest = Join-Path $OutDir "TimelineSkills"
 $TimelinesDest = Join-Path $OutDir "Timelines\_baseline"
-New-Item -ItemType Directory -Force -Path $CoreDest, $LoaderDest, $TimelineSkillsDest, $TimelinesDest | Out-Null
+$DutiesDest = Join-Path $OutDir "Duties"
+New-Item -ItemType Directory -Force -Path $CoreDest, $LoaderDest, $TimelineSkillsDest, $TimelinesDest, $DutiesDest | Out-Null
 
 # 0. Stage Loader self-update payload (`Loader/`, never mixed into `files[]` for legacy compatibility).
 foreach ($loaderRel in @("AEAssist4.Loader.dll", "AEAssist4.Loader.json")) {
@@ -141,18 +147,41 @@ if ($JobCount -lt 1) {
     Write-Warning "Official baseline timeline repository ships encounters only (no *.job.json under jobs/)."
 }
 
+# 3b. Stage declarative duty data (`Duties/`, skipping temporary `.cache` and `*.tmp-*` files).
+$DutiesSrcFull = (Resolve-Path $DutiesSrc).Path
+Get-ChildItem -Path $DutiesSrcFull -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($DutiesSrcFull.Length).TrimStart('\', '/')
+    $segments = $rel -split '[\\/]'
+    if (@($segments | Where-Object { $_ -eq ".cache" }).Count -gt 0) {
+        return
+    }
+    if ($_.Name -like "*.tmp-*") {
+        return
+    }
+    $destPath = Join-Path $DutiesDest $rel
+    $destDir = Split-Path -Parent $destPath
+    if (-not (Test-Path $destDir)) {
+        New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+    }
+    Copy-Item -Path $_.FullName -Destination $destPath -Force
+}
+
 # 4. Pre-upload hygiene and contract assertions.
 $RequiredFiles = @(
     "Core\AEAssist4.dll",
     "Core\AEAssist4.CombatRoutine.Contracts.dll",
     "Core\AEAssist4.Jobs.dll",
+    "Core\AEAssist4.Mechanics.dll",
+    "Core\AEAssist4.DutyFlow.dll",
+    "Core\AEAssist4.Scripting.dll",
     "Core\pack-combat-logs.bat",
     "Loader\AEAssist4.Loader.dll",
     "Loader\AEAssist4.Loader.json",
     "TimelineSkills\open-studio.bat",
     "TimelineSkills\cli\AEAssist4.Timeline.Validator.dll",
     "Timelines\_baseline\timeline-repo.json",
-    "Timelines\_baseline\i18n\game-dict.json"
+    "Timelines\_baseline\i18n\game-dict.json",
+    "Duties\manifest.json"
 )
 foreach ($req in $RequiredFiles) {
     $reqPath = Join-Path $OutDir $req
@@ -271,6 +300,8 @@ try {
                 "timeline-skills"
             } elseif ($relPosix.StartsWith("Timelines/", [System.StringComparison]::Ordinal)) {
                 "timelines"
+            } elseif ($relPosix.StartsWith("Duties/", [System.StringComparison]::Ordinal)) {
+                "duties"
             } else {
                 "other"
             }
@@ -321,6 +352,7 @@ try {
 # 可选内容包：默认带官方时间轴数据，时间轴创作 CLI 默认按需安装；体积/文件数由清单直接统计。
 $OptionalModuleDefaults = [ordered]@{
     "timelines"       = @{ displayKey = "updater.optional.timelines"; defaultSelected = $true }
+    "duties"          = @{ displayKey = "updater.optional.duties"; defaultSelected = $true }
     "timeline-skills" = @{ displayKey = "updater.optional.timelineSkills"; defaultSelected = $false }
 }
 
@@ -359,4 +391,4 @@ $ManifestPath = Join-Path $OutDirFull "manifest.json"
 
 $TotalBytes = ($StagedFiles | Measure-Object -Property Length -Sum).Sum
 $TotalMB = [math]::Round($TotalBytes / 1MB, 2)
-Write-Host ("OK   packaged OssRelease -> {0} ({1} content + {2} loader files, {3} MB, includes Core + Loader + TimelineSkills + Timelines)" -f $OutDirFull, $FileEntries.Count, $LoaderFileEntries.Count, $TotalMB)
+Write-Host ("OK   packaged OssRelease -> {0} ({1} content + {2} loader files, {3} MB, includes Core + Loader + TimelineSkills + Timelines + Duties)" -f $OutDirFull, $FileEntries.Count, $LoaderFileEntries.Count, $TotalMB)

@@ -157,7 +157,10 @@ internal readonly ref struct MachinistContext
     public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, MachinistSettings.DungeonSaveBurst, true);
     public bool WildfireBossOnly => SettingQuery.ReadBoolOrDefault(CallbackContext, MachinistSettings.WildfireBossOnly, false);
 
-    public long NormalGcdMs => Math.Max(MachinistJobFacts.BaseGcdMs, Frame.ExecutionWindow.GcdDurationMs ?? 0);
+    public long NormalGcdMs =>
+        Frame.ExecutionWindow.GcdDurationMs is > MachinistJobFacts.BlazingGcdMs and var duration
+            ? duration
+            : (Tracker.LastNormalGcdMs ?? MachinistJobFacts.BaseGcdMs);
     public long NextGcdMs => Math.Max(0L, ForecastMs ?? Frame.ExecutionWindow.GcdRemainingMs ?? 0);
     public long OgcdNextGcdMs => Frame.ExecutionWindow.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
     public long TimingMarginMs => (Frame.ExecutionWindow.EstimatedLatencyMs ?? 0) + (Frame.ExecutionWindow.SafetyMarginMs ?? 0);
@@ -511,11 +514,30 @@ internal readonly ref struct MachinistContext
 
     public bool PoolForWildfire => ReserveForNextWildfire && !DeferWildfire;
 
-    // 钻头前瞻与野火共用配对条件。仅实际插入时要求当前有可用插槽。
+    private bool HoldWildfireForSupport
+    {
+        get
+        {
+            var support = SupportWindow;
+            var waitMs = support.TimeToNextSupportMs;
+            var maxWaitMs = (long)Math.Round(MachinistTuning.Active.BuffDriftWaitMaxMs);
+            return support.HasPartyCoordination
+                && (Timeline.HasBurstWindows || BurstClock.HasOpenedBurst)
+                && !support.InSupportWindow
+                && waitMs > 0
+                && waitMs <= maxWaitMs
+                && waitMs + DowntimeWildfireMinMs < TargetRemainingMs
+                && (!FreeHeat || FreeHeatRemainingMs > waitMs + NormalGcdMs)
+                && !IsLastWildfireOpportunity
+                && MachinistBurstForecast.Allows(in this, EffectiveNowMs + waitMs);
+        }
+    }
+
+    // 等团辅只推迟新野火的提交，不解除钻头前瞻的资源保护，也不推迟已交野火的配对。
     public bool CanPrepareWildfire => CanHeat && !OgcdFullMetal && WildfireReady && !WildfireUp;
 
     public bool PairWithWildfire =>
-        CanPrepareWildfire && Frame.ExecutionWindow.GcdRemainingMs is > 0
+        CanPrepareWildfire && !HoldWildfireForSupport && Frame.ExecutionWindow.GcdRemainingMs is > 0
         && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2 || Frame.ExecutionWindow.SecondHalfOpen)
         && HasHeatForWildfirePair;
 
@@ -678,7 +700,9 @@ internal readonly ref struct MachinistContext
         return atMs;
     }
 
-    public bool LastWildfireWeave
+    public bool LastWildfireWeave => IsLastWildfireOpportunity && CanSubmitWildfire;
+
+    private bool IsLastWildfireOpportunity
     {
         get
         {
@@ -689,15 +713,12 @@ internal readonly ref struct MachinistContext
             // 目标要撑到野火结算，允许窗只需覆盖提交帧。窗尾本身已经不能提交。
             var delayMs = NextWeaveDelayMs(forWildfire: true);
             var nowMs = TimelineNowMs;
-            return (remainingMs < DowntimeWildfireMinMs + delayMs
-                    || Timeline.CurrentAllowedBurstEndMs(nowMs) <= nowMs + delayMs)
-                && CanSubmitWildfire;
+            return remainingMs < DowntimeWildfireMinMs + delayMs
+                || Timeline.CurrentAllowedBurstEndMs(nowMs) <= nowMs + delayMs;
         }
     }
 
-    internal long NextNormalGcdDurationMs =>
-        Frame.ExecutionWindow.GcdDurationMs is > MachinistJobFacts.BlazingGcdMs and var measured
-            ? measured : MachinistJobFacts.BaseGcdMs;
+    internal long NextNormalGcdDurationMs => NormalGcdMs;
 
     public bool CanWeaveAfterNormalGcd => NextNormalGcdDurationMs > TwoLockBudgetMs;
 
@@ -849,11 +870,31 @@ internal readonly ref struct MachinistContext
         }
     }
 
-    public bool NeedsChargeDrain =>
-        CanStandaloneHeatNow
+    public bool NeedsChargeDrain => CanStandaloneHeatNow
         && PickOverheatGcd(in this, OgcdNextGcdMs) == MachinistActions.HeatShot
-        && ((RawFirstReady && ShouldDrainBeforeOverheat(FirstCharge))
-            || (RawSecondReady && ShouldDrainBeforeOverheat(SecondCharge)));
+        && ChargeDrainWeaves > 0;
+
+    private int ChargeDrainWeaves
+    {
+        get
+        {
+            var first = RawFirstReady;
+            var second = RawSecondReady;
+            if (!first && !second)
+                return 0;
+
+            var count = (first ? Math.Max(0, (FirstCharge?.CurrentCharges ?? 0) - 1) : 0)
+                + (second ? Math.Max(0, (SecondCharge?.CurrentCharges ?? 0) - 1) : 0);
+            if (count > 0)
+                return count;
+
+            // 单层也可能在五发期间回满。清这一层同样占用插槽，必须纳入跨拍留热判断。
+            return ShouldPrepareChargeShots(
+                ChargeShotForSimulation(FirstCharge, MachinistActions.Gauss),
+                ChargeShotForSimulation(SecondCharge, MachinistActions.Ricochet),
+                OgcdNextGcdMs + TimingMarginMs) ? 1 : 0;
+        }
+    }
 
     public bool WillStandaloneHeat
     {
@@ -862,13 +903,10 @@ internal readonly ref struct MachinistContext
             if (!CanStandaloneHeatNow || PickOverheatGcd(in this, OgcdNextGcdMs) != MachinistActions.HeatShot)
                 return false;
 
-            var drainFirst = RawFirstReady && ShouldDrainBeforeOverheat(FirstCharge);
-            var drainSecond = RawSecondReady && ShouldDrainBeforeOverheat(SecondCharge);
-            if (!drainFirst && !drainSecond)
+            var drainWeaves = ChargeDrainWeaves;
+            if (drainWeaves == 0)
                 return true;
 
-            var drainWeaves = (drainFirst ? Math.Max(1, (FirstCharge!.Value.CurrentCharges ?? 2) - 1) : 0)
-                + (drainSecond ? Math.Max(1, (SecondCharge!.Value.CurrentCharges ?? 2) - 1) : 0);
             var window = Frame.ExecutionWindow;
             var weaveLockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
             var unlockMs = AtSample(weaveLockMs);

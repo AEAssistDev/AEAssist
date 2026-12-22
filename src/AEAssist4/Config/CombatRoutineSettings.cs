@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.Config;
 
@@ -20,6 +21,9 @@ public sealed class CombatRoutineSettings
     internal const float DefaultBossModKnockbackLeadSeconds = 3.0f;
     internal const float MinimumBossModLeadSeconds = 0.8f;
     internal const float MaximumBossModLeadSeconds = 10.0f;
+    internal const float DefaultDamageDashMaxRangeYalms = 5.0f;
+    internal const float MeleeDamageDashRangeMarginYalms = 2.0f;
+    internal const float MaximumDamageDashMaxRangeYalms = 30.0f;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
     // 旧配置没有职业信息，仅在对应职业尚未手选时作为兼容候选。
@@ -49,6 +53,8 @@ public sealed class CombatRoutineSettings
     public float? BossModKnockbackLeadSeconds { get; set; }
     // 在手动热栏插队与自定义热键提交前，按 BossModReborn 校验位移技能落点是否安全。
     public bool BossModManualDashSafety { get; set; }
+    // 有伤害的目标突进技能自动释放时允许的最大位移距离（雅尔姆）；0 表示不限制，未设置时使用默认值 3。
+    public float? DamageDashMaxRangeYalms { get; set; }
     // 通过 BossModReborn 当前预设的「移动至指定身位」模块驱动自动身位（官方版 BMR 不读取 AE4 身位广播时使用）。
     public bool BossModPresetPositionalBridge { get; set; }
     private HashSet<uint> _bossModSkipDashSafetyActionIds = [];
@@ -78,8 +84,6 @@ public sealed class CombatRoutineSettings
     }
     // 控制职业循环的副本读条减伤和自动防护。
     public bool AutoMitigation { get; set; }
-    // 高难副本中默认禁用自动减伤（避免干扰团队减伤轴）；关闭后在高难副本内照常生效。
-    public bool DisableAutoMitigationInHighEndDuty { get; set; } = true;
     // 副本战斗模式覆盖：自动识别、强制日常或强制高难。
     public CombatDutyMode DutyMode { get; set; } = CombatDutyMode.Auto;
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
@@ -96,16 +100,12 @@ public sealed class CombatRoutineSettings
     public bool AutoPeloton { get; set; }
     // 在副本战斗中收到 BMR 击退预测时自动使用亲疏自行或沉稳咏唱。
     public bool AutoAntiKnockback { get; set; }
-    // 高难副本中默认禁用自动防击退（避免机制需要吃击退时误交防击退）；关闭后在高难副本内照常生效。
-    public bool DisableAutoAntiKnockbackInHighEndDuty { get; set; } = true;
     // 近战职业在非全向目标的身位技能前，仅在 GCD 末段插槽且当前站位未满足背/侧身位时自动使用真北。
     public bool AutoTrueNorth { get; set; } = true;
     // 在 PvE 战斗内外维持坦克盾姿。
     public bool AutoTankStance { get; set; }
     // 在 PvE 战斗中按当前职能自动使用伤头（远敏）或插言（坦克）打断敌人的可打断读条。
     public bool AutoInterrupt { get; set; } = true;
-    // 高难副本中默认禁用自动打断读条（避免与团队打断分工冲突）；关闭后在高难副本内照常生效。
-    public bool DisableAutoInterruptInHighEndDuty { get; set; } = true;
     // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）；H1 按小队列表从上到下，H2 从下到上。
     public bool AutoCleanse { get; set; } = true;
     // 行尸走肉保护（总控，默认关闭的 opt-in）：暗骑处于待触发「行尸走肉」（810）时，
@@ -167,6 +167,20 @@ public sealed class CombatRoutineSettings
     internal long EffectiveBossModRaidwideLeadMs => (long)Math.Round(EffectiveBossModRaidwideLeadSeconds * 1000f);
     internal long EffectiveBossModTankbusterLeadMs => (long)Math.Round(EffectiveBossModTankbusterLeadSeconds * 1000f);
     internal long EffectiveBossModKnockbackLeadMs => (long)Math.Round(EffectiveBossModKnockbackLeadSeconds * 1000f);
+    // 自动突进伤害技能距离上限：显式配置优先（0 表示不限制）；未设置时按职业基础攻击射程（坦克/近战 3 码 + 2 码容差 = 5，其余 25，未知按 5）。
+    internal float EffectiveDamageDashMaxRangeYalms(JobRole? role)
+    {
+        if (DamageDashMaxRangeYalms is { } configured)
+            return float.IsFinite(configured)
+                ? Math.Clamp(configured, 0f, MaximumDamageDashMaxRangeYalms)
+                : 0f;
+        var roleRange = role is { } value ? JobRangeFacts.AttackRange(value) : 0f;
+        if (roleRange <= 0f)
+            return DefaultDamageDashMaxRangeYalms;
+        return role is JobRole.Tank or JobRole.MeleeDps
+            ? roleRange + MeleeDamageDashRangeMarginYalms
+            : roleRange;
+    }
 
     private static float ClampBossModLead(float? configured, float fallback)
     {
@@ -186,15 +200,6 @@ public sealed class CombatRoutineSettings
     internal AcrSelectionMode EffectiveNormalAcrSelectionMode => Enum.IsDefined(NormalAcrSelectionMode)
         ? NormalAcrSelectionMode
         : AcrSelectionMode.Preferred;
-
-    internal bool IsAutoMitigationEffective(bool? isHighEndDuty) =>
-        AutoMitigation && !(DisableAutoMitigationInHighEndDuty && isHighEndDuty == true);
-
-    internal bool IsAutoAntiKnockbackEffective(bool? isHighEndDuty) =>
-        AutoAntiKnockback && !(DisableAutoAntiKnockbackInHighEndDuty && isHighEndDuty == true);
-
-    internal bool IsAutoInterruptEffective(bool? isHighEndDuty) =>
-        AutoInterrupt && !(DisableAutoInterruptInHighEndDuty && isHighEndDuty == true);
 
     internal bool IsDashSafetySkipped(uint actionId) => _bossModSkipDashSafetyActionIds.Contains(actionId);
 

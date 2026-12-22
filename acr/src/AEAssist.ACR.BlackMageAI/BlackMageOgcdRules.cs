@@ -9,6 +9,7 @@ namespace AEAssist.ACR.BlackMageAI;
 internal static class BlackMageOgcdRules
 {
     private const long TargetLostTransposeDebounceMs = 1_500;
+    internal const string TransposeStarSpiritRuleId = "blm.ogcd.transpose-star-spirit";
 
     /// <summary>自顶向下求值的静态 oGCD 优先级规则表。</summary>
     public static readonly PriorityRule<BlackMageContext>[] Rules =
@@ -17,12 +18,20 @@ internal static class BlackMageOgcdRules
         new("blm.ogcd.manafont", ManafontRule),
         new("blm.ogcd.transpose-endgame", TransposeEndgame),
         new("blm.ogcd.transpose-aoe", TransposeAoe),
+        new("blm.ogcd.transpose-before-manafont", TransposeBeforeManafont),
+        new("blm.ogcd.transpose-ice-entry", TransposeIceEntry),
+        new("blm.ogcd.precast-instant-before-despair", PrecastInstantBeforeDespair),
+        new("blm.ogcd.star-spirit-triplecast-setup", StarSpiritTriplecastSetup),
+        new(TransposeStarSpiritRuleId, TransposeStarSpirit),
+        new("blm.ogcd.star-spirit-instant", StarSpiritInstant),
+        new("blm.ogcd.transpose-instant-fire-iii", TransposeInstantFireIII),
+        new("blm.ogcd.swiftcast-ice-blizzard-iii", SwiftcastIceBlizzardIII),
+        new("blm.ogcd.transpose-firestarter", TransposeFirestarter),
         new("blm.ogcd.ley-lines", LeyLinesRule),
         new("blm.ogcd.amplifier", AmplifierRule),
         new("blm.ogcd.triplecast", TriplecastRule),
         new("blm.ogcd.potion", BurstPotion),
         new("blm.ogcd.swiftcast", SwiftcastRule),
-        new("blm.ogcd.transpose-firestarter", TransposeFirestarter),
         new("blm.ogcd.transpose-low-level", TransposeLowLevel),
     ];
 
@@ -58,11 +67,15 @@ internal static class BlackMageOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 1. 魔泉：星极火耗尽魔力且不覆盖 6 层星极魂时立即补满 10000 MP + 3 灵极心 + 悖论 + 云砧；副本残血小怪保留。
-    private static ResolverResult ManafontRule(in BlackMageContext ctx) =>
-        ctx.HasTarget && ctx.InCombat && ctx.CanUseManafontNow
-            ? SelfOgcd(Manafont, allowIdle: true)
-            : ResolverResult.NoDecision;
+    // 1. 魔泉：星极火耗尽魔力且不覆盖 6 层星极魂时立即补满 10000 MP + 3 灵极心 + 悖论 + 云砧；无插槽时优先打无损瞬发开窗防卡 GCD。
+    private static ResolverResult ManafontRule(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget || !ctx.InCombat || !ctx.CanUseManafontNow)
+            return ResolverResult.NoDecision;
+
+        var allowIdle = !ctx.HasZeroClipManafontFiller;
+        return SelfOgcd(Manafont, allowIdle: allowIdle);
+    }
 
     // 1.2. 终战/停手最后 5–6 GCD 微搜索要求星灵移位抢出瞬发悖论或火苗爆炎。
     private static ResolverResult TransposeEndgame(in BlackMageContext ctx)
@@ -83,14 +96,305 @@ internal static class BlackMageOgcdRules
             : ResolverResult.NoDecision;
     }
 
-    // 1.5. 群体/2 目标灵极冰 III 就绪时，用星灵移位切入星极火 I 直打核爆 + 耀星（优于火二/炎）。
-    private static ResolverResult TransposeAoe(in BlackMageContext ctx) =>
-        ctx.ShouldAoETranspose
-        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
+    // 1.5. 群体/2 目标灵极冰 III 就绪时，用星灵移位切入星极火 I 直打核爆 + 耀星（2T 无插槽时让位给瞬发填充避免 600ms IdleOgcd 卡 GCD）。
+    private static ResolverResult TransposeAoe(in BlackMageContext ctx)
+    {
+        if (!ctx.ShouldAoETranspose
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs))
+            return ResolverResult.NoDecision;
+
+        var allowIdle = !(ctx.Cleave2 && !ctx.Aoe && !ctx.Frame.ExecutionWindow.CanSubmitOgcd && ctx.HasZeroClipCleaveTransposeFiller);
+        return SelfOgcd(Transpose, allowIdle: allowIdle);
+    }
+
+    // 1.6. 魔泉将好（约 1.5–4.5 GCD）时跳过冰三+冰四：星灵移位切灵极冰 I 吃冰悖论与瞬发填充，再切回星极火 I 衔接魔泉。
+    internal static ResolverResult TransposeBeforeManafont(in BlackMageContext ctx)
+    {
+        if (PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
+            || !ctx.Ready(Transpose))
+            return ResolverResult.NoDecision;
+
+        // 从星极火 III 切入灵极冰 I（必须在零卡顿织入窗内）。
+        if (ctx.ShouldEnterBeforeManafontMiniIce && ctx.Frame.ExecutionWindow.CanSubmitOgcd)
+            return SelfOgcd(Transpose, allowIdle: false);
+
+        // 在灵极冰 I 迷你冰阶段打完冰悖论且魔泉已就绪或 1 GCD 内就绪时，切回星极火 I 衔接魔泉。
+        if (ctx.InBeforeManafontMiniIce && !ctx.Gauge.IsParadoxActive)
+        {
+            var mfCd = ctx.ManafontCooldownMs;
+            var canBridgeInAf = (ctx.Firestarter || ctx.Gauge.PolyglotStacks > 0) && mfCd <= ctx.GcdMs + 1_200L;
+            if (mfCd <= 1_200L || canBridgeInAf)
+            {
+                var hasUiFiller = ctx.Gauge.PolyglotStacks > 0
+                    || (ctx.Thunderhead && !ctx.DotBlacklisted && !ctx.SkipDotForDyingTrash && ctx.DotRemainingMs <= 10_000);
+                var allowIdle = mfCd <= 1_200L && !hasUiFiller;
+                return SelfOgcd(Transpose, allowIdle: allowIdle);
+            }
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 1.7. 7.58 标准单体进冰：火末绝望后先插即刻/三连再插星灵移位切灵极冰 I 打瞬发 UI1 冰三（+87p，绝不无瞬发裸读 3.5s 冰三）。
+    private static ResolverResult TransposeIceEntry(in BlackMageContext ctx)
+    {
+        if (ctx.Level < FlareStarLevel
+            || !ctx.CanEnterIceViaTranspose
+            || !ctx.Frame.ExecutionWindow.CanSubmitOgcd)
+            return ResolverResult.NoDecision;
+
+        if (ctx.InstantReady)
+            return SelfOgcd(Transpose, allowIdle: false);
+
+        if (ctx.Frame.ExecutionWindow.RemainingWeaveCapacity < 2)
+            return ResolverResult.NoDecision;
+
+        // 避免在多连发通晓爆发期提前浪费即刻（10s 持续）。
+        if (ctx.InHighBuff && ctx.Gauge.PolyglotStacks >= 2)
+            return ResolverResult.NoDecision;
+
+        if (IsSwiftcastReady(in ctx))
+            return SelfOgcd(Swiftcast, allowIdle: false);
+
+        if (IsTriplecastReady(in ctx))
+            return SelfOgcd(Triplecast, allowIdle: false);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 1.6. 单体火相尾：下一发确为冰封 III 且有现成或可织入的瞬发时，先用星灵移位进冰（避开星极火 III 的 30% 冰伤惩罚）。
+    private static ResolverResult TransposeStarSpirit(in BlackMageContext ctx)
+    {
+        if (!CanStartStarSpirit(in ctx))
+            return ResolverResult.NoDecision;
+
+        return NextGcdIsBlizzardIII(in ctx)
             ? SelfOgcd(Transpose, allowIdle: true)
             : ResolverResult.NoDecision;
+    }
 
-    // 2. 黑魔纹：开场或团辅窗口/不溢出 2 层充能时释放，停手/终战前与 4 人本 Boss 极残血保留；副本小怪站定且健康波次才开启。
+    internal static bool CanStartStarSpirit(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.AoeOrCleave
+            || ctx.Level < BlizzardIIILevel
+            || !ctx.Gauge.InAstralFire
+            || ctx.Gauge.AstralFireStacks < ElementStackCap
+            || ctx.ShouldWaitForManafont
+            || ctx.ShouldBridgeShortManafontInFire
+            || ctx.ShouldEnterBeforeManafontMiniIce
+            || ctx.IsUntimedDungeonBossFinish
+            || (ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying)
+            || ctx.ElementTransitionPending
+            || ctx.TransposePending
+            || ctx.StarSpiritEntryActive
+            || !StarSpiritInstantAvailable(in ctx)
+            || !ctx.Ready(Transpose)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs))
+        {
+            return false;
+        }
+
+        return !BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState);
+    }
+
+    // 1.55. 100 级：在星极火悖论后的双插窗口提前开即刻/三连。悖论与绝望均为瞬发、不消耗瞬发 buff，
+    // 绝望后只需织入星灵移位即可瞬发冰封 III，把第二个织入槽位让给黑魔纹/详述/爆发药等 oGCD。
+    private static ResolverResult PrecastInstantBeforeDespair(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.AoeOrCleave
+            || ctx.Level < FlareStarLevel
+            || !ctx.Gauge.InAstralFire
+            || ctx.Gauge.AstralFireStacks < ElementStackCap
+            || ctx.Gauge.IsParadoxActive
+            || ctx.Mp is not { } mp
+            || mp < DespairMinMp
+            || mp >= ctx.NextFireIVCost
+            || ctx.InstantReady
+            || ctx.ElementTransitionPending
+            || ctx.TransposePending
+            || ctx.ShouldWaitForManafont
+            || ManafontLikelyAfterDespair(in ctx)
+            || !ctx.Ready(Transpose)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
+            || BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState)
+            || !NextGcdIs(in ctx, Despair))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (IsSwiftcastReady(in ctx))
+            return SelfOgcd(Swiftcast);
+        if (IsTriplecastReady(in ctx))
+            return SelfOgcd(Triplecast);
+        return ResolverResult.NoDecision;
+    }
+
+    // 100 级即刻/三连任一可覆盖；66–99 级仅在三连可用/生效时进入（三连同时覆盖冰三、冰四与回火的一档火三）。
+    private static bool StarSpiritInstantAvailable(in BlackMageContext ctx)
+    {
+        if (ctx.Level >= FlareStarLevel)
+            return ctx.InstantReady || IsSwiftcastReady(in ctx) || IsTriplecastReady(in ctx);
+        if (ctx.Level >= TriplecastLevel)
+            return ctx.TriplecastActive || IsTriplecastReady(in ctx);
+        return false;
+    }
+
+    // 1.65. 90–99 级：悖论后以三连让绝望变为瞬发，随后才能无卡顿地织入星灵移位与瞬发冰封 III。
+    private static ResolverResult StarSpiritTriplecastSetup(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.AoeOrCleave
+            || ctx.Level < ParadoxLevel
+            || ctx.Level >= FlareStarLevel
+            || !ctx.Gauge.InAstralFire
+            || ctx.Gauge.AstralFireStacks < ElementStackCap
+            || ctx.Gauge.IsParadoxActive
+            || ctx.Mp is not { } mp
+            || mp < DespairMinMp
+            || mp >= ctx.NextFireIVCost
+            || ctx.InstantReady
+            || ctx.ElementTransitionPending
+            || ctx.TransposePending
+            || ctx.ShouldWaitForManafont
+            || ManafontLikelyAfterDespair(in ctx)
+            || !IsTriplecastReady(in ctx)
+            || BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return NextGcdIs(in ctx, Despair) ? SelfOgcd(Triplecast) : ResolverResult.NoDecision;
+    }
+
+    private static bool ManafontLikelyAfterDespair(in BlackMageContext ctx) =>
+        ctx.Level >= ManafontLevel
+        && ctx.Ready(Manafont)
+        && ctx.FightRemainingMs > 4_000
+        && !ctx.OgcdDowntimeImminent
+        && !(ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying);
+
+    // 1.68. 冰相 III 就绪且自身已有瞬发（三连剩余段数或即刻）但无火苗时，先星灵移位进星极火 I 再用瞬发爆炎拿到 1.4 倍威力。
+    private static ResolverResult TransposeInstantFireIII(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.Aoe
+            || ctx.Level < FireIIILevel
+            || ctx.Level < TransposeLevel
+            || !ctx.Gauge.InUmbralIce
+            || !ctx.IceReadyToLeave
+            || ctx.Firestarter
+            || !ctx.InstantReady
+            || (ctx.Level >= ParadoxLevel && ctx.Gauge.IsParadoxActive)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
+            || !ctx.Ready(Transpose))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return SelfOgcd(Transpose);
+    }
+
+    // 1.7. 星灵进冰已提交：在瞬发状态落地前优先织入即刻（首选）或三连，供下一发瞬发冰封 III 使用。
+    private static ResolverResult StarSpiritInstant(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || !ctx.StarSpiritEntryActive
+            || ctx.InstantReady
+            || ctx.TransposePending)
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var waitingForTranspose = ctx.Gauge.InAstralFire && ctx.Gauge.AstralFireStacks >= ElementStackCap;
+        var waitingForIce = ctx.Gauge.InUmbralIce && ctx.Gauge.UmbralIceStacks < ElementStackCap;
+        if (!waitingForTranspose && !waitingForIce)
+            return ResolverResult.NoDecision;
+
+        if (ctx.Level >= FlareStarLevel)
+        {
+            if (IsSwiftcastReady(in ctx))
+                return SelfOgcd(Swiftcast, allowIdle: true);
+            if (IsTriplecastReady(in ctx))
+                return SelfOgcd(Triplecast, allowIdle: true);
+        }
+        else
+        {
+            if (IsTriplecastReady(in ctx))
+                return SelfOgcd(Triplecast, allowIdle: true);
+            if (IsSwiftcastReady(in ctx))
+                return SelfOgcd(Swiftcast, allowIdle: true);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static bool NextGcdIsBlizzardIII(in BlackMageContext ctx) => NextGcdIs(in ctx, BlizzardIII);
+
+    // 1.69. 35–57 级冰相回蓝：用即刻冰封 III 替换冰结 I，补满魔力的同时多拿到约 110 点威力。
+    private static ResolverResult SwiftcastIceBlizzardIII(in BlackMageContext ctx)
+    {
+        if (!CanUseSwiftcastIceBlizzardIII(in ctx))
+            return ResolverResult.NoDecision;
+
+        return NextGcdIs(in ctx, Blizzard)
+            ? SelfOgcd(Swiftcast, allowIdle: true)
+            : ResolverResult.NoDecision;
+    }
+
+    internal static bool CanUseSwiftcastIceBlizzardIII(in BlackMageContext ctx) =>
+        ctx.HasTarget
+        && ctx.InCombat
+        && !ctx.PrecombatEngaging
+        && !ctx.Aoe
+        && ctx.Level >= BlizzardIIILevel
+        && ctx.Level < BlizzardIVLevel
+        && ctx.Gauge.InUmbralIce
+        && ctx.Gauge.UmbralIceStacks >= ElementStackCap
+        && ctx.EffectiveIceMp < 9_000
+        && !ctx.IceMpPending
+        && !ctx.InstantReady
+        && !ctx.TransposePending
+        && !ctx.ElementTransitionPending
+        && IsSwiftcastReady(in ctx)
+        && !BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState);
+
+    private static bool NextGcdIs(in BlackMageContext ctx, ActionCatalogEntry action)
+    {
+        var next = ctx.Policy.ForecastGcd(
+            ctx.Frame,
+            ctx.Target,
+            ctx.CircleHits,
+            GcdEvalMode.ForecastConstrained,
+            ctx.ResolverContext,
+            ignoreWorldMaxCastTime: false,
+            out _);
+        return next.Outcome == ResolverOutcome.Execute && next.Intent.ActionKey == action.Key;
+    }
+
+    // 实际放纹和预判穿插窗口共用同一组道中条件。
+    private static bool CanPlaceDungeonLeyLines(in BlackMageContext ctx, long capGuardMs)
+    {
+        var action = FrameQuery.Action(ctx.Frame, LeyLines.Key);
+        var chargeReady = (action?.MaximumCharges ?? 1) < 2
+            || (action?.CurrentCharges ?? 0) >= 2
+            || WillCap(ctx.Frame, LeyLines, capGuardMs);
+        return chargeReady && ctx.TrackerSnapshot.IsSettled(ctx.Frame, 1_500)
+            && ctx.CircleHits >= 3 && ctx.Policy.HasHealthyLeyLinesPack(ctx.Frame, ctx.Target);
+    }
+
+    // 2. 黑魔纹：开场或团辅窗口/不溢出 2 层充能时释放（允许在 UI3 爆发窗/准备泄通晓时提前铺纹打破 2m 冰相锁死）。
     private static ResolverResult LeyLinesRule(in BlackMageContext ctx)
     {
         var minLeyLinesWindowMs = Math.Max(10_000L, ctx.GcdMs * 4L);
@@ -106,15 +410,26 @@ internal static class BlackMageOgcdRules
             || ctx.TimelineBurstHold
             || ctx.NextDowntimeInMs <= minLeyLinesWindowMs
             || ctx.FightRemainingMs <= minLeyLinesWindowMs
-            || !ctx.Gauge.InAstralFire
-            || !(ctx.HasFireCastAhead || ctx.Mp >= DespairMinMp || (ctx.Level >= FlareStarLevel && ctx.Gauge.AstralSoulStacks >= AstralSoulCap))
             || !ctx.Ready(LeyLines))
         {
             return ResolverResult.NoDecision;
         }
 
+        ref readonly var tune = ref BlackMageTuning.Active;
+        var capGuardMs = (long)Math.Round(tune.LeyLinesCapGuardMs);
+        var endFightDumpMs = (long)Math.Round(tune.LeyLinesEndFightDumpMs);
+        var inFireWithWork = ctx.Gauge.InAstralFire
+            && (ctx.HasFireCastAhead || ctx.Mp >= DespairMinMp || (ctx.Level >= FlareStarLevel && ctx.Gauge.AstralSoulStacks >= AstralSoulCap));
+        var inIceForBurst = ctx.Gauge.InUmbralIce
+            && !ctx.IsDungeonTrash
+            && (ctx.InHighBuff || ctx.InBurstOpenPhase || WillCap(ctx.Frame, LeyLines, capGuardMs) || ctx.FightRemainingMs <= endFightDumpMs)
+            && (ctx.Gauge.UmbralIceStacks >= ElementStackCap || ctx.IceReadyToLeave || ctx.Gauge.PolyglotStacks >= 2);
+        if (!inFireWithWork && !inIceForBurst)
+            return ResolverResult.NoDecision;
+
         // 开场首轮刚入火尚未打出炽炎时（AS=0）：让位给详述与三连咏唱双插，解放后续 3 发瞬发炽炎无损织入黑魔纹与爆发药。
         if (ctx.IsFreshBurstOpen
+            && ctx.Gauge.InAstralFire
             && ctx.Gauge.AstralSoulStacks == 0
             && !ctx.TriplecastActive
             && !ctx.AoeOrCleave
@@ -124,26 +439,18 @@ internal static class BlackMageOgcdRules
             return ResolverResult.NoDecision;
         }
 
-        ref readonly var tune = ref BlackMageTuning.Active;
-        var capGuardMs = (long)Math.Round(tune.LeyLinesCapGuardMs);
         bool llOpen;
         if (ctx.IsDungeonTrash && ctx.SaveBurst)
         {
-            var llAction = FrameQuery.Action(ctx.Frame, LeyLines.Key);
-            var chargeReady = (llAction?.MaximumCharges ?? 1) < 2
-                || (llAction?.CurrentCharges ?? 0) >= 2
-                || WillCap(ctx.Frame, LeyLines, capGuardMs);
-            llOpen = ctx.TrackerSnapshot.IsSettled(ctx.Frame, 1_500)
-                && ctx.CircleHits >= 3
-                && ctx.PackAvgHpPercent >= 45
-                && chargeReady;
+            llOpen = CanPlaceDungeonLeyLines(in ctx, capGuardMs);
         }
         else
         {
             var llAction = FrameQuery.Action(ctx.Frame, LeyLines.Key);
             var nextChargeMs = llAction?.NextChargeRemainingMs ?? 0;
             var nextBurstInMs = NextBurstStartInMs(in ctx);
-            var freshFirePhase = BlackMageMicroRollout.EstimateUsefulFireGcdsRemaining(ctx.MiniState) >= (int)Math.Round(tune.LeyLinesMinUsefulFireGcds);
+            var freshFirePhase = ctx.Gauge.InAstralFire
+                && BlackMageMicroRollout.EstimateUsefulFireGcdsRemaining(ctx.MiniState) >= (int)Math.Round(tune.LeyLinesMinUsefulFireGcds);
             var slackMs = (long)Math.Round(tune.LeyLinesSpareChargeSlackMs);
             var noUpcomingBurst = nextBurstInMs == long.MaxValue;
             var spareChargeForNextBurst = (llAction?.CurrentCharges ?? 0) >= 1
@@ -154,7 +461,7 @@ internal static class BlackMageOgcdRules
                     || nextChargeMs <= nextBurstInMs + slackMs
                     || ctx.FightRemainingMs <= nextBurstInMs + 10_000);
             llOpen = ctx.InBurstOpenPhase || ctx.InHighBuff || !RaidBuffQuery.HasPartyBuffer(ctx.Frame)
-                || WillCap(ctx.Frame, LeyLines, capGuardMs) || ctx.FightRemainingMs <= (long)Math.Round(tune.LeyLinesEndFightDumpMs)
+                || WillCap(ctx.Frame, LeyLines, capGuardMs) || ctx.FightRemainingMs <= endFightDumpMs
                 || spareChargeForNextBurst;
         }
 
@@ -188,7 +495,7 @@ internal static class BlackMageOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 3. 详述：非满层通晓且处于星极火/灵极冰时卡 CD 释放；濒死小怪波次避免溢层浪费。
+    // 3. 详述：非满层通晓且处于星极火/灵极冰时卡 CD 释放；临近 2m 团辅且不溢层时微持进爆发。
     private static ResolverResult AmplifierRule(in BlackMageContext ctx)
     {
         if (!ctx.HasTarget
@@ -199,6 +506,13 @@ internal static class BlackMageOgcdRules
             || ctx.FightRemainingMs <= 6_000
             || (ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying && ctx.Gauge.PolyglotStacks >= ctx.MaxPolyglot - 1)
             || !ctx.Ready(Amplifier))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (ctx.Gauge.PolyglotStacks >= ctx.MaxPolyglot - 1
+            && ctx.BurstWindow.ExpectedInMs is { } expMs and > 0 and <= 10_000
+            && ctx.Gauge.EnochianRemainingMs > expMs + ctx.GcdMs)
         {
             return ResolverResult.NoDecision;
         }
@@ -228,7 +542,7 @@ internal static class BlackMageOgcdRules
             return ResolverResult.NoDecision;
         }
 
-        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime);
+        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime, out var nextGcdCastMs, out var nextGcdKey);
         var windowRescueInstant = NeedsWindowEndInstant(in ctx, hasReadyInstantForMovement);
         var castBlockedInstantNeeded = (nextGcdBlockedByMaxCastTime && !hasReadyInstantForMovement || windowRescueInstant)
             && !ctx.TransposePending
@@ -236,13 +550,42 @@ internal static class BlackMageOgcdRules
 
         if (ctx.InCombat && !(ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying) && !ctx.IsUntimedDungeonBossFinish)
         {
-            var shouldBurstTriple = ctx.HasFireCastAhead
-                && (nextGcdNeedsCast || nextGcdBlockedByMaxCastTime)
+            // 灵极冰 I 下发为 3.5s 冰三且即刻冷却时，交三连咏唱加速冰三 + 冰四。
+            var ui1BlizzardSpeedup = ctx.Gauge.InUmbralIce
+                && ctx.Gauge.UmbralIceStacks < ElementStackCap
+                && !ctx.InBeforeManafontMiniIce
+                && nextGcdKey == BlizzardIII.Key
+                && !swiftReady
+                && ctx.Frame.ExecutionWindow.CanSubmitOgcd;
+            if (ui1BlizzardSpeedup)
+                return SelfOgcd(Triplecast, allowIdle: false);
+
+            var tripleAction = FrameQuery.Action(ctx.Frame, Triplecast.Key);
+            var hasSpareCharge = (tripleAction?.CurrentCharges ?? 0) >= 2;
+            var willCap = WillCap(ctx.Frame, Triplecast, Math.Max(7_500L, (long)(ctx.GcdMs * BlackMageTuning.Active.TripleCapGuardGcds)));
+            var needsWeaveSlot = NeedsWeaveSlotForBurstOgcd(in ctx);
+            var realCastSpeedup = nextGcdCastMs > ctx.GcdMs;
+            var aoeFreezeOrHb2 = ctx.Aoe && (nextGcdKey == Freeze.Key || nextGcdKey == HighBlizzardII.Key);
+            var cleave2SuperLoop = ctx.Cleave2 && !ctx.Aoe && ctx.Level >= FlareStarLevel
+                && ctx.Gauge.InAstralFire
+                && ctx.Gauge.AstralSoulStacks >= AstralSoulCap
+                && ctx.TransposeCooldownMs <= ctx.GcdMs
+                && nextGcdKey == FlareStar.Key
+                && ctx.Frame.ExecutionWindow.CanSubmitOgcd;
+            var buffTailSnap = IsBuffTailCastSnapshotNeeded(in ctx, nextGcdCastMs, nextGcdKey, requireHighValue: false);
+
+            var shouldBurstTriple = (nextGcdNeedsCast || nextGcdBlockedByMaxCastTime)
                 && !ctx.OgcdDowntimeImminent
                 && ctx.FightRemainingMs > Math.Max(5_500L, ctx.GcdMs * 5L / 2)
-                && (ctx.InHighBuff || ctx.LeyLinesActive || ctx.InBurstOpenPhase
-                    || WillCap(ctx.Frame, Triplecast, Math.Max(7_500L, (long)(ctx.GcdMs * BlackMageTuning.Active.TripleCapGuardGcds)))
-                    || (ctx.IsDungeonTrash && ctx.Aoe && ctx.HasHealthyPack));
+                && (aoeFreezeOrHb2
+                    || cleave2SuperLoop
+                    || buffTailSnap
+                    || (ctx.HasFireCastAhead
+                        && (willCap
+                            || needsWeaveSlot
+                            || realCastSpeedup
+                            || (hasSpareCharge && (ctx.InHighBuff || ctx.LeyLinesActive || ctx.InBurstOpenPhase))
+                            || (ctx.IsDungeonTrash && ctx.Aoe && ctx.HasHealthyPack))));
             if (shouldBurstTriple)
                 return SelfOgcd(Triplecast, allowIdle: nextGcdBlockedByMaxCastTime);
         }
@@ -253,7 +596,7 @@ internal static class BlackMageOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 5. 即刻咏唱：移动/读条受限兜底（含无属性开怪）或星极火中卡 CD 加速确需读条法术；不与火苗星灵移位后的瞬发爆炎冲突。
+    // 5. 即刻咏唱：移动/读条受限兜底、灵极冰 I 3.5s 冰三加速与 3+ AoE 3.0s 读条加速（7.58 不再对站桩 2.0s 炽炎空烧）。
     private static ResolverResult SwiftcastRule(in BlackMageContext ctx)
     {
         if (!ctx.HasTarget || !IsSwiftcastReady(in ctx))
@@ -267,7 +610,7 @@ internal static class BlackMageOgcdRules
             return ResolverResult.NoDecision;
         }
 
-        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime);
+        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime, out var nextGcdCastMs, out var nextGcdKey);
         var windowRescueInstant = NeedsWindowEndInstant(in ctx, hasReadyInstantForMovement);
         var castBlockedInstantNeeded = (nextGcdBlockedByMaxCastTime && !hasReadyInstantForMovement || windowRescueInstant)
             && !ctx.TransposePending
@@ -276,16 +619,55 @@ internal static class BlackMageOgcdRules
         if (castBlockedInstantNeeded)
             return SelfOgcd(Swiftcast, allowIdle: true);
 
-        if (ctx.InCombat && !(ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying)
-            && !(ctx.Gauge.InAstralFire && ctx.Gauge.AstralFireStacks < ElementStackCap && ctx.Firestarter)
-            && ctx.HasFireCastAhead && nextGcdNeedsCast && !ctx.OgcdDowntimeImminent
-            && ctx.FightRemainingMs > Math.Max(3_800L, ctx.GcdMs * 2L))
-            return SelfOgcd(Swiftcast);
+        if (ctx.InCombat && !(ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying) && !ctx.IsUntimedDungeonBossFinish
+            && !ctx.OgcdDowntimeImminent
+            && ctx.Frame.ExecutionWindow.CanSubmitOgcd)
+        {
+            // 已在灵极冰 I 且下发为 3.5s 冰三：交即刻消除 1.0s 读条税。
+            if (ctx.Gauge.InUmbralIce
+                && ctx.Gauge.UmbralIceStacks < ElementStackCap
+                && !ctx.InBeforeManafontMiniIce
+                && nextGcdKey == BlizzardIII.Key)
+            {
+                return SelfOgcd(Swiftcast, allowIdle: false);
+            }
+
+            // 任何读条超过 GCD 时长的法术（如 3.0s 高冰冻/高烈炎、Lv72–99 3.0s 绝望、3.5s 无属性读条）：交即刻省真实 GCD 时间。
+            if (nextGcdCastMs > ctx.GcdMs)
+                return SelfOgcd(Swiftcast, allowIdle: false);
+
+            // Lv50–99（无瞬发绝望/低等级缺瞬发插槽）：当火相高优能力技等待插槽时交即刻开织入窗。
+            if (ctx.Level < FlareStarLevel
+                && ctx.HasFireCastAhead
+                && nextGcdNeedsCast
+                && NeedsUrgentWeaveSlotInFire(in ctx))
+            {
+                return SelfOgcd(Swiftcast, allowIdle: false);
+            }
+
+            // 魔泉就绪且耀星后无任何瞬发填充（防 600ms IdleOgcd 卡 GCD：+140p > UI1 冰三 +87p）：交即刻使耀星瞬发零卡顿织入魔泉。
+            if (ctx.Level >= ManafontLevel
+                && ctx.ManafontAllowedByEncounter
+                && ctx.Gauge.InAstralFire
+                && ctx.Gauge.AstralSoulStacks >= AstralSoulCap
+                && (ctx.Mp ?? 0) < DespairMinMp
+                && !ctx.HasZeroClipManafontFiller
+                && !ctx.AoeOrCleave
+                && nextGcdKey == FlareStar.Key
+                && ctx.Ready(Manafont))
+            {
+                return SelfOgcd(Swiftcast, allowIdle: false);
+            }
+
+            // 团辅尾窗抢快照（耀星 +135..239p 或爆发药炽炎 +143p，优于留给 UI1 冰三的 +87p）。
+            if (IsBuffTailCastSnapshotNeeded(in ctx, nextGcdCastMs, nextGcdKey, requireHighValue: true))
+                return SelfOgcd(Swiftcast, allowIdle: false);
+        }
 
         return ResolverResult.NoDecision;
     }
 
-    // 5.5. 灵极冰补齐资源并打完冰悖论后（含非标跳过冰四或未满冰层直接星灵移位分支），持有火苗时用星灵移位切入星极火 I 打火苗爆炎（1.4x 增伤）。
+    // 5.5. 灵极冰补齐资源并打完冰悖论后，用星灵移位切入星极火 I：持火苗打瞬发 AF1 爆炎，无火苗（Lv90+ 满 3 灵极心）打 AF1 悖论 -> 火苗爆炎（零硬读火三）。
     private static ResolverResult TransposeFirestarter(in BlackMageContext ctx)
     {
         if (!ctx.HasTarget
@@ -295,12 +677,18 @@ internal static class BlackMageOgcdRules
             || ctx.Level < TransposeLevel
             || !ctx.Gauge.InUmbralIce
             || !(ctx.EffectiveIceMp >= 9_000 || ctx.IceMpPending)
-            || !ctx.Firestarter
             || (ctx.Level >= ParadoxLevel && ctx.Gauge.IsParadoxActive)
             || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
             || !ctx.Ready(Transpose))
         {
             return ResolverResult.NoDecision;
+        }
+
+        if (!ctx.Firestarter)
+        {
+            return ctx.ShouldTransposeIceExitWithoutFirestarter
+                ? SelfOgcd(Transpose, allowIdle: true)
+                : ResolverResult.NoDecision;
         }
 
         var mini = ctx.MiniState;
@@ -368,10 +756,14 @@ internal static class BlackMageOgcdRules
         in BlackMageContext ctx,
         bool hasReadyInstantForMovement,
         out bool nextGcdNeedsCast,
-        out bool nextGcdBlockedByMaxCastTime)
+        out bool nextGcdBlockedByMaxCastTime,
+        out long nextGcdCastMs,
+        out ActionCatalogKey nextGcdKey)
     {
         nextGcdNeedsCast = false;
         nextGcdBlockedByMaxCastTime = false;
+        nextGcdCastMs = 0;
+        nextGcdKey = default;
         if (ctx.InCombat)
         {
             var nextGcd = ctx.Policy.ForecastGcd(
@@ -382,7 +774,10 @@ internal static class BlackMageOgcdRules
                 ctx.ResolverContext,
                 ignoreWorldMaxCastTime: false,
                 out _);
-            nextGcdNeedsCast = NextGcdNeedsCast(ctx.Frame, in nextGcd, ctx.Firestarter, ctx.Thunderhead);
+            nextGcdCastMs = NextGcdCastTimeMs(ctx.Frame, in nextGcd, ctx.Firestarter, ctx.Thunderhead);
+            nextGcdNeedsCast = nextGcdCastMs > 0;
+            if (nextGcd.Outcome == ResolverOutcome.Execute)
+                nextGcdKey = nextGcd.Intent.ActionKey;
         }
 
         if (ctx.WorldMaxCastTimeMs is { } maxCastLimit && !hasReadyInstantForMovement)
@@ -398,6 +793,134 @@ internal static class BlackMageOgcdRules
             nextGcdBlockedByMaxCastTime = NextGcdCastTimeMs(
                 ctx.Frame, in unconstrainedNextGcd, ctx.Firestarter, ctx.Thunderhead) > maxCastLimit;
         }
+    }
+
+    /// <summary>判断火相中是否有高优先级能力技（黑魔纹、爆发药或详述）就绪且急需瞬发插槽（纯标量判定，绝不递归调用 ForecastGcd）。</summary>
+    internal static bool NeedsUrgentWeaveSlotInFire(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget || !ctx.InCombat || !ctx.Gauge.InAstralFire)
+            return false;
+
+        if (BurstPotion(in ctx).Outcome == ResolverOutcome.Execute)
+            return true;
+        if (AmplifierRule(in ctx).Outcome == ResolverOutcome.Execute)
+            return true;
+
+        var minLeyLinesWindowMs = Math.Max(10_000L, ctx.GcdMs * 4L);
+        if (ctx.Level >= LeyLinesLevel
+            && !ctx.Frame.BurstDisabled
+            && !ctx.IsUntimedDungeonBossFinish
+            && !ctx.LeyLinesActive
+            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, LeyLines.Key, 1_500)
+            && !ctx.Moving
+            && !FrameQuery.IsPositionUnsafe(ctx.Frame)
+            && !ctx.TimelineBurstHold
+            && ctx.NextDowntimeInMs > minLeyLinesWindowMs
+            && ctx.FightRemainingMs > minLeyLinesWindowMs
+            && !(ctx.IsFreshBurstOpen && ctx.Gauge.AstralSoulStacks == 0 && !ctx.TriplecastActive)
+            && ctx.Ready(LeyLines))
+        {
+            ref readonly var tune = ref BlackMageTuning.Active;
+            var capGuardMs = (long)Math.Round(tune.LeyLinesCapGuardMs);
+            var endFightDumpMs = (long)Math.Round(tune.LeyLinesEndFightDumpMs);
+            if (ctx.IsDungeonTrash && ctx.SaveBurst)
+            {
+                if (CanPlaceDungeonLeyLines(in ctx, capGuardMs))
+                    return true;
+            }
+            else
+            {
+                var llAction = FrameQuery.Action(ctx.Frame, LeyLines.Key);
+                var nextChargeMs = llAction?.NextChargeRemainingMs ?? 0;
+                var nextBurstInMs = NextBurstStartInMs(in ctx);
+                var freshFirePhase = BlackMageMicroRollout.EstimateUsefulFireGcdsRemaining(ctx.MiniState) >= (int)Math.Round(tune.LeyLinesMinUsefulFireGcds);
+                var slackMs = (long)Math.Round(tune.LeyLinesSpareChargeSlackMs);
+                var noUpcomingBurst = nextBurstInMs == long.MaxValue;
+                var spareChargeForNextBurst = (llAction?.CurrentCharges ?? 0) >= 1
+                    && freshFirePhase
+                    && ctx.NextDowntimeInMs > Math.Max(15_000L, ctx.GcdMs * 6L)
+                    && ctx.FightRemainingMs > Math.Max(18_000L, ctx.GcdMs * 7L)
+                    && (noUpcomingBurst
+                        || nextChargeMs <= nextBurstInMs + slackMs
+                        || ctx.FightRemainingMs <= nextBurstInMs + 10_000);
+                if (ctx.InBurstOpenPhase || ctx.InHighBuff || !RaidBuffQuery.HasPartyBuffer(ctx.Frame)
+                    || WillCap(ctx.Frame, LeyLines, capGuardMs) || ctx.FightRemainingMs <= endFightDumpMs
+                    || spareChargeForNextBurst)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsBuffTailCastSnapshotNeeded(
+        in BlackMageContext ctx,
+        long nextGcdCastMs,
+        ActionCatalogKey nextGcdKey,
+        bool requireHighValue)
+    {
+        if (ctx.InstantReady
+            || !ctx.Gauge.InAstralFire
+            || ctx.RaidBuffLeftMs <= 0
+            || nextGcdCastMs <= 0
+            || !ctx.Frame.ExecutionWindow.CanSubmitOgcd)
+        {
+            return false;
+        }
+
+        if (nextGcdKey != FlareStar.Key && nextGcdKey != FireIV.Key && nextGcdKey != Flare.Key)
+            return false;
+
+        if (requireHighValue && nextGcdKey != FlareStar.Key && !ctx.HasMedicated)
+            return false;
+
+        var effectiveBuffLeftMs = ctx.RaidBuffLeftMs - Math.Max(0L, ctx.Frame.ExecutionWindow.GcdRemainingMs ?? 0);
+        return effectiveBuffLeftMs > 150 && effectiveBuffLeftMs < nextGcdCastMs + 150;
+    }
+
+    private static bool NeedsWeaveSlotForBurstOgcd(in BlackMageContext ctx)
+    {
+        if (ctx.IsFreshBurstOpen && ctx.Gauge.AstralSoulStacks == 0)
+            return true;
+
+        if (BurstPotion(in ctx).Outcome == ResolverOutcome.Execute)
+            return true;
+
+        var leyLinesNeedsWeave = ctx.Level >= LeyLinesLevel
+            && !ctx.LeyLinesActive
+            && !ctx.Moving
+            && !ctx.Frame.BurstDisabled
+            && !ctx.TimelineBurstHold
+            && (ctx.InHighBuff
+                || ctx.InBurstOpenPhase
+                || !RaidBuffQuery.HasPartyBuffer(ctx.Frame)
+                || WillCap(ctx.Frame, LeyLines, (long)Math.Round(BlackMageTuning.Active.LeyLinesCapGuardMs)))
+            && ctx.Ready(LeyLines);
+        if (leyLinesNeedsWeave)
+            return true;
+
+        var ampNeedsWeave = ctx.Level >= AmplifierLevel
+            && ctx.Gauge.PolyglotStacks < ctx.MaxPolyglot
+            && ctx.FightRemainingMs > 6_000
+            && (ctx.InHighBuff || ctx.InBurstOpenPhase)
+            && ctx.Ready(Amplifier);
+        if (ampNeedsWeave)
+            return true;
+
+        // 魔泉就绪且火尾无任何瞬发填充（0 通晓/无悖论/无火苗，如起手 F4 -> 核爆/炽炎 -> 耀星 -> 魔泉）：交三连打开魔泉织入窗，消除 600ms IdleOgcd 卡 GCD。
+        return ctx.Level >= ManafontLevel
+            && ctx.ManafontAllowedByEncounter
+            && ctx.Gauge.InAstralFire
+            && ctx.Gauge.UmbralHearts == 0
+            && ctx.Gauge.AstralSoulStacks >= 3
+            && (ctx.Mp ?? 0) <= 5_200
+            && ctx.Gauge.PolyglotStacks == 0
+            && !ctx.Gauge.IsParadoxActive
+            && !ctx.Firestarter
+            && !ctx.AoeOrCleave
+            && ctx.Ready(Manafont);
     }
 
     private static long NextGcdCastTimeMs(
@@ -452,7 +975,7 @@ internal static class BlackMageOgcdRules
         }
 
         var hasReadyInstant = HasReadyInstantForMovement(in ctx);
-        EvaluateStationaryNextGcd(in ctx, hasReadyInstant, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime);
+        EvaluateStationaryNextGcd(in ctx, hasReadyInstant, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime, out _, out _);
         return nextGcdNeedsCast || nextGcdBlockedByMaxCastTime;
     }
 

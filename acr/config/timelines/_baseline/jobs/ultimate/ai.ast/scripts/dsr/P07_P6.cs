@@ -9,7 +9,7 @@ public sealed class P07_P6Script : ITimelineJobScript
         plan.Phases("p6");
 
         plan.AllowBurstWindow("p6", 31927, 51927);
-        plan.AllowBurstWindow("p6", 151927, 171927);
+        plan.AllowBurstWindow("p6", 151927, 158970);
 
         plan.OnMechanic("p6_27970_1", TimelineAnchor.Impact, leadMs: 5000, windowMs: 2000)
             .Note("P6 双龙·无尽轮回（第一轮冰火吐息全屏AOE交中间学派）", "P6 Akh Afah (Magical Raidwide / Lethal) - Neutral Sect (party shield & healing boost)")
@@ -39,10 +39,6 @@ public sealed class P07_P6Script : ITimelineJobScript
             .Note("P6 神圣之羽（高伤死刑交天星交错）", "P6 Hallowed Plume (Magical Tankbuster / Lethal) - Celestial Intersection (single-target shield) [2 hits]")
             .UseCommand("mit.ally.celestial_intersection")
             .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
-
-        plan.OnMechanic("p6_27946_5", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
-            .Note("P6 双龙俯冲前平A死刑（交擢升）", "P6 Wyrmclaw (Physical Tankbuster / Low) - Exaltation (single-target mitigation)")
-            .Run(TryExaltation);
 
         plan.OnMechanic("p6_29752_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P6 异史终结（双龙收尾致命AOE交命运之轮）", "P6 Alternative End (Magical Raidwide / Lethal) - Collective Unconscious (party mitigation & regen) [finale]")

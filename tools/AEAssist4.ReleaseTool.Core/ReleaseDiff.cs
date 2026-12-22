@@ -45,12 +45,13 @@ public static class ReleaseDiff
         return plan;
     }
 
-    // 只清理客户端受管目录（含官方 Timelines/_baseline/ 与 Loader/）；ACR 仅清理本次发布的包作用域，未选中或外部包保持原样。
+    // 只清理客户端受管目录（含官方 Timelines/_baseline/、Duties/ 与 Loader/）；ACR 仅清理本次发布的包作用域，未选中或外部包保持原样。
     public static bool ShouldDelete(string path, IReadOnlyCollection<string>? selectedAcrPackages)
     {
         if (path.StartsWith("Core/", StringComparison.Ordinal)
             || path.StartsWith("Resources/", StringComparison.Ordinal)
             || path.StartsWith("TimelineSkills/", StringComparison.Ordinal)
+            || path.StartsWith("Duties/", StringComparison.Ordinal)
             || path.StartsWith("Loader/", StringComparison.Ordinal)
             || (path.StartsWith("Timelines/_baseline/", StringComparison.Ordinal)
                 && path.Length > "Timelines/_baseline/".Length))

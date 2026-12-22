@@ -8,9 +8,7 @@ public sealed class P07_P6Script : ITimelineJobScript
     {
         plan.Phases("p6");
 
-        plan.AllowBurstWindow("p6", 40381, 55381);
         plan.AllowBurstWindow("p6", 160381, 175381);
-        plan.AllowBurstWindow("p6", 218287, 226287);
         plan.HoldBurstWindow("p6", 241126, 245884);
 
         plan.OnMechanic("p6_32788_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
@@ -40,9 +38,6 @@ public sealed class P07_P6Script : ITimelineJobScript
             .Note("P6 太阳射线（西格玛后第二发死刑开铁壁）", "P6 Solar Ray (Magical Tankbuster / Lethal) - Rampart (20% personal mitigation) [tank swap]")
             .UseCommand("mit.self.rampart")
             .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
-        plan.OnMechanic("p6_31746_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
-            .Note("P6 攻击（欧米茄前魔法平A交圣盾阵）", "P6 Attack (Magical Tankbuster / High) - Holy Sheltron (personal mitigation) [tank swap, 2 hits]")
-            .UseCommand("mit.self.sheltron");
         plan.OnMechanic("p6_32789_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P6 代码：＊能＊（欧米茄）（运动会读条前交雪仇）", "P6 Run: ****mi* (Omega Version) (Magical Raidwide / Lethal) - Reprisal (party mitigation)")
             .UseCommand("mit.party.reprisal")
@@ -65,9 +60,6 @@ public sealed class P07_P6Script : ITimelineJobScript
         plan.OnMechanic("p6_31490_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P6 太阳射线（欧米茄后第二发死刑支援搭档交干预）", "P6 Solar Ray (Magical Tankbuster / Lethal) - Intervention (co-tank mitigation) [tank swap]")
             .UseCommand("mit.ally.intervention");
-        plan.OnMechanic("p6_31746_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
-            .Note("P6 攻击（收尾高伤平A交圣盾阵）", "P6 Attack (Magical Tankbuster / High) - Holy Sheltron (personal mitigation) [finale, tank swap, 2 hits]")
-            .UseCommand("mit.self.sheltron");
         plan.OnMechanic("p6_32626_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P6 盲信（转P6不可选中全团AOE开武装戍卫）", "P6 Blind Faith (Magical Raidwide / High) - Passage of Arms (party mitigation)")
             .UseCommand("mit.party.passage_of_arms");
