@@ -916,11 +916,7 @@ public sealed class GunbreakerCombatRunTests
         var enabled = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         }, ("auto-invuln", true));
         Assert.Single(enabled, a => a.ActualId == SuperbolideId && a.TargetObjectId == world.Player.ObjectId);
         Assert.Contains(enabled, a => a.ActualId == AuroraId);
@@ -931,11 +927,7 @@ public sealed class GunbreakerCombatRunTests
         var withoutAutoInvuln = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         }, ("auto-invuln", false));
         Assert.DoesNotContain(withoutAutoInvuln, a => a.ActualId == SuperbolideId);
         Assert.Contains(withoutAutoInvuln, a => a.ActualId == AuroraId);
@@ -944,11 +936,7 @@ public sealed class GunbreakerCombatRunTests
         var oneHpWithAutoInvuln = RunWithFrames(World(hp: 1), 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         }, ("auto-invuln", true));
         Assert.DoesNotContain(oneHpWithAutoInvuln, a => a.ActualId == SuperbolideId);
         Assert.Contains(oneHpWithAutoInvuln, a => a.ActualId == AuroraId);

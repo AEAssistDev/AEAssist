@@ -1822,9 +1822,7 @@ public sealed class CombatScheduler
             BurstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false,
             AoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false,
             ExecutionWindow = LastWindow,
-            AutoMitigationEnabled = _settings is not null
-                ? _settings.IsAutoMitigationEffective(frame.Encounter.IsHighEndDuty)
-                : frame.AutoMitigationEnabled,
+            AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
             AutoTrueNorthEnabled = _settings?.AutoTrueNorth ?? frame.AutoTrueNorthEnabled,
             ExecutionHistory = _attempts.Snapshot(),
             PriorityRequestHistory = _priority.Queue.Snapshot(),
