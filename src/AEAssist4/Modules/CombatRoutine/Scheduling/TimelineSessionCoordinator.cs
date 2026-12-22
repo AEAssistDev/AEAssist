@@ -572,13 +572,16 @@ public sealed class TimelineSessionCoordinator : IDisposable
     {
         // 与物理热键同口径派发：PriorityRequest 须按 SourceKey 取模板重载。
         RotationHotkey? declared = null;
-        var hotkeys = active.Ui.Definition.Hotkeys;
-        for (var i = 0; i < hotkeys.Count; i++)
+        var hotkeys = active.Ui?.Definition?.Hotkeys;
+        if (hotkeys is not null)
         {
-            if (string.Equals(hotkeys[i].Key, hotkeyKey, StringComparison.Ordinal))
+            for (var i = 0; i < hotkeys.Count; i++)
             {
-                declared = hotkeys[i];
-                break;
+                if (string.Equals(hotkeys[i].Key, hotkeyKey, StringComparison.Ordinal))
+                {
+                    declared = hotkeys[i];
+                    break;
+                }
             }
         }
         if (declared is null)
@@ -596,13 +599,16 @@ public sealed class TimelineSessionCoordinator : IDisposable
             // 指向 PriorityRequest 的模板要按 SourceKey 从 Definition.PriorityRequests 里重载，
             // 解析不到就是作者把名字写错了；键空间来自包内声明表，有界。
             PriorityRequestTemplate? request = null;
-            var requests = active.Ui.Definition.PriorityRequests;
-            for (var i = 0; i < requests.Count; i++)
+            var requests = active.Ui?.Definition?.PriorityRequests;
+            if (requests is not null)
             {
-                if (string.Equals(requests[i].SourceKey, declared.Binding.Name, StringComparison.Ordinal))
+                for (var i = 0; i < requests.Count; i++)
                 {
-                    request = requests[i];
-                    break;
+                    if (string.Equals(requests[i].SourceKey, declared.Binding.Name, StringComparison.Ordinal))
+                    {
+                        request = requests[i];
+                        break;
+                    }
                 }
             }
             if (request is { } resolvedRequest)
@@ -762,7 +768,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
         // 外部 timeline 归主工程：场景（territory）→ 按 acrId 过滤 → 多份时用用户临时选择。
         // 无匹配则返回 null，职业循环照常跑。
         var rotationKey = rotation.Identity.RotationId.Value;
-        var mutationKeys = (rotation.Ui.Definition.Mutations ?? []).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+        var uiDefinition = rotation.Ui?.Definition;
+        var mutationKeys = (uiDefinition?.Mutations ?? []).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
         mutationKeys.Add(FrameworkBurst.Enable);
         mutationKeys.Add(FrameworkBurst.Disable);
         mutationKeys.Add(FrameworkInterrupt.Enable);
@@ -773,7 +780,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         var commandNames = rotation.Rotation.NamedCommands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var hostCmd in FrameworkHostCommands.All)
             commandNames.Add(hostCmd);
-        var hotkeyKeys = rotation.Ui.Definition.Hotkeys.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
+        var hotkeyKeys = (uiDefinition?.Hotkeys ?? []).Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
         // action 确认键引用的是 catalog 键，也得进白名单——不校验的话，写错只会静默永不确认。
         var actionKeys = rotation.Rotation.ActionCatalog.Entries.Select(entry => entry.Key.Value).ToHashSet(StringComparer.Ordinal);
         // 命名事实名也进白名单：脚本中写错事实名要当场拒，不能等到运行期静默永不通过。
