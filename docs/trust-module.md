@@ -504,3 +504,23 @@ dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll replay --fflogs <fflog
 dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll compare --fflogs <fflogs.json> --strat-a game8 --strat-b moogle
 node tools/combat-log-analyzer.mjs diagnose <log.jsonl|zip> --focus trust
 ```
+
+---
+
+## 13. 统一 FFLogs 影子替换三引擎仿真与纯数据标点体系（v5）
+
+原地收口 `tools/AEAssist4.TrustReplay` 与 `tools/AEAssist4.TrustStudio` 为全仓唯一的 FFLogs 采集、三引擎无伤害闭环仿真与可视化复盘工作台（移除冗余 `tools/fflogs-job-audit.mjs`）：
+
+- **统一数据层（`TrustReplay/Data/`）**：`FflogsV2Client`（唯一 FFLogs v2 GraphQL 采集器，抓取 `phaseTransitions`、敌友全量事件与 `includeResources: true` 坐标）、`EncounterTape`、`ArenaCoordinateCalibrator`（自动检测 `100x` 缩放与平移，零标点依赖）、`SparseTrajectoryReconstructor`（速度钳位插值 + 瞬移阶跃）、`RaidBuffCatalog`（真实队友漂移团辅窗口）、`EncounterSignalSynthesizer`（6 大绝本缺失客户端信号反推合成 + `FidelityReport`）。
+- **四级 0 死亡替身选择（`SubstitutionTargetSelector`）**：硬门禁过滤阵亡、非战斗（`inactive-in-fight`）与 `Unknown`/`LimitBreak` 虚拟演员；按 `ExactJob` → `SameSubRole`（跨职业替身）→ `SameRole` → `Explicit` 自动匹配，并生成只读 `HumanGhostReference` 对照线。
+- **纯数据场地标点库（`config/waymarks/` + `TrustReplay/Waymarks/`）**：直接兼容 `Em-Six/FFXIVWaymarkPresets`（`WaymarkPresetPlugin`）单对象/数组 JSON，按副本×攻略分层解析并经 `MockMemApiFieldMarkers` 注入；**无标点时返回 `WaymarkPresetDocument.Empty`，100% 零影响运行**。
+- **三引擎无伤害闭环内核（`TriEngineReplayRunner` + `MechanicAdjudicator`）**：基于 `SimulationMode.MechanicsOnly`（跳过暴击/直击随机数与扣血，保留零方差 `基础威力 × 真实团辅倍率`），同帧耦合 ACR（动态加载 23 职业 DLL）+ Timeline（共享 `IRunBlackboard`）+ Trust（10Hz/150ms 避险），实时触发滑步窗外断读条、近战射程/身位、突进/后跳位移回写（`ActionDisplacementCatalog`）与防击退/减伤覆盖评分（`DefensiveActionMap`）。
+- **统一复盘工作台（`TrustStudio`）**：新增 `GET /api/waymarks`、`POST /api/waymarks/import`、`POST /api/tape/inspect`、`POST /api/tri-replay`；前端叠加可选标点层、`HumanGhost` 虚影轨迹与可点击跳帧的 **5 轨联动甘特图**（Boss/团辅/时间轴/替身 ACR/HumanGhost）。
+
+```powershell
+# 1. 拉取 FFLogs 战斗并运行三引擎影子替换闭环回放（支持 --no-waymarks 验证零依赖）
+dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll fetch --encounter 1073 --realm global --out-dir artifacts/replays/ultimates/raw
+dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll tri-replay --fflogs <bundle.json> --encounter ucob --strategy game8 --acr-dir Output/Release/ACR
+dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll matrix --fflogs <bundle.json> --encounter ucob --strategies game8,cn-pug,naur
+dotnet Output/Tools/TrustReplay/AEAssist4.TrustReplay.dll waymarks --encounter ucob --strategy game8
+```

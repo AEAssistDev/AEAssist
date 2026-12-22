@@ -10,6 +10,9 @@ using System.Text.Json.Serialization;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.TrustReplay;
+using AEAssist4.TrustReplay.Data;
+using AEAssist4.TrustReplay.Engine;
+using AEAssist4.TrustReplay.Waymarks;
 
 namespace AEAssist4.TrustStudio;
 
@@ -289,6 +292,22 @@ public sealed class TrustStudioServer : IAsyncDisposable, IDisposable
 
             case "POST" when path == "/api/parse-combat-log":
                 await HandleParseCombatLogAsync(ctx).ConfigureAwait(false);
+                return;
+
+            case "GET" when path == "/api/waymarks":
+                await HandleGetWaymarksAsync(ctx).ConfigureAwait(false);
+                return;
+
+            case "POST" when path == "/api/waymarks/import":
+                await HandleImportWaymarksAsync(ctx).ConfigureAwait(false);
+                return;
+
+            case "POST" when path == "/api/tape/inspect":
+                await HandleInspectTapeAsync(ctx).ConfigureAwait(false);
+                return;
+
+            case "POST" when path == "/api/tri-replay":
+                await HandleTriReplayAsync(ctx).ConfigureAwait(false);
                 return;
 
             default:
@@ -835,6 +854,208 @@ public sealed class TrustStudioServer : IAsyncDisposable, IDisposable
 
         var parsed = TrustCombatLogParser.ParseJsonl(jsonl);
         await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, parsed).ConfigureAwait(false);
+    }
+
+    private WaymarkLibrary CreateWaymarkLibrary() =>
+        new(builtInRoot: null, userOverrideRoot: Path.Combine(_workspace.OverridesDirectory, "Waymarks"));
+
+    private async Task HandleGetWaymarksAsync(HttpListenerContext ctx)
+    {
+        var encKey = ctx.Request.QueryString["encounter"];
+        var strategy = ctx.Request.QueryString["strategy"];
+        var lib = CreateWaymarkLibrary();
+        var canonical = lib.CanonicalizeEncounterKey(encKey) ?? encKey ?? string.Empty;
+        var res = lib.Resolve(canonical, strategy);
+        var strategies = lib.ListStrategies(canonical);
+
+        await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, new WaymarksQueryResponse
+        {
+            EncounterKey = canonical,
+            StrategyId = string.IsNullOrWhiteSpace(strategy) ? "default" : strategy,
+            Source = res.Source,
+            HasWaymarks = res.HasWaymarks,
+            Preset = res.Preset,
+            AvailableStrategies = strategies,
+        }).ConfigureAwait(false);
+    }
+
+    private async Task HandleImportWaymarksAsync(HttpListenerContext ctx)
+    {
+        var (req, status, err, errCode) = await ReadJsonBodyAsync<ImportWaymarksRequest>(ctx.Request, _cts.Token).ConfigureAwait(false);
+        if (req is null)
+        {
+            await WriteJsonAsync(ctx.Response, status, new TrustStudioErrorResponse(false, err!, errCode!)).ConfigureAwait(false);
+            return;
+        }
+
+        var lib = CreateWaymarkLibrary();
+        if (req.Clear)
+        {
+            lib.DeleteUserOverride(req.EncounterKey, req.StrategyId);
+            await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, new
+            {
+                ok = true,
+                cleared = true,
+                encounterKey = req.EncounterKey,
+                strategyId = req.StrategyId,
+            }).ConfigureAwait(false);
+            return;
+        }
+
+        if (!WaymarkPresetCodec.TryParseMany(req.JsonText, out var presets, out var parseErr) || presets.Count == 0)
+        {
+            await WriteJsonAsync(
+                ctx.Response,
+                HttpStatusCode.BadRequest,
+                new TrustStudioErrorResponse(false, $"Invalid FFXIVWaymarkPresets JSON: {parseErr ?? "empty"}", "TRUST-STUDIO-INVALID-WAYMARK"))
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var preset = presets[0];
+        string? savedPath = null;
+        if (req.Persist && !string.IsNullOrWhiteSpace(req.EncounterKey))
+            savedPath = lib.SaveUserOverride(req.EncounterKey, req.StrategyId, preset);
+
+        await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, new
+        {
+            ok = true,
+            count = presets.Count,
+            preset,
+            hasWaymarks = preset.HasAnyActive,
+            markers = preset.ToFieldMarkerStates(),
+            savedPath,
+        }).ConfigureAwait(false);
+    }
+
+    private async Task HandleInspectTapeAsync(HttpListenerContext ctx)
+    {
+        var (req, status, err, errCode) = await ReadJsonBodyAsync<InspectTapeRequest>(ctx.Request, _cts.Token).ConfigureAwait(false);
+        if (req is null)
+        {
+            await WriteJsonAsync(ctx.Response, status, new TrustStudioErrorResponse(false, err!, errCode!)).ConfigureAwait(false);
+            return;
+        }
+
+        var (timeline, loadErr) = await LoadTimelineFromInputAsync(req.InputContent, req.InputPath, req.InputKind).ConfigureAwait(false);
+        if (timeline is null)
+        {
+            await WriteJsonAsync(ctx.Response, HttpStatusCode.BadRequest, new TrustStudioErrorResponse(false, loadErr!, "TRUST-STUDIO-TAPE-LOAD-FAILED")).ConfigureAwait(false);
+            return;
+        }
+
+        var tape = EncounterTapeBuilder.Build(timeline, req.EncounterKey, req.StrategyId, disableWaymarks: req.DisableWaymarks, waymarkLibrary: CreateWaymarkLibrary());
+        await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, new
+        {
+            ok = true,
+            encounterKey = tape.EncounterKey,
+            fightKey = tape.Timeline.FightKey,
+            durationMs = tape.Timeline.DurationMs,
+            calibration = tape.Calibration,
+            waymarkSource = tape.WaymarkSource,
+            hasWaymarks = tape.Waymarks is { HasAnyActive: true },
+            waymarks = tape.Waymarks,
+            fidelity = tape.Fidelity,
+            phaseTransitions = tape.PhaseTransitions,
+            raidBuffCount = tape.PartyRaidBuffs.Count,
+            eligibleTargets = tape.EligibleTargets,
+        }).ConfigureAwait(false);
+    }
+
+    private async Task HandleTriReplayAsync(HttpListenerContext ctx)
+    {
+        var (req, status, err, errCode) = await ReadJsonBodyAsync<TriReplayRequest>(ctx.Request, _cts.Token).ConfigureAwait(false);
+        if (req is null)
+        {
+            await WriteJsonAsync(ctx.Response, status, new TrustStudioErrorResponse(false, err!, errCode!)).ConfigureAwait(false);
+            return;
+        }
+
+        var (timeline, loadErr) = await LoadTimelineFromInputAsync(req.InputContent, req.InputPath, req.InputKind).ConfigureAwait(false);
+        if (timeline is null)
+        {
+            await WriteJsonAsync(ctx.Response, HttpStatusCode.BadRequest, new TrustStudioErrorResponse(false, loadErr!, "TRUST-STUDIO-TRI-REPLAY-LOAD-FAILED")).ConfigureAwait(false);
+            return;
+        }
+
+        var lib = CreateWaymarkLibrary();
+        var tape = EncounterTapeBuilder.Build(
+            timeline,
+            req.EncounterKey,
+            req.StrategyPresetId,
+            explicitWaymarksJsonOrPath: req.ExplicitWaymarksJson,
+            disableWaymarks: req.DisableWaymarks,
+            waymarkLibrary: lib);
+
+        JobId? requestedJob = null;
+        if (!string.IsNullOrWhiteSpace(req.RequestedJob) && Enum.TryParse<JobId>(req.RequestedJob, true, out var pj))
+            requestedJob = pj;
+
+        var options = new TriEngineReplayOptions
+        {
+            RequestedJobId = requestedJob,
+            ExplicitTargetActorId = req.ExplicitTargetActorId,
+            ExplicitPartyPosition = ReplayInputLoader.ParsePartyPosition(req.ExplicitPartyPosition),
+            StrategyPresetId = req.StrategyPresetId,
+            ModuleKey = req.EncounterKey ?? tape.EncounterKey,
+            AcrDirectory = req.AcrDirectory,
+            EnableAcr = !string.IsNullOrWhiteSpace(req.AcrDirectory) && Directory.Exists(req.AcrDirectory),
+            DisableWaymarks = req.DisableWaymarks,
+            MaxSimDurationMs = req.MaxSimDurationMs,
+            CaptureFrameTrace = true,
+        };
+
+        var runner = new TriEngineReplayRunner();
+        var report = runner.Run(tape, options);
+
+        await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, new TriReplayResponse
+        {
+            Report = report,
+            Waymarks = req.DisableWaymarks ? WaymarkPresetDocument.Empty : tape.Waymarks,
+        }).ConfigureAwait(false);
+    }
+
+    private async Task<(ReplayFightTimeline? Timeline, string? Error)> LoadTimelineFromInputAsync(
+        string? content,
+        string? filePath,
+        string inputKind)
+    {
+        var raw = content;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+                return (null, "Provide either inputContent or inputPath.");
+
+            if (!_pathGuard.TryResolveSafeReadPath(
+                    filePath,
+                    TrustStudioPathGuard.AllowedLogAndReplayExtensions,
+                    _workspace.CombatLogsDirectory,
+                    out var safePath,
+                    out var pathErr,
+                    out _))
+            {
+                return (null, pathErr);
+            }
+
+            if (!File.Exists(safePath))
+                return (null, $"Input file not found: {safePath}");
+
+            raw = await File.ReadAllTextAsync(safePath, Encoding.UTF8, _cts.Token).ConfigureAwait(false);
+        }
+
+        try
+        {
+            var isJsonl = string.Equals(inputKind, "combat-log", StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(inputKind, "auto", StringComparison.OrdinalIgnoreCase) && !raw.TrimStart().StartsWith('{'));
+            var timeline = isJsonl
+                ? ReplayInputLoader.LoadFromCombatLogJsonl(raw)
+                : ReplayInputLoader.LoadFromFflogsJson(raw);
+            return (timeline, null);
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
     }
 
     private static ReplayTraceDocument BuildTraceDocument(TrustReplayReport report) => new()

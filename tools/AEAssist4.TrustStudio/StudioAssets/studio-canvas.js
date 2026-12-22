@@ -371,7 +371,7 @@
   }
 
   // 3. 2D Replay & Combat Log Canvas
-  function renderReplayCanvas(canvas, frames, frameIdx, highlightHit) {
+  function renderReplayCanvas(canvas, frames, frameIdx, highlightHit, waymarks) {
     const { ctx, w, h } = setupHiDpiCanvas(canvas);
     ctx.clearRect(0, 0, w, h);
     drawGrid(ctx, w, h);
@@ -380,13 +380,13 @@
       ctx.fillStyle = '#64748b';
       ctx.font = '13px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Load a combat-log-v1 .jsonl or replay-trace.json to play 2D trace', w / 2, h / 2);
+      ctx.fillText('Load a combat-log-v1 .jsonl or FFLogs .json to play 2D trace', w / 2, h / 2);
       return;
     }
 
     const frame = frames[Math.max(0, Math.min(frames.length - 1, frameIdx))];
 
-    // Compute world bounds across all points in current frame + landmarks
+    // Compute world bounds across all points in current frame + landmarks + optional waymarks
     let minX = frame.clientX, maxX = frame.clientX, minZ = frame.clientZ, maxZ = frame.clientZ;
     const expand = (x, z, pad = 0) => {
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
@@ -395,11 +395,28 @@
       minZ = Math.min(minZ, z - pad);
       maxZ = Math.max(maxZ, z + pad);
     };
+    if (Number.isFinite(frame.ghostX) && Number.isFinite(frame.ghostZ)) expand(frame.ghostX, frame.ghostZ, 2);
     (frame.actors || []).forEach(a => expand(a.x, a.z, 2));
     (frame.hazards || []).forEach(hz => expand(hz.x, hz.z, hz.param1 || 6));
     (frame.landmarks || []).forEach(lm => {
       if (lm.x != null && lm.z != null) expand(lm.x, lm.z, 2);
     });
+    const WAYMARK_SLOTS = [
+      { key: 'A', label: 'A', color: '#ef4444', shape: 'circle' },
+      { key: 'B', label: 'B', color: '#eab308', shape: 'circle' },
+      { key: 'C', label: 'C', color: '#3b82f6', shape: 'circle' },
+      { key: 'D', label: 'D', color: '#a855f7', shape: 'circle' },
+      { key: 'One', label: '1', color: '#ef4444', shape: 'square' },
+      { key: 'Two', label: '2', color: '#eab308', shape: 'square' },
+      { key: 'Three', label: '3', color: '#3b82f6', shape: 'square' },
+      { key: 'Four', label: '4', color: '#a855f7', shape: 'square' },
+    ];
+    if (waymarks) {
+      WAYMARK_SLOTS.forEach(s => {
+        const slot = waymarks[s.key] || waymarks[s.key.toLowerCase()];
+        if (slot && (slot.Active || slot.active)) expand(slot.X ?? slot.x, slot.Z ?? slot.z, 2);
+      });
+    }
     if (frame.targetX != null && frame.targetZ != null) expand(frame.targetX, frame.targetZ, 2);
 
     const cx = (minX + maxX) * 0.5;
@@ -454,6 +471,34 @@
       }
       ctx.restore();
     });
+
+    // Draw Optional FFXIV Waymarks Layer (hidden cleanly when absent/empty)
+    if (waymarks) {
+      WAYMARK_SLOTS.forEach(s => {
+        const slot = waymarks[s.key] || waymarks[s.key.toLowerCase()];
+        if (!slot || !(slot.Active || slot.active)) return;
+        const p = toScreen(slot.X ?? slot.x, slot.Z ?? slot.z);
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.fillStyle = `${s.color}28`;
+        ctx.lineWidth = 2;
+        if (s.shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(p.x - 9, p.y - 9, 18, 18);
+          ctx.strokeRect(p.x - 9, p.y - 9, 18, 18);
+        }
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 10px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(s.label, p.x, p.y);
+        ctx.restore();
+      });
+    }
 
     // Draw Persistent Blackboard Landmarks (NL-1/2/3, CRYSTAL)
     (frame.landmarks || []).forEach(lm => {
@@ -540,6 +585,40 @@
       ctx.stroke();
     }
 
+    // Draw HumanGhost dotted trail & semi-transparent overlay (when present in tri-replay)
+    if (Number.isFinite(frame.ghostX) && Number.isFinite(frame.ghostZ)) {
+      if (frameIdx > startTrail) {
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let i = startTrail; i <= frameIdx; i++) {
+          if (!Number.isFinite(frames[i].ghostX) || !Number.isFinite(frames[i].ghostZ)) continue;
+          const gp = toScreen(frames[i].ghostX, frames[i].ghostZ);
+          if (i === startTrail) ctx.moveTo(gp.x, gp.y);
+          else ctx.lineTo(gp.x, gp.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      const ghostPt = toScreen(frame.ghostX, frame.ghostZ);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ghostPt.x, ghostPt.y, 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+      ctx.fill();
+      ctx.setLineDash([2, 2]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('GHOST', ghostPt.x, ghostPt.y + 16);
+      ctx.restore();
+    }
+
     // Local Player
     ctx.beginPath();
     ctx.arc(selfPt.x, selfPt.y, 8, 0, Math.PI * 2);
@@ -568,9 +647,80 @@
     }
   }
 
+  function renderGanttCanvas(canvas, gantt, anomalies, durationMs, playheadMs) {
+    if (!canvas) return [];
+    const { ctx, w, h } = setupHiDpiCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+
+    const tracks = [
+      { key: 'bossTrack', label: 'Boss/Phase', color: '#ef4444' },
+      { key: 'raidBuffTrack', label: 'Raid Buffs', color: '#a855f7' },
+      { key: 'timelineCommandTrack', label: 'Timeline/Mit', color: '#22c55e' },
+      { key: 'substituteCastTrack', label: 'Sub ACR', color: '#38bdf8' },
+      { key: 'ghostCastTrack', label: 'HumanGhost', color: '#fbbf24' },
+    ];
+
+    const labelW = 92;
+    const plotW = Math.max(40, w - labelW - 12);
+    const trackH = Math.floor((h - 10) / tracks.length);
+    const totalMs = Math.max(1000, durationMs || 1000);
+    const toX = ms => labelW + Math.max(0, Math.min(1, ms / totalMs)) * plotW;
+
+    ctx.fillStyle = '#090f1d';
+    ctx.fillRect(0, 0, w, h);
+
+    tracks.forEach((tr, idx) => {
+      const y = 4 + idx * trackH;
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.35)' : 'rgba(15, 23, 42, 0.35)';
+      ctx.fillRect(labelW, y, plotW, trackH - 2);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tr.label, labelW - 8, y + (trackH - 2) * 0.5);
+
+      const bars = (gantt && gantt[tr.key]) || [];
+      bars.forEach(bar => {
+        const x1 = toX(bar.startMs);
+        const x2 = Math.max(x1 + 2, toX(bar.endMs));
+        ctx.fillStyle = bar.highlight ? tr.color : `${tr.color}aa`;
+        ctx.fillRect(x1, y + 3, x2 - x1, Math.max(4, trackH - 8));
+      });
+    });
+
+    // Anomaly pins (clickable)
+    const pinHitBoxes = [];
+    (anomalies || []).forEach(an => {
+      const px = toX(an.atMs);
+      ctx.fillStyle = an.severity === 'fatal' ? '#ef4444' : (an.severity === 'error' ? '#f97316' : '#facc15');
+      ctx.beginPath();
+      ctx.arc(px, 7, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px, 11);
+      ctx.lineTo(px, h - 2);
+      ctx.stroke();
+      pinHitBoxes.push({ x: px, y: 7, r: 9, atMs: an.atMs, anomaly: an });
+    });
+
+    // Playhead
+    const phX = toX(playheadMs || 0);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(phX, 0);
+    ctx.lineTo(phX, h);
+    ctx.stroke();
+
+    return pinHitBoxes;
+  }
+
   window.TrustCanvas = {
     renderFlowCanvas,
     renderEncounterCanvas,
     renderReplayCanvas,
+    renderGanttCanvas,
   };
 })();

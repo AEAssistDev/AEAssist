@@ -57,14 +57,43 @@ public static class ReplayInputLoader
         var coordScale = ResolveCoordinateScale(bundle, augment);
         var defaultBossHitbox = augment?.BossHitboxRadiusYalms is > 0f and var hb ? hb : 4.0f;
 
+        // 识别本场事件中真正活跃出现的 ActorId：真实 FFLogs 报告的 masterData.actors 会包含
+        // 整份报告所有 Pull 的历史玩家（如 UWU 多拉本达 4,900+ 演员）及 Unknown/LimitBreak 虚拟演员。
+        var activeInEvents = new HashSet<long>();
+        for (var i = 0; i < bundle.Events.Count; i++)
+        {
+            var ev = bundle.Events[i];
+            if (ev.SourceId.HasValue) activeInEvents.Add(ev.SourceId.Value);
+            if (ev.TargetId.HasValue) activeInEvents.Add(ev.TargetId.Value);
+        }
+
+        var hasActiveValidPlayers = false;
+        if (activeInEvents.Count > 0)
+        {
+            for (var i = 0; i < bundle.Actors.Count; i++)
+            {
+                var a = bundle.Actors[i];
+                if (string.Equals(a.Type, "Player", StringComparison.OrdinalIgnoreCase)
+                    && activeInEvents.Contains(a.Id)
+                    && ParseJobId(a.SubType) != default)
+                {
+                    hasActiveValidPlayers = true;
+                    break;
+                }
+            }
+        }
+
         var actorBuilders = new Dictionary<long, ActorTrackBuilder>();
         var playerActors = new List<FflogsEncounterActor>();
 
         for (var i = 0; i < bundle.Actors.Count; i++)
         {
             var a = bundle.Actors[i];
-            if (string.Equals(a.Type, "Player", StringComparison.OrdinalIgnoreCase))
-                playerActors.Add(a);
+            if (!string.Equals(a.Type, "Player", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (hasActiveValidPlayers && (!activeInEvents.Contains(a.Id) || ParseJobId(a.SubType) == default))
+                continue;
+            playerActors.Add(a);
         }
 
         var assignedPositions = AssignPartyPositions(playerActors, augment?.PartyAssignments);
@@ -75,6 +104,8 @@ public static class ReplayInputLoader
             var isPlayer = string.Equals(a.Type, "Player", StringComparison.OrdinalIgnoreCase);
             var isPet = string.Equals(a.Type, "Pet", StringComparison.OrdinalIgnoreCase);
             if (isPet)
+                continue;
+            if (isPlayer && hasActiveValidPlayers && (!activeInEvents.Contains(a.Id) || ParseJobId(a.SubType) == default))
                 continue;
 
             var entityKind = isPlayer

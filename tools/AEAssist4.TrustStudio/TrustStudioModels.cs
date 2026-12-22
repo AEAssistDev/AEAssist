@@ -976,3 +976,122 @@ public sealed record ParseCombatLogResponse
     /// <summary>按时间顺序构建的 2D 轨迹帧。</summary>
     public IReadOnlyList<CombatLogFrameDto> Frames { get; init; } = [];
 }
+
+/// <summary>标点查询响应（<c>GET /api/waymarks</c>）。</summary>
+public sealed record WaymarksQueryResponse
+{
+    /// <summary>是否成功。</summary>
+    public bool Ok { get; init; } = true;
+
+    /// <summary>副本短键。</summary>
+    public string EncounterKey { get; init; } = string.Empty;
+
+    /// <summary>攻略策略名。</summary>
+    public string StrategyId { get; init; } = "default";
+
+    /// <summary>解析来源（built-in / user-override / none）。</summary>
+    public string Source { get; init; } = "none";
+
+    /// <summary>是否存在激活标点。</summary>
+    public bool HasWaymarks { get; init; }
+
+    /// <summary>当前生效的标点预设（无标点时为空预设）。</summary>
+    public AEAssist4.TrustReplay.Waymarks.WaymarkPresetDocument? Preset { get; init; }
+
+    /// <summary>该副本全部可用标点策略列表。</summary>
+    public IReadOnlyList<string> AvailableStrategies { get; init; } = [];
+}
+
+/// <summary>标点导入请求（<c>POST /api/waymarks/import</c>）。</summary>
+public sealed record ImportWaymarksRequest
+{
+    /// <summary>副本短键。</summary>
+    public string EncounterKey { get; init; } = string.Empty;
+
+    /// <summary>目标策略名。</summary>
+    public string StrategyId { get; init; } = "custom";
+
+    /// <summary>粘贴的 <c>Em-Six/FFXIVWaymarkPresets</c> JSON（单对象或数组）。</summary>
+    public string? JsonText { get; init; }
+
+    /// <summary>是否持久化到用户覆写目录。</summary>
+    public bool Persist { get; init; }
+
+    /// <summary>是否清空该覆写（恢复无标点/内置）。</summary>
+    public bool Clear { get; init; }
+}
+
+/// <summary>剧本预检请求（<c>POST /api/tape/inspect</c>）。</summary>
+public sealed record InspectTapeRequest
+{
+    /// <summary>FFLogs / CombatLog 文件路径。</summary>
+    public string? InputPath { get; init; }
+
+    /// <summary>直接提交的 JSON / JSONL 文本。</summary>
+    public string? InputContent { get; init; }
+
+    /// <summary>输入格式（auto / fflogs / combat-log）。</summary>
+    public string InputKind { get; init; } = "auto";
+
+    /// <summary>可选副本短键提示。</summary>
+    public string? EncounterKey { get; init; }
+
+    /// <summary>可选攻略预设 ID。</summary>
+    public string? StrategyId { get; init; }
+
+    /// <summary>是否禁用标点。</summary>
+    public bool DisableWaymarks { get; init; }
+}
+
+/// <summary>三引擎闭环回放请求（<c>POST /api/tri-replay</c>）。</summary>
+public sealed record TriReplayRequest
+{
+    /// <summary>FFLogs / CombatLog 文件路径。</summary>
+    public string? InputPath { get; init; }
+
+    /// <summary>直接提交的 JSON / JSONL 文本。</summary>
+    public string? InputContent { get; init; }
+
+    /// <summary>输入格式（auto / fflogs / combat-log）。</summary>
+    public string InputKind { get; init; } = "auto";
+
+    /// <summary>可选副本短键。</summary>
+    public string? EncounterKey { get; init; }
+
+    /// <summary>期望替身职业（如 Pictomancer / Viper）。</summary>
+    public string? RequestedJob { get; init; }
+
+    /// <summary>显式指定替换目标 ActorId。</summary>
+    public long? ExplicitTargetActorId { get; init; }
+
+    /// <summary>显式指定替换站位。</summary>
+    public string? ExplicitPartyPosition { get; init; }
+
+    /// <summary>Trust 攻略预设 ID。</summary>
+    public string? StrategyPresetId { get; init; }
+
+    /// <summary>可选 ACR 目录。</summary>
+    public string? AcrDirectory { get; init; }
+
+    /// <summary>是否禁用标点。</summary>
+    public bool DisableWaymarks { get; init; }
+
+    /// <summary>可选显式粘贴的标点 JSON。</summary>
+    public string? ExplicitWaymarksJson { get; init; }
+
+    /// <summary>最大仿真时长毫秒（0 表示跑全长）。</summary>
+    public long MaxSimDurationMs { get; init; }
+}
+
+/// <summary>三引擎闭环回放响应（<c>POST /api/tri-replay</c>）。</summary>
+public sealed record TriReplayResponse
+{
+    /// <summary>是否成功。</summary>
+    public bool Ok { get; init; } = true;
+
+    /// <summary>三引擎完整报告。</summary>
+    public required AEAssist4.TrustReplay.Engine.TriEngineReplayReport Report { get; init; }
+
+    /// <summary>本场生效的标点预设（无标点时为空预设）。</summary>
+    public AEAssist4.TrustReplay.Waymarks.WaymarkPresetDocument? Waymarks { get; init; }
+}

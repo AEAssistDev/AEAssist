@@ -202,6 +202,7 @@ public sealed partial class SimulatedCombatWorld
         }
         else if (_castingActionId != 0 && player.IsMoving && _castRemainingMs > SlidecastWindowMs)
         {
+            MoveInterruptedCastCount++;
             CancelActiveCast(refundRecast: true);
         }
 

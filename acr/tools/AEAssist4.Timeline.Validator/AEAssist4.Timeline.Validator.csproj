@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulator.Mocks\AEAssist4.Simulator.Mocks.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
+    <ProjectReference Include="..\..\..\tools\AEAssist4.TrustReplay\AEAssist4.TrustReplay.csproj" />
   </ItemGroup>
 
   <ItemGroup>

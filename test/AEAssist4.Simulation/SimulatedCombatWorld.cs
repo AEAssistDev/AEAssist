@@ -104,6 +104,18 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     /// </summary>
     public bool RecordDiagnostics { get; set; } = true;
 
+    /// <summary>
+    /// 模拟运算模式（默认 <see cref="SimulationMode.Full"/> 保持既有全部回归口径不变；
+    /// 设为 <see cref="SimulationMode.MechanicsOnly"/> 时跳过暴击/直击与伤害公式，仅保留机制状态机与零方差加权威力）。
+    /// </summary>
+    public SimulationMode Mode { get; set; } = SimulationMode.Full;
+
+    /// <summary>累计因滑步窗口外移动被打断的读条次数。</summary>
+    public int MoveInterruptedCastCount { get; private set; }
+
+    /// <summary>累计因目标超出射程导致的动作提交失败次数。</summary>
+    public int OutOfRangeFailureCount { get; private set; }
+
     private int _entityCount;
     private int _partyCount;
     private int _statusCount;

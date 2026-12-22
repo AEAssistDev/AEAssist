@@ -515,4 +515,114 @@ public sealed class TrustStudioServerTests
             CleanupTempDir(tempRoot);
         }
     }
+
+    [Fact]
+    public async Task WaymarksInspectAndTriReplayEndpointsSupportWithAndWithoutWaymarks()
+    {
+        var (server, tempRoot) = StartIsolatedServer();
+        try
+        {
+            await using (server)
+            {
+                server.Start();
+                using var http = new HttpClient { BaseAddress = server.BaseUri };
+                var ct = TestContext.Current.CancellationToken;
+
+                // 1. GET /api/waymarks resolves built-in UCOB preset
+                using var wmRes = await http.GetAsync("/api/waymarks?encounter=ucob&strategy=game8", ct);
+                Assert.Equal(HttpStatusCode.OK, wmRes.StatusCode);
+                var wmJson = await wmRes.Content.ReadAsStringAsync(ct);
+                using (var wmDoc = JsonDocument.Parse(wmJson))
+                {
+                    Assert.True(wmDoc.RootElement.GetProperty("ok").GetBoolean());
+                    Assert.True(wmDoc.RootElement.GetProperty("hasWaymarks").GetBoolean());
+                    Assert.Equal("built-in", wmDoc.RootElement.GetProperty("source").GetString());
+                }
+
+                // 2. POST /api/waymarks/import accepts Em-Six/FFXIVWaymarkPresets JSON and persists override
+                const string presetJson = """
+                    {"Name":"Studio Custom","MapID":733,"A":{"X":0,"Y":0,"Z":-14,"ID":0,"Active":true}}
+                    """;
+                using var impReq = new HttpRequestMessage(HttpMethod.Post, "/api/waymarks/import")
+                {
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new
+                        {
+                            encounterKey = "ucob",
+                            strategyId = "studio-custom",
+                            jsonText = presetJson,
+                            persist = true,
+                        }),
+                        Encoding.UTF8,
+                        "application/json"),
+                };
+                impReq.Headers.Add("X-Studio-Token", server.AuthToken);
+                using var impRes = await http.SendAsync(impReq, ct);
+                Assert.Equal(HttpStatusCode.OK, impRes.StatusCode);
+
+                // 3. Minimal FFLogs JSON for /api/tape/inspect and /api/tri-replay
+                const string fflogsJson = """
+                    {
+                      "reportCode": "STUDIO_T1",
+                      "fightId": 1,
+                      "encounterId": 1073,
+                      "territoryId": 733,
+                      "startTime": 0,
+                      "endTime": 4000,
+                      "kill": true,
+                      "actors": [
+                        { "id": 1, "gameID": 0, "name": "CleanBlm", "type": "Player", "subType": "BlackMage" },
+                        { "id": 2, "gameID": 8159, "name": "Twintania", "type": "Boss", "subType": "Boss" }
+                      ],
+                      "events": [
+                        { "timestamp": 0, "type": "cast", "sourceID": 1, "targetID": 2, "abilityGameID": 141, "sourceResources": { "x": 0, "y": 800, "facing": 0 } },
+                        { "timestamp": 3800, "type": "cast", "sourceID": 1, "targetID": 2, "abilityGameID": 141, "sourceResources": { "x": 200, "y": 800, "facing": 0 } }
+                      ]
+                    }
+                    """;
+
+                using var inspectReq = new HttpRequestMessage(HttpMethod.Post, "/api/tape/inspect")
+                {
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new { inputKind = "fflogs", inputContent = fflogsJson, encounterKey = "ucob" }),
+                        Encoding.UTF8,
+                        "application/json"),
+                };
+                inspectReq.Headers.Add("X-Studio-Token", server.AuthToken);
+                using var inspectRes = await http.SendAsync(inspectReq, ct);
+                Assert.Equal(HttpStatusCode.OK, inspectRes.StatusCode);
+                using (var inspDoc = JsonDocument.Parse(await inspectRes.Content.ReadAsStringAsync(ct)))
+                {
+                    Assert.True(inspDoc.RootElement.GetProperty("ok").GetBoolean());
+                    Assert.True(inspDoc.RootElement.GetProperty("eligibleTargets").GetArrayLength() >= 1);
+                }
+
+                // 4. POST /api/tri-replay with waymarks disabled still succeeds cleanly
+                using var triReq = new HttpRequestMessage(HttpMethod.Post, "/api/tri-replay")
+                {
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new
+                        {
+                            inputKind = "fflogs",
+                            inputContent = fflogsJson,
+                            encounterKey = "ucob",
+                            strategyPresetId = "game8",
+                            disableWaymarks = true,
+                        }),
+                        Encoding.UTF8,
+                        "application/json"),
+                };
+                triReq.Headers.Add("X-Studio-Token", server.AuthToken);
+                using var triRes = await http.SendAsync(triReq, ct);
+                Assert.Equal(HttpStatusCode.OK, triRes.StatusCode);
+                using var triDoc = JsonDocument.Parse(await triRes.Content.ReadAsStringAsync(ct));
+                Assert.True(triDoc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal("disabled", triDoc.RootElement.GetProperty("report").GetProperty("waymarkSource").GetString());
+            }
+        }
+        finally
+        {
+            CleanupTempDir(tempRoot);
+        }
+    }
 }

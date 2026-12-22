@@ -227,8 +227,25 @@
             <label data-i18n="replay.presetB">对比预设 B（留空单跑）</label>
             <input id="replay-preset-b" type="text" placeholder="moogle" />
           </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label data-i18n="replay.job">替身职业</label>
+              <input id="replay-sub-job" type="text" placeholder="Auto / Pictomancer" />
+            </div>
+            <div class="form-row">
+              <label>Waymarks</label>
+              <label class="inline-label" style="font-size:11px;gap:4px">
+                <input id="replay-no-waymarks" type="checkbox" /> Disable
+              </label>
+            </div>
+          </div>
+          <div class="form-row">
+            <label>Paste FFXIVWaymarkPresets JSON (optional)</label>
+            <textarea id="replay-waymark-json" class="code-editor" style="min-height:42px;max-height:70px;font-size:10px" placeholder='{"Name":"...","MapID":733,"A":{...}}'></textarea>
+          </div>
           <div class="btn-row">
             <button id="btn-run-replay" class="primary xs" data-i18n="replay.runSim">运行闭环仿真</button>
+            <button id="btn-run-tri-replay" class="xs">Tri-Engine</button>
             <button id="btn-load-sample-log" class="xs" data-i18n="replay.loadSample">加载演示日志</button>
           </div>
         </div>
@@ -257,11 +274,15 @@
           <canvas id="replay-canvas"></canvas>
           <div class="canvas-legend">
             <span class="legend-item"><i class="dot dot-self"></i>Self</span>
+            <span class="legend-item"><i class="dot" style="background:#fbbf24"></i>Ghost</span>
             <span class="legend-item"><i class="dot dot-ally"></i>Party</span>
             <span class="legend-item"><i class="dot dot-boss"></i>Boss</span>
             <span class="legend-item"><i class="dot dot-hazard"></i>Hazard</span>
             <span class="legend-item"><i class="dot dot-landmark"></i>Landmark</span>
           </div>
+        </div>
+        <div class="gantt-wrap" style="height:112px;border-top:1px solid var(--border);background:#090f1d;flex-shrink:0">
+          <canvas id="replay-gantt-canvas" style="width:100%;height:100%;display:block;cursor:pointer"></canvas>
         </div>
         <div class="scrubber-bar">
           <span id="replay-time-label" class="mono">00:00.000</span>

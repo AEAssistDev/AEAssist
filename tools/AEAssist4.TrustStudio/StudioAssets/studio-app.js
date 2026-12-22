@@ -769,7 +769,64 @@
   }
 
   function redrawReplayCanvas() {
-    window.TrustCanvas.renderReplayCanvas($('replay-canvas'), state.replay.frames, state.replay.frameIdx, state.replay.highlightHit);
+    window.TrustCanvas.renderReplayCanvas($('replay-canvas'), state.replay.frames, state.replay.frameIdx, state.replay.highlightHit, state.replay.waymarks || null);
+    const durMs = state.replay.frames.length ? state.replay.frames[state.replay.frames.length - 1].atMs : 0;
+    const playheadMs = state.replay.frames[state.replay.frameIdx]?.atMs || 0;
+    state.replay.ganttPins = window.TrustCanvas.renderGanttCanvas($('replay-gantt-canvas'), state.replay.gantt || null, state.replay.anomalies || [], durMs, playheadMs);
+  }
+
+  async function runTriEngineReplay() {
+    if (!state.replay.rawText) {
+      showToast('Load a combat-log .jsonl or FFLogs .json first.', 'error');
+      return;
+    }
+    const body = {
+      encounterKey: $('replay-module-key').value.trim() || null,
+      requestedJob: ($('replay-sub-job')?.value || '').trim() || null,
+      explicitPartyPosition: $('replay-position').value || null,
+      strategyPresetId: $('replay-preset-a').value.trim() || 'game8',
+      inputKind: state.replay.rawKind === 'fflogs' ? 'fflogs' : 'combat-log',
+      inputContent: state.replay.rawText,
+      disableWaymarks: Boolean($('replay-no-waymarks')?.checked),
+      explicitWaymarksJson: ($('replay-waymark-json')?.value || '').trim() || null,
+    };
+    const { ok, data } = await apiWrite('POST', '/api/tri-replay', body);
+    if (!ok) {
+      showToast(data.error || 'Tri-Engine replay failed', 'error');
+      return;
+    }
+    const rep = data.report;
+    state.replay.frames = rep.frames || [];
+    state.replay.frameIdx = 0;
+    state.replay.waymarks = data.waymarks || null;
+    state.replay.gantt = rep.gantt || null;
+    state.replay.anomalies = rep.anomalies || [];
+    state.replay.unplannedHits = (rep.anomalies || []).map(a => ({
+      atMs: a.atMs,
+      actionName: a.category,
+      actionId: 0,
+      damage: 0,
+      mechanicHint: a.summary,
+      playerX: a.playerX,
+      playerZ: a.playerZ,
+    }));
+    const sc = rep.scorecard || {};
+    const gd = rep.ghostComparison || {};
+    renderScorecard([
+      { k: 'Fidelity', v: `${rep.fidelity?.tier || 'L3'} (${rep.waymarkSource})`, good: true },
+      { k: 'Substitute', v: `${gd.substituteJob} vs ${gd.ghostJob} (${gd.fidelity})`, good: true },
+      { k: 'Unplanned Hits', v: sc.unplannedHits ?? 0, bad: (sc.unplannedHits ?? 0) > 0, good: (sc.unplannedHits ?? 0) === 0 },
+      { k: 'GCD Uptime', v: `${((sc.activeGcdUptime || 0) * 100).toFixed(1)}%` },
+      { k: 'Eff. Pot/s', v: (sc.effectivePotencyPerSec || 0).toFixed(1) },
+      { k: 'Mitigation', v: `${((sc.mitigationCoverageRate || 0) * 100).toFixed(0)}%` },
+      { k: 'Cast Interrupts', v: sc.castInterrupts ?? 0, bad: (sc.castInterrupts ?? 0) > 0 },
+      { k: 'vs Ghost dGCD', v: `${gd.deltaGcdCount >= 0 ? '+' : ''}${gd.deltaGcdCount ?? 0}` },
+    ]);
+    updateDiagCounts();
+    renderDiagJumpList();
+    syncScrubber();
+    redrawReplayCanvas();
+    showToast(`Tri-Engine finished in ${rep.elapsedWallMs}ms`, 'success');
   }
 
   function togglePlay() {
@@ -952,6 +1009,26 @@
       await handleReplayFileText(file.name, text);
     });
     $('btn-run-replay').addEventListener('click', runServerReplay);
+    const triBtn = $('btn-run-tri-replay');
+    if (triBtn) triBtn.addEventListener('click', runTriEngineReplay);
+    const ganttCanvas = $('replay-gantt-canvas');
+    if (ganttCanvas) {
+      ganttCanvas.addEventListener('click', e => {
+        const rect = ganttCanvas.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const hit = (state.replay.ganttPins || []).find(p => Math.abs(p.x - cx) <= p.r);
+        if (hit) {
+          jumpReplayToMs(hit.atMs);
+          return;
+        }
+        const labelW = 92;
+        const plotW = Math.max(40, rect.width - labelW - 12);
+        const durMs = state.replay.frames.length ? state.replay.frames[state.replay.frames.length - 1].atMs : 0;
+        if (durMs > 0 && cx >= labelW) {
+          jumpReplayToMs(((cx - labelW) / plotW) * durMs);
+        }
+      });
+    }
     $('btn-load-sample-log').addEventListener('click', loadSampleCombatLog);
     $('btn-replay-play').addEventListener('click', togglePlay);
     $('btn-replay-prev').addEventListener('click', () => {
