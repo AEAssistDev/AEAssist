@@ -22,8 +22,8 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
   - `Actions/` — 框架共通技能（`ActionsModule`、`FrameworkActionDecision` / `FrameworkInterruptDecision` / `FrameworkRaiseDecision`）：按 RSR 风格分五类折叠卡片展示，统一自动盾姿（优先 `JobCatalog` 的 `IJobClient.TankStance`，回退基础职业盾姿表）、内丹、浴血、醒梦、速行、防击退（接入 BMR 预测）、打断、复活（含特殊迷宫探索多变复活，并对 ACR 声明的即刻让位）与四主属性爆发药配置。
   - `Automation/` — 新月岛辅助职业与特殊迷宫探索多变技能自动配置页（治疗/复活/铁壁/精神镖/锐眼追击）。
   - `Mechanics/` — 惰性机制避险宿主桥接（`MechanicsModule`、`MechanicsCoordinator`、`EncounterHost`、`AutoHazardSensor`、`MechanicsRadarOverlayRenderer`）：接 `AEAssist4.Mechanics` 纯库与 `data/duties/` 纯数据，未开启时零线程/零读盘/零工作区分配，见 `docs/mechanics-and-dutyflow.md`。
-  - `DutyFlow/` — 惰性纯 JSON 副本流程宿主桥接（`DutyFlowModule`、`DutyFlowService`、`DutyFlowPortAdapters`）：驱动 `AEAssist4.DutyFlow` 单一状态机，64 位 `GameObjectId` 实体与真实确认回调，见 `docs/mechanics-and-dutyflow.md`。
-  - `Movement/` — 统一运动仲裁薄层（`MovementArbiter`、`MacroNavexController`、`RollingPatchSampler`）：`UserManual > Mechanics > DutyFlow`，接 `IMemApiMovement`（原生 `RMIWalk` + `SetFacing`）。
+  - `DutyFlow/` — 惰性纯 JSON 副本流程宿主桥接（`DutyFlowModule`、`DutyFlowService`、`DutyFlowWorldSensor`、`DutyFlowPortAdapters`）：以 `ICombatFrameConsumer` 共用当帧 `CombatFrame`，只产出移动意图；驱动 `AEAssist4.DutyFlow` 单一状态机，64 位 `GameObjectId` 实体与真实确认回调，见 `docs/mechanics-and-dutyflow.md`。
+  - `Movement/` — 统一运动仲裁薄层（`MovementService`、`MovementArbiter`、`MacroNavexController`、`RollingPatchSampler`）：汇总 `IMicroMovementSource` / `IMacroMovementSource` 意图，是唯一启动寻路与移动的地方；`UserManual > Mechanics > DutyFlow`，接 `IMemApiMovement`（原生 `RMIWalk` + `SetFacing`）。
   - `TargetSelector/` — 按场景自动选敌（副本固定 / FATE / 狩猎 / 深层迷宫 / 野外与住宅区训练假人）、通用排序与多套副本规则（`WindurstAlexander` / `MesoTerminal` / `MandragoraCrew` / `PilgrimsTraverse` / `TitanHardTargetRule`），见 `docs/target-selector.md`。
   - `OnlineData/` — 在线数据中心页面（同步状态、来源与 AoE 名单检索）。
   - `Integrations/` — 主窗口「插件联动」模块（`IntegrationsModule`，分「BossModReborn / IPC 与外部接口」两页签，集中管理 BossModReborn 联动配置、实时状态、无需配置的自动联动能力以及宿主/ACR 对外 IPC 接口说明）。
@@ -38,7 +38,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 
 ## 每帧管线
 
-- 实现 `IFrameworkUpdate`，`Priority` 取 `Config/UpdatePriorities.cs`：0 `SyncContextDrain`、`1 Timer`、`3 MemApiActionTracking`、`5 CombatRoutine`、`6 ModuleUpdate`、`7 OverlayLayoutFlush`、`8 DtrBar`、`9 WaymarkPeerDiscovery`、`10 DutyFlowFrameUpdate`（2/4 保留空槽，新服务追加到 10 之后）。`App.Initialize` 按升序缓存并逐项 try/catch 派发；漏标 `[Service]` 的 `IFrameworkUpdate` 不会进入管线（无编译告警），排查先核对 `IEnumerable<IFrameworkUpdate>`。
+- 实现 `IFrameworkUpdate`，`Priority` 取 `Config/UpdatePriorities.cs`：0 `SyncContextDrain`、`1 Timer`、`3 MemApiActionTracking`、`5 CombatRoutine`、`6 ModuleUpdate`、`7 OverlayLayoutFlush`、`8 DtrBar`、`9 WaymarkPeerDiscovery`、`10 DutyFlowFrameUpdate`、`11 MovementArbitration`（2/4 保留空槽，新服务追加到 11 之后）。`App.Initialize` 按升序缓存并逐项 try/catch 派发；漏标 `[Service]` 的 `IFrameworkUpdate` 不会进入管线（无编译告警），排查先核对 `IEnumerable<IFrameworkUpdate>`。
 
 ## 窗口与浮层
 

@@ -11,16 +11,25 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
     {
         public DutyDurabilitySnapshot CurrentDurability { get; set; } = new(12, 10, 4, true);
         public bool ConfirmRepair { get; set; }
+        public bool SelfRepairAccepted { get; init; } = true;
+        public bool NpcWindowCloses { get; init; } = true;
+        public int CloseCalls { get; private set; }
         public DutyDurabilitySnapshot ReadDurability(int thresholdPercent) => CurrentDurability;
         public DutyFlowPortResult EquipRecommendedGear() => DutyFlowPortResult.Succeeded;
-        public DutyFlowPortResult RequestSelfRepair() => DutyFlowPortResult.Succeeded;
-        public DutyFlowPortResult RequestNpcRepair(ulong npcGameObjectId, uint dataId) => DutyFlowPortResult.Succeeded;
+        public DutyFlowPortResult RequestSelfRepair() =>
+            SelfRepairAccepted ? DutyFlowPortResult.Succeeded : DutyFlowPortResult.Failed("NoDarkMatter");
+        public DutyFlowPortResult AdvanceNpcRepair(ulong npcGameObjectId) => DutyFlowPortResult.Succeeded;
+        public DutyFlowPortResult CloseNpcRepair()
+        {
+            CloseCalls++;
+            return NpcWindowCloses ? DutyFlowPortResult.Succeeded : DutyFlowPortResult.Waiting();
+        }
         public bool IsRepairConfirmed(in DutyDurabilitySnapshot before, in DutyDurabilitySnapshot after) =>
             ConfirmRepair && after.LowestConditionPercent > before.LowestConditionPercent;
         public bool HasExtractableMateria() => false;
         public DutyFlowPortResult RequestExtractMateria() => DutyFlowPortResult.Succeeded;
         public bool IsMateriaExtractionConfirmed() => true;
-        public DutyFlowPortResult TryUseConsumable(uint itemId, bool preferHighQuality) => DutyFlowPortResult.Succeeded;
+        public DutyFlowPortResult TryUseConsumable(uint itemId, ulong playerGameObjectId) => DutyFlowPortResult.Succeeded;
     }
 
     private sealed class FakeCyclePort : IDutyCyclePort
@@ -37,6 +46,7 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
             return DutyFlowPortResult.Succeeded;
         }
         public DutyQueueState GetQueueState() => QueueState;
+        public void CancelQueue() => QueueState = DutyQueueState.Idle;
         public DutyFlowPortResult ConfirmDutyEntry() => DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult LeaveDuty(bool forced) => DutyFlowPortResult.Succeeded;
         public int CopyPendingLoot(Span<DutyPendingLootItem> destination) => 0;
@@ -45,8 +55,7 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
 
     private sealed class NullFlowPort : IDutyFlowPort
     {
-        public bool RequestMove(in DutyFlowMoveRequest request) => true;
-        public void StopMove() { }
+        public DutyFlowCapabilities Capabilities => DutyFlowCapabilities.None;
         public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind) => DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult TryConfirmSelectYesNo(bool accept) => DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult TryUseReturn() => DutyFlowPortResult.Succeeded;
@@ -118,6 +127,53 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
         Assert.False(failedStatus.RepairConfirmed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelfRepairThatFailsOrDoesNothingFallsBackToTheRepairNpc(bool accepted)
+    {
+        var port = new FakePrepPort { SelfRepairAccepted = accepted };
+        var status = RunPrep(port, DutyRepairMode.SelfThenNpc, untilSec: 40f);
+
+        Assert.Equal(DutyPrepFailureReason.RepairNotConfirmed, status.FailureReason);
+        Assert.True(status.UsedNpcRepair);
+        Assert.Equal(1, port.CloseCalls);
+    }
+
+    [Fact]
+    public void ARepairWindowThatStaysOpenIsReportedInsteadOfQueueing()
+    {
+        var port = new FakePrepPort { ConfirmRepair = true, NpcWindowCloses = false };
+        var status = RunPrep(port, DutyRepairMode.NpcRepair, untilSec: 40f, onTick: now =>
+        {
+            if (now > 2f)
+                port.CurrentDurability = new DutyDurabilitySnapshot(12, 100, 0, false);
+        });
+
+        Assert.Equal(DutyPrepFailureReason.NpcRepairNotClosed, status.FailureReason);
+        Assert.True(status.RepairConfirmed);
+    }
+
+    private static DutyPrepStatus RunPrep(FakePrepPort port, DutyRepairMode mode, float untilSec, Action<float>? onTick = null)
+    {
+        var planner = new PrepAndRecoveryPlanner(port);
+        var options = new DutyPrepOptions { RepairMode = mode };
+        DutyFlowActor[] npcs =
+        [
+            new DutyFlowActor { GameObjectId = 7UL, Kind = DutyFlowActorKind.Npc, IsInteractable = true, IsRepairNpc = true }
+        ];
+        planner.BeginPrep(options);
+        DutyPrepStatus status = default;
+        for (var now = 0f; now < untilSec && status.State != DutyPrepState.Failed; now += 0.25f)
+        {
+            onTick?.Invoke(now);
+            var ctx = new DutyFlowContext { NowSec = now, NearbyActors = npcs };
+            status = planner.Tick(in ctx, options, default);
+        }
+
+        return status;
+    }
+
     [Fact]
     public void DutyCycleOrchestratorSelectsMatchesLevelBandAndStopsCleanly()
     {
@@ -177,5 +233,27 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void StartingAlreadyInsideAnUnmappedDutyFailsImmediatelyWithoutRunningPrep()
+    {
+        var catalog = new DutyFlowCatalog();
+        var cyclePort = new FakeCyclePort();
+        var prepPlanner = new PrepAndRecoveryPlanner(new FakePrepPort());
+        var flowEngine = new DutyFlowEngine(new NullFlowPort());
+        var orchestrator = new DutyCycleOrchestrator(catalog, cyclePort, prepPlanner, flowEngine);
+
+        orchestrator.Start(new DutyCyclePlan(), nowSec: 0f);
+        var ctx = new DutyCycleContext
+        {
+            PlayerLevel = 100,
+            IsDutyPanelOpen = true,
+            FlowContext = new DutyFlowContext { NowSec = 1f, TerritoryId = 1193u, InDuty = true, IsDutyStarted = true }
+        };
+
+        var step = orchestrator.Tick(in ctx);
+        Assert.Equal(DutyCycleState.Error, step.State);
+        Assert.Contains("Entered territory 1193", orchestrator.ErrorDetail);
     }
 }

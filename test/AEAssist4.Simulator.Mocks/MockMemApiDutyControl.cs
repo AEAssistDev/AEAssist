@@ -52,6 +52,9 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
         _pendingLoot.AddRange(items);
     }
 
+    /// <summary>游戏是否真的受理剧情辅助器排本；为 false 时请求照常发出但始终排不进去，例如副本未解锁。</summary>
+    public bool QueueSucceeds { get; set; } = true;
+
     public bool TryQueueTrustDuty(uint contentFinderConditionId, ReadOnlySpan<byte> preferredMemberIds = default)
     {
         if (contentFinderConditionId == 0 || world.IsSourceLost)
@@ -69,6 +72,8 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
             return false;
 
         LastQueuedDutySupportConditionId = contentFinderConditionId;
+        if (!QueueSucceeds)
+            return true;
         QueueState = AutoReadyOnQueue ? DutyQueueState.Entering : DutyQueueState.Queued;
         return true;
     }

@@ -59,8 +59,11 @@ public sealed class DutyRunPlan
     /// <summary>Level-band duty selection rules evaluated top-to-bottom.</summary>
     public List<LevelBandDutyRule> LevelBandRules { get; set; } = [];
 
-    /// <summary>Target run count (0 means loop continuously).</summary>
-    public int TargetRunCount { get; set; }
+    /// <summary>Upper bound of the run count offered in the UI.</summary>
+    public const int MaxTargetRunCount = 99;
+
+    /// <summary>Target run count (0 means loop continuously, chosen explicitly by the user).</summary>
+    public int TargetRunCount { get; set; } = 1;
 
     /// <summary>Duty Finder option: unrestricted party.</summary>
     public bool UnrestrictedParty { get; set; }
@@ -95,17 +98,8 @@ public sealed class DutyRunPlan
     /// <summary>Automatic food item ID (0 disables).</summary>
     public uint FoodItemId { get; set; }
 
-    /// <summary>Whether to prefer HQ food.</summary>
-    public bool FoodHighQuality { get; set; } = true;
-
     /// <summary>Refresh food when remaining duration falls below this many seconds.</summary>
     public int FoodRefreshRemainingSec { get; set; } = 300;
-
-    /// <summary>Whether to open treasure chests along the ground path.</summary>
-    public bool OpenChests { get; set; } = true;
-
-    /// <summary>Max horizontal search radius for chests (yalms).</summary>
-    public float OpenChestRangeYalms { get; set; } = 25f;
 
     /// <summary>Delay before leaving a completed duty (seconds).</summary>
     public float ExitDutyDelaySec { get; set; } = 5f;
@@ -141,12 +135,9 @@ public sealed class DutyRunPlan
         TargetRunCount = Math.Max(0, TargetRunCount);
         RepairThresholdPercent = Math.Clamp(RepairThresholdPercent, 1, 99);
         NpcRepairSearchRangeYalms = float.IsFinite(NpcRepairSearchRangeYalms)
-            ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 100f)
+            ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 60f)
             : 50f;
         FoodRefreshRemainingSec = Math.Clamp(FoodRefreshRemainingSec, 30, 1800);
-        OpenChestRangeYalms = float.IsFinite(OpenChestRangeYalms)
-            ? Math.Clamp(OpenChestRangeYalms, 3f, 60f)
-            : 25f;
         ExitDutyDelaySec = float.IsFinite(ExitDutyDelaySec)
             ? Math.Clamp(ExitDutyDelaySec, 0f, 30f)
             : 5f;
@@ -160,7 +151,7 @@ public sealed class DutyRunPlan
 [Serializable]
 public sealed class DutyFlowSettings
 {
-    /// <summary>Whether automated duty flow is enabled (default false).</summary>
+    /// <summary>Whether automated duty flow is running; always reset to false on startup.</summary>
     public bool Enabled { get; set; }
 
     /// <summary>Active run plan identifier.</summary>

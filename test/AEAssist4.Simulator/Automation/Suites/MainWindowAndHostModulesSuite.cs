@@ -790,24 +790,62 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             const ulong RadarBossId = 9051UL;
             const uint RadarAoeActionId = 49101u;
 
-            // DutyFlowModule: pure-JSON duty automation toggle
-            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.dutyflow")).Click();
-            session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
-            session.StepFrame(18);
-
+            // DutyFlowModule: pure-JSON duty automation toggle & food selector
             var dutyFlow = session.Configuration.DutyFlow;
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_core_card").ExpectVisible();
             var initialDutyFlowEnabled = dutyFlow.Enabled;
-            var dutyFlowSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.enabled"));
-            dutyFlowSwitch.ExpectChecked(initialDutyFlowEnabled);
-            dutyFlowSwitch.Click();
-            Require(dutyFlow.Enabled == !initialDutyFlowEnabled, "DutyFlow.Enabled did not flip after checkbox click");
-            dutyFlowSwitch.Click();
-            Require(dutyFlow.Enabled == initialDutyFlowEnabled, "DutyFlow.Enabled did not restore after second click");
+            var savedFlowsDir = dutyFlow.CustomFlowsDirectory;
+            var tempFlowsDir = Directory.CreateTempSubdirectory("ae4-ui-dutyflow-").FullName;
+            File.WriteAllText(Path.Combine(tempFlowsDir, "1040.flow.json"), """
+                { "schemaVersion": 1, "territoryId": 1040, "contentFinderConditionId": 6, "dutyKey": "ui_test",
+                  "minLevel": 28, "partySize": 4,
+                  "nodes": [ { "id": "p1", "kind": "PullAnchor", "position": { "x": 1, "y": 1, "z": 0 } } ] }
+                """);
+            dutyFlow.CustomFlowsDirectory = tempFlowsDir;
+            var savedDutyTerritory = session.World.TerritoryId;
+            var savedDutyEncounter = session.World.Encounter;
+            var mockDutyControl = App.Resolve<IMemApiDutyControl>() as MockMemApiDutyControl;
+            var savedAutoReady = mockDutyControl?.AutoReadyOnQueue ?? true;
+            if (mockDutyControl is not null)
+                mockDutyControl.AutoReadyOnQueue = false;
+            session.World.Declare(SimulatedActionSpec.Item(MockMemApiData.DefaultFoodItemId, recastMs: 5_000f, animationLockMs: 600f));
+            session.World.SetHeader(132u, 1);
+            session.World.SetEncounter(default(EncounterSnapshot) with { InCombat = false, IsPvp = false, DutyState = DutyState.None });
+            try
+            {
+                session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.dutyflow")).Click();
+                session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
+                session.StepFrame(18);
 
-            session.Input.MoveMouse(new Vector2(1400f, 880f));
-            session.StepFrame(8);
-            session.CaptureWindow(MainWin, "05d_dutyflow.png");
+                var runPlan = dutyFlow.GetActiveRunPlan();
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_core_card").ExpectVisible();
+
+                var foodCombo = session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("dutyflow.food"));
+                foodCombo.SelectCombo("Clam Chowder (mock)");
+                Require(runPlan.FoodItemId == MockMemApiData.DefaultFoodItemId, "DutyFlow food selection did not persist");
+                foodCombo.SelectCombo(App.Loc("dutyflow.food_off"));
+                Require(runPlan.FoodItemId == 0u, "DutyFlow food selection did not clear back to none");
+
+                var dutyFlowSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.enabled"));
+                dutyFlowSwitch.ExpectChecked(initialDutyFlowEnabled);
+                dutyFlowSwitch.Click();
+                Require(dutyFlow.Enabled == !initialDutyFlowEnabled, "DutyFlow.Enabled did not flip after checkbox click");
+                dutyFlowSwitch.Click();
+                Require(dutyFlow.Enabled == initialDutyFlowEnabled, "DutyFlow.Enabled did not restore after second click");
+
+                session.Input.MoveMouse(new Vector2(1400f, 880f));
+                session.StepFrame(8);
+                session.CaptureWindow(MainWin, "05d_dutyflow.png");
+            }
+            finally
+            {
+                if (mockDutyControl is not null)
+                    mockDutyControl.AutoReadyOnQueue = savedAutoReady;
+                dutyFlow.CustomFlowsDirectory = savedFlowsDir;
+                if (Directory.Exists(tempFlowsDir))
+                    Directory.Delete(tempFlowsDir, recursive: true);
+                session.World.SetHeader(savedDutyTerritory, 1);
+                session.World.SetEncounter(savedDutyEncounter);
+            }
 
             // MechanicsModule: solver toggles & 2D tactical radar
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.mechanics")).Click();

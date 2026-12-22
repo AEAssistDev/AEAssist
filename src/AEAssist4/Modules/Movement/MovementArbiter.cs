@@ -29,7 +29,7 @@ public sealed class MovementArbiter
 
     private readonly IMemApiMovement _movement;
     private readonly IMemApiNavigation _navigation;
-    private readonly MacroNavexController? _macroController;
+    private readonly MacroNavexController _macroController;
 
     private MovementOwner _owner = MovementOwner.None;
     private float _userOverrideUntilSec = float.NegativeInfinity;
@@ -37,7 +37,6 @@ public sealed class MovementArbiter
     private float _arrivalDeadbandYalms = DefaultArrivalDeadbandYalms;
     private float _userOverrideHysteresisSec = DefaultUserOverrideHysteresisSec;
     private float _microHoldAfterClearSec = DefaultMicroHoldAfterClearSec;
-    private Vector3? _pendingMacroResumeDestination;
 
     /// <summary>Constructs the movement arbiter.</summary>
     public MovementArbiter(
@@ -47,7 +46,7 @@ public sealed class MovementArbiter
     {
         _movement = movement ?? throw new ArgumentNullException(nameof(movement));
         _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
-        _macroController = macroController;
+        _macroController = macroController ?? new MacroNavexController(navigation);
     }
 
     /// <summary>Current movement owner.</summary>
@@ -82,14 +81,14 @@ public sealed class MovementArbiter
         _movement.Stop();
         if (_navigation.IsAvailable && _navigation.CurrentPlanId != 0)
         {
-            _macroController?.NotifyArbitrationPreempted();
+            _macroController.NotifyArbitrationPreempted();
             _navigation.MoveStop();
         }
 
+        ReleaseMacroTarget();
         _owner = MovementOwner.None;
         _userOverrideUntilSec = float.NegativeInfinity;
         _microHoldUntilSec = float.NegativeInfinity;
-        _pendingMacroResumeDestination = null;
     }
 
     /// <summary>Executes single-frame movement and facing arbitration.</summary>
@@ -152,8 +151,8 @@ public sealed class MovementArbiter
         // 3. Micro solver movement or facing lock preempts macro navigation.
         if (wantsMicro)
         {
-            if (macro.IsActive)
-                _pendingMacroResumeDestination = macro.Destination3D;
+            if (!macro.IsActive)
+                ReleaseMacroTarget();
 
             var navexHasPlan = _navigation.IsAvailable && _navigation.CurrentPlanId != 0;
             if (_owner == MovementOwner.MacroNavex || navexHasPlan)
@@ -162,7 +161,7 @@ public sealed class MovementArbiter
                 var navexStopped = false;
                 if (navexHasPlan)
                 {
-                    _macroController?.NotifyArbitrationPreempted();
+                    _macroController.NotifyArbitrationPreempted();
                     _navigation.MoveStop();
                     navexStopped = true;
                 }
@@ -210,14 +209,17 @@ public sealed class MovementArbiter
             _owner = MovementOwner.None;
         }
 
-        // 5. Macro navigation (Navex or degraded straight line).
+        // 5. Macro navigation (Navex or degraded straight line). The arbiter is the only caller that starts plans.
         if (macro.IsActive)
         {
-            var dist = HorizontalDistance(playerPos3D, macro.Destination3D);
-            if (dist <= _arrivalDeadbandYalms)
+            var stopDistance = MathF.Max(_arrivalDeadbandYalms, macro.StopDistanceYalms);
+            _owner = MovementOwner.MacroNavex;
+            var step = _macroController.Follow(playerPos3D, macro.Destination3D, stopDistance, macro.ForceReplan, nowSec);
+
+            if (step.Status == MacroNavigationStatus.Arrived
+                && MacroNavexController.IsWithinArrival(playerPos3D, macro.Destination3D, stopDistance))
             {
                 _movement.Stop();
-                _owner = MovementOwner.MacroNavex;
                 return new MovementArbiterDecision(
                     MovementOwner.MacroNavex,
                     LocalMovementActive: false,
@@ -226,39 +228,31 @@ public sealed class MovementArbiter
                     RemainingHysteresisSec: 0f);
             }
 
-            _owner = MovementOwner.MacroNavex;
-
-            if (macro.IsDegradedStraightLine || !_navigation.IsAvailable || !_navigation.IsGroundReady)
+            if (step.IsDegraded)
             {
-                _movement.MoveTowards(macro.Destination3D, _arrivalDeadbandYalms);
-                return new MovementArbiterDecision(
-                    MovementOwner.MacroNavex,
-                    LocalMovementActive: _movement.IsOverrideActive,
-                    NavexStopRequested: false,
-                    WithinArrivalDeadband: false,
-                    RemainingHysteresisSec: 0f);
-            }
-
-            _movement.Stop();
-            if (_navigation.CurrentPlanId == 0 && _macroController is not null)
-            {
-                var resumeDest = _pendingMacroResumeDestination ?? macro.Destination3D;
-                _pendingMacroResumeDestination = null;
-                if (_macroController.CurrentDestination is null)
-                    _macroController.StartMoveTo(resumeDest, toleranceYalms: _arrivalDeadbandYalms);
+                if (macro.DeflectDirection3D.LengthSquared() > 1e-6f)
+                    _movement.MoveInDirection(macro.DeflectDirection3D);
                 else
-                    _macroController.Replan(playerPos3D);
+                    _movement.MoveTowards(macro.Destination3D, stopDistance);
             }
+            else
+            {
+                _movement.Stop();
+            }
+
+            if (macro.ShouldJump)
+                _movement.TryJump();
 
             return new MovementArbiterDecision(
                 MovementOwner.MacroNavex,
-                LocalMovementActive: false,
+                LocalMovementActive: _movement.IsOverrideActive,
                 NavexStopRequested: false,
                 WithinArrivalDeadband: false,
                 RemainingHysteresisSec: 0f);
         }
 
-        // 6. Idle: release all movement overrides.
+        // 6. Idle: release all movement overrides and the plan this arbiter started.
+        ReleaseMacroTarget();
         _movement.Stop();
         _owner = MovementOwner.None;
         return new MovementArbiterDecision(
@@ -329,13 +323,19 @@ public sealed class MovementArbiter
             FacingApplied: facingApplied);
     }
 
+    private void ReleaseMacroTarget()
+    {
+        if (_macroController.CurrentDestination is not null)
+            _macroController.Stop();
+    }
+
     private bool ReleaseAllAutomatedMovement()
     {
         _movement.Stop();
         var stoppedNavex = false;
         if (_navigation.IsAvailable && _navigation.CurrentPlanId != 0)
         {
-            _macroController?.NotifyArbitrationPreempted();
+            _macroController.NotifyArbitrationPreempted();
             _navigation.MoveStop();
             stoppedNavex = true;
         }

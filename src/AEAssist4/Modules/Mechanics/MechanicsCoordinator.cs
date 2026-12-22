@@ -14,7 +14,7 @@ namespace AEAssist4.Mechanics;
 /// zero background threads are spawned, zero JSON catalogs are loaded, and zero solver
 /// workspaces are allocated. Releasing either toggle cleanly tears down owned resources.
 /// </summary>
-public sealed class MechanicsCoordinator : IMechanicsCombatFrameConsumer, IMechanicsRadarStateSource, IDisposable
+public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementSource, IMechanicsRadarStateSource, IDisposable
 {
     private readonly Configuration _configuration;
     private readonly EncounterHost _encounterHost;

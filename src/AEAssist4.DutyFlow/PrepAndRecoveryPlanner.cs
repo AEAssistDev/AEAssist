@@ -50,7 +50,7 @@ public enum DutyPrepState : byte
     /// <summary>正在靠近附近修理 NPC。</summary>
     ApproachingRepairNpc = 4,
 
-    /// <summary>已向修理 NPC 发起交互，等待耐久真正恢复确认。</summary>
+    /// <summary>已提交自修或 NPC 修理，等待耐久真正恢复确认。</summary>
     WaitingRepairConfirmation = 5,
 
     /// <summary>正在检查并提交魔晶石精炼请求。</summary>
@@ -66,7 +66,13 @@ public enum DutyPrepState : byte
     Completed = 9,
 
     /// <summary>战备流程因未确认或超时而失败。</summary>
-    Failed = 10
+    Failed = 10,
+
+    /// <summary>正在修理 NPC 的窗口中依次选择修理并确认费用。</summary>
+    RepairingAtNpc = 11,
+
+    /// <summary>NPC 修理已结束（成功或失败），正在关闭窗口；窗口不关闭会占用角色，无法排本。</summary>
+    ClosingNpcRepair = 12
 }
 
 /// <summary>战备失败原因。</summary>
@@ -88,7 +94,23 @@ public enum DutyPrepFailureReason : byte
     MateriaExtractFailed = 4,
 
     /// <summary>精炼魔晶石未获得真实完成确认。</summary>
-    MateriaNotConfirmed = 5
+    MateriaNotConfirmed = 5,
+
+    /// <summary>修理完成后未能关闭 NPC 窗口。</summary>
+    NpcRepairNotClosed = 6
+}
+
+/// <summary>没有吃上食物的原因；不影响继续排本。</summary>
+public enum DutyFoodIssue : byte
+{
+    /// <summary>不需要进食或已吃上。</summary>
+    None = 0,
+
+    /// <summary>背包里没有所选食物。</summary>
+    NotOwned = 1,
+
+    /// <summary>限时内没有出现进食增益。</summary>
+    NotConfirmed = 2
 }
 
 /// <summary>战备维护配置选项。</summary>
@@ -109,6 +131,9 @@ public sealed class DutyPrepOptions
     /// <summary>接近修理 NPC 的最大交互距离（雅尔姆）。</summary>
     public float RepairNpcInteractDistanceYalms { get; set; } = 3.5f;
 
+    /// <summary>走向修理 NPC 的超时秒数。</summary>
+    public float RepairNpcApproachTimeoutSec { get; set; } = 60f;
+
     /// <summary>等待修理结果真实确认的超时秒数。</summary>
     public float RepairConfirmTimeoutSec { get; set; } = 15f;
 
@@ -120,9 +145,6 @@ public sealed class DutyPrepOptions
 
     /// <summary>食物基础物品 ID（0 表示关闭）。</summary>
     public uint FoodItemId { get; set; }
-
-    /// <summary>食物是否优先使用 HQ 版本。</summary>
-    public bool FoodHighQuality { get; set; } = true;
 
     /// <summary>食物剩余时间低于该秒数时补吃。</summary>
     public float FoodRefreshRemainingSec { get; set; } = 180f;
@@ -169,8 +191,13 @@ public interface IDutyPrepPort
     /// <summary>发起暗物质自修。</summary>
     DutyFlowPortResult RequestSelfRepair();
 
-    /// <summary>按真实 64 位 <paramref name="npcGameObjectId"/> 与 <paramref name="dataId"/> 请求修理 NPC。</summary>
-    DutyFlowPortResult RequestNpcRepair(ulong npcGameObjectId, uint dataId);
+    /// <summary>
+    /// 推进一步 NPC 修理（交互、选择修理、确认费用）；未提交费用确认前返回 <see cref="DutyFlowPortStatus.Waiting"/>。
+    /// </summary>
+    DutyFlowPortResult AdvanceNpcRepair(ulong npcGameObjectId);
+
+    /// <summary>关闭 NPC 修理窗口；窗口已关闭且角色空闲时返回 <see cref="DutyFlowPortStatus.Succeeded"/>。</summary>
+    DutyFlowPortResult CloseNpcRepair();
 
     /// <summary>根据前后耐久快照判断修理是否已真实完成。</summary>
     bool IsRepairConfirmed(in DutyDurabilitySnapshot before, in DutyDurabilitySnapshot after);
@@ -184,8 +211,11 @@ public interface IDutyPrepPort
     /// <summary>查询最近一次魔晶石精炼是否已获得真实完成确认。</summary>
     bool IsMateriaExtractionConfirmed();
 
-    /// <summary>尝试使用指定消耗品。</summary>
-    DutyFlowPortResult TryUseConsumable(uint itemId, bool preferHighQuality);
+    /// <summary>
+    /// 对自己使用指定消耗品（同时持有时优先 HQ）。背包没有时返回 <see cref="DutyFlowPortStatus.Failed"/>；
+    /// 成功只代表已提交，是否生效以增益状态为准。
+    /// </summary>
+    DutyFlowPortResult TryUseConsumable(uint itemId, ulong playerGameObjectId);
 }
 
 /// <summary>
@@ -194,11 +224,18 @@ public interface IDutyPrepPort
 /// </summary>
 public sealed class PrepAndRecoveryPlanner
 {
+    // 每步都要等原生窗口出现或消失，逐帧重复点击没有意义。
+    private const float NpcWindowStepIntervalSec = 0.5f;
+    private const float FoodTimeoutSec = 30f;
+
     private readonly IDutyPrepPort _port;
 
     private DutyPrepState _state = DutyPrepState.Idle;
     private DutyPrepFailureReason _failureReason;
     private string _failureDetail = string.Empty;
+    // NPC 修理失败后先关窗口再报告，期间暂存失败原因。
+    private DutyPrepFailureReason _pendingFailureReason;
+    private string _pendingFailureDetail = string.Empty;
 
     private DutyDurabilitySnapshot _durabilityBeforeRepair;
     private DutyDurabilitySnapshot _latestDurability;
@@ -206,12 +243,16 @@ public sealed class PrepAndRecoveryPlanner
     private bool _repairConfirmed;
     private bool _usedNpcRepair;
     private bool _materiaConfirmed;
-    private bool _npcInteractSubmitted;
+    private float _nextNpcWindowStepSec;
     private ulong _targetRepairNpcId;
     private float _waitStartSec = float.NegativeInfinity;
 
     private float _nextActionAllowedSec;
     private float _lastFoodAttemptSec = float.NegativeInfinity;
+    private float _foodStartSec = float.NegativeInfinity;
+    private bool _foodSubmitted;
+    private bool _foodHandled;
+    private DutyConsumableSnapshot _buffsBeforeFood;
     private float _lastSpiritbondAttemptSec = float.NegativeInfinity;
     private float _lastExpScrollAttemptSec = float.NegativeInfinity;
     private uint _jitterSeed = 0x9E37_79B9u;
@@ -224,6 +265,14 @@ public sealed class PrepAndRecoveryPlanner
 
     /// <summary>当前战备状态。</summary>
     public DutyPrepState State => _state;
+
+    /// <summary>NPC 修理窗口是否可能仍打开；此时停止须由宿主负责关闭窗口。</summary>
+    public bool IsNpcRepairWindowInUse =>
+        _state is DutyPrepState.RepairingAtNpc or DutyPrepState.ClosingNpcRepair
+        || (_state == DutyPrepState.WaitingRepairConfirmation && _usedNpcRepair);
+
+    /// <summary>本轮战备没有吃上食物的原因。</summary>
+    public DutyFoodIssue FoodIssue { get; private set; }
 
     /// <summary>是否已真实确认装备修理完成。</summary>
     public bool RepairConfirmed => _repairConfirmed;
@@ -247,17 +296,24 @@ public sealed class PrepAndRecoveryPlanner
         _state = DutyPrepState.Idle;
         _failureReason = DutyPrepFailureReason.None;
         _failureDetail = string.Empty;
+        _pendingFailureReason = DutyPrepFailureReason.None;
+        _pendingFailureDetail = string.Empty;
         _durabilityBeforeRepair = default;
         _latestDurability = default;
         _equippedGear = false;
         _repairConfirmed = false;
         _usedNpcRepair = false;
         _materiaConfirmed = false;
-        _npcInteractSubmitted = false;
+        _nextNpcWindowStepSec = 0f;
         _targetRepairNpcId = 0UL;
         _waitStartSec = float.NegativeInfinity;
         _nextActionAllowedSec = 0f;
         _lastFoodAttemptSec = float.NegativeInfinity;
+        _foodStartSec = float.NegativeInfinity;
+        _foodSubmitted = false;
+        _foodHandled = false;
+        _buffsBeforeFood = default;
+        FoodIssue = DutyFoodIssue.None;
         _lastSpiritbondAttemptSec = float.NegativeInfinity;
         _lastExpScrollAttemptSec = float.NegativeInfinity;
     }
@@ -344,25 +400,29 @@ public sealed class PrepAndRecoveryPlanner
                 }
 
                 if (options.RepairMode == DutyRepairMode.SelfThenNpc)
-                {
-                    _state = DutyPrepState.ApproachingRepairNpc;
-                    return BuildStatus(0u, DutyFlowMoveRequest.None);
-                }
+                    return FallBackToNpc();
 
                 return Fail(DutyPrepFailureReason.SelfRepairFailed, res.Reason);
             }
 
             case DutyPrepState.ApproachingRepairNpc:
             {
+                if (float.IsNegativeInfinity(_waitStartSec))
+                    _waitStartSec = ctx.NowSec;
+
                 if (!TryFindRepairNpc(in ctx, options.RepairNpcSearchRangeYalms, out var npc))
-                    return Fail(DutyPrepFailureReason.RepairNpcNotFound, "No interactable repair NPC found within search range.");
+                    return Fail(DutyPrepFailureReason.RepairNpcNotFound, $"No repair NPC within {options.RepairNpcSearchRangeYalms:0} yalms; move near one or repair manually.");
 
                 _targetRepairNpcId = npc.GameObjectId;
 
-                var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, npc.Position);
+                // 计入高度差，避免在修理 NPC 的正上方或正下方误判为到达。
+                var distSq = Vector3.DistanceSquared(ctx.PlayerPosition, npc.Position);
                 var interactDist = MathF.Max(1.0f, options.RepairNpcInteractDistanceYalms);
                 if (distSq > interactDist * interactDist)
                 {
+                    if ((ctx.NowSec - _waitStartSec) >= options.RepairNpcApproachTimeoutSec)
+                        return Fail(DutyPrepFailureReason.RepairNpcNotFound, "Timed out walking to the repair NPC.");
+
                     var move = new DutyFlowMoveRequest(
                         IsActive: true,
                         TargetPosition: npc.Position,
@@ -374,18 +434,33 @@ public sealed class PrepAndRecoveryPlanner
                     return BuildStatus(0u, move);
                 }
 
-                var res = _port.RequestNpcRepair(npc.GameObjectId, npc.DataId);
-                if (res.IsWaiting)
-                    return BuildStatus(0u, DutyFlowMoveRequest.None);
-
-                if (res.IsFailed)
-                    return Fail(DutyPrepFailureReason.RepairNotConfirmed, res.Reason);
-
-                // 即使 NPC 交互调用返回 Succeeded，也绝不立即标记已修理，必须等待耐久恢复确认。
-                _usedNpcRepair = true;
-                _npcInteractSubmitted = true;
                 _waitStartSec = ctx.NowSec;
-                _state = DutyPrepState.WaitingRepairConfirmation;
+                _state = DutyPrepState.RepairingAtNpc;
+                return BuildStatus(0u, DutyFlowMoveRequest.None);
+            }
+
+            case DutyPrepState.RepairingAtNpc:
+            {
+                if (ctx.NowSec >= _nextNpcWindowStepSec)
+                {
+                    _nextNpcWindowStepSec = ctx.NowSec + NpcWindowStepIntervalSec;
+                    var res = _port.AdvanceNpcRepair(_targetRepairNpcId);
+                    if (res.IsFailed)
+                        return FailAtNpc(ctx.NowSec, DutyPrepFailureReason.RepairNotConfirmed, res.Reason);
+
+                    if (res.IsSucceeded)
+                    {
+                        // 费用确认已提交也不算修好，必须等待耐久恢复确认。
+                        _usedNpcRepair = true;
+                        _waitStartSec = ctx.NowSec;
+                        _state = DutyPrepState.WaitingRepairConfirmation;
+                        return BuildStatus(0u, DutyFlowMoveRequest.None);
+                    }
+                }
+
+                if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
+                    return FailAtNpc(ctx.NowSec, DutyPrepFailureReason.RepairNotConfirmed, "Timed out using the repair NPC window.");
+
                 return BuildStatus(0u, DutyFlowMoveRequest.None);
             }
 
@@ -397,25 +472,50 @@ public sealed class PrepAndRecoveryPlanner
                 if (_port.IsRepairConfirmed(in _durabilityBeforeRepair, in after))
                 {
                     _repairConfirmed = true;
-                    _targetRepairNpcId = 0UL;
-                    _npcInteractSubmitted = false;
-                    _state = options.AutoExtractMateria
-                        ? DutyPrepState.ExtractingMateria
-                        : DutyPrepState.MaintainingConsumables;
+                    if (_usedNpcRepair)
+                    {
+                        _waitStartSec = ctx.NowSec;
+                        _state = DutyPrepState.ClosingNpcRepair;
+                    }
+                    else
+                    {
+                        _state = StateAfterRepair(options);
+                    }
+
                     return BuildStatus(0u, DutyFlowMoveRequest.None);
                 }
 
-                var timeout = float.IsFinite(options.RepairConfirmTimeoutSec) && options.RepairConfirmTimeoutSec > 0f
-                    ? options.RepairConfirmTimeoutSec
-                    : 15f;
-                if ((ctx.NowSec - _waitStartSec) >= timeout)
+                if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
                 {
-                    return Fail(
-                        DutyPrepFailureReason.RepairNotConfirmed,
-                        _npcInteractSubmitted
-                            ? "NPC repair interaction completed without confirmed durability recovery."
-                            : "Self repair request completed without confirmed durability recovery.");
+                    if (_usedNpcRepair)
+                        return FailAtNpc(ctx.NowSec, DutyPrepFailureReason.RepairNotConfirmed, "Paid the repair NPC but durability did not recover; check your gil.");
+                    if (options.RepairMode == DutyRepairMode.SelfThenNpc)
+                        return FallBackToNpc();
+                    return Fail(DutyPrepFailureReason.RepairNotConfirmed, "Self repair request completed without confirmed durability recovery.");
                 }
+
+                return BuildStatus(0u, DutyFlowMoveRequest.None);
+            }
+
+            case DutyPrepState.ClosingNpcRepair:
+            {
+                if (ctx.NowSec >= _nextNpcWindowStepSec)
+                {
+                    _nextNpcWindowStepSec = ctx.NowSec + NpcWindowStepIntervalSec;
+                    if (_port.CloseNpcRepair().IsSucceeded)
+                    {
+                        _targetRepairNpcId = 0UL;
+                        if (_pendingFailureReason != DutyPrepFailureReason.None)
+                            return Fail(_pendingFailureReason, _pendingFailureDetail);
+                        _state = StateAfterRepair(options);
+                        return BuildStatus(0u, DutyFlowMoveRequest.None);
+                    }
+                }
+
+                if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
+                    return _pendingFailureReason != DutyPrepFailureReason.None
+                        ? Fail(_pendingFailureReason, _pendingFailureDetail)
+                        : Fail(DutyPrepFailureReason.NpcRepairNotClosed, "Gear was repaired but the repair NPC window did not close.");
 
                 return BuildStatus(0u, DutyFlowMoveRequest.None);
             }
@@ -470,7 +570,10 @@ public sealed class PrepAndRecoveryPlanner
 
             case DutyPrepState.MaintainingConsumables:
             {
-                var used = TryMaintainConsumables(options, in consumables, ctx.NowSec, canUseItemsNow: !ctx.InCombat && !ctx.IsBetweenAreas);
+                if (!TryFinishFood(in ctx, options, in consumables, out var food))
+                    return BuildStatus(food, DutyFlowMoveRequest.None);
+
+                var used = TryMaintainConsumables(options, in consumables, in ctx);
                 _state = DutyPrepState.Completed;
                 return BuildStatus(used, DutyFlowMoveRequest.None);
             }
@@ -480,39 +583,78 @@ public sealed class PrepAndRecoveryPlanner
         }
     }
 
-    /// <summary>尝试按节流窗口维护食物/精炼药/经验卷轴（返回本次使用的物品 ID，未使用返回 0）。</summary>
-    public uint TryMaintainConsumables(
-        DutyPrepOptions options,
-        in DutyConsumableSnapshot buffs,
-        float nowSec,
-        bool canUseItemsNow)
+    /// <summary>
+    /// 需要时进食并等增益真正出现，返回 true 表示这一步已结束。食物只是增益，
+    /// 背包没有或始终吃不上时记下原因后照常排本，不中断循环。
+    /// </summary>
+    private bool TryFinishFood(in DutyFlowContext ctx, DutyPrepOptions options, in DutyConsumableSnapshot buffs, out uint usedItemId)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        if (!canUseItemsNow || !float.IsFinite(nowSec) || nowSec < _nextActionAllowedSec)
-            return 0u;
+        usedItemId = 0u;
+        if (_foodHandled || options.FoodItemId == 0u)
+            return true;
 
-        var cooldown = float.IsFinite(options.ConsumableRetryCooldownSec) && options.ConsumableRetryCooldownSec > 0f
+        var eaten = _foodSubmitted
+            ? buffs.HasFoodBuff && (!_buffsBeforeFood.HasFoodBuff || buffs.FoodRemainingSec > _buffsBeforeFood.FoodRemainingSec)
+            : buffs.HasFoodBuff && buffs.FoodRemainingSec >= options.FoodRefreshRemainingSec;
+        if (eaten)
+        {
+            _foodHandled = true;
+            return true;
+        }
+
+        if (float.IsNegativeInfinity(_foodStartSec))
+            _foodStartSec = ctx.NowSec;
+        if ((ctx.NowSec - _foodStartSec) >= FoodTimeoutSec)
+            return SkipFood(DutyFoodIssue.NotConfirmed);
+
+        if (ctx.InCombat || ctx.IsBetweenAreas || ctx.IsPlayerBusy
+            || ctx.NowSec < _nextActionAllowedSec
+            || !IsCooldownReady(ctx.NowSec, _lastFoodAttemptSec, ConsumableCooldownSec(options)))
+        {
+            return false;
+        }
+
+        var result = _port.TryUseConsumable(options.FoodItemId, ctx.PlayerGameObjectId);
+        ScheduleJitter(ctx.NowSec, options);
+        if (result.IsFailed)
+            return SkipFood(DutyFoodIssue.NotOwned);
+        if (!result.IsSucceeded)
+            return false;
+
+        if (!_foodSubmitted)
+            _buffsBeforeFood = buffs;
+        _foodSubmitted = true;
+        _lastFoodAttemptSec = ctx.NowSec;
+        usedItemId = options.FoodItemId;
+        return false;
+    }
+
+    private bool SkipFood(DutyFoodIssue issue)
+    {
+        FoodIssue = issue;
+        _foodHandled = true;
+        return true;
+    }
+
+    private static float ConsumableCooldownSec(DutyPrepOptions options) =>
+        float.IsFinite(options.ConsumableRetryCooldownSec) && options.ConsumableRetryCooldownSec > 0f
             ? options.ConsumableRetryCooldownSec
             : 10f;
 
-        if (options.FoodItemId != 0u
-            && (!buffs.HasFoodBuff || buffs.FoodRemainingSec < options.FoodRefreshRemainingSec)
-            && IsCooldownReady(nowSec, _lastFoodAttemptSec, cooldown))
-        {
-            var res = _port.TryUseConsumable(options.FoodItemId, options.FoodHighQuality);
-            ScheduleJitter(nowSec, options);
-            if (res.IsSucceeded)
-            {
-                _lastFoodAttemptSec = nowSec;
-                return options.FoodItemId;
-            }
-        }
+    /// <summary>尝试按节流窗口维护精炼药/经验卷轴（返回本次使用的物品 ID，未使用返回 0）。</summary>
+    private uint TryMaintainConsumables(DutyPrepOptions options, in DutyConsumableSnapshot buffs, in DutyFlowContext ctx)
+    {
+        var nowSec = ctx.NowSec;
+        if (ctx.InCombat || ctx.IsBetweenAreas || !float.IsFinite(nowSec) || nowSec < _nextActionAllowedSec)
+            return 0u;
+
+        var cooldown = ConsumableCooldownSec(options);
 
         if (options.SpiritbondPotionItemId != 0u
             && !buffs.HasSpiritbondBuff
             && IsCooldownReady(nowSec, _lastSpiritbondAttemptSec, cooldown))
         {
-            var res = _port.TryUseConsumable(options.SpiritbondPotionItemId, preferHighQuality: false);
+            var res = _port.TryUseConsumable(options.SpiritbondPotionItemId, ctx.PlayerGameObjectId);
             ScheduleJitter(nowSec, options);
             if (res.IsSucceeded)
             {
@@ -525,7 +667,7 @@ public sealed class PrepAndRecoveryPlanner
             && !buffs.HasCompanyExpBuff
             && IsCooldownReady(nowSec, _lastExpScrollAttemptSec, cooldown))
         {
-            var res = _port.TryUseConsumable(options.CompanyExpScrollItemId, preferHighQuality: false);
+            var res = _port.TryUseConsumable(options.CompanyExpScrollItemId, ctx.PlayerGameObjectId);
             ScheduleJitter(nowSec, options);
             if (res.IsSucceeded)
             {
@@ -545,6 +687,31 @@ public sealed class PrepAndRecoveryPlanner
 
         ScheduleJitter(nowSec, minJitterSec, maxJitterSec);
         return true;
+    }
+
+    private static DutyPrepState StateAfterRepair(DutyPrepOptions options) =>
+        options.AutoExtractMateria ? DutyPrepState.ExtractingMateria : DutyPrepState.MaintainingConsumables;
+
+    private static float RepairTimeoutSec(DutyPrepOptions options) =>
+        float.IsFinite(options.RepairConfirmTimeoutSec) && options.RepairConfirmTimeoutSec > 0f
+            ? options.RepairConfirmTimeoutSec
+            : 15f;
+
+    private DutyPrepStatus FallBackToNpc()
+    {
+        _waitStartSec = float.NegativeInfinity;
+        _state = DutyPrepState.ApproachingRepairNpc;
+        return BuildStatus(0u, DutyFlowMoveRequest.None);
+    }
+
+    /// <summary>窗口要逐层关闭，先转入关闭阶段，全部关闭后再报告失败，不让角色停在占用状态。</summary>
+    private DutyPrepStatus FailAtNpc(float nowSec, DutyPrepFailureReason reason, string detail)
+    {
+        _pendingFailureReason = reason;
+        _pendingFailureDetail = detail;
+        _waitStartSec = nowSec;
+        _state = DutyPrepState.ClosingNpcRepair;
+        return BuildStatus(0u, DutyFlowMoveRequest.None);
     }
 
     private DutyPrepStatus Fail(DutyPrepFailureReason reason, string detail)
@@ -602,7 +769,7 @@ public sealed class PrepAndRecoveryPlanner
         for (var i = 0; i < span.Length; i++)
         {
             ref readonly var actor = ref span[i];
-            if (actor.Kind != DutyFlowActorKind.Npc || !actor.IsInteractable || actor.GameObjectId == 0UL)
+            if (!actor.IsRepairNpc || !actor.IsInteractable || actor.GameObjectId == 0UL)
                 continue;
 
             var dSq = HorizontalDistanceSquared(ctx.PlayerPosition, actor.Position);

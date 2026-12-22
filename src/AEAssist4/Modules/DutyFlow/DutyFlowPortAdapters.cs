@@ -1,7 +1,5 @@
-using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.Movement;
 using DutyQueueOpts = AEAssist4.DutyFlow.DutyQueueOptions;
 using DutyQueueSt = AEAssist4.DutyFlow.DutyQueueState;
 using MemApiQueueOpts = AEAssist4.Framework.MemApi.DutyQueueOptions;
@@ -9,48 +7,30 @@ using MemApiQueueSt = AEAssist4.Framework.MemApi.DutyQueueState;
 
 namespace AEAssist4.DutyFlow;
 
-/// <summary>
-/// Host port bridging <see cref="DutyFlowEngine"/> to real MemApi services.
-/// Explicitly returns <see cref="DutyFlowPortResult.Failed"/> when SelectYesno confirmation
-/// capability is unavailable (never silently skips).
-/// </summary>
+/// <summary>把 <see cref="DutyFlowEngine"/> 接到真实游戏接口；未完成的操作一律返回等待，不假报成功。</summary>
 internal sealed class HostDutyFlowPort : IDutyFlowPort
 {
-    private readonly MacroNavexController _macroNav;
     private readonly IMemApiWorldInteraction _worldInteraction;
     private readonly IMemApiDutyControl _dutyControl;
-    private readonly ICombatRoutineService? _combatRoutine;
-    private readonly Func<bool, DutyFlowPortResult>? _selectYesNoHandler;
+    private readonly IMemApiEventDialog _dialog;
+    private readonly IMemApiReturn _return;
+    private bool _dialogAnswered;
 
     /// <summary>Constructs the host duty-flow port.</summary>
     public HostDutyFlowPort(
-        MacroNavexController macroNav,
         IMemApiWorldInteraction worldInteraction,
         IMemApiDutyControl dutyControl,
-        ICombatRoutineService? combatRoutine = null,
-        Func<bool, DutyFlowPortResult>? selectYesNoHandler = null)
+        IMemApiEventDialog dialog,
+        IMemApiReturn returnAction)
     {
-        _macroNav = macroNav;
         _worldInteraction = worldInteraction;
         _dutyControl = dutyControl;
-        _combatRoutine = combatRoutine;
-        _selectYesNoHandler = selectYesNoHandler;
+        _dialog = dialog;
+        _return = returnAction;
     }
 
     /// <inheritdoc />
-    public bool RequestMove(in DutyFlowMoveRequest request)
-    {
-        if (!request.IsActive)
-        {
-            _macroNav.Stop();
-            return true;
-        }
-
-        return _macroNav.StartMoveTo(request.TargetPosition, toleranceYalms: request.StopDistanceYalms);
-    }
-
-    /// <inheritdoc />
-    public void StopMove() => _macroNav.Stop();
+    public DutyFlowCapabilities Capabilities => DutyFlowCapabilities.ConfirmYesNo | DutyFlowCapabilities.UseReturn;
 
     /// <inheritdoc />
     public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind)
@@ -58,6 +38,8 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
         if (gameObjectId == 0)
             return DutyFlowPortResult.Failed("InvalidGameObjectId");
 
+        _dialog.IgnoreOpenDialogs();
+        _dialogAnswered = false;
         return _worldInteraction.TryInteract(gameObjectId, checkLineOfSight: true)
             ? DutyFlowPortResult.Succeeded
             : DutyFlowPortResult.Waiting("InteractRetry");
@@ -66,15 +48,25 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
     /// <inheritdoc />
     public DutyFlowPortResult TryConfirmSelectYesNo(bool accept)
     {
-        // Strict P0 fix: never silently skip SelectYesno when no confirmation handler is registered.
-        if (_selectYesNoHandler is null)
-            return DutyFlowPortResult.Failed("SelectYesnoHandlerUnavailable");
+        if (_dialog.IsOpen())
+        {
+            _dialogAnswered |= _dialog.TryAnswer(accept);
+            return DutyFlowPortResult.Waiting("DialogClosing");
+        }
 
-        return _selectYesNoHandler(accept);
+        // 点击之后确认框真正消失才算完成。
+        if (!_dialogAnswered)
+            return DutyFlowPortResult.Waiting("DialogNotOpen");
+
+        _dialogAnswered = false;
+        return DutyFlowPortResult.Succeeded;
     }
 
     /// <inheritdoc />
-    public DutyFlowPortResult TryUseReturn() => DutyFlowPortResult.Failed("ReturnActionUnavailable");
+    public DutyFlowPortResult TryUseReturn() =>
+        _return.TryAdvance()
+            ? DutyFlowPortResult.Succeeded
+            : DutyFlowPortResult.Waiting("return is unavailable or its dialog is not confirmed yet");
 
     /// <inheritdoc />
     public DutyFlowPortResult TryConfirmRevive()
@@ -117,13 +109,15 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
 internal sealed class HostDutyPrepPort : IDutyPrepPort
 {
     private readonly IMemApiDutyControl _dutyControl;
-    private readonly IMemApiWorldInteraction _worldInteraction;
+    private readonly IMemApiNpcRepair _npcRepair;
+    private readonly IMemApiAction _action;
 
     /// <summary>Constructs the host preparation port.</summary>
-    public HostDutyPrepPort(IMemApiDutyControl dutyControl, IMemApiWorldInteraction worldInteraction)
+    public HostDutyPrepPort(IMemApiDutyControl dutyControl, IMemApiNpcRepair npcRepair, IMemApiAction action)
     {
         _dutyControl = dutyControl;
-        _worldInteraction = worldInteraction;
+        _npcRepair = npcRepair;
+        _action = action;
     }
 
     /// <inheritdoc />
@@ -150,15 +144,16 @@ internal sealed class HostDutyPrepPort : IDutyPrepPort
             : DutyFlowPortResult.Failed("SelfRepairUnavailable");
 
     /// <inheritdoc />
-    public DutyFlowPortResult RequestNpcRepair(ulong npcGameObjectId, uint dataId)
-    {
-        if (npcGameObjectId == 0)
-            return DutyFlowPortResult.Failed("InvalidRepairNpcId");
-
-        return _worldInteraction.TryInteract(npcGameObjectId, checkLineOfSight: true)
+    public DutyFlowPortResult AdvanceNpcRepair(ulong npcGameObjectId)
+        => _npcRepair.TryAdvance(npcGameObjectId)
             ? DutyFlowPortResult.Succeeded
-            : DutyFlowPortResult.Waiting("RepairNpcInteractRetry");
-    }
+            : DutyFlowPortResult.Waiting("RepairNpcWindowPending");
+
+    /// <inheritdoc />
+    public DutyFlowPortResult CloseNpcRepair()
+        => _npcRepair.TryClose()
+            ? DutyFlowPortResult.Succeeded
+            : DutyFlowPortResult.Waiting("RepairNpcWindowClosing");
 
     /// <inheritdoc />
     public bool IsRepairConfirmed(in DutyDurabilitySnapshot before, in DutyDurabilitySnapshot after)
@@ -182,8 +177,18 @@ internal sealed class HostDutyPrepPort : IDutyPrepPort
     public bool IsMateriaExtractionConfirmed() => false;
 
     /// <inheritdoc />
-    public DutyFlowPortResult TryUseConsumable(uint itemId, bool preferHighQuality)
-        => DutyFlowPortResult.Failed("ConsumableUseUnavailable");
+    public DutyFlowPortResult TryUseConsumable(uint itemId, ulong playerGameObjectId)
+    {
+        var item = _action.ReadItemState(itemId);
+        if (!item.Owned)
+            return DutyFlowPortResult.Failed("ConsumableNotOwned");
+        if (item.RecastActive)
+            return DutyFlowPortResult.Waiting("ConsumableRecast");
+
+        return _action.TryUseAction(itemId, NativeActionKind.Item, ResolvedActionTarget.ForObjectId(playerGameObjectId)).Succeeded
+            ? DutyFlowPortResult.Succeeded
+            : DutyFlowPortResult.Waiting("ConsumableRetry");
+    }
 }
 
 /// <summary>Host port bridging <see cref="DutyCycleOrchestrator"/> to <see cref="IMemApiDutyControl"/>.</summary>
@@ -231,6 +236,9 @@ internal sealed class HostDutyCyclePort : IDutyCyclePort
         MemApiQueueSt.Entering => DutyQueueSt.Entering,
         _ => DutyQueueSt.Idle
     };
+
+    /// <inheritdoc />
+    public void CancelQueue() => _dutyControl.TryCancelDutyQueue();
 
     /// <inheritdoc />
     public DutyFlowPortResult ConfirmDutyEntry()

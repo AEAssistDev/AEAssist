@@ -1237,5 +1237,12 @@
   "dutyflow.subtitle": "纯 JSON 副本流程与自动进退本。",
   "dutyflow.core_card": "副本流程控制",
   "dutyflow.enabled": "启用自动副本流程",
-  "dutyflow.status_line": "状态：{0} | 节点：{1}/{2} | 移动：{3}"
+  "dutyflow.status_line": "状态：{0} | 节点：{1}/{2} | 移动：{3}",
+  "dutyflow.run_count": "运行次数（0 为一直运行）",
+  "dutyflow.food": "排本前自动吃食物",
+  "dutyflow.food_off": "不吃",
+  "dutyflow.food_hint": "进食增益剩余不足 5 分钟时，在排本前吃所选食物（只列出背包里有的，优先 HQ）。",
+  "dutyflow.food_not_owned": "背包里没有所选食物，本次未进食",
+  "dutyflow.food_not_confirmed": "没能吃上所选食物，本次未进食",
+  "dutyflow.stopped_reason": "停止原因：{0}"
 }
