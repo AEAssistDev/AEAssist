@@ -401,7 +401,7 @@ internal static class BlackMageGcdRules
                 return Hit(mfPoly);
         }
 
-        if (!ctx.PrecombatEngaging && ctx.Firestarter && mp >= DespairMinMp && gauge.AstralFireStacks < ElementStackCap
+        if (!ctx.PrecombatEngaging && (ctx.Firestarter || ctx.InstantReady) && mp >= DespairMinMp && gauge.AstralFireStacks < ElementStackCap
             && level >= FireIIILevel && ctx.CanUse(FireIII))
             return Hit(FireIII);
 
@@ -445,8 +445,8 @@ internal static class BlackMageGcdRules
             if (!ctx.PrecombatEngaging
                 && !(ctx.Cleave2 && !ctx.Aoe && level >= FlareStarLevel)
                 && level >= ParadoxLevel && gauge.IsParadoxActive && mp >= ParadoxAfMpCost
-                && (level < FlareStarLevel
-                    || (gauge.AstralSoulStacks == 0 && gauge.UmbralHearts == 0 && mp <= 3_200)
+                && ((level < FlareStarLevel && mp < ctx.NextFireIVCost + ParadoxAfMpCost)
+                    || (level >= FlareStarLevel && gauge.AstralSoulStacks == 0 && gauge.UmbralHearts == 0 && mp <= 3_200)
                     || mp < ctx.NextFireIVCost
                     || earlyParadoxForUrgentWeave
                     || (!saveParadoxForLl2Weave
@@ -474,14 +474,28 @@ internal static class BlackMageGcdRules
         }
         else
         {
-            if (!ctx.PrecombatEngaging && ctx.Firestarter && level >= FireIIILevel && ctx.CanUse(FireIII))
+            if (!ctx.PrecombatEngaging
+                && (ctx.Firestarter || (ctx.InstantReady && gauge.AstralFireStacks < ElementStackCap))
+                && level >= FireIIILevel && ctx.CanUse(FireIII))
                 return Hit(FireIII);
             if (mp >= FireMpCost * 2 && ctx.CanCast(Fire))
                 return Hit(Fire);
         }
 
         if (level >= BlizzardIIILevel && ctx.CanCast(BlizzardIII))
+        {
+            // 66–89 级没有瞬发绝望/悖论提供免费双插窗口：在 GCD 排队窗内先等，让宿主在 GCD 就绪时通过 Idle oGCD 织入星灵移位与三连。
+            if (!ctx.Forecast
+                && level >= TriplecastLevel
+                && level < ParadoxLevel
+                && ctx.Frame.ExecutionWindow.GcdRemainingMs is > 0
+                && BlackMageOgcdRules.CanStartStarSpirit(in ctx))
+            {
+                return ResolverResult.NoDecision;
+            }
+
             return ctx.ShouldWaitForManafont ? ResolverResult.NoDecision : Hit(BlizzardIII);
+        }
         if (level < BlizzardIIILevel && ctx.CanCast(Blizzard))
             return ctx.ShouldWaitForManafont ? ResolverResult.NoDecision : Hit(Blizzard);
 
@@ -552,6 +566,21 @@ internal static class BlackMageGcdRules
         var gauge = ctx.Gauge;
         var effectiveMp = ctx.EffectiveIceMp;
 
+        // 星灵进冰链路：优先以瞬发冰封 III 升到灵极冰 III，再进入常规冰四/冰悖论/星灵回火；缺少瞬发时退化为 UI1 硬读冰三，避免先打冰四。
+        if (ctx.StarSpiritEntryActive && gauge.UmbralIceStacks < ElementStackCap)
+        {
+            if (!ctx.InstantReady
+                && (PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Swiftcast.Key, 1_500)
+                    || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Triplecast.Key, 1_500)
+                    || ctx.Ready(Swiftcast)
+                    || ctx.Ready(Triplecast)))
+            {
+                return ResolverResult.NoDecision;
+            }
+
+            return ctx.CanCast(BlizzardIII) ? Hit(BlizzardIII) : ResolverResult.NoDecision;
+        }
+
         if (ctx.TransposePending)
         {
             if (ctx.IsForecastWithTransposeLookahead)
@@ -574,10 +603,12 @@ internal static class BlackMageGcdRules
             if (level >= ParadoxLevel && gauge.IsParadoxActive && ctx.CanUse(Paradox))
                 return Hit(Paradox);
 
-            var mfCd = ctx.ManafontCooldownMs;
-            var readyToTransposeBack = ctx.Ready(Transpose)
-                && (mfCd <= 1_200L || ((ctx.Firestarter || gauge.PolyglotStacks > 0) && mfCd <= ctx.GcdMs + 1_200L));
-            if (readyToTransposeBack)
+            // 与能力技共用回火判定。没有织入槽时先用可用的填充，只有允许空插时才保留排队窗。
+            var transpose = BlackMageOgcdRules.TransposeBeforeManafont(in ctx);
+            var window = ctx.Frame.ExecutionWindow;
+            if (transpose.Outcome == ResolverOutcome.Execute
+                && (window.CanSubmitOgcd
+                    || (transpose.Intent.AllowIdleOgcd && (window.CanSubmitIdleOgcd || window.GcdRemainingMs is > 0))))
                 return ResolverResult.NoDecision;
 
             if (ctx.Thunderhead && !ctx.DotBlacklisted && !ctx.SkipDotForDyingTrash
@@ -588,8 +619,7 @@ internal static class BlackMageGcdRules
             if (gauge.PolyglotStacks > 0 && ctx.PolyglotAction is { } miniPoly && ctx.CanCast(miniPoly))
                 return Hit(miniPoly);
 
-            if (ctx.Ready(Transpose))
-                return ResolverResult.NoDecision;
+            // 星灵移位虽已转好，魔泉未到衔接窗口且没有填充时，继续下方常规冰相。
         }
 
         if (!ctx.IceReadyToLeave)
@@ -622,6 +652,14 @@ internal static class BlackMageGcdRules
             {
                 if (gauge.UmbralIceStacks < ElementStackCap && level >= BlizzardIIILevel && ctx.CanCast(BlizzardIII))
                     return Hit(BlizzardIII);
+                if (level >= BlizzardIIILevel && gauge.UmbralIceStacks >= ElementStackCap
+                    && ctx.InstantReady && ctx.CanCast(BlizzardIII))
+                    return Hit(BlizzardIII);
+                if (!ctx.Forecast
+                    && level >= BlizzardIIILevel
+                    && ctx.Frame.ExecutionWindow.GcdRemainingMs is > 0
+                    && BlackMageOgcdRules.CanUseSwiftcastIceBlizzardIII(in ctx))
+                    return ResolverResult.NoDecision;
                 if (!ctx.PrecombatEngaging && effectiveMp < 9_000 && ctx.CanCast(Blizzard))
                     return Hit(Blizzard);
             }

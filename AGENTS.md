@@ -7,8 +7,8 @@
 ## 会话启动（先读）
 
 1. 本文件常驻上下文；**子目录 `AGENTS.md` 不会自动加载**。改动或深入分析前先取整条规则链（根除外）：
-   `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/rules.ps1 <文件或目录> [...]`（`-List` 列全部）。
-2. 按「任务入口」直达，不从目录树盲扫；改完用 `.agents/scripts/verify.ps1` 验证，不默认跑整 `.sln`。
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/rules.ps1 <文件或目录> [...]`（`-List` 列全部）；Linux/云端用 `node .agents/scripts/rules.mjs <文件或目录> [...]`（`--list` 列全部）。
+2. 按「任务入口」直达，不从目录树盲扫；改完用 `.agents/scripts/verify.ps1`（Linux/云端用 `node .agents/scripts/verify.mjs`）验证，不默认跑整 `.sln`。
 
 ## 工具规程（Windows PowerShell 5.1）
 
@@ -45,14 +45,12 @@
 ## 验证
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 按 git 改动增量构建 + 跑对应测试
-#   -Scope host|acr|all   -Project <目录>   -Class <全限定类名>   -Method <全限定方法名>   -NoTest
-#   -Fast                 跳 `[Trait("suite","slow")]`（23 策略基准 + Timeline L4/Studio 重例，省约 25%）
-#   -AllTests             关闭“仅改单职业定义收窄为 *<Job>*Tests”
-#   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release/Rebuild；默认 -Tier quick，配 -Configuration Release 跑 -Tier std）
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 增量构建+测试（Linux: node .agents/scripts/verify.mjs）
+#   -Scope host|acr|all   -Project <目录>   -Class <类名>   -Method <方法名>   -NoTest
+#   -Fast 跳 suite=slow（省约 25%）  -AllTests 关单职业收窄  -Full 门禁 = gate-run.ps1
 ```
 
-屏幕输出 ≤40 行，日志落 `artifacts/agent-logs/`；改 `Directory.Build.props`/`.editorconfig`/Analyzers 自动升为 `all`。`.agents/scripts/run-tests.ps1` 按耗时分片（默认 8 片，xunit v3）并隔离重试并发失败（`-Dll <dll> -Class <类名> [-Shards N]`）。
+日志落 `artifacts/agent-logs/`，屏幕 ≤40 行；改 `Directory.Build.props`/`.editorconfig`/Analyzers 升为 `all`。分片 runner：`.agents/scripts/run-tests.ps1 -Dll <dll> -Class <类名> [-Shards N]`（Linux：`node .agents/scripts/run-tests.mjs --dll <dll> [--class <类名>] [--shards N]`）。
 
 ## 宿主工程
 
@@ -79,7 +77,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## 构建
 
-输出统一落 `Output\`（关闭 TFM/RID 子目录）。`Output/<Config>/` 含 `AEAssist4/`（Loader，Core 在 `Core/`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`Duties/`（自 `data/duties/` staging，非编译纯 JSON + 绝本 `.cs`）、`OssRelease/`（`manifest.json` + `version.json`，不含 `ACR/`）、`Simulator/`，日志在 `Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建运行须显式带 `-p:Platform=x64`）。
+`Output/` 下按 `<Config>` 放 `AEAssist4/`（Loader，Core 在 `Core/`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`Duties/`（自 `data/duties/` staging）、`OssRelease/`（不含 `ACR/`）、`Simulator/`，日志 `Log/`，工具 `Output/Tools/`。配置 `Debug`/`Release`，固定 `-p:Platform=x64`。
 
 ```powershell
 .\build-release.bat     # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease → Timelines staging → zip
@@ -93,9 +91,10 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 
 ## 环境要求
 
-.NET 10 SDK；Node ≥ 20；FFXIV + XIVLauncherCN（dev DLL 在 `%AppData%\XIVLauncherCN\addon\Hooks\dev\`）；Windows 10+ x64。
+.NET 10 SDK；Node ≥ 20；Windows 10+ x64 + XIVLauncherCN（`%AppData%\XIVLauncherCN\addon\Hooks\dev\`）。
 
-macOS（社群实测，main 不承诺支持）：Apple Silicon + XIV on Mac 可构建，`Directory.Build.props` 的 `DalamudDevPath` 需改为 `$(HOME)/Library/Application Support/XIV on Mac/dalamud/Hooks/<版本>/`（MSBuild 不展开 `~`），构建加 `-p:EnableWindowsTargeting=true`，ACR 另加 `-p:GenerateTimelineApiDocs=false`；步骤与限制见 README「macOS 开发指引」。
+- **Linux / 云端无头**：`bash tools/setup-linux-env.sh`（自动安装 `.NET 10`/`p7zip-full`、拉取 `artifacts/dalamud-dev/` 并 restore；`.agents/environment.json` 自动触发）或 `node tools/setup-dalamud-dev.mjs [--region cn|global]`，再构建 `AEAssist4.Headless.slnf` 或跑 `node .agents/scripts/verify.mjs`（CI 见 `.github/workflows/linux-headless.yml` 与 `.devcontainer/devcontainer.json`）。
+- **macOS**（社群实测）：`DalamudDevPath` 改为 `$(HOME)/Library/Application Support/XIV on Mac/dalamud/Hooks/<版本>/`，加 `-p:EnableWindowsTargeting=true`（ACR 另加 `-p:GenerateTimelineApiDocs=false`）；详见 README。
 
 ## 提交与更新日志
 

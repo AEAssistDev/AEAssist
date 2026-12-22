@@ -111,9 +111,14 @@ public sealed partial class TimelineInterpreter(
     private long _preAdvancedPhaseAtMs;
     private ulong _preAdvancedPhaseSessionId;
     private TimelinePhaseState _preAdvancedPhaseState;
+    private readonly TimelineDowntimeForecaster _downtimeForecaster = new();
+    private TimelineSchedule? _schedule;
 
     /// <summary>当前阶段状态机快照。</summary>
     public TimelinePhaseState PhaseState => _phaseTracker.CurrentState;
+
+    /// <summary>宿主时间轴层对下一停手窗的预测快照；未启用或无预测时为默认值。</summary>
+    public TimelineDowntimeForecast DowntimeForecast { get; private set; }
 
     /// <summary>本帧是否发生了真实的阶段切换（不含首次进战进入初始阶段）。</summary>
     public bool PhaseTransitionedThisTick { get; private set; }
@@ -135,6 +140,8 @@ public sealed partial class TimelineInterpreter(
         _preAdvancedPhaseValid = false;
         if (_hadCombatPhaseEntry && exitedPhaseId is not null)
             EmitPhaseExitWatchExpirations(exitedPhaseId);
+        _downtimeForecaster.Reset();
+        DowntimeForecast = default;
 
         _running = true;
         _combatStarted = true;
@@ -281,6 +288,7 @@ public sealed partial class TimelineInterpreter(
             _dispatchedNodeIds = new string?[_actionCapacity];
             _dispatchedWatchIndices = new int[_actionCapacity];
             _ownerSessionKey = currentSessionKey;
+            _schedule = schedule;
             _phaseTracker.SetGraph(schedule?.PhaseGraph);
             ResetRun("publish");
             return TimelineRejectionReason.None;
@@ -390,6 +398,7 @@ public sealed partial class TimelineInterpreter(
         _dispatchedNodeIds = new string?[_actionCapacity];
         _dispatchedWatchIndices = new int[_actionCapacity];
         _ownerSessionKey = currentSessionKey;
+        _schedule = schedule;
         _phaseTracker.SetGraph(schedule?.PhaseGraph);
         ResetRun("publish");
         return TimelineRejectionReason.None;
@@ -436,6 +445,7 @@ public sealed partial class TimelineInterpreter(
         _dispatchedNodeIds = [];
         _dispatchedWatchIndices = [];
         _ownerSessionKey = default;
+        _schedule = null;
         _phaseTracker.SetGraph(null);
         ResetRun("clear");
     }
@@ -511,6 +521,7 @@ public sealed partial class TimelineInterpreter(
     {
         PhaseTransitionedThisTick = false;
         _frameCastStartedBuilt = false;
+        DowntimeForecast = default;
         if (!_hasPublication)
             return;
 
@@ -524,6 +535,7 @@ public sealed partial class TimelineInterpreter(
                 scriptHost?.SyncRun(_runGeneration);
                 encounterSensorHost?.SyncRun(_runGeneration, _variableValues);
             }
+            _downtimeForecaster.Reset();
             return;
         }
 
@@ -586,6 +598,7 @@ public sealed partial class TimelineInterpreter(
 
             BurstState = TimelineBurstState.Empty;
             ScopeHoldsBurst = _dynamicHoldActive;
+            _downtimeForecaster.Reset();
             return;
         }
 
@@ -622,6 +635,7 @@ public sealed partial class TimelineInterpreter(
         var phaseElapsedMs = _hasPhaseGraph
             ? phaseState.PhaseElapsedMs
             : Math.Max(0L, nowMs - _combatStartMs);
+        DowntimeForecast = _downtimeForecaster.Observe(in frame, _schedule, phaseState);
 
         // 1. 阶段进入 / 重入切换时复位当前阶段监听项与感知器的单次访问状态，并触发 OnPhaseEnter 感知器。
         {
@@ -854,6 +868,8 @@ public sealed partial class TimelineInterpreter(
         _blackboard.Reset(_runGeneration);
         ScopeHoldsBurst = false;
         BurstState = TimelineBurstState.Empty;
+        _downtimeForecaster.Reset();
+        DowntimeForecast = default;
         Confirmations = ScopeTimeouts = PhaseBoundScopeExits = UnconfirmedCommands = UndecidableConfirmations = 0;
         _running = false;
         _combatStarted = false;

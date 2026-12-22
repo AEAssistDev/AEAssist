@@ -18,6 +18,7 @@ internal static class TargetedMitigationHelper
         if (!RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
             || remaining <= applicationMs
             || request.CasterObjectId == 0
+            || PendingEffectQuery.IsActionOnDebounce(frame, action.Key, 1_500, request.CasterObjectId)
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, statusId, remaining)
             || TargetSelection.Admit(frame, request.CasterObjectId) != TargetAdmission.Admitted
             || !TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster)
@@ -53,7 +54,7 @@ internal static class TargetedMitigationHelper
         }
 
         return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
+            IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent with { AllowIdleOgcd = true });
     }
 
     public static NamedCommandResult TryExecuteSelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>

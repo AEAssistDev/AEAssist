@@ -9,6 +9,53 @@ namespace AEAssist4.CombatRoutine.Tests.Loader;
 // Loader 自举更新器：rename-aside 第二步失败还原、多文件回滚、图标更新、持续锁定连升与 minLoaderVersion 透传。
 public sealed class LoaderSelfUpdaterTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationStopsAtTheLoaderApplyBoundary(bool afterFirstReplacement)
+    {
+        using var temp = new TemporaryDirectory();
+        var token = TestContext.Current.CancellationToken;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var loaderDir = Path.Combine(temp.Path, "loader");
+        Directory.CreateDirectory(loaderDir);
+        var dllPath = Path.Combine(loaderDir, "AEAssist4.Loader.dll");
+        var jsonPath = Path.Combine(loaderDir, "AEAssist4.Loader.json");
+        var oldDll = "old"u8.ToArray();
+        var newDll = "new"u8.ToArray();
+        var json = "{}"u8.ToArray();
+        await File.WriteAllBytesAsync(dllPath, oldDll, token);
+        var updater = CreateUpdater(Path.Combine(temp.Path, "config"), new()
+        {
+            ["Loader/AEAssist4.Loader.dll"] = newDll,
+            ["Loader/AEAssist4.Loader.json"] = json,
+        });
+        var package = BuildLoaderPackage("1.0.6", ("Loader/AEAssist4.Loader.dll", newDll), ("Loader/AEAssist4.Loader.json", json));
+        var progress = new SyncProgress<UpdateProgress>(p =>
+        {
+            if (afterFirstReplacement
+                    ? p.Phase == UpdateOperationPhase.Applying && p.CompletedFiles == 1
+                    : p.Phase == UpdateOperationPhase.Downloading && p.CompletedFiles == p.TotalFiles)
+                cancel.Cancel();
+        });
+        Task Apply() => updater.ApplyAsync(package, loaderDir, new LoaderConfig(), new Uri("https://updates.test/1.0.6/"), progress, cancel.Token);
+
+        if (afterFirstReplacement)
+        {
+            await Apply();
+            Assert.Equal(newDll, await File.ReadAllBytesAsync(dllPath, token));
+            Assert.Equal(json, await File.ReadAllBytesAsync(jsonPath, token));
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(Apply);
+            Assert.Equal(oldDll, await File.ReadAllBytesAsync(dllPath, token));
+            Assert.False(File.Exists(jsonPath));
+        }
+        Assert.True(cancel.IsCancellationRequested);
+        Assert.Empty(Directory.EnumerateFiles(loaderDir, "*.loader-tmp-*"));
+    }
+
     [Fact]
     public async Task RenameAsideSecondMoveFailureRestoresOriginalDll()
     {
@@ -192,7 +239,9 @@ public sealed class LoaderSelfUpdaterTests
             progress: null,
             TestContext.Current.CancellationToken);
 
-        Assert.True(res106.UsedRenameAside);
+        // POSIX 允许覆盖已打开文件，仅 Windows 文件锁会触发 rename-aside 回退。
+        if (OperatingSystem.IsWindows())
+            Assert.True(res106.UsedRenameAside);
         Assert.Equal(dll106, File.ReadAllBytes(dllPath));
 
         var res107 = await updater.ApplyAsync(

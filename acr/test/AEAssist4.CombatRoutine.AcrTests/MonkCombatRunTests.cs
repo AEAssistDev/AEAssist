@@ -264,6 +264,21 @@ public sealed class MonkCombatRunTests
         Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId);
     }
 
+    [Fact]
+    public void DisablingFrameworkAoeAtFiveYalmsStillFiresCoreBurstOgcds()
+    {
+        var attempts = RunWithFrames(World(100, enemies: 1, distance: 4.5f), 9_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == BrotherhoodId);
+        Assert.Contains(attempts, a => a.ActualId == RiddleOfFireId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId
+            or FourPointFuryId or RockbreakerId or EnlightenmentId);
+    }
+
     [Theory]
     [InlineData(true, 4, true)]
     [InlineData(false, 4, false)]
@@ -373,6 +388,87 @@ public sealed class MonkCombatRunTests
             scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 100_000 + elapsed }));
 
         Assert.Contains(attempts, a => a.ActualId == SixSidedStarId && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void TimelineHpThresholdRetireUsesSixSidedStarBeforeUntargetable()
+    {
+        // 绝欧式血量退场：p1 在 Boss 血量 < 2% 且不可选中时转入 p1-end，p1-end 入口即停手窗。
+        var retire = TimelinePhaseTrigger.All(new[]
+        {
+            TimelinePhaseTrigger.HpBelow(2f, entityDataId: 15708),
+            TimelinePhaseTrigger.TargetableChanged(false, entityDataId: 15708),
+        });
+        var p1 = new TimelinePhase(
+            "p1", null, null,
+            Array.Empty<TimelinePhaseScript>(),
+            Array.Empty<TimelineEncounterEvent>(),
+            new[] { new TimelinePhaseTransition("p1-end", retire, 3) },
+            Array.Empty<TimelinePhaseSyncPoint>());
+        var p1End = new TimelinePhase(
+            "p1-end", null, null,
+            new[] { new TimelinePhaseScript(0, 3_000, TimelineWindowFlags.Untargetable) },
+            Array.Empty<TimelineEncounterEvent>(),
+            Array.Empty<TimelinePhaseTransition>(),
+            Array.Empty<TimelinePhaseSyncPoint>());
+        var schedule = new TimelineSchedule(
+            300_000, [], [], [], [], [], new TimelinePhaseGraph("p1", new[] { p1, p1End }));
+
+        var timeline = new StaticTimeline(schedule) { PhaseState = new TimelinePhaseState("p1", 0, 0) };
+        var frozen = LoadFrozenRotation(timeline);
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new MonkGauge(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None,
+            MonkNadi.None, 0, 0, 0, 0);
+        const uint maxHp = 1_000_000;
+
+        var sixSidedBeforeThreshold = false;
+        for (long elapsed = 0; elapsed <= 9_000; elapsed += 100)
+        {
+            var hpPercent = Math.Max(0.5f, 10f - elapsed / 1_000f); // 10% → 0.5%，1% / s
+            // 宿主按血量斜率规则发布预测：到阈值还剩 (hp - 2) 秒，超过 8 秒不发布。
+            var remainingMs = (long)((hpPercent - 2f) * 1_000f);
+            timeline.DowntimeForecast = hpPercent <= 2f
+                ? new TimelineDowntimeForecast
+                {
+                    IsValid = true,
+                    DowntimeAtMs = elapsed + 1,
+                    WindowFlags = TimelineWindowFlags.Untargetable,
+                    Source = TimelineDowntimeForecastSource.HpThreshold,
+                    TargetPhaseId = "p1-end",
+                }
+                : remainingMs <= 8_000
+                    ? new TimelineDowntimeForecast
+                    {
+                        IsValid = true,
+                        DowntimeAtMs = elapsed + remainingMs,
+                        WindowFlags = TimelineWindowFlags.Untargetable,
+                        Source = TimelineDowntimeForecastSource.HpThreshold,
+                        TargetPhaseId = "p1-end",
+                    }
+                    : default;
+
+            var boss = new EntitySnapshot(
+                7, 15708, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true,
+                (uint)(maxHp * hpPercent / 100f), maxHp, 0, 0, null)
+            {
+                IsBoss = true,
+            };
+            var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+                nowMs: 1_000 + elapsed, entities: [boss], combatElapsedMs: elapsed);
+            frozen.Update?.Invoke(frame, lifecycleCtx);
+            var decision = frozen.ResolverHandlers["Gcd:monk-gcd"](frame, resolverCtx);
+            if (decision.Outcome == ResolverOutcome.Execute
+                && decision.Intent.ActionKey.Value == "six-sided-star"
+                && hpPercent > 2f)
+            {
+                sixSidedBeforeThreshold = true;
+                break;
+            }
+        }
+
+        Assert.True(sixSidedBeforeThreshold);
     }
 
     [Theory]
@@ -2203,6 +2299,33 @@ public sealed class MonkCombatRunTests
     }
 
     [Fact]
+    public void ResidualOgcdPreBurstStillAppliesWhenAoeDisabledInPack()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var emptyGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+        frozen.Enter?.Invoke(lifecycleCtx);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: true,
+            nowMs: 56_000, canSubmitGcd: false, canSubmitOgcd: true,
+            entities: BuildHostilePack(4, true),
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "perfect-balance" => s with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 20_000, IsUnlocked = true, IsUsable = true, IsOffCooldown = true },
+                "riddle-of-fire" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 3_500 },
+                "brotherhood" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 64_000 },
+                "riddle-of-wind" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 34_000 },
+                _ => s
+            }) with { AoeDisabled = true };
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("perfect-balance", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void SolarPerfectBalanceOrdersGeneratorsPreRofAndHighFurySpendersInRof()
     {
         var frozen = LoadFrozenRotation();
@@ -2496,7 +2619,8 @@ public sealed class MonkCombatRunTests
     private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
     {
         public TimelineSchedule? Current => current;
-        public TimelinePhaseState PhaseState => default;
+        public TimelinePhaseState PhaseState { get; set; }
+        public TimelineDowntimeForecast DowntimeForecast { get; set; }
     }
 
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput

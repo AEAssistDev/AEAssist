@@ -116,7 +116,7 @@ public sealed class BlackMageCombatRunTests
     [Fact]
     public void CountdownPrecastsFireIIIAndOpensWithThunderLeyLinesTriplecastAndFlareStar()
     {
-        var attempts = Run(100, enemyCount: 1, duration: 62_000, countdownMs: 15_000);
+        var attempts = Run(100, enemyCount: 1, duration: 66_000, countdownMs: 15_000);
         var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).ToArray();
         Assert.Equal(152u, gcds[0].ActualId);
         Assert.Equal(36986u, gcds[1].ActualId);
@@ -140,6 +140,21 @@ public sealed class BlackMageCombatRunTests
         Assert.True(attempts.Count(x => x.ActualId == 3573) >= 2);
         Assert.Contains(attempts, x => x.ActualId == 16507);
         Assert.Contains(attempts, x => x.ActualId == 25796);
+    }
+
+    [Fact]
+    public void SustainedCombatTransposesAndUsesInstantBlizzardIII()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 150_000, countdownMs: 15_000);
+        var coveredBlizzardIII = attempts.First(a => a.ActualId == BlackMageActions.BlizzardIII.CanonicalId
+            && attempts.Any(t => t.ActualId == BlackMageActions.Transpose.CanonicalId
+                && t.SubmittedAtMs < a.SubmittedAtMs && a.SubmittedAtMs - t.SubmittedAtMs <= 4_000)
+            && attempts.Any(s => (s.ActualId == BlackMageActions.Swiftcast.CanonicalId
+                    || s.ActualId == BlackMageActions.Triplecast.CanonicalId)
+                && s.SubmittedAtMs < a.SubmittedAtMs && a.SubmittedAtMs - s.SubmittedAtMs <= 8_000));
+        Assert.Contains(attempts, a => a.ActualId == BlackMageActions.BlizzardIV.CanonicalId
+            && a.SubmittedAtMs > coveredBlizzardIII.SubmittedAtMs
+            && a.SubmittedAtMs - coveredBlizzardIII.SubmittedAtMs <= 5_000);
     }
 
     [Theory]
@@ -508,19 +523,326 @@ public sealed class BlackMageCombatRunTests
     }
 
     [Fact]
-    public void TriplecastAndSwiftcastAreNotSpentOnEndOfFireTail()
+    public void FireTailWithInstantReadyTransposesThenCastsBlizzardIIIBeforeBlizzardIV()
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
         var resolverCtx = new ResolverContext(1, default);
-        var gauge = new BlackMageGauge(3, 0, 3, 0, 0, 15_000, true, false, true, true);
-        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 2_800, inCombat: true,
-            statuses: [new(1, 737, 1, 10_000, 1)],
-            canSubmitGcd: false, canSubmitOgcd: true);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var tailFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: true,
+            statuses: [new(1, 167, 1, 10_000, 1)],
+            canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: BlockManafont);
+        frozen.Update?.Invoke(tailFrame, lifecycleCtx);
+
+        var transpose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](tailFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transpose.Outcome);
+        Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
+
+        var iceFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 15_000, false, true, false, true),
+            mp: 0, inCombat: true, nowMs: 5_100,
+            statuses: [new(1, 167, 1, 10_000, 1)],
+            canSubmitGcd: true, canSubmitOgcd: false,
+            actionOverride: BlockManafont);
+        frozen.Update?.Invoke(iceFrame, lifecycleCtx);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](iceFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal("blizzard-iii", gcd.Intent.ActionKey.Value);
+        AssertNotAction(gcd, "blizzard-iv");
+    }
+
+    [Fact]
+    public void StarSpiritEntryUsesTriplecastWhenSwiftcastIsUnavailable()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+
+        static ActionStateSnapshot Override(ActionStateSnapshot state) => state.ActionKey.Value switch
+        {
+            "manafont" => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 60_000 },
+            "swiftcast" => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 40_000, CooldownRemainingMs = 20_000 },
+            _ => state
+        };
+
+        var tailFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: Override);
+        frozen.Update?.Invoke(tailFrame, lifecycleCtx);
+        var triplecast = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](tailFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, triplecast.Outcome);
+        Assert.Equal("triplecast", triplecast.Intent.ActionKey.Value);
+
+        var pendingFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: true,
+            nowMs: 5_050, statuses: [new(1, 1211, 1, 15_000, 3)],
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: Override);
+        frozen.Update?.Invoke(pendingFrame, lifecycleCtx);
+        var transpose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](pendingFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transpose.Outcome);
+        Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
+
+        var iceFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 15_000, false, true, false, true),
+            mp: 0, inCombat: true, nowMs: 5_150,
+            statuses: [new(1, 1211, 1, 15_000, 3)],
+            canSubmitGcd: true, canSubmitOgcd: false, actionOverride: Override);
+        frozen.Update?.Invoke(iceFrame, lifecycleCtx);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](iceFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal("blizzard-iii", gcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void FireTailWithoutInstantSourcesHardcastsBlizzardIIIInAstralFire()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+
+        static ActionStateSnapshot Override(ActionStateSnapshot state) => state.ActionKey.Value switch
+        {
+            "manafont" => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 60_000 },
+            "swiftcast" => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 40_000, CooldownRemainingMs = 20_000 },
+            "triplecast" => state with { IsUsable = false, IsOffCooldown = false, CurrentCharges = 0, MaximumCharges = 2, CooldownRemainingMs = 30_000 },
+            _ => state
+        };
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: true, actionOverride: Override);
         frozen.Update?.Invoke(frame, lifecycleCtx);
 
+        var ogcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](frame, resolverCtx);
+        AssertNotAction(ogcd, "transpose");
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal("blizzard-iii", gcd.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(4400u, "fire-iv")]
+    [InlineData(2800u, "paradox")]
+    public void Level90ParadoxWaitsUntilFirePhaseTail(uint mp, string expected)
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, true, false, true, true);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, level: 90);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal(expected, decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Level90TriplecastSetupPreparesInstantDespairForStarSpirit()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var tailFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 1_200, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, level: 90, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(tailFrame, lifecycleCtx);
+        var setup = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](tailFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, setup.Outcome);
+        Assert.Equal("triplecast", setup.Intent.ActionKey.Value);
+
+        var activeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 1_200, inCombat: true,
+            nowMs: 5_100, statuses: [new(1, 1211, 1, 15_000, 3)],
+            canSubmitGcd: true, canSubmitOgcd: false, level: 90, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(activeFrame, lifecycleCtx);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](activeFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal("despair", gcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Level100PrecastsSwiftcastBeforeInstantDespairForInstantBlizzardIII()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var tailFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 1_200, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(tailFrame, lifecycleCtx);
+        var precast = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](tailFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, precast.Outcome);
+        Assert.Equal("swiftcast", precast.Intent.ActionKey.Value);
+
+        var activeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 1_200, inCombat: true,
+            nowMs: 5_100, statuses: [new(1, 167, 1, 10_000, 1)],
+            canSubmitGcd: true, canSubmitOgcd: false, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(activeFrame, lifecycleCtx);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](activeFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal("despair", gcd.Intent.ActionKey.Value);
+
+        var afterDespair = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: true,
+            nowMs: 5_200, statuses: [new(1, 167, 1, 10_000, 1)],
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(afterDespair, lifecycleCtx);
+        var transpose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](afterDespair, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transpose.Outcome);
+        Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
+
+        var iceFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 15_000, false, true, false, true),
+            mp: 0, inCombat: true, nowMs: 5_300, statuses: [new(1, 167, 1, 10_000, 1)],
+            canSubmitGcd: true, canSubmitOgcd: false, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(iceFrame, lifecycleCtx);
+        var blizzardIII = frozen.ResolverHandlers["Gcd:blackmage-gcd"](iceFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, blizzardIII.Outcome);
+        Assert.Equal("blizzard-iii", blizzardIII.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Level100PrecastsTriplecastWhenSwiftcastIsUnavailable()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        static ActionStateSnapshot Override(ActionStateSnapshot state) => state.ActionKey.Value switch
+        {
+            "manafont" => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 60_000 },
+            "swiftcast" => state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 40_000, CooldownRemainingMs = 20_000 },
+            _ => state
+        };
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 1_200, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: Override);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
         var decision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](frame, resolverCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, decision.Outcome);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("triplecast", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Level70StarSpiritSetupPrefersTriplecastOverSwiftcast()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var tailFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, level: 70, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(tailFrame, lifecycleCtx);
+        var transpose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](tailFrame, resolverCtx);
+        Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
+
+        var pendingFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 0, inCombat: true,
+            nowMs: 5_050, canSubmitGcd: false, canSubmitOgcd: true, level: 70, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(pendingFrame, lifecycleCtx);
+        var instant = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](pendingFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, instant.Outcome);
+        Assert.Equal("triplecast", instant.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Level70InstantFireIIIExitTransposesAndCastsFireIII()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var uiFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 3, 0, 3, 0, 15_000, false, true, false, true),
+            mp: 10_000, inCombat: true,
+            statuses: [new(1, 1211, 1, 15_000, 1)],
+            canSubmitGcd: false, canSubmitOgcd: true, level: 70, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(uiFrame, lifecycleCtx);
+        var transpose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](uiFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transpose.Outcome);
+        Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
+
+        var afFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 0, 1, 3, 0, 15_000, false, false, true, true),
+            mp: 10_000, inCombat: true, nowMs: 5_100,
+            statuses: [new(1, 1211, 1, 15_000, 1)],
+            canSubmitGcd: true, canSubmitOgcd: false, level: 70, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(afFrame, lifecycleCtx);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](afFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal("fire-iii", gcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Level50IcePhaseUsesSwiftcastBlizzardIIIInPlaceOfBlizzard()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var uiGauge = new BlackMageGauge(0, 3, 0, 0, 0, 15_000, false, true, false, true);
+        var uiFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 0, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, level: 50, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(uiFrame, lifecycleCtx);
+        var swiftcast = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](uiFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, swiftcast.Outcome);
+        Assert.Equal("swiftcast", swiftcast.Intent.ActionKey.Value);
+
+        var instantFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 0, inCombat: true,
+            nowMs: 5_100, statuses: [new(1, 167, 1, 10_000, 1)],
+            canSubmitGcd: true, canSubmitOgcd: false, level: 50, actionOverride: BlockManafont);
+        frozen.Update?.Invoke(instantFrame, lifecycleCtx);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](instantFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal("blizzard-iii", gcd.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(35)]
+    [InlineData(50)]
+    [InlineData(58)]
+    [InlineData(60)]
+    [InlineData(65)]
+    public void BelowTriplecastLevelDoesNotUseStarSpiritTranspose(byte level)
+    {
+        var attempts = Run(level, enemyCount: 1, duration: 60_000);
+        Assert.DoesNotContain(attempts, a => a.ActualId == BlackMageActions.Transpose.CanonicalId);
+    }
+
+    [Fact]
+    public void Level66SustainedCombatWeavesStarSpiritTriplecastCombo()
+    {
+        var attempts = Run(66, enemyCount: 1, duration: 120_000);
+        var comboInstant = attempts.First(a => a.ActualId == BlackMageActions.Triplecast.CanonicalId
+            && attempts.Any(t => t.ActualId == BlackMageActions.Transpose.CanonicalId
+                && t.SubmittedAtMs < a.SubmittedAtMs && a.SubmittedAtMs - t.SubmittedAtMs <= 3_000)
+            && attempts.Any(b => b.ActualId == BlackMageActions.BlizzardIII.CanonicalId
+                && b.SubmittedAtMs > a.SubmittedAtMs && b.SubmittedAtMs - a.SubmittedAtMs <= 4_000));
+        var comboBlizzardIII = attempts.First(a => a.ActualId == BlackMageActions.BlizzardIII.CanonicalId
+            && a.SubmittedAtMs > comboInstant.SubmittedAtMs);
+        var comboBlizzardIV = attempts.First(a => a.ActualId == BlackMageActions.BlizzardIV.CanonicalId
+            && a.SubmittedAtMs > comboBlizzardIII.SubmittedAtMs
+            && a.SubmittedAtMs - comboBlizzardIII.SubmittedAtMs <= 5_000);
+        var exitTranspose = attempts.First(a => a.ActualId == BlackMageActions.Transpose.CanonicalId
+            && a.SubmittedAtMs > comboBlizzardIV.SubmittedAtMs
+            && a.SubmittedAtMs - comboBlizzardIV.SubmittedAtMs <= 6_000);
+        Assert.Contains(attempts, a => a.ActualId == BlackMageActions.FireIII.CanonicalId
+            && a.SubmittedAtMs > exitTranspose.SubmittedAtMs
+            && a.SubmittedAtMs - exitTranspose.SubmittedAtMs <= 4_000);
+    }
+
+    [Fact]
+    public void Level90SustainedCombatUsesTriplecastDespairIntoStarSpiritBlizzardIII()
+    {
+        var attempts = Run(90, enemyCount: 1, duration: 120_000);
+        var setup = attempts.First(a => a.ActualId == BlackMageActions.Triplecast.CanonicalId
+            && attempts.Any(p => p.ActualId == BlackMageActions.Paradox.CanonicalId
+                && p.SubmittedAtMs < a.SubmittedAtMs && a.SubmittedAtMs - p.SubmittedAtMs <= 5_000)
+            && attempts.Any(d => d.ActualId == BlackMageActions.Despair.CanonicalId
+                && d.SubmittedAtMs > a.SubmittedAtMs && d.SubmittedAtMs - a.SubmittedAtMs <= 4_000));
+        var blizzardIII = attempts.First(a => a.ActualId == BlackMageActions.BlizzardIII.CanonicalId
+            && a.SubmittedAtMs > setup.SubmittedAtMs);
+        Assert.Contains(attempts, a => a.ActualId == BlackMageActions.Transpose.CanonicalId
+            && a.SubmittedAtMs > setup.SubmittedAtMs && a.SubmittedAtMs < blizzardIII.SubmittedAtMs
+            && blizzardIII.SubmittedAtMs - a.SubmittedAtMs <= 4_000);
+        Assert.Contains(attempts, a => a.ActualId == BlackMageActions.BlizzardIV.CanonicalId
+            && a.SubmittedAtMs > blizzardIII.SubmittedAtMs
+            && a.SubmittedAtMs - blizzardIII.SubmittedAtMs <= 5_000);
     }
 
     [Fact]
@@ -721,6 +1043,34 @@ public sealed class BlackMageCombatRunTests
         var gcdDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
         Assert.DoesNotContain(gcdDecision.Intent.ActionKey.Value, new[] { "high-thunder", "high-thunder-ii" });
+    }
+
+    [Theory]
+    [InlineData(40, 100, 16f, true, false)] // 圈外满血怪不能让残血怪群达标。
+    [InlineData(50, 10, 16f, true, true)]   // 圈外残血怪也不能压低当前怪群的均血。
+    [InlineData(40, 100, 5.5f, true, true)] // 碰撞箱与圆周相切，应计入。
+    [InlineData(40, 100, 5.6f, true, false)]
+    [InlineData(40, 100, 3f, false, false)] // 未进战的旁怪不计入。
+    [InlineData(45, 45, 3f, true, true)]
+    [InlineData(44, 44, 3f, true, false)]
+    public void DungeonTrashLeyLinesUsesHealthOfCurrentSplashGroup(
+        int localHp, int otherHp, float offset, bool engaged, bool shouldPlace)
+    {
+        var frozen = LoadFrozenRotation();
+        var pack = BuildHostilePack(4, inCombat: true, hp: (uint)localHp, maxHp: 100);
+        pack[3] = pack[3] with { PositionYalms = new Vector3(offset, 0, 5), CurrentHp = (uint)otherHp, InCombat = engaged };
+        var gauge = new BlackMageGauge(3, 0, 3, 0, 0, 15_000, false, false, true, true);
+        CombatFrame Frame(long now) => BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 10_000, inCombat: true,
+            nowMs: now, canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, entities: pack,
+            actionOverride: s => s.ActionKey.Value == "ley-lines"
+                ? s with { CurrentCharges = 2, MaximumCharges = 2, NextChargeRemainingMs = 0 } : s);
+
+        var lifecycle = new LifecycleContext(1, default);
+        frozen.Update?.Invoke(Frame(2_000), lifecycle);
+        var settled = Frame(3_500);
+        frozen.Update?.Invoke(settled, lifecycle);
+        var result = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](settled, new ResolverContext(1, default));
+        Assert.Equal(shouldPlace, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "ley-lines");
     }
 
     [Fact]
@@ -2365,6 +2715,53 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal("paradox", gcd.Intent.ActionKey.Value);
     }
 
+    [Theory]
+    [InlineData(4_000, 0, "blizzard-iii")]
+    [InlineData(2_000, 1, "xenoglossy")]
+    [InlineData(1_200, 1, "xenoglossy")]
+    public void BeforeManafontMiniIceDoesNotYieldGcdToUnavailableTranspose(int cooldownMs, int polyglot, string expected)
+    {
+        var frozen = LoadFrozenRotation();
+        var frame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge((byte)polyglot, 1, 0, 0, 0, 14_000, false, true, false, true),
+            mp: 0, inCombat: true, nowMs: 114_500, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: state => state.ActionKey.Value == "manafont"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = cooldownMs }
+                : state);
+        frozen.Update?.Invoke(frame, new LifecycleContext(1, default));
+        var resolverCtx = new ResolverContext(1, default);
+        Assert.True(frame.ExecutionWindow.CanSubmitIdleOgcd);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](frame, resolverCtx).Outcome);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal(expected, gcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void BeforeManafontMiniIceKeepsIdleTransposeWhenNoFillerRemains()
+    {
+        var frozen = LoadFrozenRotation();
+        var frame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 14_000, false, true, false, true),
+            mp: 0, inCombat: true, nowMs: 114_500, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: state => state.ActionKey.Value == "manafont"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 1_200 }
+                : state);
+        var queued = frame with { ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = 200 } };
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        frozen.Update?.Invoke(queued, lifecycleCtx);
+        Assert.False(queued.ExecutionWindow.CanSubmitIdleOgcd);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](queued, resolverCtx).Outcome);
+
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx).Outcome);
+        var idle = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, idle.Outcome);
+        Assert.Equal("transpose", idle.Intent.ActionKey.Value);
+        Assert.True(idle.Intent.AllowIdleOgcd);
+    }
+
     [Fact]
     public void LeyLinesWeavesInUmbralIceThreeDuringRaidBuffAndExitsIceBeforePolyglotDump()
     {
@@ -2527,6 +2924,11 @@ public sealed class BlackMageCombatRunTests
         Enumerable.Range(0, count).Select(i => new EntitySnapshot(
             (ulong)(7 + i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(i, 0, 5), 0.5f, 0f,
             false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
+
+    private static ActionStateSnapshot BlockManafont(ActionStateSnapshot state) =>
+        state.ActionKey.Value == "manafont"
+            ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 60_000 }
+            : state;
 
     private static FrozenRotation LoadFrozenRotation()
     {

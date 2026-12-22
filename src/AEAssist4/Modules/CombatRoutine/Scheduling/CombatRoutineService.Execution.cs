@@ -182,8 +182,12 @@ public sealed partial class CombatRoutineService
                 return true;
             }
             if (result.Outcome != NamedCommandOutcome.Execute)
+            {
+                if (result.Outcome == NamedCommandOutcome.Rejected)
+                    CoreLogger.Info($"Named command rejected: {name}");
                 // Completed（含"故意什么都不做"，如只打日志）与 RequestPlan 都算派发成功，只有 Rejected 不算。
                 return result.Outcome != NamedCommandOutcome.Rejected;
+            }
 
             var sourceKey = invokerKey ?? name;
             var sourceKind = _inTimelineDispatch ? InvocationKind.Timeline : InvocationKind.NamedCommand;
@@ -259,7 +263,7 @@ public sealed partial class CombatRoutineService
         if (frame.Player.ObjectId == 0)
             return false;
 
-        var itemId = ResolveHostPotionItemId(in frame);
+        var itemId = _actions.ResolveUsableItemId(ResolveHostPotionItemId(in frame));
         if (itemId == 0)
             return false;
 
@@ -874,6 +878,29 @@ public sealed partial class CombatRoutineService
                     _probe.ObserveBlocked(blockedCode, intent, actual, target, frame, rangeCheck, ProbeRotationSettings);
                 return blockedCode;
             }
+            if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok
+                && !isCustomHotkey
+                && MovementActionCatalog.TryGet(actual, out var damageDashSpec)
+                && damageDashSpec is { Kind: MovementActionKind.TargetDash, DealsDamage: true }
+                && _configuration.CombatRoutine.EffectiveDamageDashMaxRangeYalms(frame.Player.Role) is > 0f and var damageDashMaxRange
+                && IsTargetBeyondDamageDashRange(in frame, liveTarget, damageDashMaxRange))
+            {
+                // 带伤害的目标突进技能只在合理距离内自动使用；手动热键与手动队列不走这里。
+                if (CombatLog.IsActive)
+                {
+                    CombatLog.Info(
+                        CombatLogCategory.Sched,
+                        "sched.damage_dash_range.blocked",
+                        nameof(CombatRoutineService),
+                        null,
+                        CombatLog.Field("source", "auto"),
+                        CombatLog.Field("actionId", actual),
+                        CombatLog.Field("targetId", target.ObjectId));
+                }
+                if (recordDiagnostics)
+                    _probe.ObserveBlocked(ContractErrorCode.ActionUnavailable, intent, actual, target, frame, rangeCheck, ProbeRotationSettings);
+                return ContractErrorCode.ActionUnavailable;
+            }
             return rangeCheck switch
             {
                 Framework.MemApi.ActionRangeCheck.Ok => ContractErrorCode.None,
@@ -945,6 +972,11 @@ public sealed partial class CombatRoutineService
         return !_configuration.CombatRoutine.BossModIntegrationEnabled
             || _bossModReborn.IsMovementActionSafe(in frame, actual, target, liveTarget, _source, skipIds);
     }
+
+    private static bool IsTargetBeyondDamageDashRange(in CombatFrame frame, EntitySnapshot? liveTarget, float maxRangeYalms)
+        => liveTarget is { } target
+        && FrameQuery.HitboxDistanceYalms(frame.Player, target) is { } distance
+        && distance > maxRangeYalms;
 
     private ContractErrorCode ReportUnavailableAction(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget)
     {
