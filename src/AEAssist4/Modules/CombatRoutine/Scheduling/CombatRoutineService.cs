@@ -922,7 +922,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _activeTimelineFrame = null;
             }
             if (timeline.PhaseTransitionedThisTick)
-                _execution.CancelPriorityRequestsBySource(InvocationKind.Timeline, frame.Header.SampledAtMs);
+                // 只取消上一帧及更早派发的请求：本帧换阶段后新阶段 offset=0 的监听也会在同一帧入队，
+                // 它们属于新阶段，不能被这次取消连带清掉。
+                _execution.CancelPriorityRequestsBySource(InvocationKind.Timeline, frame.Header.SampledAtMs, frame.Header.SampledAtMs);
         }
         UpdateCombatLogTimelineAndPhase(in frame);
         ObserveEncounterTelemetry(in frame);

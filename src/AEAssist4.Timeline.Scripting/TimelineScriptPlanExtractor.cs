@@ -826,41 +826,69 @@ public static class TimelineScriptPlanExtractor
 
     private static Dictionary<string, long> ComputeNominalPhaseStarts(TimelinePhaseGraph graph, long scheduleLengthMs)
     {
-        var starts = new Dictionary<string, long>(graph.Phases.Count, StringComparer.Ordinal)
-        {
-            [graph.InitialPhaseId] = 0L,
-        };
+var starts = new Dictionary<string, long>(graph.Phases.Count, StringComparer.Ordinal);
         var byId = new Dictionary<string, TimelinePhase>(graph.Phases.Count, StringComparer.Ordinal);
         for (var i = 0; i < graph.Phases.Count; i++)
             byId[graph.Phases[i].Id] = graph.Phases[i];
+        if (!byId.ContainsKey(graph.InitialPhaseId))
+            return starts;
 
-        var queue = new Queue<string>();
-        queue.Enqueue(graph.InitialPhaseId);
-
-        while (queue.Count > 0)
+        // 1) 典型路径：按 priority 走向下一条未访问边（与生成器的 ProjectTypicalPath 同口径），
+        //    经过的过渡阶段（如 p4-end / p5-end）同样计入耗时；BFS 会把直达后续阶段的兜底边
+        //    与主路径放在同一层，跳过必经的过渡阶段，导致所有后续阶段的投影起点提前。
+        var pathVisited = new HashSet<string>(StringComparer.Ordinal);
+        string? cursorId = graph.InitialPhaseId;
+        var currentStart = 0L;
+        while (cursorId is not null && byId.TryGetValue(cursorId, out var phase) && pathVisited.Add(cursorId))
         {
-            var id = queue.Dequeue();
-            if (!byId.TryGetValue(id, out var phase))
-                continue;
-
-            var currentStart = starts[id];
-            var durationMs = EstimatePhaseDuration(phase);
+            starts[phase.Id] = scheduleLengthMs > 0 ? Math.Min(scheduleLengthMs, currentStart) : currentStart;
+            currentStart += EstimatePhaseDuration(phase);
+            string? next = null;
+            var bestPriority = int.MinValue;
             for (var t = 0; t < phase.Transitions.Count; t++)
             {
                 var tr = phase.Transitions[t];
-                if (starts.ContainsKey(tr.TargetPhaseId))
+                if (pathVisited.Contains(tr.TargetPhaseId) || !byId.ContainsKey(tr.TargetPhaseId))
                     continue;
+                if (next is null || tr.Priority > bestPriority)
+                {
+                    next = tr.TargetPhaseId;
+                    bestPriority = tr.Priority;
+                }
+            }
+            cursorId = next;
+        }
 
-                var stepMs = phase.ExpectedDurationMs
-                    ?? (tr.Trigger.Kind == TimelinePhaseTriggerKind.Time && tr.Trigger.AtMs > 0
-                        ? tr.Trigger.AtMs
-                        : durationMs);
-                var nextStart = currentStart + stepMs;
-                if (scheduleLengthMs > 0)
-                    nextStart = Math.Min(scheduleLengthMs, nextStart);
-
-                starts[tr.TargetPhaseId] = nextStart;
-                queue.Enqueue(tr.TargetPhaseId);
+        // 2) 其余分支/池阶段：从已确定起点的阶段按最短耗时向上松弛，保证每个可达阶段都有投影起点。
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (var i = 0; i < graph.Phases.Count; i++)
+            {
+                var phase = graph.Phases[i];
+                if (starts.ContainsKey(phase.Id))
+                    continue;
+                long? best = null;
+                for (var s = 0; s < graph.Phases.Count; s++)
+                {
+                    var source = graph.Phases[s];
+                    if (!starts.TryGetValue(source.Id, out var sourceStart))
+                        continue;
+                    for (var t = 0; t < source.Transitions.Count; t++)
+                    {
+                        if (!string.Equals(source.Transitions[t].TargetPhaseId, phase.Id, StringComparison.Ordinal))
+                            continue;
+                        var candidate = sourceStart + EstimatePhaseDuration(source);
+                        if (best is null || candidate < best.Value)
+                            best = candidate;
+                    }
+                }
+                if (best is { } value)
+                {
+                    starts[phase.Id] = scheduleLengthMs > 0 ? Math.Min(scheduleLengthMs, value) : value;
+                    changed = true;
+                }
             }
         }
 
