@@ -435,9 +435,9 @@ public sealed class SamuraiCombatRunTests
 
         var ui = Assert.IsType<RotationUi>(frozen.Ui);
         Assert.DoesNotContain(ui.Controls, c => c.Key == "auto-true-north");
-        Assert.Contains(ui.Controls, c => c.Key == "potion");
-        Assert.Contains(ui.Controls, c => c.Key == "countdown-pull");
-        Assert.Contains(ui.Controls, c => c.Key == "dungeon-save-burst");
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "potion");
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "countdown-pull");
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "dungeon-save-burst");
         var holdGyotenSetting = Assert.Single(ui.Settings, s => s.Key == "hold-gyoten-moving");
         Assert.True(holdGyotenSetting.DefaultValue.Bool);
         Assert.Equal(
@@ -752,14 +752,7 @@ public sealed class SamuraiCombatRunTests
             }
         };
         Assert.NotEqual("higanbana", gcd(midLowTrashFrame, emptyCtx).Intent.ActionKey.Value);
-        var highEndCtx = new ResolverContext(
-            1,
-            default,
-            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false)
-            });
-        Assert.NotEqual("higanbana", gcd(midLowTrashFrame, highEndCtx).Intent.ActionKey.Value);
+        Assert.NotEqual("higanbana", gcd(midLowTrashFrame with { DungeonSaveBurstDisabled = true }, emptyCtx).Intent.ActionKey.Value);
 
         // 5. 低等级单层充能明镜止水（MaximumCharges == 1）在残血小怪上同样保留。
         var lowChargeDyingTrash = BuildSamuraiFrame(
@@ -802,13 +795,6 @@ public sealed class SamuraiCombatRunTests
         var frozen = FreezeSamuraiRotation();
         var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
         var defaultCtx = new ResolverContext(1, default);
-        var highEndCtx = new ResolverContext(
-            1,
-            default,
-            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false)
-            });
 
         var frame = BuildSamuraiFrame(
             frozen.ActionCatalog,
@@ -835,7 +821,7 @@ public sealed class SamuraiCombatRunTests
         };
 
         Assert.Equal(expected, IsHiganbana(gcd(frame, defaultCtx)));
-        Assert.Equal(expected, IsHiganbana(gcd(frame, highEndCtx)));
+        Assert.Equal(expected, IsHiganbana(gcd(frame with { DungeonSaveBurstDisabled = true }, defaultCtx)));
     }
 
     [Fact]
@@ -876,13 +862,6 @@ public sealed class SamuraiCombatRunTests
         var frozen = FreezeSamuraiRotation();
         var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
         var defaultCtx = new ResolverContext(1, default);
-        var highEndCtx = new ResolverContext(
-            1,
-            default,
-            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false)
-            });
 
         var frame = BuildSamuraiFrame(
             frozen.ActionCatalog,
@@ -901,7 +880,7 @@ public sealed class SamuraiCombatRunTests
             actionOverride: HiganbanaOnlyStates);
 
         Assert.False(IsHiganbana(gcd(frame, defaultCtx)));
-        Assert.True(IsHiganbana(gcd(frame, highEndCtx)));
+        Assert.True(IsHiganbana(gcd(frame with { DungeonSaveBurstDisabled = true }, defaultCtx)));
     }
 
     [Fact]
@@ -1224,17 +1203,13 @@ public sealed class SamuraiCombatRunTests
             k => mutations[k].SettingKey,
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
-        Assert.False(highEndValues["dungeon-save-burst"]);
         Assert.True(highEndValues["hold-gyoten-moving"]);
 
         var dungeonValues = dungeon.MutationKeys.ToDictionary(
             k => mutations[k].SettingKey,
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
-        Assert.True(dungeonValues["dungeon-save-burst"]);
         Assert.True(dungeonValues["hold-gyoten-moving"]);
-        Assert.False(dungeonValues["potion"]);
-        Assert.False(dungeonValues["countdown-pull"]);
     }
 
     [Fact]
@@ -1250,7 +1225,7 @@ public sealed class SamuraiCombatRunTests
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
             inCombat: false,
             prePullOpenMs: 300,
-            isDummy: true);
+            isDummy: true) with { CountdownPullDisabled = true };
         Assert.Equal(ResolverOutcome.NoDecision, gcd(prePullFrame, emptyCtx).Outcome);
 
         var potionAndTrueNorthFrame = BuildSamuraiFrame(
@@ -1451,7 +1426,7 @@ public sealed class SamuraiCombatRunTests
             }
         };
         frozen.Update?.Invoke(singleWeaveWithRoom, lifecycleCtx);
-        var allowed = frozen.ResolverHandlers["Ogcd:samurai-ogcd"](singleWeaveWithRoom, potionCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:samurai-ogcd"](singleWeaveWithRoom with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
         Assert.Equal("potion", allowed.Intent.ActionKey.Value);
     }
@@ -1615,7 +1590,7 @@ public sealed class SamuraiCombatRunTests
             inCombat: false,
             prePullOpenMs: 200,
             pullWindowOpen: true,
-            isDummy: true);
+            isDummy: true) with { CountdownPullDisabled = true };
         Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, emptyCtx).Outcome);
 
         // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：即使关闭 countdown-pull 也立即接战。
@@ -2198,7 +2173,14 @@ public sealed class SamuraiCombatRunTests
         {
             var ui = loaded.Ui;
             foreach (var (key, enabled) in toggles)
-                Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            {
+                if (key == "potion")
+                    App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
+                else if (key == "countdown-pull")
+                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
+                else
+                    Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            }
             ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;

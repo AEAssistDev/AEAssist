@@ -17,6 +17,9 @@ public sealed class ConfigurationMigrationTests
         Assert.False(configuration.Probe.Enabled);
         Assert.False(configuration.CombatRoutine.ProactiveAttackEnabled);
         Assert.True(configuration.KeepWindowsInScreen);
+        Assert.True(configuration.CombatRoutine.DungeonSaveBurst);
+        Assert.False(configuration.CombatRoutine.AutoPotion);
+        Assert.True(configuration.CombatRoutine.AutoCountdownPull);
         Assert.False(configuration.Migrate());
     }
 

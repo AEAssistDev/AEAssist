@@ -1047,7 +1047,7 @@ public sealed class DarkKnightCombatRunTests
             Assert.Contains(loaded.Ui.Definition.Settings, s => s.Key == "emergency-ally-tbn");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
-            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            Assert.True(loaded.Ui.SetSetting("auto-invuln", SettingValue.FromBool(false)));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
@@ -1055,31 +1055,29 @@ public sealed class DarkKnightCombatRunTests
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.False(loaded.Ui.ContractSettings["emergency-ally-tbn"].Bool);
             Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
 
-            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            Assert.True(loaded.Ui.SetSetting("auto-invuln", SettingValue.FromBool(false)));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
         });
 
         Assert.Contains("auto-pull", result.Item1);
-        Assert.Contains("countdown-pull", result.Item1);
-        Assert.Contains("potion", result.Item1);
+        Assert.DoesNotContain("countdown-pull", result.Item1);
+        Assert.DoesNotContain("potion", result.Item1);
         Assert.DoesNotContain("auto-interrupt", result.Item1);
-        Assert.Contains("dungeon-save-burst", result.Item1);
-        Assert.Contains("auto-invuln", result.Item1);
+        Assert.DoesNotContain("dungeon-save-burst", result.Item1);
+        Assert.DoesNotContain("auto-invuln", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);
         Assert.Contains("host.combat.auto-interrupt", result.Item1);
+        Assert.Contains("host.combat.auto-potion", result.Item1);
         Assert.Equal(6, result.Item2.Length);
         Assert.Contains("shirk-other-tank", result.Item2);
         Assert.Contains("mit.party.reprisal", result.Item2);
@@ -1151,9 +1149,9 @@ public sealed class DarkKnightCombatRunTests
             var frame = BuildFrame(catalog, hp: 100, mp: 6_000, inCombat: true, isDungeon: true, inBossBattle: inBossBattle, enemies: [lowEnemy]) with
             {
                 CurrentTarget = new(Enemy),
-                JobGauge = DrkGauge(darksideMs: 30_000)
+                JobGauge = DrkGauge(darksideMs: 30_000),
+                DungeonSaveBurstDisabled = !dungeonSaveBurst
             };
-            Assert.True(loaded.Ui.SetControl("dungeon-save-burst", SettingValue.FromBool(dungeonSaveBurst)));
             loaded.Ui.PublishFrame();
             rotation.SettingsValues = loaded.Ui.ContractSettings;
 
@@ -1624,7 +1622,7 @@ public sealed class DarkKnightCombatRunTests
     {
         InRotation(World(), (_, loaded) =>
         {
-            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             loaded.Ui.PublishFrame();
             var rotation = loaded.Rotation;
             rotation.SettingsValues = loaded.Ui.ContractSettings;
@@ -1651,6 +1649,7 @@ public sealed class DarkKnightCombatRunTests
 
             var weaveReady = baseFrame with
             {
+                AutoPotionEnabled = true,
                 ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 1_600 }
             };
             var allowed = rotation.Resolve(weaveReady, ogcdKey, 1);
@@ -2046,7 +2045,7 @@ public sealed class DarkKnightCombatRunTests
     {
         InRotation(World(), (_, loaded) =>
         {
-            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             loaded.Ui.PublishFrame();
             var rotation = loaded.Rotation;
             rotation.SettingsValues = loaded.Ui.ContractSettings;
@@ -2087,7 +2086,7 @@ public sealed class DarkKnightCombatRunTests
                         : ((byte)1, (byte)1, 30_000L, false))
             };
 
-            var result = rotation.Resolve(openerFrame, ogcdKey, 1);
+            var result = rotation.Resolve(openerFrame with { AutoPotionEnabled = true }, ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(ActionKind.Potion, result.Intent.Kind);
             return true;
@@ -2289,7 +2288,16 @@ public sealed class DarkKnightCombatRunTests
         {
             var ui = loaded.Ui;
             foreach (var (key, enabled) in toggles)
-                Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            {
+                if (key == "potion")
+                    App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
+                else if (key == "countdown-pull")
+                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
+                else if (key == "auto-invuln")
+                    Assert.True(ui.SetSetting(key, SettingValue.FromBool(enabled)));
+                else
+                    Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            }
             ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;

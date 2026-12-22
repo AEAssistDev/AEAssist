@@ -105,7 +105,7 @@ internal static class ViperGcdRules
         if (countdown is not > 0 || countdown > CountdownLeadMs || ctx.Level < WrithingSnapLevel || !ctx.HasTarget)
             return ResolverResult.NoDecision;
 
-        if (SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.CountdownPull, false)
+        if (!ctx.Frame.CountdownPullDisabled
             && (ctx.Target.IsBoss == true || ctx.Target.IsDummy == true)
             && ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native))
         {
@@ -170,7 +170,7 @@ internal static class ViperGcdRules
                 ctx.NowMs,
                 openerDelayMs: 5_000,
                 hasOpenedOwnBurst: false);
-        var potionPlannedForBurst = SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.Potion, false)
+        var potionPlannedForBurst = ctx.Frame.AutoPotionEnabled
             && (ctx.MedicatedMs > 0 || ireCd <= 25_000);
         var capDumpThreshold = (ctx.HasPartyOrTimelineBurst && (ireCd <= 12_000 || potionPlannedForBurst))
             ? SerpentOfferingCap

@@ -693,6 +693,13 @@ public sealed class Wave4AcrSweepTests
         CombatFrame frame,
         IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
+        if (settings is not null)
+        {
+            if (settings.TryGetValue("potion", out var potionVal) && potionVal.Kind == SettingValueKind.Bool)
+                frame = frame with { AutoPotionEnabled = potionVal.Bool };
+            if (settings.TryGetValue("countdown-pull", out var pullVal) && pullVal.Kind == SettingValueKind.Bool)
+                frame = frame with { CountdownPullDisabled = !pullVal.Bool };
+        }
         var context = new ResolverContext(1, default, settings);
         for (var i = 0; i < frozen.Resolvers.Count; i++)
         {

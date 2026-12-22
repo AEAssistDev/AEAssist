@@ -280,10 +280,9 @@ public sealed class MonkCombatRunTests
     }
 
     [Theory]
-    [InlineData(true, 4, true)]
-    [InlineData(false, 4, false)]
-    [InlineData(true, 5, false)]
-    public void IdleWithoutTargetOnlyMeditatesWhenEnabledAndBelowCap(bool enabled, byte chakra, bool shouldMeditate)
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    public void IdleWithoutTargetOnlyMeditatesWhenBelowCap(byte chakra, bool shouldMeditate)
     {
         var world = World(enemies: 0);
         world.SetCurrentTarget(null);
@@ -293,7 +292,7 @@ public sealed class MonkCombatRunTests
             Monk = new(chakra, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
         });
 
-        var attempts = Run(world, 4_000, ("auto-meditation", enabled));
+        var attempts = Run(world, 4_000);
         if (shouldMeditate)
             Assert.Equal(ForbiddenMeditationId, Assert.Single(attempts).ActualId);
         else
@@ -331,14 +330,16 @@ public sealed class MonkCombatRunTests
         };
         var gcd = frozen.ResolverHandlers["Gcd:monk-gcd"];
 
-        var idleFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakraGauge, inCombat: false, targetInCombat: false, entities: dummy);
+        var idleFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakraGauge, inCombat: false, targetInCombat: false, entities: dummy,
+            statuses: [new StatusSnapshot(1, FormlessFistStatus, 1, 30_000, 1)]);
         frozen.Update?.Invoke(idleFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
 
         var activeCountdownFrame = idleFrame with
         {
             Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 },
+            CountdownPullDisabled = true,
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
@@ -572,9 +573,7 @@ public sealed class MonkCombatRunTests
         Assert.NotNull(frozen.Ui);
         var controlsPane = Assert.Single(frozen.Ui!.Panes, p => p.Kind == OverlayPaneKind.Controls);
         var hotkeysPane = Assert.Single(frozen.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
-        Assert.Contains("auto-meditation", controlsPane.ItemKeys);
-        Assert.Contains("auto-form-shift", controlsPane.ItemKeys);
-        Assert.Contains("potion", controlsPane.ItemKeys);
+        Assert.Empty(controlsPane.ItemKeys);
         Assert.Equal(5, hotkeysPane.ItemKeys.Count);
     }
 
@@ -702,7 +701,16 @@ public sealed class MonkCombatRunTests
         {
             var ui = loaded.Ui;
             foreach (var (key, enabled) in toggles)
-                Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            {
+                if (key == "potion")
+                    App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
+                else if (key == "countdown-pull")
+                    App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = enabled;
+                else if (key is "auto-meditation" or "auto-form-shift")
+                    continue;
+                else
+                    Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            }
             ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;
@@ -1200,18 +1208,11 @@ public sealed class MonkCombatRunTests
 
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
-            Assert.True(loaded.Ui.ContractSettings["auto-meditation"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-form-shift"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["hold-thunderclap-moving"].Bool);
 
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
-            Assert.True(loaded.Ui.ContractSettings["auto-meditation"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-form-shift"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["hold-thunderclap-moving"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
             return true;
         });
     }
@@ -1263,7 +1264,7 @@ public sealed class MonkCombatRunTests
 
         var sufficientWeave = readyBase with { ExecutionWindow = readyBase.ExecutionWindow with { GcdRemainingMs = 1_200 } };
         frozen.Update?.Invoke(sufficientWeave, lifecycleCtx);
-        var allowed = frozen.ResolverHandlers["Ogcd:monk-ogcd"](sufficientWeave, potionCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:monk-ogcd"](sufficientWeave with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
         Assert.Equal("potion", allowed.Intent.ActionKey.Value);
     }
@@ -2157,7 +2158,7 @@ public sealed class MonkCombatRunTests
             Party = partyWithBuffer
         };
         frozen.Update?.Invoke(shiftedPotionFrame, lifecycleCtx);
-        var potionDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](shiftedPotionFrame, potionCtx);
+        var potionDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](shiftedPotionFrame with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, potionDecision.Outcome);
         Assert.Equal("potion", potionDecision.Intent.ActionKey.Value);
 

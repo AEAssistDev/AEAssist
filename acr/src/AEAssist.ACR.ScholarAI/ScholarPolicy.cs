@@ -97,8 +97,7 @@ internal sealed class ScholarPolicy
             || frame.Encounter.DutyState == DutyState.Complete
             || frame.ExecutionWindow.PrePullOpenMs is > 0 and <= 3_500
             || frame.Encounter.CountdownRemainingMs is > 0 and <= 3_500
-            || FrameQuery.CannotHardcast(frame)
-            || !SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true))
+            || FrameQuery.CannotHardcast(frame))
         {
             return ResolverResult.NoDecision;
         }
@@ -150,11 +149,10 @@ internal sealed class ScholarPolicy
 
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
-        var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
         var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
-        var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
-        var countdownPull = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.CountdownPull, true);
+        var potion = frame.AutoPotionEnabled;
+        var countdownPull = !frame.CountdownPullDisabled;
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(
@@ -165,7 +163,7 @@ internal sealed class ScholarPolicy
             _timeline,
             _tracker.Snapshot(frame),
             heal,
-            autoFairy,
+            autoFairy: true,
             dungeonSaveBurst,
             reserveMode,
             aimedAt.HasValue ? null : _counters,
@@ -212,9 +210,9 @@ internal sealed class ScholarPolicy
 
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
         var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
-        var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
+        var potion = frame.AutoPotionEnabled;
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(

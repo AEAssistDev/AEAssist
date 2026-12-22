@@ -8,7 +8,6 @@ namespace AEAssist.ACR.SummonerAI;
 /// <summary>长倒计时补齐宝石兽同行，并在倒计时结束前按实际咏唱时间预读毁灭系起手。</summary>
 internal static class SummonerOpener
 {
-    internal const string AutoPull = "countdown-pull";
     private const string EnsureCarbuncle = "summon-carbuncle";
     private const string PullWithRuin = "ruin-pull";
     private const int CarbuncleLeadMs = 4500;
@@ -38,7 +37,7 @@ internal static class SummonerOpener
             return PlanStepResult.Execute(IntentBuild.Gcd(SummonCarbuncle.Key, ActionTarget.Self, prePull: true).Intent);
         }
 
-        if (!SettingQuery.ReadBoolOrDefault(context, AutoPull, true)
+        if (frame.CountdownPullDisabled
             || frame.Player.IsMoving == true || frame.Player.IsCasting == true
             || FrameQuery.CannotHardcast(frame)
             || !TargetQuery.TryAttackTarget(frame, out _, out var target, AttackRange)

@@ -20,6 +20,7 @@ public interface ICombatRoutineService
     bool IsPaused { get; set; }
     bool IsStopped { get; set; }
     bool IsAutoMitigationEnabled { get; set; }
+    bool IsAutoPotionEnabled { get; set; }
     bool IsBurstEnabled { get; set; }
     bool IsAoeEnabled { get; set; }
     bool IsAutoInterruptEnabled { get; set; }

@@ -148,6 +148,57 @@ public sealed class AutoTrueNorthSchedulingTests
         Assert.Equal(0, executor.Requests);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void HostPropagatesDungeonSaveBurstSettingToCombatFrame(bool settingEnabled, bool expectedDisabled)
+    {
+        var settings = new CombatRoutineSettings { DungeonSaveBurst = settingEnabled };
+        var scheduler = CreateScheduler(settings, trueNorthReady: false, out _);
+        var executor = new HarnessExecutionHost();
+        var rotation = new StubMeleeRotation(managesAutoTrueNorth: false, desiredPositional: JobActionPositional.Rear);
+
+        scheduler.ExecuteFrame(
+            BuildFrame(enemyFacingRadians: -MathF.PI * 0.5f),
+            State(nowMs: 10_000, gcdRemainingMs: 800),
+            executor,
+            rotation,
+            enabled: true,
+            paused: false);
+
+        Assert.Equal(expectedDisabled, scheduler.LastFrame.DungeonSaveBurstDisabled);
+    }
+
+    [Theory]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, true, false, true)]
+    public void HostPropagatesAutoPotionAndCountdownPullToCombatFrame(
+        bool autoPotion,
+        bool expectedPotionEnabled,
+        bool autoCountdownPull,
+        bool expectedCountdownPullDisabled)
+    {
+        var settings = new CombatRoutineSettings
+        {
+            AutoPotion = autoPotion,
+            AutoCountdownPull = autoCountdownPull,
+        };
+        var scheduler = CreateScheduler(settings, trueNorthReady: false, out _);
+        var executor = new HarnessExecutionHost();
+        var rotation = new StubMeleeRotation(managesAutoTrueNorth: false, desiredPositional: JobActionPositional.Rear);
+
+        scheduler.ExecuteFrame(
+            BuildFrame(enemyFacingRadians: -MathF.PI * 0.5f),
+            State(nowMs: 10_000, gcdRemainingMs: 800),
+            executor,
+            rotation,
+            enabled: true,
+            paused: false);
+
+        Assert.Equal(expectedPotionEnabled, scheduler.LastFrame.AutoPotionEnabled);
+        Assert.Equal(expectedCountdownPullDisabled, scheduler.LastFrame.CountdownPullDisabled);
+    }
+
     [Fact]
     public void HostFallbackRespectsInFlightSubmissionAnd1500msHistoryDebounce()
     {

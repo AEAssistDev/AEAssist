@@ -84,6 +84,12 @@ public sealed class CombatRoutineSettings
     }
     // 控制职业循环的副本读条减伤和自动防护。
     public bool AutoMitigation { get; set; }
+    // 所有 ACR 共用的自动爆发药开关（默认关闭）。
+    public bool AutoPotion { get; set; }
+    // 四人本非首领残血小怪波次自动保留长冷却爆发与持续伤害（高难、团本、首领与训练假人自动放行）。
+    public bool DungeonSaveBurst { get; set; } = true;
+    // 所有 ACR 共用的倒计时开怪与预读开关（默认开启）。
+    public bool AutoCountdownPull { get; set; } = true;
     // 副本战斗模式覆盖：自动识别、强制日常或强制高难。
     public CombatDutyMode DutyMode { get; set; } = CombatDutyMode.Auto;
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。

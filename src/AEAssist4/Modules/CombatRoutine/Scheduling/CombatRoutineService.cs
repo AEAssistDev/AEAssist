@@ -264,6 +264,19 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
+    public bool IsAutoPotionEnabled
+    {
+        get => _configuration.CombatRoutine.AutoPotion;
+        set
+        {
+            if (IsAutoPotionEnabled == value)
+                return;
+            _configuration.CombatRoutine.AutoPotion = value;
+            _configuration.Save(_pluginInterface);
+            EmitToggleLog("autoPotion", value);
+        }
+    }
+
     public bool IsBurstEnabled
     {
         get => _configuration.CombatRoutine.BurstEnabled;

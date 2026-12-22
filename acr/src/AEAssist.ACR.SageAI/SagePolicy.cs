@@ -88,9 +88,9 @@ internal sealed class SagePolicy
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
-        var potion = SettingQuery.ReadBoolOrDefault(context, SageSettings.Potion, false);
-        var countdownPull = SettingQuery.ReadBoolOrDefault(context, SageSettings.CountdownPull, true);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
+        var potion = frame.AutoPotionEnabled;
+        var countdownPull = !frame.CountdownPullDisabled;
         var gauge = frame.JobGauge?.Sage;
 
         var ctx = new SageContext(
@@ -147,8 +147,8 @@ internal sealed class SagePolicy
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
-        var potion = SettingQuery.ReadBoolOrDefault(context, SageSettings.Potion, false);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
+        var potion = frame.AutoPotionEnabled;
         var gauge = frame.JobGauge?.Sage;
 
         var ctx = new SageContext(

@@ -131,6 +131,27 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: "##combat-party-position-all").Click();
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##combat-party-position-reset-all").ExpectVisible();
 
+            Require(!cr.AutoPotion, "AutoPotion should default to false");
+            var autoPotionCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.auto_potion"));
+            autoPotionCheckbox.Click();
+            Require(cr.AutoPotion, "AutoPotion did not turn on after checkbox click");
+            autoPotionCheckbox.Click();
+            Require(!cr.AutoPotion, "AutoPotion did not turn back off after second click");
+
+            Require(cr.DungeonSaveBurst, "DungeonSaveBurst should default to true");
+            var dungeonSaveBurstCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.dungeon_save_burst"));
+            dungeonSaveBurstCheckbox.Click();
+            Require(!cr.DungeonSaveBurst, "DungeonSaveBurst did not turn off after checkbox click");
+            dungeonSaveBurstCheckbox.Click();
+            Require(cr.DungeonSaveBurst, "DungeonSaveBurst did not turn back on after second click");
+
+            Require(cr.AutoCountdownPull, "AutoCountdownPull should default to true");
+            var countdownPullCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.auto_countdown_pull"));
+            countdownPullCheckbox.Click();
+            Require(!cr.AutoCountdownPull, "AutoCountdownPull did not turn off after checkbox click");
+            countdownPullCheckbox.Click();
+            Require(cr.AutoCountdownPull, "AutoCountdownPull did not turn back on after second click");
+
             session.CaptureWindow(MainWin, "07_combat_overview.png");
         });
 

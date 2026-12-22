@@ -623,7 +623,6 @@ public sealed class ReaperCombatRunTests
 
         var attempts = InRotation(world, (host, combat, loaded) =>
         {
-            loaded.Ui.SetControl("auto-soulsow", SettingValue.FromBool(true));
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = true;
             combat.IsBurstEnabled = true;
@@ -1094,19 +1093,12 @@ public sealed class ReaperCombatRunTests
         var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
         var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
 
-        Assert.Contains("mut.dungeon_save_burst.off", highEnd.MutationKeys);
-        Assert.Contains("mut.countdown_pull.on", highEnd.MutationKeys);
-        Assert.False(mutations["mut.dungeon_save_burst.off"].Value.Bool);
-        Assert.True(mutations["mut.countdown_pull.on"].Value.Bool);
+        Assert.Contains("mut.auto_enshroud.on", highEnd.MutationKeys);
+        Assert.True(mutations["mut.auto_enshroud.on"].Value.Bool);
 
-        Assert.Contains("mut.dungeon_save_burst.on", dungeon.MutationKeys);
-        Assert.Contains("mut.countdown_pull.off", dungeon.MutationKeys);
-        Assert.Contains("mut.potion.off", dungeon.MutationKeys);
-        Assert.True(mutations["mut.dungeon_save_burst.on"].Value.Bool);
-        Assert.False(mutations["mut.countdown_pull.off"].Value.Bool);
-        Assert.False(mutations["mut.potion.off"].Value.Bool);
+        Assert.Contains("mut.auto_enshroud.on", dungeon.MutationKeys);
 
-        // 显式关闭 dungeon-save-burst（对应 preset.high_end）时，低血量副本目标允许补死亡烙印，验证 SettingQuery 读取生效。
+        // 宿主关闭道中留爆发（DungeonSaveBurstDisabled = true）时，低血量副本目标允许补死亡烙印。
         var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
         var dyingFrame = BuildReaperFrame(
             frozen.ActionCatalog,
@@ -1119,13 +1111,9 @@ public sealed class ReaperCombatRunTests
             targetMaxHp: 100_000,
             actionOverride: state => state.CanonicalId is PerfectioId or PlentifulHarvestId or CommunioId
                 ? state with { IsUsable = false }
-                : state);
+                : state) with { DungeonSaveBurstDisabled = true };
 
-        var highEndCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["dungeon-save-burst"] = SettingValue.FromBool(false)
-        });
-        Assert.Equal("shadow-of-death", gcd(dyingFrame, highEndCtx).Intent.ActionKey.Value);
+        Assert.Equal("shadow-of-death", gcd(dyingFrame, new ResolverContext(1, default)).Intent.ActionKey.Value);
     }
 
     [Fact]
@@ -1140,7 +1128,7 @@ public sealed class ReaperCombatRunTests
         var medicatedObserved = false;
         var attempts = InRotation(world, (host, combat, loaded) =>
         {
-            loaded.Ui.SetControl("potion", SettingValue.FromBool(true));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = true;
             combat.IsBurstEnabled = true;
@@ -1196,7 +1184,7 @@ public sealed class ReaperCombatRunTests
             ExecutionWindow = readyBase.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 1_200 }
         };
         frozen.Update?.Invoke(sufficientWeave, lifecycleCtx);
-        var allowed = frozen.ResolverHandlers["Ogcd:reaper-ogcd"](sufficientWeave, potionCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:reaper-ogcd"](sufficientWeave with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
         Assert.Equal("potion", allowed.Intent.ActionKey.Value);
     }
@@ -1534,7 +1522,7 @@ public sealed class ReaperCombatRunTests
             isDummy: true,
             prePullOpenMs: 200,
             pullWindowOpen: true,
-            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]);
+            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1)]) with { CountdownPullDisabled = true };
         Assert.Equal(ResolverOutcome.NoDecision, pull(stillCountdownFrame, disabledCtx).Outcome);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, disabledCtx).Outcome);
 
@@ -2263,7 +2251,7 @@ public sealed class ReaperCombatRunTests
 
         var attempts = InRotation(world, (host, combat, loaded) =>
         {
-            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             Assert.True(loaded.Ui.SetSetting("potion-cadence", SettingValue.FromOptionKey("2-8")));
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = true;
@@ -2708,7 +2696,7 @@ public sealed class ReaperCombatRunTests
                 SafetyMarginMs = 40
             }
         };
-        var potionDecision = ogcd(safeWeaveFrame, pot06Ctx);
+        var potionDecision = ogcd(safeWeaveFrame with { AutoPotionEnabled = true }, pot06Ctx);
         Assert.Equal(ResolverOutcome.Execute, potionDecision.Outcome);
         Assert.Equal("potion", potionDecision.Intent.ActionKey.Value);
 
@@ -2942,7 +2930,7 @@ public sealed class ReaperCombatRunTests
                     : s)
                 .ToArray()
         };
-        var potionThird = ogcd(freeSlotPotion, pot06Ctx);
+        var potionThird = ogcd(freeSlotPotion with { AutoPotionEnabled = true }, pot06Ctx);
         Assert.Equal(ResolverOutcome.Execute, potionThird.Outcome);
         Assert.Equal("potion", potionThird.Intent.ActionKey.Value);
     }
@@ -3256,7 +3244,7 @@ public sealed class ReaperCombatRunTests
         bool countdownPull = true) =>
         InRotation(world, (host, combat, loaded) =>
         {
-            loaded.Ui.SetControl("countdown-pull", SettingValue.FromBool(countdownPull));
+            App.Resolve<Configuration>().CombatRoutine.AutoCountdownPull = countdownPull;
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsBurstEnabled = true;
