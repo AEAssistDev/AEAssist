@@ -805,6 +805,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
             && (_configuration.CombatRoutine.IsAutoMitigationEffective(frame.Encounter.IsHighEndDuty) || _dutyActions.IsMitigationEnabled(frame)));
 
+        // 先于 Trust 帧消费者同步当帧只读时间轴与阶段状态，消除 1 帧阶段感知错位（不提前派发命令/开关）。
+        if (_rotation is { } activeForPhase && _timelineCoordinator is { } phaseCoordinator
+            && !betweenAreas && frame.Encounter.IsPvp != true)
+        {
+            phaseCoordinator.SyncPhaseStateBeforeFrameConsumers(in frame, activeForPhase, timeline);
+        }
+
         // 同步帧观察回调槽：显式解耦 !IsPaused && !IsStopped 门控，暂停或停机时仍可执行内置避险求解与 2D 雷达快照刷新。
         _trustFrameConsumer?.OnCombatFrame(in frame, IsPaused, IsStopped);
 
@@ -858,11 +865,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var effectivePaused = IsPaused || actionsSuppressed;
         _execution.SetPaused(effectivePaused, frame.Header.SampledAtMs);
 
+        var sprintHardPonrCancel = executionEnabled && !IsPaused && !IsStopped && !actionsSuppressed
+            && _execution.RequiresHardPonrCastCancel(in frame);
+        var effectiveForceCancelCast = worldHintsOutput.ForceCancelCast || sprintHardPonrCancel;
         var (isAnyCasting, castSettleHold) = ObserveAndManageCast(
             in frame,
             isDead,
             betweenAreas,
-            worldHintsOutput.ForceCancelCast,
+            effectiveForceCancelCast,
             worldHintsOutput.SuppressActions,
             executionEnabled,
             actionsSuppressed);
@@ -886,7 +896,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             RaidwideAtMs = worldHintsOutput.RaidwideAtMs,
             TankBusterAtMs = worldHintsOutput.TankBusterAtMs,
             MaxCastTimeMs = effectiveMaxCastTimeMs,
-            ForceCancelCast = worldHintsOutput.ForceCancelCast,
+            ForceCancelCast = effectiveForceCancelCast,
             SuppressActions = worldHintsOutput.SuppressActions,
             ExternalNoCasting = externalNoCasting,
             KnockbackAtMs = worldHintsOutput.KnockbackAtMs,

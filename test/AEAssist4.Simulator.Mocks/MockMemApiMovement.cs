@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Plugin.Services;
@@ -12,8 +13,18 @@ namespace AEAssist4.Simulator.Mocks;
 /// </summary>
 public sealed class MockMemApiMovement : IMemApiMovement
 {
+    /// <summary>默认常速水平移动速度（雅尔姆/秒）。</summary>
+    public const float DefaultBaseMovementSpeedYalmsPerSec = 6.0f;
+
+    /// <summary>疾跑状态（StatusId=50）下的水平移动速度（雅尔姆/秒）。</summary>
+    public const float DefaultSprintMovementSpeedYalmsPerSec = 7.8f;
+
+    private const float SprintSpeedMultiplier = 1.3f;
+
     private readonly SimulatedCombatWorld _world;
     private readonly IKeyState? _keyState;
+    private float _baseMovementSpeedYalmsPerSec = DefaultBaseMovementSpeedYalmsPerSec;
+    private float? _movementSpeedOverrideYalmsPerSec;
     private bool _overrideActive;
     private Vector3? _desiredDirection;
     private Vector3? _desiredDestination;
@@ -26,8 +37,19 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _world.SetMovementIntegrator(Step, ResetMovementState);
     }
 
-    /// <summary>模拟水平移动速度（雅尔姆/秒），默认 6.0f。</summary>
-    public float MovementSpeedYalmsPerSec { get; set; } = 6.0f;
+    /// <summary>模拟水平移动速度（雅尔姆/秒）：默认 6.0f，联动玩家冲刺状态（50）动态返回 7.8f / 6.0f。</summary>
+    public float MovementSpeedYalmsPerSec
+    {
+        get => ResolveEffectiveMovementSpeed();
+        set => _baseMovementSpeedYalmsPerSec = value;
+    }
+
+    /// <summary>可选手动移动速度覆盖值（非 null 时忽略冲刺状态直接返回该速度，供特定单测覆盖）。</summary>
+    public float? MovementSpeedOverrideYalmsPerSec
+    {
+        get => _movementSpeedOverrideYalmsPerSec;
+        set => _movementSpeedOverrideYalmsPerSec = value;
+    }
 
     /// <summary>模拟客户端移动模式，默认传统模式。</summary>
     public MovementControlMode MovementMode { get; set; } = MovementControlMode.Legacy;
@@ -104,7 +126,20 @@ public sealed class MockMemApiMovement : IMemApiMovement
         return true;
     }
 
-    public float? GetMovementSpeed() => _world.IsSourceLost ? null : MovementSpeedYalmsPerSec;
+    public float? GetMovementSpeed() => _world.IsSourceLost ? null : ResolveEffectiveMovementSpeed();
+
+    private float ResolveEffectiveMovementSpeed()
+    {
+        if (_movementSpeedOverrideYalmsPerSec is { } manualOverride)
+            return manualOverride;
+        if (_world.HasPlayerStatus(SharedCombatFacts.SprintStatusId))
+        {
+            return MathF.Abs(_baseMovementSpeedYalmsPerSec - DefaultBaseMovementSpeedYalmsPerSec) < 1e-4f
+                ? DefaultSprintMovementSpeedYalmsPerSec
+                : _baseMovementSpeedYalmsPerSec * SprintSpeedMultiplier;
+        }
+        return _baseMovementSpeedYalmsPerSec;
+    }
 
     public MovementControlMode GetMovementMode() => _world.IsSourceLost ? MovementControlMode.Unknown : MovementMode;
 
@@ -135,7 +170,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
         if (IsUserManualOverrideActive())
             return;
 
-        var speed = MathF.Max(0f, MovementSpeedYalmsPerSec);
+        var speed = MathF.Max(0f, ResolveEffectiveMovementSpeed());
         var maxStep = speed * (deltaMs / 1000f);
         if (maxStep <= 0f)
             return;

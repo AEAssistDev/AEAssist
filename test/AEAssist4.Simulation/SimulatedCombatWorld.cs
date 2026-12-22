@@ -43,6 +43,25 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private const ushort WorldCombatEventOrdinal = 2;
     private const int PendingFrameEventCapacity = 256;
     private const int MaxNpcCasts = 32;
+    // 内置共通冲刺动作规格：不计入显式 Declare 表，但任何职业/无声明场景均可原生使用（60s CD；战内 10s / 战外 20s 状态 50）。
+    private const ushort BuiltInSprintRecastGroup = 65_000;
+    private const long BuiltInSprintRecastMs = 60_000;
+    private const long BuiltInSprintInCombatDurationMs = 10_000;
+    private const long BuiltInSprintOutOfCombatDurationMs = 20_000;
+    private static readonly SimulatedActionSpec BuiltInSprintInCombatSpec =
+        SimulatedActionSpec.Ogcd(SharedCombatFacts.SprintActionId, recastMs: BuiltInSprintRecastMs, rangeYalms: 0) with
+        {
+            Level = 1,
+            RecastGroup = BuiltInSprintRecastGroup,
+            AppliedStatuses = [new SimulatedAppliedStatus(SharedCombatFacts.SprintStatusId, BuiltInSprintInCombatDurationMs, Side: SimulatedStatusSide.Self)]
+        };
+    private static readonly SimulatedActionSpec BuiltInSprintOutOfCombatSpec =
+        SimulatedActionSpec.Ogcd(SharedCombatFacts.SprintActionId, recastMs: BuiltInSprintRecastMs, rangeYalms: 0) with
+        {
+            Level = 1,
+            RecastGroup = BuiltInSprintRecastGroup,
+            AppliedStatuses = [new SimulatedAppliedStatus(SharedCombatFacts.SprintStatusId, BuiltInSprintOutOfCombatDurationMs, Side: SimulatedStatusSide.Self)]
+        };
 
     private readonly VirtualClock _clock = new();
     private readonly SimEntity[] _entities = new SimEntity[EntityCapacity];
@@ -89,6 +108,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private int _partyCount;
     private int _statusCount;
     private int _specCount;
+    private int _builtInSprintUseCount;
     private int _replacementCount;
     private int _recastCount;
     private int _itemRecastCount;

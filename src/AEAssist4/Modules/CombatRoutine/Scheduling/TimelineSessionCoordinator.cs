@@ -261,7 +261,22 @@ public sealed class TimelineSessionCoordinator : IDisposable
         _timelineRequestMissGate.Reset();
     }
 
-    public void Tick(in CombatFrame frame, LoadedRotation active, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
+    /// <summary>在当帧 Trust 消费者之前加载时间轴并同步只读阶段状态（不派发时间轴命令/开关），消除 1 帧阶段错位。</summary>
+    public void SyncPhaseStateBeforeFrameConsumers(in CombatFrame frame, LoadedRotation active, TimelineInterpreter timeline)
+    {
+        EnsureTimelineLoaded(in frame, active, timeline);
+        _timelineSnapshot?.Set(_activeTimeline?.Schedule);
+        if (_activeTimeline is null)
+            return;
+
+        if (timeline.TryPreAdvancePhase(in frame, _encounterSensorHost, out var phaseState))
+        {
+            _lastObservedPhaseState = phaseState;
+            _timelineSnapshot?.SetPhaseState(phaseState);
+        }
+    }
+
+    private void EnsureTimelineLoaded(in CombatFrame frame, LoadedRotation active, TimelineInterpreter timeline)
     {
         var rotationKey = active.Identity.RotationId.Value;
         var territoryId = frame.Header.TerritoryId;
@@ -277,97 +292,102 @@ public sealed class TimelineSessionCoordinator : IDisposable
                          || ownerChanged
                          || _lastTerritoryId != territoryId
                          || _appliedTimelineOverride != _timelineOverride;
-        if (needReload)
+        if (!needReload)
+            return;
+
+        var prevTimelineBurst = _timelineHoldsBurst;
+        var prevScopeBurst = _scopeHoldsBurst;
+        var prevInterrupt = _timelineHoldsInterrupt;
+        var prevPhaseId = _lastObservedPhaseState.PhaseId;
+
+        _timelineReloadRequested = false;
+        DisposeTimelineScript();
+        _timelineHoldsBurst = false;
+        _scopeHoldsBurst = false;
+        _timelineHoldsInterrupt = false;
+        _timelineHoldsAoe = false;
+        _targetSelector?.ClearAllTimelineOverrides();
+        EmitHoldEdgesIfChanged(prevTimelineBurst, prevScopeBurst, prevInterrupt, "reload", prevPhaseId);
+
+        _lastTerritoryId = territoryId;
+        _timelineOwner = active.SessionKey;
+        _activeRotationKey = rotationKey;
+        _appliedTimelineOverride = _timelineOverride;
+        _activeTimeline = ResolveActiveTimeline(active, territoryId, out var pendingScriptMount, out var resolveMeta);
+        // Publish 拒绝或无有效时间轴时，清空解释器上一份计划，避免跨轴残留状态。
+        if (_activeTimeline is null)
         {
-            var prevTimelineBurst = _timelineHoldsBurst;
-            var prevScopeBurst = _scopeHoldsBurst;
-            var prevInterrupt = _timelineHoldsInterrupt;
-            var prevPhaseId = _lastObservedPhaseState.PhaseId;
-
-            _timelineReloadRequested = false;
-            DisposeTimelineScript();
-            _timelineHoldsBurst = false;
-            _scopeHoldsBurst = false;
-            _timelineHoldsInterrupt = false;
-            _timelineHoldsAoe = false;
-            _targetSelector?.ClearAllTimelineOverrides();
-            EmitHoldEdgesIfChanged(prevTimelineBurst, prevScopeBurst, prevInterrupt, "reload", prevPhaseId);
-
-            _lastTerritoryId = territoryId;
-            _timelineOwner = active.SessionKey;
-            _activeRotationKey = rotationKey;
-            _appliedTimelineOverride = _timelineOverride;
-            _activeTimeline = ResolveActiveTimeline(active, territoryId, out var pendingScriptMount, out var resolveMeta);
-            // Publish 拒绝或无有效时间轴时，清空解释器上一份计划，避免跨轴残留状态。
-            if (_activeTimeline is null)
+            timeline.Clear();
+            SyncActiveOptionsAndPhases(null, territoryId, rotationKey, null);
+            _targetSelector?.SetTimelineSchedule(null);
+            if (resolveMeta.CandidateName is null)
             {
-                timeline.Clear();
-                SyncActiveOptionsAndPhases(null, territoryId, rotationKey, null);
-                _targetSelector?.SetTimelineSchedule(null);
-                if (resolveMeta.CandidateName is null)
-                {
-                    if (CombatLog.IsActive)
-                        EmitLoadRecord(CombatLogCategory.Job, "job.load", resolveMeta, EncounterTimelineLoadOutcome.None, null);
-                }
-                else
-                {
-                    EmitLoadOutcome(resolveMeta, _lastTimelineOutcome, _lastTimelineDiagnostic);
-                }
-                CombatLog.Current?.UpdateTimelines(null, null);
-            }
-            else if (timeline.Publish(_activeTimeline, active.SessionKey) is var rejection
-                && rejection != TimelineRejectionReason.None)
-            {
-                CoreLogger.Warning($"Timeline '{_activeTimelineName}' was rejected by the runtime ({rejection}); continuing without a timeline.");
-                DisposeTimelineScript();
-                _activeTimeline = null;
-                _activeTimelineName = null;
-                _activeCandidate = null;
-                _lastTimelineOutcome = EncounterTimelineLoadOutcome.InvalidReference;
-                _lastTimelineDiagnostic = $"Runtime rejected timeline: {rejection}";
-                timeline.Clear();
-                SyncActiveOptionsAndPhases(null, territoryId, rotationKey, null);
-                _targetSelector?.SetTimelineSchedule(null);
-                EmitLoadOutcome(resolveMeta, EncounterTimelineLoadOutcome.InvalidReference, _lastTimelineDiagnostic);
-                CombatLog.Current?.UpdateTimelines(null, null);
+                if (CombatLog.IsActive)
+                    EmitLoadRecord(CombatLogCategory.Job, "job.load", resolveMeta, EncounterTimelineLoadOutcome.None, null);
             }
             else
             {
-                SyncActiveOptionsAndPhases(_activeTimeline, territoryId, rotationKey, _activeTimelineName);
-                _targetSelector?.SetTimelineSchedule(_activeTimeline.Schedule);
-                EmitLoadOutcome(resolveMeta, EncounterTimelineLoadOutcome.Loaded, null);
-                CombatLog.Current?.UpdateTimelines(
-                    resolveMeta.EncounterName,
-                    resolveMeta.IsEncounterOnly ? null : resolveMeta.CandidateName);
+                EmitLoadOutcome(resolveMeta, _lastTimelineOutcome, _lastTimelineDiagnostic);
+            }
+            CombatLog.Current?.UpdateTimelines(null, null);
+        }
+        else if (timeline.Publish(_activeTimeline, active.SessionKey) is var rejection
+            && rejection != TimelineRejectionReason.None)
+        {
+            CoreLogger.Warning($"Timeline '{_activeTimelineName}' was rejected by the runtime ({rejection}); continuing without a timeline.");
+            DisposeTimelineScript();
+            _activeTimeline = null;
+            _activeTimelineName = null;
+            _activeCandidate = null;
+            _lastTimelineOutcome = EncounterTimelineLoadOutcome.InvalidReference;
+            _lastTimelineDiagnostic = $"Runtime rejected timeline: {rejection}";
+            timeline.Clear();
+            SyncActiveOptionsAndPhases(null, territoryId, rotationKey, null);
+            _targetSelector?.SetTimelineSchedule(null);
+            EmitLoadOutcome(resolveMeta, EncounterTimelineLoadOutcome.InvalidReference, _lastTimelineDiagnostic);
+            CombatLog.Current?.UpdateTimelines(null, null);
+        }
+        else
+        {
+            SyncActiveOptionsAndPhases(_activeTimeline, territoryId, rotationKey, _activeTimelineName);
+            _targetSelector?.SetTimelineSchedule(_activeTimeline.Schedule);
+            EmitLoadOutcome(resolveMeta, EncounterTimelineLoadOutcome.Loaded, null);
+            CombatLog.Current?.UpdateTimelines(
+                resolveMeta.EncounterName,
+                resolveMeta.IsEncounterOnly ? null : resolveMeta.CandidateName);
 
-                if (pendingScriptMount is { } mount && _dispatcher is { } frameworkDispatcher)
+            if (pendingScriptMount is { } mount && _dispatcher is { } frameworkDispatcher)
+            {
+                _scriptCompileCoordinator ??= new AsyncScriptCompileCoordinator(frameworkDispatcher, _clock);
+                var compileGeneration = _scriptCompileCoordinator.Start(
+                    mount.JobRequest,
+                    mount.EncounterRequest,
+                    (generation, elapsedMs, jobOutcome, encounterOutcome) =>
+                        CompleteAsyncScriptCompile(generation, elapsedMs, mount, timeline, jobOutcome, encounterOutcome));
+                if (CombatLog.IsActive)
                 {
-                    _scriptCompileCoordinator ??= new AsyncScriptCompileCoordinator(frameworkDispatcher, _clock);
-                    var compileGeneration = _scriptCompileCoordinator.Start(
-                        mount.JobRequest,
-                        mount.EncounterRequest,
-                        (generation, elapsedMs, jobOutcome, encounterOutcome) =>
-                            CompleteAsyncScriptCompile(generation, elapsedMs, mount, timeline, jobOutcome, encounterOutcome));
-                    if (CombatLog.IsActive)
-                    {
-                        EmitCompileEvent(
-                            CombatLogLevel.Info,
-                            "start",
-                            compileGeneration,
-                            0L,
-                            mount.JobRequest is not null,
-                            mount.EncounterRequest is not null,
-                            null);
-                    }
+                    EmitCompileEvent(
+                        CombatLogLevel.Info,
+                        "start",
+                        compileGeneration,
+                        0L,
+                        mount.JobRequest is not null,
+                        mount.EncounterRequest is not null,
+                        null);
                 }
             }
-
-            _lastObservedPhaseState = _activeTimeline is null ? default : timeline.PhaseState;
-            _lastObservedRunGeneration = timeline.RunGeneration;
-            _lastTrackedPhaseId = null;
-            _scriptTripRecorded = false;
-            _recapTracker.Reset(_activeTimelineName, rotationKey, territoryId);
         }
+
+        _lastObservedPhaseState = _activeTimeline is null ? default : timeline.PhaseState;
+        _lastObservedRunGeneration = timeline.RunGeneration;
+        _lastTrackedPhaseId = null;
+        _scriptTripRecorded = false;
+        _recapTracker.Reset(_activeTimelineName, rotationKey, territoryId);
+    }
+
+    public void Tick(in CombatFrame frame, LoadedRotation active, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
+    {
+        EnsureTimelineLoaded(in frame, active, timeline);
 
         // ACR 的 ICombatTimeline 与这里读的是同一份快照；加载/拒绝/换轴后立刻可见。
         // 放在 Tick 之前：本帧 resolver 读到的就是本帧生效的轴。
@@ -377,6 +397,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
 
         // 解释器按帧携带的遭遇事实自己判断"战斗相关"，宿主不必每帧再喂身份四元组。
         // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
+        var rotationKey = active.Identity.RotationId.Value;
+        var territoryId = frame.Header.TerritoryId;
         var run = timeline.RunGeneration;
         var scriptHost = _scriptHost;
         var encounterSensorHost = _encounterSensorHost;

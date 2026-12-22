@@ -113,6 +113,7 @@ public sealed partial class SimulatedCombatWorld
         _hasObservation = false;
         // 复位声明表与战斗记录，保证相同 setup 具有确定性起点。
         _specCount = 0;
+        _builtInSprintUseCount = 0;
         _replacementCount = 0;
         Array.Clear(_usedActionCounts);
         _useLog.Clear();
