@@ -5,8 +5,6 @@ namespace AEAssist4.ACR.Common;
 /// <summary>
 /// 全职业共享的只读时间轴视图：封装宿主 <see cref="ICombatTimeline"/>，按引用对比按需刷新，
 /// 稳态热路径每帧零堆分配；统一提供终战倒计时、停手窗口、允许爆发窗口与 DoT 黑名单查询。
-/// 传入当帧的 <see cref="Refresh(ICombatTimeline?, ICombatFrame?)"/> 还会按 Boss 血量斜率预测
-/// 「血量阈值退场」转入停手阶段的时刻，供由血量触发的转场提前收尾。
 /// </summary>
 public sealed class AcrTimelineView
 {
@@ -16,40 +14,14 @@ public sealed class AcrTimelineView
     private const TimelineWindowFlags DowntimeWindowMask =
         UntargetableWindowMask | TimelineWindowFlags.ActionLocked;
 
-    // 血量阈值退场预测：阶段收尾由 hp-below 触发时，用近期 Boss 血量斜率估计转入停手阶段的时刻。
-    private const long RetireSampleIntervalMs = 250;
-    private const long RetireSampleWindowMs = 6_000;
-    private const long RetireSlopeMinSpanMs = 1_200;
-    private const long RetireEtaCapMs = 8_000;
-    private const long RetireTargetDowntimeMaxOffsetMs = 5_000;
-    private const long RetirePredictionStaleMs = 1_500;
-    private const int RetireSampleCapacity = 32;
-
     private TimelineSchedule? _source;
     private CombatTimeline _timeline = CombatTimeline.Empty;
     private TimelinePhaseState _phaseState;
     private TimelineBurstState _liveBurstState;
+    private TimelineDowntimeForecast _downtimeForecast;
     private (long StartMs, long EndMs)[] _effectiveAllowedBursts = [];
     private Dictionary<uint, TimelineEncounterEvent>? _globalCastEvents;
     private Dictionary<string, Dictionary<uint, TimelineEncounterEvent>?>? _phaseCastEvents;
-
-    private readonly long[] _retireSampleAtMs = new long[RetireSampleCapacity];
-    private readonly float[] _retireSampleHpPercent = new float[RetireSampleCapacity];
-    private int _retireSampleCount;
-    private long _lastRetireSampleAtMs = long.MinValue;
-    private long _retireLastObservedMs = long.MinValue;
-    private string? _retirePhaseId;
-    private int _retirePhaseTransitionCount = -1;
-    private bool _retireEdgeResolved;
-    private bool _retireEdgeFound;
-    private uint _retireEntityDataId;
-    private uint _retireEntityNameId;
-    private float _retireHpThresholdPercent;
-    private long _retireDowntimeOffsetMs;
-    private long _retireTimeGateMs;
-    private TimelineWindowFlags _retireTargetWindowFlags;
-    private bool _hasRetirePrediction;
-    private long _retireDowntimeAtMs;
 
     /// <summary>当前时间轴是否包含有效的副本阶段或事件事实。</summary>
     public bool HasFacts => _timeline.HasFacts;
@@ -68,27 +40,10 @@ public sealed class AcrTimelineView
     /// <summary>按引用比较刷新时间轴视图；底层快照未变更时零分配直接返回。</summary>
     public void Refresh(ICombatTimeline? source)
     {
-        Refresh(source, null);
-    }
-
-    /// <summary>
-    /// 按引用比较刷新时间轴视图，并在传入当帧时额外用 Boss 血量估计「血量阈值退场」转入停手阶段的时刻，
-    /// 让由血量触发的转场也能被 <see cref="NextDowntimeInMs"/> 提前看到。
-    /// </summary>
-    public void Refresh(ICombatTimeline? source, ICombatFrame? frame)
-    {
         SetSchedule(source?.Current);
-        var phaseState = source?.PhaseState ?? default;
-        if (!string.Equals(phaseState.PhaseId, _phaseState.PhaseId, StringComparison.Ordinal)
-            || phaseState.TransitionCount != _phaseState.TransitionCount)
-        {
-            ResetRetireState();
-        }
-
-        _phaseState = phaseState;
+        _phaseState = source?.PhaseState ?? default;
         _liveBurstState = source?.BurstState ?? default;
-        if (frame is not null)
-            ObserveRetireForecast(frame);
+        _downtimeForecast = source?.DowntimeForecast ?? default;
     }
 
     /// <summary>显式替换底层时间轴快照（传入 null 回退为空时间轴）。</summary>
@@ -100,11 +55,11 @@ public sealed class AcrTimelineView
         _source = schedule;
         _phaseState = default;
         _liveBurstState = default;
+        _downtimeForecast = default;
         _timeline = CombatTimeline.FromSchedule(schedule);
         _effectiveAllowedBursts = BuildEffectiveAllowedBursts(_timeline.BurstWindows);
         _globalCastEvents = BuildCastEventMap(_timeline.Events);
         _phaseCastEvents = BuildPhaseCastEventMaps(_timeline.PhaseGraph);
-        ResetRetireState();
     }
 
     /// <summary>重置时间轴视图状态。</summary>
@@ -114,374 +69,10 @@ public sealed class AcrTimelineView
         _timeline = CombatTimeline.Empty;
         _phaseState = default;
         _liveBurstState = default;
+        _downtimeForecast = default;
         _effectiveAllowedBursts = [];
         _globalCastEvents = null;
         _phaseCastEvents = null;
-        ResetRetireState();
-    }
-
-    private void ResetRetireState()
-    {
-        _retireSampleCount = 0;
-        _lastRetireSampleAtMs = long.MinValue;
-        _retireLastObservedMs = long.MinValue;
-        _retirePhaseId = null;
-        _retirePhaseTransitionCount = -1;
-        _retireEdgeResolved = false;
-        _retireEdgeFound = false;
-        _retireEntityDataId = 0;
-        _retireEntityNameId = 0;
-        _retireHpThresholdPercent = 0f;
-        _retireDowntimeOffsetMs = 0;
-        _retireTimeGateMs = 0;
-        _retireTargetWindowFlags = TimelineWindowFlags.None;
-        _hasRetirePrediction = false;
-        _retireDowntimeAtMs = 0;
-    }
-
-    /// <summary>
-    /// 用当帧事实推进血量阈值退场预测：只跟踪「当前阶段通过 hp-below 退场、且目标阶段入口即为停手窗」的转移边。
-    /// 同一帧重复调用不会重复采样；换阶段/换轴/重置会丢弃旧样本。
-    /// </summary>
-    private void ObserveRetireForecast(ICombatFrame frame)
-    {
-        var phaseId = _phaseState.PhaseId;
-        if (string.IsNullOrEmpty(phaseId))
-        {
-            if (_retirePhaseId is not null)
-                ResetRetireState();
-            else
-                _hasRetirePrediction = false;
-            return;
-        }
-
-        if (!string.Equals(phaseId, _retirePhaseId, StringComparison.Ordinal)
-            || _phaseState.TransitionCount != _retirePhaseTransitionCount)
-        {
-            _retireSampleCount = 0;
-            _lastRetireSampleAtMs = long.MinValue;
-            _retireLastObservedMs = long.MinValue;
-            _hasRetirePrediction = false;
-            _retirePhaseId = phaseId;
-            _retirePhaseTransitionCount = _phaseState.TransitionCount;
-            _retireEdgeResolved = false;
-        }
-
-        if (!_retireEdgeResolved)
-            ResolveRetireEdge();
-
-        if (!_retireEdgeFound
-            || frame.Encounter.InCombat != true
-            || frame.Encounter.CombatElapsedMs is not { } nowMs
-            || nowMs < 0)
-        {
-            _hasRetirePrediction = false;
-            return;
-        }
-
-        if (nowMs == _retireLastObservedMs)
-            return;
-        _retireLastObservedMs = nowMs;
-
-        if (!TryReadRetireEntity(frame, out var hpPercent, out var targetable))
-        {
-            _hasRetirePrediction = false;
-            return;
-        }
-
-        if (targetable == false)
-        {
-            // 已不可选中：退场正在发生（或已发生），按最近 1ms 交出停手时刻。
-            SetRetirePrediction(nowMs + Math.Max(1, RetireGateRemainingMs()));
-            return;
-        }
-
-        if (nowMs == _lastRetireSampleAtMs && _retireSampleCount > 0)
-            return;
-
-        AppendRetireSample(nowMs, hpPercent);
-        UpdateRetirePrediction(nowMs, hpPercent);
-    }
-
-    private void ResolveRetireEdge()
-    {
-        _retireEdgeResolved = true;
-        _retireEdgeFound = false;
-        if (_timeline.PhaseGraph is not { } graph)
-            return;
-
-        var current = FindPhase(graph, _phaseState.PhaseId);
-        if (current is null)
-            return;
-
-        TimelinePhaseTransition? best = null;
-        TimelinePhaseTrigger? bestHp = null;
-        var bestPriority = int.MinValue;
-        var transitions = current.Transitions;
-        for (var t = 0; t < transitions.Count; t++)
-        {
-            var transition = transitions[t];
-            if (best is not null && transition.Priority <= bestPriority)
-                continue;
-
-            var hp = FindHpThresholdTrigger(transition.Trigger);
-            if (hp is null)
-                continue;
-
-            best = transition;
-            bestHp = hp;
-            bestPriority = transition.Priority;
-        }
-
-        if (best is null || bestHp is null)
-            return;
-
-        // 与阶段状态机同口径：取优先级最高的血量退场边，再看它的目标阶段是否入口即停手。
-        var bestTarget = FindPhase(graph, best.TargetPhaseId);
-        if (bestTarget is null
-            || !TryGetEarliestDowntimeWindow(bestTarget, out var offsetMs, out var durationMs, out var flags))
-        {
-            return;
-        }
-
-        // 备用锚点会带着目标阶段已流逝的 entryOffset 入场：停手窗已整体错过的边不再参与预测。
-        if (best.EntryOffsetMs >= offsetMs + durationMs)
-            return;
-        var effectiveOffsetMs = Math.Max(0L, offsetMs - best.EntryOffsetMs);
-        if (effectiveOffsetMs > RetireTargetDowntimeMaxOffsetMs)
-            return;
-
-        _retireEdgeFound = true;
-        _retireEntityDataId = bestHp.EntityDataId ?? 0;
-        _retireEntityNameId = bestHp.BnpcNameId ?? 0;
-        _retireHpThresholdPercent = bestHp.HpPercent;
-        _retireDowntimeOffsetMs = effectiveOffsetMs;
-        _retireTimeGateMs = FindTimeGateMs(best.Trigger);
-        _retireTargetWindowFlags = flags;
-    }
-
-    private static TimelinePhase? FindPhase(TimelinePhaseGraph graph, string? phaseId)
-    {
-        if (string.IsNullOrEmpty(phaseId))
-            return null;
-        var phases = graph.Phases;
-        for (var i = 0; i < phases.Count; i++)
-        {
-            if (string.Equals(phases[i].Id, phaseId, StringComparison.Ordinal))
-                return phases[i];
-        }
-        return null;
-    }
-
-    private static long FindTimeGateMs(TimelinePhaseTrigger trigger)
-    {
-        if (trigger.Kind == TimelinePhaseTriggerKind.Time)
-            return trigger.AtMs;
-        if (trigger.Kind != TimelinePhaseTriggerKind.All)
-            return 0;
-
-        var max = 0L;
-        var children = trigger.Children;
-        for (var i = 0; i < children.Count; i++)
-        {
-            var atMs = FindTimeGateMs(children[i]);
-            if (atMs > max)
-                max = atMs;
-        }
-
-        return max;
-    }
-
-    private static TimelinePhaseTrigger? FindHpThresholdTrigger(TimelinePhaseTrigger trigger)
-    {
-        if (trigger.Kind == TimelinePhaseTriggerKind.HpBelow)
-        {
-            return trigger.EntityDataId is null && trigger.BnpcNameId is null ? null : trigger;
-        }
-
-        if (trigger.Kind != TimelinePhaseTriggerKind.All)
-            return null;
-
-        var children = trigger.Children;
-        for (var i = 0; i < children.Count; i++)
-        {
-            var child = FindHpThresholdTrigger(children[i]);
-            if (child is not null)
-                return child;
-        }
-
-        return null;
-    }
-
-    private static bool TryGetEarliestDowntimeWindow(
-        TimelinePhase phase, out long offsetMs, out long durationMs, out TimelineWindowFlags flags)
-    {
-        offsetMs = long.MaxValue;
-        durationMs = 0;
-        flags = TimelineWindowFlags.None;
-        var windows = phase.Windows;
-        for (var i = 0; i < windows.Count; i++)
-        {
-            var window = windows[i];
-            if (window.TargetId is not null)
-                continue;
-
-            var windowFlags = window.Window;
-            if ((windowFlags & TimelineWindowFlags.PlayerDead) != 0)
-                windowFlags = (windowFlags & ~TimelineWindowFlags.PlayerDead) | TimelineWindowFlags.ActionLocked;
-            if ((windowFlags & DowntimeWindowMask) == 0 || window.OffsetMs >= offsetMs)
-                continue;
-
-            offsetMs = window.OffsetMs;
-            durationMs = window.DurationMs;
-            flags = windowFlags & DowntimeWindowMask;
-        }
-
-        return offsetMs != long.MaxValue;
-    }
-
-    private bool TryReadRetireEntity(ICombatFrame frame, out float hpPercent, out bool? targetable)
-    {
-        hpPercent = 0f;
-        targetable = null;
-        var found = false;
-        var entities = frame.Entities.Span;
-        for (var i = 0; i < entities.Length; i++)
-        {
-            ref readonly var entity = ref entities[i];
-            if (entity.IsDead == true
-                || entity.CurrentHp is not { } currentHp
-                || entity.MaxHp is not (> 0 and var maxHp))
-            {
-                continue;
-            }
-
-            if (_retireEntityDataId != 0)
-            {
-                if (entity.DataId != _retireEntityDataId)
-                    continue;
-            }
-            else if (_retireEntityNameId != 0)
-            {
-                if (entity.BattleNpcNameId != _retireEntityNameId)
-                    continue;
-            }
-            else if (entity.IsBoss != true)
-            {
-                continue;
-            }
-
-            var percent = (float)(currentHp * 100.0 / maxHp);
-            if (found && percent >= hpPercent)
-                continue;
-
-            found = true;
-            hpPercent = percent;
-            targetable = entity.IsTargetable;
-        }
-
-        return found;
-    }
-
-    private void AppendRetireSample(long nowMs, float hpPercent)
-    {
-        if (_retireSampleCount > 0 && nowMs < _lastRetireSampleAtMs)
-            _retireSampleCount = 0;
-
-        if (_retireSampleCount > 0 && nowMs - _lastRetireSampleAtMs < RetireSampleIntervalMs)
-            return;
-
-        var drop = 0;
-        while (drop < _retireSampleCount && nowMs - _retireSampleAtMs[drop] > RetireSampleWindowMs)
-            drop++;
-        if (drop > 0)
-        {
-            Array.Copy(_retireSampleAtMs, drop, _retireSampleAtMs, 0, _retireSampleCount - drop);
-            Array.Copy(_retireSampleHpPercent, drop, _retireSampleHpPercent, 0, _retireSampleCount - drop);
-            _retireSampleCount -= drop;
-        }
-
-        if (_retireSampleCount >= RetireSampleCapacity)
-        {
-            Array.Copy(_retireSampleAtMs, 1, _retireSampleAtMs, 0, RetireSampleCapacity - 1);
-            Array.Copy(_retireSampleHpPercent, 1, _retireSampleHpPercent, 0, RetireSampleCapacity - 1);
-            _retireSampleCount = RetireSampleCapacity - 1;
-        }
-
-        _retireSampleAtMs[_retireSampleCount] = nowMs;
-        _retireSampleHpPercent[_retireSampleCount] = hpPercent;
-        _retireSampleCount++;
-        _lastRetireSampleAtMs = nowMs;
-    }
-
-    private void UpdateRetirePrediction(long nowMs, float hpPercent)
-    {
-        var gateRemainingMs = RetireGateRemainingMs();
-        if (hpPercent <= _retireHpThresholdPercent)
-        {
-            SetRetirePrediction(nowMs + Math.Max(1, Math.Max(_retireDowntimeOffsetMs, gateRemainingMs)));
-            return;
-        }
-
-        // 最小二乘拟合窗口内的血量斜率：避免单帧大伤害跳变或端点采样时机造成的斜率抖动。
-        var count = _retireSampleCount;
-        if (count < 2 || nowMs - _retireSampleAtMs[0] < RetireSlopeMinSpanMs)
-        {
-            _hasRetirePrediction = false;
-            return;
-        }
-
-        double sumX = 0, sumY = 0;
-        for (var i = 0; i < count; i++)
-        {
-            sumX += _retireSampleAtMs[i] - nowMs;
-            sumY += _retireSampleHpPercent[i];
-        }
-
-        var meanX = sumX / count;
-        var meanY = sumY / count;
-        double sumXX = 0, sumXY = 0;
-        for (var i = 0; i < count; i++)
-        {
-            var dx = (_retireSampleAtMs[i] - nowMs) - meanX;
-            var dy = _retireSampleHpPercent[i] - meanY;
-            sumXX += dx * dx;
-            sumXY += dx * dy;
-        }
-
-        if (sumXX <= 0)
-        {
-            _hasRetirePrediction = false;
-            return;
-        }
-
-        var slopePerMs = sumXY / sumXX;
-        if (slopePerMs >= 0)
-        {
-            _hasRetirePrediction = false;
-            return;
-        }
-
-        var remaining = hpPercent - _retireHpThresholdPercent;
-        var etaMs = (long)Math.Ceiling(remaining / -slopePerMs) + _retireDowntimeOffsetMs;
-        if (gateRemainingMs > etaMs)
-            etaMs = gateRemainingMs;
-        if (etaMs > RetireEtaCapMs)
-        {
-            _hasRetirePrediction = false;
-            return;
-        }
-
-        SetRetirePrediction(nowMs + Math.Max(1, etaMs));
-    }
-
-    private long RetireGateRemainingMs() =>
-        _retireTimeGateMs > 0 ? Math.Max(0L, _retireTimeGateMs - _phaseState.PhaseElapsedMs) : 0L;
-
-    private void SetRetirePrediction(long atMs)
-    {
-        _hasRetirePrediction = true;
-        _retireDowntimeAtMs = atMs;
     }
 
     /// <summary>计算距离预计战斗结束的剩余毫秒数（未声明时返回 <see cref="long.MaxValue"/>）。</summary>
@@ -717,20 +308,15 @@ public sealed class AcrTimelineView
                 earliest = timelineNowMs + delta;
         }
 
-        if (_hasRetirePrediction)
+        // 宿主时间轴层发布的停手预测（如血量阈值退场）：只作为候选时刻合并，不修改阶段或显式窗口。
+        if (_downtimeForecast.IsValid && (_downtimeForecast.WindowFlags & mask) != 0)
         {
-            if (timelineNowMs > _retireDowntimeAtMs + RetirePredictionStaleMs)
-            {
-                _hasRetirePrediction = false;
-            }
-            else if ((mask & _retireTargetWindowFlags) != 0)
-            {
-                var predicted = Math.Max(timelineNowMs + 1, _retireDowntimeAtMs);
-                if (earliest is null || predicted < earliest.Value)
-                    earliest = predicted;
-            }
+            var predicted = _downtimeForecast.DowntimeAtMs > timelineNowMs
+                ? _downtimeForecast.DowntimeAtMs
+                : timelineNowMs == long.MaxValue ? long.MaxValue : timelineNowMs + 1;
+            if (earliest is null || predicted < earliest.Value)
+                earliest = predicted;
         }
-
         return earliest;
     }
 

@@ -30,7 +30,7 @@ internal sealed class SagePolicy
 
     public void ObserveFrame(ICombatFrame frame)
     {
-        _timeline.Refresh(_timelineSource, frame);
+        _timeline.Refresh(_timelineSource);
         _tracker.Observe(frame, _timeline);
     }
 

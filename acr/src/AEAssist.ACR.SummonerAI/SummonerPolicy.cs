@@ -72,7 +72,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
 
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource, frame);
+        _timeline.Refresh(timelineSource);
         _tracker.Observe(frame, _timeline);
     }
 

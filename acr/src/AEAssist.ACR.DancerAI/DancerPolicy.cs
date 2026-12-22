@@ -82,7 +82,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     /// <summary>在每帧更新时刷新时间轴视图并推进跨帧入战时钟。</summary>
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource, frame);
+        _timeline.Refresh(timelineSource);
         _tracker.Observe(frame);
     }
 

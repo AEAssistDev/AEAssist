@@ -414,10 +414,8 @@ public sealed class MonkCombatRunTests
         var schedule = new TimelineSchedule(
             300_000, [], [], [], [], [], new TimelinePhaseGraph("p1", new[] { p1, p1End }));
 
-        var frozen = LoadFrozenRotation(new StaticTimeline(schedule)
-        {
-            PhaseState = new TimelinePhaseState("p1", 0, 0),
-        });
+        var timeline = new StaticTimeline(schedule) { PhaseState = new TimelinePhaseState("p1", 0, 0) };
+        var frozen = LoadFrozenRotation(timeline);
         var lifecycleCtx = new LifecycleContext(1, default);
         var resolverCtx = new ResolverContext(1, default);
         var gauge = new MonkGauge(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None,
@@ -428,6 +426,28 @@ public sealed class MonkCombatRunTests
         for (long elapsed = 0; elapsed <= 9_000; elapsed += 100)
         {
             var hpPercent = Math.Max(0.5f, 10f - elapsed / 1_000f); // 10% → 0.5%，1% / s
+            // 宿主按血量斜率规则发布预测：到阈值还剩 (hp - 2) 秒，超过 8 秒不发布。
+            var remainingMs = (long)((hpPercent - 2f) * 1_000f);
+            timeline.DowntimeForecast = hpPercent <= 2f
+                ? new TimelineDowntimeForecast
+                {
+                    IsValid = true,
+                    DowntimeAtMs = elapsed + 1,
+                    WindowFlags = TimelineWindowFlags.Untargetable,
+                    Source = TimelineDowntimeForecastSource.HpThreshold,
+                    TargetPhaseId = "p1-end",
+                }
+                : remainingMs <= 8_000
+                    ? new TimelineDowntimeForecast
+                    {
+                        IsValid = true,
+                        DowntimeAtMs = elapsed + remainingMs,
+                        WindowFlags = TimelineWindowFlags.Untargetable,
+                        Source = TimelineDowntimeForecastSource.HpThreshold,
+                        TargetPhaseId = "p1-end",
+                    }
+                    : default;
+
             var boss = new EntitySnapshot(
                 7, 15708, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
                 false, false, null, null, true, true, false, true,
@@ -2599,7 +2619,8 @@ public sealed class MonkCombatRunTests
     private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
     {
         public TimelineSchedule? Current => current;
-        public TimelinePhaseState PhaseState { get; init; }
+        public TimelinePhaseState PhaseState { get; set; }
+        public TimelineDowntimeForecast DowntimeForecast { get; set; }
     }
 
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput

@@ -79,7 +79,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource, frame);
+        _timeline.Refresh(timelineSource);
         var inCombat = frame.Encounter.InCombat == true;
         if (inCombat && !_inCombat)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;

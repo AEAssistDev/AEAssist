@@ -36,7 +36,7 @@ internal sealed class ScholarPolicy
 
     public void ObserveUpdate(ICombatFrame frame, ICallbackContext? context = null)
     {
-        _timeline.Refresh(_timelineSource, frame);
+        _timeline.Refresh(_timelineSource);
         _tracker.ObserveUpdate(frame, _timeline);
         if (context is null)
             return;
@@ -69,7 +69,7 @@ internal sealed class ScholarPolicy
 
     public void ObserveFrame(ICombatFrame frame)
     {
-        _timeline.Refresh(_timelineSource, frame);
+        _timeline.Refresh(_timelineSource);
         _tracker.ObserveFrame(frame, _timeline);
     }
 

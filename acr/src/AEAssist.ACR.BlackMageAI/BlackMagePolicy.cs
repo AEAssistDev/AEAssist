@@ -85,7 +85,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     /// <summary>在每帧更新时观测战斗状态、咏唱回蓝事件、移动防抖与时间轴。</summary>
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource, frame);
+        _timeline.Refresh(timelineSource);
         _tracker.Observe(frame, TryAttackTarget(frame, null, out _, out _));
     }
 

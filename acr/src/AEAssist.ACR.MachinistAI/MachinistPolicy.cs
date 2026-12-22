@@ -113,7 +113,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     /// <summary>观测当前帧并更新会话隔离追踪状态与副本时间轴。</summary>
     public void Observe(ICombatFrame frame, long epoch)
     {
-        _timeline.Refresh(timelineSource, frame);
+        _timeline.Refresh(timelineSource);
         if (_tracker.Observe(frame, epoch, _timeline))
             ResetMemos();
     }
