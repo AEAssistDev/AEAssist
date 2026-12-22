@@ -43,7 +43,7 @@
 
 - [architecture.md](architecture.md) — 工程组成、依赖方向、三条接入路径、DI 组合根、每帧管线与游戏数据访问层。
 - [target-selector.md](target-selector.md) — 自动选敌设置、场景策略、候选来源与副本规则接入。
-- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构：双模式入口、三层配置与迁移、宏观 Navex + 微观仲裁、L0/L1-SIPP/L2 混合求解、高难队友协同 SRD、2D 战术雷达与离线闭环验证。
+- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构（含 v1→v2 改进对照与审校裁决）：双轨异步高精度联合规划、绝本三层编排与防震荡 CSP、150ms/10Hz 延迟口径、非阻塞疾跑与 63s 预留、宏观 Navex + 微观仲裁、2D 战术雷达遥测与 B1–B5 离线验收。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令、CI 流水线、目录约束与客户端基线。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表与溢出规则。

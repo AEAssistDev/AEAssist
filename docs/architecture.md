@@ -71,7 +71,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 | 7 | `RotationOverlayRenderer` | 将拖动累积的窗格位置节流落盘（≥500ms），不读帧、不调度动作 |
 | 8 | `CombatDtrBar` | 循环状态、临时停手、自动选敌开关或语言变化时刷新服务器信息栏 |
 | 9 | `WaymarkPeerDiscoveryService` | 队友标点广播与对端发现心跳 |
-| 10 | `TrustFrameUpdater` | 驱动亲信战友进本循环、副本流程机、走廊采样与运动主权仲裁（脱战/暂停态持续运行，PvP 静默退出；见 [trust-module.md](trust-module.md)） |
+| 10 | `TrustFrameUpdater` | 驱动亲信战友进本循环、副本流程机、走廊采样、运动主权仲裁与暂停态安全冲刺直通（脱战/暂停态持续运行，PvP 静默退出；见 [trust-module.md](trust-module.md)） |
 
 槽位 2 与 4 为保留空槽，不复用。目标选择器经 `ICombatFrameTargetSelector` 消费同一战斗帧，在时间轴与调度器之前更新已确认硬目标（见 [target-selector.md](target-selector.md)）。
 
