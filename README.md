@@ -127,6 +127,34 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=Ba
 - `main` 分支的离线模拟器与时间轴 Studio 仅针对 Windows 构建，macOS 支持见 `macos` 分支。
 - 后续更新只需执行 `git pull` 并重新构建，无需暂存本地路径修改。
 
+### Linux / 云端无头构建指引
+
+在无图形界面的云端 Linux 容器或 CI 环境中，可直接完成宿主与 23 个 ACR 的完整编译（含全部 Roslyn 分析器与源生成器）及绝大多数单元测试：
+
+1. **拉取 Dalamud dev 依赖**（缓存到已 gitignore 的 `artifacts/dalamud-dev/`，按哈希复用）：
+
+   ```bash
+   # 国服（默认）：Dalamud-DailyRoutines/Dalamud（latest.7z + hashes.json，需安装 7z / p7zip-full）
+   node tools/setup-dalamud-dev.mjs --region cn
+
+   # 国际服：goatcorp/dalamud-distrib（latest.zip + version）
+   node tools/setup-dalamud-dev.mjs --region global
+   ```
+
+2. **编译与测试**（非 Windows 下自动启用 `EnableWindowsTargeting`，自动探测 `DALAMUD_HOME` 与 `artifacts/dalamud-dev/`，无需手传额外 MSBuild 参数）：
+
+   ```bash
+   dotnet build AEAssist4.Headless.slnf -c Debug -p:Platform=x64 -t:Rebuild
+   dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
+   node .agents/scripts/verify.mjs --scope host
+   ```
+
+**已知限制**
+
+- `AEAssist4.Headless.slnf` 排除仅限 Windows 桌面的 `AEAssist4.ReleaseTool`（WPF）与 `AEAssist4.Simulator`（WinForms/OpenTK）。
+- 非 Windows 下 `AEAssist4.CombatRoutine.Tests` 自动跳过 `SimulatorCliAndVerifierTests.cs`（依赖 `System.Drawing.Bitmap`），其余无头测试直接运行于 `Microsoft.NETCore.App 10.0`。
+- 非 Windows 下依赖 Windows `cmd.exe` 执行 `pack-combat-logs.bat` 的测试通过 `Assert.SkipUnless(OperatingSystem.IsWindows(), ...)` 自动跳过。
+
 ## 开发指南
 
 | 方向 | 入口与参考文档 |

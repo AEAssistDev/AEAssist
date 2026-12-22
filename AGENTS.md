@@ -7,8 +7,8 @@
 ## 会话启动（先读）
 
 1. 本文件常驻上下文；**子目录 `AGENTS.md` 不会自动加载**。改动或深入分析前先取整条规则链（根除外）：
-   `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/rules.ps1 <文件或目录> [...]`（`-List` 列全部）。
-2. 按「任务入口」直达，不从目录树盲扫；改完用 `.agents/scripts/verify.ps1` 验证，不默认跑整 `.sln`。
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/rules.ps1 <文件或目录> [...]`（`-List` 列全部）；Linux/云端用 `node .agents/scripts/rules.mjs <文件或目录> [...]`（`--list` 列全部）。
+2. 按「任务入口」直达，不从目录树盲扫；改完用 `.agents/scripts/verify.ps1`（Linux/云端用 `node .agents/scripts/verify.mjs`）验证，不默认跑整 `.sln`。
 
 ## 工具规程（Windows PowerShell 5.1）
 
@@ -45,6 +45,7 @@
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 按 git 改动增量构建 + 跑对应测试
+# Linux / 云端：node .agents/scripts/verify.mjs [--scope host|acr|all] [--project <dir>] [--class <cls>] [--method <m>] [--no-test] [--fast] [--all-tests]
 #   -Scope host|acr|all   -Project <目录>   -Class <全限定类名>   -Method <全限定方法名>   -NoTest
 #   -Fast                 跳 `[Trait("suite","slow")]`（23 策略基准 + Timeline L4/Studio 重例，省约 25%）
 #   -AllTests             关闭“仅改单职业定义收窄为 *<Job>*Tests”
@@ -91,6 +92,8 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ## 环境要求
 
 .NET 10 SDK；Node ≥ 20；FFXIV + XIVLauncherCN（dev DLL 在 `%AppData%\XIVLauncherCN\addon\Hooks\dev\`）；Windows 10+ x64。
+
+Linux / 云端无头构建：先跑 `node tools/setup-dalamud-dev.mjs [--region cn|global]`（国服默认 `Dalamud-DailyRoutines/Dalamud`，国际服 `goatcorp/dalamud-distrib`，缓存于 `artifacts/dalamud-dev/`），再直接 `dotnet build AEAssist4.Headless.slnf -c Debug -p:Platform=x64` 或 `node .agents/scripts/verify.mjs`（非 Windows 下自动开启 `EnableWindowsTargeting`）；详见 README「Linux / 云端无头构建指引」。
 
 macOS（社群实测，main 不承诺支持）：Apple Silicon + XIV on Mac 可构建，`Directory.Build.props` 的 `DalamudDevPath` 需改为 `$(HOME)/Library/Application Support/XIV on Mac/dalamud/Hooks/<版本>/`（MSBuild 不展开 `~`），构建加 `-p:EnableWindowsTargeting=true`，ACR 另加 `-p:GenerateTimelineApiDocs=false`；步骤与限制见 README「macOS 开发指引」。
 

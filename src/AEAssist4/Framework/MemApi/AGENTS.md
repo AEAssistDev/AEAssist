@@ -42,7 +42,7 @@
 
 - `Elapsed` 为已积攒时间，消耗一层扣除单次复唱（`Total` 在等级同步下可能仍按满层记账）。多充能动作单次复唱取 `GetAdjustedRecastTime`、层数上限按有效等级计算；普通动作与公共 GCD 读组时长。剩余可用时间 = `max(0, 单次复唱 − Elapsed)`，附加复唱组与主冷却取较大者。
 - `CheckActionRange` 仅按 `ActionManager.GetActionInRangeOrLoS` 返回码分流（566 → `OutOfRange`，562 → `LineOfSightBlocked`），不自建 `BGCollisionModule` 射线。
-- `CastRemainingMs` 对非玩家角色加 `0.3s`（`MemApiCombatFrameSnapshotSource.NpcCastFinishDelaySeconds`），补偿客户端读条短报。`NativeBattleCast`/`NativeBattleStatuses` 判空后有界复制，缺失仅缺对应字段而不阻断帧发布。
+- `CastRemainingMs` 对非玩家角色加 `0.3s`（`MemApiCombatFrameSnapshotSource.NpcCastFinishDelaySeconds`），补偿客户端读条短报。`NativeBattleCast`/`NativeBattleStatuses` 判空后有界复制，缺失仅缺对应字段而不阻断帧发布；`NativeCaptureMemory` 仅在 Windows 调 `kernel32.dll`（`IsExecutable`/`ReadProcessMemory`），非 Windows 离线测试路径 `IsExecutable` 返回 `false`、`TryCopy` 判空及低页非法地址后直接拷贝托管/栈结构体。
 - `CopyEvents` 合并玩家 `RequestAccepted`（`ActionManager.LastUsedActionSequence`，序号 `1`）、`IMemApiCombatEventCapture` 环形缓冲事件（序号 `2`，跳帧未 `OnPublished()` 不推进游标，溢出报 `EventLossKind.Partial` `"RingBufferOverflow"`）与实体读条/状态边沿差分事件（序号 `3`：`CastStarted`/`CastFinished`/`CastCancelled` 与 `StatusApplied`/`StatusRemoved`），按 `(ObservedAtMs, SourceOrdinal, SourceSequence)` 排序并在 `OnPublished()` 提交；`ActionManager` 不可用报 `EventLossKind.Unavailable`；`RecastAdvanceDetector` 两级判定（`ActionId` 变更，或同 `ActionId` 但 `Elapsed` 回退）并每帧刷新基线。
 - 爆发药 `CanonicalId == 0` 由宿主每帧解析；解析不到报 `ResolvedId = null`，`Freeze` 返回 `ActionUnavailable`。
 - `ITargetFacts` 为 `MemApiTarget` 开出三处原始事实窄口子（`CanUseActionOn` / `ShieldPercent` / `HasPositional`），只传事实不传算法结论。
