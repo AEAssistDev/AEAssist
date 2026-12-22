@@ -7,7 +7,7 @@
 一文件一适配器；除 `MemApiTexture`、原生辅助类与检测器外均标 `[Service(typeof(IMemApiXxx))]`：
 
 - 适配器：`MemApiAction`（冷却/GCD/充能/连击/读条/射程/属性/速度）、`MemApiAura`（战斗/读图/占用）、`MemApiClient`（职业/死亡）、`MemApiCombat`（移动/身位/职能/Boss/训练假人）、`MemApiCombatEventCapture`（原生 `ActorControl`/喊话/场地特效/时间轴同步/导演状态/单钩共享动作效果采集与环形缓冲）、`MemApiCombatFrameSnapshotSource`（帧快照源）、`MemApiCountdown`（倒计时）、`MemApiDamageVfx`（角色伤害特效捕获）、`MemApiData`（技能/状态/基础职业/爆发药表）、`MemApiDuty`（副本/天气/PvP）、`MemApiEnemyActionEffects`（全队 AoE 结算有界队列与唯一 `ActionEffectHandler.Receive` 共享钩子）、`MemApiIcon`、`MemApiJobGauge`（22 职业量谱：21 个经 `IJobGauges.Get<T>` + `Beastmaster` 经 `JobGaugeManager.Instance()->Beastmaster` 原生读取，唯一做枚举镜像与数组摊平）、`MemApiManualActions`（热栏手动按键拦截捕获）、`MemApiTarget`（护盾/身位/目标切换）、`MemApiTargetFacts`（`ITargetFacts` 生产实现）、`MemApiTargetOutline`（非硬目标描边与视口投影）、`MemApiTextures` / `MemApiTexture`。
-- 内部辅助：`JobGaugeMapping`、`RecastAdvanceDetector`（含 `RecastGroupBaseline`）、`NativeBattleCast`、`NativeBattleStatuses`、`NativeCaptureMemory`、`NativeTargetMarkers`。
+- 内部辅助：`JobGaugeMapping`、`RecastAdvanceDetector`（含 `RecastGroupBaseline`）、`NativeBattleCast`、`NativeBattleStatuses`、`NativeCaptureMemory`、`NativeDutyHelpers`、`NativeTargetMarkers`。
 
 只有 `MemApiAction` 实现 `IFrameworkUpdate`（优先级 3）：`AnimationLock`、技速/咏速及暴击/直击/信念最多落后一帧，属性取 `UIState.Instance()->PlayerState.Attributes`（`PlayerAttribute` 下标：CriticalHit 27 / DirectHitRate 22 / Determination 44 / SkillSpeed 45 / SpellSpeed 46），与 `ActionManager` 分开判空。`MemApiDuty` 中 `IPartyList.Length` 不含玩家自身。
 
@@ -36,6 +36,7 @@
 - `MemApiTarget.TrySetHostileTarget` 复核实时 `DataId`、敌对/训练假人性质、存活、可选性与预期硬目标一致后再切换，并读回确认。
 - `MemApiTargetOutline` 每帧按实例 ID 与 `DataId` 重查原生模型并仅清除自身写入的颜色；浮层标记按当帧活动相机投影为可空视口坐标。
 - `MemApiWorldProjection` 在框架线程通过 `IMemApiWorldProjection` 采样活动相机的矩阵和视口尺寸。`WorldProjection` 仅保存值，区分有效投影和视口内坐标。原生地址或相机不可用时返回 false，身位浮层跳过当帧。
+- 亲信、剧情辅助器与冒险者小队成员由 `NativeDutyHelpers` 直接读取 `UIState.StaticAddressPointers.pInstance->Buddy.DutyHelperInfo`（最多 7 槽，显式排除陆行鸟与召唤兽），不使用 Dalamud `IBuddyList`（其仍索引 `BattleBuddies[0..2]`，副本无陆行鸟时 `Length` 恒为 0 且会截断 8 人讨伐 NPC）。
 
 ## 充能、复唱组、事件与 `ITargetFacts`
 
