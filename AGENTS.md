@@ -93,7 +93,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 
 .NET 10 SDK；Node ≥ 20；FFXIV + XIVLauncherCN（dev DLL 在 `%AppData%\XIVLauncherCN\addon\Hooks\dev\`）；Windows 10+ x64。
 
-Linux / 云端无头构建：先跑 `node tools/setup-dalamud-dev.mjs [--region cn|global]`（国服默认 `Dalamud-DailyRoutines/Dalamud`，国际服 `goatcorp/dalamud-distrib`，缓存于 `artifacts/dalamud-dev/`），再直接 `dotnet build AEAssist4.Headless.slnf -c Debug -p:Platform=x64` 或 `node .agents/scripts/verify.mjs`（非 Windows 下自动开启 `EnableWindowsTargeting`）。容器环境与 CI 见 `.devcontainer/devcontainer.json`（Codespaces / Dev Container）与 `.github/workflows/linux-headless.yml`；详见 README「Linux / 云端无头构建指引」。
+Linux / 云端无头构建：一键初始化运行 `bash tools/setup-linux-env.sh`（自动补齐 `.NET 10 SDK` 与 `p7zip-full`、执行 `setup-dalamud-dev.mjs` 并预热 NuGet 缓存；云端会话环境会通过 `.agents/environment.json` 自动触发）。也可单独跑 `node tools/setup-dalamud-dev.mjs [--region cn|global]`（国服默认 `Dalamud-DailyRoutines/Dalamud`，国际服 `goatcorp/dalamud-distrib`，缓存于 `artifacts/dalamud-dev/`），再直接 `dotnet build AEAssist4.Headless.slnf -c Debug -p:Platform=x64` 或 `node .agents/scripts/verify.mjs`（非 Windows 下自动开启 `EnableWindowsTargeting`）。容器环境与 CI 见 `.devcontainer/devcontainer.json`（Codespaces / Dev Container）与 `.github/workflows/linux-headless.yml`；详见 README「Linux / 云端无头构建指引」。
 
 macOS（社群实测，main 不承诺支持）：Apple Silicon + XIV on Mac 可构建，`Directory.Build.props` 的 `DalamudDevPath` 需改为 `$(HOME)/Library/Application Support/XIV on Mac/dalamud/Hooks/<版本>/`（MSBuild 不展开 `~`），构建加 `-p:EnableWindowsTargeting=true`，ACR 另加 `-p:GenerateTimelineApiDocs=false`；步骤与限制见 README「macOS 开发指引」。
 
