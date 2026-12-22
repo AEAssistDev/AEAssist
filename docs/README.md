@@ -25,6 +25,7 @@
 | ↳↳ `MemApi/` | [AGENTS.md](../src/AEAssist4/Framework/MemApi/AGENTS.md) |
 | ↳ `Modules/CombatRoutine/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/AGENTS.md) |
 | ↳↳ `Scheduling/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/Scheduling/AGENTS.md) |
+| ↳ `Modules/Trust/` | [AGENTS.md](../src/AEAssist4/Modules/Trust/AGENTS.md) |
 | `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
 | `src/AEAssist4.Jobs/` | [AGENTS.md](../src/AEAssist4.Jobs/AGENTS.md) |
 | `src/AEAssist4.Timeline.Scripting/` | [AGENTS.md](../src/AEAssist4.Timeline.Scripting/AGENTS.md) |
@@ -42,6 +43,7 @@
 
 - [architecture.md](architecture.md) — 工程组成、依赖方向、三条接入路径、DI 组合根、每帧管线与游戏数据访问层。
 - [target-selector.md](target-selector.md) — 自动选敌设置、场景策略、候选来源与副本规则接入。
+- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构：双模式入口、三层配置与迁移、宏观 Navex + 微观仲裁、L0/L1-SIPP/L2 混合求解、高难队友协同 SRD、2D 战术雷达与离线闭环验证。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令、CI 流水线、目录约束与客户端基线。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表与溢出规则。
@@ -81,7 +83,7 @@
 
 详见仓库根 [AGENTS.md](../AGENTS.md#目录与命名空间错位)：
 
-1. **`Modules/` 不参与命名空间**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`，`Modules/Actions` → `AEAssist4.Actions`，`Modules/TargetSelector` → `AEAssist4.TargetSelector`。
+1. **`Modules/` 不参与命名空间**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`，`Modules/Actions` → `AEAssist4.Actions`，`Modules/TargetSelector` → `AEAssist4.TargetSelector`，`Modules/Trust` → `AEAssist4.Trust`。
 2. **`Contracts` 命名空间位于 Core 模块命名空间下**：`AEAssist4.CombatRoutine.Contracts` 是独立 ABI 程序集，不引用 Core。
 3. **`ActionKind` 已重命名消歧**：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.NativeActionKind`（Action/Item/Potion）不再同名，同用时无需再别名。
 4. **`Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间** `AEAssist4.Framework.MemApi`，是否只依赖接口层需按类型名判断。

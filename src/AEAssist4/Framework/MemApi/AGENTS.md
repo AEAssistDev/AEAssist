@@ -6,7 +6,7 @@
 
 一文件一适配器；除 `MemApiTexture`、原生辅助类与检测器外均标 `[Service(typeof(IMemApiXxx))]`：
 
-- 适配器：`MemApiAction`（冷却/GCD/充能/连击/读条/射程/属性/速度）、`MemApiAura`（战斗/读图/占用）、`MemApiClient`（职业/死亡）、`MemApiCombat`（移动/身位/职能/Boss/训练假人）、`MemApiCombatEventCapture`（原生 `ActorControl`/喊话/场地特效/时间轴同步/导演状态/单钩共享动作效果采集与环形缓冲）、`MemApiCombatFrameSnapshotSource`（帧快照源）、`MemApiCountdown`（倒计时）、`MemApiDamageVfx`（角色伤害特效捕获）、`MemApiData`（技能/状态/基础职业/爆发药表）、`MemApiDuty`（副本/天气/PvP）、`MemApiEnemyActionEffects`（全队 AoE 结算有界队列与唯一 `ActionEffectHandler.Receive` 共享钩子）、`MemApiIcon`、`MemApiJobGauge`（22 职业量谱：21 个经 `IJobGauges.Get<T>` + `Beastmaster` 经 `JobGaugeManager.Instance()->Beastmaster` 原生读取，唯一做枚举镜像与数组摊平）、`MemApiManualActions`（热栏手动按键拦截捕获）、`MemApiTarget`（护盾/身位/目标切换）、`MemApiTargetFacts`（`ITargetFacts` 生产实现）、`MemApiTargetOutline`（非硬目标描边与视口投影）、`MemApiTextures` / `MemApiTexture`。
+- 适配器：`MemApiAction`（冷却/GCD/充能/连击/读条/射程/属性/速度）、`MemApiAura`（战斗/读图/占用）、`MemApiClient`（职业/死亡）、`MemApiCombat`（移动/身位/职能/Boss/训练假人）、`MemApiCombatEventCapture`（原生 `ActorControl`/喊话/场地特效/时间轴同步/导演状态/动作效果环形缓冲）、`MemApiCombatFrameSnapshotSource`（帧快照源，含 `SetTrustActiveSampling` 抑制脱战降频）、`MemApiCountdown`（倒计时）、`MemApiDamageVfx`（伤害特效）、`MemApiData`（技能/几何/状态/基础职业/爆发药表）、`MemApiDuty`（副本/天气/PvP）、`MemApiDutyControl`（亲信/辅助器/排本/退本/掷骰/战备）、`MemApiEnemyActionEffects`（全队 AoE 队列与共享钩子）、`MemApiFieldMarkers`、`MemApiIcon`、`MemApiJobGauge`（22 职业量谱：21 个经 `IJobGauges.Get<T>` + `Beastmaster` 经 `JobGaugeManager` 原生读取）、`MemApiManualActions`（热栏手动按键拦截）、`MemApiMovement`（主线程 `RMIWalk` 合法输入与抢占检测，零 `SetPos`）、`MemApiNavigation`（Navex IPC 网关，`AEAS0014` 白名单）、`MemApiTarget`（护盾/身位/目标切换）、`MemApiTargetFacts`、`MemApiTargetOutline`（描边与投影）、`MemApiTextures`/`MemApiTexture`、`MemApiWorldInteraction`（脱战宝箱/机关/NPC 交互）、`MemApiWorldProjection`。
 - 内部辅助：`JobGaugeMapping`、`RecastAdvanceDetector`（含 `RecastGroupBaseline`）、`NativeBattleCast`、`NativeBattleStatuses`、`NativeCaptureMemory`、`NativeTargetMarkers`。
 
 只有 `MemApiAction` 实现 `IFrameworkUpdate`（优先级 3）：`AnimationLock`、技速/咏速及暴击/直击/信念最多落后一帧，属性取 `UIState.Instance()->PlayerState.Attributes`（`PlayerAttribute` 下标：CriticalHit 27 / DirectHitRate 22 / Determination 44 / SkillSpeed 45 / SpellSpeed 46），与 `ActionManager` 分开判空。`MemApiDuty` 中 `IPartyList.Length` 不含玩家自身。
@@ -45,9 +45,7 @@
 - `CopyEvents` 合并玩家 `RequestAccepted`（`ActionManager.LastUsedActionSequence`，序号 `1`）、`IMemApiCombatEventCapture` 环形缓冲事件（序号 `2`，跳帧未 `OnPublished()` 不推进游标，溢出报 `EventLossKind.Partial` `"RingBufferOverflow"`）与实体读条/状态边沿差分事件（序号 `3`：`CastStarted`/`CastFinished`/`CastCancelled` 与 `StatusApplied`/`StatusRemoved`），按 `(ObservedAtMs, SourceOrdinal, SourceSequence)` 排序并在 `OnPublished()` 提交；`ActionManager` 不可用报 `EventLossKind.Unavailable`；`RecastAdvanceDetector` 两级判定（`ActionId` 变更，或同 `ActionId` 但 `Elapsed` 回退）并每帧刷新基线。
 - 爆发药 `CanonicalId == 0` 由宿主每帧解析；解析不到报 `ResolvedId = null`，`Freeze` 返回 `ActionUnavailable`。
 - `ITargetFacts` 为 `MemApiTarget` 开出三处原始事实窄口子（`CanUseActionOn` / `ShieldPercent` / `HasPositional`），只传事实不传算法结论。
-- `MemApiCombatEventCapture` 在预分配的环形缓冲中按事件序号保存本地玩家多目标效果的完整有效命中顺序和原始 `AnimationTargetId`。发布帧只推进读取位置，记录保留到槽被覆盖或采集停止。
-- `GetActionEffectTargets` 只返回同一事件的命中列表。动画目标 ID 通过有效性检查且出现在列表里时才返回该 ID，否则返回 0。公开事件仍记录首个有效命中目标。
-- Debug 构建在战斗日志激活且启用 Debug 日志时，用 `AOEPROBE` 记录本地玩家的多目标效果和指定钐镰客技能的单目标对照。`animationTargetId` 是效果包头的原始 ID，`animationTargetPosition` 是其在有效命中列表中的首次位置，从 1 开始，0 表示未找到。
+- `MemApiCombatEventCapture` 在预分配环形缓冲中按序号保存本地玩家多目标效果的完整命中顺序与原始 `AnimationTargetId`，发布帧仅推进游标。`GetActionEffectTargets` 仅返回同事件命中列表，动画目标无效或不在列表中返回 0，公开事件记录首个有效目标。Debug 开启战斗日志与 Debug 日志时用 `AOEPROBE` 记录本地玩家多目标与钐镰客单目标对照（`animationTargetPosition` 1-based，未找到为 0）。
 
 ## 验证
 
