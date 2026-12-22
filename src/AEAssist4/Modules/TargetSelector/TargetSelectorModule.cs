@@ -198,6 +198,14 @@ internal sealed class TargetSelectorModule : IModule
             }
             UiTooltip.ForLast(App.Loc("target_selector.exclude_ignore_markers_hint")); // 排除带禁止标记的目标说明
 
+            var enemyListOnly = settings.EnemyListOnly;
+            if (ConfigCheckbox.Draw(App.Loc("target_selector.enemy_list_only"), ref enemyListOnly)) // 仅选择仇恨列表内的敌人
+            {
+                settings.EnemyListOnly = enemyListOnly;
+                _changed = true;
+            }
+            UiTooltip.ForLast(App.Loc("target_selector.enemy_list_only_hint")); // 仇恨列表限制与机制例外
+
             var excludeTrainingDummies = settings.ExcludeTrainingDummies;
             if (ConfigCheckbox.Draw(App.Loc("target_selector.exclude_training_dummies"), ref excludeTrainingDummies)) // 排除训练假人
             {

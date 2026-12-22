@@ -751,7 +751,9 @@ public sealed class TargetSelectorIntegrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TitanPrioritizesTargetableGraniteGaolOutsideTheEnemyList(bool hostile)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void TitanPrioritizesTargetableGraniteGaolOutsideTheEnemyList(bool hostile, bool listOnly = false)
     {
         var world = World();
         world.SetHeader(293, 1);
@@ -774,6 +776,7 @@ public sealed class TargetSelectorIntegrationTests
         settings.PrioritizeAttackMarkers = true;
         settings.ExcludeIgnoreMarkedTargets = true;
 
+        settings.EnemyListOnly = listOnly;
         AssertTarget(gaol with { IsTargetable = false }, 11);
         AssertTarget(gaol with { HasIgnoreMarker = true }, 11);
         AssertTarget(gaol, 12);
@@ -826,6 +829,46 @@ public sealed class TargetSelectorIntegrationTests
     }
 
     [Fact]
+    public void EnemyListOnlyDropsAutomaticTargetsButPreservesManualSelection()
+    {
+        var world = World();
+        world.SetHeader(1192, 1);
+        world.SetEncounter(world.Encounter with { ContentId = 0, DutyState = DutyState.InProgress, IsDutyStarted = true });
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 20), "Listed"),
+            new(EnemyTargetRankerTests.Enemy(12, 2) with { IsTreasureHuntEnemy = true, AttackMarkerNumber = 1 }, "Treasure")
+        ]);
+        world.SetEnemyList([11]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.PrioritizeAttackMarkers = true;
+        settings.EnemyListOnly = true;
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        world.SetEnemyList([]);
+        world.Advance(20);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+
+        world.SetCurrentTarget(12);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        world.SetCurrentTarget(null);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        settings.EnemyListOnly = false;
+        world.Advance(20);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
     public void OrdinaryDutyAdmitsUnlistedEnemyFightingThePartyAndLeavesOtherPacksAlone()
     {
         var world = World();
@@ -846,6 +889,11 @@ public sealed class TargetSelectorIntegrationTests
         Publish(provider, routine);
         Assert.Equal(12UL, world.CurrentTargetObjectId);
         Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        provider.GetRequiredService<Configuration>().TargetSelector.EnemyListOnly = true;
+        world.Advance(20);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
     }
 
     [Fact]

@@ -162,6 +162,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
 
             // 仇恨列表限制自动锁定的主目标。已经通过副本规则的敌人仍可被溅射命中。
             if (!canSelect
+                || settings.EnemyListOnly && !onEnemyList && !mechanicTarget
                 || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
                 || !treasureEnemy && !mechanicTarget && !unlistedAttackableNpc && !partyCombatTarget && context.Scene == SmartTargetScene.Fixed
                     && (restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))
@@ -245,6 +246,13 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 return true;
         return false;
     }
+
+    // 缓存目标和时间轴请求也要遵循普通排序的机制例外。
+    public bool IsListedOrMechanic(in CombatFrame frame, ulong objectId) =>
+        frame.EnemyList.IsAvailable && frame.EnemyList.Contains(objectId)
+        || _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)
+            && TargetSelection.TryFindEntity(frame, objectId, out var entity)
+            && IsMechanicTarget(rules, frame, entity);
 
     public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
         !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)

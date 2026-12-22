@@ -257,6 +257,13 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("target_selector.exclude_ignore_markers")).Click();
             Require(ts.ExcludeIgnoreMarkedTargets == !initialIgnore, "ExcludeIgnoreMarkedTargets did not flip");
 
+            var listOnly = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("target_selector.enemy_list_only"));
+            var initialListOnly = ts.EnemyListOnly;
+            listOnly.Click();
+            Require(ts.EnemyListOnly != initialListOnly, "EnemyListOnly did not flip");
+            listOnly.Click();
+            Require(ts.EnemyListOnly == initialListOnly, "EnemyListOnly did not flip back");
+
             var initialDummies = ts.ExcludeTrainingDummies;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("target_selector.exclude_training_dummies")).Click();
             Require(ts.ExcludeTrainingDummies == !initialDummies, "ExcludeTrainingDummies did not flip");

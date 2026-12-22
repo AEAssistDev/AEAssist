@@ -35,7 +35,7 @@ internal sealed class TargetSelectorService(
     private (uint TerritoryId, ulong RuntimeSessionId, ulong PlayerId)? _scope;
     private ulong? _observedTarget;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
-    private (bool AutoSelectEnabled, bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
+    private (bool AutoSelectEnabled, bool EnemyListOnly, bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
         ushort? ActiveFateId, bool InDeepDungeon, bool WaitingForDuty,
         bool TimelineSuspended, TimelineTargetPriority TimelinePriority) _strategy;
     private long _nextEvaluationAtMs;
@@ -186,7 +186,7 @@ internal sealed class TargetSelectorService(
             _automaticTarget = null;
 
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
-        var strategy = (settings.Enabled, settings.PrioritizeAttackMarkers, settings.Priority,
+        var strategy = (settings.Enabled, settings.EnemyListOnly, settings.PrioritizeAttackMarkers, settings.Priority,
             frame.Encounter.ActiveFateId, inDeepDungeon, waitingForDuty,
             _timelineAutoTargetSuspended, _timelinePriorityOverride);
         if (provider != _aoeProvider || strategy != _strategy)
@@ -198,8 +198,9 @@ internal sealed class TargetSelectorService(
             _aoeHostileCount = 0;
         }
 
-        var hasActiveRequestedTarget = _timelineRequestedTargetId != 0 && now < _timelineRequestedTargetExpiresAtMs;
-        if (_timelineRequestedTargetId != 0 && !hasActiveRequestedTarget)
+        var hasActiveRequestedTarget = _timelineRequestedTargetId != 0 && now < _timelineRequestedTargetExpiresAtMs
+            && (!settings.EnemyListOnly || _ranker.IsListedOrMechanic(frame, _timelineRequestedTargetId));
+        if (_timelineRequestedTargetId != 0 && now >= _timelineRequestedTargetExpiresAtMs)
         {
             _timelineRequestedTargetId = 0;
             _timelineRequestedTargetExpiresAtMs = 0;
@@ -239,11 +240,14 @@ internal sealed class TargetSelectorService(
 
         var currentBlocked = !settings.KeepCurrentTarget && current is > 0 and var currentId && _blockedTargets.Contains(currentId);
         var aoeTargetBlocked = _aoeDecision.IsValid && _blockedTargets.Contains(_aoeDecision.ObjectId);
-        var automaticTargetDisengaged = inDeepDungeon && !settings.KeepCurrentTarget
-            && _automaticTarget is { } tracked && tracked.ObjectId == current && !IsEngaged(frame, tracked.ObjectId);
+        var automaticTargetDisengaged = !settings.KeepCurrentTarget
+            && _automaticTarget is { } tracked && tracked.ObjectId == current
+            && (inDeepDungeon && !IsEngaged(frame, tracked.ObjectId)
+                || settings.EnemyListOnly && !_ranker.IsListedOrMechanic(frame, tracked.ObjectId));
         var liveHostileCount = canScoreAoe ? CountLiveHostileEntities(frame.Entities.Span) : 0;
         var aoeDecisionStale = _aoeDecision.IsValid
-            && (liveHostileCount < _aoeHostileCount
+            && (settings.EnemyListOnly && !_ranker.IsListedOrMechanic(frame, _aoeDecision.ObjectId)
+                || liveHostileCount < _aoeHostileCount
                 || liveHostileCount <= 1
                 || !IsCachedAoeActionReady(frame, _aoeDecision.ActionKey));
         // 副本状态、视线拒绝记忆、存活敌人数下降或原技能不再就绪可能在节流期内使当前目标或 AoE 决策失效。

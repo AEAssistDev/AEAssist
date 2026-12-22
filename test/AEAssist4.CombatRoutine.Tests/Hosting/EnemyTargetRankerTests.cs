@@ -304,6 +304,22 @@ public sealed class EnemyTargetRankerTests
         Assert.Null(ranker.Pick(frame with { EnemyList = new(Availability.Available, default) }, settings, false));
     }
 
+    [Fact]
+    public void EnemyListOnlyRejectsCombatFallbackWhenListIsUnavailable()
+    {
+        var frame = Frame([Enemy(11, 2) with { InCombat = true }], 11);
+        frame = frame with
+        {
+            Encounter = frame.Encounter with { InCombat = true, DutyState = DutyState.InProgress },
+            EnemyList = new(Availability.Unavailable, default)
+        };
+        var ranker = new EnemyTargetRanker([]);
+        var settings = new TargetSelectorSettings();
+        Assert.Equal(11UL, ranker.Pick(frame, settings, false)?.ObjectId);
+        settings.EnemyListOnly = true;
+        Assert.Null(ranker.Pick(frame, settings, false));
+    }
+
     [Theory]
     [InlineData(DutyState.None)]
     [InlineData(DutyState.InProgress)]
