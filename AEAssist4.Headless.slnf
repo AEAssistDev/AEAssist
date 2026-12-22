@@ -3,7 +3,6 @@
     "path": "AEAssist4.sln",
     "projects": [
       "src\\AEAssist4\\AEAssist4.csproj",
-      "src\\AEAssist4.Loader\\AEAssist4.Loader.csproj",
       "src\\AEAssist4.ImGuiEx\\AEAssist4.ImGuiEx.csproj",
       "src\\AEAssist4.Analyzers\\AEAssist4.Analyzers.csproj",
       "src\\AEAssist4.CombatRoutine.Contracts\\AEAssist4.CombatRoutine.Contracts.csproj",
@@ -14,7 +13,6 @@
       "tools\\AEAssist4.CombatReplay\\AEAssist4.CombatReplay.csproj",
       "tools\\AEAssist4.Studio\\AEAssist4.Studio.csproj",
       "tools\\AEAssist4.DutyDataGen\\AEAssist4.DutyDataGen.csproj",
-      "tools\\AEAssist4.ReleaseTool.Core\\AEAssist4.ReleaseTool.Core.csproj",
       "test\\AEAssist4.Simulation\\AEAssist4.Simulation.csproj",
       "test\\AEAssist4.Simulator.Mocks\\AEAssist4.Simulator.Mocks.csproj",
       "test\\AEAssist4.HostTestKit\\AEAssist4.HostTestKit.csproj",

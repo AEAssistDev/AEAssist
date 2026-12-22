@@ -1,6 +1,6 @@
 # AEAssist4.Analyzers — 诊断与增量源生成（Roslyn）
 
-`netstandard2.0`、`IsRoslynComponent=true`，无运行时产物。以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入宿主生产工程（Core、ImGuiEx、Contracts、Jobs、Scripting、Mechanics、DutyFlow、Loader）及 `acr/src/` 生产 ACR 与 `ACR.Common`；测试与离线工具除外。14 条诊断默认均为 `Error`（13 个分析器 + `ModuleStartupGenerator` 内建 `AEAS0007`；已删 `AEAS0005`）。
+`netstandard2.0`、`IsRoslynComponent=true`，无运行时产物。以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入宿主生产工程（Core、ImGuiEx、Contracts、Jobs、Scripting、Mechanics、DutyFlow）及 `acr/src/` 生产 ACR 与 `ACR.Common`；测试与离线工具除外。14 条诊断默认均为 `Error`（13 个分析器 + `ModuleStartupGenerator` 内建 `AEAS0007`；已删 `AEAS0005`）。
 
 ## 本目录顶层类型
 
@@ -20,7 +20,7 @@
 | `AEAS0004` | `AEAssist4.*` 命名空间段不得含 `Dalamud` |
 | `AEAS0006` | `IFrameworkUpdate` 实现类（含 `record class`）须标 `[Service]` |
 | `AEAS0007` | `[Module]` 仅可标注非抽象 `IModule` / `IModuleStartup` 实现类（含 `record class`），由 `ModuleStartupGenerator` 报告并跳过代码生成 |
-| `AEAS0008` | 禁直接取墙钟/单调时钟（含 `DateTime.Today`、`Stopwatch.GetElapsedTime` 与条件成员访问）；帧内用 `frame.Header.SampledAtMs`，帧外用 `IClock`，白名单为 `Clock` 与 `AEAssist4.Loader` 程序集 |
+| `AEAS0008` | 禁直接取墙钟/单调时钟（含 `DateTime.Today`、`Stopwatch.GetElapsedTime` 与条件成员访问）；帧内用 `frame.Header.SampledAtMs`，帧外用 `IClock`，白名单为 `Clock` |
 | `AEAS0009` | 禁手写成对 `ImGui`/`ImGuiP`/`ImDrawListPtr`/`ImPlot` 调用（Begin/End、Push/Pop、TreeNode、Columns、ClipRect 等）；走 `ImRaii` 或 `AEAssist4.ImGuiEx`（豁免面 `AEAssist4.ImGuiEx.*`） |
 | `AEAS0010` | 生产侧禁线程与阻塞：`Task.Run`/`new Task`/`Start`/`RunSynchronously`/`StartNew`/`AsParallel`/`Parallel`/`ThreadPool`/`new Thread`/`Timer`/`Channel`/定时 `CTS`（无参及 `CreateLinkedTokenSource` 允许）、裸 `Task`/`ValueTask`/`void` 的 `async`、`Wait`/`Result`/`GetAwaiter().GetResult()`/`Thread.Sleep`（含条件访问与方法组） |
 | `AEAS0011` | 生产侧禁互斥与可变静态状态：`lock`/`Monitor`/`Lock`/`SpinLock`/`Concurrent.*`/`[ThreadStatic]`/`AsyncLocal`/`ThreadLocal`/`static event`、可变 `static` 字段及运行期改写的静态集合（允许 `Volatile`/`Interlocked` 快照与只读查找表） |
@@ -44,8 +44,8 @@
 
 宿主与生产 ACR 运行于框架线程。确需后台线程、墙钟元数据或跨边界接缝时，仅允许通过 `[SuppressMessage("AEAssist4", "AEAS00xx", Justification = "...")]`（`Justification` 仅用 ASCII）或局部 `#pragma warning disable` 显式豁免，不按命名空间放行：
 
-- **`AEAS0010` / `AEAS0011`**：`AEAssist4.Mechanics`：`AsyncTacticalComputeHost`（0010，惰性单后台线程）。`AEAssist4`：`EncounterHost`（0010，后台预热脚本）、`AtomicJsonStore`（0010/0011）、`DebugRpcServer`（0010）、`CombatLogWriter`（0010）、`OnlineDataCenter`（0010）、`OnlineJsonResource`（0010）、`GitHubContributorsService`（0010）、`EnemyAoeRecorder`（0010）、`MemApiCombatEventCapture`（0010）、`MemApiEnemyActionEffects`（0010）、`MemApiMovement`（0010，主线程 Hook）、`AcrRepositoryService`（0010/0011）、`TimelineRepositoryService`（0010/0011）、`FrameworkDispatcher`（0011）、`CollectiblePluginLoadContextBase`（0011）；方法级：`ContextFreeTask`/`TimelineSessionCoordinator`/`RotationUiService`/`RotationUiStore`（0010）。`Loader`：`RuntimeUpdateService`（0010/0011）、`UpdateLog`（0011）。
-- **`AEAS0008`**：白名单为 `Clock` 与 `AEAssist4.Loader`。豁免：`StopwatchComputeClock`（`Mechanics`）、`EncounterSensorHost`、`TimelineScriptHost`、`OnlineJsonResource`、`GitHubContributorsService`、`AcrRepositoryService`、`TimelineRepositoryService`；方法级：`CombatLogSession`、`TimelineSessionCoordinator`、`TimelineRepositoryInstaller`。
+- **`AEAS0010` / `AEAS0011`**：`AEAssist4.Mechanics`：`AsyncTacticalComputeHost`（0010，惰性单后台线程）。`AEAssist4`：`EncounterHost`（0010，后台预热脚本）、`AtomicJsonStore`（0010/0011）、`DebugRpcServer`（0010）、`CombatLogWriter`（0010）、`OnlineDataCenter`（0010）、`OnlineJsonResource`（0010）、`GitHubContributorsService`（0010）、`EnemyAoeRecorder`（0010）、`MemApiCombatEventCapture`（0010）、`MemApiEnemyActionEffects`（0010）、`MemApiMovement`（0010，主线程 Hook）、`AcrRepositoryService`（0010/0011）、`TimelineRepositoryService`（0010/0011）、`FrameworkDispatcher`（0011）、`CollectiblePluginLoadContextBase`（0011）；方法级：`ContextFreeTask`/`TimelineSessionCoordinator`/`RotationUiService`/`RotationUiStore`（0010）。
+- **`AEAS0008`**：白名单为 `Clock`。豁免：`StopwatchComputeClock`（`Mechanics`）、`EncounterSensorHost`、`TimelineScriptHost`、`OnlineJsonResource`、`GitHubContributorsService`、`AcrRepositoryService`、`TimelineRepositoryService`；方法级：`CombatLogSession`、`TimelineSessionCoordinator`、`TimelineRepositoryInstaller`。
 - **`AEAS0014`**：`CollectiblePluginLoadContextBase`（ALC 装载豁免）；`AllowlistedUnwiredPreferences`：`AllowMovementActions`、`TargetSwitchDelayMs`。
 - 验证规则命中须用 `-t:Rebuild`。
 

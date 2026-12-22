@@ -4240,11 +4240,7 @@ public sealed partial class MachinistCombatRunTests
             var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
             saveResult = gcdHandler(framed, new ResolverContext(1, default));
 
-            var spendCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false),
-            });
-            spendResult = gcdHandler(framed, spendCtx);
+            spendResult = gcdHandler(framed with { DungeonSaveBurstDisabled = true }, new ResolverContext(1, default));
         }));
 
         Assert.Equal(ResolverOutcome.Execute, saveResult.Outcome);
@@ -4295,9 +4291,10 @@ public sealed partial class MachinistCombatRunTests
         Assert.Contains(ui.Presets, static p => p.Key == "preset.dungeon");
         var controlsPane = Assert.Single(ui.Panes, static p => p.Key == "controls");
         Assert.DoesNotContain("auto-interrupt", controlsPane.ItemKeys);
-        Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
-        Assert.Contains("potion", controlsPane.ItemKeys);
-        Assert.False(Assert.Single(ui.Controls, control => control.Key == "potion").DefaultValue.Bool);
+        Assert.DoesNotContain("dungeon-save-burst", controlsPane.ItemKeys);
+        Assert.DoesNotContain(ui.Controls, control => control.Key == "dungeon-save-burst");
+        Assert.DoesNotContain("potion", controlsPane.ItemKeys);
+        Assert.DoesNotContain(ui.Controls, control => control.Key == "potion");
         Assert.DoesNotContain("wildfire-boss-only", ui.Panes.SelectMany(static p => p.ItemKeys));
         Assert.True(frozen.CommandHandlers.ContainsKey("util.interrupt"));
     }
@@ -4363,17 +4360,19 @@ public sealed partial class MachinistCombatRunTests
         }));
     }
 
-    [Fact]
-    public void PotionCanUseFirstWeaveWhenAirAnchorPreventsWildfirePairing()
+    // 旧职业开关与宿主相反。空气锚阻止野火配对时，只有宿主开关能允许第一插喝药。
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PotionCanUseFirstWeaveWhenAirAnchorPreventsWildfirePairing(bool autoPotion)
     {
-        var scenario = new PotionScenario();
+        var scenario = new PotionScenario(legacyPotion: !autoPotion);
         scenario.PrepareWildfirePair(airAnchorRemainingMs: 3_000);
         Assert.True(scenario.Publisher.TryPublish(frame =>
         {
             var window = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
-            var result = scenario.Resolve(frame with { ExecutionWindow = window });
-            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
-            Assert.Equal("potion", result.Intent.ActionKey.Value);
+            var result = scenario.Resolve(frame with { ExecutionWindow = window }, autoPotion);
+            Assert.Equal(autoPotion, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey == MachinistActions.Potion.Key);
         }));
     }
 
@@ -4566,16 +4565,19 @@ public sealed partial class MachinistCombatRunTests
     {
         private readonly FrozenRotation _rotation = LoadFrozenMachinistRotation();
         private readonly ResolverCallback _ogcd;
-        private readonly ResolverContext _context = new(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["potion"] = SettingValue.FromBool(true),
-        });
+        private readonly ResolverContext _context;
 
         public SimulatedCombatWorld World { get; } = new();
         public CombatFramePublisher Publisher { get; }
 
-        public PotionScenario()
+        public PotionScenario(bool? legacyPotion = null)
         {
+            _context = legacyPotion is { } enabled
+                ? new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+                {
+                    ["potion"] = SettingValue.FromBool(enabled),
+                })
+                : new ResolverContext(1, default);
             var ogcdKey = _rotation.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
             _ogcd = _rotation.ResolverHandlers[ogcdKey];
             Seed(World);
@@ -4619,7 +4621,8 @@ public sealed partial class MachinistCombatRunTests
         }
 
         public void Observe(CombatFrame frame) => _rotation.Update?.Invoke(frame, new LifecycleContext(1, default));
-        public ResolverResult Resolve(CombatFrame frame) => _ogcd(frame, _context);
+        public ResolverResult Resolve(CombatFrame frame, bool autoPotion = true) =>
+            _ogcd(frame with { AutoPotionEnabled = autoPotion }, _context);
     }
 
     private static FrozenRotation LoadFrozenMachinistRotation()
@@ -4763,7 +4766,7 @@ public sealed partial class MachinistCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             Assert.True(ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(wildfireBossOnly)));
             Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(potion)));
+            config.CombatRoutine.AutoPotion = potion;
             ui.PublishFrame();
             targeting?.Invoke(targetSettings);
             combat.IsEnabled = schedulerEnabled;
@@ -4822,7 +4825,7 @@ public sealed partial class MachinistCombatRunTests
             config.CombatRoutine.SecondWindHpThresholdPercent = null;
             config.CombatRoutine.AutoAntiKnockback = false;
             ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
-            ui.SetControl("potion", SettingValue.FromBool(false));
+            config.CombatRoutine.AutoPotion = false;
             return trace.ToArray();
 
             void RecordAction()

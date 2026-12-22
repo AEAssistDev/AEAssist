@@ -386,6 +386,10 @@
   "combat.party_position.reset_all": "Reset All to Default",
   "combat.auto_mitigation": "Automatic Mitigation",
   "combat.auto_mitigation_hint": "Toggles automatic defensives, shields, raidwide, and tankbuster mitigation using online lists and predictions.",
+  "combat.auto_potion": "Auto Potion",
+  "combat.auto_potion_hint": "Automatically uses the selected primary-stat potion during burst windows (shared across all jobs, off by default).",
+  "combat.dungeon_save_burst": "Save burst on dungeon trash",
+  "combat.dungeon_save_burst_hint": "Holds long-cooldown bursts and DoTs on dying 4-player dungeon trash; bosses, high-end duties, and dummies are unaffected.",
   "combat.reset_defaults": "Restore Page Defaults",
   "combat.reset_defaults_confirm": "Click Again to Confirm Reset",
   "combat.authoring_diagnostics_enabled": "Show Authoring Diagnostics",
@@ -433,6 +437,7 @@
   "combat.launcher_controls": "Toggle Bar",
   "combat.launcher_hub": "ACR Hub",
   "combat.auto_mitigation_short": "Mit",
+  "combat.auto_potion_short": "Potion",
   "combat.burst_enabled_short": "Burst",
   "combat.aoe_enabled_short": "AoE",
   "combat.overview_acr_card": "Active ACR Summary",
@@ -1230,5 +1235,12 @@
   "dutyflow.subtitle": "Pure JSON dungeon flow and automated duty loop.",
   "dutyflow.core_card": "Duty Flow Control",
   "dutyflow.enabled": "Enable Automated Duty Flow",
-  "dutyflow.status_line": "State: {0} | Node: {1}/{2} | Move: {3}"
+  "dutyflow.status_line": "State: {0} | Node: {1}/{2} | Move: {3}",
+  "dutyflow.run_count": "Runs (0 = keep running)",
+  "dutyflow.food": "Eat food before queueing",
+  "dutyflow.food_off": "None",
+  "dutyflow.food_hint": "Eats the selected food before queueing when less than 5 minutes of the food buff remain. Lists food in your inventory; HQ first.",
+  "dutyflow.food_not_owned": "Selected food not in inventory; none eaten this run",
+  "dutyflow.food_not_confirmed": "Selected food could not be eaten this run",
+  "dutyflow.stopped_reason": "Stopped: {0}"
 }

@@ -1,6 +1,6 @@
 # AEAssist4
 
-基于 Dalamud 的 FFXIV 插件：Loader 将 Core 装入可回收 `AssemblyLoadContext`；IoC 用 `Microsoft.Extensions.DependencyInjection`。UI 统一走 `AEAssist4.ImGuiEx`，手写成对 ImGui 触发 `AEAS0009`。
+基于 Dalamud 的 FFXIV 插件：`AEAssist4` 直接实现 `IDalamudPlugin`；IoC 用 `Microsoft.Extensions.DependencyInjection`；UI 统一走 `AEAssist4.ImGuiEx`（手写成对 ImGui 触发 `AEAS0009`）。通过 GitHub Releases 与 Dalamud 自定义插件仓库分发。
 
 仓库分两半：**宿主**（`AEAssist4.sln`）与 **ACR**（`acr/AEAssist.ACR.sln`）。ACR 以 `ProjectReference` 引用宿主工程（`Private=false`，不复制进包目录），不读宿主源码。
 
@@ -36,7 +36,7 @@
 | 模拟世界、离线模拟器、UI 自动化 | `test/AEAssist4.Simulation/`、`test/AEAssist4.Simulator/`、`docs/combat-routine-simulator-fixtures.md`、`docs/imgui-ui-automation.md` |
 | 界面风格、控件、动效（浮岛风格） | skill `aeassist-ui-islands`；`docs/ui-islands.md`、`src/AEAssist4.ImGuiEx/AGENTS.md` |
 | 真机排障（Debug RPC、战斗日志） | skill `aeassist-diagnose`、`aeassist-combat-log`、`docs/field-testing.md`、`docs/combat-log-schema-v1.md`、`tools/combat-log-analyzer.mjs` |
-| 运行时自动更新、版本发布 | `docs/runtime-auto-update.md`、`docs/contracts/auto-update-manifest-v1.md`、`src/AEAssist4.Loader/Updater/`、`tools/AEAssist4.ReleaseTool*/` |
+| GitHub Releases、自定义插件仓库与版本发布 | `docs/github-release-and-custom-repo.md`、`tools/package-dalamud-release.ps1`、`tools/publish-release.ps1` |
 | 分析器、源生成器 | `src/AEAssist4.Analyzers/`（改动会触发全量验证） |
 | 删减、重构 | skill `aeassist-refactor` |
 | 行为契约（WHEN/THEN） | `openspec/specs/`、`acr/openspec/specs/`；skills `openspec-*` |
@@ -56,8 +56,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 | 工程 | 职责 |
 |---|---|
-| `src/AEAssist4` | 宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
-| `src/AEAssist4.Loader` | Dalamud 入口，零 Core 编译依赖；反射调 `CoreEntry.Initialize` 并将 Core 装入可回收 ALC，含启动期 `Updater/`。 |
+| `src/AEAssist4` | 宿主插件主工程，实现 `IDalamudPlugin`（`Plugin.cs`），承载核心业务、UI 与配置；组合根 `Framework/Di/ServiceRegistrar`。 |
 | `src/AEAssist4.ImGuiEx` | 浮岛控件、布局、主题、动效与 UI 自动化探针，不引用 Core；详见其 `AGENTS.md`。 |
 | `src/AEAssist4.Analyzers` | 14 条诊断（`AEAS0001`–`AEAS0004`、`AEAS0006`–`AEAS0015`，已移除 `AEAS0005`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册，`AEAS0007` 并入 `ModuleStartupGenerator`）。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口/版本握手、作者 UI、命令、宿主能力、帧快照、时间轴及 API schema。 |
@@ -77,13 +76,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## 构建
 
-`Output/` 下按 `<Config>` 放 `AEAssist4/`（Loader，Core 在 `Core/`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`Duties/`（自 `data/duties/` staging）、`OssRelease/`（不含 `ACR/`）、`Simulator/`，日志 `Log/`，工具 `Output/Tools/`。配置 `Debug`/`Release`，固定 `-p:Platform=x64`。
+`Output/` 下按 `<Config>` 放 `AEAssist4/`（`AEAssist4.dll`、`AEAssist4.json`、`AEAssist4.deps.json`、`images/icon.png`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`Duties/`（自 `data/duties/` staging）、`AEAssist4.zip`（扁平 Dalamud 发布包）、`pluginmaster.json`、`Simulator/`，日志 `Log/`，工具 `Output/Tools/`。配置 `Debug`/`Release`，固定 `-p:Platform=x64`。
 
 ```powershell
-.\build-release.bat     # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease → Timelines staging → zip
-.\publish-release.bat   # 常规发布（y+1, z=0）：预检日志 → 构建并发布到 COS → 写回 version.json 并提交推送；配置 config/local/release.json
+.\build-release.bat     # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → Timelines/Duties staging → 扁平 AEAssist4.zip + pluginmaster.json
+.\publish-release.bat   # 常规发布（y+1, z=0）：预检日志 → 构建打包 → 提交 version.json 并打 Tag 推送 → gh release create（上传 AEAssist4.zip 与 pluginmaster.json；-DryRun 仅预演）
 .\publish-small.bat     # 小版本发布（仅 z+1）：同上流程但仅递增 z；-Bump major 见 publish-release.bat
-dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程；ReleaseTool 用 tools/AEAssist4.ReleaseTool
+dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
 
@@ -109,9 +108,9 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 5. **禁止裸 `await Task`**：`src/AEAssist4/**` 与 `test/AEAssist4.Simulator/**` 设 CA2007 为 Error；Core 公共异步出口返回 `ContextFreeTask`。
 6. **i18n 与中文字面量**：字面量禁含中文（`AEAS0001`）；文案走 `App.Loc("key")`（`Config/loc/{lang}.json`）并附中文注释，ACR `LabelKey`/`TabNameKey` 同此；新增/修改 UI 文案须遵守 `docs/conventions/comments-and-i18n.md`「UI 文案写作规范」并通过 `node tools/check-ui-copy.mjs`。
 7. **文件组织**：一类一文件（紧密相关纯值/枚举/消息可同文件）；顶层类型至少一行中文注释。
-8. **Loader 标识**：`AEAssist4.Loader` 的 `InternalName` 不可改。
+8. **插件标识与目录分离**：插件 `InternalName` 为 `AEAssist4`；生产期 `Log/`、外部 `ACR/` 与第三方 `Timelines/` 落 `pluginConfigs/AEAssist4/`，只读随包内容在安装目录，避免 Dalamud 版本切换清空用户数据。
 9. **配置与日志**：配置经 `IPluginConfiguration` 持久化（集中于 `src/AEAssist4/Config/`）；文本日志走 `IPluginLog` 与 `CoreLogger`，单场战斗结构化事件走 `CombatLog`（`docs/combat-log-schema-v1.md`）。
-10. **跨半边界与开源引用**：`src/`/`test/`/`tools/` 不引用 `acr/` 工程；ACR（含 `templates/ExternalAcr/`）经 `ProjectReference`（`Private=false`）按需引用宿主，不读 Core 源码；外部 ACR 遵循 `docs/contracts/external-acr-repo-v1.md`，不入宿主 OSS 包。
+10. **跨半边界与开源引用**：`src/`/`test/`/`tools/` 不引用 `acr/` 工程；ACR（含 `templates/ExternalAcr/`）经 `ProjectReference`（`Private=false`）按需引用宿主，不读 Core 源码；外部 ACR 遵循 `docs/contracts/external-acr-repo-v1.md`。
 11. **职业事实归宿主**：动作表、量谱上界、`WORLD` 职业段与时间轴 `jobGauge` 由 `AEAssist4.Jobs` 静态 `JobCatalog`（一职业一 `IJobDefinition`）提供，无目录扫描/程序集装载，见 `docs/contracts/jobs.md` 与 `docs/simulation-add-a-job.md`。
 12. **测试口径**：只写业务行为测试（输入 → 决策/动作/状态/数值/错误），见 `docs/conventions/testing.md`。
 13. **生产单线程**：宿主与生产 ACR 受 `AEAS0010`/`AEAS0011` 约束，后台 IO 接缝须 `[SuppressMessage]` 显式豁免；离线工具与测试（`acr/tools`/`acr/test`）除外。

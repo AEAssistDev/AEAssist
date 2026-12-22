@@ -1036,6 +1036,15 @@ internal sealed partial class RotationPanel
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Burst));
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Aoe));
         DrawFrameworkToggle(FrameworkCombatToggle.AutoInterrupt);
+        UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.AutoPotion));
+
+        var dungeonSaveBurst = _configuration.CombatRoutine.DungeonSaveBurst;
+        if (ConfigCheckbox.Draw(App.Loc("combat.dungeon_save_burst"), ref dungeonSaveBurst)) // 副本道中保留爆发
+        {
+            _configuration.CombatRoutine.DungeonSaveBurst = dungeonSaveBurst;
+            SaveConfiguration();
+        }
+        UiTooltip.ForLast(App.Loc("combat.dungeon_save_burst_hint")); // 四人本小怪快打完时保留长冷却爆发与持续伤害，首领、高难与训练假人自动放行。
     }
 
     private void DrawDutyModeOptions()

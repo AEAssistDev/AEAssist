@@ -54,10 +54,19 @@ public readonly record struct MicroMovementRequest(
 }
 
 /// <summary>Macro navigation movement request submitted to <see cref="MovementArbiter"/> (zero allocation).</summary>
+/// <param name="IsActive">Whether macro movement is wanted this frame.</param>
+/// <param name="Destination3D">World-space destination.</param>
+/// <param name="StopDistanceYalms">Arrival distance; the arbiter deadband applies when smaller.</param>
+/// <param name="ForceReplan">Discard the running plan and plan again.</param>
+/// <param name="ShouldJump">Try one jump this frame to get unstuck.</param>
+/// <param name="DeflectDirection3D">Sidestep direction, applied only while moving without Navex.</param>
 public readonly record struct MacroMovementRequest(
     bool IsActive,
     Vector3 Destination3D,
-    bool IsDegradedStraightLine = false)
+    float StopDistanceYalms = 0f,
+    bool ForceReplan = false,
+    bool ShouldJump = false,
+    Vector3 DeflectDirection3D = default)
 {
     /// <summary>Empty macro movement request.</summary>
     public static MacroMovementRequest None => default;

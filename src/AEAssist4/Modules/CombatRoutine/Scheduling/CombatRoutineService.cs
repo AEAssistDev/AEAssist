@@ -53,7 +53,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly BossModRebornIpc _bossModReborn;
     private readonly bool _ownsBossModReborn;
     private readonly IWorldHintsProvider _worldHintsProvider;
-    private readonly IMechanicsCombatFrameConsumer? _mechanicsFrameConsumer;
+    private readonly ICombatFrameConsumer[] _frameConsumers;
+    private bool _frameConsumersNotified;
     private readonly CombatRoutineIpcProvider _ipcProvider;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
@@ -162,7 +163,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IToastGui? toastGui = null,
         IMemApiCombat? combat = null,
         IWorldHintsProvider? worldHintsProvider = null,
-        IMechanicsCombatFrameConsumer? mechanicsFrameConsumer = null,
+        IEnumerable<ICombatFrameConsumer>? frameConsumers = null,
         IExternalWorldHintsSource? externalWorldHints = null)
     {
         _actions = actions;
@@ -193,7 +194,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _ownsBossModReborn = true;
         }
         _worldHintsProvider = worldHintsProvider ?? new BossModRebornWorldHintsAdapter(_bossModReborn, configuration);
-        _mechanicsFrameConsumer = mechanicsFrameConsumer;
+        _frameConsumers = frameConsumers?.ToArray() ?? [];
         _ipcProvider = new(
             pluginInterface,
             () => IsAutorotationActive,
@@ -261,6 +262,19 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _configuration.CombatRoutine.AutoMitigation = value;
             _configuration.Save(_pluginInterface);
             EmitToggleLog("autoMitigation", value);
+        }
+    }
+
+    public bool IsAutoPotionEnabled
+    {
+        get => _configuration.CombatRoutine.AutoPotion;
+        set
+        {
+            if (IsAutoPotionEnabled == value)
+                return;
+            _configuration.CombatRoutine.AutoPotion = value;
+            _configuration.Save(_pluginInterface);
+            EmitToggleLog("autoPotion", value);
         }
     }
 
@@ -696,13 +710,15 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 && !(_configuration.CombatRoutine.ShowMeleePositionalIndicator && _configuration.CombatRoutine.MeleePositionalStyle.HasRangeRing)
                 && !_probe.IsEnabled
                 && !_configuration.DebugRpc.Enabled
-                && !(_mechanicsFrameConsumer?.RequiresFullFrameSampling == true);
+                && !AnyFrameConsumerRequiresFullSampling();
             _nativeSource?.SetIdleSampling(idleStopped);
+            _frameConsumersNotified = false;
             if (!_frames.TryPublish((timeline, dispatcher), _runFrameHandler))
             {
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
-                _mechanicsFrameConsumer?.OnFrameUnavailable();
+                foreach (var consumer in _frameConsumers)
+                    consumer.OnFrameUnavailable();
                 _worldHintsProvider.Reset();
                 _hotbarPresses.Reset();
                 ResetQueuedGcdTracking();
@@ -716,6 +732,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
         catch (Exception exception)
         {
+            // 某个消费者抛错会让后面的消费者收不到本帧，统一作废，避免继续沿用上一帧的移动请求。
+            if (!_frameConsumersNotified)
+            {
+                foreach (var consumer in _frameConsumers)
+                    consumer.OnFrameUnavailable();
+            }
+
             _hotbarPresses.Reset();
             ResetQueuedGcdTracking();
             ClearDesiredPositional();
@@ -728,6 +751,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _nativeSource?.SetIdleSampling(false);
             _updating = false;
         }
+    }
+
+    private bool AnyFrameConsumerRequiresFullSampling()
+    {
+        foreach (var consumer in _frameConsumers)
+        {
+            if (consumer.RequiresFullFrameSampling)
+                return true;
+        }
+
+        return false;
     }
 
     private void RunFrameFromPublisher(in CombatFrame frame, (TimelineInterpreter Timeline, IBindingDispatcher Dispatcher) state)
@@ -812,8 +846,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             phaseCoordinator.SyncPhaseStateBeforeFrameConsumers(in frame, activeForPhase, timeline);
         }
 
-        // 同步帧观察回调槽：显式解耦 !IsPaused && !IsStopped 门控，暂停或停机时仍可执行内置避险求解与 2D 雷达快照刷新。
-        _mechanicsFrameConsumer?.OnCombatFrame(in frame, IsPaused, IsStopped);
+        // 同步帧观察回调槽：显式解耦 !IsPaused && !IsStopped 门控，暂停或停机时仍可执行避险求解、雷达快照刷新与副本流程感知。
+        foreach (var consumer in _frameConsumers)
+            consumer.OnCombatFrame(in frame, IsPaused, IsStopped);
+        _frameConsumersNotified = true;
 
         WorldHintsFrameOutput worldHintsOutput = default;
         if (executionEnabled && !IsPaused && !IsStopped && _worldHintsProvider.IsActiveFor(in frame))

@@ -2,6 +2,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Movement;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -31,7 +32,8 @@ internal sealed class MechanicsModuleStartup : IModuleStartup
             sp.GetRequiredService<Configuration>(),
             sp.GetRequiredService<IComputeClock>()));
         services.TryAddSingleton<MechanicsCoordinator>();
-        services.TryAddSingleton<IMechanicsCombatFrameConsumer>(static sp => sp.GetRequiredService<MechanicsCoordinator>());
+        services.AddSingleton<ICombatFrameConsumer>(static sp => sp.GetRequiredService<MechanicsCoordinator>());
+        services.TryAddSingleton<IMicroMovementSource>(static sp => sp.GetRequiredService<MechanicsCoordinator>());
         services.TryAddSingleton<IMechanicsRadarStateSource>(static sp => sp.GetRequiredService<MechanicsCoordinator>());
 
         services.TryAddSingleton<MechanicsModule>();

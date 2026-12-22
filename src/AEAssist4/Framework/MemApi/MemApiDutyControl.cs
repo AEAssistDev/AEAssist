@@ -27,6 +27,10 @@ internal sealed unsafe class MemApiDutyControl(
     private const int ConditionPerPercent = 300;
     private const int ContentsFinderConfirmCommenceCallback = 8;
 
+    // 首次排本前玩家自己的任务搜索器选项，以及本插件最近一次写入的选项。
+    private DutyQueueOptions? _userQueueOptions;
+    private DutyQueueOptions _appliedQueueOptions;
+
     public bool TryQueueTrustDuty(uint contentFinderConditionId, ReadOnlySpan<byte> preferredMemberIds = default)
     {
         if (contentFinderConditionId == 0)
@@ -150,12 +154,9 @@ internal sealed unsafe class MemApiDutyControl(
             if (cf == null)
                 return false;
 
-            cf->IsUnrestrictedParty = options.UnrestrictedParty;
-            cf->IsMinimalIL = options.MinimalItemLevel;
-            cf->IsSilenceEcho = options.SilenceEcho;
-            cf->IsLevelSync = options.LevelSync;
-            cf->IsExplorerMode = options.ExplorerMode;
-            cf->LootRules = (ContentsFinder.LootRule)Math.Min(options.LootRule, (byte)ContentsFinder.LootRule.Lootmaster);
+            _userQueueOptions ??= ReadQueueOptions(cf);
+            WriteQueueOptions(cf, in options);
+            _appliedQueueOptions = ReadQueueOptions(cf);
 
             var queueInfo = cf->GetQueueInfo();
             if (queueInfo == null)
@@ -169,6 +170,45 @@ internal sealed unsafe class MemApiDutyControl(
         {
             return false;
         }
+    }
+
+    public void RestoreQueueOptions()
+    {
+        if (_userQueueOptions is not { } original)
+            return;
+
+        _userQueueOptions = null;
+        try
+        {
+            if (ContentsFinder.StaticAddressPointers.pInstance == null)
+                return;
+
+            // 玩家期间自己改过选项时，以玩家的为准。
+            var cf = ContentsFinder.Instance();
+            if (cf != null && ReadQueueOptions(cf) == _appliedQueueOptions)
+                WriteQueueOptions(cf, in original);
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private static DutyQueueOptions ReadQueueOptions(ContentsFinder* cf) => new(
+        cf->IsUnrestrictedParty,
+        cf->IsMinimalIL,
+        cf->IsSilenceEcho,
+        cf->IsLevelSync,
+        cf->IsExplorerMode,
+        (byte)cf->LootRules);
+
+    private static void WriteQueueOptions(ContentsFinder* cf, in DutyQueueOptions options)
+    {
+        cf->IsUnrestrictedParty = options.UnrestrictedParty;
+        cf->IsMinimalIL = options.MinimalItemLevel;
+        cf->IsSilenceEcho = options.SilenceEcho;
+        cf->IsLevelSync = options.LevelSync;
+        cf->IsExplorerMode = options.ExplorerMode;
+        cf->LootRules = (ContentsFinder.LootRule)Math.Min(options.LootRule, (byte)ContentsFinder.LootRule.Lootmaster);
     }
 
     public bool TryCancelDutyQueue()

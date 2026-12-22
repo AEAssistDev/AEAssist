@@ -716,7 +716,6 @@ public sealed class AcrStructureRefactorTests
         var settings = new Dictionary<string, SettingValue>(StringComparer.Ordinal)
         {
             ["auto-paint"] = SettingValue.FromBool(true),
-            ["countdown-pull"] = SettingValue.FromBool(true),
         };
 
         var creatureFrame = BuildPictomancerCountdownFrame(

@@ -293,7 +293,7 @@ public sealed class DutyFlowArenaBounds
     public float RotationRad { get; set; }
 
     /// <summary>凸多边形顶点列表。</summary>
-    public List<DutyFlowVector3> Vertices { get; set; } = [];
+    public List<DutyFlowVector3> Vertices { get; set => field = value ?? []; } = [];
 }
 
 /// <summary>纯 JSON 副本流程节点定义。</summary>
@@ -318,7 +318,7 @@ public sealed class DutyFlowNode
     public string? NextNodeId { get; set; }
 
     /// <summary>拉怪锚点：沿途可选推进路点。</summary>
-    public List<DutyFlowVector3> Waypoints { get; set; } = [];
+    public List<DutyFlowVector3> Waypoints { get; set => field = value ?? []; } = [];
 
     /// <summary>拉怪锚点：清怪判定半径（雅尔姆）。</summary>
     public float ClearRadiusYalms { get; set; } = 18f;
@@ -424,10 +424,10 @@ public sealed class DutyFlowDocument
     public bool AllowZeroElevation { get; set; }
 
     /// <summary>按职能配置的拉怪与等待参数。</summary>
-    public List<DutyFlowRoleProfile> RoleProfiles { get; set; } = [];
+    public List<DutyFlowRoleProfile> RoleProfiles { get; set => field = value ?? []; } = [];
 
     /// <summary>副本流程节点序列。</summary>
-    public List<DutyFlowNode> Nodes { get; set; } = [];
+    public List<DutyFlowNode> Nodes { get; set => field = value ?? []; } = [];
 
     /// <summary>解析指定职能的参数配置，未显式配置时返回该职能默认值。</summary>
     public DutyFlowRoleProfile ResolveRoleProfile(DutyFlowRoleCategory role)

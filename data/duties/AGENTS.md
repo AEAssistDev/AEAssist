@@ -9,7 +9,7 @@
 - `mechanics/*.mechanics.json` — 131 份声明式机制文件（3,544 条规则，零 `trigger.id == 0`、零 `Circle(6f)` 假兜底）。
 - `strategies/*.strategies.json` — 6 份绝本多攻略预设（`ucob`/`uwu`/`tea`/`dsw2`/`top`/`fru`）。
 - `waymarks/*.waymarks.json` — 6 份标点预设，`mapId` 对齐真实 CFC ID（`ucob=280`、`uwu=539`、`tea=694`、`dsw2=788`、`top=908`、`fru=1006`）。
-- `flows/*.flow.json` — 1 份经校验 3D 示范流程（`1040.flow.json`，16 节点、9 个非零 Y、最大跳距 ≤ 120y）。
+- `flows/*.flow.json` — 1 份经校验 3D 示范流程（`1040.flow.json`，27 节点，坐标与交互物 ID 须取自客户端图层数据，最大跳距 ≤ 120y）。
 - `scripts/<key>/*EncounterScript.cs` — 6 份非编译绝本扩展脚本（基于 `AEAssist4.Mechanics.IEncounterScript`，经 `AEAssist4.Scripting.RoslynScriptCompiler` + `ScriptSafetyPolicy.CreateTrustPolicy()` 隔离编译）。
 
 ## 修改与校验

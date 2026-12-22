@@ -64,7 +64,7 @@
   ],
   "nodes": [
     {
-      "id": "pull_1",
+      "id": "f1_east_hall",
       "kind": "PullAnchor",
       "position": {
         "x": 41.766,
@@ -76,7 +76,36 @@
       "pullPolicy": "NpcTankLead"
     },
     {
-      "id": "pull_2",
+      "id": "f1_south_hall",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 41.32,
+        "y": 0,
+        "z": 55.961
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "small_key_1",
+      "kind": "Interactable",
+      "position": {
+        "x": 71.4,
+        "y": 0,
+        "z": 28.64
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2000302,
+      "interactableKind": "Generic",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "f1_south_corridor",
       "kind": "PullAnchor",
       "position": {
         "x": 15.07,
@@ -88,7 +117,48 @@
       "pullPolicy": "NpcTankLead"
     },
     {
-      "id": "pull_3",
+      "id": "locked_door_f1",
+      "kind": "Interactable",
+      "position": {
+        "x": 0.51,
+        "y": 0.14,
+        "z": 56.98
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2000329,
+      "interactableKind": "Door",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "f1_southwest_room",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -23.276,
+        "y": 0,
+        "z": 56.705
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "f1_west_hall",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -39.705,
+        "y": 0,
+        "z": 49.561
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "f1_west_corridor",
       "kind": "PullAnchor",
       "position": {
         "x": -32.264,
@@ -98,23 +168,6 @@
       "toleranceYalms": 2.5,
       "clearRadiusYalms": 18,
       "pullPolicy": "NpcTankLead"
-    },
-    {
-      "id": "haukke_tiny_key",
-      "kind": "Interactable",
-      "position": {
-        "x": 70.927,
-        "y": 0,
-        "z": 29.603
-      },
-      "toleranceYalms": 2.5,
-      "dataId": 2000219,
-      "interactableKind": "Generic",
-      "requiresYesNo": false,
-      "allowInCombat": false,
-      "maxInteractDistanceYalms": 3.5,
-      "searchRadiusYalms": 15,
-      "interactTimeoutSec": 15
     },
     {
       "id": "boss_1_d061manor_claviger",
@@ -142,7 +195,41 @@
       "partyGatherDistanceYalms": 18
     },
     {
-      "id": "pull_4",
+      "id": "mistletoe_key",
+      "kind": "Interactable",
+      "position": {
+        "x": 1.5,
+        "y": 0.01,
+        "z": 0
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2000324,
+      "interactableKind": "Generic",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 30,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "mistletoe_door",
+      "kind": "Interactable",
+      "position": {
+        "x": -48.38,
+        "y": 0.43,
+        "z": -0.02
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2000355,
+      "interactableKind": "Door",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "b1_landing",
       "kind": "PullAnchor",
       "position": {
         "x": -73.753,
@@ -154,7 +241,36 @@
       "pullPolicy": "NpcTankLead"
     },
     {
-      "id": "pull_5",
+      "id": "small_key_2",
+      "kind": "Interactable",
+      "position": {
+        "x": -68.5,
+        "y": -16.8,
+        "z": -8.97
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2000305,
+      "interactableKind": "Generic",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "b1_north_corridor",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -15.075,
+        "y": -18.8,
+        "z": -28.34
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "b1_northeast_hall",
       "kind": "PullAnchor",
       "position": {
         "x": 41.572,
@@ -166,28 +282,74 @@
       "pullPolicy": "NpcTankLead"
     },
     {
-      "id": "pull_6",
+      "id": "b1_east_hall",
       "kind": "PullAnchor",
       "position": {
-        "x": -29.313,
+        "x": 43.594,
         "y": -18.8,
-        "z": 41.713
+        "z": -0.692
       },
       "toleranceYalms": 2.5,
       "clearRadiusYalms": 18,
       "pullPolicy": "NpcTankLead"
     },
     {
-      "id": "haukke_yellow_key",
+      "id": "locked_door_b1",
       "kind": "Interactable",
       "position": {
-        "x": -11.668,
-        "y": -18.8,
-        "z": 51.226
+        "x": -1.9,
+        "y": -18.62,
+        "z": 34.62
       },
       "toleranceYalms": 2.5,
-      "dataId": 2000220,
+      "dataId": 2000343,
+      "interactableKind": "Door",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "b1_south_room",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -2.07,
+        "y": -18.8,
+        "z": 37.42
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "yellow_bamboo_key",
+      "kind": "Interactable",
+      "position": {
+        "x": -12.35,
+        "y": -18.8,
+        "z": 52.29
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2000325,
       "interactableKind": "Generic",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "yellow_bamboo_door",
+      "kind": "Interactable",
+      "position": {
+        "x": -25.56,
+        "y": -18.57,
+        "z": -0.08
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2000356,
+      "interactableKind": "Door",
       "requiresYesNo": false,
       "allowInCombat": false,
       "maxInteractDistanceYalms": 3.5,
@@ -199,7 +361,7 @@
       "kind": "BossArena",
       "position": {
         "x": 4,
-        "y": 0,
+        "y": -18.8,
         "z": 0
       },
       "toleranceYalms": 3,
@@ -209,7 +371,7 @@
         "shape": "Rect",
         "center": {
           "x": 4,
-          "y": 0,
+          "y": -18.8,
           "z": 0
         },
         "halfWidth": 27.4,
@@ -220,19 +382,40 @@
       "partyGatherDistanceYalms": 18
     },
     {
-      "id": "haukke_return_lobby",
-      "kind": "Transition",
+      "id": "bloody_parchment",
+      "kind": "Interactable",
       "position": {
-        "x": 16.29,
+        "x": 17.23,
         "y": -18.8,
-        "z": 0.57
+        "z": 4
       },
       "toleranceYalms": 2.5,
+      "dataId": 2001235,
+      "interactableKind": "Generic",
+      "requiresYesNo": false,
+      "allowInCombat": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 30,
+      "interactTimeoutSec": 15
+    },
+    {
+      "id": "haukke_lobby_current",
+      "kind": "Shortcut",
+      "position": {
+        "x": 18.91,
+        "y": -18.8,
+        "z": 0
+      },
+      "toleranceYalms": 2.5,
+      "dataId": 2012969,
+      "interactableKind": "Shortcut",
+      "requiresYesNo": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
       "transitionMinDisplacementYalms": 12,
       "transitionTimeoutSec": 15,
-      "useReturnSpell": true,
       "expectedDestination": {
-        "x": 73.3,
+        "x": 68,
         "y": 0,
         "z": 0
       }
@@ -241,12 +424,12 @@
       "id": "haukke_sealed_barrier",
       "kind": "Interactable",
       "position": {
-        "x": 47.61,
-        "y": 9.3,
-        "z": -0.44
+        "x": 46.7,
+        "y": 9.88,
+        "z": -0.25
       },
       "toleranceYalms": 2.5,
-      "dataId": 2000226,
+      "dataId": 2001233,
       "interactableKind": "Generic",
       "requiresYesNo": false,
       "allowInCombat": false,
@@ -255,7 +438,7 @@
       "interactTimeoutSec": 15
     },
     {
-      "id": "pull_7",
+      "id": "f2_landing",
       "kind": "PullAnchor",
       "position": {
         "x": 34.079,
@@ -267,24 +450,12 @@
       "pullPolicy": "NpcTankLead"
     },
     {
-      "id": "pull_8",
+      "id": "f2_manor_sentry",
       "kind": "PullAnchor",
       "position": {
-        "x": 40.935,
+        "x": 29.04,
         "y": 17,
-        "z": 37.301
-      },
-      "toleranceYalms": 2.5,
-      "clearRadiusYalms": 18,
-      "pullPolicy": "NpcTankLead"
-    },
-    {
-      "id": "pull_9",
-      "kind": "PullAnchor",
-      "position": {
-        "x": 15.391,
-        "y": 17,
-        "z": 86.176
+        "z": -3.5
       },
       "toleranceYalms": 2.5,
       "clearRadiusYalms": 18,
@@ -295,7 +466,7 @@
       "kind": "BossArena",
       "position": {
         "x": -0.85,
-        "y": 0,
+        "y": 17,
         "z": 5.75
       },
       "toleranceYalms": 3,
@@ -305,7 +476,7 @@
         "shape": "Rect",
         "center": {
           "x": -0.85,
-          "y": 0,
+          "y": 17,
           "z": 5.75
         },
         "halfWidth": 21.45,

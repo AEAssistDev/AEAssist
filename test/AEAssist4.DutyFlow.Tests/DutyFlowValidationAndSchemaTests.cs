@@ -104,5 +104,34 @@ public sealed class DutyFlowValidationAndSchemaTests
 
         var validation = DutyFlowValidator.Validate(doc);
         Assert.True(validation.IsValid, string.Join(Environment.NewLine, validation.Issues.Select(i => $"{i.Code}: {i.Message}")));
+        // 三个首领房上下重叠：高度写错会把角色带到别的楼层。
+        Assert.Empty(validation.Issues);
+    }
+
+    [Fact]
+    public void ValidatorWarnsWhenABossRoomLosesItsFloorHeight()
+    {
+        var doc = CreateMinimalValidDocument();
+        doc.Nodes[1].Position = new DutyFlowVector3(10f, -18.8f, 5f);
+        doc.Nodes[2].Position = new DutyFlowVector3(20f, 0f, 10f);
+
+        var result = DutyFlowValidator.Validate(doc);
+        Assert.True(result.IsValid);
+        Assert.Contains(result.Issues, i => i.Code == "DF_SUSPECT_BOSS_FLOOR");
+    }
+
+    [Fact]
+    public void NullCollectionsInJsonAreReadAsEmpty()
+    {
+        const string json = """
+            {"schemaVersion":1,"territoryId":1040,"dutyKey":"nulls","roleProfiles":null,
+             "nodes":[{"id":"a","kind":"PullAnchor","position":{"x":1,"y":1,"z":1},"waypoints":null},
+                      {"id":"b","kind":"BossArena","position":{"x":2,"y":1,"z":1},"arenaBounds":{"shape":"Unbounded","vertices":null}}]}
+            """;
+
+        Assert.True(DutyFlowCatalog.TryParseAndValidate(
+            "nulls", System.Text.Encoding.UTF8.GetBytes(json), DutyFlowValidationOptions.Default, out var doc, out _));
+        Assert.Empty(doc!.Nodes[0].Waypoints);
+        Assert.Empty(doc.RoleProfiles);
     }
 }

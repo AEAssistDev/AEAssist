@@ -386,6 +386,10 @@
   "combat.party_position.reset_all": "全部恢复默认",
   "combat.auto_mitigation": "自动减伤",
   "combat.auto_mitigation_hint": "控制当前 ACR 的自动自保、护盾、团减与死刑减伤，按在线名单与机制预测触发。",
+  "combat.auto_potion": "自动爆发药",
+  "combat.auto_potion_hint": "爆发窗口内自动使用当前职业对应的爆发药（全职业共用，默认关闭）。",
+  "combat.dungeon_save_burst": "副本道中保留爆发",
+  "combat.dungeon_save_burst_hint": "四人本小怪快打完时保留长冷却爆发与持续伤害，首领、高难与训练假人自动放行。",
   "combat.reset_defaults": "恢复本页默认值",
   "combat.reset_defaults_confirm": "再点一次确认恢复默认",
   "combat.authoring_diagnostics_enabled": "显示开发诊断",
@@ -433,6 +437,7 @@
   "combat.launcher_controls": "开关面板",
   "combat.launcher_hub": "ACR 总览",
   "combat.auto_mitigation_short": "减伤",
+  "combat.auto_potion_short": "爆发药",
   "combat.burst_enabled_short": "爆发",
   "combat.aoe_enabled_short": "AoE",
   "combat.overview_acr_card": "当前循环概览",
@@ -1230,5 +1235,12 @@
   "dutyflow.subtitle": "纯 JSON 副本流程与自动进退本。",
   "dutyflow.core_card": "副本流程控制",
   "dutyflow.enabled": "启用自动副本流程",
-  "dutyflow.status_line": "状态：{0} | 节点：{1}/{2} | 移动：{3}"
+  "dutyflow.status_line": "状态：{0} | 节点：{1}/{2} | 移动：{3}",
+  "dutyflow.run_count": "运行次数（0 为一直运行）",
+  "dutyflow.food": "排本前自动吃食物",
+  "dutyflow.food_off": "不吃",
+  "dutyflow.food_hint": "进食增益剩余不足 5 分钟时，在排本前吃所选食物（只列出背包里有的，优先 HQ）。",
+  "dutyflow.food_not_owned": "背包里没有所选食物，本次未进食",
+  "dutyflow.food_not_confirmed": "没能吃上所选食物，本次未进食",
+  "dutyflow.stopped_reason": "停止原因：{0}"
 }

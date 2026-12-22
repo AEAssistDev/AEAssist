@@ -607,14 +607,25 @@ public sealed class CombatScheduler
     {
         var burstDisabled = inputFrame.BurstDisabled || _settings?.BurstEnabled == false;
         var aoeDisabled = inputFrame.AoeDisabled || _settings?.AoeEnabled == false;
+        var dungeonSaveBurstDisabled = inputFrame.DungeonSaveBurstDisabled || _settings?.DungeonSaveBurst == false;
+        var autoPotionEnabled = _settings?.AutoPotion ?? inputFrame.AutoPotionEnabled;
         var encounter = _settings is { EffectiveDutyMode: var dutyMode }
             ? CombatRoutineService.ApplyDutyModeOverride(inputFrame.Encounter, dutyMode)
             : inputFrame.Encounter;
         var toggled = burstDisabled != inputFrame.BurstDisabled
             || aoeDisabled != inputFrame.AoeDisabled
+            || dungeonSaveBurstDisabled != inputFrame.DungeonSaveBurstDisabled
+            || autoPotionEnabled != inputFrame.AutoPotionEnabled
             || encounter != inputFrame.Encounter;
         var frame = toggled
-            ? inputFrame with { BurstDisabled = burstDisabled, AoeDisabled = aoeDisabled, Encounter = encounter }
+            ? inputFrame with
+            {
+                BurstDisabled = burstDisabled,
+                AoeDisabled = aoeDisabled,
+                DungeonSaveBurstDisabled = dungeonSaveBurstDisabled,
+                AutoPotionEnabled = autoPotionEnabled,
+                Encounter = encounter,
+            }
             : inputFrame;
         paused |= hostState.ActionsSuppressed;
         if (!enabled || paused || _stopped || hostState.GcdCycle != _lastGcdCycle)
@@ -1821,8 +1832,10 @@ public sealed class CombatScheduler
         {
             BurstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false,
             AoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false,
+            DungeonSaveBurstDisabled = frame.DungeonSaveBurstDisabled || _settings?.DungeonSaveBurst == false,
             ExecutionWindow = LastWindow,
             AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
+            AutoPotionEnabled = _settings?.AutoPotion ?? frame.AutoPotionEnabled,
             AutoTrueNorthEnabled = _settings?.AutoTrueNorth ?? frame.AutoTrueNorthEnabled,
             ExecutionHistory = _attempts.Snapshot(),
             PriorityRequestHistory = _priority.Queue.Snapshot(),
@@ -1837,9 +1850,20 @@ public sealed class CombatScheduler
     {
         var burstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false;
         var aoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false;
-        return burstDisabled == frame.BurstDisabled && aoeDisabled == frame.AoeDisabled
+        var dungeonSaveBurstDisabled = frame.DungeonSaveBurstDisabled || _settings?.DungeonSaveBurst == false;
+        var autoPotionEnabled = _settings?.AutoPotion ?? frame.AutoPotionEnabled;
+        return burstDisabled == frame.BurstDisabled
+            && aoeDisabled == frame.AoeDisabled
+            && dungeonSaveBurstDisabled == frame.DungeonSaveBurstDisabled
+            && autoPotionEnabled == frame.AutoPotionEnabled
             ? frame
-            : frame with { BurstDisabled = burstDisabled, AoeDisabled = aoeDisabled };
+            : frame with
+            {
+                BurstDisabled = burstDisabled,
+                AoeDisabled = aoeDisabled,
+                DungeonSaveBurstDisabled = dungeonSaveBurstDisabled,
+                AutoPotionEnabled = autoPotionEnabled,
+            };
     }
 
     // plan 初始化/边界 + OnUpdate：enabled 且未暂停/停止时每帧调用（与是否在战斗中无关）。

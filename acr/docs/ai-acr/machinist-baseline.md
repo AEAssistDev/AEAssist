@@ -69,11 +69,14 @@
 - **面板设置与预设（`MachinistSettings`）**：
   - `robot-battery`（召唤电能）默认 `auto`。按下一次可召唤前的回电判断防溢，恰好 100 允许等待，超过 100 优先于爆发药、枪管和一般召唤策略。飞锯后放不下人偶时计入掘地的第二次回电。90 电用连击 3 补满前，也要确认连击和掘地之间能召唤。只有无爆发药、双插计数和剩余时间都充足且团辅在第二插前到来时，才允许先枪管后人偶。
   - 自动档可在团辅前 16s 内留电，最后 5s 内若不会溢出可保留满电。团辅窗 70 电接掘地时可顺延一拍。奇数分钟 50 电且下轮锚与锯可对齐团辅时，允许提前召唤再攒电。无团辅时以自身爆发或满电为主。选择 50/60/70/80/90/100 固定档时遵守设定门槛，不提前防溢。
-  - `dungeon-save-burst`（副本道中保留爆发）：默认开启（入 `controls` 浮层），4 人本残血小怪收尾保留长 CD 爆发与毒菌，并为 Boss 保留 1 层钻头与整备充能。
   - `wildfire-boss-only`（野火仅用于 Boss）：默认关闭（私有设置，不入浮层），开启后仅对 Boss 或训练假人自动野火并保留资源。
-  - `potion`（双数分钟爆发使用巧力药）：默认关闭（入 `controls` 浮层），野火就绪、全金属爆发预备、团辅窗或常规爆发窗内可在未预订的普通 GCD 第一插喝药。可实际配对野火与超荷时优先配对，若空气锚等工具技阻止配对，仍可喝药。过热期间不喝药。本人向任意目标提交野火后，直到野火结束或施放失败都不喝药，切换目标也不例外。队友的野火及本人死亡时或此前施加的野火不影响喝药。`BurstPotionGuard` 仅允许对首领和训练假人使用，要求战斗和可打时长均超过 15s，预留 800ms 动画锁与延迟余量，并在提交后 2s 内防止重复使用。
-  - **标准化命名命令（`MachinistCommands`，均附带 `CommandSpec`）**：`mit.party.tactician`（策动）、`mit.party.dismantle`（武装解除）、`util.anti_kb`（亲疏自行）与 `util.interrupt`（伤头打断）。
-  - **双预设与调试面板（`MachinistDebugPanel`）**：提供 `preset.high_end`（高难：关闭道中留爆发、放开野火目标、自动电能）与 `preset.dungeon`（四人本：开启道中留爆发、野火仅用于 Boss、关闭爆发药、自动电能）；独立调试面板 `mch.debug` 展示热量/电能进度条、过热/人偶/野火/钻头状态与最近 24 条决策轨迹。
+  - 高难预设 `preset.high_end` 放开野火目标限制，四人本预设 `preset.dungeon` 将野火限制为首领或训练假人。两个预设都恢复自动电能，保留宿主的全局开关。
+- **宿主共用设置**
+  - 「副本道中保留爆发」默认开启（`ICombatFrame.DungeonSaveBurstDisabled` 为 `false`）。四人本残血小怪收尾时保留长冷却爆发与毒菌，并为首领保留一层钻头与整备充能。
+  - 「自动爆发药」（`ICombatFrame.AutoPotionEnabled`）默认关闭。开启后，倒计时预喝和战斗内使用爆发药都读取该开关。野火就绪、全金属爆发预备、团辅窗或常规爆发窗内可在未预订的普通 GCD 第一插喝药。可实际配对野火与超荷时优先配对，若空气锚等工具技阻止配对，仍可喝药。过热期间不喝药。本人向任意目标提交野火后，直到野火结束或施放失败都不喝药，切换目标也不例外。队友的野火及本人死亡时或此前施加的野火不影响喝药。`BurstPotionGuard` 仅允许对首领和训练假人使用，要求战斗和可打时长均超过 15s，预留 800ms 动画锁与延迟余量，并在提交后 2s 内防止重复使用。
+  - 自动真北由宿主控制。选敌预览转发 `ICombatFrame.AutoTrueNorthEnabled`，机工士不主动使用真北。
+- **标准化命名命令（`MachinistCommands`，均附带 `CommandSpec`）**：`mit.party.tactician`（策动）、`mit.party.dismantle`（武装解除）、`util.anti_kb`（亲疏自行）与 `util.interrupt`（伤头打断）。
+- **调试面板（`MachinistDebugPanel`）**。独立调试面板 `mch.debug` 展示热量、电能、钻头、过热、人偶、野火状态与最近 24 条决策轨迹。
 - **通道保护与宿主联动**：`Gcd` 与 `Ogcd` 首位接入 `ChannelGuard.HoldIfChannelingOrStarting(frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)`（状态 `1205`），玩家引导或刚起手火焰喷射器期间返回 `StopLane` 防止被常规技能打断；`MachinistMitigation.Select` 同样接入 `ChannelGuard.IsChannelingOrStarting` 避免自动减伤打断火焰喷射器。开启宿主「自动减伤」时优先施放策动，其次对射程内施法者武装解除；「启用爆发」关闭时暂缓野火、枪管加热与整备；内丹由宿主「技能」页统一控制。
 - **时间轴与团辅联动**：`MachinistPackageEntry` 经 `ICombatRoutinePackageHost` 获取 `ICombatTimeline`，由 `AcrTimelineView` 零分配刷新副本时间轴并结合 `RaidBuffQuery` 读取队友团辅与易伤。服从 `BurstWindows`（`Allowed`/`Forbidden`）控制野火／枪管加热，并区分四类剩余时间：
   - **已知终战**。自动档以人偶自然收尾倒推召唤时机。80–85 级预计 14s，86 级起预计 16s，另计延迟和安全余量。若再等到下一插会来不及，则尝试召唤。剩余时间不超过首击估值 6s 加延迟和安全余量时不再召唤。终战不足 2.5 秒时也不占用最后的能力技插槽。更早出现的全场停手优先处理。剩余 `<= 10s` 倾泻双将／将死，`<= 6s` 在工具保护允许时倾泻全金属爆发，`>= 3.5s` 允许部分过热（`< 3.5s` 停开超荷）。
