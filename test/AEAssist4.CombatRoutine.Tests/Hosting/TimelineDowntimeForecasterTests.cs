@@ -131,9 +131,9 @@ public sealed class TimelineDowntimeForecasterTests
         var predicted = RunLinearHp(forecaster, harness, schedule, phase, 7_000);
         Assert.True(predicted.IsValid);
 
-        // 目标已不可选中：立即停手。
+        // 血量已跌破阈值再变为不可选中：立即停手。
         harness.Entities.Clear();
-        harness.Entities.Add(Boss(3f, targetable: false));
+        harness.Entities.Add(Boss(2f, targetable: false));
         var untargetable = Observe(forecaster, harness, schedule, phase, 7_250);
         Assert.True(untargetable.IsValid);
         Assert.Equal(7_251, untargetable.DowntimeAtMs);
@@ -144,6 +144,114 @@ public sealed class TimelineDowntimeForecasterTests
         harness.Entities.Add(Boss(3f));
         var changed = Observe(forecaster, harness, schedule, nextPhase, 7_500);
         Assert.False(changed.IsValid);
+    }
+
+    [Fact]
+    public void HighHpUntargetableDoesNotForecastOrPolluteSlopeSamples()
+    {
+        var schedule = BuildSchedule();
+        var forecaster = new TimelineDowntimeForecaster();
+        var harness = new HeadlessCombatHarness();
+        var phase = new TimelinePhaseState("p1", 60_000, 0);
+
+        var predicted = RunLinearHp(forecaster, harness, schedule, phase, 2_000);
+        Assert.True(predicted.IsValid);
+
+        // 高血量时的局中不可选中（双目标另一目标仍可打等）：不输出预测，也不写入异常血量样本。
+        harness.Entities.Clear();
+        harness.Entities.Add(Boss(3f, targetable: false));
+        var highHpUntargetable = Observe(forecaster, harness, schedule, phase, 2_250);
+        Assert.False(highHpUntargetable.IsValid);
+
+        // 恢复可选中后继续按原斜率预测：到阈值仍是 8 秒。
+        TimelineDowntimeForecast resumed = default;
+        for (long t = 2_500; t <= 7_000; t += 250)
+        {
+            harness.Entities.Clear();
+            harness.Entities.Add(Boss(10f - t / 1_000f));
+            resumed = Observe(forecaster, harness, schedule, phase, t);
+        }
+
+        Assert.True(resumed.IsValid);
+        Assert.Equal(8_000, resumed.DowntimeAtMs);
+    }
+
+    [Fact]
+    public void TimeGateCapAndEntryOffsetApplyToThresholdAndSlope()
+    {
+        // 时间门剩余 6 秒 + 停手窗入口延迟 1.5 秒 = 7.5 秒，仍在 8 秒上限内。
+        var schedule = BuildSchedule(RetireTrigger(timeGateMs: 12_000), targetWindowOffsetMs: 1_500);
+        var phase = new TimelinePhaseState("p1", 6_000, 0);
+
+        var forecaster = new TimelineDowntimeForecaster();
+        var harness = new HeadlessCombatHarness();
+        var slope = RunLinearHp(forecaster, harness, schedule, phase, 7_000);
+        Assert.True(slope.IsValid);
+        Assert.Equal(14_500, slope.DowntimeAtMs); // 7000 + max(1000, 6000) + 1500
+
+        // 到达阈值（2%）：同样按「时间门 + 入口延迟」计算。
+        harness.Entities.Clear();
+        harness.Entities.Add(Boss(2f));
+        var atThreshold = Observe(forecaster, harness, schedule, phase, 7_250);
+        Assert.True(atThreshold.IsValid);
+        Assert.Equal(14_750, atThreshold.DowntimeAtMs);
+        harness.Entities.Clear();
+        harness.Entities.Add(Boss(2f, targetable: false));
+        var atThresholdUntargetable = Observe(forecaster, harness, schedule, phase, 7_250);
+        Assert.True(atThresholdUntargetable.IsValid);
+        Assert.Equal(14_750, atThresholdUntargetable.DowntimeAtMs);
+
+        // 时间门剩余 7 秒 + 1.5 秒超过 8 秒上限：斜率与阈值两条路径都不发布。
+        var latePhase = new TimelinePhaseState("p1", 5_000, 0);
+        var forecaster2 = new TimelineDowntimeForecaster();
+        var harness2 = new HeadlessCombatHarness();
+        var suppressedSlope = RunLinearHp(forecaster2, harness2, schedule, latePhase, 7_000);
+        Assert.False(suppressedSlope.IsValid);
+        harness2.Entities.Clear();
+        harness2.Entities.Add(Boss(2f));
+        var suppressedThreshold = Observe(forecaster2, harness2, schedule, latePhase, 7_250);
+        Assert.False(suppressedThreshold.IsValid);
+        harness2.Entities.Clear();
+        harness2.Entities.Add(Boss(2f, targetable: false));
+        var suppressedUntargetable = Observe(forecaster2, harness2, schedule, latePhase, 7_250);
+        Assert.False(suppressedUntargetable.IsValid);
+
+        // 提前压到阈值但距时间门仍超 8 秒：同样被上限抑制。
+        var earlyPhase = new TimelinePhaseState("p1", 0, 0);
+        var forecaster3 = new TimelineDowntimeForecaster();
+        var harness3 = new HeadlessCombatHarness();
+        harness3.Entities.Clear();
+        harness3.Entities.Add(Boss(2f));
+        var earlyThreshold = Observe(forecaster3, harness3, schedule, earlyPhase, 1_000);
+        Assert.False(earlyThreshold.IsValid);
+    }
+
+    [Fact]
+    public void NearStationaryHpDoesNotProduceImmediateForecast()
+    {
+        var schedule = BuildSchedule(RetireTrigger(hpPercent: 0.004f));
+        var forecaster = new TimelineDowntimeForecaster();
+        var harness = new HeadlessCombatHarness();
+        var phase = new TimelinePhaseState("p1", 60_000, 0);
+
+        // 血量极小斜率下降：不得因 long 强转溢出而误报 now + 1ms。
+        const uint maxHp = 4_000_000_000;
+        TimelineDowntimeForecast last = default;
+        for (long t = 0; t <= 7_000; t += 250)
+        {
+            var hp = 400_000u - (uint)(t / 250);
+            harness.Entities.Clear();
+            harness.Entities.Add(new EntitySnapshot(
+                999UL, BossDataId, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 1f, 0f,
+                false, false, null, null, true, true, false, true,
+                hp, maxHp, 0, 0, null)
+            {
+                IsBoss = true,
+            });
+            last = Observe(forecaster, harness, schedule, phase, t);
+        }
+
+        Assert.False(last.IsValid);
     }
 
     [Fact]

@@ -96,7 +96,20 @@ internal sealed class TimelineDowntimeForecaster
         var gateRemainingMs = _timeGateMs > 0 ? Math.Max(0L, _timeGateMs - phaseState.PhaseElapsedMs) : 0L;
         if (targetable == false)
         {
-            SetForecast(nowMs + Math.Max(1, gateRemainingMs));
+            // 高血量时的局中不可选中（转场机制、双目标上天等）不是退场信号：不发布预测，也不写入斜率样本。
+            if (hpPercent > _hpThresholdPercent)
+            {
+                Current = default;
+                return Current;
+            }
+
+            if (gateRemainingMs > EtaCapMs - _downtimeOffsetMs)
+            {
+                Current = default;
+                return Current;
+            }
+
+            SetForecast(nowMs + Math.Max(1, gateRemainingMs + _downtimeOffsetMs));
             return Current;
         }
 
@@ -337,7 +350,14 @@ internal sealed class TimelineDowntimeForecaster
     {
         if (hpPercent <= _hpThresholdPercent)
         {
-            SetForecast(nowMs + Math.Max(1, Math.Max(_downtimeOffsetMs, gateRemainingMs)));
+            if (gateRemainingMs > EtaCapMs - _downtimeOffsetMs)
+            {
+                Current = default;
+                return;
+            }
+
+            // 转场在 max(hpEta, gateRemainingMs) 发生，目标停手窗在此之后再偏移 entryOffset 后的剩余延迟。
+            SetForecast(nowMs + Math.Max(1, gateRemainingMs + _downtimeOffsetMs));
             return;
         }
 
@@ -381,15 +401,20 @@ internal sealed class TimelineDowntimeForecaster
         }
 
         var remaining = hpPercent - _hpThresholdPercent;
-        var etaMs = (long)Math.Ceiling(remaining / -slopePerMs) + _downtimeOffsetMs;
-        if (gateRemainingMs > etaMs)
-            etaMs = gateRemainingMs;
-        if (etaMs > EtaCapMs)
+        var rawHpEtaMs = remaining / -slopePerMs;
+        if (!double.IsFinite(rawHpEtaMs) || rawHpEtaMs > EtaCapMs)
         {
             Current = default;
             return;
         }
 
-        SetForecast(nowMs + Math.Max(1, etaMs));
+        var etaMs = Math.Max(Math.Ceiling(rawHpEtaMs), (double)gateRemainingMs) + _downtimeOffsetMs;
+        if (!double.IsFinite(etaMs) || etaMs > EtaCapMs)
+        {
+            Current = default;
+            return;
+        }
+
+        SetForecast(nowMs + Math.Max(1, (long)etaMs));
     }
 }
