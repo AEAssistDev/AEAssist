@@ -12,7 +12,7 @@ using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
 using AEAssist4.Framework.Services;
 using AEAssist4.Jobs;
-using AEAssist4.Trust;
+using AEAssist4.Mechanics;
 using Dalamud.Game.DutyState;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -53,7 +53,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly BossModRebornIpc _bossModReborn;
     private readonly bool _ownsBossModReborn;
     private readonly IWorldHintsProvider _worldHintsProvider;
-    private readonly ITrustCombatFrameConsumer? _trustFrameConsumer;
+    private readonly IMechanicsCombatFrameConsumer? _mechanicsFrameConsumer;
     private readonly CombatRoutineIpcProvider _ipcProvider;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
@@ -69,7 +69,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly CombatFrameHandler<(TimelineInterpreter Timeline, IBindingDispatcher Dispatcher)> _runFrameHandler;
     private readonly CombatTimelineService? _timelineSnapshot;
     private readonly TimelineSessionCoordinator? _timelineCoordinator;
-    private readonly RunBlackboardService _runBlackboard;
     private readonly TargetOutlineController? _targetOutlineController;
     private readonly IMemApiAura _auras;
     private readonly IMemApiClient _client;
@@ -163,9 +162,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IToastGui? toastGui = null,
         IMemApiCombat? combat = null,
         IWorldHintsProvider? worldHintsProvider = null,
-        ITrustCombatFrameConsumer? trustFrameConsumer = null,
-        IExternalWorldHintsSource? externalWorldHints = null,
-        RunBlackboardService? runBlackboard = null)
+        IMechanicsCombatFrameConsumer? mechanicsFrameConsumer = null,
+        IExternalWorldHintsSource? externalWorldHints = null)
     {
         _actions = actions;
         _faceAway = new TimelineFaceAwayController(combat);
@@ -195,7 +193,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _ownsBossModReborn = true;
         }
         _worldHintsProvider = worldHintsProvider ?? new BossModRebornWorldHintsAdapter(_bossModReborn, configuration);
-        _trustFrameConsumer = trustFrameConsumer;
+        _mechanicsFrameConsumer = mechanicsFrameConsumer;
         _ipcProvider = new(
             pluginInterface,
             () => IsAutorotationActive,
@@ -210,7 +208,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _observeLineOfSightBlocked = _rejections.Observe;
         _timelineSnapshot = timelineSnapshot;
-        _runBlackboard = runBlackboard ?? new RunBlackboardService();
         _timelineCoordinator = timelineCoordinator ?? new TimelineSessionCoordinator(
             timelineLoader,
             pluginInterface,
@@ -250,9 +247,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         get => _enabled;
         set => SetEnabled(value);
     }
-
-    /// <summary>全宿主共享的 Run 级跨阶段黑板服务（时间轴与 Trust 共同读写，仅随 RunGeneration 变化复位）。</summary>
-    public RunBlackboardService RunBlackboard => _runBlackboard;
 
     /// <summary>受控发布一帧供无头夹具直接驱动，与服务内部帧发布器同源，避免反射访问私有字段。</summary>
     public bool TryPublishFrame(Action<CombatFrame> callback) => _frames.TryPublish(callback);
@@ -702,13 +696,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 && !(_configuration.CombatRoutine.ShowMeleePositionalIndicator && _configuration.CombatRoutine.MeleePositionalStyle.HasRangeRing)
                 && !_probe.IsEnabled
                 && !_configuration.DebugRpc.Enabled
-                && !(_trustFrameConsumer?.RequiresFullFrameSampling == true);
+                && !(_mechanicsFrameConsumer?.RequiresFullFrameSampling == true);
             _nativeSource?.SetIdleSampling(idleStopped);
             if (!_frames.TryPublish((timeline, dispatcher), _runFrameHandler))
             {
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
-                _trustFrameConsumer?.OnFrameUnavailable();
+                _mechanicsFrameConsumer?.OnFrameUnavailable();
                 _worldHintsProvider.Reset();
                 _hotbarPresses.Reset();
                 ResetQueuedGcdTracking();
@@ -812,24 +806,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && (_configuration.CombatRoutine.IsAutoMitigationEffective(frame.Encounter.IsHighEndDuty) || _dutyActions.IsMitigationEnabled(frame)));
 
         // 先于 Trust 帧消费者同步当帧只读时间轴与阶段状态，消除 1 帧阶段感知错位（不提前派发命令/开关）。
-        _runBlackboard.SyncRun(timeline.RunGeneration);
         if (_rotation is { } activeForPhase && _timelineCoordinator is { } phaseCoordinator
             && !betweenAreas && frame.Encounter.IsPvp != true)
         {
-            var prevBlackboard = RunBlackboardService.SwapCurrent(_runBlackboard.Blackboard);
-            try
-            {
-                phaseCoordinator.SyncPhaseStateBeforeFrameConsumers(in frame, activeForPhase, timeline);
-            }
-            finally
-            {
-                RunBlackboardService.SwapCurrent(prevBlackboard);
-            }
-            _runBlackboard.SyncRun(timeline.RunGeneration);
+            phaseCoordinator.SyncPhaseStateBeforeFrameConsumers(in frame, activeForPhase, timeline);
         }
 
         // 同步帧观察回调槽：显式解耦 !IsPaused && !IsStopped 门控，暂停或停机时仍可执行内置避险求解与 2D 雷达快照刷新。
-        _trustFrameConsumer?.OnCombatFrame(in frame, IsPaused, IsStopped);
+        _mechanicsFrameConsumer?.OnCombatFrame(in frame, IsPaused, IsStopped);
 
         WorldHintsFrameOutput worldHintsOutput = default;
         if (executionEnabled && !IsPaused && !IsStopped && _worldHintsProvider.IsActiveFor(in frame))
@@ -955,16 +939,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             var timelineFrame = frame with { ExecutionHistory = _execution.TimelineHistory };
             _activeTimelineFrame = timelineFrame;
             _inTimelineDispatch = true;
-            var prevBlackboard = RunBlackboardService.SwapCurrent(_runBlackboard.Blackboard);
             try
             {
-                _runBlackboard.SyncRun(timeline.RunGeneration);
                 coordinator.Tick(in timelineFrame, active, timeline, dispatcher);
-                _runBlackboard.SyncRun(timeline.RunGeneration);
             }
             finally
             {
-                RunBlackboardService.SwapCurrent(prevBlackboard);
                 _inTimelineDispatch = false;
                 _activeTimelineFrame = null;
             }

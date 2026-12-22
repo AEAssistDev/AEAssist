@@ -10,7 +10,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Services;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.DependencyInjection;

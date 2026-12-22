@@ -34,8 +34,9 @@
     <!-- 内置职业事实：宿主按 `JobCatalog` 路由职业定义，策略包只经该程序集共享这些类型。 -->
     <ProjectReference Include="..\AEAssist4.Jobs\AEAssist4.Jobs.csproj" />
     <ProjectReference Include="..\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
-    <ProjectReference Include="..\AEAssist4.Timeline.Scripting\AEAssist4.Timeline.Scripting.csproj" />
-    <ProjectReference Include="..\AEAssist4.Trust.EncounterSdk\AEAssist4.Trust.EncounterSdk.csproj" />
+    <ProjectReference Include="..\AEAssist4.Scripting\AEAssist4.Scripting.csproj" />
+    <ProjectReference Include="..\AEAssist4.Mechanics\AEAssist4.Mechanics.csproj" />
+    <ProjectReference Include="..\AEAssist4.DutyFlow\AEAssist4.DutyFlow.csproj" />
     <ProjectReference Include="..\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
                        OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

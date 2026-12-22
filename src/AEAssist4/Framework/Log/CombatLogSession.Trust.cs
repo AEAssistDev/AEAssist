@@ -103,32 +103,7 @@ public sealed partial class CombatLogSession
             phaseElapsedMs.HasValue ? CombatLogField.Int("phaseElapsedMs", phaseElapsedMs.Value) : CombatLogField.Null("phaseElapsedMs"));
     }
 
-    /// <summary>记录 Trust 共享黑板边沿写入事件（<c>trust.bb.write</c>）。</summary>
-    public void WriteTrustBlackboardWrite(
-        string kind,
-        string key,
-        string? valueSummary = null,
-        ulong entityId = 0,
-        long runGeneration = 0,
-        string? src = null)
-    {
-        if (!_isFightActive || Volatile.Read(ref _writer) is null)
-            return;
-
-        Write(
-            CombatLogLevel.Info,
-            CombatLogCategory.Trust,
-            "trust.bb.write",
-            src ?? "RunBlackboardService",
-            null,
-            CombatLogField.Str("kind", kind),
-            CombatLogField.Str("key", key),
-            valueSummary is null ? CombatLogField.Null("val") : CombatLogField.Str("val", valueSummary),
-            CombatLogField.UInt("entityId", entityId),
-            CombatLogField.Int("runGen", runGeneration));
-    }
-
-    /// <summary>记录 Trust 机制站位槽分配事件（<c>trust.slot.assign</c>）。</summary>
+    /// <summary>记录机制站位槽分配事件（<c>trust.slot.assign</c>）。</summary>
     public void WriteTrustSlotAssign(
         string mechanicKey,
         int playerSlot,

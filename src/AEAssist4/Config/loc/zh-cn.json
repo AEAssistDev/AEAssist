@@ -1217,5 +1217,21 @@
   "trust.encounter_strategy_options": "机制选项覆写",
   "trust.encounter_strategy_reset": "恢复默认攻略",
   "trust.encounter_strategy_none_hint": "未进入支持独立攻略的副本，当前沿用全局攻略流派。",
-  "trust.encounter_strategy_default_desc": "当前副本（{0}）使用默认解法，无额外攻略预设。"
+  "trust.encounter_strategy_default_desc": "当前副本（{0}）使用默认解法，无额外攻略预设。",
+  "module.mechanics": "机制避险",
+  "mechanics.subtitle": "几何避险求解与 2D 战术雷达。",
+  "mechanics.core_card": "避险求解器",
+  "mechanics.enabled": "启用机制避险",
+  "mechanics.async_solver": "启用后台异步求解",
+  "mechanics.auto_sprint": "危险窗口自动冲刺",
+  "mechanics.status_line": "副本：{0} | 危险数：{1} | 异步：{2}",
+  "mechanics.radar_card": "2D 战术雷达",
+  "mechanics.radar_enabled": "显示 2D 战术雷达",
+  "mechanics.radar_camera_up": "镜头朝上",
+  "mechanics.radar_title": "战术雷达",
+  "module.dutyflow": "副本流程",
+  "dutyflow.subtitle": "纯 JSON 副本流程与自动进退本。",
+  "dutyflow.core_card": "副本流程控制",
+  "dutyflow.enabled": "启用自动副本流程",
+  "dutyflow.status_line": "状态：{0} | 节点：{1}/{2} | 移动：{3}"
 }

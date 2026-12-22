@@ -21,6 +21,7 @@ foreach ($required in @(
     (Join-Path $OssDir "Core\pack-combat-logs.bat"),
     (Join-Path $OssDir "TimelineSkills"),
     (Join-Path $OssDir "Timelines"),
+    (Join-Path $OssDir "Duties"),
     $AcrDir
 )) {
     if (-not (Test-Path $required)) {
@@ -87,8 +88,8 @@ if (Test-Path $LoaderIcon) {
     Copy-Item -Path $LoaderIcon -Destination (Join-Path $ImagesDest "icon.png") -Force
 }
 
-# 2. Core / TimelineSkills / Timelines 取 OSS staging，保证与发布包一致；并将打包脚本复制一份到包根目录便于双击使用。
-foreach ($name in @("Core", "TimelineSkills", "Timelines")) {
+# 2. Core / TimelineSkills / Timelines / Duties 取 OSS staging，保证与发布包一致；并将打包脚本复制一份到包根目录便于双击使用。
+foreach ($name in @("Core", "TimelineSkills", "Timelines", "Duties")) {
     Copy-Item -Path (Join-Path $OssDir $name) -Destination $PluginRoot -Recurse -Force
 }
 Copy-Item -Path (Join-Path $OssDir "Core\pack-combat-logs.bat") -Destination (Join-Path $PluginRoot "pack-combat-logs.bat") -Force
@@ -121,8 +122,9 @@ foreach ($package in $packages) {
         }
 }
 
-# 4. 去掉任何误入的运行日志/临时文件。
+# 4. 去掉任何误入的运行日志/临时文件/缓存目录。
 Get-ChildItem -Path $PluginRoot -Recurse -Directory -Filter "Log" | Remove-Item -Recurse -Force
+Get-ChildItem -Path $PluginRoot -Recurse -Directory -Filter ".cache" | Remove-Item -Recurse -Force
 Get-ChildItem -Path $PluginRoot -Recurse -File -Include "*.log", "*.tmp-*" | Remove-Item -Force
 
 if (Test-Path $OutZip) {

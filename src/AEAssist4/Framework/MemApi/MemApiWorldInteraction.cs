@@ -15,6 +15,8 @@ internal sealed unsafe class MemApiWorldInteraction(
     IObjectTable objectTable,
     ICondition condition) : IMemApiWorldInteraction
 {
+    private const ulong InvalidEntityId = 0xE000_0000;
+
     public int CopyInteractables(Span<WorldInteractableSnapshot> destination, float maxDistanceYalms = 60f)
     {
         if (destination.IsEmpty || condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
@@ -51,8 +53,7 @@ internal sealed unsafe class MemApiWorldInteraction(
 
     public bool TryGetInteractable(ulong entityId, out WorldInteractableSnapshot interactable)
     {
-        if (entityId is > 0 and <= uint.MaxValue
-            && objectTable.SearchByEntityId((uint)entityId) is { } obj)
+        if (FindObject(entityId) is { } obj)
         {
             var kind = MapObjectKind(obj.ObjectKind);
             if (kind != WorldInteractableKind.Unknown)
@@ -68,12 +69,10 @@ internal sealed unsafe class MemApiWorldInteraction(
 
     public bool TryInteract(ulong entityId, bool checkLineOfSight = true)
     {
-        if (entityId is 0 or > uint.MaxValue)
-            return false;
         if (condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
             return false;
 
-        var obj = objectTable.SearchByEntityId((uint)entityId);
+        var obj = FindObject(entityId);
         if (obj is null || obj.Address == 0)
             return false;
 
@@ -108,6 +107,18 @@ internal sealed unsafe class MemApiWorldInteraction(
         _ => WorldInteractableKind.Unknown
     };
 
+    private IGameObject? FindObject(ulong objectId)
+    {
+        if (objectId is 0 or InvalidEntityId)
+            return null;
+
+        // 优先使用 64 位 GameObjectId 寻址，修复宝箱/机关门/捷径等非网络对象（EntityId == 0xE0000000）撞 ID 失效问题。
+        if (objectTable.SearchById(objectId) is { } obj)
+            return obj;
+
+        return objectId <= uint.MaxValue ? objectTable.SearchByEntityId((uint)objectId) : null;
+    }
+
     private static WorldInteractableSnapshot BuildSnapshot(IGameObject obj, WorldInteractableKind kind)
     {
         uint eventId = 0;
@@ -122,8 +133,12 @@ internal sealed unsafe class MemApiWorldInteraction(
             isInteractable = isTargetable && native->RenderFlags == 0;
         }
 
+        var stableObjectId = obj.GameObjectId != 0
+            ? obj.GameObjectId
+            : (obj.EntityId != InvalidEntityId ? obj.EntityId : 0UL);
+
         return new WorldInteractableSnapshot(
-            EntityId: obj.EntityId,
+            EntityId: stableObjectId,
             DataId: obj.BaseId,
             Kind: kind,
             PositionYalms: obj.Position,

@@ -1,6 +1,6 @@
 # AEAssist4.Analyzers — 诊断与增量源生成（Roslyn）
 
-`netstandard2.0`、`IsRoslynComponent=true`，不产出运行时程序集。以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入宿主全部生产工程（Core、ImGuiEx、Contracts、Jobs、Timeline.Scripting、Loader）以及 `acr/src/` 下全部生产 ACR 包与 `AEAssist4.ACR.Common`。不接入 `test/` 与离线工具工程。14 条诊断默认均为 `Error`（13 个诊断分析器 + `ModuleStartupGenerator` 内建 `AEAS0007`；已移除 `AEAS0005`）。
+`netstandard2.0`、`IsRoslynComponent=true`，无运行时产物。以 `OutputItemType="Analyzer" ReferenceOutputAssembly="false"` 接入宿主生产工程（Core、ImGuiEx、Contracts、Jobs、Scripting、Mechanics、DutyFlow、Loader）及 `acr/src/` 生产 ACR 与 `ACR.Common`；不接 `test/` 与离线工具。14 条诊断默认 `Error`（13 个分析器 + `ModuleStartupGenerator` 内建 `AEAS0007`；已删 `AEAS0005`）。
 
 ## 本目录顶层类型
 
@@ -40,13 +40,14 @@
 
 `NoChineseInStringLiteralsAnalyzer.IsChinese` 匹配：`U+4E00–9FFF`、`U+3400–4DBF`、`U+F900–FAFF`、`U+3000–303F`、`U+FF00–FF60` 与 `U+FFE0–FFEF`（全角 ASCII 与全角符号，已排除 `U+FF61–FF9F` 半角片假名）。XML 注释与字符字面量 `'中'` 不触发。
 
-## 单线程约束与豁免（`AEAS0010` / `AEAS0011`）
+## 约束豁免台账（`AEAS0008` / `AEAS0010` / `AEAS0011` / `AEAS0014`）
 
-宿主与生产 ACR 运行于框架线程。后台 IO 与生命周期接缝仅允许通过 `[SuppressMessage("AEAssist4", "AEAS0010|AEAS0011", Justification = "...")]`（`Justification` 仅用 ASCII）或局部 `#pragma warning disable` 豁免，不按命名空间放行：
+宿主与生产 ACR 运行于框架线程。确需后台线程、墙钟元数据或跨边界接缝时，仅允许通过 `[SuppressMessage("AEAssist4", "AEAS00xx", Justification = "...")]`（`Justification` 仅用 ASCII）或局部 `#pragma warning disable` 显式豁免，不按命名空间放行：
 
-- 类型级豁免：`App`（0011）、`HotkeyFormatter`（0011）、`HotkeyIconResolver`（0011）、`AtomicJsonStore`（0010/0011）、`DebugRpcServer`（0010）、`CombatLogWriter`（0010）、`OnlineDataCenter`（0010）、`OnlineJsonResource`（0010/0008）、`GitHubContributorsService`（0010/0008）、`EnemyAoeRecorder`（0010）、`MemApiCombatEventCapture`（0010）、`MemApiEnemyActionEffects`（0010）、`MemApiMovement`（0010）、`AsyncTacticalComputeHost`（0010）、`AcrRepositoryService`（0010/0011/0008）、`TimelineRepositoryService`（0010/0011/0008）、`FrameworkDispatcher`（0011）、`CollectiblePluginLoadContextBase`（0011）、`EncounterSensorHost`（0008）、`TimelineScriptHost`（0008）、`RuntimeUpdateService`（0010/0011）、`HttpContentClient`（0010）、`LoaderSelfUpdater`（0010/0011）、`UpdateInstaller`（0010/0011）。
-- 方法/语句级豁免：`ContextFreeTask`（`GetResult`，0010）、`CombatLogSession`（0008）、`RotationUiService.Session`（`DisposeAsync` / `ApplyRecoveredValues`，0010）、`RotationManager.TryCreateCandidate`（0010）、`TimelineSessionCoordinator.AsyncScriptCompileCoordinator`（0010/0008）、`TimelineRepositoryInstaller.PruneStaleFolders`（0008）、`UpdateManifest.ReadAllBytesBoundedAsync`（0010）、`LoaderTheme`（0009）、`SimulatedGaugeField`（0001）。
-- 验证规则命中须使用 `-t:Rebuild`（增量构建会跳过未变更工程的分析器）。
+- **`AEAS0010` / `AEAS0011`**：`AEAssist4.Mechanics`：`AsyncTacticalComputeHost`（0010，惰性单后台线程）。`AEAssist4`：`EncounterHost`（0010，后台预热脚本）、`AtomicJsonStore`（0010/0011）、`DebugRpcServer`（0010）、`CombatLogWriter`（0010）、`OnlineDataCenter`（0010）、`OnlineJsonResource`（0010）、`GitHubContributorsService`（0010）、`EnemyAoeRecorder`（0010）、`MemApiCombatEventCapture`（0010）、`MemApiEnemyActionEffects`（0010）、`MemApiMovement`（0010，主线程 Hook）、`AcrRepositoryService`（0010/0011）、`TimelineRepositoryService`（0010/0011）、`FrameworkDispatcher`（0011）、`CollectiblePluginLoadContextBase`（0011）；方法级：`ContextFreeTask`/`TimelineSessionCoordinator`/`RotationUiService`/`RotationUiStore`（0010）。`Loader`：`RuntimeUpdateService`（0010/0011）、`UpdateLog`（0011）。
+- **`AEAS0008`**：白名单为 `Clock` 与 `AEAssist4.Loader`。豁免：`StopwatchComputeClock`（`Mechanics`）、`EncounterSensorHost`、`TimelineScriptHost`、`OnlineJsonResource`、`GitHubContributorsService`、`AcrRepositoryService`、`TimelineRepositoryService`；方法级：`CombatLogSession`、`TimelineSessionCoordinator`、`TimelineRepositoryInstaller`。
+- **`AEAS0014`**：`CollectiblePluginLoadContextBase`（ALC 装载豁免）；`AllowlistedUnwiredPreferences`：`AllowMovementActions`、`TargetSwitchDelayMs`。
+- 验证规则命中须用 `-t:Rebuild`。
 
 ## 工程约定与验证
 

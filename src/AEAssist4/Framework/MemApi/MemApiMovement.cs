@@ -2,28 +2,25 @@ using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
-using Dalamud.Game.ClientState.Keys;
 using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
-using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 
 namespace AEAssist4.Framework.MemApi;
 
 /// <summary>
-/// 角色合法移动输入控制适配器（严禁 SetPos 瞬移；默认不激活、不启用 Hook，显式启用后经合法移动输入驱动，
-/// 并在 Stop() 时立刻禁用 RMIWalk Hook 以与 Navex 保持互斥友好）。
+/// 角色原生 <c>RMIWalk</c> 移动结算 Hook 适配器（严禁 SetPos 瞬移、无 WASD 轮询、无 <c>/automove</c> 兜底；
+/// 默认不激活、不启用 Hook，显式启用后经相机投影写入 <c>sumLeft/sumForward</c> 并清零 <c>haveBackwardOrStrafe</c>，
+/// 外部 <see cref="Stop"/> 时禁用 Hook，不在 Detour 栈内自禁）。
 /// </summary>
 [Service(typeof(IMemApiMovement))]
 [SuppressMessage("AEAssist4", "AEAS0010",
     Justification = "RMIWalk hook executes on the game main thread; no background threads or blocking waits are used.")]
 internal sealed unsafe class MemApiMovement(
     IGameInteropProvider interop,
-    IObjectTable objectTable,
-    ICommandManager commandManager,
-    IKeyState keyState) : IMemApiMovement, IDisposable
+    IObjectTable objectTable) : IMemApiMovement, IDisposable
 {
     // FFXIV 角色基础移动速度常量（雅尔姆/秒）。
     private const float BaseRunSpeedYalms = 6.0f;
@@ -34,7 +31,7 @@ internal sealed unsafe class MemApiMovement(
     private const uint PelotonStatusId = 1199;
     private const uint JumpGeneralActionId = 2;
 
-    // RMIWalk（地面合法移动输入结算函数）签名；扫描不到时自动退化为合法转向 + /automove。
+    // RMIWalk（地面原生移动输入结算函数）签名。
     private const string RmiWalkSignature = "E8 ?? ?? ?? ?? 80 7B 3E 00 48 8D 3D";
 
     private delegate void RmiWalkDelegate(
@@ -48,7 +45,6 @@ internal sealed unsafe class MemApiMovement(
 
     private Hook<RmiWalkDelegate>? _rmiWalkHook;
     private bool _rmiWalkAttempted;
-    private bool _fallbackAutoMoveActive;
     private bool _overrideActive;
     private bool _userManualInputInHook;
     private Vector3? _desiredDirection;
@@ -76,7 +72,7 @@ internal sealed unsafe class MemApiMovement(
 
         _desiredDestination = null;
         _desiredDirection = Vector3.Normalize(flat);
-        ActivateMovementControl(_desiredDirection.Value);
+        ActivateMovementControl();
     }
 
     public void MoveTowards(Vector3 worldDestination, float arrivalToleranceYalms = 0.3f)
@@ -109,31 +105,40 @@ internal sealed unsafe class MemApiMovement(
 
         _desiredDestination = worldDestination;
         _arrivalToleranceYalms = tol;
-        ActivateMovementControl(_desiredDirection);
+        ActivateMovementControl();
+    }
+
+    public void SetFacing(float radians)
+    {
+        if (_disposed || !float.IsFinite(radians))
+            return;
+
+        var player = objectTable.LocalPlayer;
+        if (player is null || player.Address == 0)
+            return;
+
+        var normalized = radians % (2f * MathF.PI);
+        if (normalized < 0f)
+            normalized += 2f * MathF.PI;
+
+        try
+        {
+            // 纯原地转向仅更新角色朝向，不启用 RMIWalk Hook，也不干扰移动输入。
+            ((Character*)player.Address)->SetRotation(normalized);
+        }
+        catch (InvalidOperationException)
+        {
+            // 离线或无游戏进程时零异常降级。
+        }
     }
 
     public void Stop()
     {
-        _overrideActive = false;
-        _desiredDirection = null;
-        _desiredDestination = null;
-        _userManualInputInHook = false;
+        ClearOverrideState();
 
+        // Hook 禁用统一在主线程外部执行，绝不在 OnRmiWalk Detour 栈内自禁。
         if (_rmiWalkHook is { IsEnabled: true })
             _rmiWalkHook.Disable();
-
-        if (_fallbackAutoMoveActive)
-        {
-            _fallbackAutoMoveActive = false;
-            try
-            {
-                commandManager.ProcessCommand("/automove off");
-            }
-            catch (Exception)
-            {
-                // 离线或命令通道不可用时静默忽略。
-            }
-        }
     }
 
     public bool TryJump()
@@ -193,32 +198,7 @@ internal sealed unsafe class MemApiMovement(
         return speed;
     }
 
-    public MovementControlMode GetMovementMode()
-    {
-        try
-        {
-            if (ConfigModule.MemberFunctionPointers.GetValueByIndex == null)
-                return MovementControlMode.Unknown;
-
-            var config = ConfigModule.Instance();
-            if (config == null)
-                return MovementControlMode.Unknown;
-
-            var value = config->GetValueByIndex((int)ConfigOption.MoveMode, 0);
-            return value switch
-            {
-                0 => MovementControlMode.Standard,
-                1 => MovementControlMode.Legacy,
-                _ => MovementControlMode.Unknown
-            };
-        }
-        catch (InvalidOperationException)
-        {
-            return MovementControlMode.Unknown;
-        }
-    }
-
-    public bool IsUserManualOverrideActive()
+    public bool IsManualMovementActive()
     {
         if (_userManualInputInHook)
             return true;
@@ -255,17 +235,10 @@ internal sealed unsafe class MemApiMovement(
         }
         catch (InvalidOperationException)
         {
-            // 原生输入管理器不可用时回退到按键服务检查。
+            // 原生输入管理器不可用时零异常降级为 false，不再回退 IKeyState 键盘轮询。
         }
 
-        return keyState[VirtualKey.W]
-            || keyState[VirtualKey.A]
-            || keyState[VirtualKey.S]
-            || keyState[VirtualKey.D]
-            || keyState[VirtualKey.UP]
-            || keyState[VirtualKey.DOWN]
-            || keyState[VirtualKey.LEFT]
-            || keyState[VirtualKey.RIGHT];
+        return false;
     }
 
     public void Dispose()
@@ -281,33 +254,25 @@ internal sealed unsafe class MemApiMovement(
         }
     }
 
-    private void ActivateMovementControl(Vector3? initialDirection)
+    private void ClearOverrideState()
     {
-        _overrideActive = true;
-        if (EnsureRmiWalkHook())
+        _overrideActive = false;
+        _desiredDirection = null;
+        _desiredDestination = null;
+        _userManualInputInHook = false;
+    }
+
+    private void ActivateMovementControl()
+    {
+        if (!EnsureRmiWalkHook())
         {
-            if (_rmiWalkHook is { IsEnabled: false })
-                _rmiWalkHook.Enable();
+            ClearOverrideState();
             return;
         }
 
-        // Hook 不可用时的合法降级路径：仅调整面向 + 开关 /automove，绝不直接改写坐标。
-        if (initialDirection is { } dir)
-        {
-            TryFaceDirection(dir);
-            if (!_fallbackAutoMoveActive)
-            {
-                _fallbackAutoMoveActive = true;
-                try
-                {
-                    commandManager.ProcessCommand("/automove on");
-                }
-                catch (Exception)
-                {
-                    _fallbackAutoMoveActive = false;
-                }
-            }
-        }
+        _overrideActive = true;
+        if (_rmiWalkHook is { IsEnabled: false })
+            _rmiWalkHook.Enable();
     }
 
     private bool EnsureRmiWalkHook()
@@ -331,7 +296,7 @@ internal sealed unsafe class MemApiMovement(
         }
         catch (Exception ex)
         {
-            CoreLogger.Warning($"MemApiMovement RMIWalk hook unavailable, falling back to facing+automove: {ex.Message}");
+            CoreLogger.Warning($"MemApiMovement RMIWalk hook unavailable: {ex.Message}");
             return false;
         }
     }
@@ -354,7 +319,7 @@ internal sealed unsafe class MemApiMovement(
         if (!_overrideActive || sumLeft == null || sumForward == null || sumTurnLeft == null)
             return;
 
-        // 优先尊重用户手动按键输入，检测到任何原始输入立即让权。
+        // 优先尊重原始手动输入（bAdditiveUnk 标记叠加输入通道，仅在 Original 结算后检查非零输入并立即让权，不改动 bAdditiveUnk）。
         var userInput = MathF.Abs(*sumLeft) > 0.01f || MathF.Abs(*sumForward) > 0.01f || MathF.Abs(*sumTurnLeft) > 0.01f;
         _userManualInputInHook = userInput;
         if (userInput)
@@ -366,14 +331,16 @@ internal sealed unsafe class MemApiMovement(
             var player = objectTable.LocalPlayer;
             if (player is null)
             {
-                Stop();
+                // Detour 内仅清状态，不在回调栈内调用 Stop() / Disable() 卸载自身 Hook。
+                ClearOverrideState();
                 return;
             }
 
             var delta = new Vector3(dest.X - player.Position.X, 0f, dest.Z - player.Position.Z);
             if (delta.LengthSquared() <= _arrivalToleranceYalms * _arrivalToleranceYalms)
             {
-                Stop();
+                // 到达容差后仅清状态，Hook 禁用延后至主线程外部 Stop() / Dispose()。
+                ClearOverrideState();
                 return;
             }
 
@@ -387,6 +354,8 @@ internal sealed unsafe class MemApiMovement(
         if (!TryComputeCameraRelativeInput(worldDir, out var left, out var forward))
             return;
 
+        // 无论 Standard/Legacy 模式均按相机水平前/左轴精确投影世界方向，避免盲目 SetRotation + forward=1；
+        // 清零 haveBackwardOrStrafe 防止 Standard 模式将侧移/后退钳制为 2.4y/s 降速。
         *sumLeft = left;
         *sumForward = forward;
         *sumTurnLeft = 0f;
@@ -414,7 +383,7 @@ internal sealed unsafe class MemApiMovement(
             if (camForward.LengthSquared() < 1e-6f)
                 return false;
             camForward = Vector2.Normalize(camForward);
-            // 左手/右手水平左向量（面向 camForward 时向左旋转 90 度）。
+            // 水平左向量（面向 camForward 时向左旋转 90 度）。
             var camLeft = new Vector2(camForward.Y, -camForward.X);
 
             var target = new Vector2(worldDir.X, worldDir.Z);
@@ -431,21 +400,5 @@ internal sealed unsafe class MemApiMovement(
         {
             return false;
         }
-    }
-
-    private void TryFaceDirection(Vector3 worldDir)
-    {
-        var player = objectTable.LocalPlayer;
-        if (player is null || player.Address == 0)
-            return;
-
-        var rad = MathF.Atan2(worldDir.X, worldDir.Z);
-        if (!float.IsFinite(rad))
-            return;
-        rad %= 2f * MathF.PI;
-        if (rad < 0f)
-            rad += 2f * MathF.PI;
-
-        ((Character*)player.Address)->SetRotation(rad);
     }
 }

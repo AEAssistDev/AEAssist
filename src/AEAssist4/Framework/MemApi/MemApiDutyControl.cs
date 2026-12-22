@@ -39,12 +39,21 @@ internal sealed unsafe class MemApiDutyControl(
                 return false;
 
             var agent = (AgentDawn*)agentModule->GetAgentByInternalId(AgentId.Dawn);
-            if (agent == null || agent->Data == null)
+            if (agent == null)
+                return false;
+
+            if (!EnsureDawnAgentReady(agent))
                 return false;
 
             var data = agent->Data;
+            if (data == null)
+                return false;
+
             var entries = data->ContentData.ContentEntries;
             var count = Math.Min((int)data->ContentData.ContentEntryCount, entries.Length);
+            if (count <= 0)
+                return false;
+
             var matchedIndex = -1;
             for (var i = 0; i < count; i++)
             {
@@ -85,12 +94,21 @@ internal sealed unsafe class MemApiDutyControl(
                 return false;
 
             var agent = (AgentDawnStory*)agentModule->GetAgentByInternalId(AgentId.DawnStory);
-            if (agent == null || agent->Data == null)
+            if (agent == null)
+                return false;
+
+            if (!EnsureDawnStoryAgentReady(agent))
                 return false;
 
             var data = agent->Data;
+            if (data == null)
+                return false;
+
             var entries = data->ContentData.ContentEntries;
             var count = Math.Min((int)data->ContentData.ContentEntryCount, entries.Length);
+            if (count <= 0)
+                return false;
+
             var matchedIndex = -1;
             for (var i = 0; i < count; i++)
             {
@@ -474,6 +492,42 @@ internal sealed unsafe class MemApiDutyControl(
         {
             return false;
         }
+    }
+
+    private bool CanOpenDutyAgent() =>
+        !condition[ConditionFlag.BetweenAreas]
+        && !condition[ConditionFlag.BetweenAreas51]
+        && !condition[ConditionFlag.BoundByDuty]
+        && !condition[ConditionFlag.BoundByDuty56]
+        && !condition[ConditionFlag.BoundByDuty95]
+        && !IsInCutscene();
+
+    private bool EnsureDawnAgentReady(AgentDawn* agent)
+    {
+        if (agent->VirtualTable == null)
+            return false;
+
+        if (agent->Data != null && agent->IsAgentActive() && agent->IsAddonReady())
+            return true;
+
+        if (!agent->IsAgentActive() && CanOpenDutyAgent() && agent->VirtualTable->Show != null)
+            agent->Show();
+
+        return false;
+    }
+
+    private bool EnsureDawnStoryAgentReady(AgentDawnStory* agent)
+    {
+        if (agent->VirtualTable == null)
+            return false;
+
+        if (agent->Data != null && agent->IsAgentActive() && agent->IsAddonReady())
+            return true;
+
+        if (!agent->IsAgentActive() && CanOpenDutyAgent() && agent->VirtualTable->Show != null)
+            agent->Show();
+
+        return false;
     }
 
     private static void ApplyPreferredTrustMembers(AgentDawn.DawnData* data, ReadOnlySpan<byte> preferredMemberIds)

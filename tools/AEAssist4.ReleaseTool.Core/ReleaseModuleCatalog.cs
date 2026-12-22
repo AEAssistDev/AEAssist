@@ -12,6 +12,7 @@ public sealed record ReleaseModuleDefinition(
 public static class ReleaseModuleCatalog
 {
     public const string TimelinesId = "timelines";
+    public const string DutiesId = "duties";
     public const string TimelineSkillsId = "timeline-skills";
 
     private static readonly ReleaseModuleDefinition[] KnownModules =
@@ -22,6 +23,12 @@ public static class ReleaseModuleCatalog
             DefaultSelected: true,
             BundlePrefix: "Timelines/_baseline/",
             DefaultRelativeSourcePath: "acr/config/timelines/_baseline"),
+        new(
+            DutiesId,
+            "updater.optional.duties",
+            DefaultSelected: true,
+            BundlePrefix: "Duties/",
+            DefaultRelativeSourcePath: "data/duties"),
         new(
             TimelineSkillsId,
             "updater.optional.timelineSkills",
@@ -81,7 +88,7 @@ public static class ReleaseModuleCatalog
     public static IReadOnlyList<string> ParseSelection(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
-            throw new InvalidDataException("Module selection cannot be empty. Use 'all' or module ids (timelines, timeline-skills).");
+            throw new InvalidDataException("Module selection cannot be empty. Use 'all' or module ids (timelines, duties, timeline-skills).");
 
         var tokens = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (tokens.Length == 0)

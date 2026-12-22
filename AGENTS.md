@@ -27,11 +27,11 @@
 | ACR 契约、帧数据、作者 UI | `src/AEAssist4.CombatRoutine.Contracts/`、`docs/combat-routine-package-authoring.md` |
 | 游戏内存、动作读写 | `src/AEAssist4/Framework/MemApi/`（唯一接触 ClientStructs 处） |
 | 自动选敌 | `src/AEAssist4/Modules/TargetSelector/`、`docs/target-selector.md` |
-| 亲信战友 / 副本辅助器 / 机制避险 | `src/AEAssist4/Modules/Trust/AGENTS.md`、`src/AEAssist4.Trust.EncounterSdk/AGENTS.md`、`trust-packs/AGENTS.md`、`docs/trust-module.md`、`tools/AEAssist4.TrustReplay`、`tools/AEAssist4.TrustStudio`（`open-trust-studio.bat`） |
+| 机制避险 / 副本流程 / 统一运动 | `src/AEAssist4.Mechanics/AGENTS.md`、`src/AEAssist4.DutyFlow/AGENTS.md`、`data/duties/AGENTS.md`、`docs/mechanics-and-dutyflow.md`、`tools/AEAssist4.DutyDataGen`、`tools/AEAssist4.CombatReplay`、`tools/AEAssist4.Studio`（`open-studio.bat`） |
 | 新增职业 / 职业事实 | `docs/simulation-add-a-job.md`、`docs/contracts/jobs.md`、`src/AEAssist4.Jobs/<Job>/` |
 | 某职业循环 | `acr/src/AEAssist.ACR.<Job>AI/`、`acr/docs/ai-acr/<job>-baseline.md` |
 | 诗人 AI 决策、调参、评估 | `acr/docs/ai-acr/README.md`；skill `bard-eval` |
-| 时间轴（副本机制轴 / 职业对策轴 schema v4、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Timeline.Scripting/` |
+| 时间轴（副本机制轴 / 职业对策轴 schema v4、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Scripting/` |
 | FFLogs 数据下载与分析 | skill `fflogs-cn-data` |
 | 模拟世界、离线模拟器、UI 自动化 | `test/AEAssist4.Simulation/`、`test/AEAssist4.Simulator/`、`docs/combat-routine-simulator-fixtures.md`、`docs/imgui-ui-automation.md` |
 | 界面风格、控件、动效（浮岛风格） | skill `aeassist-ui-islands`；`docs/ui-islands.md`、`src/AEAssist4.ImGuiEx/AGENTS.md` |
@@ -64,8 +64,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 | `src/AEAssist4.Analyzers` | 14 条诊断（`AEAS0001`–`AEAS0004`、`AEAS0006`–`AEAS0015`，已移除 `AEAS0005`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册，`AEAS0007` 并入 `ModuleStartupGenerator`）。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口/版本握手、作者 UI、命令、宿主能力、帧快照、时间轴及 API schema。 |
 | `src/AEAssist4.Jobs` | 内置职业事实纯库：`IJobDefinition`、`JobCatalog`、23 职业目录与 `Simulation/`/`Client/`。 |
-| `src/AEAssist4.Timeline.Scripting` | 时间轴 `scripts[]` 的 Roslyn 动态编译、`TimelineScriptEntryAnalyzer` 入口校验与可回收 ALC。 |
-| `src/AEAssist4.Trust.EncounterSdk` | Trust v3/v4 机制、多攻略与流式 NPC 流程纯库（零 Core/Dalamud 依赖），供宿主、14 分区剧本包 `trust-packs/` 与 `TrustReplay`/`TrustStudio` 共用。 |
+| `src/AEAssist4.Scripting` | 统一 Roslyn 动态编译、SemanticModel 安全扫描、负缓存与可回收 ALC（含时间轴 `scripts[]` 编译与计划提取）。 |
+| `src/AEAssist4.Mechanics` | 通用机制避险、声明式 JSON 引擎、分阶段槽位求解与惰性后台求解宿主纯库（零 Dalamud/Roslyn/Core）。 |
+| `src/AEAssist4.DutyFlow` | 通用副本流程状态机、进退本编排、战备确认与防卡死看门狗纯库（零 Dalamud/Core/Mechanics）。 |
 | `test/AEAssist4.Simulation` | 零 Dalamud/Lumina 依赖的模拟战斗世界，由虚拟时钟推进，回填帧并应答动作。 |
 | `test/AEAssist4.Simulator.Mocks` | Dalamud/MemApi 离线替身、`WorldGameObject` 与 `SimulatorEnvironment`。 |
 | `test/AEAssist4.Simulator` | 离线模拟器 WinExe 壳，支持 `--smoke` / `--combat-smoke` / `--headless-smoke` / `--ui-test`。 |
@@ -78,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## 构建
 
-输出统一落 `Output\`（关闭 TFM/RID 子目录）。`Output/<Config>/` 含 `AEAssist4/`（Loader，Core 在 `Core/`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`OssRelease/`（`manifest.json` + `version.json` 描述全量版本，含 `Loader/` + `Core/` + `TimelineSkills/` + `Timelines/_baseline/`，不含 `ACR/`）、`Simulator/`，日志在 `Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建运行须显式带 `-p:Platform=x64`）。
+输出统一落 `Output\`（关闭 TFM/RID 子目录）。`Output/<Config>/` 含 `AEAssist4/`（Loader，Core 在 `Core/`）、`ACR/`、`TimelineSkills/`、`Timelines/_baseline/`、`Duties/`（自 `data/duties/` staging，非编译纯 JSON + 绝本 `.cs`）、`OssRelease/`（`manifest.json` + `version.json`，不含 `ACR/`）、`Simulator/`，日志在 `Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建运行须显式带 `-p:Platform=x64`）。
 
 ```powershell
 .\build-release.bat     # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease → Timelines staging → zip
@@ -124,7 +125,7 @@ macOS（社群实测，main 不承诺支持）：Apple Silicon + XIV on Mac 可�
 
 ## 目录与命名空间错位
 
-1. `Modules/` 不入命名空间：`CombatRoutine` → `AEAssist4.CombatRoutine`、`Home` → `AEAssist4.Home`、`Actions` → `AEAssist4.Actions`、`TargetSelector` → `AEAssist4.TargetSelector`、`Trust` → `AEAssist4.Trust`。
+1. `Modules/` 不入命名空间：`CombatRoutine` → `AEAssist4.CombatRoutine`、`Home` → `AEAssist4.Home`、`Actions` → `AEAssist4.Actions`、`TargetSelector` → `AEAssist4.TargetSelector`、`Mechanics` → `AEAssist4.Mechanics`、`DutyFlow` → `AEAssist4.DutyFlow`、`Movement` → `AEAssist4.Movement`。
 2. `AEAssist4.CombatRoutine.Contracts` 命名空间同名，但程序集独立且不引用 Core。
 3. `Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.NativeActionKind`（Action/Item/Potion）已消歧，无需再别名。
 4. `Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用 `AEAssist4.Framework.MemApi`，区分接口层与适配层须看类型名。

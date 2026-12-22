@@ -5,7 +5,7 @@ using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
-using AEAssist4.Trust;
+using AEAssist4.Mechanics;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
 using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
@@ -892,7 +892,7 @@ public sealed partial class CombatRoutineService
         EntitySnapshot? liveTarget)
     {
         var skipIds = _configuration.CombatRoutine.BossModSkipDashSafetyActionIds;
-        if (_worldHintsProvider is CompositeWorldHintsProvider { IsTrustSolverActive: true } trustProvider)
+        if (_worldHintsProvider is CompositeWorldHintsProvider { IsMechanicsSolverActive: true } trustProvider)
         {
             if (frame.Encounter.IsPvp == true
                 || !MovementActionCatalog.TryGet(actual, out var spec)

@@ -25,12 +25,12 @@
 | ↳↳ `MemApi/` | [AGENTS.md](../src/AEAssist4/Framework/MemApi/AGENTS.md) |
 | ↳ `Modules/CombatRoutine/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/AGENTS.md) |
 | ↳↳ `Scheduling/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/Scheduling/AGENTS.md) |
-| ↳ `Modules/Trust/` | [AGENTS.md](../src/AEAssist4/Modules/Trust/AGENTS.md) |
 | `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
 | `src/AEAssist4.Jobs/` | [AGENTS.md](../src/AEAssist4.Jobs/AGENTS.md) |
-| `src/AEAssist4.Timeline.Scripting/` | [AGENTS.md](../src/AEAssist4.Timeline.Scripting/AGENTS.md) |
-| `src/AEAssist4.Trust.EncounterSdk/` | [AGENTS.md](../src/AEAssist4.Trust.EncounterSdk/AGENTS.md) |
-| `trust-packs/` | [AGENTS.md](../trust-packs/AGENTS.md) |
+| `src/AEAssist4.Scripting/` | [AGENTS.md](../src/AEAssist4.Scripting/AGENTS.md) |
+| `src/AEAssist4.Mechanics/` | [AGENTS.md](../src/AEAssist4.Mechanics/AGENTS.md) |
+| `src/AEAssist4.DutyFlow/` | [AGENTS.md](../src/AEAssist4.DutyFlow/AGENTS.md) |
+| `data/duties/` | [AGENTS.md](../data/duties/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
 | `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
@@ -45,8 +45,7 @@
 
 - [architecture.md](architecture.md) — 工程组成、依赖方向、三条接入路径、DI 组合根、每帧管线与游戏数据访问层。
 - [target-selector.md](target-selector.md) — 自动选敌设置、场景策略、候选来源与副本规则接入。
-- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构（含 v1→v4 演进与审校裁决）：双轨异步高精度联合规划、150ms/10Hz 延迟口径、非阻塞疾跑与 63s 预留、全宿主共享黑板（`IRunBlackboard`）、源码优先按需单副本 Roslyn 编译与磁盘缓存、8 人确定性站位与输出保持槽位、按副本独立多攻略方案（`/ae trust strat`）、14 分区剧本包与 103 流式 C# 流程、FFLogs 闭环仿真（`TrustReplay`）、外部可视化工作台（`Trust Studio` / `open-trust-studio.bat`）与 2D 战术雷达。
-- [trust-coverage-matrix.md](trust-coverage-matrix.md) — Trust v3 14 分区剧本包覆盖矩阵（Gate 1–5 审计、1,366 Boss 模块、8 大绝境战精修与跨阶段黑板清单、103 个四人本流式 C# 流程明细）。
+- [mechanics-and-dutyflow.md](mechanics-and-dutyflow.md) — 机制避险、纯 JSON 副本流程与统一运动仲裁架构（三层分离、`MemApiMovement` 原生 `RMIWalk` + `SetFacing`、黑板归位 `TimelineInterpreter`、`data/duties/` 真实覆盖现状与边界、`DutyDataGen`/`CombatReplay`/`Studio` 工具入口及 `Duties` 可选热更新模块分发）。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令、CI 流水线、目录约束与客户端基线。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表与溢出规则。
@@ -66,7 +65,7 @@
 - [contracts/fight-schedule.md](contracts/fight-schedule.md) — 副本轴 JSON 格式（schema 4）、应对轴信封与边界规则。
 - [contracts/timeline-repository-v1.md](contracts/timeline-repository-v1.md) — 时间轴仓库规范（`Timelines/<repo>/`、`timeline-repo.json` v1、`_baseline` 独占、界面填 GitHub/Gitee 地址检测/更新/下载安装与编辑器打开）。
 - [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md) — 运行时版本索引 `versions.json` 与每版本清单 `manifest.json` v1：字段、路径与模块、版本保留、发布顺序与兼容规则。
-- [combat-log-schema-v1.md](combat-log-schema-v1.md) — 单场战斗结构化日志（`combat-log-v1` `.jsonl`）事件模式（含 `cat="trust"` 11 类事件与 `--focus trust`）及打包分析口径。
+- [combat-log-schema-v1.md](combat-log-schema-v1.md) — 单场战斗结构化日志（`combat-log-v1` `.jsonl`）事件模式（含 `cat="trust"` 10 类事件与 `--focus trust`）及打包分析口径。
 - ACR 侧文档与职业基线见 [acr/docs/README.md](../acr/docs/README.md)。
 
 ## 规范与图
@@ -86,7 +85,7 @@
 
 详见仓库根 [AGENTS.md](../AGENTS.md#目录与命名空间错位)：
 
-1. **`Modules/` 不参与命名空间**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`，`Modules/Actions` → `AEAssist4.Actions`，`Modules/TargetSelector` → `AEAssist4.TargetSelector`，`Modules/Trust` → `AEAssist4.Trust`。
+1. **`Modules/` 不参与命名空间**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`，`Modules/Actions` → `AEAssist4.Actions`，`Modules/TargetSelector` → `AEAssist4.TargetSelector`，`Modules/Mechanics` → `AEAssist4.Mechanics`，`Modules/DutyFlow` → `AEAssist4.DutyFlow`，`Modules/Movement` → `AEAssist4.Movement`。
 2. **`Contracts` 命名空间位于 Core 模块命名空间下**：`AEAssist4.CombatRoutine.Contracts` 是独立 ABI 程序集，不引用 Core。
 3. **`ActionKind` 已重命名消歧**：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.NativeActionKind`（Action/Item/Potion）不再同名，同用时无需再别名。
 4. **`Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间** `AEAssist4.Framework.MemApi`，是否只依赖接口层需按类型名判断。

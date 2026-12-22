@@ -51,9 +51,6 @@ public sealed class MockMemApiMovement : IMemApiMovement
         set => _movementSpeedOverrideYalmsPerSec = value;
     }
 
-    /// <summary>模拟客户端移动模式，默认传统模式。</summary>
-    public MovementControlMode MovementMode { get; set; } = MovementControlMode.Legacy;
-
     /// <summary>显式模拟用户按下手动移动键（抢占自动移动）。</summary>
     public bool SimulatedUserManualOverride { get; set; }
 
@@ -106,6 +103,14 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _overrideActive = true;
     }
 
+    public void SetFacing(float radians)
+    {
+        if (_world.IsSourceLost || _world.Player.IsDead || !float.IsFinite(radians))
+            return;
+
+        _world.SetPlayer(_world.Player with { FacingRadians = NormalizeAngle(radians) });
+    }
+
     public void Stop()
     {
         var wasActive = _overrideActive;
@@ -141,9 +146,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
         return _baseMovementSpeedYalmsPerSec;
     }
 
-    public MovementControlMode GetMovementMode() => _world.IsSourceLost ? MovementControlMode.Unknown : MovementMode;
-
-    public bool IsUserManualOverrideActive()
+    public bool IsManualMovementActive()
     {
         if (SimulatedUserManualOverride)
             return true;
@@ -167,7 +170,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
         if (deltaMs <= 0 || !_overrideActive || _world.IsSourceLost || _world.Player.IsDead)
             return;
 
-        if (IsUserManualOverrideActive())
+        if (IsManualMovementActive())
             return;
 
         var speed = MathF.Max(0f, ResolveEffectiveMovementSpeed());

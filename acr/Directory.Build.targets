@@ -1,7 +1,7 @@
 <Project>
 
   <!-- 解决方案级 -t:Rebuild 时由解决方案统一调度各工程 Clean/Build，禁止后启动的子工程（如依赖 23 个 ACR 的 Benchmarks）
-       经 CleanReferencedProjects 递归清理正在被其他并行工程编译的跨解决方案宿主引用（如 Timeline.Scripting / AEAssist4）。 -->
+       经 CleanReferencedProjects 递归清理正在被其他并行工程编译的跨解决方案宿主引用（如 AEAssist4.Scripting / AEAssist4）。 -->
   <Target Name="CleanReferencedProjects" DependsOnTargets="PrepareProjectReferences">
     <MSBuild
         Projects="@(_MSBuildProjectReferenceExistent)"

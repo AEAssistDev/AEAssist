@@ -59,21 +59,7 @@ public static partial class CombatLog
         session.WriteTrustPhase(fromPhase, toPhase, trigger, phaseElapsedMs, src);
     }
 
-    /// <summary>记录 Trust 共享黑板边沿写入事件（<c>trust.bb.write</c>）。</summary>
-    public static void TrustBlackboardWrite(
-        string kind,
-        string key,
-        string? valueSummary = null,
-        ulong entityId = 0,
-        long runGeneration = 0,
-        string? src = null)
-    {
-        if (_current is not { IsFightActive: true } session)
-            return;
-        session.WriteTrustBlackboardWrite(kind, key, valueSummary, entityId, runGeneration, src);
-    }
-
-    /// <summary>记录 Trust 机制站位槽分配事件（<c>trust.slot.assign</c>）。</summary>
+    /// <summary>记录机制站位槽分配事件（<c>trust.slot.assign</c>）。</summary>
     public static void TrustSlotAssign(
         string mechanicKey,
         int playerSlot,

@@ -114,4 +114,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.p
 
 `--combat-smoke`、`--headless-smoke` 与 `--ui-test` 互斥，同时传入会抛出 `ArgumentException`。窗口模式运行后应检查 `Output/<配置>/Log/Simulator/Log-*.log` 中 `Framework update ... threw` 与 `OnUpdateFrame error` 均为 0。
 
-高难 FFLogs 影子替换三引擎闭环仿真（使用 `SimulationMode.MechanicsOnly` 无伤害模式 + `MockMemApiFieldMarkers` 可选标点）详见 [docs/trust-module.md](trust-module.md#13-统一-fflogs-影子替换三引擎仿真与纯数据标点体系v5) 与 `tools/AEAssist4.TrustReplay/`。
+高难 FFLogs 影子替换三引擎闭环仿真（使用 `SimulationMode.MechanicsOnly` 无伤害模式 + `MockMemApiFieldMarkers` 可选标点）详见 [docs/mechanics-and-dutyflow.md](mechanics-and-dutyflow.md) 与 `tools/AEAssist4.CombatReplay/`。

@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using Dalamud.Plugin;
 using Microsoft.Extensions.DependencyInjection;
 

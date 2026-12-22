@@ -123,6 +123,7 @@ public sealed class RuntimeLayoutParityTests
         Assert.Equal(Normalize(core.AcrRootDirectory), loader.AcrRootDirectory);
         Assert.Equal(Normalize(core.TimelineSkillsDirectory), loader.TimelineSkillsDirectory);
         Assert.Equal(Normalize(core.TimelinesDirectory), loader.TimelinesDirectory);
+        Assert.Equal(Normalize(core.DutiesDirectory), loader.DutiesDirectory);
     }
 
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));

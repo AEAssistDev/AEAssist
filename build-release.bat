@@ -11,7 +11,7 @@ rem    build-release.bat clean                  dotnet clean both solutions firs
 rem    build-release.bat pause                  keep the window open at the end
 rem    build-release.bat /p:NuGetAudit=false    extra args go to dotnet build
 rem
-rem  Output: Output\Release\ (AEAssist4\, ACR\, Simulator\, Timelines\), tools
+rem  Output: Output\Release\ (AEAssist4\, ACR\, Simulator\, Timelines\, Duties\), tools
 rem  in Output\Tools\ (configuration independent).
 rem
 rem  NOTE: keep this file ASCII-only. cmd.exe parses batch files with the
@@ -80,7 +80,7 @@ if "%DO_CLEAN%"=="1" (
 )
 
 echo.
-echo === [1/5] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Simulation / Mocks) ===
+echo === [1/5] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Mechanics / DutyFlow / Scripting / Simulation / Mocks) ===
 dotnet build AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
@@ -141,6 +141,18 @@ if errorlevel 1 (
   goto done
 )
 
+if exist "data\duties\manifest.json" (
+  echo.
+  echo === [4c/5] Stage declarative duty data into the dev runtime layout ===
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $src=(Resolve-Path 'data\duties').Path; $dst=Join-Path $PWD 'Output\%CONFIG%\Duties'; if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }; New-Item -ItemType Directory -Force -Path $dst | Out-Null; Get-ChildItem -Path $src -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]\.cache([\\/]|$)' -and $_.Name -notlike '*.tmp-*' } | ForEach-Object { $rel=$_.FullName.Substring($src.Length).TrimStart('\','/'); $to=Join-Path $dst $rel; $dir=Split-Path -Parent $to; if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }; Copy-Item -Path $_.FullName -Destination $to -Force }"
+  if errorlevel 1 (
+    echo.
+    echo [ERR] dev Duties staging failed.
+    set "EXITCODE=1"
+    goto done
+  )
+)
+
 echo.
 echo === [5/5] Package local distribution zip ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-local-bundle.ps1 -Configuration %CONFIG%
@@ -157,6 +169,7 @@ echo  build finished
 echo    host    Output\%CONFIG%\AEAssist4\  (Loader in place, Core in AEAssist4\Core\)
 echo    ACR     Output\%CONFIG%\ACR\BardAI\  MachinistAI\  PictomancerAI\  WhiteMageAI\  WarriorAI\
 echo    axes    Output\%CONFIG%\Timelines\_baseline\  (also used by the Simulator)
+echo    duties  Output\%CONFIG%\Duties\  (declarative mechanics/strategies/waymarks/flows)
 echo    oss     Output\%CONFIG%\OssRelease\
 echo    zip     Output\%CONFIG%\AEAssist4-^<version^>-win-x64.zip
 echo    sim     Output\%CONFIG%\Simulator\

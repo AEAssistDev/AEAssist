@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <AssemblyName>TrustPack.DT.Dungeons</AssemblyName>
-    <RootNamespace>AEAssist4.TrustPacks.DtDungeons</RootNamespace>
-    <Version>1.0.0</Version>
-  </PropertyGroup>
-</Project>

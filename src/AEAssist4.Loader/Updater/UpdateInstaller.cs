@@ -343,6 +343,7 @@ internal sealed class UpdateInstaller
                      layout.TimelineSkillsDirectory,
                      layout.AcrRootDirectory,
                      layout.TimelinesDirectory,
+                     layout.DutiesDirectory,
                  })
         {
             try
@@ -1186,6 +1187,7 @@ internal sealed class UpdateInstaller
             Path.GetFullPath(layout.TimelineSkillsDirectory),
             Path.GetFullPath(layout.AcrRootDirectory),
             Path.GetFullPath(layout.TimelinesDirectory),
+            Path.GetFullPath(layout.DutiesDirectory),
         };
 
         var current = Path.GetFullPath(directory);

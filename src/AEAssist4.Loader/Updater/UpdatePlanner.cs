@@ -428,6 +428,11 @@ internal static class UpdatePlanner
             baseDirectory = layout.TimelinesDirectory;
             relative = normalized["Timelines/".Length..];
         }
+        else if (normalized.StartsWith("Duties/", StringComparison.Ordinal))
+        {
+            baseDirectory = layout.DutiesDirectory;
+            relative = normalized["Duties/".Length..];
+        }
         else
         {
             throw new ArgumentException($"Path '{path}' is outside the managed roots.", nameof(path));

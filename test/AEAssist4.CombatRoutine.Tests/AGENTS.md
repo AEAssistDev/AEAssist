@@ -2,7 +2,7 @@
 
 宿主侧业务行为回归测试（xUnit v3 3.2.2）：验证契约 ABI、Roslyn 分析器与增量源生成器、模拟世界、调度与线程、宿主生命周期、目标选择、Debug RPC 与 UI 纯逻辑。测试口径见 `docs/conventions/testing.md`。
 
-`ProjectReference`：`AEAssist4.Analyzers`、`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Loader`、`AEAssist4.ReleaseTool.Core`、`AEAssist4.Timeline.Scripting`、`AEAssist4`、`AEAssist4.ImGuiEx`、`AEAssist4.Simulator.Mocks`、`AEAssist4.Simulation`、`AEAssist4.Simulator`、`AEAssist4.HostTestKit`。不引用 `AEAssist4.ReleaseTool`（WPF）与任何 `acr/` 工程。
+`ProjectReference`：`AEAssist4.Analyzers`、`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Loader`、`AEAssist4.ReleaseTool.Core`、`AEAssist4.Scripting`、`AEAssist4.Mechanics`、`AEAssist4.DutyFlow`、`AEAssist4`、`AEAssist4.ImGuiEx`、`AEAssist4.Simulator.Mocks`、`AEAssist4.Simulation`、`AEAssist4.Simulator`、`AEAssist4.HostTestKit`。不引用 `AEAssist4.ReleaseTool`（WPF）与任何 `acr/` 工程。机制纯库与副本流程纯库的独立零 Dalamud 单测分别位于 `test/AEAssist4.Mechanics.Tests/` 与 `test/AEAssist4.DutyFlow.Tests/`。
 
 ## 目录与直属类型
 

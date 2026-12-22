@@ -33,6 +33,11 @@ internal sealed unsafe class MemApiCombatEventCapture(
     private const ulong InvalidObjectId = 0xE000_0000;
     private const int MaxActionEffectTargets = 32;
     private const int MaxTimelineSyncSlots = 10;
+    private const byte DamageEffect = 3;
+    private const byte BlockedDamageEffect = 5;
+    private const byte ParriedDamageEffect = 6;
+    private const byte LargeDamageFlag = 0x40;
+    private const byte EffectAtSourceFlag = 0x80;
 
     private const string ActorControlSignature = "E8 ?? ?? ?? ?? 0F B7 0B 83 E9 64";
     private const string PlayActionTimelineSyncSignature =
@@ -209,6 +214,9 @@ internal sealed unsafe class MemApiCombatEventCapture(
         _count++;
     }
 
+    /// <summary>
+    /// 当前无生产 Hook 调用（仅保留给离线测试与未来 EventVfx 原生挂钩接入）。
+    /// </summary>
     internal void EnqueueEventVfx(ulong targetObjectId, uint vfxId, long observedAtMs,
         ulong? sourceObjectId = null, uint auxiliaryValue = 0)
     {
@@ -369,7 +377,21 @@ internal sealed unsafe class MemApiCombatEventCapture(
         out uint actionId,
         out ulong? targetObjectId,
         out uint auxiliaryValue)
+        => TryDecodeActorControl(actorId, category, p1, p2, p3, out _, out kind, out actionId, out targetObjectId, out auxiliaryValue);
+
+    internal static bool TryDecodeActorControl(
+        uint actorId,
+        uint category,
+        uint p1,
+        uint p2,
+        uint p3,
+        out ulong resolvedActorId,
+        out CombatEventKind kind,
+        out uint actionId,
+        out ulong? targetObjectId,
+        out uint auxiliaryValue)
     {
+        resolvedActorId = actorId;
         targetObjectId = null;
         auxiliaryValue = 0;
 
@@ -397,6 +419,8 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 return true;
             case 109:
                 kind = CombatEventKind.DirectorUpdate;
+                // ActorControl category 109 中 p1 才是真实的 DirectorId，actorId 往往是本地玩家占位。
+                resolvedActorId = p1 != 0 ? p1 : actorId;
                 actionId = p2;
                 auxiliaryValue = p3;
                 return true;
@@ -493,6 +517,65 @@ internal sealed unsafe class MemApiCombatEventCapture(
         return written;
     }
 
+    internal static uint TryDecodeActionEffectDamage(
+        ActionEffectHandler.Header* header,
+        ActionEffectHandler.TargetEffects* effects,
+        GameObjectId* targets,
+        ulong localPlayerObjectId,
+        ulong? firstTargetObjectId)
+    {
+        if (header == null || effects == null || targets == null)
+            return 0;
+
+        Span<ActionEffectHandler.Header> headerCopy = stackalloc ActionEffectHandler.Header[1];
+        if (!NativeCaptureMemory.TryCopy(header, headerCopy)
+            || headerCopy[0] is not { NumTargets: > 0 and <= MaxActionEffectTargets } action)
+            return 0;
+
+        Span<ActionEffectHandler.TargetEffects> effectCopy = stackalloc ActionEffectHandler.TargetEffects[action.NumTargets];
+        Span<ulong> targetIds = stackalloc ulong[action.NumTargets];
+        if (!NativeCaptureMemory.TryCopy(effects, effectCopy) || !NativeCaptureMemory.TryCopy((ulong*)targets, targetIds))
+            return 0;
+
+        var preferLocalPlayer = false;
+        if (localPlayerObjectId != 0)
+        {
+            for (var i = 0; i < targetIds.Length; i++)
+            {
+                if (SanitizeObjectId(targetIds[i]) == localPlayerObjectId)
+                {
+                    preferLocalPlayer = true;
+                    break;
+                }
+            }
+        }
+
+        var matchTargetId = preferLocalPlayer ? localPlayerObjectId : (firstTargetObjectId ?? 0UL);
+        if (matchTargetId == 0)
+            return 0;
+
+        uint totalDamage = 0;
+        for (var i = 0; i < targetIds.Length; i++)
+        {
+            if (SanitizeObjectId(targetIds[i]) != matchTargetId)
+                continue;
+
+            foreach (ref readonly var effect in effectCopy[i].Effects)
+            {
+                if ((effect.Param4 & EffectAtSourceFlag) != 0
+                    || effect.Type is not (DamageEffect or BlockedDamageEffect or ParriedDamageEffect))
+                    continue;
+
+                uint amount = (effect.Param4 & LargeDamageFlag) != 0
+                    ? ((uint)effect.Param3 << 16) | effect.Value
+                    : effect.Value;
+                totalDamage = uint.MaxValue - totalDamage < amount ? uint.MaxValue : totalDamage + amount;
+            }
+        }
+
+        return totalDamage;
+    }
+
     internal void OnActionEffect(uint source, Character* caster, Vector3* position,
         ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
     {
@@ -513,13 +596,16 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 out var targetsLocalPlayer,
                 (this, nowMs)))
         {
+            var damage = firstTarget is not null && effects != null
+                ? TryDecodeActionEffectDamage(header, effects, targets, localPlayerId, firstTarget)
+                : 0u;
             Enqueue(
                 CombatEventKind.ActionEffect,
                 source,
                 actionId,
                 nowMs,
                 firstTarget,
-                auxiliaryValue: 0,
+                auxiliaryValue: damage,
                 effectPositionYalms: effectPosition,
                 targetsLocalPlayer: targetsLocalPlayer);
         }
@@ -535,9 +621,9 @@ internal sealed unsafe class MemApiCombatEventCapture(
         var original = hook.Original;
         try
         {
-            if (_started && TryDecodeActorControl(actorId, category, p1, p2, p3, out var kind, out var actionId,
-                    out var resolvedTarget, out var aux))
-                Enqueue(kind, actorId, actionId, clock.ElapsedMs, resolvedTarget, aux);
+            if (_started && TryDecodeActorControl(actorId, category, p1, p2, p3, out var resolvedActorId,
+                    out var kind, out var actionId, out var resolvedTarget, out var aux))
+                Enqueue(kind, resolvedActorId, actionId, clock.ElapsedMs, resolvedTarget, aux);
         }
         catch (Exception exception)
         {

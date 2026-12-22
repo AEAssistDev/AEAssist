@@ -264,7 +264,7 @@ public static class EvalAcrCommand
         string resolvedAcrDir,
         bool quiet)
     {
-        var runner = new AEAssist4.TrustReplay.Engine.TriEngineReplayRunner();
+        var runner = new AEAssist4.CombatReplay.Engine.TriEngineReplayRunner();
         foreach (var path in Directory.EnumerateFiles(tapeDir, "*.json", SearchOption.AllDirectories)
                      .OrderBy(static p => p, StringComparer.OrdinalIgnoreCase))
         {
@@ -274,8 +274,8 @@ public static class EvalAcrCommand
                 continue;
             }
 
-            var tape = AEAssist4.TrustReplay.Data.EncounterTapeBuilder.BuildFromFflogsFiles(path);
-            var rep = runner.Run(tape, new AEAssist4.TrustReplay.Engine.TriEngineReplayOptions
+            var tape = AEAssist4.CombatReplay.Data.EncounterTapeBuilder.BuildFromFflogsFiles(path);
+            var rep = runner.Run(tape, new AEAssist4.CombatReplay.Engine.TriEngineReplayOptions
             {
                 RequestedJobId = profile.JobId,
                 AcrDirectory = resolvedAcrDir,

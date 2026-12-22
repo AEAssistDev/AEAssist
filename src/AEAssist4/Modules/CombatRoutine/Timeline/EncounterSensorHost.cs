@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -36,7 +36,7 @@ public sealed class EncounterSensorHost : IDisposable
     private readonly TimelineSchedule? _schedule;
     private readonly Action<string> _logInfo;
     private readonly Action<string> _logWarning;
-    private IRunBlackboard? _blackboard;
+    private ITimelineBlackboard? _blackboard;
 
     private readonly Dictionary<string, int> _variableIndexByName;
     private readonly string[] _variableNames;
@@ -83,7 +83,7 @@ public sealed class EncounterSensorHost : IDisposable
         TimelineSchedule? schedule,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IRunBlackboard? blackboard = null)
+        ITimelineBlackboard? blackboard = null)
         : this(
             compiled ?? throw new ArgumentNullException(nameof(compiled)),
             [],
@@ -101,7 +101,7 @@ public sealed class EncounterSensorHost : IDisposable
         TimelineSchedule? schedule,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IRunBlackboard? blackboard = null)
+        ITimelineBlackboard? blackboard = null)
         : this(
             null,
             [],
@@ -120,7 +120,7 @@ public sealed class EncounterSensorHost : IDisposable
         TimelineSchedule? schedule,
         Action<string>? logInfo,
         Action<string>? logWarning,
-        IRunBlackboard? blackboard = null)
+        ITimelineBlackboard? blackboard = null)
     {
         _compiled = compiled;
         _directScripts = directScripts;
@@ -204,7 +204,7 @@ public sealed class EncounterSensorHost : IDisposable
         TimelineSchedule? schedule,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IRunBlackboard? blackboard = null)
+        ITimelineBlackboard? blackboard = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         var warn = logWarning ?? CoreLogger.Warning;
@@ -240,7 +240,7 @@ public sealed class EncounterSensorHost : IDisposable
         TimelineSchedule? schedule,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IRunBlackboard? blackboard = null)
+        ITimelineBlackboard? blackboard = null)
     {
         var host = new EncounterSensorHost(null, [], null, schedule, logInfo, logWarning, blackboard);
         host.Trip(reason, strikes: 1, elapsedMs: 0.0, exceptionType: null, msg: reason);
@@ -259,11 +259,11 @@ public sealed class EncounterSensorHost : IDisposable
     /// <summary>当前 run 变量、标志与整数状态的只读镜像（供诊断与测试读取）。</summary>
     public IReadOnlyDictionary<string, TimelineValue> Variables => _variablesMirror;
 
-    /// <summary>当前绑定的 Run 级跨阶段共享黑板（显式注入优先，否则读取当前帧宿主活动黑板）。</summary>
-    public IRunBlackboard? Blackboard => _blackboard ?? RunBlackboardService.CurrentBlackboard;
+    /// <summary>当前绑定的时间轴单局跨阶段黑板（直接读取解释器绑定实例，无全局静态回退）。</summary>
+    public ITimelineBlackboard? Blackboard => _blackboard;
 
-    /// <summary>显式绑定或解绑 Run 级跨阶段共享黑板。</summary>
-    public void AttachBlackboard(IRunBlackboard? blackboard) => _blackboard = blackboard;
+    /// <summary>显式绑定或解绑时间轴单局跨阶段黑板。</summary>
+    public void AttachBlackboard(ITimelineBlackboard? blackboard) => _blackboard = blackboard;
 
     /// <summary>当前帧上下文实例（仅供受控回调与单元测试读写）。</summary>
     internal ITimelineEncounterContext Context => _context;
@@ -567,7 +567,7 @@ public sealed class EncounterSensorHost : IDisposable
         public TimelinePhaseState PhaseState => host._currentPhaseState;
         public TimelineSchedule? Schedule => host._schedule;
         public long CombatElapsedMs => host._currentCombatElapsedMs;
-        public IRunBlackboard? Blackboard => host.Blackboard;
+        public ITimelineBlackboard? Blackboard => host.Blackboard;
 
         public string GetVariable(string name)
         {

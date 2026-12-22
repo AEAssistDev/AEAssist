@@ -186,7 +186,7 @@ public static partial class ReleaseManifestBuilder
         };
     }
 
-    // 为单个独立可选内容包（timelines / timeline-skills）构建专用的 schema v1 清单。
+    // 为单个独立可选内容包（timelines / duties / timeline-skills）构建专用的 schema v1 清单。
     public static ReleaseModuleBuildResult BuildModule(
         ReleaseModuleBuildOptions options,
         IProgress<ReleaseBuildProgress>? progress = null,
@@ -206,6 +206,7 @@ public static partial class ReleaseManifestBuilder
         var collected = definition.Id switch
         {
             ReleaseModuleCatalog.TimelinesId => EnumerateTimelinesFiles(sourceDirectory, warnings),
+            ReleaseModuleCatalog.DutiesId => EnumerateDutiesFiles(sourceDirectory),
             ReleaseModuleCatalog.TimelineSkillsId => EnumerateTimelineSkillsFiles(sourceDirectory, options.IncludePdb),
             _ => throw new InvalidDataException($"Unsupported optional module '{definition.Id}'."),
         };
@@ -359,6 +360,40 @@ public static partial class ReleaseManifestBuilder
 
         if (jobCount < 1)
             warnings.Add("Official baseline timeline repository ships encounters only (no *.job.json under jobs/).");
+
+        return result;
+    }
+
+    private static List<ModuleSourceFile> EnumerateDutiesFiles(string sourceDirectory)
+    {
+        var manifestJson = Path.Combine(sourceDirectory, "manifest.json");
+        if (!File.Exists(manifestJson))
+            throw new FileNotFoundException($"Declarative duty data manifest missing: {manifestJson}", manifestJson);
+
+        var result = new List<ModuleSourceFile>();
+        foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories).OrderBy(static f => f, StringComparer.Ordinal))
+        {
+            var rel = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
+            var segments = rel.Split('/');
+            if (segments.Any(static s => string.Equals(s, ".cache", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s, "Log", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var fileName = Path.GetFileName(file);
+            if (fileName.Contains(".tmp-", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var ext = Path.GetExtension(file);
+            if (!ext.Equals(".json", StringComparison.OrdinalIgnoreCase)
+                && !ext.Equals(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            result.Add(new ModuleSourceFile(rel, file));
+        }
 
         return result;
     }

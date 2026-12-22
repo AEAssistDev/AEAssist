@@ -13,7 +13,27 @@ public sealed record RuntimeLayoutSnapshot(
     string ResourcesDirectory,
     string AcrRootDirectory,
     string TimelineSkillsDirectory,
-    string TimelinesDirectory);
+    string TimelinesDirectory,
+    string DutiesDirectory)
+{
+    public RuntimeLayoutSnapshot(
+        string RuntimeRoot,
+        string CoreDirectory,
+        string ResourcesDirectory,
+        string AcrRootDirectory,
+        string TimelineSkillsDirectory,
+        string TimelinesDirectory)
+        : this(
+            RuntimeRoot,
+            CoreDirectory,
+            ResourcesDirectory,
+            AcrRootDirectory,
+            TimelineSkillsDirectory,
+            TimelinesDirectory,
+            RuntimeLayout.ResolveDutiesDirectory(RuntimeRoot))
+    {
+    }
+}
 
 public static class RuntimeLayout
 {
@@ -40,8 +60,9 @@ public static class RuntimeLayout
         var acrRootDirectory = ResolveAcrRootDirectory(root);
         var timelineSkillsDirectory = ResolveTimelineSkillsDirectory(root);
         var timelinesDirectory = ResolveTimelinesDirectory(root, pluginConfigDirectory);
+        var dutiesDirectory = ResolveDutiesDirectory(root);
 
-        return new RuntimeLayoutSnapshot(root, coreDirectory, resourcesDirectory, acrRootDirectory, timelineSkillsDirectory, timelinesDirectory);
+        return new RuntimeLayoutSnapshot(root, coreDirectory, resourcesDirectory, acrRootDirectory, timelineSkillsDirectory, timelinesDirectory, dutiesDirectory);
     }
 
     // Loader 目录可写时优先沿用同级已有 Core（或将其作为全新安装的就地更新根）；
@@ -217,6 +238,42 @@ public static class RuntimeLayout
         var parent = Directory.GetParent(runtimeRoot);
         if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
             return Path.Combine(parent.FullName, "TimelineSkills");
+
+        return direct;
+    }
+
+    // 与 Core 的 `RuntimePathLayout.ResolveDutiesDirectory` 逐条一致：直接子目录 → 开发布局兄弟目录 →
+    // 仓库开发输出目录（仅当存在 AEAssist4.sln 与 data/duties 时）→ 开发布局兄弟目录兜底 → 运行时根下。
+    public static string ResolveDutiesDirectory(string runtimeRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeRoot);
+
+        var normalized = Normalize(runtimeRoot);
+        var direct = Path.Combine(normalized, "Duties");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var parent = Directory.GetParent(normalized);
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+        {
+            var devSibling = Path.Combine(parent.FullName, "Duties");
+            if (Directory.Exists(devSibling))
+                return devSibling;
+
+            var outputDir = parent.Parent;
+            var repoRoot = outputDir?.Parent;
+            if (outputDir is not null
+                && string.Equals(outputDir.Name, "Output", StringComparison.OrdinalIgnoreCase)
+                && repoRoot is not null
+                && File.Exists(Path.Combine(repoRoot.FullName, "AEAssist4.sln")))
+            {
+                var repoDuties = Path.Combine(repoRoot.FullName, "data", "duties");
+                if (Directory.Exists(repoDuties))
+                    return repoDuties;
+            }
+
+            return devSibling;
+        }
 
         return direct;
     }

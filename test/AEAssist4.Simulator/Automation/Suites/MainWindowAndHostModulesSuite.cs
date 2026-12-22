@@ -9,9 +9,9 @@ using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.Jobs;
+using AEAssist4.Mechanics;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
-using AEAssist4.Trust;
 using Dalamud.Plugin;
 using Newtonsoft.Json;
 
@@ -802,115 +802,68 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             }
         });
 
-        session.RecordStep("TrustModule tabs, controls, and 2D tactical radar overlay (populated & empty states)", () =>
+        session.RecordStep("DutyFlowModule and MechanicsModule controls and 2D tactical radar overlay", () =>
         {
-            const string RadarWin = "###ae4_trust_radar";
+            const string RadarWin = "###ae4_mechanics_radar";
             const ulong RadarBossId = 9051UL;
             const uint RadarAoeActionId = 49101u;
 
-            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.trust")).Click();
+            // DutyFlowModule: pure-JSON duty automation toggle
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.dutyflow")).Click();
             session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
             session.StepFrame(18);
 
-            var trust = session.Configuration.Trust;
-            var plan = trust.GetActiveRunPlan();
-            var coordinator = App.Resolve<TrustCombatCoordinator>();
-
-            // Tab 0：刷本与进本
-            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-0").Click();
-            session.StepFrame(16);
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-run-control").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-run-prep").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-run-level-bands").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-master-switch").ExpectVisible();
-
-            var initialOpenChests = plan.OpenChests;
-            var openChestsBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.open_chests"));
-            openChestsBox.Click();
-            Require(plan.OpenChests == !initialOpenChests, "Trust OpenChests did not flip after checkbox click");
-            openChestsBox.Click();
-            Require(plan.OpenChests == initialOpenChests, "Trust OpenChests did not restore after second click");
+            var dutyFlow = session.Configuration.DutyFlow;
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_core_card").ExpectVisible();
+            var initialDutyFlowEnabled = dutyFlow.Enabled;
+            var dutyFlowSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.enabled"));
+            dutyFlowSwitch.ExpectChecked(initialDutyFlowEnabled);
+            dutyFlowSwitch.Click();
+            Require(dutyFlow.Enabled == !initialDutyFlowEnabled, "DutyFlow.Enabled did not flip after checkbox click");
+            dutyFlowSwitch.Click();
+            Require(dutyFlow.Enabled == initialDutyFlowEnabled, "DutyFlow.Enabled did not restore after second click");
 
             session.Input.MoveMouse(new Vector2(1400f, 880f));
             session.StepFrame(8);
-            session.CaptureWindow(MainWin, "05d_trust_run.png");
+            session.CaptureWindow(MainWin, "05d_dutyflow.png");
 
-            // Tab 1：清单与迁移
-            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-1").Click();
-            session.StepFrame(16);
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-manifests-list").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-legacy-migration").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("trust.reload_manifests")).Click();
-            session.StepFrame(4);
+            // MechanicsModule: solver toggles & 2D tactical radar
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.mechanics")).Click();
+            session.StepFrame(18);
 
-            // Tab 2：求解与协同（含 v2 异步求解开关、攻略流派选择器、150ms 网络冗余滑条与冲刺预留开关）
-            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-2").Click();
-            session.StepFrame(16);
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-solver-status").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-solver-params").ExpectVisible();
+            var mechanics = session.Configuration.Mechanics;
+            var coordinator = App.Resolve<MechanicsCoordinator>();
 
-            var initialAsyncSolver = trust.AsyncSolverEnabled;
-            var initialStrategyId = trust.ActiveStrategyProfileId;
-            var initialLatencyCap = trust.NetworkLatencyCapMs;
-            var initialAutoSprint = trust.AutoSprintEnabled;
-            var initialSprintReserve = trust.SprintReservationEnabled;
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "mechanics_core_card").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "mechanics_radar_card").ExpectVisible();
 
-            var asyncSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-async-solver-switch");
-            asyncSwitch.ExpectChecked(initialAsyncSolver);
-            asyncSwitch.Click();
-            Require(trust.AsyncSolverEnabled == !initialAsyncSolver, "Trust AsyncSolverEnabled did not flip");
-            asyncSwitch.Click();
-            Require(trust.AsyncSolverEnabled == initialAsyncSolver, "Trust AsyncSolverEnabled did not restore");
+            var initialEnabled = mechanics.Enabled;
+            var initialAsyncSolver = mechanics.AsyncSolverEnabled;
+            var initialAutoSprint = mechanics.AutoSprintEnabled;
+            var initialOrientation = mechanics.Radar.Orientation;
 
-            var strategyCombo = session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##trust-strategy-profile");
-            strategyCombo.SelectCombo(App.Loc("trust.strategy_moogle"));
-            Require(trust.ActiveStrategyProfileId == TrustSettings.StrategyProfileMoogle,
-                $"Expected ActiveStrategyProfileId=Moogle, got {trust.ActiveStrategyProfileId}");
-            strategyCombo.SelectCombo(App.Loc("trust.strategy_wild_unified"));
-            Require(trust.ActiveStrategyProfileId == TrustSettings.StrategyProfileWildUnified,
-                $"Expected ActiveStrategyProfileId=WildUnified, got {trust.ActiveStrategyProfileId}");
-            strategyCombo.SelectCombo(App.Loc("trust.strategy_game8"));
-            Require(trust.ActiveStrategyProfileId == TrustSettings.StrategyProfileGame8,
-                $"Expected ActiveStrategyProfileId=Game8, got {trust.ActiveStrategyProfileId}");
+            var enabledBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.enabled"));
+            enabledBox.ExpectChecked(initialEnabled);
+            enabledBox.Click();
+            Require(mechanics.Enabled == !initialEnabled, "Mechanics.Enabled did not flip");
+            enabledBox.Click();
+            Require(mechanics.Enabled == initialEnabled, "Mechanics.Enabled did not restore");
 
-            var latencySlider = session.Locate(MainWin, UiWidgetRole.SliderFloat, idContains: "##trust-latency-cap");
-            latencySlider.SetSlider("120");
-            Require(MathF.Abs(trust.NetworkLatencyCapMs - 120f) < 1f,
-                $"Expected NetworkLatencyCapMs=120, got {trust.NetworkLatencyCapMs}");
-            latencySlider.SetSlider("150");
-            Require(MathF.Abs(trust.NetworkLatencyCapMs - 150f) < 1f,
-                $"Expected NetworkLatencyCapMs=150, got {trust.NetworkLatencyCapMs}");
+            var asyncBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.async_solver"));
+            asyncBox.ExpectChecked(initialAsyncSolver);
+            asyncBox.Click();
+            Require(mechanics.AsyncSolverEnabled == !initialAsyncSolver, "Mechanics.AsyncSolverEnabled did not flip");
+            asyncBox.Click();
+            Require(mechanics.AsyncSolverEnabled == initialAsyncSolver, "Mechanics.AsyncSolverEnabled did not restore");
 
-            var autoSprintSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-auto-sprint-switch");
-            autoSprintSwitch.Click();
-            Require(trust.AutoSprintEnabled == !initialAutoSprint, "Trust AutoSprintEnabled did not flip");
-            autoSprintSwitch.Click();
-            Require(trust.AutoSprintEnabled == initialAutoSprint, "Trust AutoSprintEnabled did not restore");
+            var autoSprintBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.auto_sprint"));
+            autoSprintBox.ExpectChecked(initialAutoSprint);
+            autoSprintBox.Click();
+            Require(mechanics.AutoSprintEnabled == !initialAutoSprint, "Mechanics.AutoSprintEnabled did not flip");
+            autoSprintBox.Click();
+            Require(mechanics.AutoSprintEnabled == initialAutoSprint, "Mechanics.AutoSprintEnabled did not restore");
 
-            var sprintReserveSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-sprint-reservation-switch");
-            sprintReserveSwitch.Click();
-            Require(trust.SprintReservationEnabled == !initialSprintReserve, "Trust SprintReservationEnabled did not flip");
-            sprintReserveSwitch.Click();
-            Require(trust.SprintReservationEnabled == initialSprintReserve, "Trust SprintReservationEnabled did not restore");
-
-            var initialForceHuman = trust.Coop.ForceHumanPartyMode;
-            var forceHumanBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.force_human_mode"));
-            forceHumanBox.Click();
-            Require(trust.Coop.ForceHumanPartyMode == !initialForceHuman, "Trust ForceHumanPartyMode did not flip");
-            forceHumanBox.Click();
-            Require(trust.Coop.ForceHumanPartyMode == initialForceHuman, "Trust ForceHumanPartyMode did not restore");
-
-            session.Input.MoveMouse(new Vector2(1400f, 880f));
-            session.StepFrame(8);
-            session.CaptureWindow(MainWin, "05d_trust_solver_v2.png");
-
-            // Tab 3：雷达与指引 + 独立 2D 战术雷达浮窗（含 v2 多阶段路径/连线距离带/冲刺/150ms 遥测非空态与空态双验证）
-            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-3").Click();
-            session.StepFrame(16);
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-radar-config").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-radar-3d").ExpectVisible();
-
-            Require(!trust.Radar.Enabled, "2D tactical radar should be disabled by default");
+            Require(!mechanics.Radar.Enabled, "2D tactical radar should be disabled by default");
             Require(session.TryFindWindow(RadarWin) is not { Visible: true }, "2D tactical radar window should not be visible when disabled");
 
             // 保存原始模拟世界状态，确保本步骤结束后恢复干净。
@@ -919,11 +872,6 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var savedTarget = session.World.CurrentTargetObjectId;
             var savedEntities = session.World.Entities.ToArray();
             var savedParty = session.World.Party.ToArray();
-            var initialOrientation = trust.Radar.Orientation;
-            var initialShowWalls = trust.Radar.ShowCorridorWalls;
-            var initialShowAllies = trust.Radar.ShowAllyIntentVectors;
-            var initial3D = trust.Radar.ShowWorld3DOverlay;
-            var scriptBridge = App.Resolve<TrustTimelineScriptBridge>();
 
             try
             {
@@ -934,11 +882,6 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                         new ActionGeometryInfo(CastType: 7, EffectRange: 5, XAxisModifier: 0, TargetArea: true));
                 }
 
-                // 挂载轻量 v2 绝本剧本原语脚本以在真实管线内生成多阶段路径、槽位归位虚线、连线距离带、回返锚点与冲刺窗。
-                scriptBridge.BindChoreographyScript(new SimulatorV2RadarChoreographyScript(9052UL, 9053UL), "sim-v2-radar.cs");
-
-                var arena = ArenaBounds.CreateCircle(Vector2.Zero, 18f);
-                coordinator.SetActiveFlowContext(in arena, activeManifest: null);
                 session.World.SetEncounter(new EncounterSnapshot
                 {
                     DutyState = DutyState.InProgress,
@@ -1002,34 +945,18 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                     castLocation: new Vector3(1.5f, 0f, 3.5f),
                     castRotation: 0f);
 
-                // 通过 UI 浮岛开关开启 2D 战术雷达。
-                var radarSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-radar-switch");
+                // 通过 UI 开关开启 2D 战术雷达。
+                var radarSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.radar_enabled"));
                 radarSwitch.ExpectChecked(false);
                 radarSwitch.Click();
-                Require(trust.Radar.Enabled, "Trust Radar.Enabled did not turn on after switch click");
+                Require(mechanics.Radar.Enabled, "Mechanics.Radar.Enabled did not turn on after switch click");
 
-                // 推进模拟帧让 TrustCombatCoordinator 驱动 v2 后台求解线程发布多阶段轨迹与雷达遥测快照。
-                var waitDeadline = Environment.TickCount64 + 1_500L;
-                for (var tick = 0; tick < 12; tick++)
-                {
-                    session.AdvanceWorld(ticks: 1, stepMs: 50);
-                    session.StepFrame(2);
-                    if (coordinator.LastCommittedGeneration > 0 || Environment.TickCount64 >= waitDeadline)
-                        break;
-                    Thread.Sleep(5);
-                }
+                session.AdvanceWorld(ticks: 3, stepMs: 50);
+                session.StepFrame(6);
 
-                session.AdvanceWorld(ticks: 2, stepMs: 50);
-                session.StepFrame(4);
-
-                Require(coordinator.TryGetSnapshot(out var liveSnap), "Expected TrustCombatCoordinator to publish a live radar snapshot");
-                Require(liveSnap.AreaKind == RadarAreaKind.BossArena, $"Expected BossArena snapshot, got {liveSnap.AreaKind}");
+                Require(coordinator.TryGetSnapshot(out var liveSnap), "Expected MechanicsCoordinator to publish a live radar snapshot");
                 Require(liveSnap.HazardCount >= 1, $"Expected >= 1 radar hazard from boss cast, got {liveSnap.HazardCount}");
-                Require(liveSnap.AllyCount >= 2, $"Expected >= 2 radar allies, got {liveSnap.AllyCount}");
-                Require(liveSnap.Stats.AsyncSolverActive, "Expected v2 AsyncSolverActive on live radar snapshot");
-                Require(liveSnap.TetherLinkCount >= 1, $"Expected >= 1 radar tether link, got {liveSnap.TetherLinkCount}");
-                Require(liveSnap.StageWaypointCount >= 2, $"Expected >= 2 multi-stage radar waypoints, got {liveSnap.StageWaypointCount}");
-                Require(liveSnap.Plan.HasReturnAnchor, "Expected Return anchor marker on live radar snapshot");
+                Require(liveSnap.EntityCount >= 2, $"Expected >= 2 radar entities, got {liveSnap.EntityCount}");
 
                 var radarWinSnap = session.RequireWindow(RadarWin);
                 Require(radarWinSnap.Visible && radarWinSnap.Size.X >= 180f && radarWinSnap.Size.Y >= 180f,
@@ -1038,69 +965,38 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.ArrangeWindow(RadarWin, 1000f, 80f, 320f, 344f);
                 session.Input.MoveMouse(new Vector2(1400f, 880f));
                 session.StepFrame(8);
-                session.CaptureWindow(RadarWin, "05e_trust_radar_overlay.png");
+                session.CaptureWindow(RadarWin, "05e_mechanics_radar_overlay.png");
 
-                // 验证雷达朝向切换、走廊墙体、队友矢量与 3D 贴地开关交互无异常。
-                var orientCombo = session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("trust.radar_orientation"));
-                orientCombo.SelectCombo(App.Loc(TrustRadarLocKeys.OrientationCamera));
-                Require(trust.Radar.Orientation == RadarOrientationMode.CameraUp, "Radar orientation did not switch to CameraUp");
+                // 验证雷达朝向切换交互无异常。
+                var cameraUpBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.radar_camera_up"));
+                cameraUpBox.Click();
+                Require(mechanics.Radar.Orientation == RadarOrientationMode.CameraUp, "Radar orientation did not switch to CameraUp");
                 session.StepFrame(3);
-                orientCombo.SelectCombo(App.Loc(TrustRadarLocKeys.OrientationNorth));
-                Require(trust.Radar.Orientation == RadarOrientationMode.NorthUp, "Radar orientation did not switch back to NorthUp");
+                cameraUpBox.Click();
+                Require(mechanics.Radar.Orientation == RadarOrientationMode.NorthUp, "Radar orientation did not switch back to NorthUp");
 
-                var wallsBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.radar_corridor_walls"));
-                wallsBox.Click();
-                Require(trust.Radar.ShowCorridorWalls == !initialShowWalls, "ShowCorridorWalls did not flip");
-                wallsBox.Click();
-                Require(trust.Radar.ShowCorridorWalls == initialShowWalls, "ShowCorridorWalls did not restore");
-
-                var alliesBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.radar_ally_vectors"));
-                alliesBox.Click();
-                Require(trust.Radar.ShowAllyIntentVectors == !initialShowAllies, "ShowAllyIntentVectors did not flip");
-                alliesBox.Click();
-                Require(trust.Radar.ShowAllyIntentVectors == initialShowAllies, "ShowAllyIntentVectors did not restore");
-
-                var radar3dSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-radar-3d-switch");
-                radar3dSwitch.Click();
-                Require(trust.Radar.ShowWorld3DOverlay == !initial3D, "ShowWorld3DOverlay did not flip");
-                session.StepFrame(2);
-                radar3dSwitch.Click();
-                Require(trust.Radar.ShowWorld3DOverlay == initial3D, "ShowWorld3DOverlay did not restore");
-
-                // 空态渲染验证：解绑剧本并清空敌方读条与 Boss 场地，切换至走廊空态并确认零异常渲染。
-                scriptBridge.BindChoreographyScript(null);
-                coordinator.InvalidateAsyncEpoch();
-                var unbounded = ArenaBounds.CreateUnbounded();
-                coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
+                // 空态渲染验证：清空敌方与小队，确认零异常渲染。
                 session.World.SetEntities([]);
                 session.World.SetParty([]);
                 session.AdvanceWorld(ticks: 2, stepMs: 50);
                 session.StepFrame(4);
-                Require(session.RequireWindow(RadarWin).Visible, "2D tactical radar should render cleanly in empty corridor state");
+                Require(session.RequireWindow(RadarWin).Visible, "2D tactical radar should render cleanly in empty state");
 
                 // 关闭雷达开关并确认独立浮窗彻底消失、状态恢复干净。
                 radarSwitch.Click();
-                Require(!trust.Radar.Enabled, "Trust Radar.Enabled did not turn off after second switch click");
+                Require(!mechanics.Radar.Enabled, "Mechanics.Radar.Enabled did not turn off after second switch click");
                 session.StepFrame(4);
                 Require(session.TryFindWindow(RadarWin) is not { Visible: true }, "2D tactical radar window should close cleanly when disabled");
             }
             finally
             {
-                scriptBridge.BindChoreographyScript(null);
-                trust.Radar.Enabled = false;
-                trust.Radar.Orientation = initialOrientation;
-                trust.Radar.ShowCorridorWalls = initialShowWalls;
-                trust.Radar.ShowAllyIntentVectors = initialShowAllies;
-                trust.Radar.ShowWorld3DOverlay = initial3D;
-                trust.AsyncSolverEnabled = initialAsyncSolver;
-                trust.ActiveStrategyProfileId = initialStrategyId;
-                trust.NetworkLatencyCapMs = initialLatencyCap;
-                trust.AutoSprintEnabled = initialAutoSprint;
-                trust.SprintReservationEnabled = initialSprintReserve;
-                var unbounded = ArenaBounds.CreateUnbounded();
-                coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
-                coordinator.InvalidateAsyncEpoch();
-                coordinator.SyncActiveSamplingSuppression();
+                dutyFlow.Enabled = initialDutyFlowEnabled;
+                mechanics.Enabled = initialEnabled;
+                mechanics.AsyncSolverEnabled = initialAsyncSolver;
+                mechanics.AutoSprintEnabled = initialAutoSprint;
+                mechanics.Radar.Enabled = false;
+                mechanics.Radar.Orientation = initialOrientation;
+                coordinator.InvalidateEpoch();
                 session.World.SetEncounter(savedEncounter);
                 session.World.SetPlayer(savedPlayer);
                 session.World.SetEntities(savedEntities);
@@ -1109,8 +1005,6 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.StepFrame(2);
             }
 
-            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-0").Click();
-            session.StepFrame(4);
             session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
             session.StepFrame(2);
         });
@@ -1203,73 +1097,5 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
     {
         if (!condition)
             throw new InvalidOperationException(message);
-    }
-
-    private sealed class SimulatorV2RadarChoreographyScript(ulong tankId, ulong healerId) : ITrustChoreographyScript
-    {
-        public void EmitChoreography(in CombatFrame frame, string activePhaseId, ITrustChoreographySink sink)
-        {
-            var nowSec = frame.Header.SampledAtMs / 1000f;
-            ReadOnlySpan<ChoreographySlotCandidate> slots =
-            [
-                new ChoreographySlotCandidate { SlotIndex = 0, AnchorXZ = new Vector2(-8f, 4f), PreferredPosition = PartyPosition.D4 },
-                new ChoreographySlotCandidate { SlotIndex = 1, AnchorXZ = new Vector2(0f, -10f), PreferredPosition = PartyPosition.MT },
-                new ChoreographySlotCandidate { SlotIndex = 2, AnchorXZ = new Vector2(8f, 6f), PreferredPosition = PartyPosition.H1 }
-            ];
-            sink.SubmitSlotAssignment(SlotAssignmentRule.Create(9101u, 0, nowSec, nowSec + 3.0f, SlotAssignmentMode.PriorityQueue, slots));
-
-            // 两条连线距离带：一条正常（绿），一条违规（红），全面检验 2D 雷达 Channel 2 渲染。
-            sink.SubmitCoupledBand(new CoupledBandConstraint
-            {
-                RuleId = 9102u,
-                StageIndex = 0,
-                Kind = CoupledConstraintKind.DistanceBand,
-                EntityAId = frame.Player.ObjectId,
-                EntityBId = tankId,
-                ActivateAtSec = nowSec,
-                ResolveAtSec = nowSec + 4.0f,
-                MinDistanceYalms = 6f,
-                MaxDistanceYalms = 14f
-            });
-            sink.SubmitCoupledBand(new CoupledBandConstraint
-            {
-                RuleId = 9103u,
-                StageIndex = 0,
-                Kind = CoupledConstraintKind.DistanceBand,
-                EntityAId = frame.Player.ObjectId,
-                EntityBId = healerId,
-                ActivateAtSec = nowSec,
-                ResolveAtSec = nowSec + 4.0f,
-                MinDistanceYalms = 12f,
-                MaxDistanceYalms = 20f
-            });
-
-            // 3 阶段路径 + 回返锚点 + 冲刺硬窗，检验 Channel 3 编号徽章 1→2→3、回返锚点与冲刺触发图标。
-            sink.SubmitTemporalAnchor(new TemporalAnchorConstraint
-            {
-                RuleId = 9104u,
-                PlacementStageIndex = 0,
-                ReturnStageIndex = 2,
-                OwnerEntityId = frame.Player.ObjectId,
-                PlaceAtSec = nowSec + 2.5f,
-                StunAtSec = nowSec + 7.5f,
-                ReturnAtSec = nowSec + 8.0f,
-                HasRecordedAnchor = true,
-                RecordedAnchorXZ = new Vector2(-8f, 4f),
-                RequireBackwardIntersection = true
-            });
-            sink.SubmitSprintWindow(new SprintWindowDeclaration
-            {
-                RuleId = 9105u,
-                StageIndex = 1,
-                Tag = TimelineSprintReservationAdvisor.MandatorySprintTag,
-                Priority = SprintDirectivePriority.MandatoryHard,
-                WindowStartSec = nowSec + 3.0f,
-                WindowEndSec = nowSec + 6.0f,
-                DeadlineSec = nowSec + 6.0f,
-                MinDistanceYalms = 18f,
-                IsMandatory = true
-            });
-        }
     }
 }

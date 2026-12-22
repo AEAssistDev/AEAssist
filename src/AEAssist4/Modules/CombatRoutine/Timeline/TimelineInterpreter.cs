@@ -2,7 +2,7 @@ using System.Globalization;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -103,6 +103,9 @@ public sealed partial class TimelineInterpreter(
     private bool _dynamicHoldPhaseBound;
     private int _dynamicHoldEntryTransitionCount;
 
+    // 单局专属跨阶段黑板（归属本解释器实例，随 RunGeneration 变更原子清空）。
+    private readonly TimelineBlackboard _blackboard = new();
+
     private readonly EncounterPhaseTracker _phaseTracker = new();
     private bool _preAdvancedPhaseValid;
     private long _preAdvancedPhaseAtMs;
@@ -152,6 +155,12 @@ public sealed partial class TimelineInterpreter(
 
     /// <summary>当前 run 的 generation：随 <see cref="ResetRun"/> 递增，供 <see cref="RotationFactStore"/> 隔离跨战斗命名事实。</summary>
     public long RunGeneration => _runGeneration;
+
+    /// <summary>本解释器专属的单局跨阶段黑板读写面（随 <see cref="RunGeneration"/> 变更原子清空）。</summary>
+    public ITimelineBlackboard Blackboard => _blackboard;
+
+    /// <summary>本解释器专属的单局跨阶段黑板只读视图（供职业时间轴脚本消费）。</summary>
+    public ITimelineBlackboardRead BlackboardReadView => _blackboard;
 
     /// <summary>本帧是否存在由脚本/时间轴持有的爆发暂缓（动态 <c>HoldBurst</c> 租约或静态阶段禁止爆发窗）。</summary>
     public bool ScopeHoldsBurst { get; private set; }
@@ -465,6 +474,7 @@ public sealed partial class TimelineInterpreter(
             return true;
         }
 
+        encounterSensorHost?.AttachBlackboard(_blackboard);
         encounterSensorHost?.SyncRun(_runGeneration, _variableValues);
         {
             var prePhaseState = _phaseTracker.CurrentState;
@@ -509,6 +519,8 @@ public sealed partial class TimelineInterpreter(
             if (_running)
             {
                 ResetRun("out_of_combat");
+                scriptHost?.AttachBlackboard(_blackboard);
+                encounterSensorHost?.AttachBlackboard(_blackboard);
                 scriptHost?.SyncRun(_runGeneration);
                 encounterSensorHost?.SyncRun(_runGeneration, _variableValues);
             }
@@ -524,6 +536,8 @@ public sealed partial class TimelineInterpreter(
         _lastRuntimeSessionId = frame.Header.RuntimeSessionId;
         _running = true;
 
+        scriptHost?.AttachBlackboard(_blackboard);
+        encounterSensorHost?.AttachBlackboard(_blackboard);
         scriptHost?.SyncRun(_runGeneration);
         encounterSensorHost?.SyncRun(_runGeneration, _variableValues);
 
@@ -837,6 +851,7 @@ public sealed partial class TimelineInterpreter(
         var prevPhaseId = _phaseTracker.CurrentState.PhaseId;
         var prevTransitionCount = _lastObservedTransitionCount;
         _runGeneration++;
+        _blackboard.Reset(_runGeneration);
         ScopeHoldsBurst = false;
         BurstState = TimelineBurstState.Empty;
         Confirmations = ScopeTimeouts = PhaseBoundScopeExits = UnconfirmedCommands = UndecidableConfirmations = 0;

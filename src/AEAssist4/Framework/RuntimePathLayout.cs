@@ -1,7 +1,7 @@
 namespace AEAssist4.Framework;
 
 /// <summary>
-/// 宿主运行时路径布局：统一解析 Core、Resources、ACR、TimelineSkills、Timelines 与 Log 目录，
+/// 宿主运行时路径布局：统一解析 Core、Resources、ACR、TimelineSkills、Timelines、Duties 与 Log 目录，
 /// 以 Loader 所在运行时根目录为锚点，区分只读程序/云端同步目录与运行期生成目录，避免各模块重复拼接。
 /// </summary>
 public sealed record RuntimePathLayout(
@@ -11,8 +11,30 @@ public sealed record RuntimePathLayout(
     string AcrRootDirectory,
     string TimelineSkillsDirectory,
     string TimelinesDirectory,
-    string LogDirectory)
+    string LogDirectory,
+    string DutiesDirectory)
 {
+    /// <summary>兼容旧版 7 参数构造：自动按运行时根目录解析 <see cref="DutiesDirectory"/>。</summary>
+    public RuntimePathLayout(
+        string RuntimeRoot,
+        string CoreDirectory,
+        string ResourcesDirectory,
+        string AcrRootDirectory,
+        string TimelineSkillsDirectory,
+        string TimelinesDirectory,
+        string LogDirectory)
+        : this(
+            RuntimeRoot,
+            CoreDirectory,
+            ResourcesDirectory,
+            AcrRootDirectory,
+            TimelineSkillsDirectory,
+            TimelinesDirectory,
+            LogDirectory,
+            ResolveDutiesDirectory(RuntimeRoot))
+    {
+    }
+
     /// <summary>按显式运行时根目录、Loader 所在目录与插件配置目录解析统一路径布局。</summary>
     public static RuntimePathLayout Resolve(
         string? explicitRuntimeRoot,
@@ -32,6 +54,7 @@ public sealed record RuntimePathLayout(
         var timelineSkillsDirectory = ResolveTimelineSkillsDirectory(runtimeRoot);
         var timelinesDirectory = ResolveTimelinesDirectory(runtimeRoot, pluginConfigDirectory);
         var logDirectory = ResolveLogDirectory(runtimeRoot);
+        var dutiesDirectory = ResolveDutiesDirectory(runtimeRoot);
 
         return new RuntimePathLayout(
             runtimeRoot,
@@ -40,7 +63,47 @@ public sealed record RuntimePathLayout(
             acrRootDirectory,
             timelineSkillsDirectory,
             timelinesDirectory,
-            logDirectory);
+            logDirectory,
+            dutiesDirectory);
+    }
+
+    /// <summary>
+    /// 解析 Duties 数据目录：优先取运行时根目录下的 <c>Duties</c>，
+    /// 其次识别 <c>Output/&lt;Cfg&gt;/</c> 开发布局兄弟目录；若位于源码仓库开发输出目录且存在 <c>data/duties</c>，
+    /// 则回退到仓库内的 <c>data/duties</c>（规则须与 Loader 侧 <c>RuntimeLayout.ResolveDutiesDirectory</c> 逐条一致）。
+    /// </summary>
+    public static string ResolveDutiesDirectory(string runtimeRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeRoot);
+
+        var normalized = NormalizeDirectoryPath(Path.GetFullPath(runtimeRoot));
+        var direct = Path.Combine(normalized, "Duties");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var parent = Directory.GetParent(normalized);
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+        {
+            var devSibling = Path.Combine(parent.FullName, "Duties");
+            if (Directory.Exists(devSibling))
+                return devSibling;
+
+            var outputDir = parent.Parent;
+            var repoRoot = outputDir?.Parent;
+            if (outputDir is not null
+                && string.Equals(outputDir.Name, "Output", StringComparison.OrdinalIgnoreCase)
+                && repoRoot is not null
+                && File.Exists(Path.Combine(repoRoot.FullName, "AEAssist4.sln")))
+            {
+                var repoDuties = Path.Combine(repoRoot.FullName, "data", "duties");
+                if (Directory.Exists(repoDuties))
+                    return repoDuties;
+            }
+
+            return devSibling;
+        }
+
+        return direct;
     }
 
     /// <summary>

@@ -3,11 +3,13 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
+using AEAssist4.DutyFlow;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Windows;
-using AEAssist4.Trust;
+using AEAssist4.Mechanics;
+using AEAssist4.Movement;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -36,13 +38,12 @@ internal sealed class HostCommandService : IDisposable
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly CombatLogToolsLauncher _logTools;
     private readonly RuntimePathLayout? _pathLayout;
-    private readonly TrustFrameUpdater? _trustFrameUpdater;
-    private readonly TrustCombatCoordinator? _trustCoordinator;
+    private readonly DutyFlowService? _dutyFlowService;
+    private readonly MechanicsCoordinator? _mechanicsCoordinator;
     private readonly DutyCycleOrchestrator? _dutyCycle;
-    private readonly DungeonFlowEngine? _flowEngine;
+    private readonly DutyFlowEngine? _flowEngine;
     private readonly MovementArbiter? _movementArbiter;
-    private readonly TrustEncounterHost? _trustEncounterHost;
-    private readonly StrategyProfileCatalog? _strategyCatalog;
+    private readonly EncounterHost? _encounterHost;
     private bool _registered;
     private bool _disposed;
 
@@ -57,13 +58,12 @@ internal sealed class HostCommandService : IDisposable
         IDalamudPluginInterface pluginInterface,
         CombatLogToolsLauncher logTools,
         RuntimePathLayout? pathLayout = null,
-        TrustFrameUpdater? trustFrameUpdater = null,
-        TrustCombatCoordinator? trustCoordinator = null,
+        DutyFlowService? dutyFlowService = null,
+        MechanicsCoordinator? mechanicsCoordinator = null,
         DutyCycleOrchestrator? dutyCycle = null,
-        DungeonFlowEngine? flowEngine = null,
+        DutyFlowEngine? flowEngine = null,
         MovementArbiter? movementArbiter = null,
-        TrustEncounterHost? trustEncounterHost = null,
-        StrategyProfileCatalog? strategyCatalog = null)
+        EncounterHost? encounterHost = null)
     {
         _commandManager = commandManager;
         _chatGui = chatGui;
@@ -75,13 +75,12 @@ internal sealed class HostCommandService : IDisposable
         _pluginInterface = pluginInterface;
         _logTools = logTools;
         _pathLayout = pathLayout;
-        _trustFrameUpdater = trustFrameUpdater;
-        _trustCoordinator = trustCoordinator;
+        _dutyFlowService = dutyFlowService;
+        _mechanicsCoordinator = mechanicsCoordinator;
         _dutyCycle = dutyCycle;
         _flowEngine = flowEngine;
         _movementArbiter = movementArbiter;
-        _trustEncounterHost = trustEncounterHost;
-        _strategyCatalog = strategyCatalog;
+        _encounterHost = encounterHost;
     }
 
     /// <summary>向 Dalamud 命令管理器注册宿主命令。</summary>
@@ -238,12 +237,14 @@ internal sealed class HostCommandService : IDisposable
 
     private void HandleTrustCommand(ReadOnlySpan<string> args)
     {
-        var settings = _configuration.Trust ??= new TrustSettings();
-        settings.Normalize();
+        var mechSettings = _configuration.Mechanics ??= new MechanicsSettings();
+        var flowSettings = _configuration.DutyFlow ??= new DutyFlowSettings();
+        mechSettings.Normalize();
+        flowSettings.Normalize();
 
         if (args.Length == 0 || (args.Length == 1 && string.Equals(args[0], "status", StringComparison.OrdinalIgnoreCase)))
         {
-            PrintTrustStatus(settings);
+            PrintTrustStatus(mechSettings, flowSettings);
             return;
         }
 
@@ -252,18 +253,14 @@ internal sealed class HostCommandService : IDisposable
             || string.Equals(action, "start", StringComparison.OrdinalIgnoreCase)
             || string.Equals(action, "1", StringComparison.Ordinal)))
         {
-            if (_trustFrameUpdater is not null)
-            {
-                _trustFrameUpdater.StartCycle();
-            }
+            mechSettings.Enabled = true;
+            if (_dutyFlowService is not null)
+                _dutyFlowService.StartCycle();
             else
-            {
-                settings.Enabled = true;
-                _dutyCycle?.Start(settings.GetActiveRunPlan());
-                _trustCoordinator?.SyncActiveSamplingSuppression();
-            }
+                flowSettings.Enabled = true;
+
             _configuration.Save(_pluginInterface);
-            HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_enabled")); // 亲信战友与自动避险：已开启
+            HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_enabled")); // 副本流程与自动避险：已开启
             return;
         }
 
@@ -271,20 +268,21 @@ internal sealed class HostCommandService : IDisposable
             || string.Equals(action, "stop", StringComparison.OrdinalIgnoreCase)
             || string.Equals(action, "0", StringComparison.Ordinal)))
         {
-            if (_trustFrameUpdater is not null)
+            mechSettings.Enabled = false;
+            if (_dutyFlowService is not null)
             {
-                _trustFrameUpdater.StopCycle();
+                _dutyFlowService.StopCycle();
             }
             else
             {
-                settings.Enabled = false;
+                flowSettings.Enabled = false;
                 _dutyCycle?.Stop();
                 _flowEngine?.Stop();
                 _movementArbiter?.Reset();
-                _trustCoordinator?.SyncActiveSamplingSuppression();
             }
+
             _configuration.Save(_pluginInterface);
-            HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_disabled")); // 亲信战友与自动避险：已关闭
+            HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_disabled")); // 副本流程与自动避险：已关闭
             return;
         }
 
@@ -292,27 +290,18 @@ internal sealed class HostCommandService : IDisposable
         {
             bool nextRadar;
             if (args.Length == 1 || (args.Length == 2 && string.Equals(args[1], "toggle", StringComparison.OrdinalIgnoreCase)))
-            {
-                nextRadar = !settings.Radar.Enabled;
-            }
-            else if (args.Length == 2 && (string.Equals(args[1], "on", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(args[1], "1", StringComparison.Ordinal)))
-            {
+                nextRadar = !mechSettings.Radar.Enabled;
+            else if (args.Length == 2 && (string.Equals(args[1], "on", StringComparison.OrdinalIgnoreCase) || string.Equals(args[1], "1", StringComparison.Ordinal)))
                 nextRadar = true;
-            }
-            else if (args.Length == 2 && (string.Equals(args[1], "off", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(args[1], "0", StringComparison.Ordinal)))
-            {
+            else if (args.Length == 2 && (string.Equals(args[1], "off", StringComparison.OrdinalIgnoreCase) || string.Equals(args[1], "0", StringComparison.Ordinal)))
                 nextRadar = false;
-            }
             else
             {
                 PrintTrustUsage();
                 return;
             }
 
-            settings.Radar.Enabled = nextRadar;
-            _trustCoordinator?.SyncActiveSamplingSuppression();
+            mechSettings.Radar.Enabled = nextRadar;
             _configuration.Save(_pluginInterface);
             HostChatFormatter.Print(
                 _chatGui,
@@ -323,33 +312,24 @@ internal sealed class HostCommandService : IDisposable
         if (args.Length == 2 && string.Equals(action, "step", StringComparison.OrdinalIgnoreCase)
             && int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var stepIndex))
         {
-            if (_flowEngine is not null && _flowEngine.NavigateToStep(stepIndex))
-            {
-                HostChatFormatter.Print(
-                    _chatGui,
-                    _localization.Translate("command.trust_step_jumped", stepIndex, _flowEngine.TotalSteps)); // 已跳转至副本检查点
-            }
-            else
-            {
-                var total = _flowEngine?.TotalSteps ?? 0;
-                HostChatFormatter.PrintError(
-                    _chatGui,
-                    _localization.Translate("command.trust_step_failed", stepIndex, total)); // 无法跳转至目标检查点
-            }
+            var total = _flowEngine?.TotalNodes ?? 0;
+            HostChatFormatter.PrintError(
+                _chatGui,
+                _localization.Translate("command.trust_step_failed", stepIndex, total)); // 无法跳转至目标节点
             return;
         }
 
         if (string.Equals(action, "strat", StringComparison.OrdinalIgnoreCase)
             || string.Equals(action, "strategy", StringComparison.OrdinalIgnoreCase))
         {
-            HandleTrustStratCommand(settings, args[1..]);
+            HandleTrustStratCommand(mechSettings, args[1..]);
             return;
         }
 
         PrintTrustUsage();
     }
 
-    private void HandleTrustStratCommand(TrustSettings settings, ReadOnlySpan<string> args)
+    private void HandleTrustStratCommand(MechanicsSettings settings, ReadOnlySpan<string> args)
     {
         const string GlobalBuiltInList = "Game8, Moogle, WildUnified, NaPf";
 
@@ -359,26 +339,21 @@ internal sealed class HostCommandService : IDisposable
             return;
         }
 
-        if (_trustEncounterHost is { IsModuleActive: true, ActiveModule: { } activeModule }
-            && !string.IsNullOrWhiteSpace(_trustEncounterHost.ActiveModuleKey)
-            && activeModule.StrategyCatalog.HasStrategies)
+        var dutyKey = _encounterHost?.ActiveDutyKey;
+        if (!string.IsNullOrWhiteSpace(dutyKey) && _encounterHost is { ActiveStrategies.Profiles.Count: > 0 })
         {
-            var moduleKey = _trustEncounterHost.ActiveModuleKey!;
-            var catalog = activeModule.StrategyCatalog;
-            var presetIds = new string[catalog.Presets.Count];
-            for (var i = 0; i < catalog.Presets.Count; i++)
-                presetIds[i] = catalog.Presets[i].PresetId;
-            var availableList = presetIds.Length > 0 ? string.Join(", ", presetIds) : "default";
+            var profiles = _encounterHost.ActiveStrategies.Profiles;
+            var presetIds = new string[profiles.Count];
+            for (var i = 0; i < profiles.Count; i++)
+                presetIds[i] = profiles[i].StrategyId;
+            var availableList = string.Join(", ", presetIds);
 
             if (args.Length == 0)
             {
-                var current = activeModule.ActiveStrategy;
-                var currentLabel = string.Equals(current.ActivePresetDisplayCode, current.ActivePresetId, StringComparison.OrdinalIgnoreCase)
-                    ? current.ActivePresetId
-                    : $"{current.ActivePresetDisplayCode} ({current.ActivePresetId})";
+                var current = settings.GetEffectiveSelection(dutyKey).StrategyId;
                 HostChatFormatter.Print(
                     _chatGui,
-                    _localization.Translate("command.trust_strat_current", moduleKey, currentLabel, availableList)); // 当前副本攻略状态
+                    _localization.Translate("command.trust_strat_current", dutyKey, current, availableList)); // 当前副本攻略状态
                 return;
             }
 
@@ -386,32 +361,41 @@ internal sealed class HostCommandService : IDisposable
             if (string.Equals(target, "reset", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(target, "default", StringComparison.OrdinalIgnoreCase))
             {
-                settings.ResetEncounterStrategy(moduleKey);
-                activeModule.ApplyStrategySelection(null);
-                _trustCoordinator?.InvalidateAsyncEpoch();
+                settings.ResetEncounterStrategy(dutyKey);
+                _mechanicsCoordinator?.InvalidateEpoch();
                 _configuration.Save(_pluginInterface);
                 HostChatFormatter.Print(
                     _chatGui,
-                    _localization.Translate("command.trust_strat_reset", moduleKey, activeModule.ActiveStrategy.ActivePresetId)); // 已恢复默认副本攻略
+                    _localization.Translate("command.trust_strat_reset", dutyKey, settings.ActiveStrategyProfileId)); // 已恢复默认副本攻略
                 return;
             }
 
-            if (!catalog.TryGetPreset(target, out var preset))
+            var matched = false;
+            for (var i = 0; i < profiles.Count; i++)
+            {
+                if (string.Equals(profiles[i].StrategyId, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    target = profiles[i].StrategyId;
+                    matched = true;
+                    break;
+                }
+            }
+
+            if (!matched)
             {
                 HostChatFormatter.PrintError(
                     _chatGui,
-                    _localization.Translate("command.trust_strat_unknown", target, moduleKey, availableList)); // 未知攻略预设
+                    _localization.Translate("command.trust_strat_unknown", target, dutyKey, availableList)); // 未知攻略预设
                 return;
             }
 
-            var selection = settings.GetOrCreateEncounterSelection(moduleKey);
-            selection.PresetId = preset.PresetId;
-            activeModule.ApplyStrategySelection(selection);
-            _trustCoordinator?.InvalidateAsyncEpoch();
+            var selection = settings.GetOrCreateEncounterSelection(dutyKey);
+            selection.StrategyId = target;
+            _mechanicsCoordinator?.InvalidateEpoch();
             _configuration.Save(_pluginInterface);
             HostChatFormatter.Print(
                 _chatGui,
-                _localization.Translate("command.trust_strat_switched", moduleKey, preset.DisplayCode, preset.PresetId)); // 已切换当前副本攻略
+                _localization.Translate("command.trust_strat_switched", dutyKey, target, target)); // 已切换当前副本攻略
             return;
         }
 
@@ -427,9 +411,8 @@ internal sealed class HostCommandService : IDisposable
         if (string.Equals(globalArg, "reset", StringComparison.OrdinalIgnoreCase)
             || string.Equals(globalArg, "default", StringComparison.OrdinalIgnoreCase))
         {
-            settings.ActiveStrategyProfileId = TrustSettings.StrategyProfileGame8;
-            _strategyCatalog?.SelectPreset(StrategyPresetKind.Game8);
-            _trustCoordinator?.InvalidateAsyncEpoch();
+            settings.ActiveStrategyProfileId = MechanicsSettings.StrategyProfileGame8;
+            _mechanicsCoordinator?.InvalidateEpoch();
             _configuration.Save(_pluginInterface);
             HostChatFormatter.Print(
                 _chatGui,
@@ -437,36 +420,27 @@ internal sealed class HostCommandService : IDisposable
             return;
         }
 
-        if (TrustSettings.TryParseBuiltInPreset(globalArg, out var builtInPreset))
-        {
-            settings.ActiveStrategyProfileId = TrustSettings.NormalizeStrategyProfileId(globalArg);
-            _strategyCatalog?.SelectPreset(builtInPreset);
-            _trustCoordinator?.InvalidateAsyncEpoch();
-            _configuration.Save(_pluginInterface);
-            HostChatFormatter.Print(
-                _chatGui,
-                _localization.Translate("command.trust_strat_global_switched", settings.ActiveStrategyProfileId)); // 已切换全局攻略
-            return;
-        }
-
-        HostChatFormatter.PrintError(
+        settings.ActiveStrategyProfileId = MechanicsSettings.NormalizeStrategyProfileId(globalArg);
+        _mechanicsCoordinator?.InvalidateEpoch();
+        _configuration.Save(_pluginInterface);
+        HostChatFormatter.Print(
             _chatGui,
-            _localization.Translate("command.trust_strat_unknown", globalArg, "global", GlobalBuiltInList)); // 未知攻略预设
+            _localization.Translate("command.trust_strat_global_switched", settings.ActiveStrategyProfileId)); // 已切换全局攻略
     }
 
-    private void PrintTrustStatus(TrustSettings settings)
+    private void PrintTrustStatus(MechanicsSettings mechSettings, DutyFlowSettings flowSettings)
     {
-        var enabledText = settings.Enabled ? "ON" : "OFF";
-        var radarText = settings.Radar.Enabled ? "ON" : "OFF";
+        var enabledText = mechSettings.Enabled || flowSettings.Enabled ? "ON" : "OFF";
+        var radarText = mechSettings.Radar.Enabled ? "ON" : "OFF";
         var cycleState = _dutyCycle?.State.ToString() ?? "Stopped";
         var owner = _movementArbiter?.Owner.ToString() ?? "None";
-        var mode = _trustCoordinator?.LastPartyMode.ToString() ?? nameof(PartyPlayMode.HumanPartyMode);
-        var stepText = _flowEngine is { TotalSteps: > 0 }
-            ? string.Create(CultureInfo.InvariantCulture, $"{_flowEngine.CurrentStepIndex}/{_flowEngine.TotalSteps}")
+        var mode = mechSettings.Coop.ForceHumanPartyMode ? "Human" : "Auto";
+        var stepText = _flowEngine is { TotalNodes: > 0 }
+            ? string.Create(CultureInfo.InvariantCulture, $"{_flowEngine.CurrentNodeIndex}/{_flowEngine.TotalNodes}")
             : "0/0";
         HostChatFormatter.Print(
             _chatGui,
-            _localization.Translate("command.trust_status", enabledText, radarText, mode, cycleState, stepText, owner)); // 亲信战友运行状态摘要
+            _localization.Translate("command.trust_status", enabledText, radarText, mode, cycleState, stepText, owner)); // 机制避险与流程状态摘要
     }
 
     private void PrintTrustUsage() =>

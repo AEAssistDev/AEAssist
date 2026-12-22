@@ -210,7 +210,16 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                     && (snapshot.IsHostile == true || (npc.StatusFlags & StatusFlags.Hostile) != 0))
                     _engagedBossThisFrame = true;
 
-                if (snapshot.Category == CombatEntityCategory.Hostile
+                // 不可选中的非玩家 BattleNpc（隐形机制助手/场外龙/分身等）可能因攻击探针失败被分类为 Friendly，
+                // 但非小队所有的读条仍须纳入敌方读条差分，避免 DiffEnemyCasts 与机制感知全盲。
+                var isHostileOrHelperBattleNpc = snapshot.Category == CombatEntityCategory.Hostile
+                    || (snapshot.Category != CombatEntityCategory.PartyMember
+                        && obj.ObjectKind == ObjectKind.BattleNpc
+                        && (!obj.IsTargetable
+                            || (obj is IBattleChara battleNpc && (battleNpc.StatusFlags & StatusFlags.Hostile) != 0))
+                        && !ContainsPartyMember(activePartyIds, obj.OwnerId));
+
+                if (isHostileOrHelperBattleNpc
                     && snapshot.ObjectId is > 0 and not 0xE0000000
                     && snapshot.IsCasting == true
                     && snapshot.CastActionId is > 0 and var castActionId)
@@ -1264,6 +1273,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             return CombatEntityCategory.PartyMember;
 
         // 战斗 NPC 由客户端的技能目标兼容性分类，训练假人单独保留。
+        // 不可选中/辅助施法者保持 Friendly 以免污染选敌与目标列表，其读条事件已在本文件帧采集循环中保留给 DiffEnemyCasts。
         if (gameObject.ObjectKind == ObjectKind.BattleNpc)
             return isDummy || target.CanAttackBattleNpc(gameObject)
                 ? CombatEntityCategory.Hostile

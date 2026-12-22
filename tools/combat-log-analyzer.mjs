@@ -11,7 +11,7 @@ import { inflateRawSync } from 'node:zlib'
 
 const LEVELS = ['dbg', 'inf', 'wrn', 'err']
 const LEVEL_RANK = { dbg: 0, inf: 1, wrn: 2, err: 3 }
-const CATEGORIES = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr', 'trust']
+const CATEGORIES = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr', 'trust', 'mechanics']
 
 const DEFAULT_GAME_SNAPSHOT_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'game-facts-snapshot.json')
 
@@ -869,6 +869,7 @@ export function buildTrustAnalysis(events) {
   const blackboardKeyCounts = {}
   const blackboardSamples = []
   let blackboardWriteCount = 0
+  let blackboardResetCount = 0
   let slotAssignCount = 0
   const slotRebinds = []
   let movePlanCount = 0
@@ -879,14 +880,17 @@ export function buildTrustAnalysis(events) {
   let eventCount = 0
 
   for (const ev of events) {
-    const isTrust = ev.cat === 'trust' || (typeof ev.ev === 'string' && ev.ev.startsWith('trust.'))
+    const isTrust = ev.cat === 'trust'
+      || ev.cat === 'mechanics'
+      || (typeof ev.ev === 'string' && (ev.ev.startsWith('trust.') || ev.ev.startsWith('enc.bb.') || ev.ev.startsWith('mechanics.')))
     if (!isTrust)
       continue
     eventCount++
     const d = ev.d ?? {}
 
     switch (ev.ev) {
-      case 'trust.load': {
+      case 'trust.load':
+      case 'mechanics.load': {
         const elapsedMs = typeof d.elapsedMs === 'number' && Number.isFinite(d.elapsedMs) ? d.elapsedMs : 0
         const ok = d.ok !== false && ev.lvl !== 'err' && ev.lvl !== 'wrn'
         loads.push({
@@ -901,7 +905,8 @@ export function buildTrustAnalysis(events) {
         })
         break
       }
-      case 'trust.compile': {
+      case 'trust.compile':
+      case 'mechanics.compile': {
         const elapsedMs = typeof d.elapsedMs === 'number' && Number.isFinite(d.elapsedMs) ? d.elapsedMs : 0
         const ok = d.ok !== false && ev.lvl !== 'err'
         compiles.push({
@@ -928,7 +933,8 @@ export function buildTrustAnalysis(events) {
         })
         break
       }
-      case 'trust.phase': {
+      case 'trust.phase':
+      case 'mechanics.phase': {
         phaseTransitions.push({
           seq: ev.seq ?? null,
           t: ev.t ?? 0,
@@ -939,7 +945,8 @@ export function buildTrustAnalysis(events) {
         })
         break
       }
-      case 'trust.bb.write': {
+      case 'trust.bb.write':
+      case 'enc.bb.write': {
         blackboardWriteCount++
         const key = String(d.key ?? '(unnamed)')
         blackboardKeyCounts[key] = (blackboardKeyCounts[key] ?? 0) + 1
@@ -957,11 +964,18 @@ export function buildTrustAnalysis(events) {
         }
         break
       }
-      case 'trust.slot.assign': {
+      case 'trust.bb.reset':
+      case 'enc.bb.reset': {
+        blackboardResetCount++
+        break
+      }
+      case 'trust.slot.assign':
+      case 'mechanics.slot.assign': {
         slotAssignCount++
         break
       }
-      case 'trust.slot.rebind': {
+      case 'trust.slot.rebind':
+      case 'mechanics.slot.rebind': {
         slotRebinds.push({
           seq: ev.seq ?? null,
           t: ev.t ?? 0,
@@ -974,15 +988,18 @@ export function buildTrustAnalysis(events) {
         })
         break
       }
-      case 'trust.move.plan': {
+      case 'trust.move.plan':
+      case 'mechanics.move.plan': {
         movePlanCount++
         break
       }
-      case 'trust.sprint.plan': {
+      case 'trust.sprint.plan':
+      case 'mechanics.sprint.plan': {
         sprintPlanCount++
         break
       }
-      case 'trust.guard.fallback': {
+      case 'trust.guard.fallback':
+      case 'mechanics.guard.fallback': {
         guardFallbacks.push({
           seq: ev.seq ?? null,
           t: ev.t ?? 0,
@@ -995,7 +1012,8 @@ export function buildTrustAnalysis(events) {
         })
         break
       }
-      case 'trust.hit.unplanned': {
+      case 'trust.hit.unplanned':
+      case 'mechanics.hit.unplanned': {
         const actionId = Number(d.actionId ?? 0)
         const actionName = d.actionName ?? (actionId > 0 ? `Action#${actionId}` : 'UnknownAction')
         const damage = typeof d.damage === 'number' && Number.isFinite(d.damage) ? d.damage : 0
@@ -1105,6 +1123,7 @@ export function buildTrustAnalysis(events) {
     },
     blackboard: {
       writeCount: blackboardWriteCount,
+      resetCount: blackboardResetCount,
       keyCounts: blackboardKeyCounts,
       samples: blackboardSamples,
     },
@@ -2267,7 +2286,7 @@ export function generateHtmlReport(fight) {
 <script>
 const DATA = JSON.parse(document.getElementById('combat-data').textContent);
 const LEVELS = ['dbg', 'inf', 'wrn', 'err'];
-const CATS = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr', 'trust'];
+const CATS = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr', 'trust', 'mechanics'];
 const state = {
   lvls: new Set(LEVELS),
   cats: new Set(CATS),
@@ -2446,7 +2465,7 @@ document.querySelectorAll('button[data-preset]').forEach(btn => btn.onclick = ()
   else if (p === 'warnerr') { state.lvls = new Set(['wrn', 'err']); state.cats = new Set(CATS); }
   else if (p === 'timeline') { state.lvls = new Set(LEVELS); state.cats = new Set(['combat', 'enc', 'job', 'req']); }
   else if (p === 'sched') { state.lvls = new Set(LEVELS); state.cats = new Set(['sched', 'plan', 'target']); }
-  else if (p === 'trust') { state.lvls = new Set(LEVELS); state.cats = new Set(['trust', 'enc']); }
+  else if (p === 'trust') { state.lvls = new Set(LEVELS); state.cats = new Set(['trust', 'mechanics', 'enc']); }
   state.page = 0;
   renderCheckboxes();
   renderEvents();

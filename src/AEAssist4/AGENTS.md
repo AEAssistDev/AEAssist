@@ -5,7 +5,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 ## 本目录顶层类型
 
 - `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`CoreDirectory`、`ResourcesDirectory`、`LogDirectory`，持有 Core 唯一的 `IFramework.Update` 订阅点。
-- `CoreEntry` — 装配模块、Debug RPC、`HostCommandService`、`UiFontHandles`（同步配置 `UiGlass`/`UiMouse`）、`HostWindowSwitchboard`、窗口与浮层，挂接 `App.Shutdown`；由 `RuntimePathLayout` 以 Loader 目录为锚解析运行目录、静态资源、`ACR/`、`TimelineSkills/`、`Timelines/` 与 `Log/`（开发布局日志落 `Output/<Cfg>/Log/<Role>`，生产布局落 `{RuntimeRoot}/Log`，并兼容旧 `{pluginConfigDir}/Timelines`）。加载后不自动打开 `MainWindow`。
+- `CoreEntry` — 装配模块、Debug RPC、`HostCommandService`、`UiFontHandles`（同步配置 `UiGlass`/`UiMouse`）、`HostWindowSwitchboard`、窗口与浮层，挂接 `App.Shutdown`；由 `RuntimePathLayout` 以 Loader 目录为锚解析运行目录、静态资源、`ACR/`、`TimelineSkills/`、`Timelines/`、`Duties/` 与 `Log/`（开发布局日志落 `Output/<Cfg>/Log/<Role>`，生产布局落 `{RuntimeRoot}/Log`，并兼容旧 `{pluginConfigDir}/Timelines`）。加载后不自动打开 `MainWindow`。
 - `IDalamudHost` — 宿主服务袋（含 `IGameInteropProvider`、`IDutyState` 等）。
 - `DalamudServiceHost` — `IDalamudHost` 实现；`UiBuilder` 由 `IDalamudPluginInterface` 派生，构造参数比 `IDalamudHost` 属性少 1 个，数量与顺序与 Loader `EntrySignature` 逐位一致。
 - `AssemblyInfo.cs` — 仅声明 `InternalsVisibleTo`（`AEAssist4.CombatRoutine.Tests`、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），无顶层类型。
@@ -21,7 +21,9 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
   - `CombatRoutine/` — ACR 宿主编排、调度、热键、时间轴与浮层，见 `Modules/CombatRoutine/AGENTS.md`。
   - `Actions/` — 框架共通技能（`ActionsModule`、`FrameworkActionDecision` / `FrameworkInterruptDecision` / `FrameworkRaiseDecision`）：按 RSR 风格分五类折叠卡片展示，统一自动盾姿（优先 `JobCatalog` 的 `IJobClient.TankStance`，回退基础职业盾姿表）、内丹、浴血、醒梦、速行、防击退（接入 BMR 预测）、打断、复活（含特殊迷宫探索多变复活，并对 ACR 声明的即刻让位）与四主属性爆发药配置。
   - `Automation/` — 新月岛辅助职业与特殊迷宫探索多变技能自动配置页（治疗/复活/铁壁/精神镖/锐眼追击）。
-  - `Trust/` — 亲信战友与副本自动化模块（`TrustModule`、`TrustModuleStartup`、`TrustCombatCoordinator`、`TrustFrameUpdater`、`TrustRadarOverlayRenderer`）：刷本循环与拓扑清单、宏观/微观运动仲裁、v2 双轨异步高精度联合规划与绝本多人编排、非阻塞疾跑与 63s 预留、SRD 协同及 2D 战术雷达，见 `Modules/Trust/AGENTS.md` 与 `docs/trust-module.md`。
+  - `Mechanics/` — 惰性机制避险宿主桥接（`MechanicsModule`、`MechanicsCoordinator`、`EncounterHost`、`AutoHazardSensor`、`MechanicsRadarOverlayRenderer`）：接 `AEAssist4.Mechanics` 纯库与 `data/duties/` 纯数据，未开启时零线程/零读盘/零工作区分配，见 `docs/mechanics-and-dutyflow.md`。
+  - `DutyFlow/` — 惰性纯 JSON 副本流程宿主桥接（`DutyFlowModule`、`DutyFlowService`、`DutyFlowPortAdapters`）：驱动 `AEAssist4.DutyFlow` 单一状态机，64 位 `GameObjectId` 实体与真实确认回调，见 `docs/mechanics-and-dutyflow.md`。
+  - `Movement/` — 统一运动仲裁薄层（`MovementArbiter`、`MacroNavexController`、`RollingPatchSampler`）：`UserManual > Mechanics > DutyFlow`，接 `IMemApiMovement`（原生 `RMIWalk` + `SetFacing`）。
   - `TargetSelector/` — 按场景自动选敌（副本固定 / FATE / 狩猎 / 深层迷宫 / 野外与住宅区训练假人）、通用排序与多套副本规则（`WindurstAlexander` / `MesoTerminal` / `MandragoraCrew` / `PilgrimsTraverse` / `TitanHardTargetRule`），见 `docs/target-selector.md`。
   - `OnlineData/` — 在线数据中心页面（同步状态、来源与 AoE 名单检索）。
   - `Integrations/` — 主窗口「插件联动」模块（`IntegrationsModule`，分「BossModReborn / IPC 与外部接口」两页签，集中管理 BossModReborn 联动配置、实时状态、无需配置的自动联动能力以及宿主/ACR 对外 IPC 接口说明）。
@@ -36,7 +38,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 
 ## 每帧管线
 
-- 实现 `IFrameworkUpdate`，`Priority` 取 `Config/UpdatePriorities.cs`：0 `SyncContextDrain`、`1 Timer`、`3 MemApiActionTracking`、`5 CombatRoutine`、`6 ModuleUpdate`、`7 OverlayLayoutFlush`、`8 DtrBar`、`9 WaymarkPeerDiscovery`、`10 TrustFrameUpdate`（2/4 保留空槽，新服务追加到 10 之后）。`App.Initialize` 按升序缓存并逐项 try/catch 派发；漏标 `[Service]` 的 `IFrameworkUpdate` 不会进入管线（无编译告警），排查先核对 `IEnumerable<IFrameworkUpdate>`。
+- 实现 `IFrameworkUpdate`，`Priority` 取 `Config/UpdatePriorities.cs`：0 `SyncContextDrain`、`1 Timer`、`3 MemApiActionTracking`、`5 CombatRoutine`、`6 ModuleUpdate`、`7 OverlayLayoutFlush`、`8 DtrBar`、`9 WaymarkPeerDiscovery`、`10 DutyFlowFrameUpdate`（2/4 保留空槽，新服务追加到 10 之后）。`App.Initialize` 按升序缓存并逐项 try/catch 派发；漏标 `[Service]` 的 `IFrameworkUpdate` 不会进入管线（无编译告警），排查先核对 `IEnumerable<IFrameworkUpdate>`。
 
 ## 窗口与浮层
 
@@ -44,7 +46,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 
 ## 配置
 
-- `Configuration`（命名空间 `AEAssist4.Config`，避开 CS0118）包含 `Version`、`LastSeenReleaseVersion`、`UiLanguage`、`DockIconSize`、`GlassEffect`/`GlassOpacity`/`GlassPanelOpacity`/`GlassCardOpacity`/`GlassBlur`、`StatusCapsule`（`StatusCapsuleSettings`）、`CombatRoutine`、`TargetSelector`、`DutyActions`、`Trust`（`TrustSettings`）、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
+- `Configuration`（命名空间 `AEAssist4.Config`，避开 CS0118）包含 `Version`、`LastSeenReleaseVersion`、`UiLanguage`、`DockIconSize`、`GlassEffect`/`GlassOpacity`/`GlassPanelOpacity`/`GlassCardOpacity`/`GlassBlur`、`StatusCapsule`（`StatusCapsuleSettings`）、`CombatRoutine`、`TargetSelector`、`DutyActions`、`Mechanics`（`MechanicsSettings`）、`DutyFlow`（`DutyFlowSettings`）、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
 - `UiLanguage` 为显式界面语言覆盖（空串跟随游戏客户端），修改后立即 `ILocalization.Reload()` 并落盘。
 - ACR 宿主设置归 `CombatRoutineSettings`（含 `ExternalAcrSources` / `ExternalAcrSourceEntry` 与 `TimelineRepositorySources` / `TimelineRepositorySourceEntry`）；`PotionStat` 对应 `ItemFood.Params[0].BaseParam.RowId`，`PotionChoices` 为 0 或缺失代表未选。
 - `DebugRpcSettings.Enabled` 默认 false、`Port` 默认 27183；`ProbeSettings` 默认关闭（排障开启），`SampleIntervalMs = 1000`、`IncludeStatuses = true`。

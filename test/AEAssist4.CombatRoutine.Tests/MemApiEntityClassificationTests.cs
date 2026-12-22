@@ -294,8 +294,7 @@ public sealed class MemApiEntityClassificationTests
     {
         var table = DispatchProxyStub.Create<IObjectTable>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var data = new NullDataManager();
-        var cmd = DispatchProxyStub.Create<ICommandManager>((method, _) => DispatchProxyStub.Default(method.ReturnType));
-        var combat = new MemApiCombat(table, data, cmd);
+        var combat = new MemApiCombat(table, data);
 
         var regularMob = DispatchProxyStub.Create<IBattleNpc>((method, _) => method.Name switch
         {

@@ -1217,5 +1217,21 @@
   "trust.encounter_strategy_options": "Mechanic Option Overrides",
   "trust.encounter_strategy_reset": "Reset Strategy",
   "trust.encounter_strategy_none_hint": "No encounter with custom strategies is active; using the global strategy profile.",
-  "trust.encounter_strategy_default_desc": "The active encounter ({0}) uses its default strategy with no extra presets."
+  "trust.encounter_strategy_default_desc": "The active encounter ({0}) uses its default strategy with no extra presets.",
+  "module.mechanics": "Mechanics",
+  "mechanics.subtitle": "Geometric avoidance solver and 2D tactical radar.",
+  "mechanics.core_card": "Avoidance Solver",
+  "mechanics.enabled": "Enable Mechanics Avoidance",
+  "mechanics.async_solver": "Enable Async Solver Thread",
+  "mechanics.auto_sprint": "Auto Sprint for Hazards",
+  "mechanics.status_line": "Duty: {0} | Hazards: {1} | Async: {2}",
+  "mechanics.radar_card": "2D Tactical Radar",
+  "mechanics.radar_enabled": "Show 2D Tactical Radar",
+  "mechanics.radar_camera_up": "Camera-Up Orientation",
+  "mechanics.radar_title": "Tactical Radar",
+  "module.dutyflow": "Duty Flow",
+  "dutyflow.subtitle": "Pure JSON dungeon flow and automated duty loop.",
+  "dutyflow.core_card": "Duty Flow Control",
+  "dutyflow.enabled": "Enable Automated Duty Flow",
+  "dutyflow.status_line": "State: {0} | Node: {1}/{2} | Move: {3}"
 }
