@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.Timeline.Scripting\AEAssist4.Timeline.Scripting.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.Trust.EncounterSdk\AEAssist4.Trust.EncounterSdk.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <!-- `ImGuiExTests` 直接断言 ImGuiEx 的纯逻辑面（Card 的标识派生与高度缓存、PageHost 的选中语义）。
          Core 虽然间接引用它，但显式引用才说明"这个工程的测试目标是谁"。 -->
