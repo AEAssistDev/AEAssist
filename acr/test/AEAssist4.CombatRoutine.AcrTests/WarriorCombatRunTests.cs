@@ -1136,11 +1136,7 @@ public sealed class WarriorCombatRunTests
         var enabled = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         }, ("auto-invuln", true));
         Assert.Single(enabled, a => a.ActualId == 43 && a.TargetObjectId == world.Player.ObjectId);
         Assert.Contains(enabled, a => a.ActualId == 3552);
@@ -1151,11 +1147,7 @@ public sealed class WarriorCombatRunTests
         var mitigationNoInvuln = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         }, ("auto-invuln", false));
         Assert.DoesNotContain(mitigationNoInvuln, a => a.ActualId == 43);
         Assert.Contains(mitigationNoInvuln, a => a.ActualId == 3552);
@@ -1165,11 +1157,7 @@ public sealed class WarriorCombatRunTests
         var oneHpWithAutoInvuln = RunWithFrames(World(hp: 1), 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         }, ("auto-invuln", true));
         Assert.DoesNotContain(oneHpWithAutoInvuln, a => a.ActualId == 43);
         Assert.Contains(oneHpWithAutoInvuln, a => a.ActualId == 3552);
@@ -1202,11 +1190,7 @@ public sealed class WarriorCombatRunTests
         var attempts = RunWithFrames(world, 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = mitigate;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = mitigate;
         });
 
         var flashes = attempts.Where(a => a.ActualId == WarriorActions.NascentFlash.CanonicalId);

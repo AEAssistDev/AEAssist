@@ -630,11 +630,7 @@ public sealed class PaladinCombatRunTests
         var enabled = RunWithFrames(enabledWorld, 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         });
         Assert.Single(enabled, a => a.ActualId == 30 && a.TargetObjectId == enabledWorld.Player.ObjectId);
         Assert.DoesNotContain(enabled, a => a.ActualId == 28);
@@ -645,11 +641,7 @@ public sealed class PaladinCombatRunTests
         var mitigationNoInvuln = RunWithFrames(mitigationNoInvulnWorld, 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         }, ("auto-invuln", false));
         Assert.DoesNotContain(mitigationNoInvuln, a => a.ActualId == 30);
         Assert.Contains(mitigationNoInvuln, a => a.ActualId == 25746);
@@ -659,11 +651,7 @@ public sealed class PaladinCombatRunTests
         var midHp = RunWithFrames(midHpWorld, 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-            {
-                var settings = App.Resolve<Configuration>().CombatRoutine;
-                settings.AutoMitigation = true;
-                settings.DisableAutoMitigationInHighEndDuty = false;
-            }
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
         });
         Assert.Contains(midHp, a => a.ActualId == 25746);
     }
