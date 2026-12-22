@@ -302,4 +302,38 @@ public sealed class HybridAvoidanceSolverTests
 #endif
         Assert.True(l0AvgUs < maxL0AvgUs, $"Expected L0 analytic solve < {maxL0AvgUs:F0} us, actual {l0AvgUs:F1} us.");
     }
+
+    [Fact]
+    public void AmbiguousWaitPointAndCorridorWaypointsProjectOutsideActiveHazards()
+    {
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var arena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 6.5f, halfLengthYalms: 7.5f, rotationRadians: 0f);
+        var domain = WalkableDomain.FromArena(arena);
+        var player = SolverPlayerState.Standing(new Vector2(0.5f, 3.8f));
+
+        // 波次 1 覆盖南半场 z ∈ [-7.5, 0.0]（t ∈ [0.0, 1.5]），边界穿过 z=0 的 Ambiguous 粗格；
+        // 波次 2 覆盖北端 z ∈ [1.8, 7.5]（t ∈ [0.8, 4.5]），迫使玩家从 (0.5, 3.8) 先向南走到靠近 z=0 的 Ambiguous 前方格等待，
+        // 波次 3 覆盖 z ∈ [-0.5, 7.5]（t ∈ [2.2, 4.5]），迫使玩家等波次 1 结束后踩尾穿入南半场。
+        ReadOnlySpan<HazardPrimitive> hazards =
+        [
+            HazardPrimitive.CreateRect(new Vector2(0f, -3.75f), 0f, 3.75f, 7.0f, 3.75f, startSec: 0.0f, endSec: 1.5f, id: 701),
+            HazardPrimitive.CreateRect(new Vector2(0f, 4.65f), 0f, 2.85f, 7.0f, 2.85f, startSec: 0.8f, endSec: 4.5f, id: 702),
+            HazardPrimitive.CreateRect(new Vector2(0f, 3.5f), 0f, 4.0f, 7.0f, 4.0f, startSec: 2.2f, endSec: 4.5f, id: 703)
+        ];
+
+        var result = solver.Solve(ws, in domain, hazards, GoalSpec.None(), in player, nowSec: 0.0f, SolverConfig.Default);
+
+        Assert.NotEqual(SolveTier.None, result.Tier);
+        Assert.NotEqual(SolveTier.Unavoidable, result.Tier);
+        Assert.True(result.HasSippWait, "Expected SIPP wait at forward boundary cell before Wave 1 clears.");
+        Assert.True(domain.ContainsWalkable(result.TargetPoint, 0.0f));
+        Assert.True(domain.ContainsWalkable(result.WaitPoint, 0.0f));
+        Assert.True(
+            hazards[0].SignedDistance(result.WaitPoint) >= 0f,
+            $"Ambiguous wait point {result.WaitPoint} must not penetrate active Wave 1 (sdf={hazards[0].SignedDistance(result.WaitPoint):F3}).");
+        Assert.True(
+            hazards[0].SignedDistance(result.NextWaypoint) >= 0f,
+            $"Next waypoint {result.NextWaypoint} before wait must not penetrate active Wave 1 (sdf={hazards[0].SignedDistance(result.NextWaypoint):F3}).");
+    }
 }

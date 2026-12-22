@@ -125,7 +125,6 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         HazardPrimitive LastSensedPrimitive,
         float ExpectedFinishSec);
 
-    private readonly InstrumentedWorldActionApi _instrumentedActions;
     private readonly DelayableNavigationAdapter _navAdapter;
     private readonly RecordingDispatcher _dispatcher;
     private readonly CombatRoutineHotkeys _hotkeys;
@@ -286,13 +285,11 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         HintsChannel = new TrustWorldHintsChannel();
         HintsProvider = new CompositeWorldHintsProvider(HintsChannel);
 
-        _instrumentedActions = new InstrumentedWorldActionApi(World);
-
         var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
         var auras = CombatRoutineServiceStubs.Aura();
         var plugins = CombatRoutineServiceStubs.PluginInterface();
         CombatService = new CombatRoutineService(
-            _instrumentedActions,
+            World,
             auras,
             CombatRoutineServiceStubs.Client(),
             World,
@@ -300,7 +297,7 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
             plugins,
             new EncounterTimelineLoader(),
             null,
-            new WorldProbe(config, _instrumentedActions, auras),
+            new WorldProbe(config, World, auras),
             worldHintsProvider: HintsProvider,
             trustFrameConsumer: this);
 
@@ -581,7 +578,7 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
             CastsStarted: _castsStarted,
             CastsCompleted: _castsCompleted,
             CastsInterrupted: _castsInterrupted,
-            ForceCancelCastCalls: _instrumentedActions.ForceCancelCastCalls,
+            ForceCancelCastCalls: World.CancelledCastCount,
             AverageSolveMicroseconds: avgSolveUs,
             MaxSolveMicroseconds: maxSolveUs,
             MaxCoreHotPathAllocatedBytes: maxAlloc,
@@ -657,7 +654,7 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         var allocBefore = GC.GetAllocatedBytesForCurrentThread();
 
         var sensedCount = Sensor.SenseHazards(in frame, _sensedBuffer, nowSec, profile.Mode);
-        var totalRawCount = AppendScheduledAndNormalizeCasts(in frame, sensedCount, nowSec);
+        var totalRawCount = AppendScheduledHazards(sensedCount, nowSec);
 
         Kinematics.Update(alliesSpan, BossOrigin, nowSec);
         var coop = CooperativeResolver.Resolve(
@@ -721,8 +718,7 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         if (solveResult.NeedsMove || hasActiveHardHazard)
         {
             // SIPP 等待期间：若等待点即当前位置（i == 0）则原地驻留等前波炸完；
-            // 若等待点位于前方格（i >= 1），使用 L2 已对 Ambiguous 格安全投影的 NextWaypoint；
-            // 同时对任意“当前正在爆发且玩家此刻处于其外部”的活跃波次施加边界硬护栏，杜绝在波次尚未结束前抢跑踩入。
+            // 若等待点位于前方格（i >= 1），使用求解器已对 Ambiguous 格安全投影的 NextWaypoint。
             Vector2 desiredPointXZ;
             if (solveResult.HasSippWait && solveResult.WaitDurationSec > 0.05f)
             {
@@ -734,16 +730,6 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
                 desiredPointXZ = solveResult.NextWaypoint;
             }
 
-            for (var i = 0; i < coop.ResolvedHazardCount; i++)
-            {
-                ref readonly var h = ref _resolvedBuffer[i];
-                if (nowSec >= h.StartSec && nowSec < h.EndSec)
-                {
-                    var snap = h.IsMovingOrRotating ? h.AtTime(nowSec) : h;
-                    if (snap.SignedDistance(playerXZ) >= 0f && snap.SignedDistance(desiredPointXZ) < SolverConfig.SafetyMarginYalms)
-                        desiredPointXZ = domain.ClampWalkable(snap.ProjectOutside(desiredPointXZ, SolverConfig.SafetyMarginYalms + 0.02f), nowSec);
-                }
-            }
             microReq = new MicroMovementRequest(
                 IsActive: solveResult.NeedsMove,
                 HasActiveHazard: hasActiveHardHazard,
@@ -817,22 +803,8 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         CombatService.Dispose();
     }
 
-    private int AppendScheduledAndNormalizeCasts(in CombatFrame frame, int sensedCount, float nowSec)
+    private int AppendScheduledHazards(int sensedCount, float nowSec)
     {
-        // AutoHazardSensor 对进行中读条输出 [nowSec, nowSec + castRemainingSec]；
-        // 对 AllyOwnedDynamic 读条将其激活时刻对齐到读条结算瞬间 EndSec，使 CooperativeHazardResolver 的 SRD 精确对齐读条完成时刻。
-        for (var i = 0; i < sensedCount; i++)
-        {
-            ref var h = ref _sensedBuffer[i];
-            if (h.Certainty == HazardCertainty.AllyOwnedDynamic
-                && h.StartSec <= nowSec + 1e-3f
-                && h.EndSec > nowSec + 0.15f)
-            {
-                var impactSec = h.EndSec;
-                h = h with { StartSec = impactSec, EndSec = impactSec + 0.35f };
-            }
-        }
-
         var count = sensedCount;
         for (var i = 0; i < _scheduledHazards.Count && count < _sensedBuffer.Length; i++)
         {
@@ -1176,10 +1148,7 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
             if (aliveNpcCount > 0)
             {
                 var centroid = sum / aliveNpcCount;
-                var oracle = GoalSpec.CreateNpcOracleGoal(centroid, oracleWeight: profile.NpcOracleWeight, deadbandYalms: 0.75f) with
-                {
-                    DistanceWeight = MathF.Min(0.15f, profile.NpcOracleWeight * 0.4f)
-                };
+                var oracle = GoalSpec.CreateNpcOracleGoal(centroid, oracleWeight: profile.NpcOracleWeight, deadbandYalms: 0.75f);
                 return profile.GateGoal(in oracle);
             }
         }
@@ -1367,63 +1336,6 @@ public sealed class MechanicAvoidanceDriver : ITrustCombatFrameConsumer, IDispos
         ((ICombatRoutineHost)CombatService).SetCurrentRotation(
             new LoadedRotation("mechanic-avoidance-driver", "mechanic-avoidance-driver.dll", proxy, ui, metadata.Identity, sessionKey));
         return proxy;
-    }
-
-    /// <summary>
-    /// 为 <see cref="SimulatedCombatWorld"/> 补充 <see cref="IMemApiAction.TryCancelCast"/> 真实断条接线与调用计数。
-    /// </summary>
-    private sealed class InstrumentedWorldActionApi(SimulatedCombatWorld inner) : IMemApiAction
-    {
-        public int ForceCancelCastCalls { get; private set; }
-
-        public void ScheduleOwnedStatusRemoval(uint statusId, long delayMs) => inner.ScheduleOwnedStatusRemoval(statusId, delayMs);
-        public float AnimationLock => inner.AnimationLock;
-        public uint? SkillSpeed => inner.SkillSpeed;
-        public uint? SpellSpeed => inner.SpellSpeed;
-        public uint? CriticalHit => inner.CriticalHit;
-        public uint? DirectHit => inner.DirectHit;
-        public uint? Determination => inner.Determination;
-        public bool IsUnlocked(uint spellId) => inner.IsUnlocked(spellId);
-        public bool IsReady(uint spellId) => inner.IsReady(spellId);
-        public bool IsReadyOnTarget(uint spellId, ulong targetObjectId) => ((IMemApiAction)inner).IsReadyOnTarget(spellId, targetObjectId);
-        public PhantomActionSlots ReadPhantomActions() => ((IMemApiAction)inner).ReadPhantomActions();
-        public bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000) => inner.CanQueueGcd(spellId, cooldownRemainingMs, targetObjectId);
-        public bool IsLevelEnough(uint spellId) => inner.IsLevelEnough(spellId);
-        public bool IsActionOffCooldown(uint spellId) => inner.IsActionOffCooldown(spellId);
-        public bool IsResourceSufficient(uint spellId) => inner.IsResourceSufficient(spellId);
-        public float GetGCDDurationMs() => inner.GetGCDDurationMs();
-        public float GetRemainingGCDMs() => inner.GetRemainingGCDMs();
-        public ComboSnapshot? ReadCombo() => ((IMemApiAction)inner).ReadCombo();
-        public float GetCooldownMs(uint spellId) => inner.GetCooldownMs(spellId);
-        public float GetNextChargeMs(uint spellId) => inner.GetNextChargeMs(spellId);
-        public TimeSpan GetRecastTime(uint spellId) => inner.GetRecastTime(spellId);
-        public uint CurrentCharges(uint spellId) => inner.CurrentCharges(spellId);
-        public int MaxCharges(uint spellId) => inner.MaxCharges(spellId);
-        public uint CheckActionChange(uint spellId) => inner.CheckActionChange(spellId);
-        public ActionRangeCheck CheckActionRange(uint spellId, ResolvedActionTarget frozenTarget) => inner.CheckActionRange(spellId, frozenTarget);
-        public float GetActionRange(uint spellId) => inner.GetActionRange(spellId);
-        public ushort? RecastGroup(uint spellId) => inner.RecastGroup(spellId);
-        public uint CurrentCastingActionId() => inner.CurrentCastingActionId();
-        public BattleCastRead? ReadCurrentCast() => ((IMemApiAction)inner).ReadCurrentCast();
-        public void SuppressCombatActions(ulong expectedPlayerId) => inner.SuppressCombatActions(expectedPlayerId);
-        public void SuppressAutoAttack(ulong expectedPlayerId) => ((IMemApiAction)inner).SuppressAutoAttack(expectedPlayerId);
-
-        public bool TryCancelCast(ulong expectedPlayerId)
-        {
-            if (inner.IsSourceLost || inner.Player.ObjectId != expectedPlayerId || inner.CastingActionId == 0)
-                return false;
-
-            ForceCancelCastCalls++;
-            inner.SuppressCombatActions(expectedPlayerId);
-            return true;
-        }
-
-        public long GetCastTimeMs(uint spellId) => inner.GetCastTimeMs(spellId);
-        public ItemStateRead ReadItemState(uint itemId) => inner.ReadItemState(itemId);
-        public ActionSequenceRead ReadActionSequence() => inner.ReadActionSequence();
-        public ActionQueueRead? ReadActionQueue() => inner.ReadActionQueue();
-        public void PulseHotbarAction(uint actionId) => ((IMemApiAction)inner).PulseHotbarAction(actionId);
-        public ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target) => inner.TryUseAction(actionId, actionKind, target);
     }
 
     /// <summary>

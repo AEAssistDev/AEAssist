@@ -261,7 +261,7 @@ public sealed class HybridAvoidanceSolver
                 }
 
                 // 即使拉直受限，仍保留已验证安全的走廊折线与精修终点。
-                BuildFallbackCorridorWaypoints(workspace, refinedTarget);
+                BuildFallbackCorridorWaypoints(workspace, in domain, nowSec, in config, refinedTarget);
             }
 
             var nextWp = workspace.WaypointCount > 0 ? workspace.Waypoints[0] : refinedTarget;
@@ -958,19 +958,17 @@ public sealed class HybridAvoidanceSolver
 
                 var stepDist = res * NeighborDistFactor[dir];
                 var travelTime = stepDist / speed;
-                var earliestArrive = node.ArrivalTimeSec + travelTime;
 
                 var baseOffset = neighborCell * SolverWorkspace.MaxIntervalsPerCell;
                 for (byte nInt = 0; nInt < nIntCount; nInt++)
                 {
                     var targetInterval = ws.CellIntervals[baseOffset + nInt];
-                    // 到达时间已越过该安全区间终点，无法进入。
-                    if (earliestArrive > targetInterval.EndSec - 0.02f)
+                    // SIPP 安全进入约束：目标格存在尚未结束的危险（interval.Start > arrival）时，
+                    // 须在前驱安全格等待至目标格安全区间真正开启再启程，防止提前跨越格边界踩入未消散波次。
+                    var tDepart = MathF.Max(node.ArrivalTimeSec, targetInterval.StartSec);
+                    var tEnter = tDepart + travelTime;
+                    if (tEnter > targetInterval.EndSec - 0.02f)
                         continue;
-
-                    // SIPP 核心公式：t_enter = max(t + dt, interval.Start)，并在前驱格等待至 t_depart = t_enter - dt。
-                    var tEnter = MathF.Max(earliestArrive, targetInterval.StartSec);
-                    var tDepart = tEnter - travelTime;
 
                     // 必须保证等待离开期间前驱格本身依然安全！
                     if (tDepart > departMaxSec + 1e-4f)
@@ -1013,14 +1011,17 @@ public sealed class HybridAvoidanceSolver
             return false;
 
         // 回溯走廊并提取 SIPP 原地等待点。
-        ReconstructCorridor(ws, bestTerminalNode, playerPos, out hasSippWait, out waitPoint, out waitDurationSec);
+        ReconstructCorridor(ws, in domain, bestTerminalNode, playerPos, nowSec, in config, out hasSippWait, out waitPoint, out waitDurationSec);
         return true;
     }
 
     private static void ReconstructCorridor(
         SolverWorkspace ws,
+        in WalkableDomain domain,
         int terminalNodeIdx,
         Vector2 playerPos,
+        float nowSec,
+        in SolverConfig config,
         out bool hasSippWait,
         out Vector2 waitPoint,
         out float waitDurationSec)
@@ -1060,7 +1061,23 @@ public sealed class HybridAvoidanceSolver
             {
                 hasSippWait = true;
                 var cell = ws.CorridorCells[i];
-                waitPoint = i == 0 ? playerPos : GetCellCenter(ws, cell % ws.GridCols, cell / ws.GridCols);
+                if (i == 0)
+                {
+                    waitPoint = playerPos;
+                }
+                else
+                {
+                    var center = GetCellCenter(ws, cell % ws.GridCols, cell / ws.GridCols);
+                    waitPoint = ProjectAmbiguousCellPoint(
+                        ws,
+                        in domain,
+                        cell,
+                        center,
+                        ws.CorridorArrivalTimes[i],
+                        ws.CorridorDepartTimes[i + 1],
+                        nowSec,
+                        in config);
+                }
                 waitDurationSec = waitSec;
                 break;
             }
@@ -1274,27 +1291,19 @@ public sealed class HybridAvoidanceSolver
         for (var i = 1; i < corridorLen - 1 && rawCount < rawPoints.Length - 1; i++)
         {
             var cell = ws.CorridorCells[i];
-            var pt = GetCellCenter(ws, cell % ws.GridCols, cell / ws.GridCols);
             var tAt = ws.CorridorArrivalTimes[i];
-            // 对 Ambiguous 中间格中心做一步轻量解析外推，避免格心擦边误触发整图重搜。
-            var cellMask = ws.Cells[cell].HazardMask;
-            if (ws.Cells[cell].IsAmbiguous && cellMask != 0UL)
-            {
-                var m = cellMask;
-                while (m != 0UL)
-                {
-                    var k = BitOperations.TrailingZeroCount(m);
-                    m &= m - 1UL;
-                    if (k >= ws.ActiveHazardCount) break;
-                    ref readonly var h = ref ws.Hazards[k];
-                    if (IsHazardActiveAt(in h, tAt, config.SnapshotCushionSec))
-                    {
-                        var snap = h.IsMovingOrRotating ? h.AtTime(tAt) : h;
-                        if (snap.SignedDistance(pt) < config.SafetyMarginYalms)
-                            pt = domain.ClampWalkable(snap.ProjectOutside(pt, config.SafetyMarginYalms + 0.02f), tAt);
-                    }
-                }
-            }
+            var tEnterStart = MathF.Min(tAt, ws.CorridorDepartTimes[i]);
+            var tDepart = MathF.Max(tAt, ws.CorridorDepartTimes[i + 1]);
+            // 对 Ambiguous 中间格中心做解析边界外推投影（覆盖启程进入至离开的全窗口），消除格心擦边并避免误触发整图重搜。
+            var pt = ProjectAmbiguousCellPoint(
+                ws,
+                in domain,
+                cell,
+                GetCellCenter(ws, cell % ws.GridCols, cell / ws.GridCols),
+                tEnterStart,
+                tDepart,
+                nowSec,
+                in config);
 
             rawPoints[rawCount] = pt;
             rawTimes[rawCount] = tAt;
@@ -1556,17 +1565,91 @@ public sealed class HybridAvoidanceSolver
         }
     }
 
-    private static void BuildFallbackCorridorWaypoints(SolverWorkspace ws, Vector2 refinedTarget)
+    private static void BuildFallbackCorridorWaypoints(
+        SolverWorkspace ws,
+        in WalkableDomain domain,
+        float nowSec,
+        in SolverConfig config,
+        Vector2 refinedTarget)
     {
         var wp = 0;
         for (var i = 1; i < ws.CorridorLength - 1 && wp < SolverWorkspace.MaxWaypoints - 1; i++)
         {
             var cell = ws.CorridorCells[i];
-            AddWaypoint(ws, ref wp, GetCellCenter(ws, cell % ws.GridCols, cell / ws.GridCols));
+            var tArrive = ws.CorridorArrivalTimes[i];
+            var tEnterStart = MathF.Min(tArrive, ws.CorridorDepartTimes[i]);
+            var tDepart = MathF.Max(tArrive, ws.CorridorDepartTimes[i + 1]);
+            var pt = ProjectAmbiguousCellPoint(
+                ws,
+                in domain,
+                cell,
+                GetCellCenter(ws, cell % ws.GridCols, cell / ws.GridCols),
+                tEnterStart,
+                tDepart,
+                nowSec,
+                in config);
+            AddWaypoint(ws, ref wp, pt);
         }
 
         AddWaypoint(ws, ref wp, refinedTarget);
         ws.WaypointCount = wp;
+    }
+
+    /// <summary>
+    /// 若 Ambiguous 粗格中心落入对应停留窗口或当前活跃的危险原语内，执行解析边界外推投影并钳位至可行走域。
+    /// </summary>
+    private static Vector2 ProjectAmbiguousCellPoint(
+        SolverWorkspace ws,
+        in WalkableDomain domain,
+        int cellIdx,
+        Vector2 candidate,
+        float windowStartSec,
+        float windowEndSec,
+        float nowSec,
+        in SolverConfig config)
+    {
+        var cellMask = ws.Cells[cellIdx].HazardMask;
+        if (!ws.Cells[cellIdx].IsAmbiguous || cellMask == 0UL)
+            return candidate;
+
+        var pt = candidate;
+        var margin = config.SafetyMarginYalms;
+        var pushMargin = margin + 0.02f;
+        var evalStart = MathF.Max(nowSec, windowStartSec);
+        var evalEnd = MathF.Max(evalStart, windowEndSec);
+
+        // 两轮轻量局部投影：处理相邻两原语交角处单次外推后仍轻微擦边的情况，全程零分配。
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var moved = false;
+            var m = cellMask;
+            while (m != 0UL)
+            {
+                var k = BitOperations.TrailingZeroCount(m);
+                m &= m - 1UL;
+                if (k >= ws.ActiveHazardCount)
+                    break;
+
+                ref readonly var h = ref ws.Hazards[k];
+                var activeInWindow = IsHazardActiveInWindow(in h, evalStart, evalEnd, config.SnapshotCushionSec);
+                var activeRightNow = evalStart <= nowSec + 0.05f && nowSec >= h.StartSec && nowSec < h.EndSec;
+                if (!activeInWindow && !activeRightNow)
+                    continue;
+
+                var evalTime = h.IsMovingOrRotating ? Math.Clamp(evalStart, h.StartSec, h.EndSec) : evalStart;
+                var snap = h.IsMovingOrRotating ? h.AtTime(evalTime) : h;
+                if (snap.SignedDistance(pt) < margin)
+                {
+                    pt = domain.ClampWalkable(snap.ProjectOutside(pt, pushMargin), evalStart);
+                    moved = true;
+                }
+            }
+
+            if (!moved)
+                break;
+        }
+
+        return pt;
     }
 
     // ==================== 公共几何与时空校验内核 ====================

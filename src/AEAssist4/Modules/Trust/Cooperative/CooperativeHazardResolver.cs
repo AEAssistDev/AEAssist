@@ -141,7 +141,9 @@ public sealed class CooperativeHazardResolver
             ref var slot = ref _trackSlots[slotIdx];
             slot.LastSeenSec = nowSec;
 
-            var remainingSec = h.StartSec - nowSec;
+            // 对尚未进入生效窗口的原语以 StartSec 为结算时刻；若调用方以 [nowSec, endSec] 形式传入进行中读条/引导窗，则取 EndSec 作为实际结算时刻。
+            var activationSec = h.StartSec > nowSec ? h.StartSec : h.EndSec;
+            var remainingSec = activationSec - nowSec;
             var sdfNow = h.SignedDistance(selfPos);
             var isCovered = sdfNow < safetyMarginYalms;
 
@@ -159,7 +161,7 @@ public sealed class CooperativeHazardResolver
             var vMin = profile.MinEffectiveEscapeSpeedYalmsPerSec > 0.1f ? profile.MinEffectiveEscapeSpeedYalmsPerSec : 1.5f;
             var vEff = MathF.Max(vMin, selfSpeed + MathF.Min(0f, clearingRate));
             var tEscape = isCovered ? ((exitDist / vEff) + profile.SrdSnapshotCushionSec) : profile.SrdSnapshotCushionSec;
-            var tSrd = h.StartSec - tEscape;
+            var tSrd = activationSec - tEscape;
             var timeUntilSrd = tSrd - nowSec;
 
             // 检测是否物理上起手即不可步行逃脱（仅当首次观测即超时，或非兜底期即使开疾跑且零快照缓冲仍不可能逃出）。

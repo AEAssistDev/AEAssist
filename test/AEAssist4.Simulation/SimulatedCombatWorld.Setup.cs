@@ -166,6 +166,7 @@ public sealed partial class SimulatedCombatWorld
         _castRemainingMs = 0;
         _activeCast = default;
         _castGeneration = 0;
+        CancelledCastCount = 0;
         _comboActionId = 0;
         _comboExpiresAtMs = 0;
         _pendingAction = null;

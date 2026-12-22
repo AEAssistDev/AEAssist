@@ -35,7 +35,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 - **顶层**：`App`（静态门面与唯一 `IFramework.Update` 订阅点）、`CoreEntry`（Loader 和模拟器的 `Initialize` 重载汇聚点）、`IDalamudHost` / `DalamudServiceHost`、`Branding/`（Logo 嵌入 Core 程序集）。
 - **`Config/`**：`Configuration`、`CombatRoutineSettings`、`UpdatePriorities`、`loc/`（i18n JSON）。
 - **`Framework/`**：顶层 `RuntimePathLayout.cs` 统一解析运行期路径，以及 14 个子目录——`Async/`、`Automation/`、`Di/`、`Diagnostics/`、`Extension/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`Windows/` 通过通用动态浮层接口 `IUiOverlayRenderer` 与业务模块解耦，不引用模块命名空间。
-- **`Modules/`**：6 个业务模块目录——`Actions/`、`Automation/`、`CombatRoutine/`、`Home/`、`OnlineData/`、`TargetSelector/`（目录名不参与命名空间）。`RotationOverlayRenderer` 位于 `Modules/CombatRoutine/Ui/`，实现 `IUiOverlayRenderer` 并经容器 `IEnumerable<IUiOverlayRenderer>` 接入 `CoreEntry`。
+- **`Modules/`**：9 个业务模块目录——`Actions/`、`Automation/`、`CombatRoutine/`、`Home/`、`Integrations/`、`Interface/`、`OnlineData/`、`TargetSelector/`、`Trust/`（目录名不参与命名空间）。`RotationOverlayRenderer`（`Modules/CombatRoutine/Ui/`）与 `TrustRadarOverlayRenderer`（`Modules/Trust/Ui/`）均实现 `IUiOverlayRenderer` 并经容器 `IEnumerable<IUiOverlayRenderer>` 接入 `CoreEntry`。
 
 ## 三条接入路径
 
@@ -70,6 +70,8 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 | 6 | `ModuleManager` | 逐模块调用 `Update()`，单模块异常隔离 |
 | 7 | `RotationOverlayRenderer` | 将拖动累积的窗格位置节流落盘（≥500ms），不读帧、不调度动作 |
 | 8 | `CombatDtrBar` | 循环状态、临时停手、自动选敌开关或语言变化时刷新服务器信息栏 |
+| 9 | `WaymarkPeerDiscoveryService` | 队友标点广播与对端发现心跳 |
+| 10 | `TrustFrameUpdater` | 驱动亲信战友进本循环、副本流程机、走廊采样与运动主权仲裁（脱战/暂停态持续运行，PvP 静默退出） |
 
 槽位 2 与 4 为保留空槽，不复用。目标选择器经 `ICombatFrameTargetSelector` 消费同一战斗帧，在时间轴与调度器之前更新已确认硬目标（见 [target-selector.md](target-selector.md)）。
 

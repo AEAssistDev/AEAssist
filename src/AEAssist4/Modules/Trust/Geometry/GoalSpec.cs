@@ -202,7 +202,7 @@ public readonly struct GoalSpec
             Kind = GoalKind.NpcOracleGoal,
             TargetPosition = npcReferencePos,
             MaxRangeYalms = MathF.Max(0.5f, deadbandYalms),
-            DistanceWeight = 0.4f,
+            DistanceWeight = 0.15f,
             UptimeWeight = MathF.Max(0f, oracleWeight),
             EdgeSoftWeight = 2.0f,
             SoftMarginYalms = 0.75f,

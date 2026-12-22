@@ -1,10 +1,17 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
+using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Primitives;
+using AEAssist4.Jobs;
+using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using AEAssist4.Trust;
 using Dalamud.Plugin;
 using Newtonsoft.Json;
 
@@ -793,6 +800,243 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 Require(savedPen(SavedStyle()) is { Enabled: false, Opacity: 0.6f, Thickness: 3f },
                     $"Disabling {key} should keep its appearance");
             }
+        });
+
+        session.RecordStep("TrustModule tabs, controls, and 2D tactical radar overlay (populated & empty states)", () =>
+        {
+            const string RadarWin = "###ae4_trust_radar";
+            const ulong RadarBossId = 9051UL;
+            const uint RadarAoeActionId = 49101u;
+
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.trust")).Click();
+            session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
+            session.StepFrame(18);
+
+            var trust = session.Configuration.Trust;
+            var plan = trust.GetActiveRunPlan();
+            var coordinator = App.Resolve<TrustCombatCoordinator>();
+
+            // Tab 0：刷本与进本
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-0").Click();
+            session.StepFrame(16);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-run-control").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-run-prep").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-run-level-bands").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-master-switch").ExpectVisible();
+
+            var initialOpenChests = plan.OpenChests;
+            var openChestsBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.open_chests"));
+            openChestsBox.Click();
+            Require(plan.OpenChests == !initialOpenChests, "Trust OpenChests did not flip after checkbox click");
+            openChestsBox.Click();
+            Require(plan.OpenChests == initialOpenChests, "Trust OpenChests did not restore after second click");
+
+            session.Input.MoveMouse(new Vector2(1400f, 880f));
+            session.StepFrame(8);
+            session.CaptureWindow(MainWin, "05d_trust_run.png");
+
+            // Tab 1：清单与迁移
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-1").Click();
+            session.StepFrame(16);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-manifests-list").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-legacy-migration").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("trust.reload_manifests")).Click();
+            session.StepFrame(4);
+
+            // Tab 2：求解与协同
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-2").Click();
+            session.StepFrame(16);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-solver-status").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-solver-params").ExpectVisible();
+            var initialForceHuman = trust.Coop.ForceHumanPartyMode;
+            var forceHumanBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.force_human_mode"));
+            forceHumanBox.Click();
+            Require(trust.Coop.ForceHumanPartyMode == !initialForceHuman, "Trust ForceHumanPartyMode did not flip");
+            forceHumanBox.Click();
+            Require(trust.Coop.ForceHumanPartyMode == initialForceHuman, "Trust ForceHumanPartyMode did not restore");
+
+            // Tab 3：雷达与指引 + 独立 2D 战术雷达浮窗（非空态与空态双验证）
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-3").Click();
+            session.StepFrame(16);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-radar-config").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-radar-3d").ExpectVisible();
+
+            Require(!trust.Radar.Enabled, "2D tactical radar should be disabled by default");
+            Require(session.TryFindWindow(RadarWin) is not { Visible: true }, "2D tactical radar window should not be visible when disabled");
+
+            // 保存原始模拟世界状态，确保本步骤结束后恢复干净。
+            var savedPlayer = session.World.Player;
+            var savedEncounter = session.World.Encounter;
+            var savedTarget = session.World.CurrentTargetObjectId;
+            var savedEntities = session.World.Entities.ToArray();
+            var savedParty = session.World.Party.ToArray();
+            var initialOrientation = trust.Radar.Orientation;
+            var initialShowWalls = trust.Radar.ShowCorridorWalls;
+            var initialShowAllies = trust.Radar.ShowAllyIntentVectors;
+            var initial3D = trust.Radar.ShowWorld3DOverlay;
+
+            try
+            {
+                if (App.Resolve<IMemApiData>() is MockMemApiData mockData)
+                {
+                    mockData.SetActionGeometry(
+                        RadarAoeActionId,
+                        new ActionGeometryInfo(CastType: 7, EffectRange: 5, XAxisModifier: 0, TargetArea: true));
+                }
+
+                var arena = ArenaBounds.CreateCircle(Vector2.Zero, 18f);
+                coordinator.SetActiveFlowContext(in arena, activeManifest: null);
+                session.World.SetEncounter(new EncounterSnapshot
+                {
+                    DutyState = DutyState.InProgress,
+                    InCombat = true,
+                    IsHighEndDuty = false,
+                    IsPvp = false,
+                    TerritoryId = 1193u
+                });
+                session.World.SetPlayer(savedPlayer with { PositionYalms = new Vector3(0f, 0f, 4f) });
+                session.World.SetParty([
+                    new PartyMemberSnapshot(1, savedPlayer.ObjectId, savedPlayer.Job, savedPlayer.Level, 100_000, 100_000, 10_000, 10_000, false)
+                    {
+                        Role = JobRole.MagicDps,
+                        PositionYalms = new Vector3(0f, 0f, 4f),
+                        IsNpcBuddy = false
+                    },
+                    new PartyMemberSnapshot(2, 9052UL, JobId.Paladin, 100, 150_000, 150_000, 10_000, 10_000, false)
+                    {
+                        Role = JobRole.Tank,
+                        PositionYalms = new Vector3(0f, 0f, -5f),
+                        IsNpcBuddy = true
+                    },
+                    new PartyMemberSnapshot(3, 9053UL, JobId.WhiteMage, 100, 100_000, 100_000, 10_000, 10_000, false)
+                    {
+                        Role = JobRole.Healer,
+                        PositionYalms = new Vector3(-6f, 0f, 6f),
+                        IsNpcBuddy = true
+                    }
+                ]);
+                session.World.SetEntities([
+                    new SimEntity(
+                        new EntitySnapshot(
+                            ObjectId: RadarBossId,
+                            DataId: 9051u,
+                            Category: CombatEntityCategory.Hostile,
+                            PositionYalms: Vector3.Zero,
+                            HitboxRadiusYalms: 2.5f,
+                            FacingRadians: 0f,
+                            IsMoving: false,
+                            IsCasting: false,
+                            CastActionId: null,
+                            CastRemainingMs: null,
+                            IsTargetable: true,
+                            IsHostile: true,
+                            IsDead: false,
+                            InCombat: true,
+                            CurrentHp: 2_000_000,
+                            MaxHp: 2_000_000,
+                            CurrentMp: 0,
+                            MaxMp: 0,
+                            CurrentTargetObjectId: 9052UL),
+                        "RadarSimBoss")
+                ]);
+                session.World.SetCurrentTarget(RadarBossId);
+                session.World.StartNpcCast(
+                    RadarBossId,
+                    RadarAoeActionId,
+                    castMs: 4_000,
+                    targetObjectId: null,
+                    emitActionEffect: true,
+                    castLocation: new Vector3(1.5f, 0f, 3.5f),
+                    castRotation: 0f);
+
+                // 通过 UI 浮岛开关开启 2D 战术雷达。
+                var radarSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-radar-switch");
+                radarSwitch.ExpectChecked(false);
+                radarSwitch.Click();
+                Require(trust.Radar.Enabled, "Trust Radar.Enabled did not turn on after switch click");
+
+                // 推进模拟帧让 TrustCombatCoordinator 填充非空快照并触发 TrustRadarOverlayRenderer 绘制。
+                session.AdvanceWorld(ticks: 3, stepMs: 50);
+                session.StepFrame(4);
+
+                Require(coordinator.TryGetSnapshot(out var liveSnap), "Expected TrustCombatCoordinator to publish a live radar snapshot");
+                Require(liveSnap.AreaKind == RadarAreaKind.BossArena, $"Expected BossArena snapshot, got {liveSnap.AreaKind}");
+                Require(liveSnap.HazardCount >= 1, $"Expected >= 1 radar hazard from boss cast, got {liveSnap.HazardCount}");
+                Require(liveSnap.AllyCount >= 2, $"Expected >= 2 radar allies, got {liveSnap.AllyCount}");
+
+                var radarWinSnap = session.RequireWindow(RadarWin);
+                Require(radarWinSnap.Visible && radarWinSnap.Size.X >= 180f && radarWinSnap.Size.Y >= 180f,
+                    $"Expected visible 2D tactical radar window >= 180x180, got Visible={radarWinSnap.Visible} Size={radarWinSnap.Size}");
+
+                session.ArrangeWindow(RadarWin, 1000f, 80f, 320f, 344f);
+                session.Input.MoveMouse(new Vector2(1400f, 880f));
+                session.StepFrame(8);
+                session.CaptureWindow(RadarWin, "05e_trust_radar_overlay.png");
+
+                // 验证雷达朝向切换、走廊墙体、队友矢量与 3D 贴地开关交互无异常。
+                var orientCombo = session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("trust.radar_orientation"));
+                orientCombo.SelectCombo(App.Loc(TrustRadarLocKeys.OrientationCamera));
+                Require(trust.Radar.Orientation == RadarOrientationMode.CameraUp, "Radar orientation did not switch to CameraUp");
+                session.StepFrame(3);
+                orientCombo.SelectCombo(App.Loc(TrustRadarLocKeys.OrientationNorth));
+                Require(trust.Radar.Orientation == RadarOrientationMode.NorthUp, "Radar orientation did not switch back to NorthUp");
+
+                var wallsBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.radar_corridor_walls"));
+                wallsBox.Click();
+                Require(trust.Radar.ShowCorridorWalls == !initialShowWalls, "ShowCorridorWalls did not flip");
+                wallsBox.Click();
+                Require(trust.Radar.ShowCorridorWalls == initialShowWalls, "ShowCorridorWalls did not restore");
+
+                var alliesBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.radar_ally_vectors"));
+                alliesBox.Click();
+                Require(trust.Radar.ShowAllyIntentVectors == !initialShowAllies, "ShowAllyIntentVectors did not flip");
+                alliesBox.Click();
+                Require(trust.Radar.ShowAllyIntentVectors == initialShowAllies, "ShowAllyIntentVectors did not restore");
+
+                var radar3dSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-radar-3d-switch");
+                radar3dSwitch.Click();
+                Require(trust.Radar.ShowWorld3DOverlay == !initial3D, "ShowWorld3DOverlay did not flip");
+                session.StepFrame(2);
+                radar3dSwitch.Click();
+                Require(trust.Radar.ShowWorld3DOverlay == initial3D, "ShowWorld3DOverlay did not restore");
+
+                // 空态渲染验证：清空敌方读条与 Boss 场地，切换至走廊空态并确认零异常渲染。
+                var unbounded = ArenaBounds.CreateUnbounded();
+                coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
+                session.World.SetEntities([]);
+                session.World.SetParty([]);
+                session.AdvanceWorld(ticks: 2, stepMs: 50);
+                session.StepFrame(4);
+                Require(session.RequireWindow(RadarWin).Visible, "2D tactical radar should render cleanly in empty corridor state");
+
+                // 关闭雷达开关并确认独立浮窗彻底消失、状态恢复干净。
+                radarSwitch.Click();
+                Require(!trust.Radar.Enabled, "Trust Radar.Enabled did not turn off after second switch click");
+                session.StepFrame(4);
+                Require(session.TryFindWindow(RadarWin) is not { Visible: true }, "2D tactical radar window should close cleanly when disabled");
+            }
+            finally
+            {
+                trust.Radar.Enabled = false;
+                trust.Radar.Orientation = initialOrientation;
+                trust.Radar.ShowCorridorWalls = initialShowWalls;
+                trust.Radar.ShowAllyIntentVectors = initialShowAllies;
+                trust.Radar.ShowWorld3DOverlay = initial3D;
+                var unbounded = ArenaBounds.CreateUnbounded();
+                coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
+                coordinator.SyncActiveSamplingSuppression();
+                session.World.SetEncounter(savedEncounter);
+                session.World.SetPlayer(savedPlayer);
+                session.World.SetEntities(savedEntities);
+                session.World.SetParty(savedParty);
+                session.World.SetCurrentTarget(savedTarget);
+                session.StepFrame(2);
+            }
+
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-0").Click();
+            session.StepFrame(4);
+            session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
+            session.StepFrame(2);
         });
 
         session.RecordStep("ConfigWindow probe and debug RPC toggles", () =>

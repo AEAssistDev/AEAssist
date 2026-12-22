@@ -192,7 +192,7 @@ internal sealed class TrustModule : IModule
         DrawCycleStateBadge(_dutyCycle.State, trust.Enabled);
         UiLayout.Divider();
 
-        if (IslandSwitch.Draw("trust-master-switch", App.Loc("trust.enabled"), trust.Enabled, accent)) // 启用亲信战友与自动避险
+        if (IslandSwitch.Draw("##trust-master-switch", App.Loc("trust.enabled"), trust.Enabled, accent)) // 启用亲信战友与自动避险
         {
             if (trust.Enabled)
                 _frameUpdater.StopCycle();
@@ -201,6 +201,8 @@ internal sealed class TrustModule : IModule
             _changed = true;
         }
         UiTooltip.ForLast(App.Loc("trust.enabled_hint")); // 开启后驱动副本自动进本、走廊寻路、混合机制避险与自动开箱。
+        UiLayout.SameLine();
+        UiText.Label(App.Loc("trust.enabled")); // 启用亲信战友与自动避险
 
         UiLayout.Spacer();
 
@@ -691,13 +693,15 @@ internal sealed class TrustModule : IModule
         UiText.Label(App.Loc("trust.radar_config_card")); // 2D 战术雷达浮窗
         UiLayout.Divider();
 
-        if (IslandSwitch.Draw("trust-radar-switch", App.Loc("trust.radar_enabled"), radar.Enabled, accent)) // 显示 2D 战术雷达浮窗
+        if (IslandSwitch.Draw("##trust-radar-switch", App.Loc("trust.radar_enabled"), radar.Enabled, accent)) // 显示 2D 战术雷达浮窗
         {
             radar.Enabled = !radar.Enabled;
             _coordinator.SyncActiveSamplingSuppression();
             _changed = true;
         }
         UiTooltip.ForLast(App.Loc("trust.radar_enabled_hint")); // 独立 2D 战术雷达浮窗，分层展示地形墙体、时序危险、协同三态与规划路径。
+        UiLayout.SameLine();
+        UiText.Label(App.Loc("trust.radar_enabled")); // 显示 2D 战术雷达浮窗
 
         UiLayout.Spacer();
 
@@ -744,12 +748,14 @@ internal sealed class TrustModule : IModule
         UiText.Label(App.Loc("trust.radar_3d_card")); // 3D 贴地落点指引
         UiLayout.Divider();
 
-        if (IslandSwitch.Draw("trust-radar-3d-switch", App.Loc("trust.radar_3d_enabled"), radar.ShowWorld3DOverlay, accent)) // 启用 3D 贴地落点指引
+        if (IslandSwitch.Draw("##trust-radar-3d-switch", App.Loc("trust.radar_3d_enabled"), radar.ShowWorld3DOverlay, accent)) // 启用 3D 贴地落点指引
         {
             radar.ShowWorld3DOverlay = !radar.ShowWorld3DOverlay;
             _changed = true;
         }
         UiTooltip.ForLast(App.Loc("trust.radar_3d_enabled_hint")); // 仅在地面绘制最终安全落点与紧急撤离指引线，保持视野简洁。
+        UiLayout.SameLine();
+        UiText.Label(App.Loc("trust.radar_3d_enabled")); // 启用 3D 贴地落点指引
     }
 
     // ════════════════════════════════════════════════════════════

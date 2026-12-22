@@ -66,6 +66,8 @@ public sealed class AutoHazardSensorTests
         Assert.Equal(HazardCertainty.DeterministicStatic, circle.Certainty);
         Assert.Equal(new Vector2(12f, -4f), circle.Origin);
         Assert.Equal(6f, circle.Param1);
+        Assert.InRange(circle.StartSec, 12.99f, 13.01f); // 10.0s + 3.0s 读条结算时刻
+        Assert.True(circle.EndSec > circle.StartSec);
         Assert.True(circle.SignedDistance(new Vector2(12f, -4f)) < 0f);
         Assert.True(circle.SignedDistance(new Vector2(20f, -4f)) > 0f);
 

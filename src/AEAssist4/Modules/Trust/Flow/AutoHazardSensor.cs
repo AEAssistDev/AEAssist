@@ -17,6 +17,7 @@ namespace AEAssist4.Trust;
 public sealed class AutoHazardSensor
 {
     private const float AutoAoeMaxRadiusYalms = 44f;
+    private const float CastSettlementWindowSec = 0.35f;
     private const float DefaultConeHalfAngleRad = MathF.PI / 4f;
     private const float DefaultWideConeHalfAngleRad = MathF.PI / 3f;
     private const float DefaultHeadmarkerRadiusYalms = 5.0f;
@@ -250,8 +251,8 @@ public sealed class AutoHazardSensor
                         FixedPosition: ev.EffectPositionYalms ?? Vector3.Zero,
                         HasFixedPosition: ev.EffectPositionYalms.HasValue,
                         RadiusOrHalfWidth: DefaultHeadmarkerRadiusYalms,
-                        StartSec: nowSec,
-                        EndSec: nowSec + DefaultHeadmarkerDurationSec));
+                        StartSec: nowSec + DefaultHeadmarkerDurationSec,
+                        EndSec: nowSec + DefaultHeadmarkerDurationSec + CastSettlementWindowSec));
                     break;
                 }
 
@@ -269,8 +270,8 @@ public sealed class AutoHazardSensor
                         FixedPosition: Vector3.Zero,
                         HasFixedPosition: false,
                         RadiusOrHalfWidth: DefaultTetherHalfWidthYalms,
-                        StartSec: nowSec,
-                        EndSec: nowSec + DefaultTetherDurationSec));
+                        StartSec: nowSec + DefaultTetherDurationSec,
+                        EndSec: nowSec + DefaultTetherDurationSec + CastSettlementWindowSec));
                     break;
                 }
 
@@ -495,8 +496,9 @@ public sealed class AutoHazardSensor
         var originXZ = new Vector2(o.X, o.Z);
         var facing = caster.CastRotation ?? caster.FacingRadians ?? 0f;
         var duration = castRemainingSec > 0.05f ? castRemainingSec : rule.DurationSec;
-        var startSec = nowSec;
-        var endSec = nowSec + duration;
+        var impactSec = nowSec + MathF.Max(0.15f, duration);
+        var startSec = impactSec;
+        var endSec = impactSec + CastSettlementWindowSec;
         var id = ComputeStableId(0x4F56_0000u, actionId, caster.ObjectId);
         var targetId = caster.CastTargetObjectId ?? 0UL;
         var certainty = rule.Certainty != HazardCertainty.DeterministicStatic
@@ -543,8 +545,9 @@ public sealed class AutoHazardSensor
         var casterPos = caster.PositionYalms ?? caster.CastLocation!.Value;
         var casterXZ = new Vector2(casterPos.X, casterPos.Z);
         var facing = caster.CastRotation ?? caster.FacingRadians ?? 0f;
-        var startSec = nowSec;
-        var endSec = nowSec + MathF.Max(0.15f, castRemainingSec);
+        var impactSec = nowSec + MathF.Max(0.15f, castRemainingSec);
+        var startSec = impactSec;
+        var endSec = impactSec + CastSettlementWindowSec;
         var id = ComputeStableId(0x4341_0000u, actionId, caster.ObjectId);
         var targetId = caster.CastTargetObjectId ?? 0UL;
         var effectRange = (float)geom.EffectRange;

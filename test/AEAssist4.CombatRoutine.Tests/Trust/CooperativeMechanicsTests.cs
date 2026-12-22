@@ -452,4 +452,47 @@ public sealed class CooperativeMechanicsTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(0L, allocated);
     }
+
+    [Fact]
+    public void OngoingTelegraphWindowAllyOwnedHazardAlignsSrdToEndSec()
+    {
+        var tracker = new AllyKinematicsTracker(0.4f);
+        var resolver = new CooperativeHazardResolver();
+        var profile = PartyModeProfile.HumanPartyPreset;
+
+        // 外部以 [nowSec=1.0, endSec=5.0] 形式传入进行中的队友引导扇形（StartSec <= nowSec，实际结算在 EndSec=5.0s）。
+        var ongoingCleave = HazardPrimitive.CreateCone(
+            Vector2.Zero,
+            facingRadians: 0f,
+            radiusYalms: 15f,
+            halfAngleRadians: 0.5f,
+            startSec: 1.0f,
+            endSec: 5.0f,
+            certainty: HazardCertainty.AllyOwnedDynamic,
+            ownerEntityId: MtId,
+            id: 509);
+
+        ReadOnlySpan<AllySnapshot> mtStatic = [new AllySnapshot { EntityId = MtId, Position = new Vector2(0f, 4f), Role = JobRole.Tank }];
+        tracker.Update(mtStatic, Vector2.Zero, 0.7f);
+        tracker.Update(mtStatic, Vector2.Zero, 1.0f);
+
+        ReadOnlySpan<HazardPrimitive> raw = [ongoingCleave];
+        Span<HazardPrimitive> resolved = stackalloc HazardPrimitive[4];
+        Span<CooperativeHazardVisual> visuals = stackalloc CooperativeHazardVisual[4];
+
+        // t=1.0s 时距 EndSec=5.0s 还有 4.0s，应按 EndSec 计算 SRD（t_SRD ≈ 4.03s）并停留在 TrustOwner，而非误判已超时强行兜底。
+        var early = resolver.Resolve(raw, tracker, in profile, new Vector2(0f, 6f), 6.0f, nowSec: 1.0f, 0.25f, resolved, visuals);
+        Assert.Equal(CooperativeHazardState.TrustOwner, visuals[0].State);
+        Assert.Equal(0, early.ResolvedHazardCount);
+        Assert.InRange(visuals[0].TimeUntilSrdSec, 2.8f, 3.2f);
+
+        // 验证 NpcOracleGoal 默认位移权重低于吸引权重，在安全区内产生朝 NPC 靠近的净吸引梯度。
+        var npcPos = new Vector2(8f, 0f);
+        var selfPos = Vector2.Zero;
+        var oracle = GoalSpec.CreateNpcOracleGoal(npcPos);
+        Assert.True(oracle.DistanceWeight < oracle.UptimeWeight);
+        Assert.True(
+            oracle.EvaluateCost(new Vector2(3f, 0f), selfPos, float.PositiveInfinity)
+            < oracle.EvaluateCost(selfPos, selfPos, float.PositiveInfinity));
+    }
 }
