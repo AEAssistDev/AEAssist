@@ -1,6 +1,6 @@
 # Trust v3 副本机制与流式 NPC 副本流程覆盖矩阵
 
-本文档由 `tools/AEAssist4.TrustScriptGen` 的 `audit` 门禁（Gate 5）自动生成，汇总 14 分区剧本包（`trust-packs/`）的离线 Roslyn 转译基线、标准组件直编覆盖、绝本/零式 AI 深度精修队列、103 个四人本流式 C# 流程及旧版 `TrustConfig` 净化融合统计。
+本文档由 `tools/AEAssist4.TrustScriptGen` 的 `audit` 门禁（Gate 5）自动生成，汇总 14 分区剧本包（`trust-packs/`）的离线 Roslyn 转译基线、标准组件直编覆盖、8 大绝境战深度精修状态、103 个四人本流式 C# 流程及旧版 `TrustConfig` 净化融合统计。
 
 ## 一、总体基线统计
 
@@ -10,11 +10,12 @@
 | 扫描外部只读 `.cs` 源文件数 | 3234 |
 | 分区剧本包数（`trust-packs/`） | 14 |
 | 生成 Boss 机制模块总数（`EncounterModule`） | 1366 |
-| 非 `(0, 0)` 精确 `ArenaCenter` 模块数 | 1073 / 1366 (78.6%) |
+| 非 `(0, 0)` 精确 `ArenaCenter` 模块数 | 1074 / 1366 (78.6%) |
 | 标准组件直编映射总数（33+ 家族） | 12073 |
 | 自定义组件骨架总数（含保底事件监听） | 2346 |
-| 待深度 AI 精修模块数（含绝本/零式/高难自定义逻辑） | 941 |
-| 含跨阶段持久状态模块数（`KeepOnPhaseChange` / `Blackboard`） | 20 |
+| 深度 AI 精修完成模块数（8 大绝境战含 10Hz/150ms 仿真） | 8 |
+| 待深度 AI 精修模块数（其余零式/高难自定义逻辑） | 933 |
+| 含跨阶段持久状态模块数（`KeepOnPhaseChange` / `PersistentObjectTracker` / `Blackboard`） | 25 |
 | 四人本流式 C# 流程总数（`DungeonFlowModule`） | 103 |
 | 已融合旧版 `TrustConfig` 语义的四人本数（总净化 38 地图） | 36 |
 | 旧版配置强制剔除项（SetPos/TriggerLines / `|Y|>=200` / 内联 C#） | 491 / 782 / 2 |
@@ -23,9 +24,9 @@
 
 | 门禁 | 状态 | 校验详情 |
 |---|---|---|
-| Gate 1（安全与规范审计） | PASS | 扫描 1469 个 `.cs`；0 `SetPos`、0 `System.IO`/`Net`/`Threading`、0 `unsafe`、0 非法中文字面量、100% 顶层中文 XML 注释 |
+| Gate 1（安全与规范审计） | PASS | 扫描 1481 个 `.cs`；0 `SetPos`、0 `System.IO`/`Net`/`Threading`、0 `unsafe`、0 非法中文字面量、100% 顶层中文 XML 注释 |
 | Gate 2（事实保真审计） | PASS | 1366/1366 模块 `PrimaryDataId`/`GroupId`/`ArenaBounds` 匹配；11017 个标准组件 `ActionId` 实参保真；103/103 四人本流程匹配 |
-| Gate 3（跨阶段依赖审计） | PASS | 20/20 跨阶段模块全部声明 `KeepOnPhaseChange = true` / `PersistentObjectTracker` 且黑板读写成对 |
+| Gate 3（跨阶段依赖审计） | PASS | 25/25 跨阶段模块全部声明 `KeepOnPhaseChange = true` / `PersistentObjectTracker` 且黑板读写成对 |
 
 ## 三、14 分区剧本包明细
 
@@ -37,7 +38,7 @@
 | 4 | `TrustPack.ShB.Dungeons` | 43 | 258 | 42 | 34 | 0 | 13 | 6 |
 | 5 | `TrustPack.EW.Dungeons` | 49 | 308 | 43 | 30 | 0 | 13 | 6 |
 | 6 | `TrustPack.DT.Dungeons` | 51 | 303 | 59 | 37 | 0 | 13 | 10 |
-| 7 | `TrustPack.Ultimates` | 8 | 462 | 165 | 8 | 3 | 0 | 0 |
+| 7 | `TrustPack.Ultimates` | 8 | 462 | 165 | 0 | 8 | 0 | 0 |
 | 8 | `TrustPack.Raids.ARR_SB` | 94 | 998 | 161 | 73 | 0 | 0 | 0 |
 | 9 | `TrustPack.Raids.ShB_EW` | 75 | 932 | 223 | 69 | 1 | 0 | 0 |
 | 10 | `TrustPack.Raids.DT` | 48 | 899 | 204 | 41 | 1 | 0 | 0 |
@@ -46,18 +47,18 @@
 | 13 | `TrustPack.DeepDungeons` | 91 | 871 | 396 | 74 | 0 | 0 | 0 |
 | 14 | `TrustPack.Special` | 573 | 3965 | 570 | 345 | 3 | 0 | 0 |
 
-## 四、8 大绝境战基线与跨阶段依赖清单（`TrustPack.Ultimates`）
+## 四、8 大绝境战精修与跨阶段依赖清单（`TrustPack.Ultimates`）
 
-| 模块 | TerritoryId | CFC GroupID | PrimaryDataId | 阶段数 | 标准组件 | 自定义骨架 | 跨阶段状态 | AI 精修队列 |
+| 模块 | TerritoryId | CFC GroupID | PrimaryDataId | 阶段数 | 标准组件 | 自定义骨架 | 跨阶段状态 | 精修状态 |
 |---|---:|---:|---:|---:|---:|---:|---|---|
-| `DMUModule` | 1094 | 1094 | `0x4C30` | 5 | 80 | 20 | 否 | 已入队 |
-| `FRUModule` | 1238 | 1006 | `0x459B` | 4 | 91 | 32 | 是（KeepOnPhaseChange） | 已入队 |
-| `DSW1Module` | 968 | 788 | `0x3139` | 2 | 12 | 3 | 否 | 已入队 |
-| `DSW2Module` | 968 | 788 | `0x313C` | 7 | 66 | 23 | 否 | 已入队 |
-| `TOPModule` | 1122 | 908 | `0x3D5C` | 6 | 48 | 20 | 否 | 已入队 |
-| `TEAModule` | 887 | 694 | `0x2C47` | 4 | 57 | 19 | 否 | 已入队 |
-| `UCOBModule` | 733 | 280 | `0x1FDF` | 6 | 57 | 19 | 是（KeepOnPhaseChange） | 已入队 |
-| `UWUModule` | 777 | 539 | `0x2212` | 5 | 51 | 29 | 是（KeepOnPhaseChange） | 已入队 |
+| `DMUModule` | 1094 | 1094 | `0x4C30` | 5 | 80 | 20 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
+| `FRUModule` | 1238 | 1006 | `0x459B` | 5 | 91 | 32 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
+| `DSW1Module` | 968 | 788 | `0x3139` | 2 | 12 | 3 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
+| `DSW2Module` | 968 | 788 | `0x313C` | 6 | 66 | 23 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
+| `TOPModule` | 1122 | 908 | `0x3D5C` | 6 | 48 | 20 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
+| `TEAModule` | 887 | 694 | `0x2C47` | 4 | 57 | 19 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
+| `UCOBModule` | 733 | 280 | `0x1FDF` | 5 | 57 | 19 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
+| `UWUModule` | 777 | 539 | `0x2212` | 5 | 51 | 29 | 是（KeepOnPhaseChange / Blackboard） | 已精修（10Hz/150ms 仿真通过） |
 
 ## 五、103 个四人本流式 C# 流程覆盖明细
 

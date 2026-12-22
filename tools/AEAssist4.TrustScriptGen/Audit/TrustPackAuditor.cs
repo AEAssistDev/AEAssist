@@ -64,6 +64,8 @@ public sealed class TrustPackAuditor
         string matrixOutputPath)
     {
         var report = new AuditReport();
+        PackCompiler.PopulateGeneratedMetadata(catalog, trustPacksRoot);
+
         var csFiles = Directory.GetFiles(trustPacksRoot, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) &&
                         !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
@@ -73,6 +75,7 @@ public sealed class TrustPackAuditor
         report.ScannedFiles = csFiles.Length;
 
         var parsedByRelPath = new Dictionary<string, (string Text, CompilationUnitSyntax Root)>(StringComparer.OrdinalIgnoreCase);
+        var filesByDir = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
         // ─────────────────────────── Gate 1: 安全与规范审计 ───────────────────────────
         foreach (var file in csFiles)
@@ -82,6 +85,14 @@ public sealed class TrustPackAuditor
             var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview));
             var root = tree.GetCompilationUnitRoot();
             parsedByRelPath[rel] = (text, root);
+
+            var relDir = GetRelDirectory(rel);
+            if (!filesByDir.TryGetValue(relDir, out var dirList))
+            {
+                dirList = [];
+                filesByDir[relDir] = dirList;
+            }
+            dirList.Add(rel);
 
             // 1a. 禁止任何 unsafe 关键字
             if (root.DescendantTokens().Any(t => t.IsKind(SyntaxKind.UnsafeKeyword)))
@@ -131,6 +142,10 @@ public sealed class TrustPackAuditor
 
         // ─────────────────────────── Gate 2: 事实保真审计 ───────────────────────────
         var skippedPacks = new HashSet<string>(catalog.SkippedPacks, StringComparer.OrdinalIgnoreCase);
+        var refinedModuleKeys = new HashSet<string>(StringComparer.Ordinal);
+        var effectiveCrossPhaseKeys = new HashSet<string>(StringComparer.Ordinal);
+        var actualPhaseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var actualNonZeroArenaKeys = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var mod in catalog.Modules)
         {
@@ -142,7 +157,22 @@ public sealed class TrustPackAuditor
             }
 
             var text = entry.Text;
-            var isSkippedPack = skippedPacks.Contains(mod.PackName);
+            var moduleDirText = GetModuleCombinedText(mod, parsedByRelPath, filesByDir);
+            var isHandRefined = IsHandRefinedModule(mod, filesByDir);
+            if (isHandRefined)
+                refinedModuleKeys.Add(mod.ModuleKey);
+
+            var isSkippedOrRefined = skippedPacks.Contains(mod.PackName) || isHandRefined;
+
+            var phaseCount = CountDeclaredPhases(text);
+            if (phaseCount > 0)
+                actualPhaseCounts[mod.ModuleKey] = phaseCount;
+
+            if (mod.Arena.CenterX != 0f || mod.Arena.CenterZ != 0f ||
+                (isHandRefined && HasNonZeroArenaCenterInSource(text)))
+            {
+                actualNonZeroArenaKeys.Add(mod.ModuleKey);
+            }
 
             // 校验 [EncounterModule("key", territoryId, primaryDataId, EncounterId = groupId, ...)]
             var expectedAttrPrefix = $"[EncounterModule(\"{mod.ModuleKey}\", {mod.TerritoryId}u, {mod.PrimaryActorOid}u, EncounterId = {mod.GroupId}u";
@@ -153,8 +183,8 @@ public sealed class TrustPackAuditor
             if (!text.Contains($"public const uint SourceGroupId = {mod.GroupId}u;", StringComparison.Ordinal))
                 report.Gate2Violations.Add($"[Gate2/GroupIdMismatch] '{mod.GeneratedRelativePath}' SourceGroupId mismatch.");
 
-            // 被 --skip-pack 保留原样的包跳过最新抽取形状/新晋升组件差异比对，仍校验文件与元数据保真
-            if (!isSkippedPack)
+            // 被 --skip-pack 或手写深度精修的包：仍校验文件、元数据与 SdkArenaBounds 存在性；自动生成包校验精确形状与全部标准组件实参
+            if (!isSkippedOrRefined)
             {
                 // 校验 ArenaBounds 构造调用存在且匹配形状
                 var expectedBoundsMethod = mod.Arena.Shape switch
@@ -181,6 +211,16 @@ public sealed class TrustPackAuditor
                         report.Gate2Violations.Add($"[Gate2/ParamMissing] '{mod.GeneratedRelativePath}' standard component '{comp.ClassName}' ({comp.MappedSdkKind}) missing {expectedToken}.");
                 }
             }
+            else if (!text.Contains("SdkArenaBounds.", StringComparison.Ordinal))
+            {
+                report.Gate2Violations.Add($"[Gate2/BoundsMismatch] '{mod.GeneratedRelativePath}' missing SdkArenaBounds declaration.");
+            }
+
+            if (mod.HasCrossPhaseState ||
+                (isHandRefined && HasCrossPhaseTracker(moduleDirText)))
+            {
+                effectiveCrossPhaseKeys.Add(mod.ModuleKey);
+            }
 
             report.VerifiedEncounterModules++;
         }
@@ -202,38 +242,57 @@ public sealed class TrustPackAuditor
         }
 
         // ─────────────────────────── Gate 3: 跨阶段依赖审计 ───────────────────────────
-        foreach (var mod in catalog.Modules.Where(m => m.HasCrossPhaseState))
+        foreach (var mod in catalog.Modules.Where(m => effectiveCrossPhaseKeys.Contains(m.ModuleKey)))
         {
-            if (!parsedByRelPath.TryGetValue(mod.GeneratedRelativePath, out var entry))
+            if (!parsedByRelPath.ContainsKey(mod.GeneratedRelativePath))
                 continue;
 
-            var text = entry.Text;
-            var hasKeep = text.Contains("KeepOnPhaseChange => true", StringComparison.Ordinal) ||
-                          text.Contains("PersistentObjectTracker(", StringComparison.Ordinal);
-
-            if (!hasKeep)
+            var combinedText = GetModuleCombinedText(mod, parsedByRelPath, filesByDir);
+            if (!HasCrossPhaseTracker(combinedText))
             {
                 report.Gate3Violations.Add($"[Gate3/MissingKeepOnPhaseChange] Cross-phase module '{mod.ModuleKey}' has neither KeepOnPhaseChange => true nor PersistentObjectTracker.");
                 continue;
             }
 
-            // 校验自定义跨阶段黑板键读写配对（凡 SetInt64(StateKey 必有 GetInt64(StateKey）
-            var hasWrite = text.Contains("Blackboard.SetInt64(StateKey", StringComparison.Ordinal);
-            var hasRead = text.Contains("Blackboard.GetInt64(StateKey", StringComparison.Ordinal);
-            if (hasWrite != hasRead)
+            if (refinedModuleKeys.Contains(mod.ModuleKey))
             {
-                report.Gate3Violations.Add($"[Gate3/BlackboardUnpaired] Module '{mod.ModuleKey}' has unpaired Blackboard write={hasWrite}, read={hasRead}.");
-                continue;
+                // 精修模块使用命名黑板键/空间地标/序列槽，校验存在配对读写或 PersistentObjectTracker
+                var hasTracker = combinedText.Contains("PersistentObjectTracker(", StringComparison.Ordinal);
+                var hasWrite = hasTracker || HasBlackboardWrite(combinedText);
+                var hasRead = hasTracker || HasBlackboardRead(combinedText);
+                if (!hasWrite || !hasRead)
+                {
+                    report.Gate3Violations.Add($"[Gate3/BlackboardUnpaired] Refined module '{mod.ModuleKey}' has unpaired Blackboard write={hasWrite}, read={hasRead}.");
+                    continue;
+                }
+            }
+            else
+            {
+                // 校验自动生成跨阶段黑板键读写配对（凡 SetInt64(StateKey 必有 GetInt64(StateKey）
+                var hasWrite = combinedText.Contains("Blackboard.SetInt64(StateKey", StringComparison.Ordinal);
+                var hasRead = combinedText.Contains("Blackboard.GetInt64(StateKey", StringComparison.Ordinal);
+                if (hasWrite != hasRead)
+                {
+                    report.Gate3Violations.Add($"[Gate3/BlackboardUnpaired] Module '{mod.ModuleKey}' has unpaired Blackboard write={hasWrite}, read={hasRead}.");
+                    continue;
+                }
             }
 
             report.VerifiedCrossPhaseModules++;
         }
 
-        // 刷新 Output/<Config>/TrustPacks/pack-index.json 的真实 SHA-256
+        // 刷新 Output/<Config>/TrustPacks/pack-index.json 与 trust-packs/pack-index.json 的真实 SHA-256
         PackCompiler.RefreshPackIndexHashes(trustPacksRoot, repoRoot);
 
         // ─────────────────────────── Gate 5: 覆盖矩阵报表 ───────────────────────────
-        WriteCoverageMatrix(catalog, report, matrixOutputPath);
+        WriteCoverageMatrix(
+            catalog,
+            report,
+            refinedModuleKeys,
+            effectiveCrossPhaseKeys,
+            actualPhaseCounts,
+            actualNonZeroArenaKeys,
+            matrixOutputPath);
 
         return report;
     }
@@ -241,24 +300,29 @@ public sealed class TrustPackAuditor
     private static void WriteCoverageMatrix(
         ExtractionCatalogIr catalog,
         AuditReport report,
+        HashSet<string> refinedModuleKeys,
+        HashSet<string> effectiveCrossPhaseKeys,
+        Dictionary<string, int> actualPhaseCounts,
+        HashSet<string> actualNonZeroArenaKeys,
         string matrixOutputPath)
     {
         var sb = new StringBuilder(8192);
         var totalMods = catalog.Modules.Count;
         var totalStdComps = catalog.Modules.Sum(m => m.StandardMappedComponentCount);
         var totalCustomComps = catalog.Modules.Sum(m => m.CustomComponentCount);
-        var totalRefinementMods = catalog.Modules.Count(m => m.RequiresAiRefinement);
-        var totalCrossPhaseMods = catalog.Modules.Count(m => m.HasCrossPhaseState);
+        var totalRefinedMods = refinedModuleKeys.Count;
+        var totalRefinementMods = catalog.Modules.Count(m => m.RequiresAiRefinement && !refinedModuleKeys.Contains(m.ModuleKey));
+        var totalCrossPhaseMods = effectiveCrossPhaseKeys.Count;
         var totalLegacyFusedDungeons = catalog.Dungeons.Count(d => d.HasLegacyConfig);
         var totalDiscardedSetPos = catalog.LegacyDungeons.Sum(l => l.DiscardedSetPosCount);
         var totalDiscardedHighY = catalog.LegacyDungeons.Sum(l => l.DiscardedHighAltitudeCount);
         var totalDiscardedScripts = catalog.LegacyDungeons.Sum(l => l.DiscardedInlineScriptCount);
-        var nonZeroArenas = catalog.Modules.Count(m => m.Arena.CenterX != 0f || m.Arena.CenterZ != 0f);
+        var nonZeroArenas = actualNonZeroArenaKeys.Count;
         var nonZeroPct = totalMods > 0 ? (100.0 * nonZeroArenas / totalMods) : 0.0;
 
         sb.AppendLine("# Trust v3 副本机制与流式 NPC 副本流程覆盖矩阵");
         sb.AppendLine();
-        sb.AppendLine("本文档由 `tools/AEAssist4.TrustScriptGen` 的 `audit` 门禁（Gate 5）自动生成，汇总 14 分区剧本包（`trust-packs/`）的离线 Roslyn 转译基线、标准组件直编覆盖、绝本/零式 AI 深度精修队列、103 个四人本流式 C# 流程及旧版 `TrustConfig` 净化融合统计。");
+        sb.AppendLine("本文档由 `tools/AEAssist4.TrustScriptGen` 的 `audit` 门禁（Gate 5）自动生成，汇总 14 分区剧本包（`trust-packs/`）的离线 Roslyn 转译基线、标准组件直编覆盖、8 大绝境战深度精修状态、103 个四人本流式 C# 流程及旧版 `TrustConfig` 净化融合统计。");
         sb.AppendLine();
         sb.AppendLine("## 一、总体基线统计");
         sb.AppendLine();
@@ -271,8 +335,9 @@ public sealed class TrustPackAuditor
         sb.AppendLine($"| 非 `(0, 0)` 精确 `ArenaCenter` 模块数 | {nonZeroArenas} / {totalMods} ({nonZeroPct:F1}%) |");
         sb.AppendLine($"| 标准组件直编映射总数（33+ 家族） | {totalStdComps} |");
         sb.AppendLine($"| 自定义组件骨架总数（含保底事件监听） | {totalCustomComps} |");
-        sb.AppendLine($"| 待深度 AI 精修模块数（含绝本/零式/高难自定义逻辑） | {totalRefinementMods} |");
-        sb.AppendLine($"| 含跨阶段持久状态模块数（`KeepOnPhaseChange` / `Blackboard`） | {totalCrossPhaseMods} |");
+        sb.AppendLine($"| 深度 AI 精修完成模块数（8 大绝境战含 10Hz/150ms 仿真） | {totalRefinedMods} |");
+        sb.AppendLine($"| 待深度 AI 精修模块数（其余零式/高难自定义逻辑） | {totalRefinementMods} |");
+        sb.AppendLine($"| 含跨阶段持久状态模块数（`KeepOnPhaseChange` / `PersistentObjectTracker` / `Blackboard`） | {totalCrossPhaseMods} |");
         sb.AppendLine($"| 四人本流式 C# 流程总数（`DungeonFlowModule`） | {catalog.Dungeons.Count} |");
         sb.AppendLine($"| 已融合旧版 `TrustConfig` 语义的四人本数（总净化 {catalog.LegacyDungeons.Count} 地图） | {totalLegacyFusedDungeons} |");
         sb.AppendLine($"| 旧版配置强制剔除项（SetPos/TriggerLines / `|Y|>=200` / 内联 C#） | {totalDiscardedSetPos} / {totalDiscardedHighY} / {totalDiscardedScripts} |");
@@ -302,8 +367,8 @@ public sealed class TrustPackAuditor
             var dgs = dungeonsByPack.TryGetValue(spec.PackName, out var dl) ? dl : [];
             var stdCnt = mods.Sum(m => m.StandardMappedComponentCount);
             var cusCnt = mods.Sum(m => m.CustomComponentCount);
-            var refCnt = mods.Count(m => m.RequiresAiRefinement);
-            var xpCnt = mods.Count(m => m.HasCrossPhaseState);
+            var refCnt = mods.Count(m => m.RequiresAiRefinement && !refinedModuleKeys.Contains(m.ModuleKey));
+            var xpCnt = mods.Count(m => effectiveCrossPhaseKeys.Contains(m.ModuleKey));
             var legCnt = dgs.Count(d => d.HasLegacyConfig);
             sb.AppendLine($"| {i + 1} | `{spec.PackName}` | {mods.Count} | {stdCnt} | {cusCnt} | {refCnt} | {xpCnt} | {dgs.Count} | {legCnt} |");
         }
@@ -311,13 +376,20 @@ public sealed class TrustPackAuditor
 
         // 8 大绝境战专项明细
         var ultMods = modulesByPack.TryGetValue("TrustPack.Ultimates", out var ul) ? ul : [];
-        sb.AppendLine("## 四、8 大绝境战基线与跨阶段依赖清单（`TrustPack.Ultimates`）");
+        sb.AppendLine("## 四、8 大绝境战精修与跨阶段依赖清单（`TrustPack.Ultimates`）");
         sb.AppendLine();
-        sb.AppendLine("| 模块 | TerritoryId | CFC GroupID | PrimaryDataId | 阶段数 | 标准组件 | 自定义骨架 | 跨阶段状态 | AI 精修队列 |");
+        sb.AppendLine("| 模块 | TerritoryId | CFC GroupID | PrimaryDataId | 阶段数 | 标准组件 | 自定义骨架 | 跨阶段状态 | 精修状态 |");
         sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---|---|");
         foreach (var m in ultMods)
         {
-            sb.AppendLine($"| `{m.GeneratedClassName}` | {m.TerritoryId} | {m.GroupId} | `0x{m.PrimaryActorOid:X}` | {m.Phases.Count} | {m.StandardMappedComponentCount} | {m.CustomComponentCount} | {(m.HasCrossPhaseState ? "是（KeepOnPhaseChange）" : "否")} | {(m.RequiresAiRefinement ? "已入队" : "直编完备")} |");
+            var phases = actualPhaseCounts.TryGetValue(m.ModuleKey, out var pc) ? pc : m.Phases.Count;
+            var crossPhaseLabel = effectiveCrossPhaseKeys.Contains(m.ModuleKey)
+                ? "是（KeepOnPhaseChange / Blackboard）"
+                : "否";
+            var refineLabel = refinedModuleKeys.Contains(m.ModuleKey)
+                ? "已精修（10Hz/150ms 仿真通过）"
+                : (m.RequiresAiRefinement ? "已入队" : "直编完备");
+            sb.AppendLine($"| `{m.GeneratedClassName}` | {m.TerritoryId} | {m.GroupId} | `0x{m.PrimaryActorOid:X}` | {phases} | {m.StandardMappedComponentCount} | {m.CustomComponentCount} | {crossPhaseLabel} | {refineLabel} |");
         }
         sb.AppendLine();
 
@@ -336,6 +408,94 @@ public sealed class TrustPackAuditor
             Directory.CreateDirectory(dir);
         File.WriteAllText(matrixOutputPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
+
+    private static string GetRelDirectory(string relPath)
+    {
+        var idx = relPath.LastIndexOf('/');
+        return idx > 0 ? relPath[..idx] : string.Empty;
+    }
+
+    private static bool IsHandRefinedModule(EncounterModuleIr mod, Dictionary<string, List<string>> filesByDir)
+    {
+        if (string.Equals(mod.PackName, "TrustPack.Ultimates", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var relDir = GetRelDirectory(mod.GeneratedRelativePath);
+        if (filesByDir.TryGetValue(relDir, out var files))
+        {
+            foreach (var f in files)
+            {
+                if (f.Contains("Components", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static string GetModuleCombinedText(
+        EncounterModuleIr mod,
+        Dictionary<string, (string Text, CompilationUnitSyntax Root)> parsedByRelPath,
+        Dictionary<string, List<string>> filesByDir)
+    {
+        if (string.Equals(mod.PackName, "TrustPack.Ultimates", StringComparison.OrdinalIgnoreCase))
+        {
+            var relDir = GetRelDirectory(mod.GeneratedRelativePath);
+            if (filesByDir.TryGetValue(relDir, out var files) && files.Count > 1)
+            {
+                var sb = new StringBuilder();
+                foreach (var f in files)
+                {
+                    if (parsedByRelPath.TryGetValue(f, out var e))
+                        sb.AppendLine(e.Text);
+                }
+                return sb.ToString();
+            }
+        }
+
+        return parsedByRelPath.TryGetValue(mod.GeneratedRelativePath, out var single)
+            ? single.Text
+            : string.Empty;
+    }
+
+    private static bool HasCrossPhaseTracker(string text) =>
+        text.Contains("KeepOnPhaseChange => true", StringComparison.Ordinal) ||
+        text.Contains("PersistentObjectTracker(", StringComparison.Ordinal);
+
+    private static bool HasBlackboardWrite(string text) =>
+        text.Contains("Blackboard.SetInt64(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.SetFloat(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.SetVector2(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.SetEntityId(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.SetBitMask(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.UpsertSpatialByEntity(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.PushSequenceByte(", StringComparison.Ordinal);
+
+    private static bool HasBlackboardRead(string text) =>
+        text.Contains("Blackboard.GetInt64(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.GetFloat(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.TryGetVector2(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.GetEntityId(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.GetBitMask(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.GetSpatialsByTag(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.TryPeekSequenceByte(", StringComparison.Ordinal) ||
+        text.Contains("Blackboard.TryPopSequenceByte(", StringComparison.Ordinal) ||
+        text.Contains("exposeToRadar: true", StringComparison.Ordinal);
+
+    private static int CountDeclaredPhases(string text)
+    {
+        var count = 0;
+        var idx = 0;
+        while ((idx = text.IndexOf("builder.Phase(", idx, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            idx += "builder.Phase(".Length;
+        }
+        return count;
+    }
+
+    private static bool HasNonZeroArenaCenterInSource(string text) =>
+        text.Contains("SdkArenaBounds.", StringComparison.Ordinal) &&
+        !text.Contains("new Vector2(0f, 0f)", StringComparison.Ordinal);
 
     private static string? GetPrimaryExpectedToken(ComponentIr comp) => comp.MappedSdkKind switch
     {

@@ -292,7 +292,64 @@ public sealed class PackCompiler
         return summary;
     }
 
-    /// <summary>刷新 pack-index.json 中已编译程序集的 SHA-256 哈希。</summary>
+    /// <summary>在不写盘的前提下，为离线提取的 <paramref name="catalog"/> 回填确定性生成类名与相对路径（供独立 <c>audit</c> 使用）。</summary>
+    public static void PopulateGeneratedMetadata(ExtractionCatalogIr catalog, string trustPacksRoot)
+    {
+        var modulesByPack = catalog.Modules
+            .GroupBy(m => m.PackName, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+
+        var dungeonsByPack = catalog.Dungeons
+            .GroupBy(d => d.PackName, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+
+        foreach (var packSpec in PackRouter.AllPacks)
+        {
+            var packDir = Path.Combine(trustPacksRoot, packSpec.PackName);
+            var generatedEncDir = Path.Combine(packDir, "Encounters");
+            var packNamespace = $"AEAssist4.TrustPacks.{packSpec.NamespaceSuffix}";
+            var usedClassNames = new HashSet<string>(StringComparer.Ordinal);
+
+            if (modulesByPack.TryGetValue(packSpec.PackName, out var packModules))
+            {
+                foreach (var mod in packModules)
+                {
+                    var safeBaseName = SanitizeTypeName(mod.ClassName);
+                    var clsName = safeBaseName.EndsWith("Module", StringComparison.Ordinal)
+                        ? safeBaseName
+                        : $"{safeBaseName}Module";
+                    clsName = EnsureUniqueName(clsName, usedClassNames);
+
+                    var subFolder = BuildSafeSubFolder(mod.RelativeDir);
+                    var modDir = string.IsNullOrEmpty(subFolder)
+                        ? generatedEncDir
+                        : Path.Combine(generatedEncDir, subFolder);
+                    var modFilePath = Path.Combine(modDir, $"{clsName}.cs");
+
+                    if (string.IsNullOrEmpty(mod.GeneratedClassName))
+                        mod.GeneratedClassName = clsName;
+                    if (string.IsNullOrEmpty(mod.GeneratedTypeFullName))
+                        mod.GeneratedTypeFullName = $"{packNamespace}.{clsName}";
+                    if (string.IsNullOrEmpty(mod.GeneratedRelativePath))
+                        mod.GeneratedRelativePath = Path.GetRelativePath(trustPacksRoot, modFilePath).Replace('\\', '/');
+                }
+            }
+
+            if (dungeonsByPack.TryGetValue(packSpec.PackName, out var packDungeons))
+            {
+                foreach (var dungeon in packDungeons)
+                {
+                    var flowClassName = EnsureUniqueName(SanitizeTypeName($"{dungeon.FolderName}Flow"), usedClassNames);
+                    if (string.IsNullOrEmpty(dungeon.GeneratedFlowClassName))
+                        dungeon.GeneratedFlowClassName = flowClassName;
+                    if (string.IsNullOrEmpty(dungeon.GeneratedFlowTypeFullName))
+                        dungeon.GeneratedFlowTypeFullName = $"{packNamespace}.{flowClassName}";
+                }
+            }
+        }
+    }
+
+    /// <summary>刷新 pack-index.json 中已编译程序集的 SHA-256 哈希（同时将 Release 基线哈希回写至模板索引）。</summary>
     public static void RefreshPackIndexHashes(string trustPacksRoot, string repoRoot)
     {
         var templatePath = Path.Combine(trustPacksRoot, "pack-index.json");
@@ -303,6 +360,9 @@ public sealed class PackCompiler
         if (index is null)
             return;
 
+        TrustPackIndex? releaseUpdated = null;
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
         foreach (var config in new[] { "Debug", "Release" })
         {
             var outDir = Path.Combine(repoRoot, "Output", config, "TrustPacks");
@@ -310,11 +370,22 @@ public sealed class PackCompiler
                 continue;
 
             var updatedPacks = new TrustPackEntry[index.Packs.Length];
+            var hashedCount = 0;
             for (var i = 0; i < index.Packs.Length; i++)
             {
                 var p = index.Packs[i];
                 var dllPath = Path.Combine(outDir, p.AssemblyName);
-                var sha = File.Exists(dllPath) ? ComputeSha256Hex(dllPath) : p.Sha256;
+                string sha;
+                if (File.Exists(dllPath))
+                {
+                    sha = ComputeSha256Hex(dllPath);
+                    hashedCount++;
+                }
+                else
+                {
+                    sha = p.Sha256;
+                }
+
                 updatedPacks[i] = new TrustPackEntry
                 {
                     PackId = p.PackId,
@@ -337,7 +408,18 @@ public sealed class PackCompiler
             File.WriteAllText(
                 Path.Combine(outDir, "pack-index.json"),
                 updated.ToDeterministicJson(indented: true),
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                utf8);
+
+            if (string.Equals(config, "Release", StringComparison.Ordinal) && hashedCount == index.Packs.Length)
+                releaseUpdated = updated;
+        }
+
+        if (releaseUpdated is not null)
+        {
+            File.WriteAllText(
+                templatePath,
+                releaseUpdated.ToDeterministicJson(indented: true),
+                utf8);
         }
     }
 

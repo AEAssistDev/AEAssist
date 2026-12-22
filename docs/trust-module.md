@@ -1,6 +1,6 @@
 # 亲信战友、副本辅助器与机制避险模块（Trust）
 
-本模块（目录 `src/AEAssist4/Modules/Trust/`，命名空间 `AEAssist4.Trust`）为 AEAssist4 提供合法零瞬移的自动刷本编排（亲信战友 `Trust` / 副本辅助器 `DutySupport` / 常规 `DutyFinder`）、宏观 Navex + 微观内置双层导航、**v2 双轨异步高精度联合规划引擎**（主线程 `< 0.15ms` 硬实时护栏 + 专用单后台线程 Layer 1–4 绝本多人联动与多阶段时空耦合求解）、非阻塞疾跑全生命周期调度与 63s 跨阶段预留、高难队友协同 SRD 状态机，以及独立 2D 战术雷达与 3D 贴地指引。
+本模块（目录 `src/AEAssist4/Modules/Trust/`，命名空间 `AEAssist4.Trust`）为 AEAssist4 提供合法零瞬移的自动刷本编排（亲信战友 `Trust` / 副本辅助器 `DutySupport` / 常规 `DutyFinder`）、宏观 Navex + 微观内置双层导航、**v2 双轨异步高精度联合规划引擎**（主线程 `< 0.15ms` 硬实时护栏 + 专用单后台线程 Layer 1–4 绝本多人联动与多阶段时空耦合求解）、非阻塞疾跑全生命周期调度与 63s 跨阶段预留、高难队友协同 SRD 状态机、**v3 跨阶段黑板机制 SDK 与按需可回收 14 分区全副本剧本包**（覆盖 1,366 Boss 模块、8 大绝境战深度精修与 103 个 2.0–7.0 流式 C# NPC 四人本流程），以及独立 2D 战术雷达与 3D 贴地指引。完整覆盖清单见 [trust-coverage-matrix.md](trust-coverage-matrix.md)。
 
 ## 1. v1 → v2 架构演进、核心改进对照与审校裁决
 
@@ -326,7 +326,7 @@ FFXIV 角色受击判定为 **0y 质点**（仅地形边缘/掉崖碰撞存在�
 dotnet build src/AEAssist4 -c Debug -p:Platform=x64
 dotnet build test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
 
-# 2. 运行全部 Trust 单元测试（含 v1 闭环 + v2 B1–B5 标杆与零分配/确定性门禁）
+# 2. 运行全部 Trust 单元测试（含 v1 闭环 + v2 B1–B5 标杆 + v3 绝本/流程仿真与零分配门禁）
 dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -automated -noColor -parallel none -namespace AEAssist4.CombatRoutine.Tests.Trust
 
 # 3. 单独运行五大绝本标杆（B1–B5）与 10Hz/150ms 真值回归
@@ -338,4 +338,83 @@ powershell -NoProfile -ExecutionPolicy Bypass -File docs/conventions/check-agent
 dotnet build test/AEAssist4.Simulator -c Debug -p:Platform=x64
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ui-test
+```
+
+## 11. v2 → v3 架构演进：跨阶段黑板、14 分区剧本包与流式 NPC 副本流程
+
+Trust v2 建立了主线程 `< 0.15ms` 护栏 + 专用单后台线程多阶段耦合规划引擎与绝本 8 类正交原语，但全版本副本机制知识与 2.0–7.0 四人本 NPC 流程仍依赖手工编写或通用 `AutoHazardSensor` 推导，且缺乏跨阶段空间地标/序列持久化能力。Trust v3 在**严格保持 `CombatRoutineContractVersion = 2` 零破坏性、不改动 `IDalamudHost` 与 `AEAssist4.Loader`、不引入任何 `SetPos` 瞬移**的前提下，通过四层解耦完成全版本副本剧本化与 NPC 流程流式化升级。
+
+### 11.1 底层感知微补丁（Contracts / MemApi / Simulation，零破坏 ABI）
+
+- **契约层增量扩展（`src/AEAssist4.CombatRoutine.Contracts/CombatFrame/`）**：
+  - 新增 `EntityObjectKind` 枚举；
+  - 向 `EntitySnapshot` 追加 8 项具名 `init` 可空/默认兼容字段：`ObjectKind`、`OwnerObjectId`、`EventState`、`ModelState`、`AnimState1`、`AnimState2`、`RenderFlags`、`CastTotalMs`（已有构造调用零破坏）；
+  - 向 `StatusSnapshot` 追加 `ExtraParam`（承接麻将序号、层数、方向角等原生附加参数）；
+  - 向 `CombatEventKind` 追加 `EventVfx` 与 `LegacyMapEffect`，保持 `CombatRoutineContractVersion = 2`。
+- **采集与仿真贯穿（`Framework/MemApi/` & `test/AEAssist4.Simulation/`）**：
+  - `MemApiCombatFrameSnapshotSource` 填充 `ObjectKind` / `OwnerObjectId` / `CastTotalMs` / `ExtraParam`，并在 `TrustActiveSampling` 开启时经静态偏移 + `ReadProcessMemory` 安全读取原生 `EventState` / `RenderFlags` / `ModelState` / `AnimState1` / `AnimState2`，严格维持 256 实体零堆分配缓冲容量；
+  - `MemApiCombatEventCapture` 补齐 `EventVfx` / `LegacyMapEffect` 解码与 `SetDirectorData` 捕获；
+  - `SimulatedCombatWorld` 同步支持全部实体感知字段、`Status.ExtraParam` 与 `EventVfx` / `LegacyMapEffect` / `NpcYell` 事件发射，由 `TrustPerceptionSeamTests` 回归守护。
+
+### 11.2 独立纯库 SDK（`src/AEAssist4.Trust.EncounterSdk/`）
+
+独立 `net10.0` 纯库，仅引用 `AEAssist4.CombatRoutine.Contracts`（`Private=false`）与 `AEAssist4.Analyzers`，**零 Core / 零 Dalamud / 零 `SetPos` / 稳态热路径 `0 B` 堆分配**：
+
+| 模块 | 核心类型 | 设计要点 |
+|---|---|---|
+| 跨阶段黑板 | `EncounterBlackboard` | 跨越同一 Pull 全部阶段永久存活（仅 `ResetRun()` 清空）：32 槽 `PersistedSpatialMarker`（含 `UpsertSpatialByEntity`、`GetSpatialsByTag`、`SortClockwiseAround` 与 `ExposeToRadar` 地标标签）、8×16B 字节序列槽（如奈尔台词 / 信念崩塌序列）及 64 槽类型化键值（`Int64`/`Float`/`Vector2`/`EntityId`/`BitMask`）。 |
+| 状态机与组件模型 | `EncounterModule`、`EncounterStateMachine` / `Builder`、`EncounterComponent` | 24 类强类型事件虚方法（施法/结算/Buff/连线/点名/地图特效/EventState/EventVfx/NpcYell/模型状态等）；跨阶段追踪组件覆写 `KeepOnPhaseChange => true` 在转阶段保留实例并收到 `OnPhaseChanged`。 |
+| 40+ 标准机制组件 | `Components/`（`AoeComponents`、`DynamicAoeComponents`、`CooperativeComponents`、`TetherAndTowerComponents`、`KinematicsComponents`、`CombatAndPersistenceComponents`） | 覆盖定/动态 AOE、钢铁/月环/扇形/直线/十字/连续穿尾、分散/分摊/踩塔/连线/拉断锁链、击退/凝视/热病/薄冰/强移/错乱、优先转火/驱散/打断与跨阶段 `PersistentObjectTracker`。 |
+| 抽象输出接缝 | `ITrustMechanicSink`、`SdkPayloads` | 纯值类型零分配载荷，将机制预警、协同槽位、距离带、回返锚点、冲刺窗口与黑板地标推送至宿主适配器，解耦任何寻路/求解器实现。 |
+| 流式 C# 副本流程 SDK | `Flow/`（`DungeonFlowAttribute`、`DungeonFlowModule`、`DungeonFlowGraph` / `IDungeonFlowBuilder`、`DungeonFlowNodes`、`NpcRoleBehaviorProfile`、`DungeonFlowRuntime`） | 强类型流式声明 `Pull`（拉怪波次与单波/一波拉策略）、`Interact`（门/开关/宝箱/区域谜题）、`Boss`、`Transition`（传送/捷径）与 `BranchGate`（动态分支门，如溶洞红珊瑚/静语庄园 Return）；内置 T/H/M/R/C 五职能行为矩阵（非 T 严守 `NpcTankLead` + `DragAggroToNpcTank`）。 |
+| 确定性包索引 | `Packs/`（`EncounterModuleAttribute`、`TrustPackIndex` / `TrustPackEntry` 及源生成 `TrustPackIndexJsonContext`） | 启动期仅按索引定位 `TerritoryId` / `PrimaryDataId` / `DutyKey` 对应单包 DLL 与 SHA-256，不扫描全部程序集。 |
+
+### 11.3 宿主运行时集成（`Modules/Trust/Encounters/`、`Flow/`、`Ui/`）
+
+```mermaid
+flowchart LR
+    Frame["CombatFrame + 24类增量事件"] --> Tracker["EncounterWorldTracker (256实体/8队友零分配视图)"]
+    Tracker --> Host["TrustEncounterHost (1.0ms×5帧/异常熔断)"]
+    Loader["TrustPackLoader + TrustPackLoadContext (可回收ALC单包流式加载)"] -. "按Territory/PrimaryDataId/DutyKey按需装配" .-> Host
+    Loader -. "DungeonFlowModule" .-> FlowV3["DungeonFlowEngine v3 (流式C#优先 / 兼容JSON清单)"]
+    Host --> Mod["Active EncounterModule + EncounterBlackboard (跨阶段持久)"]
+    Mod --> Sink["TrustMechanicSinkAdapter (零分配翻译)"]
+    Sink --> V2["v2 TrustCombatCoordinator (Layer 1-4 异步规划 + SyncRealtimeGuard)"]
+    Mod -. "PersistedSpatialMarker (ExposeToRadar)" .-> Radar["2D 战术雷达 (NL-1/2/3 / CRYSTAL 地标 + 阶段/流程遥测)"]
+    Host -. "未命中或熔断回退" .-> Fallback["AutoHazardSensor 通用推导"]
+```
+
+- **`EncounterWorldTracker`**：增量合成 256 实体/8 队友 `EncounterWorldView` 与 24 类事件流，热路径零堆分配。
+- **`TrustMechanicSinkAdapter`**：将 `ITrustMechanicSink` 输出零分配翻译为 v2 `HazardPrimitive` 与 8 类 `ChoreographyPrimitives`（含 `SlotAssignmentRule`、`CloneProjectionRule`、`CoupledBandConstraint`、`TemporalAnchorConstraint`、`TrailingWaveSpec`、`KinematicsOverrideSpec`、`SprintWindowDeclaration`），直接复用 v2 异步双轨与 10Hz/150ms 物理口径。
+- **`TrustPackLoader` & `TrustPackLoadContext`**：启动期仅读取 `TrustPacks/pack-index.json`（不加载任何 Pack DLL）；进本按需以 `File.ReadAllBytes` → `MemoryStream` 注入独立可回收 `AssemblyLoadContext`（`isCollectible: true`，绝不锁定磁盘 DLL），切本/换包时自动卸载回收。
+- **`TrustEncounterHost`**：托管当前激活的 `EncounterModule`，经 `IComputeClock` 监控单帧耗时，连续 5 帧超 `1.0ms` 或抛出任何未捕获异常即刻熔断卸载并无缝回退 `AutoHazardSensor`。
+- **`DungeonFlowEngine` v3 与 2D 雷达遥测**：优先由 `TrustPackLoader` 装配对应 `TerritoryId` 的流式 C# `DungeonFlowModule`（缺失时自动兼容既有 JSON `DungeonManifest`）；`RadarRenderSnapshot` 增量新增黑板持久空间地标槽与当前机制阶段/流程节点遥测，2D 雷达实时绘制如绝巴哈 `NL-1`/`NL-2`/`NL-3`/`MY-NL` 与绝伊甸 `CRYSTAL` 标注。
+
+### 11.4 离线 Roslyn 转译工厂与 14 分区剧本包（`tools/AEAssist4.TrustScriptGen/` & `trust-packs/`）
+
+- **离线转译与 Gate 1–5 门禁**：`tools/AEAssist4.TrustScriptGen`（独立离线 CLI，支持 `extract` / `compile-all` / `audit`）基于 Roslyn 递归静态符号表求值提取全版本副本机制与旧版 `TrustConfig` 语义（强制剔除全部 `SetPos`、`TriggerLines`、`|Y| >= 200` 与内联 C#），输出独立解决方案 `trust-packs/AEAssist4.TrustPacks.sln`（仅引用 `AEAssist4.Trust.EncounterSdk`、`AEAssist4.CombatRoutine.Contracts` 与 `AEAssist4.Analyzers`，零 Core/Dalamud 依赖，Debug & Release x64 均 0 Warning）。
+- **14 分区剧本包全量覆盖**：包含 6 个资料片四人本包（ARR/HW/SB/ShB/EW/DT，共 **103 个强类型流式 C# `DungeonFlowModule`**，其中 36 本融合净化后的旧版 `TrustConfig` 路径并内置溶洞红珊瑚/静语庄园钥匙与 Return/铜铃升降梯/黄金谷果实/幻龙残骸捷径等区域解谜）、1 个绝境战专包（`TrustPack.Ultimates`）、3 个大型/零式/24 人本包、2 个讨伐极神包、1 个深层/多变/异闻包与 1 个特殊/探索/剧情战包，总计 **1,366 个 Boss `EncounterModule`**；明细见 [trust-coverage-matrix.md](trust-coverage-matrix.md)。
+- **8 大绝境战深度精修与跨阶段联动（`TrustPack.Ultimates`）**：
+  - **绝巴哈（UCOB）**：5 阶段状态机，P1 经 `PersistentObjectTracker` 捕获 3 枚拘束器（`Oid 0x1E88FF`）写入 `EncounterBlackboard` 并以 `NL-1`/`NL-2`/`NL-3` 投射至 2D 雷达；P2 完整展开 14 条奈尔台词序列；P3 灾厄三重奏基于巴哈姆特实时方位调用 `SortClockwiseAround` 动态映射 OT/Party/MT 拘束器并以 `MY-NL` 高亮本机目标拘束器，贯穿进军/黑炎/天地/连击/群龙八重奏（`MandatoryHard` 疾跑）与 P4/P5 百万核爆/地火穿尾；
+  - **其余 7 大绝本**：绝神兵（UWU，蛮神觉醒跨阶段黑板与土石流/石牢/乱击疾跑）、绝亚历山大（TEA，P2 麻将/Nisi + P4 未来观测 α/β 分身跨帧黑板投影）、绝龙诗门神/本体（DSW1/DSW2，次元裂隙与 P6→P7 灭杀誓言跨阶段黑板）、绝欧米茄（TOP，P1–P6 `DynamisTracker` 跨阶段层数黑板与 63s 预留）、绝伊甸（FRU，P1–P5 北侧友方水晶 `CRYSTAL` 跨阶段黑板保护与 `Return`/结晶时间疾跑）及 7.x 绝本（DMU，5 阶段真伪与元素水晶跨阶段黑板）；全部 8 绝本均通过 `TrustUltimatePacksPartATests` 与 `TrustUltimatePacksPartBTests` 的真实 `TrustPackLoader` + 10Hz/150ms 双轨异步仿真回归（0 可规避受击、单帧 `< 1.0ms`、稳态 `0 B` 堆分配）。
+
+### 11.5 v3 复审导航与本地验收命令
+
+| 复审关注点 | 优先阅读路径 |
+|---|---|
+| 底层感知微补丁与仿真支撑 | `src/AEAssist4.CombatRoutine.Contracts/CombatFrame/`、`src/AEAssist4/Framework/MemApi/MemApiCombatFrameSnapshotSource.cs`、`MemApiCombatEventCapture.cs`、`test/AEAssist4.CombatRoutine.Tests/Trust/TrustPerceptionSeamTests.cs` |
+| v3 纯库 SDK（黑板/状态机/40+组件/流式流程） | `src/AEAssist4.Trust.EncounterSdk/`（`EncounterBlackboard`、`EncounterStateMachine`、`Components/`、`Flow/`、`Packs/`）、`TrustEncounterSdkTests.cs` |
+| v3 宿主运行期与流式引擎 | `src/AEAssist4/Modules/Trust/Encounters/`、`Flow/DungeonFlowEngine.cs`、`Ui/TrustRadarOverlayRenderer.cs`、`TrustEncounterHostIntegrationTests.cs` |
+| 离线转译工厂、14 包与覆盖矩阵 | `tools/AEAssist4.TrustScriptGen/`、`trust-packs/`、[trust-coverage-matrix.md](trust-coverage-matrix.md)、`TrustDungeonFlowPacksTests.cs` |
+| 8 大绝境战深度精修与 10Hz/150ms 仿真 | `trust-packs/TrustPack.Ultimates/`、`TrustUltimatePacksPartATests.cs`、`TrustUltimatePacksPartBTests.cs` |
+
+```powershell
+# 重建离线转译工具与全量 14 分区剧本包（Debug & Release 均须 0 Warning）
+dotnet build tools/AEAssist4.TrustScriptGen -c Release -p:Platform=x64
+dotnet build trust-packs/AEAssist4.TrustPacks.sln -c Debug -p:Platform=x64
+dotnet build trust-packs/AEAssist4.TrustPacks.sln -c Release -p:Platform=x64
+
+# 离线抽取与 Gate 1–3/5 审计（刷新 pack-index.json SHA-256 与 docs/trust-coverage-matrix.md）
+dotnet Output/Tools/TrustScriptGen/AEAssist4.TrustScriptGen.dll extract
+dotnet Output/Tools/TrustScriptGen/AEAssist4.TrustScriptGen.dll audit
 ```

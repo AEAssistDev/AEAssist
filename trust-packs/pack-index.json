@@ -7,7 +7,7 @@
       "assemblyName": "TrustPack.ARR.Dungeons.dll",
       "version": "1.0.0",
       "contentCategory": "ARR Dungeons (31)",
-      "sha256": "",
+      "sha256": "68c65e48688a603073549b48c81087f6bb042499e454e4bd2a7920d18657b5ea",
       "encounters": [
         {
           "moduleKey": "d012captain_madison_second",
@@ -1111,7 +1111,7 @@
       "assemblyName": "TrustPack.HW.Dungeons.dll",
       "version": "1.0.0",
       "contentCategory": "HW Dungeons (18)",
-      "sha256": "",
+      "sha256": "43f238d4ba6ff3af14e162327e94dcb5750de475ad7322441f4f2d4a24bfc438",
       "encounters": [
         {
           "moduleKey": "d011towering_oliphant",
@@ -1944,7 +1944,7 @@
       "assemblyName": "TrustPack.SB.Dungeons.dll",
       "version": "1.0.0",
       "contentCategory": "SB Dungeons (15)",
-      "sha256": "",
+      "sha256": "d86708a03520161d6912f5dc27fc3fc94f8c75cc595d2f31042c0707b9bfa553",
       "encounters": [
         {
           "moduleKey": "d011lugat",
@@ -2504,7 +2504,7 @@
       "assemblyName": "TrustPack.ShB.Dungeons.dll",
       "version": "1.0.0",
       "contentCategory": "ShB Dungeons (13)",
-      "sha256": "",
+      "sha256": "17879c484fe336a7dc80665a50e4c0b72f63b13a52715b9c7eee71042c56adc3",
       "encounters": [
         {
           "moduleKey": "d011forgiven_dissonance",
@@ -3002,7 +3002,7 @@
       "assemblyName": "TrustPack.EW.Dungeons.dll",
       "version": "1.0.0",
       "contentCategory": "EW Dungeons (13)",
-      "sha256": "",
+      "sha256": "976c79041749e02d53f72478ee338676ea6a20dd0410167ecb3878aacc9c8744",
       "encounters": [
         {
           "moduleKey": "d011minduruva",
@@ -3548,7 +3548,7 @@
       "assemblyName": "TrustPack.DT.Dungeons.dll",
       "version": "1.0.0",
       "contentCategory": "DT Dungeons (13)",
-      "sha256": "",
+      "sha256": "8028b5605864075b764124dd8019496effe4e876ab62816feaab0ce879519f73",
       "encounters": [
         {
           "moduleKey": "d011prime_punutiy",
@@ -4110,7 +4110,7 @@
       "assemblyName": "TrustPack.Ultimates.dll",
       "version": "1.0.0",
       "contentCategory": "Ultimates (8)",
-      "sha256": "",
+      "sha256": "227993c08c5d87bf1c5a27996cf96ba6e1a824d96a0c51fa87050d81db5b5e47",
       "encounters": [
         {
           "moduleKey": "dmu",
@@ -4184,7 +4184,7 @@
       "assemblyName": "TrustPack.Raids.ARR_SB.dll",
       "version": "1.0.0",
       "contentCategory": "ARR/HW/SB Raids \u0026 Alliances",
-      "sha256": "",
+      "sha256": "c9c39f75c1a2c2a95e39a5bcffebcce43952a5c4fdb5a2dbdbdc7a9273d7f42c",
       "encounters": [
         {
           "moduleKey": "a11cetus",
@@ -4946,7 +4946,7 @@
       "assemblyName": "TrustPack.Raids.ShB_EW.dll",
       "version": "1.0.0",
       "contentCategory": "ShB/EW Raids \u0026 Alliances",
-      "sha256": "",
+      "sha256": "81b1aaa45756f45ebfcf7df8f2dc7a1d80f67c4c95a41b48fa549affc846abbb",
       "encounters": [
         {
           "moduleKey": "a10lions",
@@ -5556,7 +5556,7 @@
       "assemblyName": "TrustPack.Raids.DT.dll",
       "version": "1.0.0",
       "contentCategory": "DT Raids, Savage, Alliance \u0026 Chaotic",
-      "sha256": "",
+      "sha256": "54e623d2c7fc91971810bdc10fc0ee05439394b435083503d1c613c149d2f6f9",
       "encounters": [
         {
           "moduleKey": "a10vanguard_pathfinder",
@@ -5950,7 +5950,7 @@
       "assemblyName": "TrustPack.Trials.ARR_SB.dll",
       "version": "1.0.0",
       "contentCategory": "ARR/HW/SB Trials \u0026 Extremes",
-      "sha256": "",
+      "sha256": "2bd28dab6b95edadfdc785b6e033aed4cd42ac8b081deeae1c13ef1a49671e5b",
       "encounters": [
         {
           "moduleKey": "ex2bismarck",
@@ -6424,7 +6424,7 @@
       "assemblyName": "TrustPack.Trials.ShB_DT.dll",
       "version": "1.0.0",
       "contentCategory": "ShB/EW/DT Trials, Extremes \u0026 Unreals",
-      "sha256": "",
+      "sha256": "bde33bceb13d3e23e4b5042728d16625669b019204d0e897b617591053ca1757",
       "encounters": [
         {
           "moduleKey": "ex1valigarmanda",
@@ -6882,7 +6882,7 @@
       "assemblyName": "TrustPack.DeepDungeons.dll",
       "version": "1.0.0",
       "contentCategory": "Deep Dungeons, Variant \u0026 Criterion",
-      "sha256": "",
+      "sha256": "122ef89f5b6a1071b599e22f9a0c7a20de611159c3c58829e32ca550dc53e7b5",
       "encounters": [
         {
           "moduleKey": "dd10ornamental_leafman",
@@ -7620,7 +7620,7 @@
       "assemblyName": "TrustPack.Special.dll",
       "version": "1.0.0",
       "contentCategory": "Foray, Quest, Hunt, FATE, MaskedCarnivale \u0026 Global",
-      "sha256": "",
+      "sha256": "3c1933b03cbf9a75a4e9503abb0872b19b2140475508eebffe8e07bd7c575ce8",
       "encounters": [
         {
           "moduleKey": "pari_of_plenty",

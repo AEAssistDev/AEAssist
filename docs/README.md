@@ -29,6 +29,8 @@
 | `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
 | `src/AEAssist4.Jobs/` | [AGENTS.md](../src/AEAssist4.Jobs/AGENTS.md) |
 | `src/AEAssist4.Timeline.Scripting/` | [AGENTS.md](../src/AEAssist4.Timeline.Scripting/AGENTS.md) |
+| `src/AEAssist4.Trust.EncounterSdk/` | [AGENTS.md](../src/AEAssist4.Trust.EncounterSdk/AGENTS.md) |
+| `trust-packs/` | [AGENTS.md](../trust-packs/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
 | `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
@@ -43,7 +45,8 @@
 
 - [architecture.md](architecture.md) — 工程组成、依赖方向、三条接入路径、DI 组合根、每帧管线与游戏数据访问层。
 - [target-selector.md](target-selector.md) — 自动选敌设置、场景策略、候选来源与副本规则接入。
-- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构（含 v1→v2 改进对照与审校裁决）：双轨异步高精度联合规划、绝本三层编排与防震荡 CSP、150ms/10Hz 延迟口径、非阻塞疾跑与 63s 预留、宏观 Navex + 微观仲裁、2D 战术雷达遥测与 B1–B5 离线验收。
+- [trust-module.md](trust-module.md) — 亲信战友/副本辅助器/机制避险模块架构（含 v1→v2→v3 演进与审校裁决）：双轨异步高精度联合规划、绝本三层编排与防震荡 CSP、150ms/10Hz 延迟口径、非阻塞疾跑与 63s 预留、v3 跨阶段黑板 SDK、按需可回收 14 分区剧本包、流式 C# 四人本流程与 2D 战术雷达遥测。
+- [trust-coverage-matrix.md](trust-coverage-matrix.md) — Trust v3 14 分区剧本包覆盖矩阵（Gate 1–5 审计、1,366 Boss 模块、8 大绝境战精修与跨阶段黑板清单、103 个四人本流式 C# 流程明细）。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令、CI 流水线、目录约束与客户端基线。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表与溢出规则。
