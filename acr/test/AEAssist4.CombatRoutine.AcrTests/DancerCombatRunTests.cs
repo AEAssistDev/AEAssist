@@ -1115,8 +1115,11 @@ public sealed class DancerCombatRunTests
         });
     }
 
-    [Fact]
-    public void CuringWaltzChecksPartyMembersNearDancePartner()
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(600_000, true)]
+    [InlineData(-1, false)]
+    public void CuringWaltzChecksPartyMembersNearDancePartner(int remainingMs, bool expectCuringWaltz)
     {
         var partner = new PartyMemberSnapshot(2, FirstAlly, JobId.Dragoon, 100, 100_000, 100_000, 10_000, 10_000, false)
         {
@@ -1135,9 +1138,6 @@ public sealed class DancerCombatRunTests
         var world = World(100, partner, lowAlly);
         world.PutOnRecast(ShieldSambaId, 0);
         world.PutOnRecast(ImprovisationId, 0);
-        world.SetStatuses([
-            new StatusSnapshot(FirstAlly, DancerJobFacts.DancePartnerStatus, world.Player.ObjectId, 600_000, 1)
-        ]);
 
         var pack = JobCatalog.For(JobId.Dancer)!;
         var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(PackageDirectory(), "DancerAI.dll"));
@@ -1145,23 +1145,35 @@ public sealed class DancerCombatRunTests
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
         var info = Assert.Single(package.GetRotations());
         var frozen = package.CreateRotation(info.RotationId).Freeze();
-
-        InRotation(world, mitigate: true, (host, combat, _) =>
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
         {
-            combat.IsEnabled = true;
-            world.Advance(100);
-            host.MockFramework.TriggerFrame();
-            var frame = combat.Snapshot.LastFrame;
-            var action = frozen.Mitigation!(frame, new TestCallbackContext(),
-                new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 1_500)
+            var combatFrame = frame with
+            {
+                Statuses = new StatusSnapshot[]
+                {
+                    new(FirstAlly, DancerJobFacts.DancePartnerStatus, world.Player.ObjectId, remainingMs, 1)
+                },
+                ExecutionWindow = OpenDancerWindow()
+            };
+            var action = frozen.Mitigation!(combatFrame, new TestCallbackContext(),
+                new MitigationRequest(Enemy, 1, combatFrame.Header.SampledAtMs + 1_500)
                 {
                     MarkerKind = DamageMarkerKind.Stack,
                     MarkerTargetObjectId = 1
                 });
-            Assert.NotNull(action);
-            Assert.Equal("curing-waltz", action.Value.ActionKey.Value);
-            return 0;
-        });
+            if (expectCuringWaltz)
+            {
+                Assert.NotNull(action);
+                Assert.Equal("curing-waltz", action!.Value.ActionKey.Value);
+            }
+            else
+            {
+                Assert.Null(action);
+            }
+        }));
     }
 
     [Theory]

@@ -118,14 +118,15 @@ internal static class DancerMitigation
         foreach (ref readonly var status in frame.Statuses.Span)
         {
             if (status.StatusId != DancePartnerStatus || status.TargetObjectId == player
-                || status.RemainingMs is <= 0)
+                || !FrameQuery.IsStatusActive(in status))
                 continue;
             if (status.SourceObjectId == player)
             {
                 partnerId = status.TargetObjectId;
                 break;
             }
-            if (status.SourceObjectId is null && partnerId == 0)
+            var sourceId = status.SourceObjectId;
+            if ((sourceId is null || sourceId == 0 || sourceId == 0xE0000000UL) && partnerId == 0)
                 partnerId = status.TargetObjectId;
         }
         if (partnerId == 0)
@@ -136,6 +137,8 @@ internal static class DancerMitigation
         {
             if (member.ObjectId == partnerId)
             {
+                if (member.IsDead == true || FrameQuery.HpPercent(member) is <= 0)
+                    return null;
                 position = member.PositionYalms;
                 break;
             }
@@ -146,6 +149,8 @@ internal static class DancerMitigation
             {
                 if (entity.ObjectId == partnerId)
                 {
+                    if (entity.IsDead == true)
+                        return null;
                     position = entity.PositionYalms;
                     break;
                 }
