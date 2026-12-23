@@ -733,7 +733,8 @@ public sealed class CombatScheduler
         bool StopFrame,
         IncomingMitigation? Mitigation = null,
         FrozenSubmission? FrozenAction = null,
-        bool MitigationPreparation = false);
+        bool MitigationPreparation = false,
+        bool ClipGcd = false);
 
     // 本帧意图的决策来源：决定提交后的反馈路径。
     private enum DecisionSource : byte
@@ -993,9 +994,10 @@ public sealed class CombatScheduler
         }
 
         if (host is IManualActionExecutionHost manualHost
-            && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions, castGate) is { } manual)
+            && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions, castGate,
+                allowClipGcd: _settings?.ClipGcdOnManualMovement == true) is { } manual)
         {
-            decision = new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen);
+            decision = new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen, ClipGcd: manual.ClipGcd);
             return true;
         }
 
@@ -1465,7 +1467,7 @@ public sealed class CombatScheduler
             return Fail(ContractErrorCode.DeadlineExpired, intent);
         var allowed = decision.Source switch
         {
-            DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state),
+            DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state, decision.ClipGcd),
             DecisionSource.FrameworkAction or DecisionSource.DutyAction or DecisionSource.Mitigation or DecisionSource.TankBusterMitigation
                 => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
             DecisionSource.HardSprint

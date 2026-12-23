@@ -1,4 +1,6 @@
 {
+  "actions.clip_gcd_on_manual_movement": "Clip GCD for movement skills",
+  "actions.clip_gcd_on_manual_movement_hint": "With manual action queuing enabled, En Avant, Aetherial Shift, Elusive Jump, Hells' Ingress, Hells' Egress and Smudge can fire immediately without waiting for a weave window, delaying the next GCD.",
   "module.home": "Home",
   "module.combat": "Combat Routine",
   "module.actions": "Common Actions",
