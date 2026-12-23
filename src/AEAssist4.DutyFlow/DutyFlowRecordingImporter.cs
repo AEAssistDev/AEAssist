@@ -12,6 +12,15 @@ public sealed class DutyFlowRecordingImportOptions
     public DutyEntryMode? EntryMode { get; set; }
     public float RouteStepYalms { get; set; } = 8f;
     public float TeleportDistanceYalms { get; set; } = 12f;
+
+    /// <summary>生成路线 PullAnchor 的清怪半径，默认与录制器直接保存的路点一致。</summary>
+    public float RouteClearRadiusYalms { get; set; } = 18f;
+
+    /// <summary>
+    /// 生成路线时相邻节点 Position 的最大水平距离（雅尔姆），默认 80。
+    /// 长走廊会切成多个 PullAnchor，避免超过校验器的相邻节点距离上限。
+    /// </summary>
+    public float MaxRouteSegmentYalms { get; set; } = 80f;
 }
 
 /// <summary>录制数据转流程的生成报告。</summary>
@@ -23,6 +32,9 @@ public sealed class DutyFlowRecordingImportReport
     public int Interactables { get; internal set; }
     public int Transitions { get; internal set; }
     public int BossNodes { get; internal set; }
+
+    /// <summary>录制到的首领候选数量（按 DataId 去重）；只提示，不自动生成 BossArena。</summary>
+    public int BossCandidates { get; internal set; }
     public int ManualMarks { get; internal set; }
     public int BossArenaManualRequired { get; internal set; }
     public int EmittedNodes { get; internal set; }
@@ -68,8 +80,12 @@ public sealed class DutyFlowRecordingImporter
 
         options ??= new();
         if (!float.IsFinite(options.RouteStepYalms) || options.RouteStepYalms <= 0 ||
-            !float.IsFinite(options.TeleportDistanceYalms) || options.TeleportDistanceYalms <= 0)
-            throw new ArgumentException("Route step and teleport distance must be finite and positive.", nameof(options));
+            !float.IsFinite(options.TeleportDistanceYalms) || options.TeleportDistanceYalms <= 0 ||
+            !float.IsFinite(options.RouteClearRadiusYalms) || options.RouteClearRadiusYalms <= 0 ||
+            !float.IsFinite(options.MaxRouteSegmentYalms) || options.MaxRouteSegmentYalms <= 0)
+            throw new ArgumentException(
+                "Route step, teleport distance, clear radius and max route segment must be finite and positive.",
+                nameof(options));
 
         var mode = options.EntryMode;
         var document = new DutyFlowDocument
@@ -86,17 +102,34 @@ public sealed class DutyFlowRecordingImporter
         };
         var report = new DutyFlowRecordingImportReport { Samples = recording.Samples.Count };
         var bosses = new HashSet<uint>();
+        var bossCandidates = new HashSet<uint>();
         var route = new List<DutyFlowVector3>();
         DutyFlowVector3? lastTarget = null;
         DutyFlowRecordingSample? previous = null;
         var samples = recording.Samples.OrderBy(s => s.ElapsedMs).ToArray();
         var index = 0;
 
-        // Process transitions before a landing sample stamped in the same frame.
+        // 同一帧内录制器先 UpdateFrame 落采样，再记录交互/手动标记事件，因此同毫秒采样先进入路线；
+        // 转场事件则在落点所在帧记录，需先处理转场事件，再处理同毫秒的落点采样。
         foreach (var evt in recording.Events.OrderBy(e => e.ElapsedMs))
         {
-            while (index < samples.Length && samples[index].ElapsedMs < evt.ElapsedMs)
+            var strict = evt.Kind == DutyFlowRecordingEventKind.Transition;
+            while (index < samples.Length &&
+                   (strict ? samples[index].ElapsedMs < evt.ElapsedMs : samples[index].ElapsedMs <= evt.ElapsedMs))
                 AppendSample(samples[index++]);
+
+            // 首领生命周期事件只作为候选；普通拉怪、灭团或重置不得自动生成 BossArena。
+            if (evt.Kind is DutyFlowRecordingEventKind.BossEngaged or DutyFlowRecordingEventKind.BossDefeated)
+            {
+                if (evt.DataId == 0 || bossCandidates.Add(evt.DataId))
+                {
+                    report.BossCandidates++;
+                    report.Warnings.Add(
+                        $"boss candidate {evt.DataId} ({evt.Kind}) at {Format(evt.Position)}: " +
+                        "not converted; mark BossArena manually or configure it in Studio.");
+                }
+                continue;
+            }
 
             FlushRoute();
             var kind = evt.Kind switch
@@ -105,8 +138,6 @@ public sealed class DutyFlowRecordingImporter
                     => DutyFlowNodeKind.Shortcut,
                 DutyFlowRecordingEventKind.InteractObject => DutyFlowNodeKind.Interactable,
                 DutyFlowRecordingEventKind.ManualMark => evt.NodeKind ?? DutyFlowNodeKind.PullAnchor,
-                DutyFlowRecordingEventKind.BossEngaged or DutyFlowRecordingEventKind.BossDefeated
-                    => DutyFlowNodeKind.BossArena,
                 DutyFlowRecordingEventKind.Transition when evt.NodeKind == DutyFlowNodeKind.Shortcut
                     => DutyFlowNodeKind.Shortcut,
                 DutyFlowRecordingEventKind.Transition => DutyFlowNodeKind.Transition,
@@ -131,7 +162,7 @@ public sealed class DutyFlowRecordingImporter
             {
                 case DutyFlowNodeKind.PullAnchor:
                     node.ToleranceYalms = 2.5f;
-                    node.ClearRadiusYalms = 1f;
+                    node.ClearRadiusYalms = options.RouteClearRadiusYalms;
                     report.RouteNodes++;
                     break;
                 case DutyFlowNodeKind.BossArena:
@@ -151,9 +182,13 @@ public sealed class DutyFlowRecordingImporter
                     break;
                 case DutyFlowNodeKind.Transition:
                 case DutyFlowNodeKind.Shortcut:
-                    node.ExpectedDestination = evt.Destination ?? samples.ElementAtOrDefault(index)?.Position;
+                    var landing = FindLanding(evt);
+                    node.ExpectedDestination = evt.Destination ?? (landing >= 0 ? samples[landing].Position : null);
                     if (node.ExpectedDestination is null)
-                        report.Warnings.Add($"{node.Id}: transition has no destination or following sample.");
+                        report.Warnings.Add($"{node.Id}: transition has no destination or landing sample.");
+                    // 仍停留在起点的采样会再生成一段路线并产生重复转场，直接跳到落点采样。
+                    if (landing >= 0)
+                        index = landing;
                     previous = null;
                     report.Transitions++;
                     break;
@@ -168,11 +203,32 @@ public sealed class DutyFlowRecordingImporter
         report.Validation = DutyFlowValidator.Validate(document);
         return new(document, report);
 
+        int FindLanding(DutyFlowRecordingEvent evt)
+        {
+            var originTerritory = evt.TerritoryId != 0 ? evt.TerritoryId : previous?.TerritoryId ?? 0;
+            for (var i = index; i < samples.Length; i++)
+            {
+                var sample = samples[i];
+                if ((originTerritory != 0 && sample.TerritoryId != 0 && sample.TerritoryId != originTerritory) ||
+                    Distance3D(evt.Position, sample.Position) >= options.TeleportDistanceYalms)
+                    return i;
+            }
+            return -1;
+        }
+
         void AppendSample(DutyFlowRecordingSample sample)
         {
+            // 小怪或首领战中的走位不可重放；脱战后从下一条非战斗采样重新开始路线。
+            if (sample.InCombat)
+            {
+                FlushRoute();
+                previous = null;
+                return;
+            }
+
             if (previous is not null &&
                 ((previous.TerritoryId != 0 && sample.TerritoryId != 0 && previous.TerritoryId != sample.TerritoryId) ||
-                 Distance(previous.Position, sample.Position) >= options.TeleportDistanceYalms))
+                 Distance3D(previous.Position, sample.Position) >= options.TeleportDistanceYalms))
             {
                 FlushRoute();
                 document.Nodes.Add(new DutyFlowNode
@@ -195,20 +251,57 @@ public sealed class DutyFlowRecordingImporter
             if (route.Count == 0)
                 return;
 
-            var end = route[^1];
-            var waypoints = new List<DutyFlowVector3>();
-            var anchor = lastTarget ?? route[0];
-            for (var i = 0; i < route.Count - 1; i++)
+            // 按相邻节点 Position 的水平距离切段：每段末点作为节点 Position，段内点作为 Waypoints。
+            var maxSegment = options.MaxRouteSegmentYalms;
+            var segmentStart = lastTarget ?? route[0];
+            var segment = new List<DutyFlowVector3>();
+            foreach (var point in route)
             {
-                if (Distance(anchor, route[i]) < options.RouteStepYalms)
+                if (Distance(segmentStart, point) > maxSegment)
+                {
+                    if (segment.Count > 0)
+                    {
+                        EmitSegment(segmentStart, segment);
+                        segmentStart = segment[^1];
+                        segment.Clear();
+                    }
+
+                    // 单个采样间隔就超过上限（例如战斗窗口后的断点）时，沿直线插入中间节点。
+                    var gap = Distance(segmentStart, point);
+                    if (gap > maxSegment)
+                    {
+                        var parts = (int)MathF.Ceiling(gap / maxSegment);
+                        var origin = segmentStart;
+                        for (var k = 1; k < parts; k++)
+                        {
+                            var mid = Lerp(origin, point, (float)k / parts);
+                            EmitSegment(segmentStart, [mid]);
+                            segmentStart = mid;
+                        }
+                    }
+                }
+                segment.Add(point);
+            }
+            if (segment.Count > 0)
+                EmitSegment(segmentStart, segment);
+            route.Clear();
+        }
+
+        void EmitSegment(DutyFlowVector3 start, List<DutyFlowVector3> segment)
+        {
+            var end = segment[^1];
+            var waypoints = new List<DutyFlowVector3>();
+            var anchor = start;
+            for (var i = 0; i < segment.Count - 1; i++)
+            {
+                if (Distance3D(anchor, segment[i]) < options.RouteStepYalms)
                     continue;
-                anchor = route[i];
+                anchor = segment[i];
                 waypoints.Add(anchor);
             }
             if (waypoints.Count > 0 && Distance(waypoints[^1], end) < 1f)
                 waypoints.RemoveAt(waypoints.Count - 1);
-            route.Clear();
-            if (waypoints.Count == 0 && lastTarget is { } target && target.Equals(end))
+            if (waypoints.Count == 0 && lastTarget is { } target && Distance(target, end) < 1f)
                 return;
 
             document.Nodes.Add(new DutyFlowNode
@@ -218,13 +311,29 @@ public sealed class DutyFlowRecordingImporter
                 Position = end,
                 Waypoints = [.. waypoints],
                 ToleranceYalms = 2.5f,
-                ClearRadiusYalms = 1f
+                ClearRadiusYalms = options.RouteClearRadiusYalms
             });
             report.RouteWaypoints += waypoints.Count;
             lastTarget = end;
         }
     }
 
+    private static string Format(DutyFlowVector3 p) =>
+        FormattableString.Invariant($"({p.X:0.##}, {p.Y:0.##}, {p.Z:0.##})");
+
+    private static DutyFlowVector3 Lerp(DutyFlowVector3 a, DutyFlowVector3 b, float t) =>
+        new(a.X + ((b.X - a.X) * t), a.Y + ((b.Y - a.Y) * t), a.Z + ((b.Z - a.Z) * t));
+
+    /// <summary>3D 距离：用于跨区/瞬移判断、路线抽稀与转场落点查找，与录制器原生判断一致。</summary>
+    private static float Distance3D(DutyFlowVector3 a, DutyFlowVector3 b)
+    {
+        var dx = a.X - b.X;
+        var dy = a.Y - b.Y;
+        var dz = a.Z - b.Z;
+        return MathF.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
+    }
+
+    /// <summary>水平距离：用于最大分段与去重，与校验器相邻节点限制保持一致。</summary>
     private static float Distance(DutyFlowVector3 a, DutyFlowVector3 b)
     {
         var dx = a.X - b.X;

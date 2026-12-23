@@ -12,7 +12,9 @@ internal static class RecordingCommand
 {
     internal static void PrintUsage()
     {
-        Console.WriteLine("  generate-from-recording --recording <file.recording.json> --out <file.flow.json> [--report <report.json>] [--entry-mode trust|dutysupport|dutyfinder] [--route-step YALMS]");
+        Console.WriteLine("  generate-from-recording --recording <file.recording.json> --out <file.flow.json> [--report <report.json>] [--entry-mode trust|dutysupport|dutyfinder] [--route-step YALMS] [--clear-radius YALMS] [--max-segment YALMS]");
+        Console.WriteLine("    --clear-radius sets ClearRadiusYalms on generated route anchors (default 18, same as the recorder).");
+        Console.WriteLine("    --max-segment splits long routes so adjacent route anchors are at most YALMS apart horizontally (default 80).");
         Console.WriteLine("    Writes output even on validation errors (exit 1). Warnings alone return 0. Invalid arguments or input return 2.");
     }
 
@@ -24,7 +26,7 @@ internal static class RecordingCommand
             for (var i = 1; i < args.Length; i += 2)
             {
                 var key = args[i].ToLowerInvariant();
-                if (key is not ("--recording" or "--out" or "--report" or "--entry-mode" or "--route-step") ||
+                if (key is not ("--recording" or "--out" or "--report" or "--entry-mode" or "--route-step" or "--clear-radius" or "--max-segment") ||
                     i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
                     !values.TryAdd(key, args[i + 1]))
                     throw new ArgumentException($"Unknown, repeated or incomplete option: {key}");
@@ -47,11 +49,11 @@ internal static class RecordingCommand
                     _ => throw new ArgumentException($"Unknown entry mode: {mode}")
                 };
             if (values.TryGetValue("--route-step", out var step))
-            {
-                if (!float.TryParse(step, NumberStyles.Float, CultureInfo.InvariantCulture, out var distance))
-                    throw new ArgumentException("Expected a number for --route-step.");
-                options.RouteStepYalms = distance;
-            }
+                options.RouteStepYalms = ParsePositive(step, "--route-step");
+            if (values.TryGetValue("--clear-radius", out var radius))
+                options.RouteClearRadiusYalms = ParsePositive(radius, "--clear-radius");
+            if (values.TryGetValue("--max-segment", out var segment))
+                options.MaxRouteSegmentYalms = ParsePositive(segment, "--max-segment");
 
             var result = new DutyFlowRecordingImporter().Import(File.ReadAllText(source), options);
             var context = DutyFlowJsonContext.Default;
@@ -70,6 +72,14 @@ internal static class RecordingCommand
             PrintUsage();
             return 2;
         }
+    }
+
+    private static float ParsePositive(string text, string option)
+    {
+        if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
+            !float.IsFinite(value) || value <= 0)
+            throw new ArgumentException($"Expected a finite positive number for {option}.");
+        return value;
     }
 
     private static void Write(string path, string json)

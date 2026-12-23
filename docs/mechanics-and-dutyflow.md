@@ -85,9 +85,11 @@ dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll validate --data data/d
 录制优先的目标工作流是开启 `DutyFlowRecorder` 跑完副本，保存原始采样和事件到 `<territoryId>.recording.json`，再用离线工具生成可编辑的流程。原有直接保存 `*.flow.json` 的入口继续保留。原始录制和生成结果请使用不同的路径，方便调整采样间距后重新生成。
 
 ```powershell
-dotnet run --project tools/AEAssist4.DutyDataGen -p:Platform=x64 -- generate-from-recording --recording 42.recording.json --out 42.flow.json --report 42.report.json --route-step 8
+dotnet run --project tools/AEAssist4.DutyDataGen -p:Platform=x64 -- generate-from-recording --recording 42.recording.json --out 42.flow.json --report 42.report.json --route-step 8 --clear-radius 18 --max-segment 80
 ```
 
-默认沿用录制中的入口能力。指定 `--entry-mode trust|dutysupport|dutyfinder` 时设置对应的亲信/剧情辅助器入口能力，任务搜索器保持开启。工具按时间合并采样和事件，以水平距离抽稀路线。校验有错误时仍写出流程和指定的报告并返回 1，仅有警告时返回 0。参数或输入错误返回 2。
+默认沿用录制中的入口能力。指定 `--entry-mode trust|dutysupport|dutyfinder` 时设置对应的亲信/剧情辅助器入口能力，任务搜索器保持开启。工具按时间合并采样和事件：同一毫秒内，采样先于交互/手动标记事件进入路线，而转场事件先于同毫秒的落点采样处理。路线抽稀、跨区/瞬移判断与转场落点查找使用 3D 距离（与录制器一致，楼梯和垂直落差不会被忽略），相邻节点上限与去重仍按水平距离，与校验器语义一致。连续路线按 `--max-segment`（默认 80y，对应 `MaxRouteSegmentYalms`）切成多个 `PullAnchor`：每段末点为节点 `Position`，段内点作为 `Waypoints`，保证相邻节点水平距离不超过该值，从而不会触发校验器 120y 的 `DF_DISCONTINUOUS_NODES`；单个采样间隔就超过上限时（例如战斗窗口后的断点）沿直线插入中间节点。处于战斗中的采样（清小怪或首领战走位）不会生成路线：遇到战斗采样即结束当前路段，脱战后从下一条非战斗采样重新开始。生成路线的 `ClearRadiusYalms` 默认 18，与录制器直接保存的路点一致，可用 `--clear-radius` 调整。转场没有记录落点时，取其后第一条跨区或位移达到瞬移阈值的采样作为落点。校验有错误时仍写出流程和指定的报告并返回 1，仅有警告时返回 0。参数或输入错误返回 2。
 
-首领事件只生成无边界的 `BossArena` 占位。请根据报告中的 `BossArenaManualRequired` 在 Studio 逐个配置场地边界，检查转场落点并重新校验。动态地形变化检测和导航网格扫描留待后续实现。此流程不依赖 FFLogs 或旧版配置迁移。
+首领交战/击杀事件只作为首领候选写入报告的 `BossCandidates` 和警告，不会自动生成 `BossArena`，以免普通小怪、灭团或未击杀脱战被误判。需要首领节点时，请在录制中手动标记 `BossArena`，或在 Studio 中补配；手动标记只生成无边界的 `BossArena` 占位，并计入 `BossArenaManualRequired`，需在 Studio 逐个配置场地边界。请同时检查转场落点并重新校验。动态地形变化检测和导航网格扫描留待后续实现。此流程不依赖 FFLogs 或旧版配置迁移。
+
+已知边界：录制器目前只能自动观测经 DutyFlow 端口触发的交互。玩家纯手动点击门、开关等物件不会自动进入原始事件，录制时需在对应位置点「标交互」/「标捷径」按钮补记，否则生成的流程会缺少该交互节点。静止不动时，同状态且位置完全相同的采样不会重复追加；进出战斗或跨区等状态变化仍会强制记录，停止录制时也会补一条最终采样。

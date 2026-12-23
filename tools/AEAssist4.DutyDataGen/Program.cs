@@ -143,11 +143,11 @@ public static class Program
 
     private static void PrintUsage()
     {
-        RecordingCommand.PrintUsage();
         Console.WriteLine("AEAssist4.DutyDataGen - Pure JSON duty data export and validation CLI");
         Console.WriteLine("Usage:");
         Console.WriteLine("  validate --data <dir>");
         Console.WriteLine("  export-metadata --maplist <maplist.json> --out <duties.json>");
+        RecordingCommand.PrintUsage();
     }
 
     private static Dictionary<string, string> ParseOptions(string[] args)

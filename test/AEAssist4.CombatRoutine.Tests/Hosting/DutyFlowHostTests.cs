@@ -584,15 +584,16 @@ public sealed class DutyFlowHostTests : IDisposable
         try
         {
             recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
-            for (var x = 10f; x <= 90f; x += 10f)
+            // 200y 连续走廊：离线导入需按最大分段切成多个路点才能通过校验。
+            for (var x = 10f; x <= 200f; x += 10f)
             {
                 recorder.UpdateFrame(
                     new DutyFlowWorldState(1041u, true, true, false, false, false, false, 1UL, 50, DutyFlowRoleCategory.Melee, new Vector3(x, 1f, 0f), null),
                     [],
                     isYesNoOpen: false);
             }
-            recorder.MarkManualNode(DutyFlowNodeKind.PullAnchor, new Vector3(95f, 1f, 0f), label: "manual");
-            recorder.RecordInteraction(123UL, 456u, DutyInteractableKind.Door, new Vector3(100f, 1f, 0f), requiresYesNo: true);
+            recorder.MarkManualNode(DutyFlowNodeKind.PullAnchor, new Vector3(205f, 1f, 0f), label: "manual");
+            recorder.RecordInteraction(123UL, 456u, DutyInteractableKind.Door, new Vector3(210f, 1f, 0f), requiresYesNo: true);
             recorder.Stop();
 
             var save = recorder.ValidateAndSaveRecording(outputDir, DutyEntryMode.DutySupport);
@@ -606,12 +607,107 @@ public sealed class DutyFlowHostTests : IDisposable
             Assert.NotEmpty(recording.Samples);
             Assert.Contains(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.ManualMark);
             Assert.Contains(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+
+            // 端到端：录制器保存的原始文件经离线导入器生成可通过校验的流程。
+            var imported = new DutyFlowRecordingImporter().Import(File.ReadAllText(save.FilePath));
+            Assert.True(imported.Report.Validation.IsValid,
+                string.Join("; ", imported.Report.Validation.Issues.Select(i => $"{i.Code} {i.NodeId}: {i.Message}")));
+            Assert.True(imported.Report.RouteNodes >= 3);
+            Assert.Equal(1, imported.Report.Interactables);
+            Assert.Equal(1, imported.Report.ManualMarks);
+            var door = Assert.Single(imported.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Interactable);
+            Assert.Equal(456u, door.DataId);
+            Assert.True(door.RequiresYesNo);
         }
         finally
         {
             Directory.Delete(outputDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void RecorderSkipsIdenticalStationarySamplesButKeepsStateChanges()
+    {
+        var clock = new ManualClock();
+        var recorder = new DutyFlowRecorder(clock);
+        recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+        for (var i = 0; i < 5; i++)
+        {
+            clock.ElapsedMs += 1500;
+            recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0f, 1f, 0f), inCombat: false), [], isYesNoOpen: false);
+        }
+        clock.ElapsedMs += 1500;
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        clock.ElapsedMs += 1500;
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(1f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        recorder.Stop();
+
+        var samples = recorder.BuildRecording(DutyEntryMode.DutySupport).Samples;
+
+        // 起点、进战状态变化、超过 1 秒后的小位移；静止重复采样与 Stop 完全重复的最终采样均不追加。
+        Assert.Equal(3, samples.Count);
+        Assert.False(samples[0].InCombat);
+        Assert.True(samples[1].InCombat);
+        Assert.Equal(1f, samples[2].Position.X);
+    }
+
+    private sealed class ManualClock : AEAssist4.Framework.Services.IClock
+    {
+        public long ElapsedMs { get; set; }
+        public long ElapsedMicroseconds => ElapsedMs * 1000;
+    }
+
+    [Fact]
+    public void RecorderBackfillsShortcutLandingAndLateYesNoIntoRawEvent()
+    {
+        var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
+        var outputDir = Directory.CreateTempSubdirectory("ae4-recording-").FullName;
+        try
+        {
+            recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+            recorder.RecordInteraction(321UL, 654u, DutyInteractableKind.Shortcut, new Vector3(2f, 1f, 0f), requiresYesNo: false);
+            recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(2f, 1f, 0f), inCombat: false), [], isYesNoOpen: true);
+            recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(60f, 4f, 0f), inCombat: false), [], isYesNoOpen: false);
+            recorder.Stop();
+
+            var save = recorder.ValidateAndSaveRecording(outputDir, DutyEntryMode.DutySupport);
+
+            Assert.True(save.Succeeded, save.ErrorMessage);
+            var recording = JsonSerializer.Deserialize(
+                File.ReadAllText(save.FilePath),
+                DutyFlowJsonContext.Default.DutyFlowRecordingDocument);
+            Assert.NotNull(recording);
+            var shortcut = Assert.Single(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+            Assert.Equal(new DutyFlowVector3(60f, 4f, 0f), shortcut.Destination);
+            Assert.Equal(1042u, shortcut.DestinationTerritoryId);
+            Assert.True(shortcut.RequiresYesNo);
+        }
+        finally
+        {
+            Directory.Delete(outputDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RecorderForcesRawSamplesOnCombatChangeAndStop()
+    {
+        var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
+        recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0.5f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        recorder.Stop();
+
+        var samples = recorder.BuildRecording(DutyEntryMode.DutySupport).Samples;
+
+        Assert.Equal(3, samples.Count);
+        Assert.False(samples[0].InCombat);
+        Assert.True(samples[1].InCombat);
+        Assert.True(samples[2].InCombat);
+        Assert.Equal(0.5f, samples[2].Position.X);
+    }
+
+    private static DutyFlowWorldState RecorderWorld(uint territoryId, Vector3 position, bool inCombat) =>
+        new(territoryId, true, true, false, inCombat, false, false, 1UL, 50, DutyFlowRoleCategory.Melee, position, null);
 
     [Fact]
     public void DebugStateProviderProjectsDutyFlowSectionWithBoundedTrace()

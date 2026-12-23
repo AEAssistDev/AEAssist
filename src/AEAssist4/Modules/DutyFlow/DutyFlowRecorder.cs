@@ -46,6 +46,7 @@ public sealed class DutyFlowRecorder
     private bool _hasPrevPos;
     private Vector3 _prevPos;
     private uint _prevTerritoryId;
+    private bool _prevInCombat;
     private Vector3 _lastSamplePos;
     private bool _hasLastSample;
     private ulong _lastLoggedInteractObjId;
@@ -55,11 +56,18 @@ public sealed class DutyFlowRecorder
     private bool _waitingForTeleportLanding;
     private Vector3 _teleportOriginPos;
     private int _pendingTransitionNodeIndex = -1;
+    // 等待落地回填 Destination 的原始事件（仅交互/手动标记的捷径与转场）。
+    private DutyFlowRecordingEvent? _pendingTransitionEvent;
+    // 最近一次交互节点及其原始事件，用于晚到的 YesNo 回写。
+    private DutyFlowNode? _lastInteractionNode;
+    private DutyFlowRecordingEvent? _lastInteractionEvent;
     private string _lastStatusMessage = string.Empty;
     private int _nodeSeq;
     private long _recordingStartedAtMs;
     private long _lastRawSampleElapsedMs;
     private Vector3 _lastRawSamplePosition;
+    private uint _lastRawSampleTerritoryId;
+    private bool _lastRawSampleInCombat;
     private bool _hasLastRawSample;
 
     public DutyFlowRecorder(IClock clock)
@@ -96,6 +104,7 @@ public sealed class DutyFlowRecorder
         _hasPrevPos = IsFinite(initialPos);
         _prevPos = initialPos;
         _prevTerritoryId = territoryId;
+        _prevInCombat = false;
         _hasLastSample = false;
         _lastLoggedInteractObjId = 0UL;
         _activeBossDataId = 0u;
@@ -104,6 +113,9 @@ public sealed class DutyFlowRecorder
         _waitingForTeleportLanding = false;
         _teleportOriginPos = Vector3.Zero;
         _pendingTransitionNodeIndex = -1;
+        _pendingTransitionEvent = null;
+        _lastInteractionNode = null;
+        _lastInteractionEvent = null;
         _nodeSeq = 0;
         _lastStatusMessage = string.Empty;
         _recordingStartedAtMs = _clock.ElapsedMs;
@@ -122,10 +134,14 @@ public sealed class DutyFlowRecorder
     /// <summary>停止录制（保留当前草稿供校验或保存）。</summary>
     public void Stop()
     {
+        RecordFinalRawSample();
         _isRecording = false;
         _bossActive = false;
         _waitingForTeleportLanding = false;
         _pendingTransitionNodeIndex = -1;
+        _pendingTransitionEvent = null;
+        _lastInteractionNode = null;
+        _lastInteractionEvent = null;
     }
 
     /// <summary>清空草稿并停止录制。</summary>
@@ -154,7 +170,7 @@ public sealed class DutyFlowRecorder
         if (!_isRecording || !IsFinite(playerPos))
             return;
 
-        RecordRawEvent(new DutyFlowRecordingEvent
+        var rawEvent = new DutyFlowRecordingEvent
         {
             ElapsedMs = CurrentElapsedMs(),
             Kind = DutyFlowRecordingEventKind.ManualMark,
@@ -165,21 +181,25 @@ public sealed class DutyFlowRecorder
             Label = label,
             TerritoryId = _territoryId,
             InteractableKind = kind == DutyFlowNodeKind.Interactable ? DutyInteractableKind.Generic : null,
-        });
+        };
+        RecordRawEvent(rawEvent);
 
         switch (kind)
         {
             case DutyFlowNodeKind.Interactable:
                 AddInteractNode(playerPos, dataId, DutyInteractableKind.Generic, requiresYesNo, label);
+                TrackInteraction(_nodes[^1], rawEvent);
                 break;
             case DutyFlowNodeKind.BossArena:
                 AddBossNode(playerPos, dataId, label);
                 break;
             case DutyFlowNodeKind.Shortcut:
-                AddTransitionNode(DutyFlowNodeKind.Shortcut, playerPos, dataId, requiresYesNo, label);
+                TrackInteraction(_nodes[AddTransitionNode(DutyFlowNodeKind.Shortcut, playerPos, dataId, requiresYesNo, label)], rawEvent);
+                _pendingTransitionEvent = rawEvent;
                 break;
             case DutyFlowNodeKind.Transition:
                 AddTransitionNode(DutyFlowNodeKind.Transition, playerPos, dataId, requiresYesNo, label);
+                _pendingTransitionEvent = rawEvent;
                 break;
             case DutyFlowNodeKind.Wait:
                 AppendNode(new DutyFlowNode
@@ -205,7 +225,7 @@ public sealed class DutyFlowRecorder
             return;
 
         _lastLoggedInteractObjId = gameObjectId;
-        RecordRawEvent(new DutyFlowRecordingEvent
+        var rawEvent = new DutyFlowRecordingEvent
         {
             ElapsedMs = CurrentElapsedMs(),
             Kind = DutyFlowRecordingEventKind.InteractObject,
@@ -214,11 +234,19 @@ public sealed class DutyFlowRecorder
             InteractableKind = kind,
             RequiresYesNo = requiresYesNo,
             TerritoryId = _territoryId,
-        });
+        };
+        RecordRawEvent(rawEvent);
         if (kind == DutyInteractableKind.Shortcut)
-            AddTransitionNode(DutyFlowNodeKind.Shortcut, position, dataId, requiresYesNo, label: null);
+        {
+            var idx = AddTransitionNode(DutyFlowNodeKind.Shortcut, position, dataId, requiresYesNo, label: null);
+            _pendingTransitionEvent = rawEvent;
+            TrackInteraction(_nodes[idx], rawEvent);
+        }
         else
+        {
             AddInteractNode(position, dataId, kind, requiresYesNo, label: null);
+            TrackInteraction(_nodes[^1], rawEvent);
+        }
     }
 
     /// <summary>逐帧被动采样（未开启录制时首句直接返回，零开销）。</summary>
@@ -238,9 +266,15 @@ public sealed class DutyFlowRecorder
             {
                 if ((uint)_pendingTransitionNodeIndex < (uint)_nodes.Count)
                     _nodes[_pendingTransitionNodeIndex].ExpectedDestination = DutyFlowVector3.FromVector3(pos);
+                if (_pendingTransitionEvent is { } pendingEvent)
+                {
+                    pendingEvent.Destination = DutyFlowVector3.FromVector3(pos);
+                    pendingEvent.DestinationTerritoryId = world.TerritoryId;
+                }
 
                 _waitingForTeleportLanding = false;
                 _pendingTransitionNodeIndex = -1;
+                _pendingTransitionEvent = null;
                 AddPullAnchor(pos, "landing");
             }
         }
@@ -257,6 +291,9 @@ public sealed class DutyFlowRecorder
                     requiresYesNo: isYesNoOpen,
                     label: territoryChanged ? "area-warp" : "teleport");
                 _nodes[idx].ExpectedDestination = DutyFlowVector3.FromVector3(pos);
+                // 自动检测到的跳转已知落点，无需再等待落地（否则下一帧会覆盖落点并重复加 landing）。
+                _waitingForTeleportLanding = false;
+                _pendingTransitionNodeIndex = -1;
                 AddPullAnchor(pos, "landing");
                 RecordRawEvent(new DutyFlowRecordingEvent
                 {
@@ -277,7 +314,11 @@ public sealed class DutyFlowRecorder
         {
             var tail = _nodes[^1];
             if (tail.Kind is DutyFlowNodeKind.Interactable or DutyFlowNodeKind.Shortcut)
+            {
                 tail.RequiresYesNo = true;
+                if (ReferenceEquals(tail, _lastInteractionNode) && _lastInteractionEvent is { } interactionEvent)
+                    interactionEvent.RequiresYesNo = true;
+            }
         }
 
         // 首领交战与击杀监测（选血量占比异常或非零 DataId 且处于战斗中的首个高优先级敌对目标）。
@@ -296,6 +337,7 @@ public sealed class DutyFlowRecorder
         _hasPrevPos = true;
         _prevPos = pos;
         _prevTerritoryId = world.TerritoryId;
+        _prevInCombat = world.InCombat;
     }
 
     /// <summary>构建当前录制草稿对应的 <see cref="DutyFlowDocument"/>。</summary>
@@ -399,6 +441,7 @@ public sealed class DutyFlowRecorder
         if (_recordingSamples.Count == 0)
             return new DutyFlowRecordSaveResult(false, string.Empty, "No recorded samples.", []);
 
+        RecordFinalRawSample();
         var targetPath = Path.Combine(flowsDirectory, $"{_territoryId}.recording.json");
         try
         {
@@ -425,16 +468,37 @@ public sealed class DutyFlowRecorder
             _recordingEvents.Add(recordingEvent);
     }
 
-    private void RecordRawSample(Vector3 position, uint territoryId, bool inCombat)
+    private void TrackInteraction(DutyFlowNode node, DutyFlowRecordingEvent rawEvent)
+    {
+        _lastInteractionNode = node;
+        _lastInteractionEvent = rawEvent;
+    }
+
+    /// <summary>录制结束或保存前补一条最终采样，避免节流丢失终点。</summary>
+    private void RecordFinalRawSample()
+    {
+        if (_isRecording && _hasPrevPos)
+            RecordRawSample(_prevPos, _prevTerritoryId, _prevInCombat, force: true);
+    }
+
+    private void RecordRawSample(Vector3 position, uint territoryId, bool inCombat, bool force = false)
     {
         if (!_isRecording)
             return;
 
         var elapsedMs = CurrentElapsedMs();
-        if (_hasLastRawSample
-            && elapsedMs - _lastRawSampleElapsedMs < 1000
-            && Vector3.Distance(position, _lastRawSamplePosition) < 2f)
-            return;
+        var sameState = _hasLastRawSample
+            && territoryId == _lastRawSampleTerritoryId
+            && inCombat == _lastRawSampleInCombat;
+        if (sameState)
+        {
+            var moved = Vector3.Distance(position, _lastRawSamplePosition);
+            // 同状态下位置完全相同的采样无论间隔多久都不重复追加（含强制补采）；状态变化时总会落采样。
+            if (moved < 0.01f)
+                return;
+            if (!force && elapsedMs - _lastRawSampleElapsedMs < 1000 && moved < 2f)
+                return;
+        }
 
         _recordingSamples.Add(new DutyFlowRecordingSample
         {
@@ -445,6 +509,8 @@ public sealed class DutyFlowRecorder
         });
         _lastRawSampleElapsedMs = elapsedMs;
         _lastRawSamplePosition = position;
+        _lastRawSampleTerritoryId = territoryId;
+        _lastRawSampleInCombat = inCombat;
         _hasLastRawSample = true;
     }
 
@@ -566,6 +632,7 @@ public sealed class DutyFlowRecorder
             ToleranceYalms = 2.5f
         });
         _pendingTransitionNodeIndex = idx;
+        _pendingTransitionEvent = null;
         _teleportOriginPos = position;
         _waitingForTeleportLanding = true;
         _lastSamplePos = position;

@@ -37,6 +37,7 @@ public sealed class DutyFlowRecordingImporterTests
         Assert.Equal(new[] { 8f, 16f }, route.Waypoints.Select(p => p.X).ToArray());
         Assert.Equal(2, result.Report.RouteWaypoints);
         Assert.True(result.Document.SupportsTrust);
+        AssertValid(result);
     }
 
     [Fact]
@@ -66,6 +67,7 @@ public sealed class DutyFlowRecordingImporterTests
         Assert.Equal(DutyFlowNodeKind.Wait, events[1].Kind);
         Assert.Equal("Pause", events[1].Label);
         Assert.Equal(1, result.Report.ManualMarks);
+        AssertValid(result);
     }
 
     [Theory]
@@ -85,25 +87,262 @@ public sealed class DutyFlowRecordingImporterTests
         var transition = Assert.Single(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
         Assert.Equal(destination, transition.ExpectedDestination);
         Assert.Equal(1, result.Report.Transitions);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void TransitionWithoutDestinationSkipsOriginSamplesAndUsesLanding()
+    {
+        var recording = Recording();
+        recording.Samples.RemoveRange(6, recording.Samples.Count - 6);
+        var origin = new DutyFlowVector3(10, 1, 3);
+        var landing = new DutyFlowVector3(100, 5, 2);
+        recording.Samples.Add(new() { ElapsedMs = 600, TerritoryId = 42, Position = origin });
+        recording.Samples.Add(new() { ElapsedMs = 700, TerritoryId = 42, Position = new(10.5f, 1, 3) });
+        recording.Samples.Add(new() { ElapsedMs = 800, TerritoryId = 43, Position = landing });
+        recording.Samples.Add(new() { ElapsedMs = 900, TerritoryId = 43, Position = new(104, 5, 2) });
+        recording.Events.Add(new()
+        {
+            ElapsedMs = 600, Kind = DutyFlowRecordingEventKind.InteractObject, TerritoryId = 42,
+            InteractableKind = DutyInteractableKind.Shortcut, Position = origin
+        });
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        var shortcut = Assert.Single(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Shortcut);
+        Assert.Equal(landing, shortcut.ExpectedDestination);
+        Assert.DoesNotContain(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
+        Assert.Equal(1, result.Report.Transitions);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void CombatSamplesDoNotBecomeRouteNodes()
+    {
+        var recording = Recording();
+        for (var i = 4; i <= 8; i++)
+            recording.Samples[i].InCombat = true;
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        var routes = result.Document.Nodes.Where(n => n.Kind == DutyFlowNodeKind.PullAnchor).ToArray();
+        Assert.Equal(2, routes.Length);
+        Assert.Equal(6f, routes[0].Position.X);
+        Assert.Equal(24f, routes[1].Position.X);
+        var points = routes.SelectMany(r => r.Waypoints.Append(r.Position)).Select(p => p.X).ToArray();
+        Assert.DoesNotContain(points, x => x is >= 8f and <= 16f);
+        Assert.DoesNotContain(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
+        AssertValid(result);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void BossNeedsManualBoundsEvenWhenOnlyDefeatWasRecorded(bool engaged)
+    public void BossLifecycleEventsOnlyReportCandidates(bool engaged)
     {
         var recording = Recording();
         if (engaged)
             recording.Events.Add(new() { Kind = DutyFlowRecordingEventKind.BossEngaged, DataId = 77, ElapsedMs = 200 });
         recording.Events.Add(new() { Kind = DutyFlowRecordingEventKind.BossDefeated, DataId = 77, ElapsedMs = 900 });
+        // An unkilled engagement (wipe/reset or a normal pull) is only a candidate too.
+        recording.Events.Add(new() { Kind = DutyFlowRecordingEventKind.BossEngaged, DataId = 88, ElapsedMs = 1000 });
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        Assert.DoesNotContain(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.BossArena);
+        Assert.Single(result.Document.Nodes);
+        Assert.Equal(2, result.Report.BossCandidates);
+        Assert.Equal(0, result.Report.BossNodes);
+        Assert.Equal(0, result.Report.BossArenaManualRequired);
+        Assert.Contains(result.Report.Warnings, w => w.Contains("77", StringComparison.Ordinal));
+        Assert.Contains(result.Report.Warnings, w => w.Contains("88", StringComparison.Ordinal));
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void ManualBossArenaMarkStillNeedsManualBounds()
+    {
+        var recording = Recording();
+        recording.Events.Add(new()
+        {
+            ElapsedMs = 900, Kind = DutyFlowRecordingEventKind.ManualMark,
+            NodeKind = DutyFlowNodeKind.BossArena, DataId = 77, Position = new(18, 1, 3)
+        });
         var result = new DutyFlowRecordingImporter().Import(recording);
         var boss = Assert.Single(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.BossArena);
         Assert.Null(boss.ArenaBounds);
         Assert.True(boss.WaitForParty);
         Assert.Equal(77u, boss.PrimaryBossDataId);
+        Assert.Equal(1, result.Report.BossNodes);
         Assert.Equal(1, result.Report.BossArenaManualRequired);
+        Assert.Equal(0, result.Report.BossCandidates);
         Assert.NotEmpty(result.Report.Warnings);
-        Assert.NotNull(result.Report.Validation);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void RouteAnchorsUseConfiguredClearRadius()
+    {
+        var recording = Recording();
+        recording.Events.Add(new()
+        {
+            ElapsedMs = 650, Kind = DutyFlowRecordingEventKind.ManualMark,
+            NodeKind = DutyFlowNodeKind.PullAnchor, Position = new(12, 1, 3)
+        });
+        var importer = new DutyFlowRecordingImporter();
+        var defaults = importer.Import(recording);
+        Assert.All(defaults.Document.Nodes, n => Assert.Equal(18f, n.ClearRadiusYalms));
+        Assert.Equal(3, defaults.Document.Nodes.Count);
+        var custom = importer.Import(recording, new() { RouteClearRadiusYalms = 25f });
+        Assert.All(custom.Document.Nodes, n => Assert.Equal(25f, n.ClearRadiusYalms));
+        AssertValid(defaults);
+        AssertValid(custom);
+        Assert.Throws<ArgumentException>(() => importer.Import(recording, new() { RouteClearRadiusYalms = 0f }));
+        Assert.Throws<ArgumentException>(() => importer.Import(recording, new() { RouteClearRadiusYalms = float.NaN }));
+    }
+
+    [Fact]
+    public void NearlyCoincidentTrailingSampleDoesNotEmitExtraRoute()
+    {
+        var recording = Recording();
+        recording.Events.Add(new()
+        {
+            ElapsedMs = 1250, Kind = DutyFlowRecordingEventKind.ManualMark,
+            NodeKind = DutyFlowNodeKind.Wait, Position = new(24, 1, 3)
+        });
+        recording.Samples.Add(new() { ElapsedMs = 1300, TerritoryId = 42, Position = new(24.3f, 1, 3) });
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        Assert.Equal(new[] { DutyFlowNodeKind.PullAnchor, DutyFlowNodeKind.Wait },
+            result.Document.Nodes.Select(n => n.Kind).ToArray());
+    }
+
+    private static void AssertValid(DutyFlowRecordingImportResult result) =>
+        Assert.True(result.Report.Validation.IsValid,
+            string.Join("; ", result.Report.Validation.Issues
+                .Where(i => i.Severity == DutyFlowValidationSeverity.Error)
+                .Select(i => $"{i.Code} {i.NodeId}: {i.Message}")));
+
+    private static float Horizontal(DutyFlowVector3 a, DutyFlowVector3 b) =>
+        MathF.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Z - b.Z) * (a.Z - b.Z)));
+
+    private static DutyFlowRecordingDocument Corridor(int count, float step) => new()
+    {
+        TerritoryId = 42,
+        DutyKey = "corridor",
+        DisplayName = "Corridor",
+        Samples = Enumerable.Range(0, count).Select(i => new DutyFlowRecordingSample
+        {
+            ElapsedMs = i * 100,
+            TerritoryId = 42,
+            Position = new DutyFlowVector3(i * step, 1, 3)
+        }).ToList()
+    };
+
+    [Theory]
+    [InlineData(null, 4)]
+    [InlineData(50f, 6)]
+    public void LongCorridorIsSplitIntoMultipleValidAnchors(float? maxSegment, int expectedAnchors)
+    {
+        // 0..300y 连续走廊，超过校验器 120y 的相邻节点上限。
+        var recording = Corridor(151, 2f);
+        var options = new DutyFlowRecordingImportOptions();
+        if (maxSegment is { } value)
+            options.MaxRouteSegmentYalms = value;
+        var result = new DutyFlowRecordingImporter().Import(recording, options);
+
+        var anchors = result.Document.Nodes;
+        Assert.All(anchors, n => Assert.Equal(DutyFlowNodeKind.PullAnchor, n.Kind));
+        Assert.Equal(expectedAnchors, anchors.Count);
+        Assert.Equal(300f, anchors[^1].Position.X);
+        var limit = maxSegment ?? 80f;
+        for (var i = 1; i < anchors.Count; i++)
+            Assert.True(Horizontal(anchors[i - 1].Position, anchors[i].Position) <= limit);
+        Assert.All(anchors.Skip(1), n => Assert.NotEmpty(n.Waypoints));
+        Assert.Equal(anchors.Count, result.Report.RouteNodes);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void SparseGapAfterCombatIsInterpolatedWithinMaxSegment()
+    {
+        var recording = Corridor(3, 2f);
+        recording.Samples.Add(new() { ElapsedMs = 300, TerritoryId = 42, InCombat = true, Position = new(10, 1, 3) });
+        recording.Samples.Add(new() { ElapsedMs = 400, TerritoryId = 42, Position = new(204, 1, 3) });
+        recording.Samples.Add(new() { ElapsedMs = 500, TerritoryId = 42, Position = new(206, 1, 3) });
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        var anchors = result.Document.Nodes;
+        Assert.All(anchors, n => Assert.Equal(DutyFlowNodeKind.PullAnchor, n.Kind));
+        for (var i = 1; i < anchors.Count; i++)
+            Assert.True(Horizontal(anchors[i - 1].Position, anchors[i].Position) <= 80f);
+        Assert.Equal(206f, anchors[^1].Position.X);
+        AssertValid(result);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(-5f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void RejectsInvalidMaxRouteSegment(float value)
+    {
+        Assert.Throws<ArgumentException>(() =>
+            new DutyFlowRecordingImporter().Import(Recording(), new() { MaxRouteSegmentYalms = value }));
+    }
+
+    [Fact]
+    public void SameMillisecondSampleEntersRouteBeforeInteraction()
+    {
+        var recording = Recording();
+        // 第 6 条采样（600ms）位于 x=12，与交互事件同毫秒：同一帧内采样先于交互落盘。
+        recording.Events.Add(new()
+        {
+            ElapsedMs = 600, Kind = DutyFlowRecordingEventKind.InteractObject,
+            DataId = 99, InteractableKind = DutyInteractableKind.Door, Position = new(12.5f, 1, 3)
+        });
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        var kinds = result.Document.Nodes.Select(n => n.Kind).ToArray();
+        Assert.Equal(new[] { DutyFlowNodeKind.PullAnchor, DutyFlowNodeKind.Interactable, DutyFlowNodeKind.PullAnchor },
+            kinds);
+        Assert.Equal(12f, result.Document.Nodes[0].Position.X);
+        Assert.DoesNotContain(result.Document.Nodes[2].Waypoints.Append(result.Document.Nodes[2].Position),
+            p => p.X <= 12f);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void VerticalDropBecomesAutomaticTransition()
+    {
+        var recording = Recording();
+        // 水平位置不变、下落 21y：仅看水平距离会漏判，3D 距离与录制器一致判为瞬移。
+        recording.Samples.Add(new() { ElapsedMs = 1300, TerritoryId = 42, Position = new(24, -20, 3) });
+        recording.Samples.Add(new() { ElapsedMs = 1400, TerritoryId = 42, Position = new(30, -20, 3) });
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        var transition = Assert.Single(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
+        Assert.Equal(new DutyFlowVector3(24, 1, 3), transition.Position);
+        Assert.Equal(new DutyFlowVector3(24, -20, 3), transition.ExpectedDestination);
+        Assert.Equal(DutyFlowNodeKind.PullAnchor, result.Document.Nodes[^1].Kind);
+        Assert.Equal(-20f, result.Document.Nodes[^1].Position.Y);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void TerritoryChangeWithoutEventBecomesAutomaticTransition()
+    {
+        var recording = Recording();
+        recording.Samples.Add(new() { ElapsedMs = 1300, TerritoryId = 43, Position = new(25, 1, 3) });
+        recording.Samples.Add(new() { ElapsedMs = 1400, TerritoryId = 43, Position = new(35, 1, 3) });
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        var transition = Assert.Single(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
+        Assert.Equal(new DutyFlowVector3(25, 1, 3), transition.ExpectedDestination);
+        Assert.Equal(1, result.Report.Transitions);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void StairsAreThinnedByThreeDimensionalDistance()
+    {
+        var recording = Recording();
+        for (var i = 0; i < recording.Samples.Count; i++)
+            recording.Samples[i].Position = new DutyFlowVector3(i, 1 + (i * 2), 3);
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        var route = Assert.Single(result.Document.Nodes);
+        // 每步 3D 距离约 2.24y，按 8y 抽稀取 x=4、8；仅看水平距离只会保留 x=8。
+        Assert.Equal(new[] { 4f, 8f }, route.Waypoints.Select(p => p.X).ToArray());
+        Assert.Equal(25f, route.Position.Y);
     }
 
     [Fact]

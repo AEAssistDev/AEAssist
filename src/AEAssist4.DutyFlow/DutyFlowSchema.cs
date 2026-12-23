@@ -455,7 +455,8 @@ public sealed class DutyFlowDocument
                   typeof(JsonStringEnumConverter<DutyFlowNodeKind>),
                   typeof(JsonStringEnumConverter<DutyInteractableKind>),
                   typeof(JsonStringEnumConverter<DutyArenaShape>),
-                  typeof(JsonStringEnumConverter<DutyFlowWaitCondition>)])]
+                  typeof(JsonStringEnumConverter<DutyFlowWaitCondition>),
+                  typeof(JsonStringEnumConverter<DutyFlowValidationSeverity>)])]
 [JsonSerializable(typeof(DutyFlowDocument))]
 [JsonSerializable(typeof(DutyFlowRecordingDocument))]
 [JsonSerializable(typeof(DutyFlowRecordingImportReport))]
