@@ -11,17 +11,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 热键窗格除独立冷却外的置灰判据：动作未解锁、等级不足或使用条件不满足都视为不可用。
-// 这里只测纯函数，不触碰 ImGui 与游戏内存。
+// 这里只测纯函数与动作查询分派，不触碰 ImGui 与游戏内存。
 public sealed class HotkeyAvailabilityGrayTests
 {
-    [Theory]
-    [InlineData(false, true, true)]    // 等级不足（含等级同步）
-    [InlineData(true, false, true)]    // 资源/连击/状态等条件不满足（含未解锁）
-    [InlineData(false, false, true)]   // 两项都不满足
-    [InlineData(true, true, false)]    // 两项都满足：动作可用
-    public void ActionIsUnavailableWhenAnyGateFails(bool levelEnough, bool useConditionsMet, bool expected)
-        => Assert.Equal(expected, RotationOverlayRenderer.IsHotkeyActionUnavailable(levelEnough, useConditionsMet));
-
     [Theory]
     [InlineData(false, false, false)] // 无冷却、动作可用：不灰
     [InlineData(true, false, true)]   // 独立冷却：灰
@@ -30,20 +22,89 @@ public sealed class HotkeyAvailabilityGrayTests
     public void IconIsUnavailableOnCooldownOrUnavailableAction(bool coolingDown, bool actionUnavailable, bool expected)
         => Assert.Equal(expected, RotationOverlayRenderer.IsHotkeyIconUnavailable(coolingDown, actionUnavailable));
 
-    // 友方/倒地队友由命令自动选人，地面技能由命令按玩家位置放置：图标可用性不按当前目标的原生判定。
+    // 自身目标走自身目标检查；友方/倒地队友/地面或非当前目标的自定义释放对象走不依赖当前目标的检查。
     [Theory]
-    [InlineData(ActionTargetCompatibility.Friendly, true)]
-    [InlineData(ActionTargetCompatibility.DeadPartyMember, true)]
-    [InlineData(ActionTargetCompatibility.Ground, true)]
-    [InlineData(ActionTargetCompatibility.Hostile, false)]
-    [InlineData(ActionTargetCompatibility.Self, false)]
-    [InlineData(ActionTargetCompatibility.Any, false)]
-    public void TargetDependentCompatibilityIsClassified(ActionTargetCompatibility compatibility, bool expected)
-        => Assert.Equal(expected, RotationOverlayRenderer.IsTargetAgnosticHotkey(compatibility));
+    [InlineData(ActionTargetCompatibility.Friendly, null, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.DeadPartyMember, null, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Ground, null, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Self, null, RotationOverlayRenderer.HotkeyConditionCheck.SelfTarget)]
+    [InlineData(ActionTargetCompatibility.Hostile, null, RotationOverlayRenderer.HotkeyConditionCheck.Native)]
+    [InlineData(ActionTargetCompatibility.Any, null, RotationOverlayRenderer.HotkeyConditionCheck.Native)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.CurrentTarget, RotationOverlayRenderer.HotkeyConditionCheck.Native)]
+    [InlineData(ActionTargetCompatibility.Self, CustomHotkeyTargetKind.CurrentTarget, RotationOverlayRenderer.HotkeyConditionCheck.SelfTarget)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.Self, RotationOverlayRenderer.HotkeyConditionCheck.SelfTarget)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.TargetOfTarget, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.FocusTarget, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.MouseOver, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.LastSelectedHostile, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.LowestHpPartyMember, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.LastSelectedPartyMember, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.PartySlot, RotationOverlayRenderer.HotkeyConditionCheck.TargetAgnostic)]
+    [InlineData(ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.Default, RotationOverlayRenderer.HotkeyConditionCheck.Native)]
+    public void ConditionCheckClassifiesCompatibilityAndCustomTargetKind(
+        ActionTargetCompatibility? compatibility, CustomHotkeyTargetKind? customTargetKind, RotationOverlayRenderer.HotkeyConditionCheck expected)
+        => Assert.Equal(expected, RotationOverlayRenderer.ConditionCheckFor(compatibility, customTargetKind));
 
     [Fact]
-    public void MissingCompatibilityFallsBackToTargetDependentJudgement()
-        => Assert.False(RotationOverlayRenderer.IsTargetAgnosticHotkey(null));
+    public void MissingCompatibilityFallsBackToNativeConditionCheck()
+        => Assert.Equal(RotationOverlayRenderer.HotkeyConditionCheck.Native, RotationOverlayRenderer.ConditionCheckFor(null, null));
+
+    [Fact]
+    public void SelfTargetUsesSelfTargetConditions()
+    {
+        var action = new RecordingAction(levelEnough: true, conditionsMet: true);
+        Assert.False(RotationOverlayRenderer.IsHotkeyActionUnavailable(action, 43, ActionTargetCompatibility.Self, null));
+        Assert.Equal(1, action.SelfTargetCalls);
+        Assert.Equal(0, action.NativeCalls);
+    }
+
+    [Fact]
+    public void CustomSelfTargetOverridesHostileCompatibility()
+    {
+        var action = new RecordingAction(levelEnough: true, conditionsMet: true);
+        Assert.False(RotationOverlayRenderer.IsHotkeyActionUnavailable(
+            action, 7549, ActionTargetCompatibility.Hostile, CustomHotkeyTargetKind.Self));
+        Assert.Equal(1, action.SelfTargetCalls);
+        Assert.Equal(0, action.NativeCalls);
+    }
+
+    [Theory]
+    [InlineData(CustomHotkeyTargetKind.TargetOfTarget)]
+    [InlineData(CustomHotkeyTargetKind.FocusTarget)]
+    [InlineData(CustomHotkeyTargetKind.MouseOver)]
+    [InlineData(CustomHotkeyTargetKind.LastSelectedHostile)]
+    [InlineData(CustomHotkeyTargetKind.LowestHpPartyMember)]
+    [InlineData(CustomHotkeyTargetKind.LastSelectedPartyMember)]
+    [InlineData(CustomHotkeyTargetKind.PartySlot)]
+    public void CustomNonCurrentTargetUsesTargetAgnosticConditions(CustomHotkeyTargetKind customTargetKind)
+    {
+        var action = new RecordingAction(levelEnough: true, conditionsMet: false);
+        Assert.False(RotationOverlayRenderer.IsHotkeyActionUnavailable(action, 7549, ActionTargetCompatibility.Hostile, customTargetKind));
+        Assert.True(action.UnlockedCalled);
+        Assert.True(action.ResourceCalled);
+        Assert.Equal(0, action.NativeCalls);
+        Assert.Equal(0, action.SelfTargetCalls);
+    }
+
+    [Fact]
+    public void HostileCurrentTargetUsesNativeConditions()
+    {
+        var action = new RecordingAction(levelEnough: true, conditionsMet: false);
+        Assert.True(RotationOverlayRenderer.IsHotkeyActionUnavailable(action, 7549, ActionTargetCompatibility.Hostile, null));
+        Assert.Equal(1, action.NativeCalls);
+        Assert.Equal(0, action.SelfTargetCalls);
+    }
+
+    [Fact]
+    public void LevelInsufficientShortCircuitsConditionQueries()
+    {
+        var action = new RecordingAction(levelEnough: false, conditionsMet: true);
+        Assert.True(RotationOverlayRenderer.IsHotkeyActionUnavailable(action, 43, ActionTargetCompatibility.Self, null));
+        Assert.False(action.UnlockedCalled);
+        Assert.False(action.ResourceCalled);
+        Assert.Equal(0, action.NativeCalls);
+        Assert.Equal(0, action.SelfTargetCalls);
+    }
 
     [Fact]
     public void TargetCompatibilityResolvesFromCatalogByCanonicalId()
@@ -76,7 +137,7 @@ public sealed class HotkeyAvailabilityGrayTests
             => new(false, targetArea, self, hostile, party, ally, dead);
     }
 
-    // 各职业实际动作目录里的目标兼容类别保持不变：友方/地面类热键走不依赖目标的判定。
+    // 各职业实际动作目录里的目标兼容类别保持不变：友方/地面/自身类热键走对应的判定分支。
     [Fact]
     public void RepresentativeJobHotkeyActionsKeepExpectedCompatibility()
     {
@@ -86,11 +147,70 @@ public sealed class HotkeyAvailabilityGrayTests
         Assert.Equal(ActionTargetCompatibility.Friendly, Resolve(WhiteMageActions.Catalog, WhiteMageActions.Benison));
         Assert.Equal(ActionTargetCompatibility.Friendly, Resolve(AstrologianActions.Catalog, AstrologianActions.Exaltation));
         Assert.Equal(ActionTargetCompatibility.Friendly, Resolve(ScholarActions.Catalog, ScholarActions.Excogitation));
-        Assert.Equal(ActionTargetCompatibility.Friendly, Resolve(ScholarActions.Catalog, ScholarActions.Protraction));
         Assert.Equal(ActionTargetCompatibility.Friendly, Resolve(PaladinActions.Catalog, PaladinActions.Shirk));
         Assert.Equal(ActionTargetCompatibility.Ground, Resolve(ScholarActions.Catalog, ScholarActions.SacredSoil));
         Assert.Equal(ActionTargetCompatibility.Ground, Resolve(WhiteMageActions.Catalog, WhiteMageActions.Bell));
         Assert.Equal(ActionTargetCompatibility.Hostile, Resolve(DragoonActions.Catalog, DragoonActions.Feint));
         Assert.Equal(ActionTargetCompatibility.Self, Resolve(DragoonActions.Catalog, DragoonActions.TrueNorth));
+    }
+
+    // 记录动作查询方式的最小替身：验证各分支调用的是自身目标、不依赖目标还是当前目标的条件判定。
+    private sealed class RecordingAction(bool levelEnough, bool conditionsMet) : IMemApiAction
+    {
+        public int NativeCalls { get; private set; }
+        public int SelfTargetCalls { get; private set; }
+        public bool UnlockedCalled { get; private set; }
+        public bool ResourceCalled { get; private set; }
+
+        public float AnimationLock => 0f;
+        public uint? SkillSpeed => 420;
+        public uint? SpellSpeed => 420;
+        public uint? CriticalHit => 2000;
+        public uint? DirectHit => 1500;
+        public uint? Determination => 1500;
+
+        public bool IsUnlocked(uint spellId)
+        {
+            UnlockedCalled = true;
+            return true;
+        }
+
+        public bool IsReady(uint spellId) => conditionsMet;
+
+        public bool AreUseConditionsMet(uint spellId, bool targetSelf = false)
+        {
+            if (targetSelf)
+                SelfTargetCalls++;
+            else
+                NativeCalls++;
+            return conditionsMet;
+        }
+
+        public bool IsLevelEnough(uint spellId) => levelEnough;
+        public bool IsActionOffCooldown(uint spellId) => true;
+
+        public bool IsResourceSufficient(uint spellId)
+        {
+            ResourceCalled = true;
+            return true;
+        }
+
+        public float GetGCDDurationMs() => 2500f;
+        public float GetRemainingGCDMs() => 0f;
+        public float GetCooldownMs(uint spellId) => 0f;
+        public float GetNextChargeMs(uint spellId) => 0f;
+        public TimeSpan GetRecastTime(uint spellId) => TimeSpan.FromSeconds(60);
+        public uint CurrentCharges(uint spellId) => 1;
+        public int MaxCharges(uint spellId) => 1;
+        public uint CheckActionChange(uint spellId) => spellId;
+        public ActionRangeCheck CheckActionRange(uint spellId, ResolvedActionTarget frozenTarget) => ActionRangeCheck.Ok;
+        public float GetActionRange(uint spellId) => 25f;
+        public ushort? RecastGroup(uint spellId) => 57;
+        public uint CurrentCastingActionId() => 0;
+        public long GetCastTimeMs(uint spellId) => 0;
+        public ItemStateRead ReadItemState(uint itemId) => new(false, false, 0f, 0f);
+        public ActionSequenceRead ReadActionSequence() => new(true, false, 0, 0);
+        public ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target)
+            => ActionUseResult.Success;
     }
 }

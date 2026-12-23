@@ -880,9 +880,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             : NormalizeRemainingCooldownMs(_action.GetCooldownMs(item.ActionId), remainingGcdMs);
         var coolingDown = IsCoolingDown(cooldownMs);
         // 除独立冷却外，动作未解锁、等级不足或使用条件不满足也压暗；动作 0 的纯文字/物品图标不参与该判定。
-        // 已处于冷却或用户停用该热键时跳过原生动作状态查询；使用条件由状态 0 判定，已隐含解锁，只额外核对等级。
+        // 已处于冷却或用户停用该热键时跳过原生动作状态查询；等级不足时先短路，不再查动作使用条件。
         var actionUnavailable = !coolingDown && enabled && item.ActionId != 0
-            && IsHotkeyActionUnavailable(_action.IsLevelEnough(item.ActionId), AreHotkeyConditionsMet(item));
+            && IsHotkeyActionUnavailable(_action, item.ActionId, item.TargetCompatibility, item.CustomTargetKind);
         var unavailable = IsHotkeyIconUnavailable(coolingDown, actionUnavailable);
         var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.FormatCompact(chord), enabled, active,
             troubled: false, unavailable: unavailable, clickBlocked: IsClickBlockedByCooldown(cooldownMs),
@@ -934,26 +934,66 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     internal static bool IsCoolingDown(float remainingMs)
         => float.IsFinite(remainingMs) && remainingMs > 0f;
 
-    // 动作级不可用：等级不足或使用条件不满足（资源、连击、状态等；未解锁同样表现为条件不满足）。
-    internal static bool IsHotkeyActionUnavailable(bool levelEnough, bool useConditionsMet)
-        => !levelEnough || !useConditionsMet;
+    // 动作级不可用：先查等级（不足时短路），再按释放对象与动作目标类别查使用条件。
+    internal static bool IsHotkeyActionUnavailable(IMemApiAction action, uint actionId,
+        ActionTargetCompatibility? compatibility, CustomHotkeyTargetKind? customTargetKind)
+        => !action.IsLevelEnough(actionId)
+            || !AreHotkeyConditionsMet(action, actionId, compatibility, customTargetKind);
 
     // 图标压暗：独立冷却中，或动作不可用。仅影响样式，不改变派发与点击门。
     internal static bool IsHotkeyIconUnavailable(bool coolingDown, bool actionUnavailable)
         => coolingDown || actionUnavailable;
 
-    // 友方/倒地队友/地面目标的热键由命令自行选人或按玩家位置放置，原生动作状态里的目标结果不能代表命令能否执行：
-    // 只检查不依赖目标的解锁与资源；其余动作沿用原生使用条件判定（忽略复唱与读条/动画锁）。
-    private bool AreHotkeyConditionsMet(OverlayItem item)
-        => IsTargetAgnosticHotkey(item.TargetCompatibility)
-            ? _action.IsUnlocked(item.ActionId) && _action.IsResourceSufficient(item.ActionId)
-            : _action.AreUseConditionsMet(item.ActionId);
+    // 释放对象决定可用性怎么查：
+    // - 自身：按自身目标查原生使用条件（保留状态/资源/召唤物校验，避免敌对目标距离误伤，如战士死斗）；
+    // - 友方/倒地队友/地面或自定义的非当前目标释放对象：只查解锁与资源（命令自行选人或落点）；
+    // - 其余沿用按当前目标判定的原生使用条件（忽略复唱与读条/动画锁）。
+    internal static bool AreHotkeyConditionsMet(IMemApiAction action, uint actionId,
+        ActionTargetCompatibility? compatibility, CustomHotkeyTargetKind? customTargetKind)
+        => ConditionCheckFor(compatibility, customTargetKind) switch
+        {
+            HotkeyConditionCheck.SelfTarget => action.AreUseConditionsMet(actionId, targetSelf: true),
+            HotkeyConditionCheck.TargetAgnostic => action.IsUnlocked(actionId) && action.IsResourceSufficient(actionId),
+            _ => action.AreUseConditionsMet(actionId),
+        };
 
-    // 目标类别决定图标可用性是否需要目标参与：友方/倒地队友由命令自动选人，地面目标由命令按玩家位置放置。
-    internal static bool IsTargetAgnosticHotkey(ActionTargetCompatibility? compatibility)
-        => compatibility is ActionTargetCompatibility.Friendly
-            or ActionTargetCompatibility.DeadPartyMember
-            or ActionTargetCompatibility.Ground;
+    // 可用性判定方式：自身目标 / 不依赖当前目标 / 按当前目标的原生条件。
+    public enum HotkeyConditionCheck : byte
+    {
+        Native,
+        SelfTarget,
+        TargetAgnostic,
+    }
+
+    // 自定义热键的释放对象优先于动作目录的目标兼容类别：
+    // 选自己走自身目标检查；选目标的目标/焦点/鼠标悬停/上次敌对或队友/最低血量队友/指定小队槽位时走不依赖当前目标的检查；
+    // 默认与当前目标（以及 ACR 声明热键）沿用动作目标兼容类别。
+    internal static HotkeyConditionCheck ConditionCheckFor(
+        ActionTargetCompatibility? compatibility, CustomHotkeyTargetKind? customTargetKind)
+    {
+        if (customTargetKind is { } custom)
+        {
+            if (custom == CustomHotkeyTargetKind.Self)
+                return HotkeyConditionCheck.SelfTarget;
+            if (custom is CustomHotkeyTargetKind.TargetOfTarget
+                or CustomHotkeyTargetKind.FocusTarget
+                or CustomHotkeyTargetKind.MouseOver
+                or CustomHotkeyTargetKind.LastSelectedHostile
+                or CustomHotkeyTargetKind.LowestHpPartyMember
+                or CustomHotkeyTargetKind.LastSelectedPartyMember
+                or CustomHotkeyTargetKind.PartySlot)
+                return HotkeyConditionCheck.TargetAgnostic;
+        }
+
+        return compatibility switch
+        {
+            ActionTargetCompatibility.Self => HotkeyConditionCheck.SelfTarget,
+            ActionTargetCompatibility.Friendly
+                or ActionTargetCompatibility.DeadPartyMember
+                or ActionTargetCompatibility.Ground => HotkeyConditionCheck.TargetAgnostic,
+            _ => HotkeyConditionCheck.Native,
+        };
+    }
 
     private void DrawHotkeyStatus(OverlayItem item, Vector2 iconMin, Vector2 iconMax, float iconSize, float remainingMs)
     {
