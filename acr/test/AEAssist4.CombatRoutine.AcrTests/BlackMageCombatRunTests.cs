@@ -2207,6 +2207,34 @@ public sealed class BlackMageCombatRunTests
     }
 
     [Fact]
+    public void EndgameRolloutLowMpFlareWithHeartsKeepsThirdOfMpForDespairAfterFlareStar()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // 2,500 MP + 3 灵极心 + 3 星极魂，终战余 3 GCD：核爆后余 833 MP（起始魔力 / 3 向下取整），
+        // 耀星后仍可接绝望；按固定 5,867 扣蓝的旧模型余 0，会改选炽炎开局。关闭魔泉、即刻与三连以隔离资源口径。
+        var gauge = new BlackMageGauge(0, 0, 3, 3, 3, 15_000, false, false, true, true);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 2_500, inCombat: true,
+            nowMs: 40_000, combatElapsedMs: 40_000,
+            actionOverride: state => state.ActionKey.Value is "manafont" or "swiftcast" or "triplecast"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 60_000 }
+                : state with
+                {
+                    CastTimeMs = state.ActionKey.Value is "despair" or "paradox" or "xenoglossy" ? 0 : 2_000
+                }) with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 7_500 }
+        };
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("flare", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void UnattributedFireIIIInCombatCompletesFlareStarViaFlareWithoutFailures()
     {
         var attempts = Run(100, enemyCount: 1, duration: 28_000);
