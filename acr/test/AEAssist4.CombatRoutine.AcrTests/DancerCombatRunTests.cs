@@ -1029,6 +1029,80 @@ public sealed class DancerCombatRunTests
         Assert.Equal(fan, run.Any(a => a.ActualId == FanDanceId));
     }
 
+    [Theory]
+    [InlineData(null, 80, 30_000, CascadeId)]
+    [InlineData(null, 90, 30_000, SaberDanceId)]
+    [InlineData("auto", 80, 31_000, SaberDanceId)]
+    [InlineData("70", 65, 60_000, CascadeId)]
+    [InlineData("70", 70, 60_000, SaberDanceId)]
+    [InlineData("85", 80, 60_000, CascadeId)]
+    [InlineData("80", 80, 30_000, SaberDanceId)]
+    [InlineData("50", 45, 10_000, CascadeId)]
+    [InlineData("50", 50, 10_000, SaberDanceId)]
+    [InlineData("90", 50, 60_000, SaberDanceId, true)]
+    [InlineData("50", 50, 1_000, TechnicalStepId, false, true)]
+    public void SaberDanceThresholdControlsFillerWithoutOverridingBurstOrAlignment(
+        string? threshold, byte esprit, int techRemainingMs, uint expected, bool inBurst = false, bool strongAlign = false)
+    {
+        var world = SaberDanceWorld(esprit, techRemainingMs);
+        if (inBurst)
+            world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, TechnicalFinishStatus, world.Player.ObjectId, 10_000, 1)]);
+
+        var run = Run(world, 2_200, configure: ui =>
+        {
+            if (threshold is not null)
+                Assert.True(ui.SetSetting("saber-dance-threshold", SettingValue.FromOptionKey(threshold)));
+            if (strongAlign)
+                Assert.True(ui.SetSetting("strong-align", SettingValue.FromBool(true)));
+        });
+
+        Assert.Equal(expected, run.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Theory]
+    [InlineData("auto", null, SaberDanceId)]
+    [InlineData("85", null, CascadeId)]
+    [InlineData("85", 5_000, SaberDanceId)]
+    public void SaberDanceWithBurstDisabledRespectsManualThresholdUntilFightEnd(
+        string threshold, int? fightMs, uint expected)
+    {
+        var world = SaberDanceWorld(70, 60_000);
+        var timeline = fightMs is { } ms ? new StaticCombatTimeline(new TimelineSchedule(ms, [], [], [], [])) : null;
+        var run = Run(world, 2_200, burstEnabled: false, timeline: timeline, configure: ui =>
+            Assert.True(ui.SetSetting("saber-dance-threshold", SettingValue.FromOptionKey(threshold))));
+
+        Assert.Equal(expected, run.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
+    public void SaberDanceTargetForecastUsesTheCurrentThresholdEvenInTheSameFrame()
+    {
+        var world = SaberDanceWorld(70, 10_000);
+        var enemies = new[] { Hostile(Enemy, 3, dummy: true), Hostile(Enemy + 1, 5, dummy: true) };
+        world.SetEntities([Self(), .. enemies]);
+        var frozen = LoadFrozenDancerRotation();
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        var targets = new AoeTargetingContext(enemies.Select(e => new AoeTargetCandidate(e.Snapshot, 1)).ToArray(),
+            enemies.Select(e => e.Snapshot).ToArray(), ReadOnlyMemory<EntitySnapshot>.Empty, Enemy);
+
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var sample = frame with { ExecutionWindow = OpenDancerWindow(), AoeDisabled = false };
+            AoeTargetingDecision Select(string threshold) => frozen.AoeTargeting!(sample,
+                new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+                {
+                    ["saber-dance-threshold"] = SettingValue.FromOptionKey(threshold)
+                }), targets);
+
+            Assert.False(Select("auto").IsValid);
+            Assert.Equal(DancerActions.SaberDance.Key, Select("70").ActionKey);
+            Assert.False(Select("85").IsValid);
+            Assert.False(Select("42").IsValid);
+        }));
+    }
+
     [Fact]
     public void StandardizedCommandsAndMitigationBehaveProperly()
     {
@@ -2694,10 +2768,28 @@ public sealed class DancerCombatRunTests
         return world;
     }
 
+    private static SimulatedCombatWorld SaberDanceWorld(byte esprit, int techRemainingMs)
+    {
+        var world = World();
+        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - techRemainingMs);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(esprit, 0, 0, false, 0) });
+        return world;
+    }
+
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false,
-        bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null, bool potion = false) =>
+        bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null, bool potion = false,
+        Action<IRotationUiSession>? configure = null) =>
         InRotation(world, mitigate, (host, combat, _) =>
         {
+            if (configure is not null)
+            {
+                var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+                configure(ui);
+                ui.PublishFrame();
+            }
             combat.IsBurstEnabled = burstEnabled;
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsEnabled = true;
