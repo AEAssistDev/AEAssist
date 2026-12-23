@@ -1,17 +1,21 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
+using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
+using AEAssist4.Mechanics;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Movement;
 
 /// <summary>
-/// 统一运动的每帧驱动：汇总避险与副本流程的移动意图，交给 <see cref="MovementArbiter"/> 执行。
-/// 两个来源都未启用时不调用任何移动或寻路接口。
+/// 统一运动的每帧驱动：汇总避险、战斗走位与副本流程的移动意图，交给 <see cref="MovementArbiter"/> 执行。
+/// 全部来源都未启用时不调用任何移动或寻路接口。
 /// </summary>
 [Service]
 public sealed class MovementService : IFrameworkUpdate, IDisposable
@@ -28,8 +32,20 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     private readonly IObjectTable _objectTable;
     private readonly IClock _clock;
     private readonly IMemApiAction? _actions;
+    private readonly CombatPositioningController? _combatPositioning;
+    private readonly ICombatPositioningDutyContextSource? _dutyContextSource;
+    private readonly ICombatPositioningRangeFeedbackSource? _rangeFeedbackSource;
+    private readonly MechanicsCoordinator? _mechanicsCoordinator;
+    private readonly IMemApiNavigation? _navigation;
+    private readonly ICasterMoveCommitmentChannel? _moveCommitment;
+    private readonly ICondition? _condition;
+    private readonly HazardPrimitive[] _hazardScratch = new HazardPrimitive[SolverWorkspace.MaxHazards];
     private bool _wasActive;
     private bool _wasControllingMovement;
+    private bool _lastCpLoggedDutyActive;
+    private bool _lastCpLoggedActive;
+    private string _lastCpLoggedSkipReason = string.Empty;
+    private string _lastCpLoggedReason = string.Empty;
     private bool _disposed;
 
     /// <summary>构造统一运动驱动服务。</summary>
@@ -43,7 +59,14 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         MacroNavexController macroController,
         IObjectTable objectTable,
         IClock clock,
-        IMemApiAction? actions = null)
+        IMemApiAction? actions = null,
+        CombatPositioningController? combatPositioning = null,
+        ICombatPositioningDutyContextSource? dutyContextSource = null,
+        ICombatPositioningRangeFeedbackSource? rangeFeedbackSource = null,
+        MechanicsCoordinator? mechanicsCoordinator = null,
+        IMemApiNavigation? navigation = null,
+        ICasterMoveCommitmentChannel? moveCommitment = null,
+        ICondition? condition = null)
     {
         _configuration = configuration;
         _arbiter = arbiter;
@@ -55,6 +78,13 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _objectTable = objectTable;
         _clock = clock;
         _actions = actions;
+        _combatPositioning = combatPositioning;
+        _dutyContextSource = dutyContextSource;
+        _rangeFeedbackSource = rangeFeedbackSource;
+        _mechanicsCoordinator = mechanicsCoordinator;
+        _navigation = navigation;
+        _moveCommitment = moveCommitment;
+        _condition = condition;
     }
 
     /// <inheritdoc />
@@ -84,13 +114,64 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _arbiter.ArrivalDeadbandYalms = _configuration.Mechanics.Coop.ArrivalDeadbandYalms;
         var micro = controlMove ? _micro.LatestMicroRequest : MicroMovementRequest.None;
         var macro = dutyFlowActive ? _macro.LatestMacroRequest : MacroMovementRequest.None;
-        var nowSec = _clock.ElapsedMs / 1000f;
+        var nowMs = _clock.ElapsedMs;
+        var nowSec = nowMs / 1000f;
+
+        var combatPositioningReq = CombatPositioningRequest.None;
+        if (dutyFlowActive && _combatPositioning is not null)
+        {
+            var dutyCtx = _dutyContextSource?.CurrentDutyContext ?? CombatPositioningDutyContext.None;
+            var rangeFeedback = _rangeFeedbackSource?.LatestRangeFeedback ?? CombatPositioningRangeFeedback.None;
+            var hazardCount = _mechanicsCoordinator is not null
+                ? _mechanicsCoordinator.CopyResolvedHazardPrimitives(_hazardScratch)
+                : 0;
+            combatPositioningReq = _combatPositioning.UpdateFromCapturedFrame(
+                in dutyCtx,
+                in rangeFeedback,
+                _hazardScratch.AsSpan(0, hazardCount),
+                _navigation,
+                nowSec,
+                enabled: _configuration.DutyFlow.EnableNonBossCombatMovement);
+            LogCombatPositioningTransition(in dutyCtx, _combatPositioning.LastDiagnostics);
+        }
+        else
+        {
+            _combatPositioning?.Reset();
+            ResetCombatPositioningLogState();
+        }
 
         var isCastingOutsideSlidecast = IsCastingOutsideSlidecast(player);
         var gcdRemainingMs = _actions?.GetRemainingGCDMs() ?? float.PositiveInfinity;
-        _arbiter.Update(player.Position, in micro, in macro, nowSec, isCastingOutsideSlidecast, gcdRemainingMs);
+        var needStopBeforeNextCast = false;
+        var stopFlushMarginMs = MovementArbiter.DefaultStopFlushMarginMs;
+        var plannedNextCastMs = 0;
+        if (_moveCommitment is not null
+            && _moveCommitment.TryGetLatest(nowMs, out var commitment)
+            && commitment.IsValid
+            && commitment.NeedStopBeforeNextCast
+            && commitment.PlannedNextCastMs > 0)
+        {
+            needStopBeforeNextCast = true;
+            stopFlushMarginMs = commitment.StopFlushMarginMs;
+            plannedNextCastMs = commitment.PlannedNextCastMs;
+        }
 
-        if (macro.IsActive && _configuration.Mechanics.ComputeIsEffectivelyActive())
+        _arbiter.Update(
+            player.Position,
+            in micro,
+            in combatPositioningReq,
+            in macro,
+            nowSec,
+            isCastingOutsideSlidecast,
+            gcdRemainingMs,
+            needStopBeforeNextCast,
+            stopFlushMarginMs,
+            plannedNextCastMs);
+
+        var inCombat = _condition is not null && _condition[ConditionFlag.InCombat];
+        var shouldSampleCorridor = (macro.IsActive || combatPositioningReq.IsActive || inCombat)
+            && (_configuration.Mechanics.ComputeIsEffectivelyActive() || dutyFlowActive);
+        if (shouldSampleCorridor)
         {
             Span<Vector2> waypointsXZ = stackalloc Vector2[64];
             var wpCount = _macroController.CopyActiveWaypointsXZ(waypointsXZ);
@@ -131,6 +212,43 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         Release();
     }
 
+    private void LogCombatPositioningTransition(in CombatPositioningDutyContext dutyCtx, in CombatPositioningDiagnostics diag)
+    {
+        if (dutyCtx.IsActive)
+        {
+            var changed = !_lastCpLoggedDutyActive
+                || diag.IsActive != _lastCpLoggedActive
+                || !string.Equals(diag.SkipReason, _lastCpLoggedSkipReason, StringComparison.Ordinal)
+                || (diag.IsActive && !string.Equals(diag.Reason, _lastCpLoggedReason, StringComparison.Ordinal));
+            if (!changed)
+                return;
+
+            _lastCpLoggedDutyActive = true;
+            _lastCpLoggedActive = diag.IsActive;
+            _lastCpLoggedSkipReason = diag.SkipReason;
+            _lastCpLoggedReason = diag.Reason;
+            var distText = float.IsFinite(diag.TargetDistanceYalms) ? $"{diag.TargetDistanceYalms:F1}y" : "n/a";
+            CoreLogger.Info(
+                $"[CombatPositioning] active={diag.IsActive} skip={diag.SkipReason} reason={diag.Reason} role={diag.EffectiveRole} hostiles={diag.CapturedHostileCount} inCombat={diag.PartyOrPlayerInCombat} nonBossHold={dutyCtx.IsNonBossCombatHold} target=0x{diag.SelectedTargetId:X} dist={distText} navex={diag.PreferNavex}");
+            return;
+        }
+
+        if (_lastCpLoggedDutyActive)
+        {
+            if (_lastCpLoggedActive)
+                CoreLogger.Info("[CombatPositioning] active=False skip=DutyAnchorInactive");
+            ResetCombatPositioningLogState();
+        }
+    }
+
+    private void ResetCombatPositioningLogState()
+    {
+        _lastCpLoggedDutyActive = false;
+        _lastCpLoggedActive = false;
+        _lastCpLoggedSkipReason = string.Empty;
+        _lastCpLoggedReason = string.Empty;
+    }
+
     private void Release()
     {
         if (!_wasActive)
@@ -138,6 +256,8 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
 
         _wasActive = false;
         _wasControllingMovement = false;
+        _combatPositioning?.Reset();
+        ResetCombatPositioningLogState();
         _arbiter.Reset();
     }
 }

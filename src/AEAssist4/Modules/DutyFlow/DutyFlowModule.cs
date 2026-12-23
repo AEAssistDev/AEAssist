@@ -198,6 +198,14 @@ internal sealed class DutyFlowModule : IModule
             _changed = true;
         }
 
+        var showWaypoints3D = settings.ShowWaypoints3D;
+        if (ConfigCheckbox.Draw(App.Loc("dutyflow.show_waypoints_3d"), ref showWaypoints3D)) // 显示 3D 路点可视化
+        {
+            settings.ShowWaypoints3D = showWaypoints3D;
+            _changed = true;
+        }
+        UiTooltip.ForLast(App.Loc("dutyflow.show_waypoints_3d_hint")); // 在副本场景中以 3D 叠加绘制流程节点、寻路折线与战斗站位目标，便于调试。
+
         // 运行态三套控制动作：暂停/继续、中止、重载并继续
         if (enabled || _service.LastInDuty)
         {

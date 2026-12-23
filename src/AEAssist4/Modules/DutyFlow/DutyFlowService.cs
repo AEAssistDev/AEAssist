@@ -16,7 +16,7 @@ namespace AEAssist4.DutyFlow;
 /// 并把得到的移动意图发布给统一运动仲裁。自身不扫描队伍与敌人，也不直接调用任何移动接口。
 /// </summary>
 [Service]
-public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IDisposable
+public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ICombatPositioningDutyContextSource, IDisposable
 {
     private const int MaxNearbyBuffer = 256;
     // 主城里事件 NPC 密集且不按距离排序，容量过小会漏掉修理 NPC。
@@ -25,6 +25,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
     private const float CutsceneSkipIntervalSec = 1f;
     private const float RepairCloseTimeoutSec = 5f;
     private const float RepairCloseIntervalSec = 0.5f;
+    private const float NavFailLogThrottleSec = 15f;
 
     private readonly Configuration _configuration;
     private readonly RuntimePathLayout? _pathLayout;
@@ -68,8 +69,10 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
     private DutyFlowReloadResult? _lastReloadResult;
     private string _lastReloadFeedback = string.Empty;
     private ulong _lastRecordedInteractObjId;
-    private int _lastLoggedNavFailNode = -1;
+    private float _nextNavFailLogSec = float.NegativeInfinity;
     private int _lastObservedNavNode = -1;
+    private StuckRecoveryStage _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
+    private uint _visualPreviewScannedTerritoryId;
 
     /// <summary>构造副本流程宿主服务。</summary>
     public DutyFlowService(
@@ -124,6 +127,29 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
     /// <inheritdoc />
     public MacroMovementRequest LatestMacroRequest { get; private set; } = MacroMovementRequest.None;
+
+    /// <summary>当帧副本流程给出的战斗站位锚点快照（供集成层衔接战斗内站位控制器）。</summary>
+    public DutyFlowCombatAnchor LatestCombatAnchor { get; private set; } = DutyFlowCombatAnchor.None;
+
+    /// <inheritdoc />
+    public CombatPositioningDutyContext CurrentDutyContext
+    {
+        get
+        {
+            var anchor = LatestCombatAnchor;
+            return new CombatPositioningDutyContext(
+                IsDutyFlowEnabled: _configuration.DutyFlow.Enabled,
+                IsActive: anchor.IsActive,
+                IsNonBossCombatHold: anchor.IsNonBossCombatHold,
+                IsBossArena: anchor.IsBossArena,
+                IsInsideBossArena: anchor.IsInsideBossArena,
+                AnchorPosition: anchor.AnchorPosition,
+                LeashRadiusYalms: anchor.LeashRadiusYalms);
+        }
+    }
+
+    /// <summary>当帧宏观移动是否建议开启疾跑。</summary>
+    public bool LatestRequestSprint { get; private set; }
 
     /// <summary>当前循环状态。</summary>
     public DutyCycleState CycleState => _cycle.State;
@@ -208,6 +234,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
             _previewCatalog.TryReloadAtomic(out _, keepLastValidOnError: false);
         else
             _previewCatalog.LoadFromDirectory(flowsDir);
+        if (forceReload)
+            _visualPreviewScannedTerritoryId = 0u;
         return _previewCatalog.Documents;
     }
 
@@ -225,6 +253,67 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         }
 
         return [];
+    }
+
+    /// <summary>
+    /// 为 3D 场景路点调试叠加层返回只读节点列表（零每帧磁盘 I/O）：
+    /// 优先返回正在录制的草稿，其次返回当前运行文档或对应地图的已加载目录，仅在首次进入未扫描地图且预览目录为空时按需扫描一次。
+    /// </summary>
+    public bool TryGetVisualNodes(uint territoryId, out IReadOnlyList<DutyFlowNode> nodes, out bool isRecordingDraft)
+    {
+        if (_recorder is { IsRecording: true })
+        {
+            nodes = _recorder.Nodes;
+            isRecordingDraft = true;
+            return nodes.Count > 0;
+        }
+
+        if (_cycle.SelectedDocument is { } active && (territoryId == 0u || active.TerritoryId == territoryId))
+        {
+            nodes = active.Nodes;
+            isRecordingDraft = false;
+            return nodes.Count > 0;
+        }
+
+        if (territoryId != 0u)
+        {
+            if (_catalog.TryGetByTerritory(territoryId, out var catDoc))
+            {
+                nodes = catDoc.Nodes;
+                isRecordingDraft = false;
+                return nodes.Count > 0;
+            }
+
+            if (_previewCatalog.TryGetByTerritory(territoryId, out var previewDoc))
+            {
+                nodes = previewDoc.Nodes;
+                isRecordingDraft = false;
+                return nodes.Count > 0;
+            }
+
+            if (_previewCatalog.Documents.Count == 0 && _visualPreviewScannedTerritoryId != territoryId)
+            {
+                _visualPreviewScannedTerritoryId = territoryId;
+                GetAvailableFlows(forceReload: false);
+                if (_previewCatalog.TryGetByTerritory(territoryId, out var loadedDoc))
+                {
+                    nodes = loadedDoc.Nodes;
+                    isRecordingDraft = false;
+                    return nodes.Count > 0;
+                }
+            }
+
+            if (_recorder is { NodeCount: > 0 } && _recorder.RecordedTerritoryId == territoryId)
+            {
+                nodes = _recorder.Nodes;
+                isRecordingDraft = true;
+                return true;
+            }
+        }
+
+        nodes = [];
+        isRecordingDraft = false;
+        return false;
     }
 
     /// <summary>按玩家当前 3D 位置与已击败首领预览最佳续接节点下标。</summary>
@@ -245,12 +334,14 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _watchdog.Config = StuckWatchdogConfig.Default with { AbortAfterSec = runPlan.StuckAbortTimeoutSec };
         _repairCloseDeadlineSec = float.NegativeInfinity;
         _lastReloadFeedback = string.Empty;
-        _lastLoggedNavFailNode = -1;
+        _nextNavFailLogSec = float.NegativeInfinity;
         _lastObservedNavNode = -1;
+        _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
         _cycle.Start(BuildCyclePlan(runPlan), _clock.ElapsedMs / 1000f);
         _lastObservedCycleState = _cycle.State;
         _running = true;
         PushTrace(DutyFlowTraceEventKind.State, "StartCycle");
+        CoreLogger.Info($"[DutyFlow] StartCycle: mode={runPlan.EntryMode}, selection={runPlan.SelectionMode}, targetRuns={runPlan.TargetRunCount}");
     }
 
     /// <summary>原地暂停循环：立即撤销移动意图并冻结超时计时，不退本、不清空目录与节点进度。</summary>
@@ -260,8 +351,11 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
             return;
 
         LatestMacroRequest = MacroMovementRequest.None;
+        LatestCombatAnchor = DutyFlowCombatAnchor.None;
+        LatestRequestSprint = false;
         _cycle.Pause(_clock.ElapsedMs / 1000f);
         PushTrace(DutyFlowTraceEventKind.Pause, "Paused");
+        CoreLogger.Info($"[DutyFlow] PauseCycle: node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId}");
     }
 
     /// <summary>从原地暂停恢复循环。</summary>
@@ -273,6 +367,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         var flowCtx = BuildFlowContext(_clock.ElapsedMs / 1000f, _dutyControl.IsInCutscene(), includeActors: false);
         _cycle.Resume(in flowCtx);
         PushTrace(DutyFlowTraceEventKind.Resume, "Resumed");
+        CoreLogger.Info($"[DutyFlow] ResumeCycle: node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId}");
     }
 
     /// <summary>
@@ -285,6 +380,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _configuration.DutyFlow.Enabled = false;
         _running = false;
         LatestMacroRequest = MacroMovementRequest.None;
+        LatestCombatAnchor = DutyFlowCombatAnchor.None;
+        LatestRequestSprint = false;
         if (_cycle.IsNpcRepairWindowInUse)
         {
             _repairCloseDeadlineSec = _clock.ElapsedMs / 1000f + RepairCloseTimeoutSec;
@@ -293,11 +390,13 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
         _cycle.Stop();
         _lastObservedCycleState = _cycle.State;
-        _lastLoggedNavFailNode = -1;
+        _nextNavFailLogSec = float.NegativeInfinity;
         _lastObservedNavNode = -1;
+        _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
         _dutyControl.RestoreQueueOptions();
         _catalog.Clear();
         PushTrace(DutyFlowTraceEventKind.Abort, "Aborted (no forced leave)");
+        CoreLogger.Info($"[DutyFlow] AbortCycle: lastNode=[{_lastNodeIndex}] {_lastNodeId}");
     }
 
     /// <summary>停止循环，取消排本，并释放流程数据与移动意图。</summary>
@@ -307,6 +406,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _configuration.DutyFlow.Enabled = false;
         _running = false;
         LatestMacroRequest = MacroMovementRequest.None;
+        LatestCombatAnchor = DutyFlowCombatAnchor.None;
+        LatestRequestSprint = false;
         // 修理窗口要逐层关闭，停止后再用几帧关完，否则角色会一直停在占用状态。
         if (_cycle.IsNpcRepairWindowInUse)
         {
@@ -316,11 +417,13 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
         _cycle.Stop();
         _lastObservedCycleState = _cycle.State;
-        _lastLoggedNavFailNode = -1;
+        _nextNavFailLogSec = float.NegativeInfinity;
         _lastObservedNavNode = -1;
+        _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
         _dutyControl.RestoreQueueOptions();
         _catalog.Clear();
         PushTrace(DutyFlowTraceEventKind.Abort, "Stopped");
+        CoreLogger.Info($"[DutyFlow] StopCycle: lastNode=[{_lastNodeIndex}] {_lastNodeId}");
     }
 
     /// <summary>直接跳转至当前活跃文档的指定节点。</summary>
@@ -353,8 +456,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
         feedback = $"Jumped to [{nodeIndex}] {doc.Nodes[nodeIndex].Id}.";
         _lastReloadFeedback = feedback;
-        _lastLoggedNavFailNode = -1;
+        _nextNavFailLogSec = float.NegativeInfinity;
         PushTrace(DutyFlowTraceEventKind.Jump, feedback);
+        CoreLogger.Info($"[DutyFlow] {feedback}");
         return true;
     }
 
@@ -539,10 +643,11 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         }
 
         _lastObservedCycleState = _cycle.State;
-        _lastLoggedNavFailNode = -1;
+        _nextNavFailLogSec = float.NegativeInfinity;
         feedback = $"Reloaded & resumed at [{targetIndex}] {targetDoc.Nodes[targetIndex].Id} ({mode}).";
         _lastReloadFeedback = feedback;
         PushTrace(DutyFlowTraceEventKind.Reload, feedback);
+        CoreLogger.Info($"[DutyFlow] {feedback}");
         return true;
     }
 
@@ -601,14 +706,21 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
     /// <inheritdoc />
     public void OnFrameworkUpdate()
     {
-        LatestMacroRequest = MacroMovementRequest.None;
         if (_disposed)
+        {
+            LatestMacroRequest = MacroMovementRequest.None;
+            LatestCombatAnchor = DutyFlowCombatAnchor.None;
+            LatestRequestSprint = false;
             return;
+        }
 
         var recording = _recorder is { IsRecording: true };
         var enabled = _configuration.DutyFlow.Enabled && !_configuration.ShouldDisableInPvp(_duty.IsPvP());
         if (!enabled && !recording)
         {
+            LatestMacroRequest = MacroMovementRequest.None;
+            LatestCombatAnchor = DutyFlowCombatAnchor.None;
+            LatestRequestSprint = false;
             if (_running)
                 StopCycle();
             CloseRepairWindowAfterStop();
@@ -623,6 +735,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
             _dutyControl.TrySkipCutscene();
         }
 
+        // 未取到新战斗帧时保持上一帧的宏观移动意图，避免单帧抖动导致 MovementArbiter 误撤销寻路。
         if (!_world.TryTakeFrame(out var world))
             return;
 
@@ -638,6 +751,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
         if (!enabled)
         {
+            LatestMacroRequest = MacroMovementRequest.None;
+            LatestCombatAnchor = DutyFlowCombatAnchor.None;
+            LatestRequestSprint = false;
             if (_running)
                 StopCycle();
             CloseRepairWindowAfterStop();
@@ -648,7 +764,12 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
             StartCycle();
 
         if (_cycle.IsPaused)
+        {
+            LatestMacroRequest = MacroMovementRequest.None;
+            LatestCombatAnchor = DutyFlowCombatAnchor.None;
+            LatestRequestSprint = false;
             return;
+        }
 
         var flowCtx = BuildFlowContext(nowSec, inCutscene, includeActors: true);
         var step = _cycle.Tick(new DutyCycleContext
@@ -668,10 +789,13 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
         if (_cycle.State != _lastObservedCycleState)
         {
+            var prevState = _lastObservedCycleState;
             _lastObservedCycleState = _cycle.State;
+            var detail = step.State == DutyCycleState.Error ? step.ErrorDetail : step.State.ToString();
             PushTrace(
                 step.State == DutyCycleState.Error ? DutyFlowTraceEventKind.Error : DutyFlowTraceEventKind.State,
-                step.State == DutyCycleState.Error ? step.ErrorDetail : step.State.ToString());
+                detail);
+            CoreLogger.Info($"[DutyFlow] CycleState {prevState} -> {step.State} (territory={step.SelectedTerritoryId}, runs={step.CompletedRuns}/{step.TargetRuns})");
         }
 
         if (_cycle.FoodIssue != _loggedFoodIssue)
@@ -681,23 +805,47 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
                 CoreLogger.Warning($"DutyFlow continues without food: {_loggedFoodIssue}");
         }
 
+        ObserveWatchdogStage(step.FlowResult.StuckDecision);
+
         if (step.State is DutyCycleState.Finished or DutyCycleState.Error)
         {
+            LatestMacroRequest = MacroMovementRequest.None;
+            LatestCombatAnchor = DutyFlowCombatAnchor.None;
+            LatestRequestSprint = false;
             FinishCycle(in step);
             return;
         }
 
+        LatestCombatAnchor = step.FlowResult.CombatAnchor;
+        LatestRequestSprint = step.MoveRequest.IsActive && step.MoveRequest.RequestSprint;
         LatestMacroRequest = ToMacroRequest(step.MoveRequest);
-        ObserveNavexFailure(in world);
+        ObserveNavexFailure(in world, nowSec);
     }
 
-    private void ObserveNavexFailure(in DutyFlowWorldState world)
+    private void ObserveWatchdogStage(StuckRecoveryDecision stuck)
+    {
+        if (stuck.Stage == _lastLoggedWatchdogStage)
+            return;
+
+        var prev = _lastLoggedWatchdogStage;
+        _lastLoggedWatchdogStage = stuck.Stage;
+        if (stuck.Stage != StuckRecoveryStage.Normal)
+        {
+            CoreLogger.Warning($"[DutyFlow] Watchdog {prev} -> {stuck.Stage} (stuck={stuck.StuckDurationSec:F1}s, node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId})");
+        }
+        else if (prev != StuckRecoveryStage.Normal)
+        {
+            CoreLogger.Info($"[DutyFlow] Watchdog recovered: {prev} -> Normal (node=[{CurrentNodeIndex}] {_flowEngine.CurrentNodeId})");
+        }
+    }
+
+    private void ObserveNavexFailure(in DutyFlowWorldState world, float nowSec)
     {
         var curNode = CurrentNodeIndex;
         if (curNode != _lastObservedNavNode)
         {
             _lastObservedNavNode = curNode;
-            _lastLoggedNavFailNode = -1;
+            _nextNavFailLogSec = float.NegativeInfinity;
         }
 
         if (_navex is null)
@@ -705,24 +853,25 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
         if (_navex.ConsecutiveFailures == 0)
         {
-            _lastLoggedNavFailNode = -1;
+            _nextNavFailLogSec = float.NegativeInfinity;
             return;
         }
 
         if (!LatestMacroRequest.IsActive
             || _navex.Status != MacroNavigationStatus.Failed
             || _navex.ConsecutiveFailures < 2
-            || _lastLoggedNavFailNode == curNode)
+            || nowSec < _nextNavFailLogSec)
         {
             return;
         }
 
-        _lastLoggedNavFailNode = curNode;
+        _nextNavFailLogSec = nowSec + NavFailLogThrottleSec;
         var groundReady = _navigation is { IsAvailable: true, IsGroundReady: true };
         var target = LatestMacroRequest.Destination3D;
+        var startOnMesh = groundReady && (_navigation?.QueryGroundContains(world.PlayerPosition, 3.0f) ?? false);
         var targetOnMesh = groundReady && (_navigation?.QueryGroundContains(target, 3.0f) ?? false);
-        var connected = targetOnMesh && (_navigation?.QueryGroundIsConnected(world.PlayerPosition, target) ?? false);
-        var detail = $"Navex path failed (x{_navex.ConsecutiveFailures}, status={_navex.LastPathStatus}): start=({world.PlayerPosition.X:F1},{world.PlayerPosition.Y:F1},{world.PlayerPosition.Z:F1}) -> target=({target.X:F1},{target.Y:F1},{target.Z:F1}), ready={groundReady}, onMesh={targetOnMesh}, connected={connected}, ipcErr='{_navigation?.LastIpcError ?? string.Empty}'";
+        var connected = startOnMesh && targetOnMesh && (_navigation?.QueryGroundIsConnected(world.PlayerPosition, target) ?? false);
+        var detail = $"Navex path failed (x{_navex.ConsecutiveFailures}, status={_navex.LastPathStatus}, epoch={_navex.LastKnownSessionEpoch}): start=({world.PlayerPosition.X:F1},{world.PlayerPosition.Y:F1},{world.PlayerPosition.Z:F1}) -> target=({target.X:F1},{target.Y:F1},{target.Z:F1}), ready={groundReady}, startOnMesh={startOnMesh}, targetOnMesh={targetOnMesh}, connected={connected}, ipcErr='{_navigation?.LastIpcError ?? string.Empty}'";
         PushTrace(DutyFlowTraceEventKind.Error, detail);
         CoreLogger.Warning($"[DutyFlow] {detail}");
     }
@@ -855,6 +1004,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
             PlayerRole = world.PlayerRole,
             PlayerGameObjectId = world.PlayerId,
             PlayerPosition = world.PlayerPosition,
+            EncounterInBossBattle = world.EncounterInBossBattle,
+            CurrentTargetGameObjectId = world.CurrentTargetObjectId,
             PartyActors = includeActors ? _world.Party : ReadOnlyMemory<DutyFlowActor>.Empty,
             NearbyActors = includeActors ? _nearbyBuffer.AsMemory(0, CollectNearbyActors()) : ReadOnlyMemory<DutyFlowActor>.Empty
         };

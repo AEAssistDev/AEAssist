@@ -330,7 +330,7 @@ public sealed class AutoHazardSensor
     {
         hazard = default;
         Vector2 origin;
-        if (caster.CastLocation is { } castLoc)
+        if (caster.CastLocation is { } castLoc && castLoc.LengthSquared() > 1e-4f)
             origin = new Vector2(castLoc.X, castLoc.Z);
         else if (caster.PositionYalms is { } pos)
             origin = new Vector2(pos.X, pos.Z);
@@ -404,14 +404,22 @@ public sealed class AutoHazardSensor
         var resolvedTargetId = caster.CastTargetObjectId ?? caster.CurrentTargetObjectId;
         if (resolvedTargetId is not { } targetId || targetId == 0)
             return HazardCertainty.DeterministicStatic;
+        if (targetId == caster.ObjectId)
+            return HazardCertainty.DeterministicStatic;
         if (targetId == playerId)
             return HazardCertainty.SelfOwnedDynamic;
         if (IsPartyObject(targetId, party))
             return HazardCertainty.AllyOwnedDynamic;
         for (var i = 0; i < entities.Length; i++)
         {
-            if (entities[i].ObjectId == targetId && entities[i].Category == CombatEntityCategory.Friendly)
+            ref readonly var entity = ref entities[i];
+            if (entity.ObjectId == targetId
+                && (entity.Category == CombatEntityCategory.PartyMember
+                    || entity.ObjectKind == EntityObjectKind.Player
+                    || entity.IsPlayerCharacter == true))
+            {
                 return HazardCertainty.AllyOwnedDynamic;
+            }
         }
 
         return HazardCertainty.DeterministicStatic;

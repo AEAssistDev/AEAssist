@@ -16,6 +16,7 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
     private const uint WellFedStatusId = 48;
 
     private readonly Configuration _configuration;
+    private readonly DutyFlowRecorder? _recorder;
     private readonly DutyFlowActor[] _party = new DutyFlowActor[MaxParty];
     private readonly DutyFlowActor[] _enemies = new DutyFlowActor[MaxEnemies];
     private int _partyCount;
@@ -24,10 +25,14 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
     private bool _hasUnreadFrame;
 
     /// <summary>构造副本流程感知。</summary>
-    public DutyFlowWorldSensor(Configuration configuration) => _configuration = configuration;
+    public DutyFlowWorldSensor(Configuration configuration, DutyFlowRecorder? recorder = null)
+    {
+        _configuration = configuration;
+        _recorder = recorder;
+    }
 
     /// <inheritdoc />
-    public bool RequiresFullFrameSampling => _configuration.DutyFlow.Enabled;
+    public bool RequiresFullFrameSampling => _configuration.DutyFlow.Enabled || (_recorder?.IsRecording ?? false);
 
     /// <summary>当帧队伍成员，含玩家自身与 NPC 队友。</summary>
     public ReadOnlyMemory<DutyFlowActor> Party => _party.AsMemory(0, _partyCount);
@@ -47,7 +52,7 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
     /// <inheritdoc />
     public void OnCombatFrame(in CombatFrame frame, bool isCombatPaused, bool isCombatStopped)
     {
-        if (!_configuration.DutyFlow.Enabled || frame.Player.PositionYalms is not { } playerPosition)
+        if (!RequiresFullFrameSampling || frame.Player.PositionYalms is not { } playerPosition)
         {
             OnFrameUnavailable();
             return;
@@ -68,7 +73,9 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
             PlayerLevel: frame.Player.Level ?? 0,
             PlayerRole: ToRole(frame.Player.Role),
             PlayerPosition: playerPosition,
-            FoodRemainingSec: ReadFoodRemainingSec(in frame));
+            FoodRemainingSec: ReadFoodRemainingSec(in frame),
+            EncounterInBossBattle: encounter.InBossBattle == true,
+            CurrentTargetObjectId: frame.CurrentTarget.ObjectId ?? 0UL);
 
         CopyParty(in frame);
         CopyEnemies(in frame);
@@ -98,6 +105,7 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
     private void CopyParty(in CombatFrame frame)
     {
         _partyCount = 0;
+        var entities = frame.Entities.Span;
         foreach (var member in frame.Party.Span)
         {
             if (_partyCount >= _party.Length)
@@ -107,6 +115,20 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
                 continue;
 
             var isSelf = member.ObjectId == frame.Player.ObjectId;
+            var memberInCombat = isSelf && frame.Encounter.InCombat == true;
+            var memberTargetId = isSelf ? (frame.CurrentTarget.ObjectId ?? 0UL) : 0UL;
+            if (!isSelf && member.ObjectId != 0UL)
+            {
+                for (var i = 0; i < entities.Length; i++)
+                {
+                    if (entities[i].ObjectId != member.ObjectId)
+                        continue;
+                    memberInCombat = entities[i].InCombat == true;
+                    memberTargetId = entities[i].CurrentTargetObjectId ?? 0UL;
+                    break;
+                }
+            }
+
             _party[_partyCount++] = new DutyFlowActor
             {
                 GameObjectId = member.ObjectId,
@@ -116,7 +138,10 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
                 HpRatio = Ratio(member.CurrentHp, member.MaxHp),
                 MpRatio = Ratio(member.CurrentMp, member.MaxMp),
                 IsDead = member.IsDead == true,
-                IsNpcBuddy = member.IsNpcBuddy
+                IsNpcBuddy = member.IsNpcBuddy,
+                InCombat = memberInCombat,
+                HitboxRadiusYalms = member.HitboxRadiusYalms ?? 0f,
+                CurrentTargetObjectId = memberTargetId
             };
         }
     }
@@ -148,7 +173,10 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
                 MpRatio = 1f,
                 IsDead = entity.IsDead == true,
                 IsHostile = entity.IsHostile != false && entity.IsTargetable != false,
-                InCombat = entity.InCombat == true
+                InCombat = entity.InCombat == true,
+                HitboxRadiusYalms = entity.HitboxRadiusYalms ?? 0f,
+                IsBoss = entity.IsBoss == true,
+                CurrentTargetObjectId = entity.CurrentTargetObjectId ?? 0UL
             };
         }
     }

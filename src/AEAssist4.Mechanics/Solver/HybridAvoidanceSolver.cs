@@ -22,6 +22,7 @@ public sealed class HybridAvoidanceSolver
     private const float SlidecastBudgetPenalty = 15.0f;
     private const float BeyondRatchetPenalty = 6.0f;
     private const float PreferStaySoftSlackBonusSec = 0.25f;
+    private const float UnsafeMoveThresholdYalms = 0.05f;
     private const float MinimaxWorstCaseAlpha = 0.65f;
     private const float MinimaxMovePenaltyWeight = 0.05f;
     private const float MinimaxTieBreakRawDistWeight = 0.01f;
@@ -85,8 +86,10 @@ public sealed class HybridAvoidanceSolver
         }
 
         // L0 Stay：原地通过 Horizon-Safe 闸门且满足目标。
+        // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针否定玩家当前物理站位，避免贴墙/拐角时误触发避险抢占。
         var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, config.L0HorizonSafeSec, config, out var earliestThreatSec);
-        if (stayMinSdf >= 0f && domain.ContainsWalkable(player.Position, nowSec) && goal.IsSatisfiedAt(player.Position, player.HasActiveLeyLines))
+        var stayWithinArena = domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(player.Position);
+        if (stayMinSdf >= 0f && stayWithinArena && goal.IsSatisfiedAt(player.Position, player.HasActiveLeyLines))
         {
             evaluated++;
             // Tier D 极小极大预站位：当 >=2 个未排除随机分支且无即时致死危险时，优化最差/CVaR 加权滑步超额损失。
@@ -227,7 +230,8 @@ public sealed class HybridAvoidanceSolver
         if (bestValid)
         {
             var dist = Vector2.Distance(player.Position, bestPt);
-            var planNeedsMove = dist > config.ArrivalDeadbandYalms;
+            var moveThreshold = stayMinSdf < 0f ? UnsafeMoveThresholdYalms : config.ArrivalDeadbandYalms;
+            var planNeedsMove = dist > moveThreshold;
             if (planNeedsMove) { workspace.Waypoints[0] = bestPt; workspace.WaypointCount = 1; }
             var wantSprint = ComputeWantSprint(planNeedsMove, dist, earliestThreatSec, nowSec, speed, in config);
             var l0Stoch = ComputeStochasticSummary(bestPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId);
@@ -248,7 +252,7 @@ public sealed class HybridAvoidanceSolver
 
         for (var attempt = 0; attempt <= maxRetries; attempt++)
         {
-            if (!CoarseSippPlanner.Search(workspace, in domain, player.Position, in goal, speed, nowSec, config, out var goalNode, out var expanded))
+            if (!CoarseSippPlanner.Search(workspace, in domain, player.Position, in goal, speed, nowSec, config, out var goalNode, out var expanded, earliestThreatSec))
             {
                 expandedTotal += expanded;
                 break;
@@ -257,17 +261,12 @@ public sealed class HybridAvoidanceSolver
             CoarseSippPlanner.ExtractCorridor(workspace, goalNode);
 
             var wpCount = AnalyticRefiner.RefineCorridor(workspace, in domain, player.Position, in goal, speed, nowSec, config,
-                out var failedNarrow, out var failFrom, out var failTo);
+                out var failedNarrow, out var failFrom, out var failTo, earliestThreatSec);
 
             if (!failedNarrow && wpCount > 0)
             {
                 var nextWp = workspace.Waypoints[0];
                 var finalPt = workspace.Waypoints[wpCount - 1];
-                var finalSdf = AnalyticRefiner.EvaluateMinSdf(workspace, finalPt, nowSec + workspace.CorridorArrivalTimes[workspace.CorridorLength - 1], config);
-                var hasWait = workspace.CorridorLength > 1 && workspace.CorridorDepartTimes[1] > workspace.CorridorArrivalTimes[0] + 0.05f;
-                var waitDur = hasWait ? workspace.CorridorDepartTimes[1] - workspace.CorridorArrivalTimes[0] : 0f;
-                var waitPt = hasWait ? CoarseSippPlanner.GetCellCenter(workspace, workspace.CorridorCells[0]) : player.Position;
-                var planNeedsMove = Vector2.Distance(player.Position, finalPt) > config.ArrivalDeadbandYalms;
                 var pathLen = 0f;
                 var prevWp = player.Position;
                 for (var wi = 0; wi < wpCount; wi++)
@@ -275,15 +274,30 @@ public sealed class HybridAvoidanceSolver
                     pathLen += Vector2.Distance(prevWp, workspace.Waypoints[wi]);
                     prevWp = workspace.Waypoints[wi];
                 }
-                var l2WantSprint = ComputeWantSprint(planNeedsMove, pathLen, earliestThreatSec, nowSec, speed, in config);
-                var l2Stoch = ComputeStochasticSummary(finalPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId);
-                return BuildResult(
-                    workspace, in domain, in player, in config, nowSec, speed,
-                    planNeedsMove: planNeedsMove, target: finalPt, nextWp: planNeedsMove ? nextWp : player.Position, wpCount: wpCount,
-                    hasWait: hasWait, waitPt: waitPt, waitDur: waitDur,
-                    deadlineSec: earliestThreatSec, wantSprint: l2WantSprint,
-                    tier: SolveTier.L2AnalyticRefined, minSdf: finalSdf, evaluated: evaluated,
-                    expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in l2Stoch);
+                var arriveSec = nowSec + MathF.Max(workspace.CorridorArrivalTimes[workspace.CorridorLength - 1], pathLen / speed);
+                var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
+                    ? MathF.Max(config.TerminalDwellSec, (earliestThreatSec - arriveSec) + 0.1f)
+                    : MathF.Max(0.1f, config.TerminalDwellSec);
+                var finalSdf = EvaluateHorizonMinSdf(workspace, finalPt, arriveSec, evalHorizon, config, out _);
+                if (finalSdf >= 0f)
+                {
+                    var hasWait = workspace.CorridorLength > 1 && workspace.CorridorDepartTimes[1] > workspace.CorridorArrivalTimes[0] + 0.05f;
+                    var waitDur = hasWait ? workspace.CorridorDepartTimes[1] - workspace.CorridorArrivalTimes[0] : 0f;
+                    var waitPt = hasWait ? CoarseSippPlanner.GetCellCenter(workspace, workspace.CorridorCells[0]) : player.Position;
+                    var moveThreshold = stayMinSdf < 0f ? UnsafeMoveThresholdYalms : config.ArrivalDeadbandYalms;
+                    var planNeedsMove = Vector2.Distance(player.Position, finalPt) > moveThreshold;
+                    var l2WantSprint = ComputeWantSprint(planNeedsMove, pathLen, earliestThreatSec, nowSec, speed, in config);
+                    var l2Stoch = ComputeStochasticSummary(finalPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId);
+                    return BuildResult(
+                        workspace, in domain, in player, in config, nowSec, speed,
+                        planNeedsMove: planNeedsMove, target: finalPt, nextWp: planNeedsMove ? nextWp : player.Position, wpCount: wpCount,
+                        hasWait: hasWait, waitPt: waitPt, waitDur: waitDur,
+                        deadlineSec: earliestThreatSec, wantSprint: l2WantSprint,
+                        tier: SolveTier.L2AnalyticRefined, minSdf: finalSdf, evaluated: evaluated,
+                        expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in l2Stoch);
+                }
+
+                break;
             }
 
             if (failedNarrow && attempt < maxRetries)
@@ -294,13 +308,20 @@ public sealed class HybridAvoidanceSolver
         }
 
         // 无可行解：返回 Unavoidable 并指向距离当前位置最近的最大 SDF 逃生方向。
+        workspace.WaypointCount = 0;
         var fallbackTarget = ComputeEmergencyEscapePoint(workspace, in domain, player.Position, nowSec, earliestThreatSec, config);
-        var moveEmergency = Vector2.Distance(player.Position, fallbackTarget) > config.ArrivalDeadbandYalms;
+        var emergencyMoveThreshold = stayMinSdf < 0f ? UnsafeMoveThresholdYalms : config.ArrivalDeadbandYalms;
+        var moveEmergency = Vector2.Distance(player.Position, fallbackTarget) > emergencyMoveThreshold;
+        if (moveEmergency)
+        {
+            workspace.Waypoints[0] = fallbackTarget;
+            workspace.WaypointCount = 1;
+        }
         var emergencyDeadline = moveEmergency ? nowSec : earliestThreatSec;
         var emergStoch = ComputeStochasticSummary(fallbackTarget, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId);
         return BuildResult(
             workspace, in domain, in player, in config, nowSec, speed,
-            planNeedsMove: moveEmergency, target: fallbackTarget, nextWp: fallbackTarget, wpCount: moveEmergency ? 1 : 0,
+            planNeedsMove: moveEmergency, target: fallbackTarget, nextWp: moveEmergency ? fallbackTarget : player.Position, wpCount: moveEmergency ? 1 : 0,
             hasWait: false, waitPt: fallbackTarget, waitDur: 0f,
             deadlineSec: emergencyDeadline, wantSprint: moveEmergency,
             tier: SolveTier.Unavoidable, minSdf: AnalyticRefiner.EvaluateMinSdf(workspace, fallbackTarget, nowSec, config),
@@ -329,7 +350,8 @@ public sealed class HybridAvoidanceSolver
     {
         var selfPos = player.Position;
         var count = goal.EmitGoalCandidates(selfPos, dest);
-        var safeMargin = cfg.SafetyMarginYalms + 0.05f;
+        var leyLinesSafeMargin = cfg.SafetyMarginYalms + 0.05f;
+        var escapeMargin = ComputeEscapeMargin(in cfg);
 
         if (player.HasActiveLeyLines)
         {
@@ -347,7 +369,7 @@ public sealed class HybridAvoidanceSolver
             for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
             {
                 var hz = ws.Hazards[i].AtTime(nowSec);
-                count += EmitHazardLeyLinesIntersections(in hz, llCenter, EffectiveLeyLinesRadiusYalms, safeMargin, dest[count..]);
+                count += EmitHazardLeyLinesIntersections(in hz, llCenter, EffectiveLeyLinesRadiusYalms, leyLinesSafeMargin, dest[count..]);
             }
 
             // 2.80y 均匀 12 点圆周环，捕捉纹内窄安全月牙。
@@ -363,9 +385,9 @@ public sealed class HybridAvoidanceSolver
         {
             var hz = ws.Hazards[i].AtTime(nowSec);
             if (hz.SignedDistance(selfPos) < cfg.SafetyMarginYalms + 0.5f)
-                count += hz.EmitEscapeProjections(selfPos, safeMargin, dest[count..]);
+                count += hz.EmitEscapeProjections(selfPos, escapeMargin, dest[count..]);
             if (count < dest.Length)
-                count += hz.EmitAnalyticalFeaturePoints(selfPos, safeMargin, dest[count..]);
+                count += hz.EmitAnalyticalFeaturePoints(selfPos, escapeMargin, dest[count..]);
         }
         return count;
     }
@@ -845,16 +867,20 @@ public sealed class HybridAvoidanceSolver
         return true;
     }
 
+    private static float ComputeEscapeMargin(in SolverConfig cfg) =>
+        cfg.SafetyMarginYalms + MathF.Max(0f, cfg.ArrivalDeadbandYalms) + 0.05f;
+
     private static Vector2 ComputeEmergencyEscapePoint(
         SolverWorkspace ws, in WalkableDomain domain, Vector2 selfPos, float nowSec, float earliestThreatSec, in SolverConfig cfg)
     {
         var evalSec = float.IsFinite(earliestThreatSec) ? MathF.Max(nowSec, earliestThreatSec) : nowSec;
         var best = selfPos;
         var bestSdf = AnalyticRefiner.EvaluateMinSdf(ws, selfPos, evalSec, cfg);
+        var escapeMargin = ComputeEscapeMargin(in cfg) + 0.05f;
         Span<Vector2> proj = stackalloc Vector2[8];
         for (var i = 0; i < ws.ActiveHazardCount; i++)
         {
-            var count = ws.Hazards[i].AtTime(evalSec).EmitEscapeProjections(selfPos, cfg.SafetyMarginYalms + 0.1f, proj);
+            var count = ws.Hazards[i].AtTime(evalSec).EmitEscapeProjections(selfPos, escapeMargin, proj);
             for (var k = 0; k < count; k++)
             {
                 var c = domain.ClampWalkable(proj[k], evalSec);

@@ -208,7 +208,25 @@ public sealed class DeclarativeEncounterEngine
 
         for (var i = _activeCount - 1; i >= 0; i--)
         {
-            if (world.NowSec > _activeEffects[i].EndSec + 0.1f)
+            ref var eff = ref _activeEffects[i];
+            var r = _rules[eff.RuleIndex];
+            if (r.Def.Trigger.Kind == MechanicTriggerKind.CastStarted
+                && eff.SourceEntityId != 0UL
+                && world.TryFindActor(eff.SourceEntityId, out var caster)
+                && caster.IsCasting
+                && (r.Def.Trigger.Id == 0u || caster.CastActionId == r.Def.Trigger.Id)
+                && caster.CastRemainingSec > 0f)
+            {
+                var liveEndSec = world.NowSec + caster.CastRemainingSec;
+                if (liveEndSec > eff.EndSec)
+                {
+                    eff.EndSec = liveEndSec;
+                    if (r.Def.Action is MechanicActionKind.Hazard or MechanicActionKind.Spread && eff.StartSec > world.NowSec)
+                        eff.StartSec = MathF.Min(eff.EndSec, MathF.Max(eff.StartSec, liveEndSec - 0.35f));
+                }
+            }
+
+            if (world.NowSec > eff.EndSec + 0.1f)
                 RemoveEffectAt(i);
         }
     }
@@ -374,7 +392,13 @@ public sealed class DeclarativeEncounterEngine
         var facing = def.FixedDirectionRad ?? 0f;
         var origin = Vector2.Zero;
         if (world.TryFindActor(sourceId, out var src) && !def.FixedDirectionRad.HasValue)
-            facing = src.FacingRad;
+        {
+            facing = def.Trigger.Kind == MechanicTriggerKind.CastStarted
+                && float.IsFinite(src.CastRotationRad)
+                && (src.IsCasting || src.CastRotationRad != 0f)
+                ? src.CastRotationRad
+                : (float.IsFinite(src.FacingRad) ? src.FacingRad : 0f);
+        }
 
         switch (def.OriginSource)
         {
@@ -385,7 +409,9 @@ public sealed class DeclarativeEncounterEngine
                 origin = world.TryFindActor(targetId, out var dst) ? dst.PosXZ : (explicitLocXZ.LengthSquared() > 1e-4f ? explicitLocXZ : src.PosXZ);
                 break;
             case MechanicOriginSource.CastLocation:
-                origin = explicitLocXZ.LengthSquared() > 1e-4f ? explicitLocXZ : src.PosXZ;
+                origin = explicitLocXZ.LengthSquared() > 1e-4f
+                    ? explicitLocXZ
+                    : (src.IsValid && src.CastLocationXZ.LengthSquared() > 1e-4f ? src.CastLocationXZ : src.PosXZ);
                 break;
             default:
                 origin = src.PosXZ;
@@ -393,6 +419,16 @@ public sealed class DeclarativeEncounterEngine
         }
 
         var duration = MathF.Max(0.1f, def.DurationSec);
+        if (def.Trigger.Kind == MechanicTriggerKind.CastStarted
+            && src.IsValid
+            && src.IsCasting
+            && (def.Trigger.Id == 0u || src.CastActionId == 0u || src.CastActionId == def.Trigger.Id))
+        {
+            if (src.CastRemainingSec > 0.1f)
+                duration = src.CastRemainingSec;
+            else if (src.CastTotalSec > 0.1f)
+                duration = src.CastTotalSec;
+        }
         // 与 AutoHazardSensor 口径对齐：读条型危险原语的 StartSec 指向快照结算窗口，避免整段读条被误判为 0s 死线。
         var startSec = def.Trigger.Kind == MechanicTriggerKind.CastStarted
             && duration > 0.5f

@@ -17,7 +17,8 @@ internal static class AnalyticRefiner
         in SolverConfig cfg,
         out bool failedNarrowGap,
         out int failFromCell,
-        out int failToCell)
+        out int failToCell,
+        float earliestThreatSec = float.PositiveInfinity)
     {
         failedNarrowGap = false;
         failFromCell = -1;
@@ -35,7 +36,7 @@ internal static class AnalyticRefiner
         {
             var pt = CoarseSippPlanner.GetCellCenter(ws, ws.CorridorCells[i]);
             var relT = ws.CorridorArrivalTimes[i];
-            var refined = RefinePoint(ws, in domain, pt, startPos, in goal, nowSec + relT, cfg);
+            var refined = RefinePoint(ws, in domain, pt, startPos, in goal, nowSec + relT, cfg, earliestThreatSec);
 
             // 检查是否可通过直线切线跳过中间格。
             if (i + 1 < len && IsSegmentClear(ws, in domain, anchor, refined, nowSec + anchorTime, nowSec + relT, cfg))
@@ -62,7 +63,7 @@ internal static class AnalyticRefiner
         {
             var lastCell = ws.CorridorCells[len - 1];
             var lastCenter = CoarseSippPlanner.GetCellCenter(ws, lastCell);
-            ws.Waypoints[wpCount++] = RefinePoint(ws, in domain, lastCenter, startPos, in goal, nowSec + ws.CorridorArrivalTimes[len - 1], cfg);
+            ws.Waypoints[wpCount++] = RefinePoint(ws, in domain, lastCenter, startPos, in goal, nowSec + ws.CorridorArrivalTimes[len - 1], cfg, earliestThreatSec);
         }
 
         _ = speed;
@@ -77,9 +78,14 @@ internal static class AnalyticRefiner
         Vector2 selfPos,
         in GoalSpec goal,
         float evalTimeSec,
-        in SolverConfig cfg)
+        in SolverConfig cfg,
+        float earliestThreatSec = float.PositiveInfinity)
     {
         var p = domain.ClampWalkable(seed, evalTimeSec);
+        var horizonEndSec = float.IsFinite(earliestThreatSec) && earliestThreatSec > evalTimeSec
+            ? MathF.Max(evalTimeSec + MathF.Max(0.1f, cfg.TerminalDwellSec), earliestThreatSec + 0.1f)
+            : evalTimeSec + MathF.Max(0.1f, cfg.TerminalDwellSec);
+        var pushMargin = cfg.SafetyMarginYalms + MathF.Max(0f, cfg.ArrivalDeadbandYalms) + 0.05f;
         const float step = 0.25f;
 
         for (var iter = 0; iter < 6; iter++)
@@ -88,42 +94,43 @@ internal static class AnalyticRefiner
             if (grad.LengthSquared() > 1e-6f)
             {
                 var next = domain.ClampWalkable(p - (Vector2.Normalize(grad) * (step * (1f - (iter * 0.1f)))), evalTimeSec);
-                if (EvaluateMinSdfWithDynamicSweep(ws, next, evalTimeSec, cfg) >= 0f)
+                if (EvaluateMinSdfWithDynamicSweep(ws, next, evalTimeSec, horizonEndSec, cfg) >= 0f)
                     p = next;
             }
 
-            // 若当前点轻度侵入危险区，沿最短逃生投影推离。
+            // 若当前点在评估与威胁视界内侵入危险区，沿最短逃生投影推离（含即将生效的未来危险）。
             var worstSdf = float.PositiveInfinity;
             var worstIdx = -1;
+            var worstEvalSec = evalTimeSec;
             for (var h = 0; h < ws.ActiveHazardCount; h++)
             {
                 ref readonly var hz = ref ws.Hazards[h];
-                if (hz.EndSec <= evalTimeSec || hz.StartSec - cfg.SnapshotCushionSec > evalTimeSec)
+                if (hz.EndSec <= evalTimeSec || hz.StartSec - cfg.SnapshotCushionSec > horizonEndSec)
                     continue;
-                var sdf = hz.SignedDistanceAt(p, evalTimeSec) - cfg.SafetyMarginYalms;
-                if (sdf < worstSdf) { worstSdf = sdf; worstIdx = h; }
+                var hEvalSec = MathF.Max(evalTimeSec, MathF.Min(hz.StartSec, horizonEndSec));
+                var sdf = hz.SignedDistanceAt(p, hEvalSec) - cfg.SafetyMarginYalms;
+                if (sdf < worstSdf) { worstSdf = sdf; worstIdx = h; worstEvalSec = hEvalSec; }
             }
             if (worstIdx >= 0 && worstSdf < 0f)
-                p = domain.ClampWalkable(ws.Hazards[worstIdx].AtTime(evalTimeSec).ProjectOutside(p, cfg.SafetyMarginYalms + 0.02f), evalTimeSec);
+                p = domain.ClampWalkable(ws.Hazards[worstIdx].AtTime(worstEvalSec).ProjectOutside(p, pushMargin), worstEvalSec);
         }
         return p;
     }
 
-    private static float EvaluateMinSdfWithDynamicSweep(SolverWorkspace ws, Vector2 p, float evalTimeSec, in SolverConfig cfg)
+    private static float EvaluateMinSdfWithDynamicSweep(SolverWorkspace ws, Vector2 p, float evalTimeSec, float horizonEndSec, in SolverConfig cfg)
     {
         const int DynamicSubSamples = 4;
         var minSdf = float.PositiveInfinity;
-        var horizonEnd = evalTimeSec + MathF.Max(0.1f, cfg.TerminalDwellSec);
         for (var i = 0; i < ws.ActiveHazardCount; i++)
         {
             ref readonly var h = ref ws.Hazards[i];
-            if (h.EndSec <= evalTimeSec || h.StartSec - cfg.SnapshotCushionSec > horizonEnd)
+            if (h.EndSec <= evalTimeSec || h.StartSec - cfg.SnapshotCushionSec > horizonEndSec)
                 continue;
 
             if (h.IsMovingOrRotating && h.EndSec > h.StartSec + 1e-4f)
             {
                 var winStart = MathF.Max(evalTimeSec, h.StartSec);
-                var winEnd = MathF.Min(horizonEnd, h.EndSec);
+                var winEnd = MathF.Min(horizonEndSec, h.EndSec);
                 if (winEnd > winStart + 1e-4f)
                 {
                     var span = winEnd - winStart;
@@ -136,8 +143,8 @@ internal static class AnalyticRefiner
                 }
             }
 
-            if (h.StartSec - cfg.SnapshotCushionSec <= evalTimeSec)
-                minSdf = MathF.Min(minSdf, h.SignedDistanceAt(p, evalTimeSec) - cfg.SafetyMarginYalms);
+            var hEvalSec = MathF.Max(evalTimeSec, MathF.Min(h.StartSec, horizonEndSec));
+            minSdf = MathF.Min(minSdf, h.SignedDistanceAt(p, hEvalSec) - cfg.SafetyMarginYalms);
         }
         return minSdf;
     }

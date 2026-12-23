@@ -235,6 +235,7 @@ public sealed class EncounterHost : IDisposable
             return false;
 
         var world = _worldTracker.ProcessFrame(in frame, activeModule: null);
+        sink.SetEncounterTimeOffset(nowSec - world.NowSec);
         if (_activeScriptResult?.Script is { } script)
         {
             sink.SetActiveSource(HazardSourceKind.Script);

@@ -1249,6 +1249,8 @@
   "dutyflow.refresh_flows": "Refresh Flows",
   "dutyflow.studio_launch_failed": "Failed to launch Flow Studio: {0}",
   "dutyflow.show_overlay": "Show In-Duty Compact Overlay",
+  "dutyflow.show_waypoints_3d": "Show 3D Waypoints",
+  "dutyflow.show_waypoints_3d_hint": "Draws flow nodes, live navigation polylines, and combat positioning targets in 3D inside duties for debugging.",
   "dutyflow.state.paused": "Paused",
   "dutyflow.action.pause": "Pause",
   "dutyflow.action.resume": "Resume",

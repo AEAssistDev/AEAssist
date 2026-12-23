@@ -832,6 +832,14 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 dutyFlowSwitch.Click();
                 Require(dutyFlow.Enabled == initialDutyFlowEnabled, "DutyFlow.Enabled did not restore after second click");
 
+                var initialWaypoints3D = dutyFlow.ShowWaypoints3D;
+                var waypoints3DSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.show_waypoints_3d"));
+                waypoints3DSwitch.ExpectChecked(initialWaypoints3D);
+                waypoints3DSwitch.Click();
+                Require(dutyFlow.ShowWaypoints3D == !initialWaypoints3D, "DutyFlow.ShowWaypoints3D did not flip after checkbox click");
+                waypoints3DSwitch.Click();
+                Require(dutyFlow.ShowWaypoints3D == initialWaypoints3D, "DutyFlow.ShowWaypoints3D did not restore after second click");
+
                 session.Input.MoveMouse(new Vector2(1400f, 880f));
                 session.StepFrame(8);
                 session.CaptureWindow(MainWin, "05d_dutyflow.png");

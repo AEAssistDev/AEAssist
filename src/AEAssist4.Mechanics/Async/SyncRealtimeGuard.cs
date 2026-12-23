@@ -109,6 +109,19 @@ public sealed class SyncRealtimeGuard
     private bool _hasActivePlan;
     private bool _hasPendingPlan;
 
+    /// <summary>尝试获取护栏当前正在跟踪的已承诺轨迹方案。</summary>
+    public bool TryGetActivePlan(out CommittedTrajectoryPlan plan)
+    {
+        if (_hasActivePlan && _activePlan.IsValid)
+        {
+            plan = _activePlan;
+            return true;
+        }
+
+        plan = null!;
+        return false;
+    }
+
     /// <summary>清空当前与待切换轨迹。</summary>
     public void Reset()
     {
@@ -169,6 +182,12 @@ public sealed class SyncRealtimeGuard
         }
 
         var selfUnsafe = HasImminentHazardViolation(frameHazards, input.SelfPositionXZ, input.NowSec, input.LatencyBudget);
+        if (_hasActivePlan && input.NowSec > _activePlan.EndSec)
+        {
+            _activePlan.Clear();
+            _hasActivePlan = false;
+        }
+
         if (!_hasActivePlan || !_activePlan.EvaluateAt(input.NowSec, out var sample))
         {
             if (selfUnsafe || lateMismatch)
@@ -191,11 +210,23 @@ public sealed class SyncRealtimeGuard
         if (selfUnsafe)
             return BuildReflex(in input, frameHazards, RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
 
-        var needsMove = !sample.IsWaiting && Vector2.Distance(input.SelfPositionXZ, sample.PositionXZ) > 0.25f;
+        var activeSegMove = !sample.IsWaiting && sample.MoveMode != TrajectoryMoveMode.Stop;
+        var lookaheadTargetXZ = sample.SegmentEndXZ;
+        if (activeSegMove
+            && sample.ActiveSegmentIndex + 1 < _activePlan.SegmentCount
+            && Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ) <= 0.25f)
+        {
+            ref readonly var nextSeg = ref _activePlan.Segments[sample.ActiveSegmentIndex + 1];
+            if (nextSeg.MoveMode is not (TrajectoryMoveMode.Wait or TrajectoryMoveMode.Stop))
+                lookaheadTargetXZ = nextSeg.EndXZ;
+        }
+
+        var needsMove = activeSegMove
+            && (_activePlan.NeedsMove || Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ) > 0.25f);
         return new RealtimeGuardDecision
         {
             Reason = RealtimeGuardReason.TrackingCommittedPlan, NeedsMove = needsMove,
-            TargetPointXZ = needsMove ? sample.PositionXZ : input.SelfPositionXZ,
+            TargetPointXZ = needsMove ? lookaheadTargetXZ : input.SelfPositionXZ,
             DesiredVelocityXZ = needsMove ? sample.VelocityXZ : Vector2.Zero,
             HasFacingLock = gazeActive || sample.HasFacingLock,
             LockedFacingRad = gazeActive ? gazeFacing : (sample.HasFacingLock ? sample.LockedFacingRad : input.SelfFacingRad),

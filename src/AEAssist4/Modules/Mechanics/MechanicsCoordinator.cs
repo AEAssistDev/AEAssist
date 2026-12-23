@@ -80,6 +80,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private readonly MechanicsUnplannedHitTracker _unplannedHits;
     private readonly ITimelineTurretGuidanceChannel? _turretGuidance;
     private readonly ICasterMoveCommitmentChannel? _moveCommitment;
+    private readonly RollingWalkablePatch? _corridorPatch;
+    private readonly CombatPositioningGoalChannel? _combatGoalChannel;
     private readonly EncounterMechanicSink _sink = new();
     private readonly BossArenaGate _arenaGate = new();
     private readonly CombinatorialSlotSolver _slotSolver = new();
@@ -96,6 +98,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private readonly SlotDebugEntry[] _slotDebugEntries = new SlotDebugEntry[CombinatorialSlotSolver.MaxStages];
     private readonly RadarRenderSnapshot[] _radarBuffers = [new(), new()];
     private int _mergedHazardCount;
+    private int _resolvedHazardCount;
     private int _slotDebugCount;
     private int _readRadarIndex;
     private bool _hasRadarSnapshot;
@@ -124,7 +127,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         MechanicsWorldHintsChannel hintsChannel,
         MechanicsUnplannedHitTracker unplannedHits,
         ITimelineTurretGuidanceChannel? turretGuidance = null,
-        ICasterMoveCommitmentChannel? moveCommitment = null)
+        ICasterMoveCommitmentChannel? moveCommitment = null,
+        RollingWalkablePatch? corridorPatch = null,
+        CombatPositioningGoalChannel? combatGoalChannel = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
@@ -134,6 +139,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         _unplannedHits = unplannedHits ?? throw new ArgumentNullException(nameof(unplannedHits));
         _turretGuidance = turretGuidance;
         _moveCommitment = moveCommitment;
+        _corridorPatch = corridorPatch;
+        _combatGoalChannel = combatGoalChannel;
     }
 
     /// <summary>Latest micro-movement and facing-lock request for <see cref="MovementArbiter"/>.</summary>
@@ -195,6 +202,15 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             destination[i] = new RadarHazardItem(h, MathF.Max(0f, h.EndSec - _lastSampledSec), m.ActionId, m.RuleId, m.Source);
         }
 
+        return n;
+    }
+
+    /// <summary>Copies the active resolved hazard primitives for movement safety checks (zero allocation).</summary>
+    public int CopyResolvedHazardPrimitives(Span<HazardPrimitive> destination)
+    {
+        var n = Math.Min(_resolvedHazardCount, destination.Length);
+        if (n > 0)
+            _resolvedHazards.AsSpan(0, n).CopyTo(destination);
         return n;
     }
 
@@ -297,7 +313,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         // 1. Evaluate active declarative duty engine or custom script (private EncounterRunState).
         _sink.BeginFrame(nowSec);
         var hasEncounterEngine = _encounterHost.EvaluateFrame(in frame, nowSec, unchecked((long)frame.Header.RuntimeSessionId), _sink);
-        var curStageId = _encounterHost.ActiveStageId;
+        // 仅在战斗中且已确认与首领交战时才广播声明式阶段切换，避免小怪脱战重置时把 Stages[0] 误报为首领阶段。
+        var curStageId = inCombat && _arenaGate.IsBossEngaged ? _encounterHost.ActiveStageId : string.Empty;
         if (!string.Equals(curStageId, _lastStageId, StringComparison.Ordinal))
         {
             if (!string.IsNullOrEmpty(curStageId))
@@ -361,7 +378,10 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         if (!_arenaGate.Allows(in arena, playerXZ))
             arena = ArenaBounds.CreateUnbounded();
         _lastArenaBounds = arena;
-        var domain = WalkableDomain.FromArena(arena);
+        var activeCorridorPatch = arena.IsUnbounded && _corridorPatch is { HasAnchor: true, HasNavexSupport: true }
+            ? _corridorPatch
+            : null;
+        var domain = new WalkableDomain(arena, activeCorridorPatch);
 
         // 4. Resolve party roster, update smoothed ally kinematics, and run cooperative SRD hazard resolution.
         var nowMs = frame.Header.SampledAtMs;
@@ -395,6 +415,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             _resolvedHazards,
             _coopVisuals);
         var activeHazards = _resolvedHazards.AsSpan(0, coopOut.ResolvedHazardCount);
+        _resolvedHazardCount = coopOut.ResolvedHazardCount;
 
         // 5. Solve combinatorial slots if emitted by the active encounter engine/script and feed anchor back into goal.
         var hasSlotGoal = EvaluateSlots(
@@ -463,6 +484,17 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             targetabilityFlags |= TargetabilityFlags.HasValidTarget;
         if (currentlyUntargetable)
             targetabilityFlags |= TargetabilityFlags.CurrentlyUntargetable;
+
+        // 当走廊避险存在活跃 AoE 且无强制机制/槽位目标时，融合近距战斗走位的攻击环 GoalSpec。
+        if (!_sink.HasGoal
+            && !hasSlotGoal
+            && goal.Kind == GoalKind.None
+            && activeHazards.Length > 0
+            && _combatGoalChannel is not null
+            && _combatGoalChannel.TryGetActive(nowMs, out var closeCombatGoal))
+        {
+            goal = closeCombatGoal;
+        }
 
         // Universal zero-DPS-cost downtime interior recovery: when a turret caster has no valid target,
         // no active hazards/goals/Ley Lines, and is stranded near a bounded arena wall (< 3.5y inset),
@@ -574,6 +606,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         }
 
         // 7. Strict movement takeover gating (anti-starvation for player / DutyFlow).
+        var hasActiveHazardOrBranch = activeHazards.Length > 0 || _sink.ActiveBranchMask != 0;
         var takeoverActive = ShouldTakeOverMovement(
             controlMove,
             isTurretMode,
@@ -582,6 +615,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             goalIsMandatory,
             playerXZ,
             in playerState,
+            hasActiveHazardOrBranch,
+            domain.Arena.IsUnbounded,
             out var takeoverReason);
         LastTakeoverActive = takeoverActive;
         LastTakeoverReason = takeoverReason;
@@ -785,6 +820,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         bool goalIsMandatory,
         Vector2 playerXZ,
         in SolverPlayerState playerState,
+        bool hasActiveHazardOrBranch,
+        bool isUnboundedArena,
         out MechanicsTakeoverReason reason)
     {
         if (!controlMove)
@@ -807,7 +844,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             return true;
         }
 
-        if (movePermitted && result.NeedsMove && result.Tier is SolveTier.L0Analytic or SolveTier.L1CoarseSipp or SolveTier.L2AnalyticRefined or SolveTier.Unavoidable)
+        var allowHazardTakeover = hasActiveHazardOrBranch || !isUnboundedArena || goal.Kind != GoalKind.None;
+        if (allowHazardTakeover && movePermitted && result.NeedsMove && result.Tier is SolveTier.L0Analytic or SolveTier.L1CoarseSipp or SolveTier.L2AnalyticRefined or SolveTier.Unavoidable)
         {
             reason = MechanicsTakeoverReason.HazardAvoidance;
             return true;
