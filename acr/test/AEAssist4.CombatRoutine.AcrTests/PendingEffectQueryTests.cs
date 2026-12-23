@@ -658,6 +658,28 @@ public sealed class PendingEffectQueryTests
             })
         };
         Assert.Null(TankMitigationPlanner.SelectSelfTankBuster(pendingFrame, in lethal, in selfSet));
+
+        // 已有长短双减且血量 50%：没有预测或预测存活时都不交无敌（低血量兜底只留给无减伤且无基线的场合）。
+        var lowHpFrame = frame with
+        {
+            Player = BasePlayer(JobId.Paladin, 100) with { CurrentHp = 50_000, MaxHp = 100_000 }
+        };
+        var coveredLowFrame = lowHpFrame with
+        {
+            Statuses = new[]
+            {
+                new StatusSnapshot(PlayerId, PaladinJobFacts.RampartStatus, PlayerId, 20_000, 1),
+                new StatusSnapshot(PlayerId, PaladinJobFacts.SheltronStatus, PlayerId, 20_000, 1),
+            }
+        };
+        Assert.Null(TankMitigationPlanner.SelectSelfTankBuster(coveredLowFrame, in request, in selfSet));
+        var safe = request with { Forecast = new IncomingDamageForecast(120_000, 40_000, 100_000, 1) };
+        Assert.Null(TankMitigationPlanner.SelectSelfTankBuster(coveredLowFrame, in safe, in selfSet));
+
+        // 无减伤也无基线：沿用低血量兜底；有基线且预测存活则不交无敌。
+        Assert.Equal(PaladinActions.HallowedGround.Key,
+            TankMitigationPlanner.SelectSelfTankBuster(lowHpFrame, in request, in selfSet)?.ActionKey);
+        Assert.Null(TankMitigationPlanner.SelectSelfTankBuster(lowHpFrame, in safe, in selfSet));
     }
 
     private static ExecutionHistoryEntry HistoryEntry(

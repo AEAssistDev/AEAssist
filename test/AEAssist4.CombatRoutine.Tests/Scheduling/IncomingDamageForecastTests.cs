@@ -219,6 +219,38 @@ public sealed class IncomingDamageForecastTests
         Assert.Null(tracker.Predict(Frame(1_400, hp: 10_000, maxHp: 10_000), request));
     }
 
+    [Fact]
+    public void ZeroRemainingStatusesCountWhenObservedAndForPersistentAurasWhenPredicting()
+    {
+        var effects = new FakeEnemyActionEffects();
+        using var tracker = new IncomingDamageForecastTracker(effects);
+        tracker.Observe(Frame(1_000, hp: 50_000, maxHp: 50_000));
+
+        // 命中帧恰逢临期的铁壁（RemainingMs == 0）仍按生效计：还原基准 8000 / 0.8 = 10000。
+        effects.EnqueueDamage(Hit(800, 8_000));
+        tracker.Observe(Frame(1_100, hp: 50_000, maxHp: 50_000,
+            statuses: [new StatusSnapshot(PlayerId, 1191, PlayerId, 0, 1)]));
+        var request = new MitigationRequest(SourceId, 800, 5_000) { DamageType = TimelineDamageType.Physical };
+        var forecast = tracker.Predict(Frame(1_100, hp: 50_000, maxHp: 50_000), request);
+        Assert.Equal(10_000u, forecast!.Value.BaselineDamage);
+
+        // 区域/引导光环以 RemainingMs == 0 报告持续生效：预测时仍计 10%/15%。
+        var soil = tracker.Predict(Frame(1_100, hp: 50_000, maxHp: 50_000,
+            statuses: [new StatusSnapshot(PlayerId, 299, PlayerId, 0, 1)]), request);
+        Assert.Equal(9_000u, soil!.Value.PredictedDamage);
+        var unconscious = tracker.Predict(Frame(1_100, hp: 50_000, maxHp: 50_000,
+            statuses: [new StatusSnapshot(PlayerId, 849, PlayerId, 0, 1)]), request);
+        Assert.Equal(9_000u, unconscious!.Value.PredictedDamage);
+        var armsUp = tracker.Predict(Frame(1_100, hp: 50_000, maxHp: 50_000,
+            statuses: [new StatusSnapshot(PlayerId, 1176, PlayerId, 0, 1)]), request);
+        Assert.Equal(8_500u, armsUp!.Value.PredictedDamage);
+
+        // 普通限时状态 RemainingMs == 0 在预测时不视为覆盖未来命中。
+        var expiring = tracker.Predict(Frame(1_100, hp: 50_000, maxHp: 50_000,
+            statuses: [new StatusSnapshot(PlayerId, 1191, PlayerId, 0, 1)]), request);
+        Assert.Equal(10_000u, expiring!.Value.PredictedDamage);
+    }
+
     private static EnemyActionDamage Hit(uint action, uint amount, bool absorbed = false, bool blocked = false,
         bool parried = false, byte preHitShield = 0, ulong target = PlayerId, ulong source = SourceId) =>
         new(source, action, 0, target, amount, absorbed, blocked, parried, preHitShield);

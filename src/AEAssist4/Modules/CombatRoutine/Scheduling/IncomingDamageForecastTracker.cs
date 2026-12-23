@@ -51,6 +51,8 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
         if (frame.Encounter is not { InCombat: true, IsPvp: false } || frame.Player.ObjectId == 0)
         {
             effects.DamageSamplingActive = false;
+            // 脱战/换场景时丢弃未排空的旧样本，避免下一场战斗拿旧读数配新帧状态还原基线。
+            while (effects.TryReadDamage(out _)) { }
             return;
         }
 
@@ -60,7 +62,11 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
     }
 
     /// <summary>帧未发布时停止伤害采样，避免无消费者的队列堆积。</summary>
-    internal void Idle() => effects.DamageSamplingActive = false;
+    internal void Idle()
+    {
+        effects.DamageSamplingActive = false;
+        while (effects.TryReadDamage(out _)) { }
+    }
 
     /// <summary>按已有基线与当前减伤/护盾预测本次命中；无同动作基线时返回 null。</summary>
     internal IncomingDamageForecast? Predict(in CombatFrame frame, in MitigationRequest request)
@@ -130,11 +136,12 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
         var seenGroups = 0UL;
         foreach (ref readonly var status in frame.Statuses.Span)
         {
-            if (status.StatusId == 0 || status.RemainingMs is { } remaining && remaining <= untilMs)
+            if (status.StatusId == 0)
                 continue;
             if (status.TargetObjectId == playerId)
             {
-                if (!DefensiveMitigationTable.TryGetIncoming(status.StatusId, out var profile))
+                if (!DefensiveMitigationTable.TryGetIncoming(status.StatusId, out var profile)
+                    || !CoversImpact(status.RemainingMs, untilMs, profile.Persistent))
                     continue;
                 if (profile.Group != 0)
                 {
@@ -155,7 +162,8 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
                 magical *= 1f - profile.Magical;
             }
             else if (casterId != 0 && status.TargetObjectId == casterId
-                && DefensiveMitigationTable.TryGetOutgoing(status.StatusId, out var debuff))
+                && DefensiveMitigationTable.TryGetOutgoing(status.StatusId, out var debuff)
+                && CoversImpact(status.RemainingMs, untilMs, persistent: false))
             {
                 all *= 1f - debuff.All;
                 physical *= 1f - debuff.Physical;
@@ -163,6 +171,19 @@ public sealed class IncomingDamageForecastTracker(IMemApiEnemyActionEffects effe
             }
         }
         return new(all, physical, magical, invulnerable, preventsDeath);
+    }
+
+    // 观测帧（untilMs == 0）按 FrameQuery.IsStatusActive 语义统计仍在列表里的状态（含 RemainingMs == 0）；
+    // 预测时普通状态要求剩余时间严格大于到命中的间隔，常驻区域/引导光环以 0 表示持续生效。
+    private static bool CoversImpact(long? remainingMs, long untilMs, bool persistent)
+    {
+        if (remainingMs is not { } remaining)
+            return true;
+        if (remaining < 0)
+            return false;
+        if (untilMs <= 0)
+            return true;
+        return remaining == 0 ? persistent : remaining > untilMs;
     }
 
     private static bool IsHostileTarget(in CombatFrame frame, ulong objectId)

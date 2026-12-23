@@ -5,13 +5,15 @@ namespace AEAssist4.CombatRoutine;
 /// <summary>
 /// 减伤状态表：状态 ID → 玩家减伤 / 敌方伤害下降的百分比（0–1）。
 /// 数值取自游戏内技能说明与 Better Deaths（MIT）的 DefensiveStatusDefinitions（2026-11 版），随版本维护。
-/// 同源/互斥状态共用 Group（1–64），预测时每组最多计一次；PreventsDeath 表示只保不死、不免疫伤害。
+/// 同源/互斥状态共用 Group（1–64），预测时每组最多计一次；PreventsDeath 表示只保不死、不免疫伤害；
+/// Persistent 表示区域/引导光环，真机以 RemainingMs == 0 表示持续生效。
 /// </summary>
 internal static class DefensiveMitigationTable
 {
     /// <summary>单条状态的减伤画像；百分比均按 0–1 存。</summary>
     internal readonly record struct MitigationProfile(
-        float All, float Physical, float Magical, bool Invulnerable = false, bool PreventsDeath = false, ushort Group = 0);
+        float All, float Physical, float Magical, bool Invulnerable = false, bool PreventsDeath = false,
+        ushort Group = 0, bool Persistent = false);
 
     private static readonly FrozenDictionary<uint, MitigationProfile> IncomingStatuses = BuildIncoming();
     private static readonly FrozenDictionary<uint, MitigationProfile> OutgoingStatuses = BuildOutgoing();
@@ -43,7 +45,8 @@ internal static class DefensiveMitigationTable
         Add(map, new(0.30f, 0f, 0f), 74);
         Add(map, new(0.40f, 0f, 0f), 3829);
         Add(map, new(0.10f, 0f, 0f), 1174, 2020);
-        Add(map, new(0.15f, 0f, 0f), 1176); // 武装戍卫给队友的 15% 全减；1175 对骑士自身是格挡，不计固定减伤
+        // 武装戍卫给队友的 15% 全减；1175 对骑士自身是格挡，不计固定减伤。1176 为引导光环，真机报 RemainingMs == 0。
+        Add(map, new(0.15f, 0f, 0f, Persistent: true), 1176);
         Add(map, new(0f, 0f, 0f, Invulnerable: true), 82, 1302);
         // 战士
         Add(map, new(0.10f, 0f, 0f), 735, 2678, 1858, 2062, 2679);
@@ -71,11 +74,14 @@ internal static class DefensiveMitigationTable
         Add(map, new(0.10f, 0f, 0f), 1219);
         Add(map, new(0.15f, 0f, 0f), 2708);
         // 学者
-        Add(map, new(0.10f, 0f, 0f, Group: 3), 298, 299, 1944, 2637, 2638); // 野战治疗阵：光环与施放者状态同源
+        // 野战治疗阵：光环与施放者状态同源；299 是场地光环，真机报 RemainingMs == 0。
+        Add(map, new(0.10f, 0f, 0f, Group: 3), 298, 1944, 2637, 2638);
+        Add(map, new(0.10f, 0f, 0f, Group: 3, Persistent: true), 299);
         Add(map, new(0.10f, 0f, 0f), 2711);
         Add(map, new(0f, 0f, 0.05f, Group: 10), 317, 1875);
         // 占星术士
-        Add(map, new(0.10f, 0f, 0f), 849, 2283, 1206, 2717, 3896);
+        Add(map, new(0.10f, 0f, 0f, Persistent: true), 849); // 命运之轮：引导光环，真机报 RemainingMs == 0
+        Add(map, new(0.10f, 0f, 0f), 2283, 1206, 2717, 3896);
         Add(map, new(0.10f, 0f, 0f, Group: 11), 830, 1339, 3890);
         // 贤者
         Add(map, new(0.10f, 0f, 0f), 2618, 2619, 3003);

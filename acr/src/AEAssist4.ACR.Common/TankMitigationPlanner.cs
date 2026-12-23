@@ -303,29 +303,34 @@ public static class TankMitigationPlanner
             if (PickLongCooldown(frame, player, request.DamageType, in set, remaining) is { } fallbackLong)
                 return new(fallbackLong.Key, ActionTarget.Self);
 
-            return EmergencyInvuln(frame, request, in set, remaining, shortPending, longPending);
+            return EmergencyInvuln(frame, request, in set, remaining, hasCoverage: false, shortPending || longPending);
         }
 
         if (hasLong && !hasShort)
             return stack && shortReady
                 ? new(set.ShortAction.Key, ActionTarget.Self)
-                : EmergencyInvuln(frame, request, in set, remaining, shortPending, longPending);
+                : EmergencyInvuln(frame, request, in set, remaining, hasCoverage: true, shortPending || longPending);
 
         if (hasShort && !hasLong && stack && PickLongCooldown(frame, player, request.DamageType, in set, remaining) is { } stackLong)
             return new(stackLong.Key, ActionTarget.Self);
 
-        return EmergencyInvuln(frame, request, in set, remaining, shortPending, longPending);
+        return EmergencyInvuln(frame, request, in set, remaining, hasCoverage: true, shortPending || longPending);
     }
 
     // 无敌兜底只在临近命中的最后窗口考虑；在途减伤尚未落地时预测未含其减伤，不据此提前交无敌。
     private static MitigationAction? EmergencyInvuln(ICombatFrame frame, in MitigationRequest request,
-        in TankSelfMitigationSet set, long remaining, bool shortPending, bool longPending)
+        in TankSelfMitigationSet set, long remaining, bool hasCoverage, bool hasPending)
     {
-        if (!set.AllowInvuln || remaining > EmergencyInvulnWindowMs || shortPending || longPending)
+        if (!set.AllowInvuln || remaining > EmergencyInvulnWindowMs || hasPending)
             return null;
         if (!FrameQuery.ActionReady(frame, set.InvulnAction.Key))
             return null;
-        return request.Forecast is { Lethal: true } || FrameQuery.HpPercent(frame.Player) is <= EmergencyInvulnHpPercent
+        if (request.Forecast is { Lethal: true })
+            return new MitigationAction(set.InvulnAction.Key, ActionTarget.Self);
+        // 已有减伤覆盖，或已有基线预测（哪怕是存活）时，不再退回低血量兜底。
+        if (hasCoverage || request.Forecast is { HasBaseline: true })
+            return null;
+        return FrameQuery.HpPercent(frame.Player) is <= EmergencyInvulnHpPercent
             ? new MitigationAction(set.InvulnAction.Key, ActionTarget.Self)
             : null;
     }
