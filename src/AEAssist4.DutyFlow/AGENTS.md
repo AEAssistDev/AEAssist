@@ -27,3 +27,9 @@
 ```powershell
 dotnet build src/AEAssist4.DutyFlow -c Debug -p:Platform=x64
 ```
+
+## 录制数据与离线生成职责
+
+- `DutyFlowRecording.cs` 定义原始采样和事件，序列化统一使用 `DutyFlowSchema.cs` 中的 `DutyFlowJsonContext`。
+- `DutyFlowRecordingImporter.cs` 将原始录制按时间切段、抽稀并校验生成的流程。主路径为宿主录制、导出 `*.recording.json`、DutyDataGen 离线生成 `*.flow.json`。保留直接保存流程的能力，不引入 FFLogs 或旧版配置迁移依赖。
+- 首领场地只生成无边界占位，必须在 Studio 人工配置。动态地形检测与导航网格扫描尚未实现，留作后续方向。

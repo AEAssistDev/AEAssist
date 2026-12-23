@@ -13,6 +13,9 @@ public static class Program
     /// <summary>CLI 主入口。</summary>
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0].Equals("generate-from-recording", System.StringComparison.OrdinalIgnoreCase))
+            return RecordingCommand.Run(args);
+
         if (args.Length == 0)
         {
             PrintUsage();
@@ -140,6 +143,7 @@ public static class Program
 
     private static void PrintUsage()
     {
+        RecordingCommand.PrintUsage();
         Console.WriteLine("AEAssist4.DutyDataGen - Pure JSON duty data export and validation CLI");
         Console.WriteLine("Usage:");
         Console.WriteLine("  validate --data <dir>");

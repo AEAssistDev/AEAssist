@@ -457,6 +457,13 @@ public sealed class DutyFlowDocument
                   typeof(JsonStringEnumConverter<DutyArenaShape>),
                   typeof(JsonStringEnumConverter<DutyFlowWaitCondition>)])]
 [JsonSerializable(typeof(DutyFlowDocument))]
+[JsonSerializable(typeof(DutyFlowRecordingDocument))]
+[JsonSerializable(typeof(DutyFlowRecordingImportReport))]
+[JsonSerializable(typeof(DutyFlowRecordingSample))]
+[JsonSerializable(typeof(DutyFlowRecordingEvent))]
+[JsonSerializable(typeof(DutyFlowRecordingEventKind))]
+[JsonSerializable(typeof(DutyFlowValidationResult))]
+[JsonSerializable(typeof(DutyFlowValidationIssue))]
 public sealed partial class DutyFlowJsonContext : JsonSerializerContext
 {
 }

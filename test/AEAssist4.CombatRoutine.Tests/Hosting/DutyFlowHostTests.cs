@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
@@ -564,6 +565,43 @@ public sealed class DutyFlowHostTests : IDisposable
 
             Assert.True(save.Succeeded, save.ErrorMessage);
             Assert.True(File.Exists(save.FilePath));
+        }
+        finally
+        {
+            Directory.Delete(outputDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RecorderWritesRawRecordingSamplesAndEvents()
+    {
+        var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
+        var outputDir = Directory.CreateTempSubdirectory("ae4-recording-").FullName;
+        try
+        {
+            recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+            for (var x = 10f; x <= 90f; x += 10f)
+            {
+                recorder.UpdateFrame(
+                    new DutyFlowWorldState(1041u, true, true, false, false, false, false, 1UL, 50, DutyFlowRoleCategory.Melee, new Vector3(x, 1f, 0f), null),
+                    [],
+                    isYesNoOpen: false);
+            }
+            recorder.MarkManualNode(DutyFlowNodeKind.PullAnchor, new Vector3(95f, 1f, 0f), label: "manual");
+            recorder.RecordInteraction(123UL, 456u, DutyInteractableKind.Door, new Vector3(100f, 1f, 0f), requiresYesNo: true);
+            recorder.Stop();
+
+            var save = recorder.ValidateAndSaveRecording(outputDir, DutyEntryMode.DutySupport);
+
+            Assert.True(save.Succeeded, save.ErrorMessage);
+            Assert.True(File.Exists(save.FilePath));
+            var recording = JsonSerializer.Deserialize(
+                File.ReadAllText(save.FilePath),
+                DutyFlowJsonContext.Default.DutyFlowRecordingDocument);
+            Assert.NotNull(recording);
+            Assert.NotEmpty(recording.Samples);
+            Assert.Contains(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.ManualMark);
+            Assert.Contains(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
         }
         finally
         {
