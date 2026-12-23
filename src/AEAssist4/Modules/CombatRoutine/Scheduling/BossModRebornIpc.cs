@@ -732,8 +732,8 @@ internal sealed class BossModRebornIpc : IDisposable
                 // 卸载期间忽略插件接口异常。
             }
         }
+        Volatile.Write(ref _nextLoadedRecheckAtMs, long.MinValue);
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
-        _nextLoadedRecheckAtMs = long.MinValue;
         Volatile.Write(ref _unavailableChannels, 0);
         ResetTimelineCache();
     }
@@ -741,8 +741,8 @@ internal sealed class BossModRebornIpc : IDisposable
     private void OnActivePluginsChanged(IActivePluginsChangedEventArgs _)
     {
         ReleasePresetPositional();
+        Volatile.Write(ref _nextLoadedRecheckAtMs, long.MinValue);
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
-        _nextLoadedRecheckAtMs = long.MinValue;
         Volatile.Write(ref _unavailableChannels, 0);
         _presetPositionalPreset = null;
         _presetPositionalValue = 0;
@@ -934,7 +934,7 @@ internal sealed class BossModRebornIpc : IDisposable
         var cached = Volatile.Read(ref _bmrLoadedState);
         if (cached == StateLoaded)
             return true;
-        if (cached == StateNotLoaded && nowMs < _nextLoadedRecheckAtMs)
+        if (cached == StateNotLoaded && nowMs < Volatile.Read(ref _nextLoadedRecheckAtMs))
             return false;
 
         bool loaded;
@@ -945,13 +945,14 @@ internal sealed class BossModRebornIpc : IDisposable
         catch (Exception)
         {
             // 插件列表不可用时按未接入继续处理当前战斗帧。
+            Volatile.Write(ref _nextLoadedRecheckAtMs, nowMs + NotLoadedRecheckMs);
             Volatile.Write(ref _bmrLoadedState, StateNotLoaded);
-            _nextLoadedRecheckAtMs = nowMs + NotLoadedRecheckMs;
             return false;
         }
 
+        // 先发布重查时间，再发布状态，避免其他线程看到未加载状态却读到旧的截止时间。
+        Volatile.Write(ref _nextLoadedRecheckAtMs, nowMs + NotLoadedRecheckMs);
         Volatile.Write(ref _bmrLoadedState, loaded ? StateLoaded : StateNotLoaded);
-        _nextLoadedRecheckAtMs = nowMs + NotLoadedRecheckMs;
         return loaded;
     }
 
