@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
@@ -23,7 +24,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     private readonly IMicroMovementSource _micro;
     private readonly IMacroMovementSource _macro;
     private readonly IMemApiDuty _duty;
-    private readonly IMemApiNavigation _navigation;
+    private readonly MacroNavexController _macroController;
     private readonly IObjectTable _objectTable;
     private readonly IClock _clock;
     private readonly IMemApiAction? _actions;
@@ -39,7 +40,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         IMicroMovementSource micro,
         IMacroMovementSource macro,
         IMemApiDuty duty,
-        IMemApiNavigation navigation,
+        MacroNavexController macroController,
         IObjectTable objectTable,
         IClock clock,
         IMemApiAction? actions = null)
@@ -50,7 +51,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _micro = micro;
         _macro = macro;
         _duty = duty;
-        _navigation = navigation;
+        _macroController = macroController;
         _objectTable = objectTable;
         _clock = clock;
         _actions = actions;
@@ -85,12 +86,16 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         var macro = dutyFlowActive ? _macro.LatestMacroRequest : MacroMovementRequest.None;
         var nowSec = _clock.ElapsedMs / 1000f;
 
-        if (macro.IsActive && _configuration.Mechanics.ComputeIsEffectivelyActive())
-            _patchSampler.UpdateFrame(player.Position, nowSec, activeNavexPlanId: _navigation.CurrentPlanId);
-
         var isCastingOutsideSlidecast = IsCastingOutsideSlidecast(player);
         var gcdRemainingMs = _actions?.GetRemainingGCDMs() ?? float.PositiveInfinity;
         _arbiter.Update(player.Position, in micro, in macro, nowSec, isCastingOutsideSlidecast, gcdRemainingMs);
+
+        if (macro.IsActive && _configuration.Mechanics.ComputeIsEffectivelyActive())
+        {
+            Span<Vector2> waypointsXZ = stackalloc Vector2[64];
+            var wpCount = _macroController.CopyActiveWaypointsXZ(waypointsXZ);
+            _patchSampler.UpdateFrame(player.Position, nowSec, activeWaypointsXZ: waypointsXZ[..wpCount]);
+        }
     }
 
     private bool IsCastingOutsideSlidecast(IPlayerCharacter player)

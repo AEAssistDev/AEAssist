@@ -10,14 +10,8 @@ public enum MovementOwner : byte
     /// <summary>No automated movement active; input is completely idle.</summary>
     None = 0,
 
-    /// <summary>Macro navigation (Navex or degraded straight line) holds movement sovereignty.</summary>
+    /// <summary>Macro navigation (Navex waypoint planning or degraded straight line) holds movement sovereignty.</summary>
     MacroNavex = 1,
-
-    /// <summary>
-    /// RMIWalk mutex handover pending: MoveStop() was sent to Navex and we wait for
-    /// CurrentPlanId == 0 before driving IMemApiMovement locally.
-    /// </summary>
-    HandoverPending = 2,
 
     /// <summary>Micro geometric avoidance solver holds movement sovereignty.</summary>
     MicroSolver = 3,
@@ -76,7 +70,7 @@ public readonly record struct MicroMovementRequest(
 /// <param name="StopDistanceYalms">Arrival distance; the arbiter deadband applies when smaller.</param>
 /// <param name="ForceReplan">Discard the running plan and plan again.</param>
 /// <param name="ShouldJump">Try one jump this frame to get unstuck.</param>
-/// <param name="DeflectDirection3D">Sidestep direction, applied only while moving without Navex.</param>
+/// <param name="DeflectDirection3D">Sidestep direction applied during macro movement (both Navex waypoint following and degraded straight-line mode).</param>
 public readonly record struct MacroMovementRequest(
     bool IsActive,
     Vector3 Destination3D,
@@ -93,7 +87,6 @@ public readonly record struct MacroMovementRequest(
 public readonly record struct MovementArbiterDecision(
     MovementOwner Owner,
     bool LocalMovementActive,
-    bool NavexStopRequested,
     bool WithinArrivalDeadband,
     float RemainingHysteresisSec,
     bool FacingApplied = false,
