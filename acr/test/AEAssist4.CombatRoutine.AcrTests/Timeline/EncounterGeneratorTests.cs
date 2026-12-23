@@ -38,6 +38,36 @@ public sealed class EncounterGeneratorTests
     }
 
     [Fact]
+    public void ReplayEntersCheckpointPhaseOnThePullFrameThroughActorSpawn()
+    {
+        const long start = 1_000_000;
+        var fight = new FflogsCachedFightBundle
+        {
+            ReportCode = "checkpoint",
+            FightId = 1,
+            EncounterId = 101,
+            StartTime = start,
+            EndTime = start + 30_000,
+            Actors = StandardActors,
+            Events =
+            [
+                new() { Timestamp = start, Type = "begincast", SourceId = 99, AbilityGameId = 20001, AbilityName = "Pull" },
+                new() { Timestamp = start + 10_000, Type = "begincast", SourceId = 99, AbilityGameId = 20002, AbilityName = "Next" },
+            ],
+        };
+        // 检查点重开的日志只保留检查点后的轨迹：开场阶段经 spawn 在同刻进入检查点阶段。
+        var oracle = new ReplayOracle(101, ["checkpoint_1"], new() { [12345] = 12345 },
+            [new("door"), new("p1"), new("p2", 20002)]);
+        var graph = new TimelinePhaseGraph("door", [
+            new("door", null, null, [], [], [new("p1", TimelinePhaseTrigger.ActorSpawn(0, 12345))], []),
+            new("p1", null, null, [], [], [new("p2", TimelinePhaseTrigger.AbilityCast(20002))], []),
+            new("p2", null, null, [], [], [], []),
+        ]);
+        var result = EncounterReplay.Replay(graph, oracle, fight);
+        Assert.True(result.Passed, string.Join(" ", result.Actual.Select(v => $"{v.Phase}@{v.AtMs}")));
+    }
+
+    [Fact]
     public void PureTimedFightClassifiesDamagePopulatesLuminaAndEmitsSyncPoints()
     {
         var luminaDir = Path.Combine(Path.GetTempPath(), "ae-lumina-" + Guid.NewGuid().ToString("N"));

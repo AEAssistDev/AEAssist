@@ -329,7 +329,9 @@ public static class EncounterReplay
 
             if (!TryResolveBoundary(b, previous, out var resolvedAtMs, out var resolvedElapsedMs))
                 continue;
-            if (resolvedAtMs <= previous)
+            // 允许同一时刻的连续入段：检查点重开的日志不再经过检查点前的阶段，
+            // 首次 Tick 由阶段图的初始阶段经 spawn 等即时触发边直接进入检查点阶段，两段访问时间相同。
+            if (resolvedAtMs < previous)
                 throw new FormatException($"Out of order oracle boundary: {b.Phase}");
             previous = resolvedAtMs;
             expected.Add(new(b.Phase, resolvedAtMs, resolvedElapsedMs));

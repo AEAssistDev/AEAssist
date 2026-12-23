@@ -83,9 +83,17 @@ public sealed class DsrSanctityTests
             {
                 var interpreter = new TimelineInterpreter();
                 Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(publication, publication.OwnerSessionKey));
-                interpreter.Tick(Frame(0, []), scriptHost: host);
-                // 副本轴自带检查点之前的教皇厅（门神）阶段；圣杖阶段属于检查点后的骑神阶段，直接进入 p1。
-                Assert.True(interpreter.TryDebugJumpToPhase("p1", 0));
+                // 检查点重开时骑神托尔丹在拉怪首帧出现，应经由 actor-spawn 直接进入骑神阶段。
+                interpreter.Tick(Frame(0, [new EntitySnapshot
+                {
+                    ObjectId = 99,
+                    DataId = 12604,
+                    BattleNpcNameId = 3632,
+                    IsTargetable = true,
+                    IsHostile = true,
+                    InCombat = true,
+                }]), scriptHost: host);
+                Assert.Equal("p1", interpreter.PhaseState.PhaseId);
                 return interpreter;
             }
 
