@@ -416,12 +416,13 @@ public static class AuditAcrCommand
             combat.IsEnabled = false;
             combat.IsBurstEnabled = true;
             combat.IsAoeEnabled = !aoeDisabled;
-            combat.IsAutoPotionEnabled = config.PotionEnabled;
             host.MockFramework.TriggerFrame();
 
             var activeUi = manager.Snapshot.CurrentRotation?.Ui ?? App.Resolve<IRotationUiService>().Current;
             if (activeUi is { } ui)
             {
+                if (!ui.SetControl("potion", SettingValue.FromBool(config.PotionEnabled)))
+                    ui.SetSetting("potion", SettingValue.FromBool(config.PotionEnabled));
                 if (countdownPullSetting)
                 {
                     if (!ui.SetControl("countdown-pull", SettingValue.FromBool(true)))

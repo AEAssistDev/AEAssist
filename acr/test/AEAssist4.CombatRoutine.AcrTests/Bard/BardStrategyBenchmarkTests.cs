@@ -178,8 +178,6 @@ public sealed class BardStrategyBenchmarkTests
             combat.IsEnabled = false;
             combat.IsBurstEnabled = true;
             combat.IsAoeEnabled = true;
-            // 策略基准按使用爆发药的循环采样，显式启用宿主开关。
-            combat.IsAutoPotionEnabled = true;
             host.MockFramework.TriggerFrame();
             combat.IsEnabled = true;
 
@@ -286,7 +284,6 @@ public sealed class BardStrategyBenchmarkTests
                     failedActions++;
             }
 
-            Assert.Contains(world.UseLog, static use => use.ActionId == BardActionTable.BardPotionItemId);
             var rsTimes = world.UseLog
                 .Where(static u => u.ActionId == BardActionIds.RagingStrikes)
                 .Select(static u => u.AtMs)

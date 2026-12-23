@@ -371,8 +371,6 @@ public static class EvalBardCommand
             combat.IsEnabled = false;
             combat.IsBurstEnabled = true;
             combat.IsAoeEnabled = true;
-            // 与诗人策略基准保持相同的带药条件。
-            combat.IsAutoPotionEnabled = true;
             host.MockFramework.TriggerFrame();
             combat.IsEnabled = true;
 
