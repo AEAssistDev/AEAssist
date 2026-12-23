@@ -82,9 +82,10 @@ public sealed class DutyFlowRecordingImporter
         if (!float.IsFinite(options.RouteStepYalms) || options.RouteStepYalms <= 0 ||
             !float.IsFinite(options.TeleportDistanceYalms) || options.TeleportDistanceYalms <= 0 ||
             !float.IsFinite(options.RouteClearRadiusYalms) || options.RouteClearRadiusYalms <= 0 ||
-            !float.IsFinite(options.MaxRouteSegmentYalms) || options.MaxRouteSegmentYalms <= 0)
+            !float.IsFinite(options.MaxRouteSegmentYalms) || options.MaxRouteSegmentYalms <= 0 ||
+            options.MaxRouteSegmentYalms > 120f)
             throw new ArgumentException(
-                "Route step, teleport distance, clear radius and max route segment must be finite and positive.",
+                "Route step, teleport distance and clear radius must be finite and positive; max route segment must be in (0, 120].",
                 nameof(options));
 
         var mode = options.EntryMode;
@@ -205,10 +206,13 @@ public sealed class DutyFlowRecordingImporter
 
         int FindLanding(DutyFlowRecordingEvent evt)
         {
+            const long TransitionSearchWindowMs = 30_000;
             var originTerritory = evt.TerritoryId != 0 ? evt.TerritoryId : previous?.TerritoryId ?? 0;
             for (var i = index; i < samples.Length; i++)
             {
                 var sample = samples[i];
+                if (sample.ElapsedMs - evt.ElapsedMs > TransitionSearchWindowMs)
+                    return -1;
                 if ((originTerritory != 0 && sample.TerritoryId != 0 && sample.TerritoryId != originTerritory) ||
                     Distance3D(evt.Position, sample.Position) >= options.TeleportDistanceYalms)
                     return i;
@@ -299,9 +303,9 @@ public sealed class DutyFlowRecordingImporter
                 anchor = segment[i];
                 waypoints.Add(anchor);
             }
-            if (waypoints.Count > 0 && Distance(waypoints[^1], end) < 1f)
+            if (waypoints.Count > 0 && Distance3D(waypoints[^1], end) < 1f)
                 waypoints.RemoveAt(waypoints.Count - 1);
-            if (waypoints.Count == 0 && lastTarget is { } target && Distance(target, end) < 1f)
+            if (waypoints.Count == 0 && lastTarget is { } target && Distance3D(target, end) < 1f)
                 return;
 
             document.Nodes.Add(new DutyFlowNode

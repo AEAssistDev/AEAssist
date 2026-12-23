@@ -277,6 +277,7 @@ public sealed class DutyFlowRecordingImporterTests
     [InlineData(-5f)]
     [InlineData(float.NaN)]
     [InlineData(float.PositiveInfinity)]
+    [InlineData(121f)]
     public void RejectsInvalidMaxRouteSegment(float value)
     {
         Assert.Throws<ArgumentException>(() =>
@@ -343,6 +344,39 @@ public sealed class DutyFlowRecordingImporterTests
         // 每步 3D 距离约 2.24y，按 8y 抽稀取 x=4、8；仅看水平距离只会保留 x=8。
         Assert.Equal(new[] { 4f, 8f }, route.Waypoints.Select(p => p.X).ToArray());
         Assert.Equal(25f, route.Position.Y);
+    }
+
+    [Fact]
+    public void VerticalOnlyRouteAfterManualMarkerIsNotDeduplicated()
+    {
+        var recording = new DutyFlowRecordingDocument
+        {
+            TerritoryId = 42,
+            DutyKey = "vertical",
+            DisplayName = "Vertical",
+            Samples =
+            [
+                new() { ElapsedMs = 0, TerritoryId = 42, Position = new(0, 1, 3) },
+                new() { ElapsedMs = 500, TerritoryId = 42, Position = new(8, 1, 3) },
+                new() { ElapsedMs = 600, TerritoryId = 42, Position = new(8, 3, 3) }
+            ],
+            Events =
+            [
+                new()
+                {
+                    ElapsedMs = 500, Kind = DutyFlowRecordingEventKind.ManualMark,
+                    NodeKind = DutyFlowNodeKind.Wait, Position = new(8, 1, 3)
+                }
+            ]
+        };
+
+        var result = new DutyFlowRecordingImporter().Import(recording);
+        Assert.Equal(3, result.Document.Nodes.Count);
+        Assert.Equal(DutyFlowNodeKind.Wait, result.Document.Nodes[1].Kind);
+        var verticalRoute = result.Document.Nodes[2];
+        Assert.Equal(DutyFlowNodeKind.PullAnchor, verticalRoute.Kind);
+        Assert.Equal(3f, verticalRoute.Position.Y);
+        AssertValid(result);
     }
 
     [Fact]

@@ -61,6 +61,7 @@ public sealed class DutyFlowRecorder
     // 最近一次交互节点及其原始事件，用于晚到的 YesNo 回写。
     private DutyFlowNode? _lastInteractionNode;
     private DutyFlowRecordingEvent? _lastInteractionEvent;
+    private long _lastInteractionElapsedMs;
     private string _lastStatusMessage = string.Empty;
     private int _nodeSeq;
     private long _recordingStartedAtMs;
@@ -69,6 +70,8 @@ public sealed class DutyFlowRecorder
     private uint _lastRawSampleTerritoryId;
     private bool _lastRawSampleInCombat;
     private bool _hasLastRawSample;
+
+    private const long YesNoBackfillWindowMs = 10_000;
 
     public DutyFlowRecorder(IClock clock)
     {
@@ -116,6 +119,7 @@ public sealed class DutyFlowRecorder
         _pendingTransitionEvent = null;
         _lastInteractionNode = null;
         _lastInteractionEvent = null;
+        _lastInteractionElapsedMs = 0;
         _nodeSeq = 0;
         _lastStatusMessage = string.Empty;
         _recordingStartedAtMs = _clock.ElapsedMs;
@@ -142,6 +146,7 @@ public sealed class DutyFlowRecorder
         _pendingTransitionEvent = null;
         _lastInteractionNode = null;
         _lastInteractionEvent = null;
+        _lastInteractionElapsedMs = 0;
     }
 
     /// <summary>清空草稿并停止录制。</summary>
@@ -310,15 +315,15 @@ public sealed class DutyFlowRecorder
         }
 
         // 若刚采样到交互节点且随后弹出 YesNo 确认框，回填 RequiresYesNo。
-        if (isYesNoOpen && _nodes.Count > 0)
+        if (isYesNoOpen
+            && _nodes.Count > 0
+            && _lastInteractionNode is { } lastInteractionNode
+            && _lastInteractionEvent is { } interactionEvent
+            && ReferenceEquals(_nodes[^1], lastInteractionNode)
+            && CurrentElapsedMs() - _lastInteractionElapsedMs <= YesNoBackfillWindowMs)
         {
-            var tail = _nodes[^1];
-            if (tail.Kind is DutyFlowNodeKind.Interactable or DutyFlowNodeKind.Shortcut)
-            {
-                tail.RequiresYesNo = true;
-                if (ReferenceEquals(tail, _lastInteractionNode) && _lastInteractionEvent is { } interactionEvent)
-                    interactionEvent.RequiresYesNo = true;
-            }
+            lastInteractionNode.RequiresYesNo = true;
+            interactionEvent.RequiresYesNo = true;
         }
 
         // 首领交战与击杀监测（选血量占比异常或非零 DataId 且处于战斗中的首个高优先级敌对目标）。
@@ -472,6 +477,7 @@ public sealed class DutyFlowRecorder
     {
         _lastInteractionNode = node;
         _lastInteractionEvent = rawEvent;
+        _lastInteractionElapsedMs = CurrentElapsedMs();
     }
 
     /// <summary>录制结束或保存前补一条最终采样，避免节流丢失终点。</summary>

@@ -658,6 +658,24 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void RecorderDoesNotBackfillLateYesNoBeyondInteractionWindow()
+    {
+        var clock = new ManualClock();
+        var recorder = new DutyFlowRecorder(clock);
+        recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+        recorder.RecordInteraction(321UL, 654u, DutyInteractableKind.Door, new Vector3(2f, 1f, 0f), requiresYesNo: false);
+        clock.ElapsedMs += 15_000;
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(2f, 1f, 0f), inCombat: false), [], isYesNoOpen: true);
+        recorder.Stop();
+
+        var interaction = Assert.Single(
+            recorder.BuildRecording(DutyEntryMode.DutySupport).Events,
+            e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+
+        Assert.False(interaction.RequiresYesNo);
+    }
+
+    [Fact]
     public void RecorderBackfillsShortcutLandingAndLateYesNoIntoRawEvent()
     {
         var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
