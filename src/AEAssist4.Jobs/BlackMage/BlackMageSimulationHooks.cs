@@ -232,9 +232,9 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
             if (uh > 0)
             {
                 mutator.TryWriteCustomGaugeField(UmbralHeartsSlot, 0);
-                // 动作表已扣除 FlareMinMp。按扣除前的魔力计算余量，沿用满蓝时向下取整的规则。
+                // 动作表已扣除 FlareMinMp。实测有心时保留施放前 MP 的 34%，余量向下取整。
                 var mpAfterBaseCost = (long)world.PlayerMp;
-                var remainingMp = (mpAfterBaseCost + FlareMinMp) / 3;
+                var remainingMp = (mpAfterBaseCost + FlareMinMp) * 34 / 100;
                 mutator.ModifyMp(remainingMp - mpAfterBaseCost);
             }
             else
