@@ -9,7 +9,7 @@
 - `Geometry/` — `PolygonGeometry`、`ArenaBounds`、`HazardPrimitive`（原生 `Polygon`）、`GoalSpec`、`RollingWalkablePatch`、`SolverWorkspace`。
 - `Runtime/` — 单局私有 `EncounterRunState`（无全局 `IRunBlackboard`）、`EncounterWorldView`、`EncounterWorldTracker`（`MaxStatuses=512`）、`EncounterComponent`（`ModulePersistent` / `StageScoped`）、`EncounterModule`（双池扩容告警）、`EncounterStateMachine`。
 - `Components/` — AoE、协同、连线/塔、运动学与持续性组件库。
-- `Declarative/` — `DutyManifest`、`DutyDataCatalog`、`DeclarativeEncounterEngine`、`DutyMetadataModels` / `DutyMechanicsModels` / `DutyStrategyModels` / `DutyWaymarkModels`、`MechanicsJsonContext`（`System.Text.Json` 源生成）。
+- `Declarative/` — `DutyManifest`、`DutyDataCatalog`、`DeclarativeEncounterEngine`、`DutyMetadataModels` / `DutyMechanicsModels` / `DutyStrategyModels` / `DutyWaymarkModels`、`MechanicsJsonContext`（`System.Text.Json` 源生成）、`FflogsMechanicsDraftImporter` / `FflogsCleanseStatusIndex`（从 FFLogs Cast/伤害目标/可驱散状态生成 RaidwideHint/TankBusterHint/CleanseHint 机制草稿）。
 - `Cooperative/` — `AllyKinematicsTracker`、`CooperativeHazardResolver`、`KnockbackPreImage`、`PartyPositionResolver`。
 - `Choreography/` — `CombinatorialSlotSolver`（`MaxStages=8` 分阶段状态隔离，防止同帧互清驻留/Tabu/承诺锁）、栈上 O(n³) 匈牙利算法。
 - `Async/` — `AsyncTacticalComputeHost`（单后台线程 `MaxSolverConcurrency=1`，构造不自启、惰性 `Start()`/`Stop()`、P0 边沿哈希抢占防活锁，`AEAS0010` 单点豁免）、`TacticalSnapshotChannel`、`LatencyBudgetModel`、`SyncRealtimeGuard`。

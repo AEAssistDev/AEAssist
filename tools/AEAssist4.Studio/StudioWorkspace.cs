@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using AEAssist4.DutyFlow;
 using AEAssist4.Mechanics;
 
@@ -150,6 +152,48 @@ public sealed class StudioWorkspace
             return null;
 
         return File.Exists(fullPath) ? File.ReadAllText(fullPath, Encoding.UTF8) : null;
+    }
+
+    /// <summary>列出 flows 目录中存在的全部流程文件区域 ID（不要求通过严格校验）。</summary>
+    public IReadOnlyList<uint> GetFlowFileTerritoryIds()
+    {
+        var flowsDir = Path.Combine(ScriptsDirectory, "flows");
+        if (!Directory.Exists(flowsDir))
+            return [];
+
+        var ids = new List<uint>();
+        foreach (var file in Directory.EnumerateFiles(flowsDir, "*.flow.json", SearchOption.TopDirectoryOnly))
+        {
+            var name = Path.GetFileName(file);
+            var dot = name.IndexOf('.');
+            if (dot <= 0
+                || !uint.TryParse(name.AsSpan(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                || id == 0u)
+                continue;
+            ids.Add(id);
+        }
+
+        ids.Sort();
+        return ids;
+    }
+
+    /// <summary>读取未通过严格校验的流程草稿；仅 Studio 编辑使用，不进入运行时流程目录。</summary>
+    public bool TryReadFlowDraft(uint territoryId, out DutyFlowDocument? document)
+    {
+        document = null;
+        var text = TryReadFlowSourceText(territoryId, out _, out _);
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        try
+        {
+            document = JsonSerializer.Deserialize(text, DutyFlowJsonContext.Default.DutyFlowDocument);
+            return document is not null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>检查指定副本的某个源文件当前是否存在用户覆写。</summary>

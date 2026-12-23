@@ -46,6 +46,9 @@ public static partial class Program
                 "sync-metadata" => RunSyncMetadata(opts),
                 "extract-flows" => RunExtractFlows(opts),
                 "import-trust" => TrustImporter.Run(opts),
+                "export-eobj-index" => RunExportEobjIndex(opts),
+                "export-height-index" => RunExportHeightIndex(opts),
+                "export-status-index" => RunExportStatusIndex(opts),
                 _ => UnknownCommand(cmd)
             };
         }
@@ -1040,6 +1043,241 @@ public static partial class Program
         });
     }
 
+    private static int RunExportEobjIndex(Dictionary<string, string> opts)
+    {
+        var gameDir = RequireOption(opts, "game");
+        var outPath = RequireOption(opts, "out");
+        var gameData = OpenGameData(gameDir);
+        var eobjNameSheet = gameData.GetExcelSheet<EObjName>()!;
+        var eobjSheet = gameData.GetExcelSheet<EObj>()!;
+
+        uint? territoryId = null;
+        var allTerritories = opts.ContainsKey("all-territories");
+        if (allTerritories && opts.ContainsKey("territory"))
+        {
+            Console.Error.WriteLine("[export-eobj-index] --all-territories cannot be combined with --territory.");
+            return 1;
+        }
+        if (opts.TryGetValue("territory", out var territoryText))
+        {
+            if (!uint.TryParse(territoryText, out var parsedTerritory) || parsedTerritory == 0u)
+            {
+                Console.Error.WriteLine("[export-eobj-index] --territory must be a positive unsigned integer.");
+                return 1;
+            }
+            territoryId = parsedTerritory;
+        }
+
+        var placements = new List<object>();
+        var usedDataIds = new HashSet<uint>();
+        var targetEntries = territoryId is { } territory
+            ? LoadDawnEntries(gameData).Where(e => e.TerritoryId == territory).ToList()
+            : allTerritories
+                ? LoadDawnEntries(gameData)
+                : [];
+        if (territoryId is not null && targetEntries.Count == 0)
+        {
+            Console.Error.WriteLine($"[export-eobj-index] No DawnContent entry found for territory {territoryId}.");
+            return 1;
+        }
+
+        var seenPlacements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in targetEntries)
+        {
+            var levelDir = entry.BgPath.Contains('/') ? entry.BgPath[..entry.BgPath.LastIndexOf('/')] : entry.BgPath;
+            var allPlan = LoadLgbObjects(gameData, $"bg/{levelDir}/planmap.lgb")
+                .Concat(LoadLgbObjects(gameData, $"bg/{levelDir}/planevent.lgb"))
+                .ToList();
+            foreach (var entryObj in allPlan.Where(o => o.Obj.AssetType == LayerEntryType.EventObject))
+            {
+                var obj = entryObj.Obj;
+                if (obj.Object is not LayerCommon.EventInstanceObject eio)
+                    continue;
+                var pos = ToSys(obj.Transform.Translation);
+                if (!IsFinite(pos) || eio.ParentData.BaseId == 0u)
+                    continue;
+
+                var baseId = eio.ParentData.BaseId;
+                var name = eobjNameSheet.TryGetRow(baseId, out var nm) ? nm.Singular.ToString() : string.Empty;
+                var kind = ClassifyEventObject(baseId, name, eobjSheet);
+                var key = $"{entry.TerritoryId}:{baseId}:{pos.X:F2}:{pos.Y:F2}:{pos.Z:F2}";
+                if (!seenPlacements.Add(key))
+                    continue;
+                usedDataIds.Add(baseId);
+                placements.Add(new
+                {
+                    territoryId = entry.TerritoryId,
+                    dataId = baseId,
+                    name,
+                    kind,
+                    x = pos.X,
+                    y = pos.Y,
+                    z = pos.Z,
+                });
+            }
+        }
+
+        var names = new List<object>();
+        var filterNamesByTerritory = territoryId is not null || allTerritories;
+        foreach (var row in eobjNameSheet)
+        {
+            if (row.RowId == 0u)
+                continue;
+            var singular = row.Singular.ToString();
+            var plural = row.Plural.ToString();
+            if (string.IsNullOrWhiteSpace(singular) && string.IsNullOrWhiteSpace(plural))
+                continue;
+            if (filterNamesByTerritory && !usedDataIds.Contains(row.RowId))
+                continue;
+            names.Add(new
+            {
+                dataId = row.RowId,
+                name = singular,
+                plural,
+                kind = ClassifyEventObject(row.RowId, singular, eobjSheet),
+            });
+        }
+
+        var document = new
+        {
+            schemaVersion = 1,
+            language = "ChineseSimplified",
+            names,
+            placements,
+        };
+
+        var fullOutPath = Path.GetFullPath(outPath);
+        var outDir = Path.GetDirectoryName(fullOutPath);
+        if (!string.IsNullOrEmpty(outDir))
+            Directory.CreateDirectory(outDir);
+        File.WriteAllText(
+            fullOutPath,
+            JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }),
+            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        Console.WriteLine(
+            $"[export-eobj-index] Wrote {names.Count} names and {placements.Count} placements"
+            + (territoryId is { } t ? $" for territory {t}" : string.Empty)
+            + (allTerritories ? " for all DawnContent territories" : string.Empty)
+            + $" to {fullOutPath}");
+        return 0;
+    }
+
+    private static int RunExportHeightIndex(Dictionary<string, string> opts)
+    {
+        var gameDir = RequireOption(opts, "game");
+        var outPath = RequireOption(opts, "out");
+        var allTerritories = opts.ContainsKey("all-territories");
+        uint? territoryId = null;
+        if (opts.TryGetValue("territory", out var territoryText))
+        {
+            if (!uint.TryParse(territoryText, out var parsedTerritory) || parsedTerritory == 0u)
+            {
+                Console.Error.WriteLine("[export-height-index] --territory must be a positive unsigned integer.");
+                return 1;
+            }
+            territoryId = parsedTerritory;
+        }
+        if (allTerritories == (territoryId is not null))
+        {
+            Console.Error.WriteLine("[export-height-index] Provide exactly one of --territory N or --all-territories.");
+            return 1;
+        }
+
+        var gameData = OpenGameData(gameDir);
+        var entries = LoadDawnEntries(gameData);
+        var targets = territoryId is { } territory
+            ? entries.Where(e => e.TerritoryId == territory).ToList()
+            : entries;
+        if (territoryId is not null && targets.Count == 0)
+        {
+            Console.Error.WriteLine($"[export-height-index] No DawnContent entry found for territory {territoryId}.");
+            return 1;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var points = new List<object>();
+        foreach (var entry in targets)
+        {
+            var levelDir = entry.BgPath.Contains('/') ? entry.BgPath[..entry.BgPath.LastIndexOf('/')] : entry.BgPath;
+            var allPlan = LoadLgbObjects(gameData, $"bg/{levelDir}/planmap.lgb")
+                .Concat(LoadLgbObjects(gameData, $"bg/{levelDir}/planevent.lgb"))
+                .ToList();
+            foreach (var entryObj in allPlan.Where(o =>
+                o.Obj.AssetType is LayerEntryType.PopRange
+                    or LayerEntryType.EventObject
+                    or LayerEntryType.MapRange
+                    or LayerEntryType.EventRange))
+            {
+                var obj = entryObj.Obj;
+                var pos = ToSys(obj.Transform.Translation);
+                if (!IsFinite(pos))
+                    continue;
+                var key = $"{entry.TerritoryId}:{pos.X:F2}:{pos.Y:F2}:{pos.Z:F2}";
+                if (!seen.Add(key))
+                    continue;
+                points.Add(new
+                {
+                    territoryId = entry.TerritoryId,
+                    x = pos.X,
+                    y = pos.Y,
+                    z = pos.Z,
+                });
+            }
+        }
+
+        var document = new
+        {
+            schemaVersion = 1,
+            points,
+        };
+        var fullOutPath = Path.GetFullPath(outPath);
+        var outDir = Path.GetDirectoryName(fullOutPath);
+        if (!string.IsNullOrEmpty(outDir))
+            Directory.CreateDirectory(outDir);
+        File.WriteAllText(
+            fullOutPath,
+            JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }),
+            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        Console.WriteLine(
+            $"[export-height-index] Wrote {points.Count} LGB height points"
+            + (territoryId is { } t ? $" for territory {t}" : " for all DawnContent territories")
+            + $" to {fullOutPath}");
+        return 0;
+    }
+
+    private static int RunExportStatusIndex(Dictionary<string, string> opts)
+    {
+        var gameDir = RequireOption(opts, "game");
+        var outPath = RequireOption(opts, "out");
+        var gameData = OpenGameData(gameDir);
+        var statusSheet = gameData.GetExcelSheet<Status>()!;
+        var ids = new List<uint>();
+        foreach (var row in statusSheet)
+        {
+            if (row.CanDispel && row.RowId != 0u)
+                ids.Add(row.RowId);
+        }
+        ids.Sort();
+
+        var fullOutPath = Path.GetFullPath(outPath);
+        var outDir = Path.GetDirectoryName(fullOutPath);
+        if (!string.IsNullOrEmpty(outDir))
+            Directory.CreateDirectory(outDir);
+        var document = new
+        {
+            schemaVersion = 1,
+            dispellableStatusIds = ids,
+        };
+        File.WriteAllText(
+            fullOutPath,
+            JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }),
+            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Console.WriteLine($"[export-status-index] Wrote {ids.Count} dispellable status IDs to {fullOutPath}");
+        return 0;
+    }
+
     internal static List<DawnEntry> LoadDawnEntries(GameData gameData)
     {
         var dawn = gameData.GetExcelSheet<DawnContent>()!;
@@ -1247,6 +1485,9 @@ public static partial class Program
         Console.WriteLine("  sync-metadata --game <ffxiv-game-dir> --data <data/duties>");
         Console.WriteLine("  extract-flows --game <ffxiv-game-dir> --data <data/duties> [--skip-territories 1040] [--report <json>]");
         Console.WriteLine("  import-trust --game <ffxiv-game-dir> --data <data/duties> --trust-dir <dir> --audit <json> [--report <json>]");
+        Console.WriteLine("  export-eobj-index --game <ffxiv-game-dir> --out <index.json> [--territory N | --all-territories]");
+        Console.WriteLine("  export-height-index --game <ffxiv-game-dir> --out <height.json> [--territory N | --all-territories]");
+        Console.WriteLine("  export-status-index --game <ffxiv-game-dir> --out <status.json>");
     }
 
     internal sealed record DawnEntry(uint RowId, uint TerritoryId, uint ContentFinderConditionId, int MinLevel, int PartySize, bool IsTrial, bool SupportsTrust, string BgPath, string ZhName);

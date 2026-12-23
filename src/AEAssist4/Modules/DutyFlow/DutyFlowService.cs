@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
@@ -190,6 +191,37 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
     /// <summary>解析当前流程 JSON 目录。</summary>
     public string? ResolveFlowsDirectoryPath() => ResolveFlowsDirectory();
+
+    /// <summary>保存迁移生成的流程草稿到当前 flows 目录；不覆盖已有文件。</summary>
+    public string SaveImportedFlow(DutyFlowDocument document, out string? error, out bool alreadyExists)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        error = null;
+        alreadyExists = false;
+        var flowsDir = ResolveFlowsDirectory();
+        if (string.IsNullOrWhiteSpace(flowsDir))
+        {
+            error = "Flows directory unresolved.";
+            return string.Empty;
+        }
+
+        Directory.CreateDirectory(flowsDir);
+        var path = Path.Combine(flowsDir, $"{document.TerritoryId}.flow.json");
+        if (File.Exists(path))
+        {
+            alreadyExists = true;
+            error = $"Flow already exists: {path}";
+            return string.Empty;
+        }
+
+        File.WriteAllBytes(
+            path,
+            JsonSerializer.SerializeToUtf8Bytes(document, DutyFlowJsonContext.Default.DutyFlowDocument));
+        if (string.Equals(_catalog.DirectoryPath, flowsDir, StringComparison.OrdinalIgnoreCase))
+            _catalog.TryReloadAtomic(out _lastReloadResult, keepLastValidOnError: true);
+        GetAvailableFlows(forceReload: true);
+        return path;
+    }
 
     /// <summary>按需扫描可用流程文件供 UI 下拉列表使用（不影响正在运行的 <see cref="_catalog"/>）。</summary>
     public IReadOnlyList<DutyFlowDocument> GetAvailableFlows(bool forceReload = false)
