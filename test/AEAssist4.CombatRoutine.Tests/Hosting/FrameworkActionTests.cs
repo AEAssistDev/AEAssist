@@ -344,7 +344,7 @@ public sealed class FrameworkActionTests
     [InlineData(true, true, false, 24, true, false, false, true, 1_800L)]
     [InlineData(true, true, false, 24, true, false, true, false, 1_800L)]
     [InlineData(true, true, false, 24, true, false, true, null, 1_800L)]
-    [InlineData(true, true, false, 24, true, false, true, true, 1_200L)]
+    [InlineData(true, true, false, 24, true, false, true, true, 699L)]
     [InlineData(true, true, false, 24, true, false, true, true, 0L)]
     public void SkipsInterruptWhenTheActionOrCastIsIneligible(bool autoInterrupt, bool enabled, bool paused,
         byte syncedLevel, bool inCombat, bool pvp, bool ready, bool? interruptible, long remainingMs)
@@ -358,6 +358,23 @@ public sealed class FrameworkActionTests
 
         Assert.Empty(Run(world, new() { IsEnabled = enabled, AutoInterrupt = autoInterrupt }, paused));
         Assert.Equal(0, world.ActionRequests);
+    }
+
+    [Fact]
+    public void InterruptsAtTheMinimumRemainingCastWindow()
+    {
+        var world = InterruptWorld(CastingEnemy(20, 700));
+        world.SetCurrentTarget(20);
+
+        var attempt = Assert.Single(Run(world, new()
+        {
+            IsEnabled = true,
+            AutoInterrupt = true,
+        }));
+
+        Assert.Equal(HeadGraze, attempt.ActualId);
+        Assert.Equal(20UL, attempt.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
     }
 
     [Fact]

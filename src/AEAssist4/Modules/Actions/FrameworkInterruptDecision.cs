@@ -13,9 +13,9 @@ internal sealed class FrameworkInterruptDecision(CombatRoutineSettings settings,
     private const uint DancerStandardStepStatusId = 1818u;
     private const uint DancerTechnicalStepStatusId = 1819u;
     private const uint DancerImprovisationStatusId = 1827u;
-    // 剩余读条不足 1.5 秒时不再尝试打断：请求会在动画锁/回包落地前随施法结束被拒绝，
-    // 白白占用 30 秒冷却并反复重试。NPC 快照已含 0.3 秒读条补偿，这里按快照剩余时长计。
-    private const long MinInterruptRemainingMs = 1_500;
+    // 剩余读条不足 0.7 秒时不再尝试打断（NPC 快照含 0.3 秒补偿，真实余量约 0.4 秒）：
+    // 提交只在动画锁结束后的 oGCD 窗口放行，再短会在请求落地前结束施法。
+    private const long MinInterruptRemainingMs = 700;
 
     private static readonly ActionCatalogKey HeadGrazeKey = new("host.action.head-graze");
     private static readonly ActionCatalogKey InterjectKey = new("host.action.interject");
