@@ -732,6 +732,233 @@ public sealed class ReplayWorldTests
         Assert.DoesNotContain(9002u, result.EntityDataIds);
     }
 
+    [Fact]
+    public void InitialUntargetableEntityDoesNotEmitTargetableChange()
+    {
+        const string encounterJson = """
+            {
+              "schedule": {
+                "lengthMs": 1000,
+                "segments": [],
+                "dotBlacklist": [],
+                "targets": [],
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1", "transitions": [ { "targetPhaseId": "p2", "priority": 2, "trigger": { "kind": "targetable-changed", "targetable": true, "entityDataId": 9001 } } ] },
+                    { "id": "p2", "transitions": [] }
+                  ]
+                }
+              }
+            }
+            """;
+        var timeline = new ReplayFightTimeline
+        {
+            DurationMs = 1_000,
+            Actors =
+            [
+                new ReplayActorTrack
+                {
+                    ActorId = 10,
+                    ObjectId = 0x100,
+                    DataId = 9001,
+                    Name = "Dormant Boss",
+                    Kind = ReplayEntityKind.Boss,
+                    MaxHp = 100_000,
+                    InitialTargetable = false,
+                },
+            ],
+        };
+
+        var result = Run(ReadSchedule(encounterJson), timeline, dropFirstCast: 0);
+
+        Assert.Equal([new ReplayWorldPhaseVisit("p1", 0, 0)], result.Visits);
+    }
+
+    [Fact]
+    public void LogTargetabilityFalseSurvivesGlobalWindowEnd()
+    {
+        const string encounterJson = """
+            {
+              "schedule": {
+                "lengthMs": 1500,
+                "segments": [
+                  { "startMs": 0, "endMs": 1000, "window": "untargetable" }
+                ],
+                "dotBlacklist": [],
+                "targets": [],
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1", "transitions": [ { "targetPhaseId": "p2", "priority": 2, "trigger": { "kind": "targetable-changed", "targetable": true, "entityDataId": 9001 } } ] },
+                    { "id": "p2", "transitions": [] }
+                  ]
+                }
+              }
+            }
+            """;
+        var timeline = new ReplayFightTimeline
+        {
+            DurationMs = 1_500,
+            Actors =
+            [
+                new ReplayActorTrack
+                {
+                    ActorId = 10,
+                    ObjectId = 0x100,
+                    DataId = 9001,
+                    Name = "Boss",
+                    Kind = ReplayEntityKind.Boss,
+                    MaxHp = 100_000,
+                },
+            ],
+            Events =
+            [
+                new ReplayTimelineEvent
+                {
+                    Sequence = 1,
+                    AtMs = 500,
+                    Kind = ReplayTimelineEventKind.TargetabilityChanged,
+                    SourceActorId = 10,
+                    TargetActorId = 10,
+                    AuxValue = 0,
+                },
+            ],
+        };
+
+        var result = Run(ReadSchedule(encounterJson), timeline, dropFirstCast: 0);
+
+        Assert.Equal([new ReplayWorldPhaseVisit("p1", 0, 0)], result.Visits);
+    }
+
+    [Fact]
+    public void SameTimeWaypointHpDoesNotOverrideLaterEventHp()
+    {
+        const string encounterJson = """
+            {
+              "schedule": {
+                "lengthMs": 1500,
+                "segments": [],
+                "dotBlacklist": [],
+                "targets": [],
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1", "transitions": [ { "targetPhaseId": "p2", "priority": 2, "trigger": { "kind": "hp-below", "hpPercent": 50, "entityDataId": 9001 } } ] },
+                    { "id": "p2", "transitions": [] }
+                  ]
+                }
+              }
+            }
+            """;
+        var timeline = new ReplayFightTimeline
+        {
+            DurationMs = 1_500,
+            Actors =
+            [
+                new ReplayActorTrack
+                {
+                    ActorId = 10,
+                    ObjectId = 0x100,
+                    DataId = 9001,
+                    Name = "Boss",
+                    Kind = ReplayEntityKind.Boss,
+                    MaxHp = 100_000,
+                    Waypoints =
+                    [
+                        new ReplayActorWaypoint(1_000, 0f, 0f, 0f, true, 80_000),
+                    ],
+                },
+            ],
+            Events =
+            [
+                new ReplayTimelineEvent
+                {
+                    Sequence = 1,
+                    AtMs = 1_000,
+                    Kind = ReplayTimelineEventKind.StatusApplied,
+                    SourceActorId = 10,
+                    TargetActorId = 10,
+                    ActionId = 1,
+                    TargetHp = 40_000,
+                    TargetMaxHp = 100_000,
+                },
+            ],
+        };
+
+        var result = Run(ReadSchedule(encounterJson), timeline, dropFirstCast: 0);
+
+        Assert.Equal(
+            [new ReplayWorldPhaseVisit("p1", 0, 0), new ReplayWorldPhaseVisit("p2", 1_000, 0)],
+            result.Visits);
+    }
+
+    [Fact]
+    public void SameTimeActorSpawnKeepsDeathEvent()
+    {
+        const string encounterJson = """
+            {
+              "schedule": {
+                "lengthMs": 1500,
+                "segments": [],
+                "dotBlacklist": [],
+                "targets": [],
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1", "transitions": [] }
+                  ]
+                }
+              }
+            }
+            """;
+        var timeline = new ReplayFightTimeline
+        {
+            DurationMs = 1_500,
+            Actors =
+            [
+                new ReplayActorTrack
+                {
+                    ActorId = 10,
+                    ObjectId = 0x100,
+                    DataId = 9001,
+                    Name = "Boss",
+                    Kind = ReplayEntityKind.Boss,
+                    MaxHp = 100_000,
+                },
+                new ReplayActorTrack
+                {
+                    ActorId = 11,
+                    ObjectId = 0x200,
+                    DataId = 9002,
+                    Name = "Add",
+                    Kind = ReplayEntityKind.Helper,
+                    MaxHp = 100_000,
+                    SpawnAtMs = 1_000,
+                },
+            ],
+            Events =
+            [
+                new ReplayTimelineEvent
+                {
+                    Sequence = 1,
+                    AtMs = 1_000,
+                    Kind = ReplayTimelineEventKind.Death,
+                    SourceActorId = 10,
+                    TargetActorId = 11,
+                },
+            ],
+        };
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Bard, Level = 100 });
+        world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress });
+        var player = new ReplayWorldPlayer(world, timeline, new FightSchedule(ReadSchedule(encounterJson)));
+        player.RunTo(1_000);
+
+        var add = Assert.Single(world.Entities.ToArray(), entity => entity.Snapshot.DataId == 9002);
+        Assert.True(add.Snapshot.IsDead);
+    }
+
     private static TimelineSchedule ReadSchedule(string json)
     {
         using var document = JsonDocument.Parse(json);

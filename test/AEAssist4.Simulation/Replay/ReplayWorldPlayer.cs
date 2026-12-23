@@ -181,8 +181,7 @@ public sealed class ReplayWorldPlayer
         {
             _world.FrameEventTimestampOverrideMs = previousOverride;
         }
-        if (replay.InitialWeatherId > 0)
-            _world.SetWeather(replay.InitialWeatherId);
+        _world.SetWeather(replay.InitialWeatherId > 0 ? replay.InitialWeatherId : (byte)1);
         var effectiveSchedule = schedule
             ?? (world.Schedule.Timeline.PhaseGraph is not null || world.Schedule.Timeline.Targets.Count > 0 ? world.Schedule : null);
         if (effectiveSchedule is not null)
@@ -294,9 +293,9 @@ public sealed class ReplayWorldPlayer
         _world.FrameEventTimestampOverrideMs = timeMs;
         try
         {
-            ApplyEventsUpTo(timeMs);
             ApplyActorTransitionsUpTo(timeMs);
             ApplyWaypointTransitionsUpTo(timeMs);
+            ApplyEventsUpTo(timeMs);
             CommitPendingState();
         }
         finally
@@ -656,7 +655,6 @@ public sealed class ReplayWorldPlayer
             var actor = _actorList[actorIndex];
             if (!actor.Present)
                 continue;
-            var actorTargetable = actor.IsTargetable && !_world.IsGlobalUntargetableWindow;
             _entityBuffer[count++] = new SimEntity(
                 new EntitySnapshot(
                     actor.ObjectId,
@@ -669,7 +667,7 @@ public sealed class ReplayWorldPlayer
                     actor.IsCasting,
                     actor.IsCasting ? actor.CastActionId : null,
                     CastRemainingMs: null,
-                    actorTargetable,
+                    actor.IsTargetable,
                     IsHostile: true,
                     actor.IsDead,
                     InCombat: true,

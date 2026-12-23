@@ -87,9 +87,6 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public long UntargetableMs => _untargetableMs;
 
-    /// <summary>当前全局窗口是否处于不可选中状态（回放提交实体时用于保留宿主窗口语义）。</summary>
-    internal bool IsGlobalUntargetableWindow => (_window & FightWindow.Untargetable) != 0;
-
     /// <summary>时间轴目标表在此刻的视图（按声明顺序）。</summary>
     public ReadOnlySpan<WorldTimelineTarget> TimelineTargets =>
         _timelineTargetViews.AsSpan(0, _timelineTargetCount);
@@ -317,7 +314,7 @@ public sealed partial class SimulatedCombatWorld
                 continue;
             if (IndexOfTimelineTarget(entity.ObjectId) >= 0)
                 continue;
-            var targetable = globalTargetable && entity.IsDead != true;
+            var targetable = _nonTimelineBaseTargetable[index] && globalTargetable && entity.IsDead != true;
             if (entity.IsTargetable == targetable)
                 continue;
             _entities[index] = _entities[index] with { Snapshot = entity with { IsTargetable = targetable } };
@@ -566,6 +563,8 @@ public sealed partial class SimulatedCombatWorld
             var snapshot = _entities[index].Snapshot;
             if (snapshot.IsTargetable == targetable)
                 return;
+            if (IndexOfTimelineTarget(objectId) < 0)
+                _nonTimelineBaseTargetable[index] = targetable;
             _entities[index] = _entities[index] with { Snapshot = snapshot with { IsTargetable = targetable } };
             return;
         }

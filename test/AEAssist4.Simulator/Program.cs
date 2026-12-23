@@ -37,7 +37,7 @@ static class Program
         {
             if (string.IsNullOrWhiteSpace(replayPath))
                 throw new ArgumentException("--replay-check requires --replay=<fight.json>.");
-            ReplayCheck.Run(ReplayInputLoader.LoadFromFflogsFiles(replayPath), schedule);
+            ReplayCheck.Run(LoadReplayFile(replayPath), schedule);
             return 0;
         }
 
@@ -66,7 +66,7 @@ static class Program
             schedule,
             acrDirectory,
             targetFolder,
-            string.IsNullOrWhiteSpace(replayPath) ? null : ReplayInputLoader.LoadFromFflogsFiles(replayPath));
+            string.IsNullOrWhiteSpace(replayPath) ? null : LoadReplayFile(replayPath));
         window.Run();
         if (smoke && !window.SmokeSucceeded)
             throw new InvalidOperationException("Simulator smoke mode exited before rendering its first frame.");
@@ -126,6 +126,12 @@ static class Program
         FightSchedules.LoadDirectory(SchedulesDirectory);
         return FightSchedules.Resolve(schedule);
     }
+
+    /// <summary>按扩展名分派回放输入：<c>.jsonl</c> 走 combat-log-v1，其余按 FFLogs 缓存加载。</summary>
+    internal static ReplayFightTimeline LoadReplayFile(string path) =>
+        string.Equals(Path.GetExtension(path), ".jsonl", StringComparison.OrdinalIgnoreCase)
+            ? ReplayInputLoader.LoadFromCombatLogFile(path)
+            : ReplayInputLoader.LoadFromFflogsFiles(path);
 
     /// <summary>读取一份 <c>*.encounter.json</c> 的 <c>schedule</c>（含阶段图）作为模拟世界时间轴。</summary>
     internal static FightSchedule LoadEncounterSchedule(string path)
