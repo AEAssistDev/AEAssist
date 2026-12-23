@@ -381,7 +381,16 @@ private void ApplyRecoveredValues()
                 var loaded = _controlLoad.Result;
                 _controlRevision = loaded.Revision;
                 RecordMigrations(Definition.Controls, loaded.Payload.Values);
+                var legacyPotion = ReadLegacyPotionSwitch(loaded);
                 Replace(_controls, Reconcile(Definition.Controls, loaded.Payload.Owner == Owner.Rotation ? loaded.Payload.Values : new Dictionary<string, StoredValue>()));
+                if (legacyPotion.Found)
+                {
+                    // 旧键已不在当前声明里，回写一次清掉残留值；否则用户之后关掉全局开关会被旧值再次顶开。
+                    _controlDirty = true;
+                    _controlStore.QueueSave(new(Owner.Rotation, Store(_controls)), ++_controlRevision);
+                }
+                if (legacyPotion.Enabled)
+                    MigrateLegacyAutoPotion();
                 MarkDeclarationsChanged();
                 _controlRecovered = true;
             }
@@ -444,6 +453,48 @@ private void ApplyRecoveredValues()
                 SyncCapsule();
             }
         }
+        // v1.4.0 把各 ACR 自带的爆发药开关并入宿主全局 AutoPotion（默认关闭）。
+        // 升级后首次读到旧存档时把旧开关状态迁过来：旧版诗人键为 auto_potion，其余职业键为 potion。
+        // 返回 Found 表示存档里存在旧键（需要回写剔除），Enabled 表示旧开关当时处于开启状态。
+        private (bool Found, bool Enabled) ReadLegacyPotionSwitch(in AtomicJsonLoadResult<ValueFile> loaded)
+        {
+            if (loaded.Recovery == AtomicJsonRecoveryKind.Defaults
+                || loaded.Payload.Owner != Owner.Rotation)
+            {
+                return default;
+            }
+
+            // 旧版诗人该开关叫 auto_potion，其余职业叫 potion；只迁移存档里明确开启过的值。
+            // 缺失旧键可能来自更新后才生成的存档，不能按旧默认值猜，否则会把新用户的全局开关顶开。
+            var key = string.Equals(Owner.Rotation.RotationId.Value, "ai.bard", StringComparison.Ordinal)
+                ? "auto_potion"
+                : "potion";
+            if (DeclaresKey(key) || !loaded.Payload.Values.TryGetValue(key, out var legacy))
+                return default;
+
+            return (true, legacy.Kind == SettingValueKind.Bool && legacy.Bool);
+        }
+
+        // 旧开关开启过就打开全局 AutoPotion；一次性标记保证用户之后手动关闭不会被其他职业的旧存档再次顶开。
+        private void MigrateLegacyAutoPotion()
+        {
+            if (_ownerService is not { } service)
+                return;
+
+            var settings = service._configuration.CombatRoutine;
+            if (settings.LegacyAutoPotionMigrated)
+                return;
+
+            settings.LegacyAutoPotionMigrated = true;
+            settings.AutoPotion = true;
+            if (service._pluginInterface is not null)
+                service._configuration.Save(service._pluginInterface);
+        }
+
+        private bool DeclaresKey(string key) =>
+            Definition.Controls.Any(control => string.Equals(control.Key, key, StringComparison.Ordinal))
+            || Definition.Settings.Any(setting => string.Equals(setting.Key, key, StringComparison.Ordinal));
+
         private void RestoreCustomHotkeys(List<CustomHotkeyDefinition>? storedCustomHotkeys, Dictionary<string, HotkeyOverride> storedOverrides)
         {
             _customHotkeys.Clear();

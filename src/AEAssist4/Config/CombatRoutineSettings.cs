@@ -89,6 +89,9 @@ public sealed class CombatRoutineSettings
     public bool AutoMitigation { get; set; }
     // 所有 ACR 共用的自动爆发药开关（默认关闭）。
     public bool AutoPotion { get; set; }
+    // 旧版各 ACR 面板自带的爆发药开关已迁入 AutoPotion 的一次性标记；
+    // 迁移过后不再让残留旧值把用户主动关闭的全局开关重新顶开。
+    public bool LegacyAutoPotionMigrated { get; set; }
     // 四人本非首领残血小怪波次自动保留长冷却爆发与持续伤害（高难、团本、首领与训练假人自动放行）。
     public bool DungeonSaveBurst { get; set; } = true;
     // 副本战斗模式覆盖：自动识别、强制日常或强制高难。
