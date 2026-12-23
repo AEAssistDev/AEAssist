@@ -4304,7 +4304,21 @@
   "evidence": [
     {
       "kind": "phase-spec",
-      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p1 -> p2 -> p3 -> p4 -> p4-end -> p5 -> p5-end -> p6 -> p7 (9 phases, 187 events).",
+      "claim": "教皇厅（门神）段 p1-door 由人工按实测回放补入：开战 0s 起算，21 条事件、5 个校时点，阶段预估 146.5s；与检查点后段（FFLogs 1076）按段合并，检查点后段阶段 ID 与偏移保持不变。",
+      "sources": [
+        "dsr-door"
+      ],
+      "metrics": {
+        "p1-door.events": 21,
+        "p1-door.syncPoints": 5,
+        "p1-door.expectedDurationMs": 146520,
+        "p1-door.minDurationMs": 144870,
+        "p1-door.maxDurationMs": 150660
+      }
+    },
+    {
+      "kind": "phase-spec",
+      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN（检查点后段）: p1 -> p2 -> p3 -> p4 -> p4-end -> p5 -> p5-end -> p6 -> p7 (9 phases, 187 events).",
       "sources": [
         "aeassist4-encounter-analysis-v1",
         "dsr"
@@ -4362,7 +4376,7 @@
     },
     {
       "kind": "phase-boundary",
-      "claim": "p1 P1 骑神托尔丹 starts at 0.0s (initial phase): 按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。",
+      "claim": "p1 P1 骑神托尔丹 starts at 0.0s (检查点起算): 按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。",
       "sources": [
         "dsr"
       ],

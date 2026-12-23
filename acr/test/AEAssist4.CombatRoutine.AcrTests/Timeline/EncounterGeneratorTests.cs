@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AEAssist4.CombatRoutine.Tests;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Validation;
@@ -69,6 +70,17 @@ public sealed class EncounterGeneratorTests
         var result = EncounterReplay.Replay(graph, oracle, fight);
         Assert.True(result.Passed, string.Join(" ", result.Actual.Select(v => $"{v.Phase}@{v.AtMs}")));
         Assert.False(EncounterReplay.Replay(graph, withoutEntity, fight).Passed);
+        Assert.Throws<FormatException>(() => EncounterReplay.Replay(graph, oracle with { InitialDataIds = [99999u] }, fight));
+    }
+
+    [Fact]
+    public void DsrReplayOraclePreseedsTheCheckpointBoss()
+    {
+        var path = Path.Combine(RepositoryRoots.Find(), "config", "timelines", "tools", "specs", "ultimate", "dsr.replay.json");
+        var oracle = EncounterAuthoringJson.Deserialize<ReplayOracle>(File.ReadAllText(path));
+        Assert.Equal([12604u], oracle.InitialDataIds);
+        Assert.Equal("p1", oracle.Boundaries[0].Phase);
+        Assert.Equal(12604u, oracle.DataIds[12604]);
     }
 
     [Fact]

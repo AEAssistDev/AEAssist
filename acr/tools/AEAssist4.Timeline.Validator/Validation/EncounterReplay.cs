@@ -5,7 +5,7 @@ using AEAssist4.Timeline.Validator.Generation.Encounter;
 
 namespace AEAssist4.Timeline.Validator.Validation;
 
-/// <summary>独立的击杀回放判据；只从日志取边界，绝不由待测轴补造事件。</summary>
+/// <summary>独立的击杀回放判据；只从日志取边界，绝不由待测轴补造事件。<see cref="InitialDataIds"/> 声明检查点重开的日志在开战时已存在的战斗实体（DataId），回放开始前按日志演员表预置。</summary>
 public sealed record ReplayOracle(int EncounterId, string[] Fights, Dictionary<long, uint> DataIds, ReplayBoundary[] Boundaries,
     string[]? Holdout = null, string[]? Confirmation = null, uint[]? InitialDataIds = null);
 
@@ -299,6 +299,13 @@ public static class EncounterReplay
             || oracle.DataIds is null)
             throw new FormatException("Invalid replay oracle or kill.");
         var actors = fight.Actors.Where(a => a.Type is "NPC" or "Boss" && a.Id > 0).ToDictionary(a => a.Id, a => a.GameId);
+        if (oracle.InitialDataIds is { Length: > 0 } initialDataIds)
+        {
+            var available = actors.Values.Select(game => oracle.DataIds.GetValueOrDefault(game)).ToHashSet();
+            foreach (var dataId in initialDataIds)
+                if (dataId == 0 || !available.Contains(dataId))
+                    throw new FormatException($"Replay oracle initial data id {dataId} is not present among fight actors.");
+        }
         var events = fight.Events.Where(e => e.Timestamp >= fight.StartTime && e.Timestamp <= fight.EndTime)
             .OrderBy(e => e.Timestamp).ToArray();
         var casts = events.Where(e => e.Type == "begincast" && actors.ContainsKey(e.SourceId ?? 0)).ToArray();
