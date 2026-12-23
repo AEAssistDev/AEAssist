@@ -13,6 +13,12 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>滑步窗口（毫秒）：读条剩余不超过该值时移动不打断咏唱。</summary>
     public const long SlidecastWindowMs = 500;
 
+    /// <summary>可选滑步窗口覆写（毫秒）；为 null 时使用默认 <see cref="SlidecastWindowMs"/>。</summary>
+    public long? SlidecastWindowOverrideMs { get; set; }
+
+    /// <summary>当前生效的滑步窗口（毫秒）。</summary>
+    public long EffectiveSlidecastWindowMs => SlidecastWindowOverrideMs ?? SlidecastWindowMs;
+
     /// <summary>读条完成后的动作硬直（毫秒，俗称读条税）。</summary>
     public const float PostCastAnimationLockMs = 100f;
 
@@ -43,6 +49,20 @@ public sealed partial class SimulatedCombatWorld
         && _player.CurrentMp >= ResourceCostOf(spec)
         && IsLevelEnoughFor(spec)
         && PreconditionsMet(spec, out _);
+
+    // 使用条件（不含复唱、读条/动画锁）：对齐真实适配器关掉 checkRecastActive/checkCastingActive 后的判定。
+    // targetSelf 只影响原生目标校验；模拟器的使用条件不包含目标校验，保留参数与真实适配器同形。
+    public bool AreUseConditionsMet(uint spellId, bool targetSelf = false)
+    {
+        _ = targetSelf;
+        return !_sourceLost
+            && !IsPlayerActionLocked
+            && TryFindSpec(spellId, out var spec)
+            && (!_player.IsMoving || EffectiveCastMs(spec) == 0)
+            && _player.CurrentMp >= ResourceCostOf(spec)
+            && IsLevelEnoughFor(spec)
+            && PreconditionsMet(spec, out _);
+    }
 
     public bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000)
     {
@@ -487,7 +507,7 @@ public sealed partial class SimulatedCombatWorld
                 gaugeEffectMask);
         }
 
-        RecordActionUsed(actionId, spec);
+        RecordActionUsed(actionId, spec, statusTarget);
         if (spec.Kind == SimulatedActionKind.Gcd)
             _weaponUseCount++;
         ActionRequests++;
@@ -573,4 +593,3 @@ public sealed partial class SimulatedCombatWorld
         EmitFrameEvent(CombatEventKind.ActionEffect, _player.ObjectId, actionId, statusTarget);
     }
 }
-

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Mechanics;
@@ -165,6 +166,66 @@ public readonly struct TrajectorySample
     public bool IsCompleted { get; init; }
 }
 
+/// <summary>随机多分支机制（S2）的单个分支安全区描述（零分配纯值类型）。</summary>
+public readonly struct BranchSafeRegion
+{
+    /// <summary>分支标识（0..7，对应 <c>ActiveBranchMask</c> 位序号）。</summary>
+    public byte BranchId { get; init; }
+    /// <summary>该分支是否包含有效安全区。</summary>
+    public bool IsValid { get; init; }
+    /// <summary>该分支允许用于抵消位移的滑步次数预算 K_b（0 默认视作 1）。</summary>
+    public byte SlidecastAllowanceSteps { get; init; }
+    /// <summary>安全区中心 XZ（X, Z）。</summary>
+    public Vector2 SafeCenterXZ { get; init; }
+    /// <summary>安全区外半径（雅尔姆；0 且内半径为 0 表示点安全锚点）。</summary>
+    public float SafeRadiusYalms { get; init; }
+    /// <summary>安全区内半径（雅尔姆；用于月环/外环安全带）。</summary>
+    public float InnerRadiusYalms { get; init; }
+    /// <summary>分支先验概率权重（未归一化时按活跃分支自动归一化）。</summary>
+    public float Probability { get; init; }
+    /// <summary>距该分支结算判定的剩余秒数（0 表示未指定）。</summary>
+    public float ResolveInSec { get; init; }
+    /// <summary>该分支估算所需瞬发 GCD 当量（0 表示按位移自动推算）。</summary>
+    public float EstimatedInstantGcds { get; init; }
+
+    /// <summary>计算点 <paramref name="p"/> 到该安全区的欧氏距离（区域内返回 0）。</summary>
+    public float DistanceToSafeRegion(Vector2 p)
+    {
+        var d = Vector2.Distance(p, SafeCenterXZ);
+        if (InnerRadiusYalms > 0f && d < InnerRadiusYalms)
+            return InnerRadiusYalms - d;
+        if (SafeRadiusYalms > 0f && d > SafeRadiusYalms)
+            return d - SafeRadiusYalms;
+        if (SafeRadiusYalms <= 0f && InnerRadiusYalms <= 0f)
+            return d;
+        return 0f;
+    }
+
+    /// <summary>将点 <paramref name="p"/> 投影到该安全区内或边界上的最近点。</summary>
+    public Vector2 ProjectToSafeRegion(Vector2 p)
+    {
+        var delta = p - SafeCenterXZ;
+        var len = delta.Length();
+        if (len <= 1e-5f)
+            return InnerRadiusYalms > 0f ? SafeCenterXZ + new Vector2(InnerRadiusYalms, 0f) : SafeCenterXZ;
+        var dir = delta / len;
+        if (InnerRadiusYalms > 0f && len < InnerRadiusYalms)
+            return SafeCenterXZ + (dir * InnerRadiusYalms);
+        if (SafeRadiusYalms > 0f && len > SafeRadiusYalms)
+            return SafeCenterXZ + (dir * SafeRadiusYalms);
+        if (SafeRadiusYalms <= 0f && InnerRadiusYalms <= 0f)
+            return SafeCenterXZ;
+        return p;
+    }
+}
+
+/// <summary>定长 8 分支安全区内联缓冲（零堆分配）。</summary>
+[InlineArray(8)]
+public struct BranchSafeRegionBuffer8
+{
+    private BranchSafeRegion _element0;
+}
+
 /// <summary>预分配后台战术求解输入槽（支持计算边沿抢占指纹）。</summary>
 public sealed class TacticalInputSlot
 {
@@ -174,6 +235,8 @@ public sealed class TacticalInputSlot
     public const int MaxHazards = 64;
     /// <summary>最大禁止弧数。</summary>
     public const int MaxForbiddenArcs = 8;
+    /// <summary>最大随机分支安全区数。</summary>
+    public const int MaxBranches = 8;
 
     /// <summary>战斗/阶段纪元号。</summary>
     public ulong Epoch;
@@ -213,6 +276,12 @@ public sealed class TacticalInputSlot
     public bool HasObservedAntiKnockbackImmunity;
     /// <summary>防击退免疫剩余秒数。</summary>
     public float AntiKnockbackImmunityRemainingSec;
+    /// <summary>当前有效 GCD 时长（秒）。</summary>
+    public float EffectiveGcdSec = 2.5f;
+    /// <summary>是否存在活跃己方黑魔纹。</summary>
+    public bool HasActiveLeyLines;
+    /// <summary>活跃己方黑魔纹圆心坐标（X, Z）。</summary>
+    public Vector2 ActiveLeyLinesCenterXZ;
     /// <summary>当前目标规约。</summary>
     public GoalSpec Goal;
     /// <summary>延迟预算模型。</summary>
@@ -235,6 +304,12 @@ public sealed class TacticalInputSlot
     public readonly ForbiddenFacingArc[] ForbiddenArcs = new ForbiddenFacingArc[MaxForbiddenArcs];
     /// <summary>有效禁止弧数。</summary>
     public int ForbiddenArcCount;
+    /// <summary>随机分支安全区定长内联缓冲（最多 8 个）。</summary>
+    public BranchSafeRegionBuffer8 BranchRegions;
+    /// <summary>当前未排除的随机分支位掩码（bit b 对应 branch b）。</summary>
+    public byte ActiveBranchMask;
+    /// <summary>已坍缩锁定的分支 ID（无锁定时为 0）。</summary>
+    public byte ResolvedBranchId;
 
     /// <summary>
     /// 计算拓扑/危险增删/纪元/队友存活状态边沿指纹（FNV-1a 64 位，零堆分配）。
@@ -260,6 +335,8 @@ public sealed class TacticalInputSlot
             if (Allies[i].IsAlive) aliveMask |= 1UL << i;
         }
         h = (h ^ aliveMask) * prime;
+        h = (h ^ ActiveBranchMask) * prime;
+        h = (h ^ ResolvedBranchId) * prime;
         return h == 0UL ? 1UL : h;
     }
 
@@ -272,10 +349,12 @@ public sealed class TacticalInputSlot
         SelfPositionXZ = Vector2.Zero; SelfVelocityXZ = Vector2.Zero; SelfFacingRad = 0f; MoveSpeedYalmsPerSec = 6.0f;
         IsCasting = false; RemainingCastSec = 0f; SlidecastWindowActive = false;
         HasObservedAntiKnockbackImmunity = false; AntiKnockbackImmunityRemainingSec = 0f;
+        EffectiveGcdSec = 2.5f; HasActiveLeyLines = false; ActiveLeyLinesCenterXZ = Vector2.Zero;
         Goal = GoalSpec.None(); LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
         ArenaSummary = new TacticalArenaSummary { Arena = ArenaBounds.CreateUnbounded() };
         StillnessWindow = default;
         AllyCount = 0; HazardCount = 0; ForbiddenArcCount = 0;
+        BranchRegions = default; ActiveBranchMask = 0; ResolvedBranchId = 0;
     }
 
     /// <summary>转换为单帧 <see cref="SolverPlayerState"/>。</summary>
@@ -285,7 +364,10 @@ public sealed class TacticalInputSlot
         MoveSpeedYalmsPerSec = MoveSpeedYalmsPerSec > 0.1f ? MoveSpeedYalmsPerSec : 6.0f,
         IsCasting = IsCasting, RemainingCastSec = RemainingCastSec, SlidecastWindowActive = SlidecastWindowActive,
         HasObservedAntiKnockbackImmunity = HasObservedAntiKnockbackImmunity,
-        AntiKnockbackImmunityRemainingSec = AntiKnockbackImmunityRemainingSec
+        AntiKnockbackImmunityRemainingSec = AntiKnockbackImmunityRemainingSec,
+        EffectiveGcdSec = EffectiveGcdSec > 0.1f ? EffectiveGcdSec : 2.5f,
+        HasActiveLeyLines = HasActiveLeyLines,
+        ActiveLeyLinesCenterXZ = ActiveLeyLinesCenterXZ
     };
 }
 
@@ -296,6 +378,8 @@ public sealed class CommittedTrajectoryPlan
     public const int MaxSegments = 32;
     /// <summary>最大禁止弧数。</summary>
     public const int MaxForbiddenArcs = 8;
+    /// <summary>最大诊断走廊中心点数。</summary>
+    public const int MaxCorridorCenters = 64;
 
     /// <summary>轨迹段数组。</summary>
     public readonly TrajectorySegment[] Segments = new TrajectorySegment[MaxSegments];
@@ -305,6 +389,60 @@ public sealed class CommittedTrajectoryPlan
     public readonly ForbiddenFacingArc[] ForbiddenArcs = new ForbiddenFacingArc[MaxForbiddenArcs];
     /// <summary>有效禁止弧数。</summary>
     public int ForbiddenArcCount;
+    /// <summary>诊断用 L1 SIPP 走廊单元中心缓冲。</summary>
+    public readonly Vector2[] CorridorCenters = new Vector2[MaxCorridorCenters];
+    /// <summary>有效走廊单元中心数。</summary>
+    public int CorridorCenterCount;
+    /// <summary>最终目标安全点 XZ。</summary>
+    public Vector2 TargetPointXZ;
+    /// <summary>首步航点 XZ。</summary>
+    public Vector2 NextWaypointXZ;
+    /// <summary>是否包含 SIPP 原地等待。</summary>
+    public bool HasSippWait;
+    /// <summary>SIPP 等待点 XZ。</summary>
+    public Vector2 WaitPointXZ;
+    /// <summary>SIPP 等待秒数。</summary>
+    public float WaitDurationSec;
+    /// <summary>目标点最小危险 SDF。</summary>
+    public float TargetMinHazardSdf;
+    /// <summary>评估候选点数。</summary>
+    public int EvaluatedCandidates;
+    /// <summary>展开 SIPP 节点数。</summary>
+    public int ExpandedSippNodes;
+    /// <summary>窄缝重搜次数。</summary>
+    public int NarrowGapRetries;
+    /// <summary>是否需要移动。</summary>
+    public bool NeedsMove;
+    /// <summary>几何规划层是否需要位移。</summary>
+    public bool PlanNeedsMove;
+    /// <summary>当前帧是否允许立即开始物理移动。</summary>
+    public bool MovePermittedNow;
+    /// <summary>读条职业 4 态机动档位。</summary>
+    public CasterMovementRegime Regime;
+    /// <summary>已规划的滑步棘轮步数。</summary>
+    public byte SlidecastStepsPlanned;
+    /// <summary>距必须移动的宽裕秒数。</summary>
+    public float TimeUntilMandatoryMoveSec = float.PositiveInfinity;
+    /// <summary>距快照死线的宽裕秒数。</summary>
+    public float SlackToDeadlineSec = float.PositiveInfinity;
+    /// <summary>完成目标所需位移距离（yalms）。</summary>
+    public float RequiredMoveDistanceYalms;
+    /// <summary>推荐滑步方向。</summary>
+    public Vector2 PreferredSlidecastDir;
+    /// <summary>目标点是否保持在黑魔纹圆盘内。</summary>
+    public bool StayedInLeyLines;
+    /// <summary>是否存在有效随机分支先验。</summary>
+    public bool HasStochasticPrior;
+    /// <summary>未来随机窗强制走位概率。</summary>
+    public float StochasticMoveProb;
+    /// <summary>未来随机窗 P95 强制位移距离（yalms）。</summary>
+    public float StochasticMoveDistanceP95Yalms;
+    /// <summary>未来随机窗 CVaR-20% 瞬发 GCD 当量需求。</summary>
+    public float StochasticMoveDemandCvarGcds;
+    /// <summary>黑魔纹 20s 驻留概率。</summary>
+    public float StochasticLeyLinesDwellProb;
+    /// <summary>未来随机窗均值瞬发 GCD 当量需求。</summary>
+    public float ExpectedInstantDemandMeanGcds;
     /// <summary>特殊模式标记位。</summary>
     public TacticalSpecialModeFlags SpecialModeFlags;
     /// <summary>静止时间窗。</summary>
@@ -337,7 +475,27 @@ public sealed class CommittedTrajectoryPlan
     /// <summary>清空本槽。</summary>
     public void Clear()
     {
-        SegmentCount = 0; ForbiddenArcCount = 0; SpecialModeFlags = TacticalSpecialModeFlags.None;
+        SegmentCount = 0; ForbiddenArcCount = 0; CorridorCenterCount = 0;
+        TargetPointXZ = Vector2.Zero; NextWaypointXZ = Vector2.Zero;
+        HasSippWait = false; WaitPointXZ = Vector2.Zero; WaitDurationSec = 0f;
+        TargetMinHazardSdf = 0f; EvaluatedCandidates = 0; ExpandedSippNodes = 0; NarrowGapRetries = 0;
+        NeedsMove = false;
+        PlanNeedsMove = false;
+        MovePermittedNow = false;
+        Regime = CasterMovementRegime.TurretHold;
+        SlidecastStepsPlanned = 0;
+        TimeUntilMandatoryMoveSec = float.PositiveInfinity;
+        SlackToDeadlineSec = float.PositiveInfinity;
+        RequiredMoveDistanceYalms = 0f;
+        PreferredSlidecastDir = Vector2.Zero;
+        StayedInLeyLines = false;
+        HasStochasticPrior = false;
+        StochasticMoveProb = 0f;
+        StochasticMoveDistanceP95Yalms = 0f;
+        StochasticMoveDemandCvarGcds = 0f;
+        StochasticLeyLinesDwellProb = 0f;
+        ExpectedInstantDemandMeanGcds = 0f;
+        SpecialModeFlags = TacticalSpecialModeFlags.None;
         StillnessWindow = default; Tier = SolveTier.None; WantAntiKnockback = false; WantSprint = false;
         MustInterruptCast = false; SolvedAtSec = 0f; CommitAtSec = 0f; Epoch = 0; Generation = 0;
         InputSampledAtMs = 0; SolveDurationMicroseconds = 0; WasPreempted = false; IsValid = false;
@@ -350,6 +508,28 @@ public sealed class CommittedTrajectoryPlan
         if (SegmentCount > 0) Array.Copy(source.Segments, Segments, SegmentCount);
         ForbiddenArcCount = Math.Clamp(source.ForbiddenArcCount, 0, MaxForbiddenArcs);
         if (ForbiddenArcCount > 0) Array.Copy(source.ForbiddenArcs, ForbiddenArcs, ForbiddenArcCount);
+        CorridorCenterCount = Math.Clamp(source.CorridorCenterCount, 0, MaxCorridorCenters);
+        if (CorridorCenterCount > 0) Array.Copy(source.CorridorCenters, CorridorCenters, CorridorCenterCount);
+        TargetPointXZ = source.TargetPointXZ; NextWaypointXZ = source.NextWaypointXZ;
+        HasSippWait = source.HasSippWait; WaitPointXZ = source.WaitPointXZ; WaitDurationSec = source.WaitDurationSec;
+        TargetMinHazardSdf = source.TargetMinHazardSdf; EvaluatedCandidates = source.EvaluatedCandidates;
+        ExpandedSippNodes = source.ExpandedSippNodes; NarrowGapRetries = source.NarrowGapRetries;
+        NeedsMove = source.NeedsMove;
+        PlanNeedsMove = source.PlanNeedsMove;
+        MovePermittedNow = source.MovePermittedNow;
+        Regime = source.Regime;
+        SlidecastStepsPlanned = source.SlidecastStepsPlanned;
+        TimeUntilMandatoryMoveSec = source.TimeUntilMandatoryMoveSec;
+        SlackToDeadlineSec = source.SlackToDeadlineSec;
+        RequiredMoveDistanceYalms = source.RequiredMoveDistanceYalms;
+        PreferredSlidecastDir = source.PreferredSlidecastDir;
+        StayedInLeyLines = source.StayedInLeyLines;
+        HasStochasticPrior = source.HasStochasticPrior;
+        StochasticMoveProb = source.StochasticMoveProb;
+        StochasticMoveDistanceP95Yalms = source.StochasticMoveDistanceP95Yalms;
+        StochasticMoveDemandCvarGcds = source.StochasticMoveDemandCvarGcds;
+        StochasticLeyLinesDwellProb = source.StochasticLeyLinesDwellProb;
+        ExpectedInstantDemandMeanGcds = source.ExpectedInstantDemandMeanGcds;
         SpecialModeFlags = source.SpecialModeFlags; StillnessWindow = source.StillnessWindow;
         Tier = source.Tier; WantAntiKnockback = source.WantAntiKnockback; WantSprint = source.WantSprint;
         MustInterruptCast = source.MustInterruptCast; SolvedAtSec = source.SolvedAtSec; CommitAtSec = source.CommitAtSec;

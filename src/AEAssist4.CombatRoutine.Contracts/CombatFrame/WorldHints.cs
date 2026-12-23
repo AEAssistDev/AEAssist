@@ -56,4 +56,10 @@ public readonly record struct WorldHints
 
     /// <summary>后跳位移是否安全；未提供判定时为 null。</summary>
     public bool? IsBackdashSafe { get; init; }
+
+    /// <summary>读条职业机动与空间提示（默认值 <c>default</c> 的 <see cref="CasterMobilityHints.IsAvailable"/> 为 false，安全降级）。</summary>
+    public CasterMobilityHints CasterMobility { get; init; }
+
+    /// <summary>多段移动计划与可选中前瞻意图（默认值 <c>default</c> 的 <see cref="MovementPlanIntent.IsAvailable"/> 为 false，安全降级）。</summary>
+    public MovementPlanIntent MovementPlan { get; init; }
 }

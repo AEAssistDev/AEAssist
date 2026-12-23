@@ -51,6 +51,8 @@ public readonly struct RealtimeGuardInput
     public WalkableDomain WalkableDomain { get; init; }
     /// <summary>当前目标规约。</summary>
     public GoalSpec Goal { get; init; }
+    /// <summary>是否启用读条职业炮台模式（护栏回退时保留 4 态读条门控）。</summary>
+    public bool TurretModeEnabled { get; init; }
 }
 
 /// <summary>同步实时护栏单帧输出。</summary>
@@ -170,7 +172,7 @@ public sealed class SyncRealtimeGuard
         if (!_hasActivePlan || !_activePlan.EvaluateAt(input.NowSec, out var sample))
         {
             if (selfUnsafe || lateMismatch)
-                return BuildReflex(in input, frameHazards, lateMismatch ? RealtimeGuardReason.LateCommitMismatch : RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing);
+                return BuildReflex(in input, frameHazards, lateMismatch ? RealtimeGuardReason.LateCommitMismatch : RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
 
             return new RealtimeGuardDecision
             {
@@ -183,11 +185,11 @@ public sealed class SyncRealtimeGuard
         var stalenessMs = Math.Max(0L, input.SampledAtMs - _activePlan.InputSampledAtMs);
         var err = Vector2.Distance(input.SelfPositionXZ, sample.PositionXZ);
         if (stalenessMs > MaxAllowedStalenessMs)
-            return BuildReflex(in input, frameHazards, RealtimeGuardReason.PlanStaleFallback, gazeActive, gazeFacing);
+            return BuildReflex(in input, frameHazards, RealtimeGuardReason.PlanStaleFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
         if (err > MaxTrackingDeviationYalms)
-            return BuildReflex(in input, frameHazards, RealtimeGuardReason.TrackingDeviationFallback, gazeActive, gazeFacing);
+            return BuildReflex(in input, frameHazards, RealtimeGuardReason.TrackingDeviationFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
         if (selfUnsafe)
-            return BuildReflex(in input, frameHazards, RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing);
+            return BuildReflex(in input, frameHazards, RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
 
         var needsMove = !sample.IsWaiting && Vector2.Distance(input.SelfPositionXZ, sample.PositionXZ) > 0.25f;
         return new RealtimeGuardDecision
@@ -254,25 +256,50 @@ public sealed class SyncRealtimeGuard
         return true;
     }
 
-    private RealtimeGuardDecision BuildReflex(in RealtimeGuardInput input, ReadOnlySpan<HazardPrimitive> hazards, RealtimeGuardReason reason, bool gazeActive, float gazeFacing)
+    private RealtimeGuardDecision BuildReflex(in RealtimeGuardInput input, ReadOnlySpan<HazardPrimitive> hazards, RealtimeGuardReason reason, bool gazeActive, float gazeFacing, bool turretModeEnabled = false)
     {
         var ps = new SolverPlayerState { Position = input.SelfPositionXZ, MoveSpeedYalmsPerSec = input.MoveSpeedYalmsPerSec > 0.1f ? input.MoveSpeedYalmsPerSec : 6.0f, IsCasting = input.IsCasting, RemainingCastSec = input.RemainingCastSec, SlidecastWindowActive = input.SlidecastWindowActive };
-        var cfg = SolverConfig.Default with { SafetyMarginYalms = input.LatencyBudget.SpatialMarginYalms, SnapshotCushionSec = input.LatencyBudget.ComputeExitMarginSec(true), MaxSippExpandedNodes = 256, MaxNarrowGapRetries = 1 };
+        var cfg = (turretModeEnabled ? SolverConfig.CasterTurret : SolverConfig.Default) with { SafetyMarginYalms = input.LatencyBudget.SpatialMarginYalms, SnapshotCushionSec = input.LatencyBudget.ComputeExitMarginSec(true), MaxSippExpandedNodes = 256, MaxNarrowGapRetries = 1 };
         var domain = input.WalkableDomain;
         var goal = input.Goal;
         var res = _reflexSolver.Solve(_reflexWorkspace, in domain, hazards, in goal, in ps, input.NowSec, in cfg);
         var tgt = res.NeedsMove ? res.NextWaypoint : input.SelfPositionXZ;
         var delta = tgt - input.SelfPositionXZ;
         var len = delta.Length();
+        var forceCancelCast = res.MustInterruptCast;
+        if (forceCancelCast && input.SlidecastWindowActive
+            && HasSafeSlidecastExitMargin(hazards, input.SelfPositionXZ, res.TargetPoint, ps.MoveSpeedYalmsPerSec, input.NowSec, input.LatencyBudget))
+        {
+            forceCancelCast = false;
+        }
         return new RealtimeGuardDecision
         {
             Reason = reason, NeedsMove = res.NeedsMove, TargetPointXZ = tgt,
             DesiredVelocityXZ = res.NeedsMove && len > 1e-4f ? (delta / len) * ps.MoveSpeedYalmsPerSec : Vector2.Zero,
             HasFacingLock = gazeActive, LockedFacingRad = gazeActive ? gazeFacing : input.SelfFacingRad,
-            SuppressTargetFacingActions = gazeActive, ForceCancelCast = res.MustInterruptCast,
+            SuppressTargetFacingActions = gazeActive, ForceCancelCast = forceCancelCast,
             StopAutoAttack = gazeActive, GuardFallbackActive = true, RequestReplan = true,
             WantSprint = res.WantSprint, WantAntiKnockback = res.WantAntiKnockback
         };
+    }
+
+    private static bool HasSafeSlidecastExitMargin(ReadOnlySpan<HazardPrimitive> hazards, Vector2 selfPos, Vector2 targetPos, float speed, float nowSec, in LatencyBudgetModel budget)
+    {
+        var earliestThreat = float.PositiveInfinity;
+        for (var i = 0; i < hazards.Length; i++)
+        {
+            ref readonly var h = ref hazards[i];
+            if (h.DangerWeight <= 0f || h.EndSec <= nowSec) continue;
+            var evalSec = MathF.Max(nowSec, h.StartSec);
+            if (h.SignedDistanceAt(selfPos, evalSec) < budget.SpatialMarginYalms && h.StartSec < earliestThreat)
+                earliestThreat = h.StartSec;
+        }
+        if (!float.IsFinite(earliestThreat))
+            return true;
+        var dist = Vector2.Distance(selfPos, targetPos);
+        var effectiveSpeed = speed > 0.1f ? speed : 6.0f;
+        var cushion = budget.ComputeExitMarginSec(true);
+        return (dist / effectiveSpeed) + cushion <= earliestThreat - nowSec;
     }
 
     private static bool HasImminentHazardViolation(ReadOnlySpan<HazardPrimitive> hazards, Vector2 pos, float nowSec, in LatencyBudgetModel budget)

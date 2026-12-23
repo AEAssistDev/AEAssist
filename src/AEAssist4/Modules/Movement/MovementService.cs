@@ -1,8 +1,10 @@
+using System.Numerics;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Movement;
@@ -14,16 +16,20 @@ namespace AEAssist4.Movement;
 [Service]
 public sealed class MovementService : IFrameworkUpdate, IDisposable
 {
+    private const long SlidecastWindowMaxMs = 450L;
+
     private readonly Configuration _configuration;
     private readonly MovementArbiter _arbiter;
     private readonly RollingPatchSampler _patchSampler;
     private readonly IMicroMovementSource _micro;
     private readonly IMacroMovementSource _macro;
     private readonly IMemApiDuty _duty;
-    private readonly IMemApiNavigation _navigation;
+    private readonly MacroNavexController _macroController;
     private readonly IObjectTable _objectTable;
     private readonly IClock _clock;
+    private readonly IMemApiAction? _actions;
     private bool _wasActive;
+    private bool _wasControllingMovement;
     private bool _disposed;
 
     /// <summary>构造统一运动驱动服务。</summary>
@@ -34,9 +40,10 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         IMicroMovementSource micro,
         IMacroMovementSource macro,
         IMemApiDuty duty,
-        IMemApiNavigation navigation,
+        MacroNavexController macroController,
         IObjectTable objectTable,
-        IClock clock)
+        IClock clock,
+        IMemApiAction? actions = null)
     {
         _configuration = configuration;
         _arbiter = arbiter;
@@ -44,9 +51,10 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _micro = micro;
         _macro = macro;
         _duty = duty;
-        _navigation = navigation;
+        _macroController = macroController;
         _objectTable = objectTable;
         _clock = clock;
+        _actions = actions;
     }
 
     /// <inheritdoc />
@@ -58,7 +66,13 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         if (_disposed)
             return;
 
-        var active = (_configuration.DutyFlow.Enabled || _configuration.Mechanics.Enabled)
+        var controlMove = _configuration.Mechanics.Enabled && _configuration.Mechanics.ControlMovement;
+        var dutyFlowActive = _configuration.DutyFlow.Enabled;
+        if (_wasControllingMovement && !controlMove)
+            _arbiter.ReleaseMicroOwnership();
+        _wasControllingMovement = controlMove;
+
+        var active = (dutyFlowActive || controlMove)
             && !_configuration.ShouldDisableInPvp(_duty.IsPvP());
         if (!active || _objectTable.LocalPlayer is not { } player)
         {
@@ -68,14 +82,43 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
 
         _wasActive = true;
         _arbiter.ArrivalDeadbandYalms = _configuration.Mechanics.Coop.ArrivalDeadbandYalms;
-        var micro = _configuration.Mechanics.Enabled ? _micro.LatestMicroRequest : MicroMovementRequest.None;
-        var macro = _configuration.DutyFlow.Enabled ? _macro.LatestMacroRequest : MacroMovementRequest.None;
+        var micro = controlMove ? _micro.LatestMicroRequest : MicroMovementRequest.None;
+        var macro = dutyFlowActive ? _macro.LatestMacroRequest : MacroMovementRequest.None;
         var nowSec = _clock.ElapsedMs / 1000f;
 
-        if (macro.IsActive)
-            _patchSampler.UpdateFrame(player.Position, nowSec, activeNavexPlanId: _navigation.CurrentPlanId);
+        var isCastingOutsideSlidecast = IsCastingOutsideSlidecast(player);
+        var gcdRemainingMs = _actions?.GetRemainingGCDMs() ?? float.PositiveInfinity;
+        _arbiter.Update(player.Position, in micro, in macro, nowSec, isCastingOutsideSlidecast, gcdRemainingMs);
 
-        _arbiter.Update(player.Position, in micro, in macro, nowSec);
+        if (macro.IsActive && _configuration.Mechanics.ComputeIsEffectivelyActive())
+        {
+            Span<Vector2> waypointsXZ = stackalloc Vector2[64];
+            var wpCount = _macroController.CopyActiveWaypointsXZ(waypointsXZ);
+            _patchSampler.UpdateFrame(player.Position, nowSec, activeWaypointsXZ: waypointsXZ[..wpCount]);
+        }
+    }
+
+    private bool IsCastingOutsideSlidecast(IPlayerCharacter player)
+    {
+        var liveCast = _actions?.ReadCurrentCast();
+        if (liveCast is { IsMountOrEventItem: true })
+            return false;
+
+        var isCasting = liveCast is { ActionId: > 0 } || player.IsCasting;
+        if (!isCasting)
+            return false;
+
+        var totalSec = player.TotalCastTime;
+        var currentSec = player.CurrentCastTime;
+        if (float.IsFinite(totalSec) && totalSec > 0f && float.IsFinite(currentSec) && currentSec >= 0f)
+        {
+            var remainingMs = (long)MathF.Ceiling(MathF.Max(0f, totalSec - currentSec) * 1000f);
+            return remainingMs > SlidecastWindowMaxMs;
+        }
+
+        // Cast started on the action manager before object cast-time fields populated:
+        // conservatively treat as outside slidecast so movement never cancels a fresh cast.
+        return true;
     }
 
     /// <inheritdoc />
@@ -94,6 +137,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             return;
 
         _wasActive = false;
+        _wasControllingMovement = false;
         _arbiter.Reset();
     }
 }
