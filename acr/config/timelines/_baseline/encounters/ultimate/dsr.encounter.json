@@ -13,7 +13,7 @@
   "zone": 59,
   "patch": "6.1",
   "schedule": {
-    "lengthMs": 1121000,
+    "lengthMs": 1276000,
     "segments": [],
     "dotBlacklist": [],
     "targets": [
@@ -241,8 +241,364 @@
       }
     ],
     "phaseGraph": {
-      "initialPhaseId": "p1",
+      "initialPhaseId": "p1-door",
       "phases": [
+        {
+          "id": "p1-door",
+          "name": "P1 教皇厅（门神）",
+          "nameI18n": {
+            "zh-CN": "P1 教皇厅（门神）",
+            "en": "P1 The Vault (Door Boss)"
+          },
+          "expectedDurationMs": 155000,
+          "events": [
+            {
+              "id": "p1-door_25300_1",
+              "offsetMs": 5460,
+              "actionId": 25300,
+              "name": "至圣",
+              "nameI18n": {
+                "zh-CN": "至圣",
+                "en": "Holiest of Holy"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25306_1",
+              "offsetMs": 17560,
+              "actionId": 25306,
+              "name": "无维空间",
+              "nameI18n": {
+                "zh-CN": "无维空间",
+                "en": "Empty Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25307_1",
+              "offsetMs": 17560,
+              "actionId": 25307,
+              "name": "全维空间",
+              "nameI18n": {
+                "zh-CN": "全维空间",
+                "en": "Full Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p1-door_25309_1",
+              "offsetMs": 22660,
+              "actionId": 25309,
+              "name": "苍穹炽焰",
+              "nameI18n": {
+                "zh-CN": "苍穹炽焰"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25302_1",
+              "offsetMs": 38060,
+              "actionId": 25302,
+              "name": "多维空间斩",
+              "nameI18n": {
+                "zh-CN": "多维空间斩"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25308_1",
+              "offsetMs": 55160,
+              "actionId": 25308,
+              "name": "坚定信仰",
+              "nameI18n": {
+                "zh-CN": "坚定信仰",
+                "en": "Faith Unmoving"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Knockback",
+              "damageType": "Physical",
+              "severity": "Medium",
+              "tags": [
+                "knockback-immune-valid"
+              ]
+            },
+            {
+              "id": "p1-door_25300_2",
+              "offsetMs": 56160,
+              "actionId": 25300,
+              "name": "至圣",
+              "nameI18n": {
+                "zh-CN": "至圣",
+                "en": "Holiest of Holy"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25295_1",
+              "offsetMs": 63760,
+              "actionId": 25295,
+              "name": "明光散裂",
+              "nameI18n": {
+                "zh-CN": "明光散裂"
+              },
+              "castMs": 1000,
+              "impactOffsetMs": 965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25296_1",
+              "offsetMs": 71260,
+              "actionId": 25296,
+              "name": "至圣祥光",
+              "nameI18n": {
+                "zh-CN": "至圣祥光"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25310_1",
+              "offsetMs": 80260,
+              "actionId": 25310,
+              "name": "天火",
+              "nameI18n": {
+                "zh-CN": "天火"
+              },
+              "castMs": 7000,
+              "impactOffsetMs": 6965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25308_2",
+              "offsetMs": 81360,
+              "actionId": 25308,
+              "name": "坚定信仰",
+              "nameI18n": {
+                "zh-CN": "坚定信仰",
+                "en": "Faith Unmoving"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Knockback",
+              "damageType": "Physical",
+              "severity": "Medium",
+              "tags": [
+                "knockback-immune-valid"
+              ]
+            },
+            {
+              "id": "p1-door_25296_2",
+              "offsetMs": 89460,
+              "actionId": 25296,
+              "name": "至圣祥光",
+              "nameI18n": {
+                "zh-CN": "至圣祥光"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25300_3",
+              "offsetMs": 97660,
+              "actionId": 25300,
+              "name": "至圣",
+              "nameI18n": {
+                "zh-CN": "至圣",
+                "en": "Holiest of Holy"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25306_2",
+              "offsetMs": 98460,
+              "actionId": 25306,
+              "name": "无维空间",
+              "nameI18n": {
+                "zh-CN": "无维空间",
+                "en": "Empty Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25307_2",
+              "offsetMs": 98460,
+              "actionId": 25307,
+              "name": "全维空间",
+              "nameI18n": {
+                "zh-CN": "全维空间",
+                "en": "Full Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p1-door_25314_1",
+              "offsetMs": 107160,
+              "actionId": 25314,
+              "name": "战女神之枪",
+              "nameI18n": {
+                "zh-CN": "战女神之枪",
+                "en": "Spear of the Fury"
+              },
+              "castMs": 10000,
+              "impactOffsetMs": 9965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1-door_25316_1",
+              "offsetMs": 107660,
+              "actionId": 25316,
+              "name": "纯洁心灵",
+              "nameI18n": {
+                "zh-CN": "纯洁心灵",
+                "en": "Pure of Heart"
+              },
+              "castMs": 35500,
+              "impactOffsetMs": 35465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1-door_25370_1",
+              "offsetMs": 128460,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25370_2",
+              "offsetMs": 133660,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25370_3",
+              "offsetMs": 138560,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25370_4",
+              "offsetMs": 143560,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            }
+          ],
+          "transitions": [
+            {
+              "targetPhaseId": "p1",
+              "priority": 2,
+              "entryOffsetMs": 15366,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25541,
+                "occurrence": 1
+              }
+            },
+            {
+              "targetPhaseId": "p1",
+              "priority": 0,
+              "entryOffsetMs": 26698,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25555,
+                "occurrence": 1
+              }
+            },
+            {
+              "targetPhaseId": "p1",
+              "priority": 0,
+              "entryOffsetMs": 52244,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25567,
+                "occurrence": 1
+              }
+            }
+          ]
+        },
         {
           "id": "p1",
           "name": "P1 骑神托尔丹",
