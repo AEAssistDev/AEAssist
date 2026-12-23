@@ -77,6 +77,9 @@ public sealed class CombatScheduler
     private bool _settleDeliver;
     private bool _settleHoldCasts;
     private bool _acrDeclaresSwiftcast;
+    private bool _stopFlushNeedStopBeforeNextCast;
+    private int _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
+    private int _stopFlushPlannedNextCastMs;
 
 
     public CombatScheduler(bool diagnosticsEnabled = true) : this(diagnosticsEnabled, null) { }
@@ -158,6 +161,22 @@ public sealed class CombatScheduler
     // 当前 GCD 周期内已提交的 GCD 实际动作 ID（供近战身位广播第一层使用）。
     internal uint LastGcdActionId => _lastGcdActionId;
 
+    /// <summary>Updates pre-cast stop-flush handshake state from movement arbitration (zero allocation).</summary>
+    public void SetStopFlushState(
+        bool needStopBeforeNextCast,
+        int stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs,
+        int plannedNextCastMs = 0)
+    {
+        _stopFlushNeedStopBeforeNextCast = needStopBeforeNextCast;
+        _stopFlushMarginMs = Movement.MovementArbiter.ClampStopFlushMarginMs(stopFlushMarginMs);
+        _stopFlushPlannedNextCastMs = plannedNextCastMs;
+    }
+
+    internal bool IsStopFlushDeferringCast(in ExecutionHostState state) =>
+        _stopFlushNeedStopBeforeNextCast
+        && _stopFlushPlannedNextCastMs > 0
+        && state.GcdRemainingMs > _stopFlushMarginMs;
+
     // 仅测试与 Benchmark 使用；生产路径由 InstallPublication 装载。
     public void RegisterPlans(IEnumerable<PlanDefinition> plans) => _plan.RegisterPlans(plans);
 
@@ -202,6 +221,9 @@ public sealed class CombatScheduler
         _diagnostics.SetCastSettleHoldOnly(false);
         _diagnostics.ResetGates();
         _acrDeclaresSwiftcast = false;
+        _stopFlushNeedStopBeforeNextCast = false;
+        _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
+        _stopFlushPlannedNextCastMs = 0;
         _epoch++;
     }
 
@@ -409,6 +431,9 @@ public sealed class CombatScheduler
         _plan.ClearActivation();
         _diagnostics.ResetGates();
         _acrDeclaresSwiftcast = false;
+        _stopFlushNeedStopBeforeNextCast = false;
+        _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
+        _stopFlushPlannedNextCastMs = 0;
         _epoch++;
     }
 
@@ -460,6 +485,9 @@ public sealed class CombatScheduler
         _attempts.Reset();
         _diagnostics.ResetGates();
         _acrDeclaresSwiftcast = false;
+        _stopFlushNeedStopBeforeNextCast = false;
+        _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
+        _stopFlushPlannedNextCastMs = 0;
         _epoch++;
         Enter(rotation);
     }
@@ -678,7 +706,8 @@ public sealed class CombatScheduler
         if (!enabled || paused || _stopped)
             return LastResult;
 
-        var castGate = new CastSubmissionGate(hostState.HoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast);
+        var stopFlushHoldCasts = IsStopFlushDeferringCast(in effectiveHostState);
+        var castGate = new CastSubmissionGate(hostState.HoldCasts || stopFlushHoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast);
         var decision = SelectIntent(in frame, in packageFrame, effectiveHostState, host, rotation, castGate);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {

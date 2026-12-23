@@ -21,7 +21,9 @@ public enum MovementLockReason : byte
     /// <summary>Brief hold window after hazard clearance.</summary>
     MicroHoldClear = 6,
     /// <summary>Macro navigation (DutyFlow / Navex) holds ownership.</summary>
-    MacroNavex = 7
+    MacroNavex = 7,
+    /// <summary>Pre-cast stop flush active to zero velocity before next hardcast GCD.</summary>
+    MicroStopFlush = 8
 }
 
 /// <summary>
@@ -50,6 +52,19 @@ public sealed class MovementArbiter
 
     /// <summary>Default arrival deadband (0.30y).</summary>
     public const float DefaultArrivalDeadbandYalms = 0.30f;
+
+    /// <summary>Default stop-flush lead margin before the next hardcast GCD (60ms).</summary>
+    public const int DefaultStopFlushMarginMs = 60;
+
+    /// <summary>Minimum allowed stop-flush lead margin (35ms).</summary>
+    public const int MinStopFlushMarginMs = 35;
+
+    /// <summary>Maximum allowed stop-flush lead margin (100ms).</summary>
+    public const int MaxStopFlushMarginMs = 100;
+
+    /// <summary>Clamps stop-flush margin to [35, 100] milliseconds.</summary>
+    public static int ClampStopFlushMarginMs(int marginMs) =>
+        Math.Clamp(marginMs, MinStopFlushMarginMs, MaxStopFlushMarginMs);
 
     private readonly IMemApiMovement _movement;
     private readonly IMemApiNavigation _navigation;
@@ -81,6 +96,9 @@ public sealed class MovementArbiter
 
     /// <summary>Reason corresponding to the current <see cref="Owner"/> lock.</summary>
     public MovementLockReason LastLockReason { get; private set; } = MovementLockReason.Idle;
+
+    /// <summary>Whether pre-cast stop flush is actively halting movement this frame.</summary>
+    public bool IsStopFlushActive { get; private set; }
 
     /// <summary>Arrival deadband radius clamped to [0.25, 0.40] yalms.</summary>
     public float ArrivalDeadbandYalms
@@ -121,6 +139,7 @@ public sealed class MovementArbiter
         _microHoldUntilSec = float.NegativeInfinity;
         LastDecision = default;
         LastLockReason = MovementLockReason.Idle;
+        IsStopFlushActive = false;
     }
 
     /// <summary>
@@ -137,6 +156,7 @@ public sealed class MovementArbiter
         _microHoldUntilSec = float.NegativeInfinity;
         LastDecision = default;
         LastLockReason = MovementLockReason.Idle;
+        IsStopFlushActive = false;
     }
 
     /// <summary>Executes single-frame movement and facing arbitration.</summary>
@@ -144,8 +164,12 @@ public sealed class MovementArbiter
         Vector3 playerPos3D,
         in MicroMovementRequest micro,
         in MacroMovementRequest macro,
-        float nowSec)
+        float nowSec,
+        bool isCastingOutsideSlidecast = false,
+        float gcdRemainingMs = float.PositiveInfinity)
     {
+        IsStopFlushActive = false;
+
         // 1. Highest priority: user manual movement input + hysteresis lock.
         if (_movement.IsManualMovementActive())
         {
@@ -194,7 +218,7 @@ public sealed class MovementArbiter
 
             _owner = MovementOwner.MicroSolver;
             _microHoldUntilSec = nowSec + holdAfterClearSec;
-            return DriveMicroMovement(playerPos3D, in micro, nowSec, holdAfterClearSec);
+            return DriveMicroMovement(playerPos3D, in micro, nowSec, holdAfterClearSec, isCastingOutsideSlidecast, gcdRemainingMs);
         }
 
         // 3. Micro solver movement or facing lock preempts macro navigation.
@@ -233,7 +257,7 @@ public sealed class MovementArbiter
             if (micro.HasActiveHazard)
                 _microHoldUntilSec = MathF.Max(_microHoldUntilSec, nowSec + holdAfterClearSec);
 
-            return DriveMicroMovement(playerPos3D, in micro, nowSec, holdAfterClearSec);
+            return DriveMicroMovement(playerPos3D, in micro, nowSec, holdAfterClearSec, isCastingOutsideSlidecast, gcdRemainingMs);
         }
 
         // 4. Active hazard while stationary keeps ownership briefly without issuing fake movement.
@@ -319,7 +343,13 @@ public sealed class MovementArbiter
         return decision;
     }
 
-    private MovementArbiterDecision DriveMicroMovement(Vector3 playerPos3D, in MicroMovementRequest micro, float nowSec, float holdAfterClearSec)
+    private MovementArbiterDecision DriveMicroMovement(
+        Vector3 playerPos3D,
+        in MicroMovementRequest micro,
+        float nowSec,
+        float holdAfterClearSec,
+        bool isCastingOutsideSlidecast,
+        float gcdRemainingMs)
     {
         if (micro.HasActiveHazard)
             _microHoldUntilSec = MathF.Max(_microHoldUntilSec, nowSec + holdAfterClearSec);
@@ -332,7 +362,27 @@ public sealed class MovementArbiter
         }
 
         var remaining = MathF.Max(0f, _microHoldUntilSec - nowSec);
-        if (!micro.IsActive || !micro.AllowMoveWhileCasting)
+        if (micro.NeedStopBeforeNextCast
+            && micro.PlannedNextCastMs > 0
+            && !micro.AllowEmergencyBreak
+            && float.IsFinite(gcdRemainingMs)
+            && gcdRemainingMs <= ClampStopFlushMarginMs(micro.StopFlushMarginMs))
+        {
+            _movement.Stop();
+            IsStopFlushActive = true;
+            return Record(new MovementArbiterDecision(
+                MovementOwner.MicroSolver,
+                LocalMovementActive: false,
+                NavexStopRequested: false,
+                WithinArrivalDeadband: false,
+                RemainingHysteresisSec: remaining,
+                FacingApplied: facingApplied,
+                StopFlushActive: true), MovementLockReason.MicroStopFlush);
+        }
+
+        if (!micro.IsActive
+            || !micro.AllowMoveWhileCasting
+            || (micro.IsTurretMode && isCastingOutsideSlidecast && !micro.AllowEmergencyBreak))
         {
             _movement.Stop();
             return Record(new MovementArbiterDecision(

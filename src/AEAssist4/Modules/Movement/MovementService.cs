@@ -3,6 +3,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Movement;
@@ -14,6 +15,8 @@ namespace AEAssist4.Movement;
 [Service]
 public sealed class MovementService : IFrameworkUpdate, IDisposable
 {
+    private const long SlidecastWindowMaxMs = 450L;
+
     private readonly Configuration _configuration;
     private readonly MovementArbiter _arbiter;
     private readonly RollingPatchSampler _patchSampler;
@@ -23,6 +26,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     private readonly IMemApiNavigation _navigation;
     private readonly IObjectTable _objectTable;
     private readonly IClock _clock;
+    private readonly IMemApiAction? _actions;
     private bool _wasActive;
     private bool _wasControllingMovement;
     private bool _disposed;
@@ -37,7 +41,8 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         IMemApiDuty duty,
         IMemApiNavigation navigation,
         IObjectTable objectTable,
-        IClock clock)
+        IClock clock,
+        IMemApiAction? actions = null)
     {
         _configuration = configuration;
         _arbiter = arbiter;
@@ -48,6 +53,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _navigation = navigation;
         _objectTable = objectTable;
         _clock = clock;
+        _actions = actions;
     }
 
     /// <inheritdoc />
@@ -82,7 +88,32 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         if (macro.IsActive && _configuration.Mechanics.ComputeIsEffectivelyActive())
             _patchSampler.UpdateFrame(player.Position, nowSec, activeNavexPlanId: _navigation.CurrentPlanId);
 
-        _arbiter.Update(player.Position, in micro, in macro, nowSec);
+        var isCastingOutsideSlidecast = IsCastingOutsideSlidecast(player);
+        var gcdRemainingMs = _actions?.GetRemainingGCDMs() ?? float.PositiveInfinity;
+        _arbiter.Update(player.Position, in micro, in macro, nowSec, isCastingOutsideSlidecast, gcdRemainingMs);
+    }
+
+    private bool IsCastingOutsideSlidecast(IPlayerCharacter player)
+    {
+        var liveCast = _actions?.ReadCurrentCast();
+        if (liveCast is { IsMountOrEventItem: true })
+            return false;
+
+        var isCasting = liveCast is { ActionId: > 0 } || player.IsCasting;
+        if (!isCasting)
+            return false;
+
+        var totalSec = player.TotalCastTime;
+        var currentSec = player.CurrentCastTime;
+        if (float.IsFinite(totalSec) && totalSec > 0f && float.IsFinite(currentSec) && currentSec >= 0f)
+        {
+            var remainingMs = (long)MathF.Ceiling(MathF.Max(0f, totalSec - currentSec) * 1000f);
+            return remainingMs > SlidecastWindowMaxMs;
+        }
+
+        // Cast started on the action manager before object cast-time fields populated:
+        // conservatively treat as outside slidecast so movement never cancels a fresh cast.
+        return true;
     }
 
     /// <inheritdoc />
