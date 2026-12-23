@@ -59,7 +59,7 @@
   - `mit.party.curing_waltz`（治疗之华尔兹）
   - `util.anti_kb`（亲疏自行）
   - `util.interrupt`（伤头打断）
-- **自动减伤（`DancerMitigation`）**：先以 `ChannelGuard.IsChanneling(frame, ChannelGuard.DancerImprovisationStatus)` 守卫即兴表演引导状态（引导期间且非起舞时仅允许收尾 `即兴表演结束`，阻止其他减伤打断引导）；识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴；若桑巴冷却且无远敏团减覆盖则补即兴表演并在下一窗口转即兴表演结束，或在临近命中且小队掉血时补治疗之华尔兹。
+- **自动减伤（`DancerMitigation`）**：先以 `ChannelGuard.IsChanneling(frame, ChannelGuard.DancerImprovisationStatus)` 守卫即兴表演引导状态（引导期间且非起舞时仅允许收尾 `即兴表演结束`，阻止其他减伤打断引导）；识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴；若桑巴冷却且无远敏团减覆盖则补即兴表演并在下一窗口转即兴表演结束，或在临近命中且自身或舞伴周围 5 米内小队掉血时补治疗之华尔兹。
 - **时间轴与团辅感知**：通过 `AcrTimelineView` 消费 `BurstWindows`、停手窗口（`NextDowntimeInMs`，无轴时回退消费 `WorldHints.NextDowntimeInMs`）与终战倾泻（`FightRemainingMs <= 12s`），并结合 `RaidBuffQuery` 感知队友高增伤团辅。内置 `DancerJobDefinition` 对外提供 `esprit`、`feathers`、`completedSteps`、`isDancing`、`nextStepActionId` 五项时间轴与调试字段。
 
 ## Phase 4 微前瞻与 16 维 Route B 快照

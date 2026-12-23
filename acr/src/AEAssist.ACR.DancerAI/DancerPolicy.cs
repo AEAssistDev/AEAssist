@@ -688,7 +688,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         if (member.ObjectId == 0
             || member.ObjectId == frame.Player.ObjectId
-            || member.IsDead != false
+            || member.IsDead == true
             || PartyQuery.IsBlocked(frame, member.ObjectId))
         {
             return false;

@@ -1115,6 +1115,55 @@ public sealed class DancerCombatRunTests
         });
     }
 
+    [Fact]
+    public void CuringWaltzChecksPartyMembersNearDancePartner()
+    {
+        var partner = new PartyMemberSnapshot(2, FirstAlly, JobId.Dragoon, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            Role = JobRole.MeleeDps,
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new Vector3(20, 0, 0)
+        };
+        var lowAlly = new PartyMemberSnapshot(3, FirstAlly + 1, JobId.WhiteMage, 100, 50_000, 100_000, 10_000, 10_000, false)
+        {
+            Role = JobRole.Healer,
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new Vector3(21, 0, 0)
+        };
+        var world = World(100, partner, lowAlly);
+        world.PutOnRecast(ShieldSambaId, 0);
+        world.PutOnRecast(ImprovisationId, 0);
+        world.SetStatuses([
+            new StatusSnapshot(FirstAlly, DancerJobFacts.DancePartnerStatus, world.Player.ObjectId, 600_000, 1)
+        ]);
+
+        var pack = JobCatalog.For(JobId.Dancer)!;
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(PackageDirectory(), "DancerAI.dll"));
+        var packageType = asm.GetTypes().Single(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var frozen = package.CreateRotation(info.RotationId).Freeze();
+
+        InRotation(world, mitigate: true, (host, combat, _) =>
+        {
+            combat.IsEnabled = true;
+            world.Advance(100);
+            host.MockFramework.TriggerFrame();
+            var frame = combat.Snapshot.LastFrame;
+            var action = frozen.Mitigation!(frame, new TestCallbackContext(),
+                new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 1_500)
+                {
+                    MarkerKind = DamageMarkerKind.Stack,
+                    MarkerTargetObjectId = 1
+                });
+            Assert.NotNull(action);
+            Assert.Equal("curing-waltz", action.Value.ActionKey.Value);
+            return 0;
+        });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -2223,6 +2272,188 @@ public sealed class DancerCombatRunTests
         var fanOgcd = ogcd(fanDoubleSpendFrame, resolverCtx);
         if (fanOgcd.Outcome == ResolverOutcome.Execute)
             Assert.NotEqual("fan-dance", fanOgcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void CompletedStepDoesNotBlockTheSameActionAsTheNextStep()
+    {
+        // 真实游戏的舞步顺序由随机图标决定，连续两步可能是同一动作；量谱已推进后，
+        // 上一步在回滚窗内的确认记录不能被当成“当前待回包的下一步”。
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null)
+        {
+            Dancer = new(0, 0, 0, true, 15999u)
+        });
+        world.SetStatuses([new(player, DancerJobFacts.StandardStepStatus, player, 14_000, 1)]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var states = frame.ActionStates.ToArray();
+            for (var i = 0; i < states.Length; i++)
+            {
+                if (states[i].ActionKey.Value == "emboite")
+                    states[i] = states[i] with { IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 };
+            }
+            var combatFrame = frame with
+            {
+                Header = frame.Header with { SampledAtMs = 6_500 },
+                ActionStates = states,
+                ExecutionWindow = OpenDancerWindow()
+            };
+            var startFrame = combatFrame with { Header = combatFrame.Header with { SampledAtMs = 5_000 } };
+            frozen.Update?.Invoke(startFrame, lifecycleCtx);
+
+            var completedFrame = combatFrame with
+            {
+                // 第一步已完成，随机出的下一步仍是同一个动作；确认记录与量谱推进按同一帧时间落地。
+                Header = combatFrame.Header with { SampledAtMs = 6_100 },
+                JobGauge = new JobGaugePayload(JobGaugeKind.Dancer, 1, null)
+                {
+                    Dancer = new(0, 0, 1, true, 15999u)
+                },
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("emboite"), 15999u,
+                        player, null, null, 6_100, ExecutionHistoryState.Confirmed,
+                        ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            frozen.Update?.Invoke(completedFrame, lifecycleCtx);
+            var result = gcd(completedFrame, new ResolverContext(1, default));
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal("emboite", result.Intent.ActionKey.Value);
+        }));
+    }
+
+    [Fact]
+    public void PlanDispatchedStepRemainsPendingWhileGaugeHasNotAdvanced()
+    {
+        // 起手 plan 直接派发舞步时不会经过 CommitGcdDecision；量谱尚未推进前，
+        // 仍必须依赖历史记录防重，不能因为新增量谱水位过滤而丢掉这条保护。
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null)
+        {
+            Dancer = new(0, 0, 0, true, 15999u)
+        });
+        world.SetStatuses([new(player, DancerJobFacts.StandardStepStatus, player, 14_000, 1)]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var states = frame.ActionStates.ToArray();
+            for (var i = 0; i < states.Length; i++)
+            {
+                if (states[i].ActionKey.Value == "emboite")
+                    states[i] = states[i] with { IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 };
+            }
+            var startFrame = frame with
+            {
+                Header = frame.Header with { SampledAtMs = 5_000 },
+                ActionStates = states,
+                ExecutionWindow = OpenDancerWindow()
+            };
+            frozen.Update?.Invoke(startFrame, lifecycleCtx);
+
+            var pendingFrame = startFrame with
+            {
+                Header = startFrame.Header with { SampledAtMs = 5_300 },
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("emboite"), 15999u,
+                        player, null, null, 5_100, ExecutionHistoryState.Submitted,
+                        ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            frozen.Update?.Invoke(pendingFrame, lifecycleCtx);
+            var result = gcd(pendingFrame, new ResolverContext(1, default));
+            Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }));
+    }
+
+    [Fact]
+    public void FirstObservationMidDanceKeepsInFlightStepProtection()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null)
+        {
+            Dancer = new(0, 0, 0, true, 15999u)
+        });
+        world.SetStatuses([new(player, DancerJobFacts.StandardStepStatus, player, 14_000, 1)]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var states = frame.ActionStates.ToArray();
+            for (var i = 0; i < states.Length; i++)
+            {
+                if (states[i].ActionKey.Value == "emboite")
+                    states[i] = states[i] with { IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 };
+            }
+            var combatFrame = frame with
+            {
+                Header = frame.Header with { SampledAtMs = 5_000 },
+                ActionStates = states,
+                ExecutionWindow = OpenDancerWindow(),
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("emboite"), 15999u,
+                        player, null, null, 4_900, ExecutionHistoryState.Submitted,
+                        ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            frozen.Update?.Invoke(combatFrame, new LifecycleContext(1, default));
+            var result = gcd(combatFrame, new ResolverContext(1, default));
+            Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }));
+    }
+
+    [Fact]
+    public void ClosedPositionFallsBackToPartyEntityWhenMemberDeathFieldIsUnknown()
+    {
+        var ally = new PartyMemberSnapshot(2, FirstAlly, JobId.Dragoon, 100, 100_000, 100_000, 10_000, 10_000, null)
+        {
+            Role = JobRole.MeleeDps,
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new Vector3(4, 0, 0)
+        };
+        var world = World(100, ally);
+
+        var frozen = LoadFrozenDancerRotation();
+        var ogcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var combatFrame = frame with
+            {
+                Party = new[] { ally },
+                ExecutionWindow = OpenDancerWindow()
+            };
+            var result = ogcd(combatFrame, new ResolverContext(1, default));
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal("closed-position", result.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(FirstAlly), result.Intent.Target);
+        }));
     }
 
     [Theory]
