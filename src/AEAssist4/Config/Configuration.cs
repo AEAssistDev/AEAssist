@@ -14,6 +14,9 @@ public class Configuration : IPluginConfiguration
 
     public int Version { get; set; } = CurrentVersion;
 
+    /// <summary>四坦共享的支援减热键栏设置。</summary>
+    public TankSupportBarSettings TankSupportBar { get; set; } = new();
+
     // 更新日志的已读版本上限，独立于配置结构版本。回退或调试构建不降低它。
     public string? LastSeenReleaseVersion { get; set; }
 
@@ -92,6 +95,9 @@ public class Configuration : IPluginConfiguration
     // 规范化反序列化后的嵌套配置，防止 JSON 中显式写入 null 导致运行期空引用。
     public Configuration Normalize()
     {
+        TankSupportBar ??= new();
+        TankSupportBar.Normalize();
+
         UiLanguage ??= string.Empty;
         StatusCapsule = StatusCapsule?.Normalize();
         OverlayStyle ??= new();
