@@ -445,9 +445,9 @@
               },
               "castMs": 4000,
               "impactOffsetMs": 3965,
-              "kind": "Raidwide",
-              "damageType": "Magical",
-              "severity": "High"
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low"
             },
             {
               "id": "p1-door_25310_1",
@@ -475,12 +475,9 @@
               },
               "castMs": 4000,
               "impactOffsetMs": 3965,
-              "kind": "Knockback",
+              "kind": "Mechanic",
               "damageType": "Physical",
-              "severity": "Medium",
-              "tags": [
-                "knockback-immune-valid"
-              ]
+              "severity": "Medium"
             },
             {
               "id": "p1-door_25296_2",
@@ -493,9 +490,9 @@
               },
               "castMs": 4000,
               "impactOffsetMs": 3965,
-              "kind": "Raidwide",
-              "damageType": "Magical",
-              "severity": "High"
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low"
             },
             {
               "id": "p1-door_25300_3",

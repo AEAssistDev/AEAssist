@@ -7,7 +7,7 @@ namespace AEAssist4.Timeline.Validator.Validation;
 
 /// <summary>独立的击杀回放判据；只从日志取边界，绝不由待测轴补造事件。</summary>
 public sealed record ReplayOracle(int EncounterId, string[] Fights, Dictionary<long, uint> DataIds, ReplayBoundary[] Boundaries,
-    string[]? Holdout = null, string[]? Confirmation = null);
+    string[]? Holdout = null, string[]? Confirmation = null, uint[]? InitialDataIds = null);
 
 /// <summary>开场、指定读条/效果/天气，或该边界前某个演员最后一次不可选中；支持 <c>Pool</c> 乱序池组与 <c>Optional</c> 快杀可选跳过。</summary>
 public sealed record ReplayBoundary(
@@ -109,11 +109,28 @@ public static class EncounterReplay
         var tracker = new EncounterPhaseTracker();
         tracker.SetGraph(graph);
         var actual = new List<ReplayVisit>();
+        var lastTransitions = -1;
         var entities = new Dictionary<(long Id, long Instance), EntitySnapshot>();
         var activeStatuses = new Dictionary<(ulong TargetObjectId, uint StatusId), StatusSnapshot>();
         var frameEvents = new List<CombatEvent>();
         ulong seqCounter = 0;
         byte currentWeatherId = 1;
+
+        // 检查点重开的日志里，检查点阶段的 Boss 在开战前已经存在；按日志实体表预置这些实体，
+        // 让首个 Tick 能由初始阶段经 spawn 边同刻进入检查点阶段，与游戏内拉怪首帧一致。
+        if (oracle.InitialDataIds is { Length: > 0 } initialDataIds)
+        {
+            foreach (var dataId in initialDataIds)
+            {
+                foreach (var (actorId, game) in actors)
+                {
+                    if (oracle.DataIds.GetValueOrDefault(game) != dataId)
+                        continue;
+                    EnsureEntity(actorId, null, out _);
+                    break;
+                }
+            }
+        }
 
         Tick(0);
         long lastMs = 0;
@@ -261,8 +278,12 @@ public static class EncounterReplay
                     frameEvents.ToArray()),
             };
             var state = tracker.Tick(in frame);
-            if (state.PhaseId is { } phase && (actual.Count == 0 || actual[^1].Phase != phase || state.TransitionCount >= actual.Count))
+            if (state.PhaseId is { } phase
+                && (actual.Count == 0 || actual[^1].Phase != phase || state.TransitionCount != lastTransitions))
+            {
                 actual.Add(new(phase, ms, state.PhaseElapsedMs));
+                lastTransitions = state.TransitionCount;
+            }
             frameEvents.Clear();
             // 日志只能证明读条开始，不能把结算伪造成开始，也不能无限持有上次读条。
             foreach (var (key, s) in entities)
@@ -329,9 +350,7 @@ public static class EncounterReplay
 
             if (!TryResolveBoundary(b, previous, out var resolvedAtMs, out var resolvedElapsedMs))
                 continue;
-            // 允许同一时刻的连续入段：检查点重开的日志不再经过检查点前的阶段，
-            // 首次 Tick 由阶段图的初始阶段经 spawn 等即时触发边直接进入检查点阶段，两段访问时间相同。
-            if (resolvedAtMs < previous)
+            if (resolvedAtMs <= previous)
                 throw new FormatException($"Out of order oracle boundary: {b.Phase}");
             previous = resolvedAtMs;
             expected.Add(new(b.Phase, resolvedAtMs, resolvedElapsedMs));

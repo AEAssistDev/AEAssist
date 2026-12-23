@@ -16,10 +16,10 @@
     "12611": 12611,
     "12604": 12604
   },
+  "initialDataIds": [
+    12604
+  ],
   "boundaries": [
-    {
-      "phase": "p1-door"
-    },
     {
       "phase": "p1"
     },
