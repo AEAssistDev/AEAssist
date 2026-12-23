@@ -40,6 +40,7 @@
 | `schedule.segments[]` | object[] | 可选，全局窗口；`startMs ≥ 0`、`endMs > startMs`、`endMs ≤ lengthMs`，升序不重叠；`window` 为 `untargetable\|invulnerable\|action-locked\|player-dead` 的 `+` 组合 |
 | `schedule.dotBlacklist[]` | object[] | 可选，`{ dataId, name? }`，`dataId > 0` 且唯一；禁止施加 DoT 的单位 |
 | `schedule.targets[]` | object[] | 可选，目标生命周期表；任意时刻最多 2 个可选中的 `focus` 目标，`aoe` 不限 |
+| `schedule.targetRules[]` | object[] | 可选，时间轴选敌规则（条件 + 权重/排除 + 阶段/时间窗）；最多 32 条，字段与求值语义见 [target-selector.md](../target-selector.md) |
 | `schedule.burstWindows` | — | **禁止出现**；爆发时段属于应对轴，副本轴声明该字段直接报错 |
 | `schedule.events[]` | object[] | 可选，全局机制事件表（`TimelineEncounterEvent`），按 `offsetMs` 升序 |
 | `schedule.phaseGraph` | object | 可选，阶段图定义（`{ initialPhaseId, phases[] }`，运行时由 `EncounterPhaseTracker` 推进并校准时钟）；缺省解析为 `null` |

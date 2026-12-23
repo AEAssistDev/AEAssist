@@ -77,6 +77,47 @@ ACR 通过 `.AoeTargeting((frame, context, targets) => decision)` 结合 `AEAssi
 | `PilgrimsTraverseTargetRule` | 朝圣交错路 91–100 层（1290/1041）、卓异的悲寂歼灭战（1333/1065）与深想战（1311/1063） | 卓异的悲寂（`DataId` 18666/18670）要求玩家带光之回音（4560），被侵蚀的食罪灵（18667/18671）要求暗之回音（4559）；不满足或目标停在 1 HP 时排除。 |
 | `MesoTerminalTargetRule` | 永久幽界中央终端老二（区域 1292，内容 1028） | 玩家带「罪犯被捕」α/β/γ/δ（4542–4545）期间仅攻击对应处刑人（`DataId` 18576–18579），若其 12 雅尔姆内出现非敌对标记的焦热刑具（`DataId` 18642）则优先击破刑具；获得「破狱」（4550）后恢复攻击所有处刑人；开场未分配且处刑人带「捉拿罪犯」（4546–4549）时暂排。 |
 
+## 自定义条件规则（自动选敌设置）
+
+目标选择器「常规配置」页的「自定义选敌条件」卡片维护 `TargetSelectorSettings.CustomRules`（最多 32 条）。每条规则独立设置一个条件、可选「条件取反」、整数权重（`-10000` 到 `10000`）与「命中时排除」开关；多条规则同时生效，命中后权重累加，任一排除规则命中即排除候选，不能绕开通用硬门槛。
+
+- 条件种类：`DataId`（多个 ID 用逗号分隔）、`BnpcNameId`、`InEnemyList`、`IsBoss`、`IsDummy`、`IsHostile`、`InCombat`、`TargetingParty`、`HpPercent`（最低/最高生命比例）、`Distance`（最近/最远命中圈间距）、`Status`（状态 ID、最少/最多次数、最短剩余毫秒、是否检查玩家自身）、`Marker`（攻击标记编号 1–8 或禁止标记）、`FateId`。
+- 配置加载时 `Normalize` 会钳制权重、比例、距离、层数与标记范围，并在超出 32 条时截断；未启用（`Enabled=false`）的规则不参与求值。
+- 求值顺序在候选通过通用过滤与副本规则之后：先按时间轴 `targetRules`、再按自定义规则依次判断，排除命中即跳过该候选并计入 AoE 排除集，其余权重累加到 `dutyPriority`，与时间轴 Focus 提权同层比较。
+
+## 时间轴独立条件与权重规则（targetRules）
+
+副本时间轴可在 `schedule.targetRules` 中声明独立的选敌规则；每条规则分别设置条件、整数权重、是否排除、阶段白名单与战斗时间窗，不改变用户「固定选敌优先级」枚举。时间轴规则与设置页的自定义条件规则同时生效，权重在同层相加；规则只在候选通过通用过滤与副本规则之后求值，不能绕开死亡、不可选中、HP=1、视线冷却、30 雅尔姆上限与队伍限制。
+
+```json
+{
+  "id": "burn-low-hp-adds",
+  "weight": 60,
+  "exclude": false,
+  "phases": ["p2"],
+  "window": [20000, 80000],
+  "driftMs": 0,
+  "when": {
+    "all": [
+      { "kind": "inEnemyList" },
+      { "kind": "dataId", "in": [17829, 17831] },
+      { "kind": "hpPercent", "lte": 30 },
+      { "any": [
+        { "kind": "status", "id": 1234, "minStacks": 1, "on": "target" },
+        { "kind": "distance", "lte": 10 }
+      ] }
+    ]
+  }
+}
+```
+
+- `id`：规则唯一标识；`weight`：`[-10000, 10000]` 的整数，缺省 0；`exclude: true` 命中时排除候选，优先级高于任何正权重。
+- `phases`：可选阶段白名单（最多 16 个，须存在于阶段图）；`window`：可选 `[startMs, endMs)` 战斗时间窗；`driftMs`：可选两侧漂移容差（缺省 0）。阶段与时间窗同时声明时为 AND；缺少对应运行事实时规则保持未激活。
+- `when`：缺省恒真；支持 `all` / `any` / `not` 组合，单条规则最多 8 个叶子条件、嵌套深度最多 3；条件值缺失判假。
+- 叶子条件：`dataId` / `bnpcNameId`（`in` 或 `value`）、`inEnemyList`、`isBoss`、`isDummy`、`isHostile`、`inCombat`、`targetingParty`、`hpPercent` / `currentHp` / `maxHp` / `distance`（`gte` / `lte`）、`status`（`id`、`minStacks` / `maxStacks`、`minRemainingMs`、`on: target|player`）、`marker`（`attack: 1..8` 或 `ignore: true`）、`casting`（`actionId`、`interruptible`、`minRemainingMs`）、`fateId`（`value`）。
+- 求值：排除规则命中直接排除候选并计入 AoE 排除集；其余命中规则的 `weight` 累加到 `dutyPriority` 比较桶，与已有副本规则和时间轴 Focus 提权同层，后续仍按攻击标记、场景优先级、用户 `Priority`、当前目标、距离或实体 ID 决胜。单张时间轴最多 32 条规则。
+- 阶段切换会改变当前阶段 ID 并立即触发一次重评；时间轴切换或卸载时规则随计划一起替换，无跨场残留。
+
 ## 状态说明驱动的伤害限制
 
 没有专属 `IDutyTargetRule` 的地图中，选择器会读取客户端状态表的名称与说明文本，自动排除玩家当前无法造成伤害的目标；带专属规则的地图仍由专属规则处理（规则内部可以保留「破狱」这类例外）。

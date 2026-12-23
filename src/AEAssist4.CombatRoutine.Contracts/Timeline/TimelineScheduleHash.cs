@@ -41,6 +41,9 @@ public static class TimelineScheduleHash
                 .Append(target.DespawnMs?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('\n');
         }
 
+        foreach (var rule in schedule.TargetRules)
+            AppendTargetRule(builder, rule);
+
         foreach (var window in schedule.BurstWindows)
         {
             builder.Append("burst=").Append(window.StartMs.ToString(CultureInfo.InvariantCulture))
@@ -120,6 +123,58 @@ public static class TimelineScheduleHash
         if (ev.ActionIds.Count > 0)
             builder.Append(",actionIds=").Append(string.Join("|", ev.ActionIds.Order()));
         builder.Append('\n');
+    }
+
+    private static void AppendTargetRule(StringBuilder builder, TimelineTargetRule rule)
+    {
+        builder.Append("targetRule=").Append(rule.Id).Append(',')
+            .Append(rule.Weight.ToString(CultureInfo.InvariantCulture)).Append(',')
+            .Append(rule.Exclude ? '1' : '0').Append(',')
+            .Append(rule.WindowStartMs?.ToString(CultureInfo.InvariantCulture) ?? "-").Append(',')
+            .Append(rule.WindowEndMs?.ToString(CultureInfo.InvariantCulture) ?? "-").Append(',')
+            .Append(rule.DriftMs.ToString(CultureInfo.InvariantCulture)).Append(',')
+            .Append(string.Join("|", rule.Phases)).Append(',');
+        if (rule.When is null)
+            builder.Append('-');
+        else
+            AppendTargetRuleCondition(builder, rule.When);
+        builder.Append('\n');
+    }
+
+    private static void AppendTargetRuleCondition(StringBuilder builder, TargetRuleCondition condition)
+    {
+        builder.Append((byte)condition.Kind);
+        if (condition.Children.Count > 0)
+        {
+            builder.Append('[');
+            for (var index = 0; index < condition.Children.Count; index++)
+            {
+                if (index > 0)
+                    builder.Append(';');
+                AppendTargetRuleCondition(builder, condition.Children[index]);
+            }
+            builder.Append(']');
+        }
+        if (condition.Ids.Count > 0)
+            builder.Append(":ids=").Append(string.Join("|", condition.Ids));
+        if (condition.Value is { } value)
+            builder.Append(":v=").Append(value.ToString(CultureInfo.InvariantCulture));
+        if (condition.Gte is { } gte)
+            builder.Append(":gte=").Append(gte.ToString("R", CultureInfo.InvariantCulture));
+        if (condition.Lte is { } lte)
+            builder.Append(":lte=").Append(lte.ToString("R", CultureInfo.InvariantCulture));
+        if (condition.MinStacks is { } minStacks)
+            builder.Append(":minStacks=").Append(minStacks.ToString(CultureInfo.InvariantCulture));
+        if (condition.MaxStacks is { } maxStacks)
+            builder.Append(":maxStacks=").Append(maxStacks.ToString(CultureInfo.InvariantCulture));
+        if (condition.MinRemainingMs is { } minRemainingMs)
+            builder.Append(":minRemain=").Append(minRemainingMs.ToString(CultureInfo.InvariantCulture));
+        if (condition.Flag is { } flag)
+            builder.Append(":flag=").Append(flag ? '1' : '0');
+        if (condition.AttackMarker is { } attackMarker)
+            builder.Append(":marker=").Append(attackMarker.ToString(CultureInfo.InvariantCulture));
+        if (condition.StatusScope != TargetRuleStatusScope.Target)
+            builder.Append(":scope=").Append((byte)condition.StatusScope);
     }
 
     private static void AppendTrigger(StringBuilder builder, TimelinePhaseTrigger? trigger)

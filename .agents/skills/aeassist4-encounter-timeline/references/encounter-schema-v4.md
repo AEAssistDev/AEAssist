@@ -26,7 +26,7 @@ Unknown top-level properties are rejected.
 
 ## `schedule` Object (`TimelineScheduleReader`)
 
-Allowed properties: `lengthMs`, `segments`, `dotBlacklist`, `targets`, `events`, `phaseGraph` (`burstWindows` is forbidden in encounter schedules).
+Allowed properties: `lengthMs`, `segments`, `dotBlacklist`, `targets`, `targetRules`, `events`, `phaseGraph` (`burstWindows` is forbidden in encounter schedules).
 
 - `lengthMs`: positive integer total fight length in milliseconds.
 - `segments[]`: sorted, non-overlapping global windows `{ startMs, endMs, window }`:
@@ -36,6 +36,7 @@ Allowed properties: `lengthMs`, `segments`, `dotBlacklist`, `targets`, `events`,
   - `dataId`: required positive integer (`> 0`).
   - `role`: `"focus"` or `"aoe"` (at most 2 `focus` targets may be targetable concurrently).
   - `targetable`: optional `[[startMs, endMs], ...]` intervals within `[spawnMs, despawnMs ?? lengthMs]`.
+- `targetRules[]`: optional independent target-selection rules (`id`, `weight` in `[-10000, 10000]`, `exclude?`, `phases?`, `window?`, `driftMs?`, `when?`). Conditions support `all` / `any` / `not` and leaves `dataId`, `bnpcNameId`, `inEnemyList`, `isBoss`, `isDummy`, `isHostile`, `inCombat`, `targetingParty`, `hpPercent`, `currentHp`, `maxHp`, `distance`, `status`, `marker`, `casting`, `fateId`. Max 32 rules, 8 leaf conditions per rule, nesting depth 3; unknown fields/kinds are rejected.
 - `events[]`: global encounter mechanics (see Event Schema below).
 - `phaseGraph`: `{ initialPhaseId, phases[] }` (`phases` must be a non-empty array).
 
@@ -96,4 +97,4 @@ Allowed properties:
 
 ## Fingerprint (`TimelineScheduleHash`)
 
-`TimelineScheduleHash.Of(schedule)` computes a 16-char lowercase hex SHA-256 fingerprint over structural and runtime-behavioral fields only (`lengthMs`, `segments`, `dotBlacklist[].dataId`, `targets[]` identity/lifetime, `burstWindows`, `events` timing/action/kind/damage/severity/tags, `phaseGraph` topology/triggers/windows/syncPoints). Pure display fields (`title`, `titleI18n`, `phase.name`, `event.name`, `target.name`, `dotBlacklist.name`, and all `*I18n` maps) are **excluded**, so translating or renaming display labels never breaks paired `.job.json` `encounterHash` bindings. `voice-line` `trigger.text` and `yellId` remain hashed because they affect runtime phase-transition matching (prefer `yellId` for client-language-independent triggers).
+`TimelineScheduleHash.Of(schedule)` computes a 16-char lowercase hex SHA-256 fingerprint over structural and runtime-behavioral fields only (`lengthMs`, `segments`, `dotBlacklist[].dataId`, `targets[]` identity/lifetime, non-empty `targetRules[]`, `burstWindows`, `events` timing/action/kind/damage/severity/tags, `phaseGraph` topology/triggers/windows/syncPoints). Pure display fields (`title`, `titleI18n`, `phase.name`, `event.name`, `target.name`, `dotBlacklist.name`, and all `*I18n` maps) are **excluded**, so translating or renaming display labels never breaks paired `.job.json` `encounterHash` bindings. `voice-line` `trigger.text` and `yellId` remain hashed because they affect runtime phase-transition matching (prefer `yellId` for client-language-independent triggers).

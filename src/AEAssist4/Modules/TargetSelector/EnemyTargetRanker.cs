@@ -31,15 +31,19 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
         IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false,
         ulong? automaticTargetId = null, IReadOnlyList<TimelineTarget>? timelineTargets = null,
-        TargetSelectorPriority? priorityOverride = null, IReadOnlySet<ulong>? blockedTargets = null) =>
+        TargetSelectorPriority? priorityOverride = null, IReadOnlySet<ulong>? blockedTargets = null,
+        IReadOnlyList<TimelineTargetRule>? targetRules = null, string? phaseId = null,
+        IReadOnlyList<TargetSelectorRule>? customRules = null) =>
         Pick(frame, settings, preserveCurrent, out aoeDecision, out _, aoe, epoch, excludedTargets, targetingContext,
-            treasureHuntOnly, automaticTargetId, timelineTargets, priorityOverride, blockedTargets);
+            treasureHuntOnly, automaticTargetId, timelineTargets, priorityOverride, blockedTargets, targetRules, phaseId, customRules);
 
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
         out AoeTargetingDecision aoeDecision, out IDutyTargetRule? triggeredDutyRule, IAoeTargetingProvider? aoe = null, long epoch = 0,
         IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false,
         ulong? automaticTargetId = null, IReadOnlyList<TimelineTarget>? timelineTargets = null,
-        TargetSelectorPriority? priorityOverride = null, IReadOnlySet<ulong>? blockedTargets = null)
+        TargetSelectorPriority? priorityOverride = null, IReadOnlySet<ulong>? blockedTargets = null,
+        IReadOnlyList<TimelineTargetRule>? targetRules = null, string? phaseId = null,
+        IReadOnlyList<TargetSelectorRule>? customRules = null)
     {
         aoeDecision = default;
         triggeredDutyRule = null;
@@ -152,6 +156,32 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 else
                     canUseAoe = false;
                 continue;
+            }
+            if (targetRules is { Count: > 0 })
+            {
+                var ruleResult = TargetRuleEvaluator.Evaluate(frame, targetRules, phaseId, in entity);
+                if (ruleResult.Excluded)
+                {
+                    if (canUseAoe && excludedCount < _excluded.Length)
+                        _excluded[excludedCount++] = entity;
+                    else
+                        canUseAoe = false;
+                    continue;
+                }
+                dutyPriority += ruleResult.Weight;
+            }
+            if (customRules is { Count: > 0 })
+            {
+                var ruleResult = CustomTargetRuleEvaluator.Evaluate(frame, customRules, in entity);
+                if (ruleResult.Excluded)
+                {
+                    if (canUseAoe && excludedCount < _excluded.Length)
+                        _excluded[excludedCount++] = entity;
+                    else
+                        canUseAoe = false;
+                    continue;
+                }
+                dutyPriority += ruleResult.Weight;
             }
             if (_activeTimelineFocusTargets.Count > 0)
                 dutyPriority += GetTimelineTargetPriority(_activeTimelineFocusTargets, in entity);

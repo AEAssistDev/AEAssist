@@ -1,3 +1,4 @@
+using System.Globalization;
 using AEAssist4.Config;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.MemApi;
@@ -19,6 +20,7 @@ internal sealed class TargetSelectorModule : IModule
     private const float DutySearchWidth = 280f;
 
     private static readonly TargetSelectorPriority[] Priorities = Enum.GetValues<TargetSelectorPriority>();
+    private static readonly TargetSelectorRuleCondition[] RuleConditions = Enum.GetValues<TargetSelectorRuleCondition>();
 
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
@@ -30,10 +32,12 @@ internal sealed class TargetSelectorModule : IModule
     private readonly Card _masterCard;
     private readonly Card _filtersCard;
     private readonly Card _priorityCard;
+    private readonly Card _customRulesCard;
     private readonly Card _dutyHeaderCard;
     private readonly Card _scenesCard;
     private readonly Card _guardrailsCard;
     private readonly Action _drawPriorityOptions;
+    private readonly Dictionary<TargetSelectorRule, string> _ruleIdsDraft = [];
 
     private string _dutySearchQuery = string.Empty;
     private string? _cachedLanguage;
@@ -61,6 +65,7 @@ internal sealed class TargetSelectorModule : IModule
         _masterCard = new Card { Id = "target-selector-master", ContentsAction = DrawMasterCard };
         _filtersCard = new Card { Id = "target-selector-filters", ContentsAction = DrawFiltersCard };
         _priorityCard = new Card { Id = "target-selector-priority", ContentsAction = DrawPriorityCard };
+        _customRulesCard = new Card { Id = "target-selector-custom-rules", ContentsAction = DrawCustomRulesCard };
         _dutyHeaderCard = new Card { Id = "target-selector-duty-header", ContentsAction = DrawDutyHeaderCard };
         _scenesCard = new Card { Id = "target-selector-scenes", ContentsAction = DrawScenesCard };
         _guardrailsCard = new Card { Id = "target-selector-guardrails", ContentsAction = DrawGuardrailsCard };
@@ -132,10 +137,13 @@ internal sealed class TargetSelectorModule : IModule
         _filtersCard.AccentColor = UiColors.IslandBorder;
         _priorityCard.BackgroundColor = cardBg;
         _priorityCard.AccentColor = UiColors.IslandBorder;
+        _customRulesCard.BackgroundColor = cardBg;
+        _customRulesCard.AccentColor = UiColors.IslandBorder;
 
         _masterCard.Draw();
         _filtersCard.Draw();
         _priorityCard.Draw();
+        _customRulesCard.Draw();
     }
 
     private void DrawMasterCard()
@@ -262,6 +270,251 @@ internal sealed class TargetSelectorModule : IModule
                 _changed = true;
             }
         }
+    }
+
+    private void DrawCustomRulesCard()
+    {
+        var settings = _currentSettings;
+        settings.CustomRules ??= [];
+        UiText.Label(App.Loc("target_selector.custom_rules.title")); // 自定义选敌条件
+        UiLayout.Divider();
+        using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
+            UiText.Wrapped(App.Loc("target_selector.custom_rules_hint")); // 按条件给目标加减优先级或排除；多条规则同时生效。
+        UiLayout.Spacer();
+
+        using (UiLayout.Disabled(!settings.Enabled))
+        {
+            for (var index = 0; index < settings.CustomRules.Count; index++)
+            {
+                if (DrawCustomRule(settings.CustomRules, index))
+                {
+                    _changed = true;
+                    break;
+                }
+            }
+
+            if (settings.CustomRules.Count == 0)
+                UiText.Disabled(App.Loc("target_selector.custom_rules.empty")); // 还没有自定义条件规则。
+            UiLayout.Spacer();
+            using (UiLayout.Disabled(settings.CustomRules.Count >= TargetSelectorRule.MaxRules))
+            {
+                if (ImGui.Button($"{App.Loc("target_selector.custom_rules.add")}##target-selector-rule-add")) // 添加规则
+                {
+                    settings.CustomRules.Add(new TargetSelectorRule());
+                    _changed = true;
+                }
+            }
+        }
+    }
+
+    private bool DrawCustomRule(List<TargetSelectorRule> rules, int index)
+    {
+        var rule = rules[index];
+        if (rule is null)
+        {
+            rules.RemoveAt(index);
+            return true;
+        }
+
+        UiText.Label(App.Loc("target_selector.custom_rules.rule", index + 1)); // 规则 {0}
+        ImGui.SameLine();
+        if (ImGui.Button($"{App.Loc("target_selector.custom_rules.remove")}##target-selector-rule-remove-{index}")) // 删除
+        {
+            _ruleIdsDraft.Remove(rule);
+            rules.RemoveAt(index);
+            return true;
+        }
+
+        var enabled = rule.Enabled;
+        if (ConfigCheckbox.Draw($"{App.Loc("target_selector.custom_rules.enabled")}##rule-{index}-enabled", ref enabled)) // 启用
+        {
+            rule.Enabled = enabled;
+            _changed = true;
+        }
+        ImGui.SameLine();
+        var exclude = rule.Exclude;
+        if (ConfigCheckbox.Draw($"{App.Loc("target_selector.custom_rules.exclude")}##rule-{index}-exclude", ref exclude)) // 命中时排除
+        {
+            rule.Exclude = exclude;
+            _changed = true;
+        }
+        ImGui.SameLine();
+        var invert = rule.Invert;
+        if (ConfigCheckbox.Draw($"{App.Loc("target_selector.custom_rules.invert")}##rule-{index}-invert", ref invert)) // 条件取反
+        {
+            rule.Invert = invert;
+            _changed = true;
+        }
+
+        var weight = rule.Weight;
+        if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.weight")}##rule-{index}-weight", ref weight,
+                1f, TargetSelectorRule.MinWeight, TargetSelectorRule.MaxWeight)) // 权重
+        {
+            rule.Weight = weight;
+            _changed = true;
+        }
+        UiSelect.Combo(
+            $"{App.Loc("target_selector.custom_rules.condition")}##rule-{index}-condition", // 条件
+            ConditionLabel(rule.Condition),
+            () => DrawConditionOptions(rule));
+        DrawRuleParameters(rule, index);
+        UiLayout.Divider();
+        return false;
+    }
+
+    private void DrawConditionOptions(TargetSelectorRule rule)
+    {
+        var selected = rule.Condition;
+        for (var index = 0; index < RuleConditions.Length; index++)
+        {
+            var condition = RuleConditions[index];
+            if (UiSelect.Selectable(ConditionLabel(condition), condition == selected) && condition != selected)
+            {
+                rule.Condition = condition;
+                _changed = true;
+            }
+        }
+    }
+
+    private void DrawRuleParameters(TargetSelectorRule rule, int index)
+    {
+        switch (rule.Condition)
+        {
+            case TargetSelectorRuleCondition.DataId:
+            case TargetSelectorRuleCondition.BnpcNameId:
+            {
+                var text = _ruleIdsDraft.TryGetValue(rule, out var draft) ? draft : string.Join(", ", rule.Ids);
+                _ruleIdsDraft[rule] = text;
+                if (UiInput.Text($"{App.Loc("target_selector.custom_rules.ids")}##rule-{index}-ids", ref text, 256)) // 目标 ID
+                {
+                    _ruleIdsDraft[rule] = text;
+                    if (TryParseIds(text, out var ids))
+                    {
+                        rule.Ids = ids;
+                        _changed = true;
+                    }
+                }
+                break;
+            }
+            case TargetSelectorRuleCondition.HpPercent:
+            {
+                var minPercent = rule.MinPercent;
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.min_percent")}##rule-{index}-min-percent",
+                        ref minPercent, 1f, 0, 100)) // 最低生命比例
+                {
+                    rule.MinPercent = minPercent;
+                    _changed = true;
+                }
+                var maxPercent = rule.MaxPercent;
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.max_percent")}##rule-{index}-max-percent",
+                        ref maxPercent, 1f, 0, 100)) // 最高生命比例
+                {
+                    rule.MaxPercent = maxPercent;
+                    _changed = true;
+                }
+                break;
+            }
+            case TargetSelectorRuleCondition.Distance:
+            {
+                var minDistance = rule.MinDistance;
+                if (UiInput.DragFloat($"{App.Loc("target_selector.custom_rules.min_distance")}##rule-{index}-min-distance",
+                        ref minDistance, 0.5f, 0f, 100f)) // 最近距离
+                {
+                    rule.MinDistance = minDistance;
+                    _changed = true;
+                }
+                var maxDistance = rule.MaxDistance;
+                if (UiInput.DragFloat($"{App.Loc("target_selector.custom_rules.max_distance")}##rule-{index}-max-distance",
+                        ref maxDistance, 0.5f, 0f, 100f)) // 最远距离
+                {
+                    rule.MaxDistance = maxDistance;
+                    _changed = true;
+                }
+                break;
+            }
+            case TargetSelectorRuleCondition.Status:
+            {
+                var statusId = (int)Math.Min(rule.Value, int.MaxValue);
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.value")}##rule-{index}-status-id",
+                        ref statusId, 1f, 0, 9_999_999)) // 参数值
+                {
+                    rule.Value = (uint)Math.Max(0, statusId);
+                    _changed = true;
+                }
+                var minStacks = rule.MinStacks;
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.min_stacks")}##rule-{index}-min-stacks",
+                        ref minStacks, 1f, 0, 255)) // 最少层数
+                {
+                    rule.MinStacks = minStacks;
+                    _changed = true;
+                }
+                var maxStacks = rule.MaxStacks;
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.max_stacks")}##rule-{index}-max-stacks",
+                        ref maxStacks, 1f, 0, 255)) // 最多层数
+                {
+                    rule.MaxStacks = maxStacks;
+                    _changed = true;
+                }
+                var minRemaining = rule.MinRemainingMs;
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.min_remaining")}##rule-{index}-min-remaining",
+                        ref minRemaining, 50f, 0, 600_000)) // 最短剩余时间
+                {
+                    rule.MinRemainingMs = minRemaining;
+                    _changed = true;
+                }
+                var onPlayer = rule.OnPlayer;
+                if (ConfigCheckbox.Draw($"{App.Loc("target_selector.custom_rules.on_player")}##rule-{index}-on-player", ref onPlayer)) // 检查玩家状态
+                {
+                    rule.OnPlayer = onPlayer;
+                    _changed = true;
+                }
+                break;
+            }
+            case TargetSelectorRuleCondition.Marker:
+            {
+                var attackMarker = rule.AttackMarker;
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.attack_marker")}##rule-{index}-attack-marker",
+                        ref attackMarker, 0.5f, 0, 8)) // 攻击标记编号
+                {
+                    rule.AttackMarker = attackMarker;
+                    _changed = true;
+                }
+                var markerIgnore = rule.MarkerIgnore;
+                if (ConfigCheckbox.Draw($"{App.Loc("target_selector.custom_rules.ignore_marker")}##rule-{index}-ignore-marker", ref markerIgnore)) // 禁止标记
+                {
+                    rule.MarkerIgnore = markerIgnore;
+                    _changed = true;
+                }
+                break;
+            }
+            case TargetSelectorRuleCondition.FateId:
+            {
+                var fateId = (int)Math.Min(rule.Value, int.MaxValue);
+                if (UiInput.DragInt($"{App.Loc("target_selector.custom_rules.value")}##rule-{index}-fate-id",
+                        ref fateId, 1f, 0, 9_999_999)) // 参数值
+                {
+                    rule.Value = (uint)Math.Max(0, fateId);
+                    _changed = true;
+                }
+                break;
+            }
+        }
+    }
+
+    private static string ConditionLabel(TargetSelectorRuleCondition condition) => App.Loc(condition.ToLocalizationKey());
+
+    private static bool TryParseIds(string text, out List<uint> ids)
+    {
+        ids = [];
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+        foreach (var token in text.Split([',', ' ', ';', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!uint.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id == 0)
+                return false;
+            ids.Add(id);
+        }
+        return true;
     }
 
     // ── 页签 1：副本特殊规则 ──

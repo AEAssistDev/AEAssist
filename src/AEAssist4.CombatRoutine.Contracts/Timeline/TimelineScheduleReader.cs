@@ -20,7 +20,7 @@ public static class TimelineScheduleReader
             throw new FormatException($"Timeline schedule {origin} must be a JSON object.");
 
         EnsureOnlyProperties(schedule, origin,
-            "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "events", "phaseGraph");
+            "lengthMs", "segments", "dotBlacklist", "targets", "targetRules", "burstWindows", "events", "phaseGraph");
 
         if (!allowBurstWindows && schedule.TryGetProperty("burstWindows", out _))
             throw new FormatException(
@@ -34,6 +34,7 @@ public static class TimelineScheduleReader
         var segments = ReadSegments(schedule, origin);
         var dotBlacklist = ReadDotBlacklist(schedule, origin);
         var targets = ReadTargets(schedule, origin);
+        var targetRules = ReadTargetRules(schedule, origin);
         var burstWindows = allowBurstWindows ? ReadBurstWindows(schedule, origin) : [];
         var seenEventIds = new HashSet<string>(StringComparer.Ordinal);
         var events = ReadEvents(schedule, origin, defaultPhaseId: null, seenEventIds);
@@ -53,6 +54,18 @@ public static class TimelineScheduleReader
                         $"Timeline schedule {origin} event '{ev.Id}' references unknown phaseId '{ev.PhaseId}'.");
                 }
             }
+
+            foreach (var rule in targetRules)
+            {
+                foreach (var phaseId in rule.Phases)
+                {
+                    if (!knownPhases.Contains(phaseId))
+                    {
+                        throw new FormatException(
+                            $"Timeline schedule {origin} target rule '{rule.Id}' references unknown phaseId '{phaseId}'.");
+                    }
+                }
+            }
         }
 
         if (segments.Length > 0 && segments[^1].EndMs > lengthMs)
@@ -62,7 +75,7 @@ public static class TimelineScheduleReader
 
         try
         {
-            return new TimelineSchedule(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph);
+            return new TimelineSchedule(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph, targetRules);
         }
         catch (ArgumentException exception)
         {
@@ -128,6 +141,302 @@ public static class TimelineScheduleReader
         }
 
         return entries;
+    }
+
+    private static TimelineTargetRule[] ReadTargetRules(JsonElement schedule, string origin)
+    {
+        if (!schedule.TryGetProperty("targetRules", out var element))
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} field 'targetRules' must be an array.");
+
+        var count = element.GetArrayLength();
+        if (count > TimelineTargetRule.MaxRules)
+            throw new FormatException(
+                $"Timeline schedule {origin} declares {count} targetRules; at most {TimelineTargetRule.MaxRules} are allowed.");
+
+        var rules = new TimelineTargetRule[count];
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Timeline schedule {origin} has a non-object targetRules entry.");
+            EnsureOnlyProperties(entry, origin, "id", "weight", "exclude", "phases", "window", "driftMs", "when");
+
+            var id = RequiredString(entry, "id", origin);
+            if (!seenIds.Add(id))
+                throw new FormatException($"Timeline schedule {origin} lists targetRules id '{id}' twice.");
+
+            var weight = OptionalInt(entry, "weight", origin) ?? 0;
+            var exclude = OptionalBool(entry, "exclude", origin) ?? false;
+            var phases = ReadTargetRulePhases(entry, origin);
+            var (windowStartMs, windowEndMs) = ReadTargetRuleWindow(entry, origin);
+            var driftMs = OptionalInt(entry, "driftMs", origin) ?? 0;
+            TargetRuleCondition? when = null;
+            if (entry.TryGetProperty("when", out var whenElement) && whenElement.ValueKind != JsonValueKind.Null)
+            {
+                var leafCount = 0;
+                when = ReadTargetRuleCondition(whenElement, origin, 0, ref leafCount);
+            }
+
+            try
+            {
+                rules[index++] = new TimelineTargetRule(
+                    id, weight, exclude, phases, windowStartMs, windowEndMs, driftMs, when);
+            }
+            catch (ArgumentException exception)
+            {
+                throw new FormatException(
+                    $"Timeline schedule {origin} target rule '{id}' is invalid: {exception.Message}", exception);
+            }
+        }
+
+        return rules;
+    }
+
+    private static string[]? ReadTargetRulePhases(JsonElement entry, string origin)
+    {
+        if (!entry.TryGetProperty("phases", out var element) || element.ValueKind == JsonValueKind.Null)
+            return null;
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} target rule field 'phases' must be an array.");
+        if (element.GetArrayLength() > TimelineTargetRule.MaxPhaseIds)
+            throw new FormatException(
+                $"Timeline schedule {origin} target rule declares more than {TimelineTargetRule.MaxPhaseIds} phases.");
+
+        var phases = new string[element.GetArrayLength()];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String
+                || item.GetString() is not { Length: > 0 } phaseId
+                || string.IsNullOrWhiteSpace(phaseId)
+                || !seen.Add(phaseId))
+            {
+                throw new FormatException(
+                    $"Timeline schedule {origin} target rule field 'phases' must contain unique non-empty phase ids.");
+            }
+            phases[index++] = phaseId;
+        }
+
+        return phases;
+    }
+
+    private static (long? StartMs, long? EndMs) ReadTargetRuleWindow(JsonElement entry, string origin)
+    {
+        if (!entry.TryGetProperty("window", out var element) || element.ValueKind == JsonValueKind.Null)
+            return (null, null);
+        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() != 2
+            || !element[0].TryGetInt64(out var startMs) || !element[1].TryGetInt64(out var endMs))
+        {
+            throw new FormatException(
+                $"Timeline schedule {origin} target rule field 'window' must be an integer pair [startMs, endMs].");
+        }
+        return (startMs, endMs);
+    }
+
+    private static TargetRuleCondition ReadTargetRuleCondition(
+        JsonElement element, string origin, int depth, ref int leafCount)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"Timeline schedule {origin} target rule condition must be an object.");
+        if (depth > TimelineTargetRule.MaxConditionDepth)
+            throw new FormatException(
+                $"Timeline schedule {origin} target rule condition nesting exceeds depth {TimelineTargetRule.MaxConditionDepth}.");
+
+        if (element.TryGetProperty("all", out var all))
+        {
+            EnsureOnlyProperties(element, origin, "all");
+            return new TargetRuleCondition(TargetRuleConditionKind.All)
+            {
+                Children = ReadTargetRuleConditionChildren(all, origin, depth + 1, ref leafCount),
+            };
+        }
+        if (element.TryGetProperty("any", out var any))
+        {
+            EnsureOnlyProperties(element, origin, "any");
+            return new TargetRuleCondition(TargetRuleConditionKind.Any)
+            {
+                Children = ReadTargetRuleConditionChildren(any, origin, depth + 1, ref leafCount),
+            };
+        }
+        if (element.TryGetProperty("not", out var not))
+        {
+            EnsureOnlyProperties(element, origin, "not");
+            var child = ReadTargetRuleCondition(not, origin, depth + 1, ref leafCount);
+            return new TargetRuleCondition(TargetRuleConditionKind.Not) { Children = [child] };
+        }
+
+        if (++leafCount > TimelineTargetRule.MaxLeafConditions)
+            throw new FormatException(
+                $"Timeline schedule {origin} target rule has more than {TimelineTargetRule.MaxLeafConditions} leaf conditions.");
+
+        var kindElement = RequiredProperty(element, "kind", origin);
+        if (kindElement.ValueKind != JsonValueKind.String)
+            throw new FormatException($"Timeline schedule {origin} target rule condition field 'kind' must be a string.");
+        var kind = kindElement.GetString();
+        switch (kind)
+        {
+            case "dataId":
+            case "bnpcNameId":
+            {
+                EnsureOnlyProperties(element, origin, "kind", "in", "value");
+                var ids = OptionalUIntArray(element, "in", origin);
+                var value = OptionalUInt(element, "value", origin);
+                if (ids is null == value is null)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition '{kind}' requires exactly one of 'in' or 'value'.");
+                return new TargetRuleCondition(kind == "dataId" ? TargetRuleConditionKind.DataId : TargetRuleConditionKind.BnpcNameId)
+                {
+                    Ids = ids ?? [value!.Value],
+                };
+            }
+            case "inEnemyList":
+                EnsureOnlyProperties(element, origin, "kind");
+                return new TargetRuleCondition(TargetRuleConditionKind.InEnemyList);
+            case "isBoss":
+                EnsureOnlyProperties(element, origin, "kind");
+                return new TargetRuleCondition(TargetRuleConditionKind.IsBoss);
+            case "isDummy":
+                EnsureOnlyProperties(element, origin, "kind");
+                return new TargetRuleCondition(TargetRuleConditionKind.IsDummy);
+            case "isHostile":
+                EnsureOnlyProperties(element, origin, "kind");
+                return new TargetRuleCondition(TargetRuleConditionKind.IsHostile);
+            case "inCombat":
+                EnsureOnlyProperties(element, origin, "kind");
+                return new TargetRuleCondition(TargetRuleConditionKind.InCombat);
+            case "targetingParty":
+                EnsureOnlyProperties(element, origin, "kind");
+                return new TargetRuleCondition(TargetRuleConditionKind.TargetingParty);
+            case "hpPercent":
+            case "currentHp":
+            case "maxHp":
+            case "distance":
+            {
+                EnsureOnlyProperties(element, origin, "kind", "gte", "lte");
+                var gte = OptionalDouble(element, "gte", origin);
+                var lte = OptionalDouble(element, "lte", origin);
+                if (gte is null && lte is null)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition '{kind}' requires 'gte' or 'lte'.");
+                if (gte > lte)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition '{kind}' has gte greater than lte.");
+                if (kind == "hpPercent" && ((gte is < 0 or > 100) || (lte is < 0 or > 100)))
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition 'hpPercent' must be within [0, 100].");
+                if (kind != "hpPercent" && ((gte is < 0) || (lte is < 0)))
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition '{kind}' cannot be negative.");
+                var conditionKind = kind switch
+                {
+                    "hpPercent" => TargetRuleConditionKind.HpPercent,
+                    "currentHp" => TargetRuleConditionKind.CurrentHp,
+                    "maxHp" => TargetRuleConditionKind.MaxHp,
+                    _ => TargetRuleConditionKind.Distance,
+                };
+                return new TargetRuleCondition(conditionKind) { Gte = gte, Lte = lte };
+            }
+            case "status":
+            {
+                EnsureOnlyProperties(element, origin, "kind", "id", "minStacks", "maxStacks", "minRemainingMs", "on");
+                var statusId = RequiredUInt(element, "id", origin);
+                var minStacks = OptionalInt(element, "minStacks", origin);
+                var maxStacks = OptionalInt(element, "maxStacks", origin);
+                var minRemainingMs = OptionalInt(element, "minRemainingMs", origin);
+                if (minStacks is < 0 or > 255 || maxStacks is < 0 or > 255 || minStacks > maxStacks)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition 'status' has invalid stack bounds.");
+                if (minRemainingMs is < 0)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition 'status' minRemainingMs cannot be negative.");
+                var scope = TargetRuleStatusScope.Target;
+                if (element.TryGetProperty("on", out var onElement) && onElement.ValueKind != JsonValueKind.Null)
+                {
+                    if (onElement.ValueKind != JsonValueKind.String)
+                        throw new FormatException(
+                            $"Timeline schedule {origin} target rule condition 'status' field 'on' must be 'target' or 'player'.");
+                    scope = onElement.GetString() switch
+                    {
+                        "target" => TargetRuleStatusScope.Target,
+                        "player" => TargetRuleStatusScope.Player,
+                        _ => throw new FormatException(
+                            $"Timeline schedule {origin} target rule condition 'status' field 'on' must be 'target' or 'player'."),
+                    };
+                }
+                return new TargetRuleCondition(TargetRuleConditionKind.Status)
+                {
+                    Value = statusId,
+                    MinStacks = minStacks,
+                    MaxStacks = maxStacks,
+                    MinRemainingMs = minRemainingMs,
+                    StatusScope = scope,
+                };
+            }
+            case "marker":
+            {
+                EnsureOnlyProperties(element, origin, "kind", "attack", "ignore");
+                var attack = OptionalInt(element, "attack", origin);
+                var ignore = OptionalBool(element, "ignore", origin);
+                if (attack is null == (ignore != true))
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition 'marker' requires exactly one of 'attack' or 'ignore': true.");
+                if (attack is < 1 or > 8)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition 'marker' attack must be in [1, 8].");
+                return new TargetRuleCondition(TargetRuleConditionKind.Marker)
+                {
+                    AttackMarker = attack,
+                    Flag = ignore,
+                };
+            }
+            case "casting":
+            {
+                EnsureOnlyProperties(element, origin, "kind", "actionId", "interruptible", "minRemainingMs");
+                var actionId = OptionalUInt(element, "actionId", origin);
+                var interruptible = OptionalBool(element, "interruptible", origin);
+                var minRemainingMs = OptionalInt(element, "minRemainingMs", origin);
+                if (actionId is null && interruptible is null && minRemainingMs is null)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition 'casting' requires at least one parameter.");
+                if (minRemainingMs is < 0)
+                    throw new FormatException(
+                        $"Timeline schedule {origin} target rule condition 'casting' minRemainingMs cannot be negative.");
+                return new TargetRuleCondition(TargetRuleConditionKind.Casting)
+                {
+                    Value = actionId,
+                    Flag = interruptible,
+                    MinRemainingMs = minRemainingMs,
+                };
+            }
+            case "fateId":
+            {
+                EnsureOnlyProperties(element, origin, "kind", "value");
+                return new TargetRuleCondition(TargetRuleConditionKind.FateId)
+                {
+                    Value = RequiredUInt(element, "value", origin),
+                };
+            }
+            default:
+                throw new FormatException(
+                    $"Timeline schedule {origin} target rule has unknown condition kind '{kind}'.");
+        }
+    }
+
+    private static TargetRuleCondition[] ReadTargetRuleConditionChildren(
+        JsonElement element, string origin, int depth, ref int leafCount)
+    {
+        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() == 0)
+            throw new FormatException(
+                $"Timeline schedule {origin} target rule condition group must be a non-empty array.");
+        var children = new TargetRuleCondition[element.GetArrayLength()];
+        var index = 0;
+        foreach (var child in element.EnumerateArray())
+            children[index++] = ReadTargetRuleCondition(child, origin, depth, ref leafCount);
+        return children;
     }
 
     private static TimelineTarget[] ReadTargets(JsonElement schedule, string origin)
@@ -885,6 +1194,36 @@ public static class TimelineScheduleReader
             return null;
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var result))
             throw new FormatException($"Timeline schedule {origin} field '{name}' must be an integer or null.");
+        return result;
+    }
+
+    private static double? OptionalDouble(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.Number)
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a number or null.");
+        var result = value.GetDouble();
+        if (!double.IsFinite(result))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a finite number or null.");
+        return result;
+    }
+
+    private static uint[]? OptionalUIntArray(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() == 0)
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a non-empty integer array or null.");
+        var result = new uint[value.GetArrayLength()];
+        var index = 0;
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Number || !item.TryGetUInt32(out var parsed) || parsed == 0)
+                throw new FormatException(
+                    $"Timeline schedule {origin} field '{name}' must contain positive integers.");
+            result[index++] = parsed;
+        }
         return result;
     }
 

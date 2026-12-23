@@ -12,4 +12,6 @@ public sealed class TargetSelectorSettings
     public bool ExcludeTrainingDummies { get; set; }
     public bool KeepCurrentTarget { get; set; }
     public TargetSelectorPriority Priority { get; set; } = TargetSelectorPriority.Nearest;
+    // 自定义条件规则：独立设置条件与权重，与时间轴 targetRules 同时生效。
+    public List<TargetSelectorRule> CustomRules { get; set; } = [];
 }

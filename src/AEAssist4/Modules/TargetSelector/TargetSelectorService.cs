@@ -37,7 +37,7 @@ internal sealed class TargetSelectorService(
     private (ulong ObjectId, uint DataId)? _automaticTarget;
     private (bool AutoSelectEnabled, bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
         ushort? ActiveFateId, bool InDeepDungeon, bool WaitingForDuty,
-        bool TimelineSuspended, TimelineTargetPriority TimelinePriority) _strategy;
+        bool TimelineSuspended, TimelineTargetPriority TimelinePriority, string? TimelinePhaseId) _strategy;
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
     // AoE提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
@@ -185,10 +185,12 @@ internal sealed class TargetSelectorService(
         if (!settings.Enabled)
             _automaticTarget = null;
 
+        var timelineSchedule = _explicitTimelineSchedule ?? timeline?.Current;
+        var timelinePhaseId = timeline?.PhaseState.PhaseId;
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
         var strategy = (settings.Enabled, settings.PrioritizeAttackMarkers, settings.Priority,
             frame.Encounter.ActiveFateId, inDeepDungeon, waitingForDuty,
-            _timelineAutoTargetSuspended, _timelinePriorityOverride);
+            _timelineAutoTargetSuspended, _timelinePriorityOverride, timelinePhaseId);
         if (provider != _aoeProvider || strategy != _strategy)
         {
             _aoeProvider = provider;
@@ -261,14 +263,17 @@ internal sealed class TargetSelectorService(
         _aoeDecision = default;
         _aoeHostileCount = 0;
         var context = SmartTargetContext.Resolve(frame);
-        var timelineTargets = (_explicitTimelineSchedule ?? timeline?.Current)?.Targets;
+        var timelineTargets = timelineSchedule?.Targets;
         var priorityOverride = MapTimelinePriority(_timelinePriorityOverride);
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
             out aoeDecision, out var triggeredDutyRule, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
             automaticTargetId: _automaticTarget?.ObjectId,
             timelineTargets: timelineTargets,
             priorityOverride: priorityOverride,
-            blockedTargets: _blockedTargets);
+            blockedTargets: _blockedTargets,
+            targetRules: timelineSchedule?.TargetRules,
+            phaseId: timelinePhaseId,
+            customRules: settings.CustomRules);
         _aoeDecision = aoeDecision;
         _aoeHostileCount = aoeDecision.IsValid ? liveHostileCount : 0;
         if (!settings.Enabled || _timelineAutoTargetSuspended)

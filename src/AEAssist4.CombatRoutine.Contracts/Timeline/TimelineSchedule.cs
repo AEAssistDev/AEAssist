@@ -18,7 +18,7 @@ public sealed class TimelineSchedule
         IReadOnlyList<TimelineDotBlacklistEntry> dotBlacklist,
         IReadOnlyList<TimelineTarget> targets,
         IReadOnlyList<TimelineBurstWindow> burstWindows)
-        : this(lengthMs, segments, dotBlacklist, targets, burstWindows, [], null, null)
+        : this(lengthMs, segments, dotBlacklist, targets, burstWindows, [], null, null, [])
     {
     }
 
@@ -31,7 +31,21 @@ public sealed class TimelineSchedule
         IReadOnlyList<TimelineBurstWindow> burstWindows,
         IReadOnlyList<TimelineEncounterEvent> events,
         TimelinePhaseGraph? phaseGraph = null)
-        : this(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph, null)
+        : this(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph, null, [])
+    {
+    }
+
+    /// <summary>构造一份带独立选敌规则的时间轴。</summary>
+    public TimelineSchedule(
+        long lengthMs,
+        IReadOnlyList<TimelineSegment> segments,
+        IReadOnlyList<TimelineDotBlacklistEntry> dotBlacklist,
+        IReadOnlyList<TimelineTarget> targets,
+        IReadOnlyList<TimelineBurstWindow> burstWindows,
+        IReadOnlyList<TimelineEncounterEvent> events,
+        TimelinePhaseGraph? phaseGraph,
+        IReadOnlyList<TimelineTargetRule> targetRules)
+        : this(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph, null, targetRules)
     {
     }
 
@@ -43,7 +57,8 @@ public sealed class TimelineSchedule
         IReadOnlyList<TimelineBurstWindow> burstWindows,
         IReadOnlyList<TimelineEncounterEvent> events,
         TimelinePhaseGraph? phaseGraph,
-        TimelineResponsePayload? responsePayload)
+        TimelineResponsePayload? responsePayload,
+        IReadOnlyList<TimelineTargetRule> targetRules)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(lengthMs);
         ArgumentNullException.ThrowIfNull(segments);
@@ -51,6 +66,7 @@ public sealed class TimelineSchedule
         ArgumentNullException.ThrowIfNull(targets);
         ArgumentNullException.ThrowIfNull(burstWindows);
         ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(targetRules);
 
         LengthMs = lengthMs;
         Segments = segments.ToArray();
@@ -60,6 +76,7 @@ public sealed class TimelineSchedule
         Events = events.ToArray();
         PhaseGraph = phaseGraph;
         ResponsePayload = responsePayload;
+        TargetRules = targetRules.ToArray();
     }
 
     /// <summary>战斗总长（毫秒）。</summary>
@@ -86,20 +103,23 @@ public sealed class TimelineSchedule
     /// <summary>加载方随副本轴送达的原始应对轴载荷（含 JSON 与哈希）；null 表示无应对轴。</summary>
     public TimelineResponsePayload? ResponsePayload { get; }
 
+    /// <summary>独立条件与权重选敌规则；空表示不启用时间轴规则。</summary>
+    public IReadOnlyList<TimelineTargetRule> TargetRules { get; }
+
     /// <summary>带上爆发时段的副本（爆发时段由应对轴或职业轴贴回，不存于副本轴本身）。</summary>
     /// <param name="burstWindows">应对轴提供的爆发时段。</param>
     public TimelineSchedule WithBurstWindows(IReadOnlyList<TimelineBurstWindow> burstWindows)
     {
         ArgumentNullException.ThrowIfNull(burstWindows);
-        return new TimelineSchedule(LengthMs, Segments, DotBlacklist, Targets, burstWindows, Events, PhaseGraph, ResponsePayload);
+        return new TimelineSchedule(LengthMs, Segments, DotBlacklist, Targets, burstWindows, Events, PhaseGraph, ResponsePayload, TargetRules);
     }
 
     /// <summary>带上原始应对轴载荷的副本（其余字段不变）。</summary>
     /// <param name="responsePayload">加载方读到的原始应对轴载荷；null 表示没有应对轴。</param>
     public TimelineSchedule WithResponsePayload(TimelineResponsePayload? responsePayload) =>
-        new(LengthMs, Segments, DotBlacklist, Targets, BurstWindows, Events, PhaseGraph, responsePayload);
+        new(LengthMs, Segments, DotBlacklist, Targets, BurstWindows, Events, PhaseGraph, responsePayload, TargetRules);
 
     /// <summary>带上阶段图的副本（其余字段不变）。</summary>
     public TimelineSchedule WithPhaseGraph(TimelinePhaseGraph? phaseGraph) =>
-        new(LengthMs, Segments, DotBlacklist, Targets, BurstWindows, Events, phaseGraph, ResponsePayload);
+        new(LengthMs, Segments, DotBlacklist, Targets, BurstWindows, Events, phaseGraph, ResponsePayload, TargetRules);
 }

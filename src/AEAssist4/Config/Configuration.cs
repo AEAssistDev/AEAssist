@@ -107,6 +107,11 @@ public class Configuration : IPluginConfiguration
         CombatRoutine.ExternalAcrSources ??= [];
         CombatRoutine.TimelineRepositorySources ??= [];
         TargetSelector ??= new();
+        TargetSelector.CustomRules ??= [];
+        foreach (var rule in TargetSelector.CustomRules)
+            rule?.Normalize();
+        if (TargetSelector.CustomRules.Count > TargetSelectorRule.MaxRules)
+            TargetSelector.CustomRules.RemoveRange(TargetSelectorRule.MaxRules, TargetSelector.CustomRules.Count - TargetSelectorRule.MaxRules);
         DutyActions ??= new();
         DutyActions.DisabledOccultCrescentActions ??= [];
         DutyActions.DisabledVariantActions ??= [];

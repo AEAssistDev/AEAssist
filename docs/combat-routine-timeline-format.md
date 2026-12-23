@@ -13,6 +13,7 @@
 - 职业对策轴：`{TimelinesRoot}/<repo>/jobs/{territoryId|default|category}/{acrId}/*.job.json`，按 `encounterId` 关联**同仓库**的 `encounters/`，找不到再回退官方 `_baseline/` 与旧式扁平布局，并校验 `encounterHash`（16 位小写 SHA-256）。分类子目录下通过 `.job.json` 或配套 `.encounter.json` 的 `territoryId` 匹配副本区域。
 - 归属由顶层 `acrId` 决定，不依赖文件名；候选展示名官方用文件名、第三方用 `<文件名>@<仓库id>`。同场景多份候选在面板下拉临时选择（不落盘），官方候选排最前。
 - 加载仅发生在换 rotation、换场景或用户切换候选时。副本轴 `schedule`（含脚本投影出的 `ProjectedBurstWindows`）发布为 `ICombatTimeline.Current`，阶段状态机快照发布为 `ICombatTimeline.PhaseState`，ACR 下一帧读取生效。
+- 副本轴 `schedule` 可选 `targetRules` 数组声明时间轴选敌规则（独立条件、整数权重、排除、阶段/时间窗）；字段与求值语义见 [target-selector.md](target-selector.md)。
 
 ## 顶层字段
 
