@@ -11,6 +11,8 @@ internal static class DancerGcdRules
 {
     internal const string SharedDanceWaitRuleId = "dnc.gcd.reserve-standard-step";
     private const double TechnicalAlignGcdFraction = 0.6;
+    // 停手预告能给出回场时刻时，等到收尾能赶上回场的那段再起舞（留 1 秒缓冲）。
+    private const long DowntimeDanceEndLeadMs = DancerMicroRollout.StandardTotalLockMs + 1_000;
     private static long UrgentProcMs => (long)Math.Round(DancerTuning.Active.UrgentProcMs);
     private static long ComboUrgentMs => (long)Math.Round(DancerTuning.Active.ComboUrgentMs);
 
@@ -30,6 +32,11 @@ internal static class DancerGcdRules
     private static readonly PriorityRule<DancerGcdContext>[] DanceStepRules =
     [
         new("dnc.gcd.dance", ActiveDanceStepRule),
+    ];
+
+    private static readonly PriorityRule<DancerGcdContext>[] DowntimeDanceRules =
+    [
+        new("dnc.gcd.downtime-standard-step", DowntimeStandardStepRule),
     ];
 
     private static readonly PriorityRule<DancerGcdContext>[] BurstFinisherRules =
@@ -79,6 +86,7 @@ internal static class DancerGcdRules
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateChannelGuard, ChannelGuardRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluatePull, PullRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateDanceStep, DanceStepRules),
+        PriorityPhase<DancerGcdContext>.Table(CanEvaluateDowntimeGcd, DowntimeDanceRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, BurstFinisherRules),
         PriorityPhase<DancerGcdContext>.SubChain(CanEvaluateCombatGcd, ReserveStandardStep, SharedDanceWaitRuleId),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, RemainingBurstFinisherRules),
@@ -126,6 +134,26 @@ internal static class DancerGcdRules
         && ctx.IsCombatOrEngaged
         && !ctx.Gauge.IsDancing
         && ctx.HasTarget;
+
+    // 战斗中暂时没有可攻击目标（首领上天/转场）时，距离与选敌都不阻止起舞，回到可选中后直接收尾。
+    private static bool CanEvaluateDowntimeGcd(in DancerGcdContext ctx) =>
+        !ctx.IsPull
+        && !ctx.Forecast
+        && ctx.Frame.Encounter.InCombat == true
+        && ctx.Frame.Encounter.DutyState != DutyState.Complete
+        && ctx.Frame.ExecutionWindow.CanSubmitGcd
+        && !ctx.Gauge.IsDancing
+        && !ctx.HasTarget
+        && ctx.AutoDowntimeDance;
+
+    private static ResolverResult DowntimeStandardStepRule(in DancerGcdContext ctx) =>
+        ctx.Level >= StandardStepLevel
+        && !ctx.FightEnding
+        && (ctx.DowntimeRemainingMs is not { } downtimeLeft || downtimeLeft <= DowntimeDanceEndLeadMs)
+        && ctx.FinishingMoveLeft <= ctx.GcdRemainingMs
+        && CanStartStandardStep(ctx.Frame, ctx.Forecast)
+            ? SelfGcd(StandardStep)
+            : ResolverResult.NoDecision;
 
     private static bool CanEvaluateIdleOgcdFallback(in DancerGcdContext ctx) =>
         !ctx.IsPull
