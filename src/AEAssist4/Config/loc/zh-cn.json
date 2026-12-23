@@ -1306,6 +1306,8 @@
   "dutyflow.recorder.mark_shortcut": "标捷径",
   "dutyflow.recorder.save": "校验并保存",
   "dutyflow.recorder.saved": "已校验并保存：{0}",
+  "dutyflow.recorder.save_raw": "保存原始录制",
+  "dutyflow.recorder.saved_raw": "原始录制已保存：{0}",
   "command.trust_paused": "副本流程已暂停",
   "command.trust_resumed": "副本流程已恢复",
   "command.trust_reloaded": "已重载并恢复：{0}",
