@@ -15,7 +15,7 @@ internal sealed class BardTargeting(BardAiRotationEntry entry, BardControl contr
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !RoutineGuard.TryActiveLevel(frame, JobId.Bard, 100, 100, out _))
+            || !RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
         {
             return default;
         }

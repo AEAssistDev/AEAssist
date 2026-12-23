@@ -208,7 +208,16 @@ public static class BardActionTable
             Preconditions = [SimulatedActionCondition.OwnsStatus(2692)],
             ConsumedStatuses = [2692]
         },  // blast-arrow
-        SimulatedActionSpec.Gcd(36974) with { Level = 25, Potency = 140, AoeRadiusYalms = BardAoeRadiusYalms },                   // wide-volley（低级形态：不带边）
+        // 前提：鹰眼或纷乱箭（与影噬箭同词条）；低级群攻同样需要触发，不能当常态填充。
+        SimulatedActionSpec.Gcd(36974) with
+        {
+            Level = 25,
+            Potency = 140,
+            AoeRadiusYalms = BardAoeRadiusYalms,
+            Preconditions = [SimulatedActionCondition.OwnsAnyStatus(3861, 128)],
+            ConsumedStatuses = [128, 3861],
+            ConsumeOnlyFirstAvailableStatus = true
+        },   // wide-volley（低级形态：不带边）
         // 前提：Resonant Arrow Ready 3862。打出去就吃掉 3862：它是 weaponskill，复唱只有 GCD 那一格，
         // 不消耗的话 ACR 会一整个 GCD 接一个地打 640 的共鸣箭。
         SimulatedActionSpec.Gcd(36976) with

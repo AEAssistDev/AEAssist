@@ -35,6 +35,15 @@ public enum BardAction : byte
     SecondWind,
     ArmsLength,
     HeadGraze,
+
+    // 低级替换形态：1–99 级等级同步回退使用，升级后由宿主按解析 ID 自动判为不可用。
+    HeavyShot,
+    StraightShot,
+    VenomousBite,
+    Windbite,
+    QuickNock,
+    WideVolley,
+    Bloodletter,
 }
 
 /// <summary>动作分类标签：用于控制面过滤、目录爆发标注与 AoE 判定。</summary>
@@ -73,7 +82,7 @@ public static class BardActions
     private const ActionTargetCompatibility Self = ActionTargetCompatibility.Self;
 
     /// <summary>动作槽位编译期容量（= <see cref="BardAction"/> 成员数）。</summary>
-    public const int SlotCapacity = 29;
+    public const int SlotCapacity = 36;
 
     /// <summary>爆发药目录键：物品 ID 由宿主按玩家设置解析（<c>CanonicalId = 0</c>）。</summary>
     public static readonly ActionCatalogKey PotionKey = new("potion");
@@ -111,6 +120,15 @@ public static class BardActions
         Ogcd(BardAction.SecondWind, "second-wind", BardActionIds.SecondWind, 120_000f, 1, Self, BardActionTag.Defensive),
         Ogcd(BardAction.ArmsLength, "arms-length", BardActionIds.ArmsLength, 120_000f, 1, Self, BardActionTag.Defensive),
         Ogcd(BardAction.HeadGraze, "head-graze", BardActionIds.HeadGraze, 30_000f, 1, Hostile, BardActionTag.Defensive),
+
+        // 低级替换形态：与宿主 BardActionTable 的替换链保持一致，升级后 resolvedId 不再等于自身规范 ID。
+        Gcd(BardAction.HeavyShot, "heavy-shot", BardActionIds.HeavyShot, BardActionTag.Gcd),
+        Gcd(BardAction.StraightShot, "straight-shot", BardActionIds.StraightShot, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.VenomousBite, "venomous-bite", BardActionIds.VenomousBite, BardActionTag.Gcd | BardActionTag.Dot),
+        Gcd(BardAction.Windbite, "windbite", BardActionIds.Windbite, BardActionTag.Gcd | BardActionTag.Dot),
+        Gcd(BardAction.QuickNock, "quick-nock", BardActionIds.QuickNock, BardActionTag.Gcd | BardActionTag.Aoe),
+        Gcd(BardAction.WideVolley, "wide-volley", BardActionIds.WideVolley, BardActionTag.Gcd | BardActionTag.Aoe | BardActionTag.Proc),
+        Ogcd(BardAction.Bloodletter, "bloodletter", BardActionIds.Bloodletter, 15_000f, 3, Hostile, BardActionTag.Ogcd),
     ];
 
     private static readonly ActionCatalogEntry PotionEntry = new(
