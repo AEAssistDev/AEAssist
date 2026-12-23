@@ -2206,17 +2206,21 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal("despair", despairDecision.Intent.ActionKey.Value);
     }
 
-    [Fact]
-    public void EndgameRolloutLowMpFlareWithHeartsKeepsThirdOfMpForDespairAfterFlareStar()
+    [Theory]
+    [InlineData(2_500u, "flare")] // 余 850 MP
+    [InlineData(2_382u, "flare")] // 余 809 MP，国服 100 级木人实测点
+    [InlineData(2_353u, "flare")] // 余 800 MP，恰好满足绝望门槛
+    [InlineData(2_352u, "fire-iv")] // 余 799 MP，低于绝望门槛
+    public void EndgameRolloutLowMpFlareWithHeartsUses34PercentMpBoundary(uint mp, string expectedAction)
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
         var resolverCtx = new ResolverContext(1, default);
 
-        // 2,500 MP + 3 灵极心 + 3 星极魂，终战余 3 GCD：核爆后余 833 MP（起始魔力 / 3 向下取整），
-        // 耀星后仍可接绝望；按固定 5,867 扣蓝的旧模型余 0，会改选炽炎开局。关闭魔泉、即刻与三连以隔离资源口径。
+        // 3 层灵极心 + 3 层星极魂，终战余 3 GCD：核爆余蓝按起始魔力 34% 向下取整，
+        // 2,353 MP 时余 800 MP 可接耀星与绝望，2,352 MP 时余 799 MP 只能改走炽炎。关闭魔泉、即刻与三连以隔离资源口径。
         var gauge = new BlackMageGauge(0, 0, 3, 3, 3, 15_000, false, false, true, true);
-        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 2_500, inCombat: true,
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: mp, inCombat: true,
             nowMs: 40_000, combatElapsedMs: 40_000,
             actionOverride: state => state.ActionKey.Value is "manafont" or "swiftcast" or "triplecast"
                 ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 60_000 }
@@ -2231,7 +2235,7 @@ public sealed class BlackMageCombatRunTests
         var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
 
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
-        Assert.Equal("flare", decision.Intent.ActionKey.Value);
+        Assert.Equal(expectedAction, decision.Intent.ActionKey.Value);
     }
 
     [Fact]

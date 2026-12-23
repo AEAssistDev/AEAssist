@@ -1677,12 +1677,9 @@ internal static class BlackMageMicroRollout
         return mp >= requiredMp;
     }
 
-    /// <summary>
-    /// 核爆结算后的余蓝：持有灵极心时按施放前魔力三分之一向下取整，无心时清空。
-    /// 模拟器动作表已先扣除 <c>FlareMinMp</c> 的最低魔力，这里直接用施放前魔力计算，避免重复扣除。
-    /// </summary>
+    /// <summary>核爆结算后的余蓝：持有灵极心时按施放前魔力的 34% 向下取整（与模拟器及国服 100 级木人实测口径一致），无心时清空。</summary>
     private static uint FlareRemainingMp(uint mp, byte umbralHearts) =>
-        umbralHearts > 0 ? mp / 3 : 0u;
+        umbralHearts > 0 ? mp * 34 / 100 : 0u;
 
     private static long RemainingWindow(long totalWindowMs, long elapsedMs) =>
         totalWindowMs == long.MaxValue ? long.MaxValue : Math.Max(0L, totalWindowMs - elapsedMs);
