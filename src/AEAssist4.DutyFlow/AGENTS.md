@@ -5,10 +5,6 @@
 ## 本目录顶层类型
 
 - `DutyFlowSchema.cs` — `*.flow.json` 纯数据模型与源生成 `DutyFlowJsonContext`。
-- `LegacyTrustConfigImporter.cs` — 旧版 AE3 `TrustConfig` JSON 到 `DutyFlowDocument` 的基准迁移器（语义近似、丢弃传送路点与越界高度、支持动作对象分离的旧格式，不参与运行时）。
-- `LegacyTrustEobjIndex.cs` — 旧版迁移与 FFLogs 交互推断共用的 EventObject 名称/落点索引数据模型。
-- `FflogsHeightIndex.cs` — FFLogs 高度重建使用的客户端 LGB PopRange 路点高度索引数据模型。
-- `FflogsDutyFlowImporter.cs` — FFLogs 缓存战斗样本到 DutyFlow 路线、BossArena、转场与交互草稿的基准迁移器（支持高度参考/高度索引、重叠 Boss 窗口合并、路线内部断点拆分，不参与运行时）。
 - `DutyFlowValidator.cs` — 严格静态校验器（空节点、非有限坐标、相邻跳距衔接、全图 `Y=0` 塌缩、环路/断链/职能参数校验）。
 - `DutyFlowCatalog.cs` — 目录驱动扫描、校验与基于 SHA-256 哈希的被动热重载（无硬编码路径、无后台线程）。
 - `DutyFlowContracts.cs` — `DutyFlowContext`、64 位 `GameObjectId` 的 `DutyFlowActor`、三态 `DutyFlowPortResult`、`IDutyFlowPort` 及状态/失败枚举。

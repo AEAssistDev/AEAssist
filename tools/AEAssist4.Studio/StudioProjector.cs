@@ -62,32 +62,6 @@ public sealed class StudioProjector
             });
         }
 
-        // 草稿目录里被严格校验拒绝的文件仍要能在 Studio 中打开修改；运行时目录不受影响。
-        var flowFileIds = _workspace.GetFlowFileTerritoryIds();
-        for (var i = 0; i < flowFileIds.Count; i++)
-        {
-            var territoryId = flowFileIds[i];
-            if (flowTerritoryIds.Contains(territoryId))
-                continue;
-            if (!_workspace.TryReadFlowDraft(territoryId, out var draft) || draft is null)
-                continue;
-
-            flowTerritoryIds.Add(territoryId);
-            flows.Add(new TrustFlowSummaryDto
-            {
-                DutyKey = string.IsNullOrWhiteSpace(draft.DutyKey) ? $"duty_{territoryId}" : draft.DutyKey,
-                TerritoryId = territoryId,
-                ContentFinderConditionId = draft.ContentFinderConditionId,
-                FlowTypeName = "DeclarativeJsonFlowDraft",
-                FlowSourcePath = $"flows/{territoryId}.flow.json",
-                DisplayName = string.IsNullOrWhiteSpace(draft.DisplayName) ? draft.DutyKey : draft.DisplayName,
-                MinLevel = draft.MinLevel,
-                NodeCount = draft.Nodes.Count,
-                BossCount = draft.Nodes.Count(static n => n.Kind == DutyFlowNodeKind.BossArena),
-                HasOverride = _workspace.HasAnyOverrideForDuty(draft.DutyKey),
-            });
-        }
-
         if (dutyCat.Manifest is not null)
         {
             foreach (var entry in dutyCat.Manifest.Entries)
@@ -175,21 +149,6 @@ public sealed class StudioProjector
             _workspace.FlowCatalog.TryGetByTerritory(territoryId, out doc);
         if (doc is null && !string.IsNullOrWhiteSpace(dutyKey))
             _workspace.FlowCatalog.TryGetByDutyKey(dutyKey.Trim(), out doc);
-        if (doc is null && territoryId != 0u)
-            _workspace.TryReadFlowDraft(territoryId, out doc);
-        if (doc is null && !string.IsNullOrWhiteSpace(dutyKey))
-        {
-            var draftIds = _workspace.GetFlowFileTerritoryIds();
-            for (var i = 0; i < draftIds.Count; i++)
-            {
-                if (!_workspace.TryReadFlowDraft(draftIds[i], out var draft) || draft is null)
-                    continue;
-                if (!string.Equals(draft.DutyKey, dutyKey.Trim(), StringComparison.OrdinalIgnoreCase))
-                    continue;
-                doc = draft;
-                break;
-            }
-        }
 
         if (doc is null)
             return (null, $"Flow '{dutyKey ?? territoryId.ToString()}' not found in data/duties/flows.", "STUDIO-FLOW-NOT-FOUND");

@@ -6,9 +6,6 @@
 
 - `manifest.json` — 单一真源索引（155 条 `entries`）。
 - `metadata/duties.json` — 155 个经核实副本元数据（含国服 `DawnContent` 全量 76 条有效条目：68 四人迷宫 + 8 讨伐战；已修正 `d12aurum_vale` `172 -> 1331`、`d02shisui_of_the_violet_tides` `616 -> 1367`；零 `TerritoryId` 碰撞、零死引用）。
-- `metadata/eobj-index.json` — 由客户端 `EObjName` 与 LGB 导出的旧配置迁移索引（375 名称条目、2,175 个 EventObject 落点，覆盖 76 个 DawnContent 区域），供 `import-legacy-trust` 与插件迁移入口把旧 `UnitName` 正则解析为静态 `DataId`。
-- `metadata/height-index.json` — 由客户端 LGB PopRange/EventObject/MapRange/EventRange 导出的高度参考索引（7,681 个高度点，覆盖全部 76 个 DawnContent 区域），供 FFLogs 迁移在缺少同区域流程时重建 Y 高度。
-- `metadata/status-index.json` — 由客户端 Status 表导出的可驱散状态索引（264 个 `CanDispel == true` 的 ID），供 FFLogs 机制草稿生成 `CleanseHint`。
 - `mechanics/*.mechanics.json` — 131 份声明式机制文件（3,544 条规则：3,543 条阶段规则 + 1 条全局规则；已同步 `1331`/`1367` `territoryId`，零 `trigger.id == 0`、零 `Circle(6f)` 假兜底）。
 - `strategies/*.strategies.json` — 6 份绝本多攻略预设（`ucob`/`uwu`/`tea`/`dsw2`/`top`/`fru`）。
 - `waymarks/*.waymarks.json` — 6 份标点预设，`mapId` 对齐真实 CFC ID（`ucob=280`、`uwu=539`、`tea=694`、`dsw2=788`、`top=908`、`fru=1006`）。

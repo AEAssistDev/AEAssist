@@ -44,7 +44,7 @@
 
 - [architecture.md](architecture.md) — 工程组成、依赖方向、三条接入路径、DI 组合根、每帧管线与游戏数据访问层。
 - [target-selector.md](target-selector.md) — 自动选敌设置、场景策略、候选来源与副本规则接入。
-- [mechanics-and-dutyflow.md](mechanics-and-dutyflow.md) — 机制避险、纯 JSON 副本流程与统一运动仲裁架构（三层分离、`MemApiMovement` 原生 `RMIWalk` + `SetFacing`、黑板归位 `TimelineInterpreter`、`data/duties/` 真实覆盖现状与边界、`DutyDataGen`/`CombatReplay`/`Studio` 工具入口、旧版 AE3 亲信配置与 FFLogs 流程草稿迁移、EObj/高度索引及随包 `Duties/` 数据分发）。
+- [mechanics-and-dutyflow.md](mechanics-and-dutyflow.md) — 机制避险、纯 JSON 副本流程与统一运动仲裁架构（三层分离、`MemApiMovement` 原生 `RMIWalk` + `SetFacing`、黑板归位 `TimelineInterpreter`、`data/duties/` 真实覆盖现状与边界、`DutyDataGen`/`CombatReplay`/`Studio` 工具入口及随包 `Duties/` 数据分发）。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令、CI 流水线、目录约束与客户端基线。
 - [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表与溢出规则。

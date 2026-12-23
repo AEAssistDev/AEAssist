@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Localization;
@@ -44,7 +43,6 @@ internal sealed class DutyFlowModule : IModule
 
     private readonly Action _drawCoreCard;
     private readonly Action _drawDebugCard;
-    private readonly Action _drawMigrationCard;
     private readonly Action _drawFoodOptions;
     private readonly Action _drawEntryModeOptions;
     private readonly Action _drawDutyTargetOptions;
@@ -63,13 +61,6 @@ internal sealed class DutyFlowModule : IModule
     private string? _studioLaunchError;
     private string? _controlFeedback;
     private bool _controlFeedbackIsError;
-    private bool _migrationExpanded;
-    private string _migrationLegacyPath = string.Empty;
-    private string _migrationFflogsPath = string.Empty;
-    private string _migrationCfcText = string.Empty;
-    private string _migrationPlayer = string.Empty;
-    private bool _migrationInferInteractables = true;
-    private string? _migrationFeedback;
     private DutyFlowResumeMode _selectedResumeMode = DutyFlowResumeMode.ByOriginalNodeId;
     private int _selectedManualNodeIndex;
     private IReadOnlyList<DutyFlowDocument> _availableFlows = [];
@@ -112,7 +103,6 @@ internal sealed class DutyFlowModule : IModule
 
         _drawCoreCard = DrawCoreCardContent;
         _drawDebugCard = DrawDebugCardContent;
-        _drawMigrationCard = DrawMigrationCardContent;
         _drawFoodOptions = DrawFoodOptions;
         _drawEntryModeOptions = DrawEntryModeOptions;
         _drawDutyTargetOptions = DrawDutyTargetOptions;
@@ -134,15 +124,6 @@ internal sealed class DutyFlowModule : IModule
             Label = App.Loc("dutyflow.core_card"), // 副本流程控制
             ContentsAction = _drawCoreCard
         }.Draw();
-
-        CollapsibleCard.Draw(
-            id: "dutyflow_migration_card",
-            label: App.Loc("dutyflow.migration.card"), // 导入与迁移
-            icon: IslandGlyph.Bolt,
-            iconColor: UiColors.Info,
-            expanded: ref _migrationExpanded,
-            contentsAction: _drawMigrationCard,
-            summary: _migrationFeedback);
 
         var summary = BuildDebugSummary();
         CollapsibleCard.Draw(
@@ -304,162 +285,6 @@ internal sealed class DutyFlowModule : IModule
 
         if (!string.IsNullOrEmpty(_controlFeedback))
             UiText.Wrapped(_controlFeedbackIsError ? $"[!] {_controlFeedback}" : _controlFeedback);
-    }
-
-    private void DrawMigrationCardContent()
-    {
-        UiText.Wrapped(App.Loc("dutyflow.migration_hint")); // 离线生成流程草稿并写入 flows 目录；不覆盖已有流程。
-        UiInput.Text(App.Loc("dutyflow.migration.legacy_path"), ref _migrationLegacyPath, 1024); // 旧版配置 JSON 路径
-        if (ScaledButton.Draw($"{App.Loc("dutyflow.migration.import_legacy")}##df-migrate-legacy")) // 导入旧版配置
-            ImportLegacyMigration();
-
-        UiInput.Text(App.Loc("dutyflow.migration.fflogs_path"), ref _migrationFflogsPath, 1024); // FFLogs 缓存 JSON 路径
-        UiInput.Text(App.Loc("dutyflow.migration.cfc"), ref _migrationCfcText, 16); // ContentFinderCondition ID
-        UiInput.Text(App.Loc("dutyflow.migration.player"), ref _migrationPlayer, 128); // FFLogs 玩家（可选）
-        ConfigCheckbox.Draw(App.Loc("dutyflow.migration.infer_interactables"), ref _migrationInferInteractables); // 按 EObj 落点推断交互节点
-        if (ScaledButton.Draw($"{App.Loc("dutyflow.migration.import_fflogs")}##df-migrate-fflogs")) // 导入 FFLogs
-            ImportFflogsMigration();
-
-        if (!string.IsNullOrEmpty(_migrationFeedback))
-            UiText.Wrapped(_migrationFeedback);
-    }
-
-    private uint? ParseMigrationCfc()
-    {
-        if (string.IsNullOrWhiteSpace(_migrationCfcText))
-            return null;
-        return uint.TryParse(_migrationCfcText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
-            && parsed > 0u
-            ? parsed
-            : null;
-    }
-
-    private void ImportLegacyMigration()
-    {
-        _migrationFeedback = null;
-        var path = _migrationLegacyPath.Trim();
-        if (path.Length == 0 || !File.Exists(path))
-        {
-            _migrationFeedback = App.Loc("dutyflow.migration.path_missing", path);
-            return;
-        }
-
-        try
-        {
-            LegacyTrustEobjIndex? eobjIndex = null;
-            var dutiesDir = _service.ResolveDutiesDirectoryPath();
-            if (!string.IsNullOrWhiteSpace(dutiesDir))
-            {
-                var indexPath = Path.Combine(dutiesDir, "metadata", "eobj-index.json");
-                if (File.Exists(indexPath))
-                {
-                    eobjIndex = JsonSerializer.Deserialize<LegacyTrustEobjIndex>(
-                        File.ReadAllText(indexPath),
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                }
-            }
-
-            var result = new LegacyTrustConfigImporter().Import(
-                File.ReadAllText(path),
-                new LegacyTrustImportOptions
-                {
-                    ContentFinderConditionId = ParseMigrationCfc(),
-                    EobjIndex = eobjIndex,
-                });
-            SaveMigrationResult(result.Document, result.Report.Warnings.Count, result.Report.Validation.IsValid);
-        }
-        catch (Exception ex)
-        {
-            _migrationFeedback = App.Loc("dutyflow.migration.failed", ex.Message);
-        }
-    }
-
-    private void ImportFflogsMigration()
-    {
-        _migrationFeedback = null;
-        var path = _migrationFflogsPath.Trim();
-        if (path.Length == 0 || !File.Exists(path))
-        {
-            _migrationFeedback = App.Loc("dutyflow.migration.path_missing", path);
-            return;
-        }
-
-        try
-        {
-            var text = File.ReadAllText(path);
-            DutyFlowDocument? heightReference = null;
-            FflogsHeightIndex? heightIndex = null;
-            LegacyTrustEobjIndex? eobjIndex = null;
-            var dutiesDir = _service.ResolveDutiesDirectoryPath();
-            if (!string.IsNullOrWhiteSpace(dutiesDir))
-            {
-                var heightIndexPath = Path.Combine(dutiesDir, "metadata", "height-index.json");
-                if (File.Exists(heightIndexPath))
-                {
-                    heightIndex = JsonSerializer.Deserialize<FflogsHeightIndex>(
-                        File.ReadAllText(heightIndexPath),
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                }
-                var eobjIndexPath = Path.Combine(dutiesDir, "metadata", "eobj-index.json");
-                if (File.Exists(eobjIndexPath))
-                {
-                    eobjIndex = JsonSerializer.Deserialize<LegacyTrustEobjIndex>(
-                        File.ReadAllText(eobjIndexPath),
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                }
-            }
-            var flowsDir = _service.ResolveFlowsDirectoryPath();
-            if (!string.IsNullOrWhiteSpace(flowsDir))
-            {
-                using var parsed = JsonDocument.Parse(text);
-                if (parsed.RootElement.TryGetProperty("territoryId", out var territoryElement)
-                    && territoryElement.TryGetUInt32(out var territoryId)
-                    && territoryId != 0u)
-                {
-                    var referencePath = Path.Combine(flowsDir, $"{territoryId}.flow.json");
-                    if (File.Exists(referencePath))
-                    {
-                        heightReference = JsonSerializer.Deserialize(
-                            File.ReadAllText(referencePath),
-                            DutyFlowJsonContext.Default.DutyFlowDocument);
-                    }
-                }
-            }
-
-            var result = new FflogsDutyFlowImporter().Import(
-                text,
-                new FflogsDutyFlowImportOptions
-                {
-                    ContentFinderConditionId = ParseMigrationCfc(),
-                    PlayerSelector = string.IsNullOrWhiteSpace(_migrationPlayer) ? null : _migrationPlayer.Trim(),
-                    HeightReference = heightReference,
-                    HeightIndex = heightIndex,
-                    EobjIndex = eobjIndex,
-                    InferInteractables = _migrationInferInteractables,
-                });
-            SaveMigrationResult(result.Document, result.Report.Warnings.Count, result.Report.Validation.IsValid);
-        }
-        catch (Exception ex)
-        {
-            _migrationFeedback = App.Loc("dutyflow.migration.failed", ex.Message);
-        }
-    }
-
-    private void SaveMigrationResult(DutyFlowDocument document, int warningCount, bool validationIsValid)
-    {
-        var savedPath = _service.SaveImportedFlow(document, out var error, out var alreadyExists);
-        if (string.IsNullOrEmpty(savedPath))
-        {
-            _migrationFeedback = alreadyExists
-                ? App.Loc("dutyflow.migration.exists", error ?? document.TerritoryId.ToString(CultureInfo.InvariantCulture))
-                : App.Loc("dutyflow.migration.failed", error ?? "unknown error");
-            return;
-        }
-
-        _migrationFeedback = validationIsValid
-            ? App.Loc("dutyflow.migration.saved", savedPath, warningCount)
-            : App.Loc("dutyflow.migration.saved_invalid", savedPath, warningCount);
-        _availableFlows = _service.GetAvailableFlows(forceReload: false);
     }
 
     private void DrawDebugCardContent()

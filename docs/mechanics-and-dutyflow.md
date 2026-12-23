@@ -61,11 +61,10 @@
 
 ## 4. 配套工具与热更新分发
 
-- **`tools/AEAssist4.DutyDataGen/`**：纯 JSON 数据导出、`validate` 离线校验、`import-legacy-trust` 旧版 AE3 `TrustConfig` 迁移与 `import-fflogs` FFLogs 缓存草稿生成 CLI（零硬编码本机路径，验证零死引用、零 ID 碰撞、零 `MapID` 错填、零假流程、脚本安全禁用词）。旧版迁移仅作为基准草稿：旧纯移动步骤（`SetPos` 传送路点）与超过默认 400y 绝对高度的坐标会被丢弃并告警；支持动作对象单独排列的旧格式，动作按语义近似为 `PullAnchor`/`Wait`/`Interactable`/`BossArena`；不迁移 `BossTriggerLines`、技能黑白名单与内联脚本；生成必须具有显式 `ContentFinderConditionId`（旧 `DutyId` 可能是 `DawnContent` 行号，不作为 CFC 兜底）。可通过 `--eobj-index` 载入 EObj 名称/落点索引（未指定时自动使用随包 `metadata/eobj-index.json`），把旧 `UnitName` 正则解析为静态 `DataId` 与交互类别。FFLogs 迁移按玩家事件坐标生成路线锚点、按首领 Actor 事件区间生成 `BossArena` 与近似场地边界，同一首领战重叠的多个 Boss Actor 窗口会合并并按事件数选择主 Actor，路线内部大跨度断点会拆成独立节点并插入 `Transition`，节点跨度过大时也会插入 `Transition` 并提示检查；`--height-flow` 或自动匹配的现有流程可重建 Y 高度，未命中时使用随包 `metadata/height-index.json`（LGB PopRange/EventObject/MapRange/EventRange 高度点，3 秒内优先延续前一段高度）重建，未解析高度会按相邻已解析采样局部补齐；`--eobj-index`/随包 EObj 索引可按玩家路线邻近度启发式推断交互节点（含带名称的 Generic 交互物，`--infer-interactables` 可关）；`--mechanics-out` 可按 Cast/伤害目标/`applydebuff` 与随包 `metadata/status-index.json` 生成 `RaidwideHint`/`TankBusterHint`/`CleanseHint` 机制草稿（`--status-index` 可覆盖索引）；FFLogs 不含可靠 3D 高度与 EventObject 记录，仍需在 Studio 复核高度、交互与机制。
-- **`tools/AEAssist4.DutyDataGen.Lumina/`**：独立 Lumina 提取工具（仅引用 `Lumina.dll`/`Lumina.Excel.dll`，零 `src/` 依赖，输出隔离至 `artifacts/{obj,bin}/DutyDataGen.Lumina/`），提供 `sync-metadata`、`extract-flows` 与 `export-eobj-index`（导出 EObjName 名称与指定区域/全部区域的 LGB EventObject 落点）；当前仓库随包索引位于 `data/duties/metadata/eobj-index.json`。
-- **`DutyFlow` 迁移入口**：主窗口「副本流程」模块新增「导入与迁移」折叠卡，可填写旧版配置或 FFLogs 缓存路径、CFC 与玩家后直接生成草稿到当前 flows 目录；不覆盖已有流程，校验失败时会提示到 Studio 修正。
+- **`tools/AEAssist4.DutyDataGen/`**：纯 JSON 数据导出与 `validate` 离线校验 CLI（零硬编码本机路径，验证零死引用、零 ID 碰撞、零 `MapID` 错填、零假流程、脚本安全禁用词）。
+- **`tools/AEAssist4.DutyDataGen.Lumina/`**：独立 Lumina 提取工具（仅引用 `Lumina.dll`/`Lumina.Excel.dll`，零 `src/` 依赖，输出隔离至 `artifacts/{obj,bin}/DutyDataGen.Lumina/`），提供 `sync-metadata` 与 `extract-flows`。
 - **`tools/AEAssist4.CombatReplay/`**：三引擎离线回放与 FFLogs 闭环仿真工具（直接复用 `AEAssist4.Mechanics` 与宿主单一 DI 实例）。
-- **`tools/AEAssist4.Studio/`**（入口 `open-studio.bat`，并由 `DutyFlowModule` 顶部「打开流程编辑器」按钮通过 `DutyFlowStudioLauncher` 一键直达 `#tab=flow&duty=<key>`；已纳入 `build-release.bat` 构建至 `Output/Tools/Studio/`）：本地 127.0.0.1 交互式 DutyFlow 可视化编辑器与回放工作台（校验 `Host`/`Origin` 与 `X-Studio-Token`，拒绝越界路径；支持 `GET /api/flow`、`POST /api/flow/validate` 与 `POST /api/flow/save`，经 `DutyFlowValidator.Validate` 0 Error 才原子落盘 `flows/<territoryId>.flow.json`）。Studio 会额外列出并允许打开 flows 目录中未通过严格校验的草稿以显示问题并编辑，运行时 `DutyFlowCatalog` 仍只加载校验通过的文档。Tab 1 支持 2D 坐标画布拖拽节点与路点（保留原 `Y`）、点击加点、楼层分层过滤、新建无流程副本骨架、表单/JSON 源码双向同步与诊断跳转。
+- **`tools/AEAssist4.Studio/`**（入口 `open-studio.bat`，并由 `DutyFlowModule` 顶部「打开流程编辑器」按钮通过 `DutyFlowStudioLauncher` 一键直达 `#tab=flow&duty=<key>`；已纳入 `build-release.bat` 构建至 `Output/Tools/Studio/`）：本地 127.0.0.1 交互式 DutyFlow 可视化编辑器与回放工作台（校验 `Host`/`Origin` 与 `X-Studio-Token`，拒绝越界路径；支持 `GET /api/flow`、`POST /api/flow/validate` 与 `POST /api/flow/save`，经 `DutyFlowValidator.Validate` 0 Error 才原子落盘 `flows/<territoryId>.flow.json`）。Tab 1 支持 2D 坐标画布拖拽节点与路点（保留原 `Y`）、点击加点、楼层分层过滤、新建无流程副本骨架、表单/JSON 源码双向同步与诊断跳转。
 - **`Duties` 随包数据分发**：`build-release.bat` 将 `data/duties/` staging 到 `Output/<Config>/Duties/` 并直接打入扁平发布包 `AEAssist4.zip` 的 `Duties/` 目录；运行时由 `RuntimePathLayout.ResolveDutiesDirectory` 按优先级解析（`{RuntimeRoot}/Duties` → 开发兄弟目录 → 仓库 `data/duties`），也支持通过配置 `Mechanics.CustomDutiesDirectory` 覆盖。
 - **结构化战斗日志**：`combat-log-v1` 的 `cat="trust"` 全部 10 类低频边沿事件均已接线（见 [combat-log-schema-v1.md](combat-log-schema-v1.md)），可用 `node tools/combat-log-analyzer.mjs diagnose <target> --focus trust` 聚合分析。
 
@@ -79,13 +78,4 @@ dotnet build src/AEAssist4.Scripting -c Debug -p:Platform=x64
 
 # 离线纯数据严格校验
 dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll validate --data data/duties
-
-# 旧版 AE3 亲信配置迁移为 DutyFlow 流程草稿（旧配置缺 DutyId 时显式补齐条件 ID）
-dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll import-legacy-trust --input <TrustConfig.json> --out <id>.flow.json --territory <TerritoryId> --cfc <ContentFinderConditionId> --max-elevation 400 --eobj-index <eobj-index.json>
-
-# 用客户端数据导出旧 UnitName 解析用的 EObj 名称/落点索引
-dotnet artifacts/bin/DutyDataGen.Lumina/AEAssist4.DutyDataGen.Lumina.dll export-eobj-index --game <ffxiv-game-dir> --territory <TerritoryId> --out <eobj-index.json>
-
-# FFLogs 缓存战斗样本生成 DutyFlow 路线/Boss 草稿（高度与交互需 Studio 复核）
-dotnet Output/Tools/DutyDataGen/AEAssist4.DutyDataGen.dll import-fflogs --fflogs <cached-bundle.json> --out <id>.flow.json --mechanics-out <id>.mechanics.json --territory <TerritoryId> --cfc <ContentFinderConditionId> --player <name|id> --entry-mode dutysupport
 ```
