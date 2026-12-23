@@ -116,6 +116,8 @@
 
 宿主 SHALL 按以下顺序解析图标：`IconFile` → `IconId` → `IconActionId` → 绑定所指向的动作条目的 `CanonicalId`（仅 `PriorityRequest` 可得，用该动作 id 查游戏技能图标）。四者都取不到时宿主 SHALL 把该热键画成文本（标签 + 键位角标），SHALL NOT 画占位图标。
 
+浮层热键图标的不可用样式 SHALL 由该热键解析出的动作状态推导：动作未解锁、等级不足、使用条件不满足或处于独立冷却时压暗；该样式 SHALL 只影响显示，不改变派发、消费与点击门控。没有解析出动作的纯文字与物品图标不参与动作可用性判定。
+
 `IconActionId` 存在的原因是绑 `Mutation` / `Command` 的热键没有 `PriorityRequest` 可以反查：不给它一条自己的路径，这类热键在图标界面上就永远只能是文字。
 
 `IconFile` SHALL 是相对路径：绝对路径、URI 或含 `..` 的路径 SHALL 在 `CreateSession` 的声明校验中被拒绝，宿主解析时只在自己的 `Resources/` 目录下拼接。

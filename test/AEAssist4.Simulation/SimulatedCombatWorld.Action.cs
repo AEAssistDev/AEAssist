@@ -50,6 +50,16 @@ public sealed partial class SimulatedCombatWorld
         && IsLevelEnoughFor(spec)
         && PreconditionsMet(spec, out _);
 
+    // 使用条件（不含复唱、读条/动画锁）：对齐真实适配器关掉 checkRecastActive/checkCastingActive 后的判定。
+    public bool AreUseConditionsMet(uint spellId) =>
+        !_sourceLost
+        && !IsPlayerActionLocked
+        && TryFindSpec(spellId, out var spec)
+        && (!_player.IsMoving || EffectiveCastMs(spec) == 0)
+        && _player.CurrentMp >= ResourceCostOf(spec)
+        && IsLevelEnoughFor(spec)
+        && PreconditionsMet(spec, out _);
+
     public bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000)
     {
         if (_sourceLost || IsPlayerActionLocked || _animationLockMs > 0f || _castingActionId != 0 || _hasQueuedAction)

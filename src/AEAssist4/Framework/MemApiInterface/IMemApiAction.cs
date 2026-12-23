@@ -36,6 +36,8 @@ public interface IMemApiAction
     bool IsUnlocked(uint spellId);
     /// <summary>技能是否可用 (CD 就绪且资源足够)</summary>
     bool IsReady(uint spellId);
+    /// <summary>技能使用条件是否满足（资源、连击、状态等前置条件）；忽略复唱计时与读条/动画锁。</summary>
+    bool AreUseConditionsMet(uint spellId);
 
     /// <summary>以指定对象检查就绪，用于目标状态参与原生判定的动作。</summary>
     bool IsReadyOnTarget(uint spellId, ulong targetObjectId) => IsReady(spellId);

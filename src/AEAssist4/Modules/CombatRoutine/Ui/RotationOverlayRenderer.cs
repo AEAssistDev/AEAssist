@@ -874,8 +874,14 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var cooldownMs = item.ActionId == 0
             ? 0f
             : NormalizeRemainingCooldownMs(_action.GetCooldownMs(item.ActionId), remainingGcdMs);
+        var coolingDown = IsCoolingDown(cooldownMs);
+        // 除独立冷却外，动作未解锁、等级不足或使用条件不满足也压暗；动作 0 的纯文字/物品图标不参与该判定。
+        // 已处于冷却或用户停用该热键时跳过原生动作状态查询；使用条件由状态 0 判定，已隐含解锁，只额外核对等级。
+        var actionUnavailable = !coolingDown && enabled && item.ActionId != 0
+            && IsHotkeyActionUnavailable(_action.IsLevelEnough(item.ActionId), _action.AreUseConditionsMet(item.ActionId));
+        var unavailable = IsHotkeyIconUnavailable(coolingDown, actionUnavailable);
         var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.FormatCompact(chord), enabled, active,
-            troubled: false, coolingDown: IsCoolingDown(cooldownMs), clickBlocked: IsClickBlockedByCooldown(cooldownMs),
+            troubled: false, unavailable: unavailable, clickBlocked: IsClickBlockedByCooldown(cooldownMs),
             allowFrameOverflow: true);
         if (icon is not null)
         {
@@ -923,6 +929,14 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     // 冷却"正在走"的判据：有限且为正（读不到是 +∞，已就绪是 0，都会被排除）。置灰与 CD 数字共用这一处。
     internal static bool IsCoolingDown(float remainingMs)
         => float.IsFinite(remainingMs) && remainingMs > 0f;
+
+    // 动作级不可用：等级不足或使用条件不满足（资源、连击、状态等；未解锁同样表现为条件不满足）。
+    internal static bool IsHotkeyActionUnavailable(bool levelEnough, bool useConditionsMet)
+        => !levelEnough || !useConditionsMet;
+
+    // 图标压暗：独立冷却中，或动作不可用。仅影响样式，不改变派发与点击门。
+    internal static bool IsHotkeyIconUnavailable(bool coolingDown, bool actionUnavailable)
+        => coolingDown || actionUnavailable;
 
     private void DrawHotkeyStatus(OverlayItem item, Vector2 iconMin, Vector2 iconMax, float iconSize, float remainingMs)
     {
