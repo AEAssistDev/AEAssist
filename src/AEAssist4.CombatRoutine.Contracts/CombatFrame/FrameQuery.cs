@@ -443,6 +443,12 @@ public static class FrameQuery
         return false;
     }
 
+    /// <summary>当前帧是否允许读条职业继续站桩读条（无提示或处于原地/滑步棘轮档位时为 true）。</summary>
+    public static bool IsTurretCastAllowed<TFrame>(in TFrame frame) where TFrame : ICombatFrame
+        => !frame.WorldHints.CasterMobility.IsAvailable
+           || frame.WorldHints.CasterMobility.Regime is CasterMovementRegime.TurretHold
+               or CasterMovementRegime.SlidecastRatchet;
+
     /// <summary>按小队成员反查对应实体快照（含位置与 hitbox 等完整字段）；未命中返回 false。</summary>
     public static bool TryPartyEntity<TFrame>(in TFrame frame, in PartyMemberSnapshot member, out EntitySnapshot entity)
         where TFrame : ICombatFrame
