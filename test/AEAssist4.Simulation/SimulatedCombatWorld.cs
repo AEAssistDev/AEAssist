@@ -65,6 +65,8 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
 
     private readonly VirtualClock _clock = new();
     private readonly SimEntity[] _entities = new SimEntity[EntityCapacity];
+    // 与 _entities 同下标：非时间轴敌对实体自身的基础可选中位，窗口只在其上叠加，不改写基础位。
+    private readonly bool[] _nonTimelineBaseTargetable = new bool[EntityCapacity];
     private readonly PartyMemberSnapshot[] _party = new PartyMemberSnapshot[PartyCapacity];
     private readonly StatusSnapshot[] _statuses = new StatusSnapshot[StatusCapacity];
     // 与 `_statuses` 同下标、同生命周期：DoT 快照倍率与跳伤害计时。契约快照里没有伤害字段，所以不放进 `StatusSnapshot`。
