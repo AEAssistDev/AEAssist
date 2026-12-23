@@ -107,6 +107,8 @@ internal static class MachinistQueenPlanner
 
             stop = Math.Min(ctx.Timeline.NextDowntimeStartMs(now, now + resume) - now ?? long.MaxValue,
                 state.FightRemainingMs);
+            if (stop <= resume)
+                return !hold && budget < 0;
             at = Math.Max(at, resume);
             var weave = Math.Max(unlockedAt, resume);
             if (at - weave <= lockMs + ctx.TimingMarginMs && at < stop)

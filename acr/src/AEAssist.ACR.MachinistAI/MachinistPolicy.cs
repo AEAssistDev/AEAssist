@@ -684,6 +684,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
                 break;
             atMs = Math.Max(atMs, resumeMs);
             stopMs = Math.Min(endMs, ctx.Timeline.NextDowntimeStartMs(now, now + resumeMs) - now ?? long.MaxValue);
+            // 只要求停手晚于回场，短暂接敌可能还没走到下一拍战技。
+            if (stopMs <= resumeMs)
+                break;
         }
 
         return immediate.Saws > delayed.Saws

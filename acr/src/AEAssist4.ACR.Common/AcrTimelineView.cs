@@ -357,7 +357,8 @@ public sealed class AcrTimelineView
             var predicted = _downtimeForecast.DowntimeAtMs > timelineNowMs
                 ? _downtimeForecast.DowntimeAtMs
                 : timelineNowMs == long.MaxValue ? long.MaxValue : timelineNowMs + 1;
-            if (earliest is null || predicted < earliest.Value)
+            // 过期预测只相对当前帧顺延。跨过回场时刻后，不能再取回同一段内的预测。
+            if (predicted > fromMs && (earliest is null || predicted < earliest.Value))
                 earliest = predicted;
         }
         return earliest;

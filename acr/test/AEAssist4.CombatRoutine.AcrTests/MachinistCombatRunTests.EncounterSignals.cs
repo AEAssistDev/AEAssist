@@ -215,9 +215,12 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(900, 8_200, 15_000, 50, 0, true, 35_000, 25_599)]
     [InlineData(900, 8_200, 15_000, 50, 0, false, 35_000, 25_600)]
     [InlineData(900, 8_200, 15_000, 50, 0, true, 35_000, null, true)]
+    // 前一段内的退场预测不改变回场后引爆野火所需的最后一毫秒。
+    [InlineData(900, 8_200, 15_000, 50, 0, true, 35_000, 25_599, false, 110_000)]
+    [InlineData(900, 8_200, 15_000, 50, 0, false, 35_000, 25_600, false, 110_000)]
     public void ShortWindowProtectsOnlyThePaymentNeededForTheReturningPair(
         uint zone, int stop, int? resume, byte heat, int freeMs, bool spend, int? fightEnd = null,
-        int? secondStop = null, bool forbidden = false)
+        int? secondStop = null, bool forbidden = false, int? forecastMs = null)
     {
         const int now = 100_000;
         TimelineSchedule? timeline = null;
@@ -260,7 +263,7 @@ public sealed partial class MachinistCombatRunTests
                 Assert.Equal(MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
             else
                 Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
-        }, timeline);
+        }, timeline is null ? null : new MachinistLiveTimeline(timeline, hpForecastMs: forecastMs));
     }
 
     // 0012，旧目标上的双将 3002ms 后超时，1954ms 时已能向新目标提交。只认当前动作状态。

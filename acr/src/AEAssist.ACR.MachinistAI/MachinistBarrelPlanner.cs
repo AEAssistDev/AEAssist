@@ -25,6 +25,8 @@ internal static class MachinistBarrelPlanner
         while (resumeMs < endMs)
         {
             var nextStop = Math.Min(endMs, ctx.Timeline.NextDowntimeStartMs(now, now + resumeMs) - now ?? long.MaxValue);
+            if (nextStop <= resumeMs)
+                return false;
             var returnGcd = Math.Max(resumeMs, fullMetalMs);
             if (!ctx.Coverage.IsPack)
             {
@@ -115,6 +117,8 @@ internal static class MachinistBarrelPlanner
                 || restart > delayMs + nextUse * cycle)
                 return false;
             nextStop = ctx.Timeline.NextDowntimeStartMs(now, now + restart) - now ?? endMs;
+            if (nextStop <= restart)
+                return false;
         }
         return true;
     }

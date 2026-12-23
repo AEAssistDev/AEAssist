@@ -175,13 +175,21 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(210_000, false, false)]
     [InlineData(150_000, false, true)]
     [InlineData(210_000, true, true)] // 第 120 秒还能再开，推到第 173 秒便落在终战停手中。
-    public void BarrelCountsTheActualOpeningAfterAShortReturn(int remainingMs, bool finalDowntime, bool useNow)
+    [InlineData(210_000, false, false, 110_000)]
+    [InlineData(210_000, true, true, 125_000)]
+    // 复唱前另有一段短停手。跳过其内部预测后，仍需检查推迟后的下一轮是否撞上终战停手。
+    [InlineData(210_000, false, false, 233_000, true)]
+    [InlineData(210_000, true, true, 233_000, true)]
+    public void BarrelCountsTheActualOpeningAfterAShortReturn(
+        int remainingMs, bool finalDowntime, bool useNow, int? forecastMs = null, bool extraStop = false)
     {
         var windows = new List<TimelineSegment>
         {
             new TimelineSegment(106_100, 125_000, TimelineWindowFlags.Untargetable),
             new TimelineSegment(128_000, 153_000, TimelineWindowFlags.Untargetable),
         };
+        if (extraStop)
+            windows.Add(new TimelineSegment(230_000, 235_000, TimelineWindowFlags.Untargetable));
         if (finalDowntime)
             windows.Add(new TimelineSegment(240_000, 310_000, TimelineWindowFlags.Untargetable));
         var timeline = new TimelineSchedule(100_000 + remainingMs, windows, [], [], []);
@@ -192,6 +200,6 @@ public sealed partial class MachinistCombatRunTests
             var frame = SingleTargetFrame(100_000, 2_170, states, 0);
             rotation.OnUpdate(frame, 1);
             Assert.Equal(useNow, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Barrel.Key);
-        }, timeline);
+        }, new MachinistLiveTimeline(timeline, hpForecastMs: forecastMs));
     }
 }

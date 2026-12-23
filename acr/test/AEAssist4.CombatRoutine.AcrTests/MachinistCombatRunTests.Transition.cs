@@ -161,8 +161,11 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(17_000, 42_000, 44_000, TimelineWindowFlags.Untargetable, false)]
     [InlineData(17_000, 42_000, 60_000, TimelineWindowFlags.ActionLocked, false)]
     [InlineData(12_000, 42_000, 60_000, TimelineWindowFlags.Untargetable, false)]
+    // 首段退场已有血量预测，仍须看第二段是否挡住回场人偶的末击。
+    [InlineData(17_000, 42_000, 60_000, TimelineWindowFlags.Untargetable, true, 119_000)]
+    [InlineData(17_000, 46_600, 60_000, TimelineWindowFlags.Untargetable, false, 130_000)]
     public void QueenComparesFullFinishOpportunitiesAcrossTwoIntermissions(
-        int firstStop, int secondStop, int secondReturn, TimelineWindowFlags flags, bool summon)
+        int firstStop, int secondStop, int secondReturn, TimelineWindowFlags flags, bool summon, int? forecastMs = null)
     {
         var schedule = new TimelineSchedule(300_000, [
             new TimelineSegment(100_000 + firstStop, 130_000, TimelineWindowFlags.Untargetable),
@@ -187,7 +190,7 @@ public sealed partial class MachinistCombatRunTests
             };
             rotation.OnUpdate(frame, 1);
             Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
-        }, schedule);
+        }, new MachinistLiveTimeline(schedule, hpForecastMs: forecastMs));
     }
 
     // 70 电先放，停手前回 40 电、短接敌回 40 电、回场回 20 电。

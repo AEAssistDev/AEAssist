@@ -4906,11 +4906,22 @@ public sealed partial class MachinistCombatRunTests
                 PressedKeys: NoKeys, Control: false, Shift: false, Alt: false);
     }
 
-    private sealed class MachinistLiveTimeline(TimelineSchedule? current, TimelineBurstState state = default) : ICombatTimeline
+    private sealed class MachinistLiveTimeline(
+        TimelineSchedule? current, TimelineBurstState state = default, long? hpForecastMs = null) : ICombatTimeline
     {
         public TimelineSchedule? Current => current;
         public TimelinePhaseState PhaseState => default;
         public TimelineBurstState BurstState { get; set; } = state;
+        public TimelineDowntimeForecast DowntimeForecast { get; } = hpForecastMs is { } at
+            ? new TimelineDowntimeForecast
+            {
+                IsValid = true,
+                DowntimeAtMs = at,
+                WindowFlags = TimelineWindowFlags.Untargetable,
+                Source = TimelineDowntimeForecastSource.HpThreshold,
+                TargetPhaseId = "retire",
+            }
+            : default;
     }
 
     private sealed record BmrHooks(Func<int> SpecialModeType, Func<float> SpecialModeIn, Func<float> PredictedKnockbackIn);

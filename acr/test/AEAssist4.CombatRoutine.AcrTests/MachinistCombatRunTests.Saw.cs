@@ -145,6 +145,33 @@ public sealed partial class MachinistCombatRunTests
 
     private const int SawStartMs = 123_000;
 
+    // 141–151 秒退场内的血量预测不应遮住回场后的下一次退场。
+    // 184 秒再退场时，立即用锯能在 183.5 秒再打一发，等团辅则要到 186 秒。
+    [Theory]
+    [InlineData(142_000, false, HeatedSplitShot)]
+    [InlineData(142_000, true, ChainSaw)]
+    [InlineData(151_000, true, ChainSaw)]
+    public void SawRechecksLaterStopsAfterOverlappingHpForecast(long forecastMs, bool finalStop, uint expected)
+    {
+        var stops = new List<TimelineSegment> { new(141_000, 151_000, TimelineWindowFlags.Untargetable) };
+        if (finalStop)
+            stops.Add(new(184_000, 250_000, TimelineWindowFlags.Invulnerable));
+        var schedule = new TimelineSchedule(250_000, stops, [], [],
+            [new TimelineBurstWindow(125_000, 145_000, TimelineBurstMode.Allowed)]);
+        InMachinistRotation((rotation, gcdKey, _) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is ChainSaw or SplitShot or HotShot,
+                s => s.CanonicalId == HotShot
+                    ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 12_000 }
+                    : s);
+            var frame = SingleTargetFrame(SawStartMs, 0, states, 0) with { Party = BuildMachinistBardParty() };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expected, states.Single(x => x.ActionKey == result.Intent.ActionKey).ResolvedId);
+        }, new MachinistLiveTimeline(schedule, hpForecastMs: forecastMs));
+    }
+
     // 首次调度在模拟时钟第 100ms，对应时间轴 SawStartMs。终战前 100ms 结束以排除终战当拍。
     private static void AssertSawUses(
         byte level, int fightMs, int saws, int excavators, bool defer, params TimelineSegment[] stops)
