@@ -160,7 +160,9 @@ internal static class BardLevelSyncOgcdRules
 
         if (ctx.IsReady(BardAction.BattleVoice)
             && !Recent(in ctx, BardAction.BattleVoice)
-            && (ragingRemainingMs > 0 || ragingCooldownMs > BurstHoldForRagingMs))
+            && (ragingRemainingMs > 0
+                || ragingCooldownMs > BurstHoldForRagingMs
+                || ctx.IsBlocked(BardAction.RagingStrikes)))
         {
             return ctx.Ogcd(BardAction.BattleVoice, ActionTarget.Self);
         }
@@ -169,14 +171,17 @@ internal static class BardLevelSyncOgcdRules
             && ctx.IsReady(BardAction.RadiantFinale)
             && !Recent(in ctx, BardAction.RadiantFinale)
             && (ctx.BattleVoiceRemainingMs > 0
-                || ctx.CooldownRemainingMs(BardAction.BattleVoice) > BurstHoldForRagingMs))
+                || ctx.CooldownRemainingMs(BardAction.BattleVoice) > BurstHoldForRagingMs
+                || ctx.IsBlocked(BardAction.BattleVoice)))
         {
             return ctx.Ogcd(BardAction.RadiantFinale, ActionTarget.Self);
         }
 
         if (ctx.IsReady(BardAction.Barrage)
             && !Recent(in ctx, BardAction.Barrage)
-            && (ragingRemainingMs > 0 || ragingCooldownMs > BurstHoldForRagingMs))
+            && (ragingRemainingMs > 0
+                || ragingCooldownMs > BurstHoldForRagingMs
+                || ctx.IsBlocked(BardAction.RagingStrikes)))
         {
             return ctx.Ogcd(BardAction.Barrage, ActionTarget.Self);
         }

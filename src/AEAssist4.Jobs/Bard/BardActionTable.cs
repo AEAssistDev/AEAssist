@@ -91,9 +91,16 @@ public static class BardActionTable
             Potency = 160,
             AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 200, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
         },  // heavy-shot（低级形态：不带边）
-        // 直线射击不给鹰眼：词条只写"Can only be executed when under the effect of Hawk's Eye or Barrage"。
+        // 直线射击要求鹰眼或纷乱箭，并消耗首个可用触发；自身不施加触发状态。
         // 70 级起被 `refulgent-arrow` 取代（替换边由 7409 的 `CanonicalId` 建）。
-        SimulatedActionSpec.Gcd(98) with { Level = 2, Potency = 200 },  // straight-shot
+        SimulatedActionSpec.Gcd(98) with
+        {
+            Level = 2,
+            Potency = 200,
+            Preconditions = [SimulatedActionCondition.OwnsAnyStatus(3861, 128)],
+            ConsumedStatuses = [128, 3861],
+            ConsumeOnlyFirstAvailableStatus = true
+        },  // straight-shot
         // 毒系 DoT 在等级替换两侧各有状态 id（真机：Venomous Bite 给 124、Caustic Bite 给 1200），
         // 所以 100→124 与 7406→1200 是两条事实，不是重复声明。
         SimulatedActionSpec.Gcd(100) with { Level = 6, Potency = 100, AppliedStatuses = [new SimulatedAppliedStatus(124, BardGaugeFacts.DotDurationMs, Potency: 15f)] },   // venomous-bite（低级形态：不带边）
@@ -114,6 +121,8 @@ public static class BardActionTable
             Potency = IronJawsBasePotency,
             AppliedStatuses =
             [
+                new SimulatedAppliedStatus(124, BardGaugeFacts.DotDurationMs, Potency: 15f, RefreshOnly: true),
+                new SimulatedAppliedStatus(129, BardGaugeFacts.DotDurationMs, Potency: 20f, RefreshOnly: true),
                 new SimulatedAppliedStatus(1200, BardGaugeFacts.DotDurationMs, Potency: CausticTickPotency, RefreshOnly: true),
                 new SimulatedAppliedStatus(1201, BardGaugeFacts.DotDurationMs, Potency: StormTickPotency, RefreshOnly: true),
                 new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)

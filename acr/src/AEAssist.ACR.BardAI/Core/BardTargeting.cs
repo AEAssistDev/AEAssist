@@ -124,6 +124,7 @@ internal sealed class BardTargeting(BardAiRotationEntry entry, BardControl contr
     internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key)
     {
         var maxRange = key == BardActions.EntryOf(BardAction.Ladonsbite).Key
+            || key == BardActions.EntryOf(BardAction.QuickNock).Key
             ? BardTargetAnalyzer.AoeConeRangeYalms
             : BardTargetAnalyzer.WeaponRangeYalms;
         return AoeTargetingHelper.CanAim(frame, in candidate, key, maxRange);

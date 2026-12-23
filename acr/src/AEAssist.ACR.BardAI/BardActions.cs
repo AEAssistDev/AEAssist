@@ -72,7 +72,11 @@ public readonly record struct BardActionDef(
     ActionTargetCompatibility Target,
     float RecastMs,
     byte Charges,
-    BardActionTag Tags);
+    BardActionTag Tags)
+{
+    /// <summary>是否按宿主解析出的替换动作 ID 判定就绪；低级形态需为真，升级形态保持假。</summary>
+    public bool RequiresReplacementResolution { get; init; }
+}
 
 /// <summary>诗人动作目录与键查表的唯一定义处（零估值算术）。</summary>
 public static class BardActions
@@ -121,14 +125,14 @@ public static class BardActions
         Ogcd(BardAction.ArmsLength, "arms-length", BardActionIds.ArmsLength, 120_000f, 1, Self, BardActionTag.Defensive),
         Ogcd(BardAction.HeadGraze, "head-graze", BardActionIds.HeadGraze, 30_000f, 1, Hostile, BardActionTag.Defensive),
 
-        // 低级替换形态：与宿主 BardActionTable 的替换链保持一致，升级后 resolvedId 不再等于自身规范 ID。
-        Gcd(BardAction.HeavyShot, "heavy-shot", BardActionIds.HeavyShot, BardActionTag.Gcd),
-        Gcd(BardAction.StraightShot, "straight-shot", BardActionIds.StraightShot, BardActionTag.Gcd | BardActionTag.Proc),
-        Gcd(BardAction.VenomousBite, "venomous-bite", BardActionIds.VenomousBite, BardActionTag.Gcd | BardActionTag.Dot),
-        Gcd(BardAction.Windbite, "windbite", BardActionIds.Windbite, BardActionTag.Gcd | BardActionTag.Dot),
-        Gcd(BardAction.QuickNock, "quick-nock", BardActionIds.QuickNock, BardActionTag.Gcd | BardActionTag.Aoe),
-        Gcd(BardAction.WideVolley, "wide-volley", BardActionIds.WideVolley, BardActionTag.Gcd | BardActionTag.Aoe | BardActionTag.Proc),
-        Ogcd(BardAction.Bloodletter, "bloodletter", BardActionIds.Bloodletter, 15_000f, 3, Hostile, BardActionTag.Ogcd),
+        // 低级替换形态：与宿主 BardActionTable 的替换链保持一致；升级后需按解析后的动作 ID 判定就绪。
+        Gcd(BardAction.HeavyShot, "heavy-shot", BardActionIds.HeavyShot, BardActionTag.Gcd, replace: true),
+        Gcd(BardAction.StraightShot, "straight-shot", BardActionIds.StraightShot, BardActionTag.Gcd | BardActionTag.Proc, replace: true),
+        Gcd(BardAction.VenomousBite, "venomous-bite", BardActionIds.VenomousBite, BardActionTag.Gcd | BardActionTag.Dot, replace: true),
+        Gcd(BardAction.Windbite, "windbite", BardActionIds.Windbite, BardActionTag.Gcd | BardActionTag.Dot, replace: true),
+        Gcd(BardAction.QuickNock, "quick-nock", BardActionIds.QuickNock, BardActionTag.Gcd | BardActionTag.Aoe, replace: true),
+        Gcd(BardAction.WideVolley, "wide-volley", BardActionIds.WideVolley, BardActionTag.Gcd | BardActionTag.Aoe | BardActionTag.Proc, replace: true),
+        Ogcd(BardAction.Bloodletter, "bloodletter", BardActionIds.Bloodletter, 15_000f, 3, Hostile, BardActionTag.Ogcd, replace: true),
     ];
 
     private static readonly ActionCatalogEntry PotionEntry = new(
@@ -142,7 +146,7 @@ public static class BardActions
     public static readonly ActionCatalogEntry[] Entries =
     [
         .. Defs.Where(static def => IsRoutineAction(def.Id)).Select(static def => new ActionCatalogEntry(
-            def.Key, def.Kind, def.CanonicalId, def.Target, RequiresReplacementResolution: false)
+            def.Key, def.Kind, def.CanonicalId, def.Target, def.RequiresReplacementResolution)
         {
             StartsBurst = (def.Tags & BardActionTag.BurstCooldown) != 0,
             IsOffensiveAoe = IsPureAoeAction(def),
@@ -213,7 +217,7 @@ public static class BardActions
         {
             var def = Defs[i];
             entries[i] = new ActionCatalogEntry(
-                def.Key, def.Kind, def.CanonicalId, def.Target, RequiresReplacementResolution: false)
+                def.Key, def.Kind, def.CanonicalId, def.Target, def.RequiresReplacementResolution)
             {
                 StartsBurst = (def.Tags & BardActionTag.BurstCooldown) != 0,
                 IsOffensiveAoe = IsPureAoeAction(def),
@@ -236,10 +240,16 @@ public static class BardActions
         return map;
     }
 
-    private static BardActionDef Gcd(BardAction id, string key, uint canonicalId, BardActionTag tags) =>
-        new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Gcd, Hostile, BardJobFacts.GcdSlotMs, 1, tags | BardActionTag.Gcd);
+    private static BardActionDef Gcd(BardAction id, string key, uint canonicalId, BardActionTag tags, bool replace = false) =>
+        new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Gcd, Hostile, BardJobFacts.GcdSlotMs, 1, tags | BardActionTag.Gcd)
+        {
+            RequiresReplacementResolution = replace,
+        };
 
     private static BardActionDef Ogcd(BardAction id, string key, uint canonicalId, float recastMs, byte charges,
-        ActionTargetCompatibility target, BardActionTag tags) =>
-        new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Ogcd, target, recastMs, charges, tags | BardActionTag.Ogcd);
+        ActionTargetCompatibility target, BardActionTag tags, bool replace = false) =>
+        new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Ogcd, target, recastMs, charges, tags | BardActionTag.Ogcd)
+        {
+            RequiresReplacementResolution = replace,
+        };
 }
