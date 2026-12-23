@@ -117,6 +117,7 @@ public sealed partial class SimulatedCombatWorld
         _replacementCount = 0;
         Array.Clear(_usedActionCounts);
         _useLog.Clear();
+        _useTargetLog.Clear();
         _weaponUseCount = 0;
         _procScript = null;
         ProcSeed = SimulatedProcSampler.DefaultSeed;
@@ -159,6 +160,7 @@ public sealed partial class SimulatedCombatWorld
         _skillSpeed = null;
         _spellSpeed = null;
         _defaultAnimationLockOverrideMs = null;
+        SlidecastWindowOverrideMs = null;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
         _nextExclusiveRecastGroup = (ushort)(_timing.GcdRecastGroup + 1);
@@ -200,9 +202,12 @@ public sealed partial class SimulatedCombatWorld
             CancelQueuedAction();
             CancelActiveCast(refundRecast: false);
         }
-        else if (_castingActionId != 0 && player.IsMoving && _castRemainingMs > SlidecastWindowMs)
+        else if (_castingActionId != 0 && player.IsMoving && _castRemainingMs > EffectiveSlidecastWindowMs)
         {
             MoveInterruptedCastCount++;
+            if (!NextMoveInterruptIsEmergency)
+                UnforcedMoveInterruptedCastCount++;
+            NextMoveInterruptIsEmergency = false;
             CancelActiveCast(refundRecast: true);
         }
 

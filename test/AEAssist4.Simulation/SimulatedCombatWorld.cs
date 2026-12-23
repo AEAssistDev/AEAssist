@@ -113,6 +113,12 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     /// <summary>累计因滑步窗口外移动被打断的读条次数。</summary>
     public int MoveInterruptedCastCount { get; private set; }
 
+    /// <summary>累计因滑步窗口外非紧急移动被打断的读条次数。</summary>
+    public int UnforcedMoveInterruptedCastCount { get; private set; }
+
+    /// <summary>指示下一次滑步窗口外移动打断是否属于紧急避险强断（不计入 <see cref="UnforcedMoveInterruptedCastCount"/>）。</summary>
+    public bool NextMoveInterruptIsEmergency { get; set; }
+
     /// <summary>累计因目标超出射程导致的动作提交失败次数。</summary>
     public int OutOfRangeFailureCount { get; private set; }
 
