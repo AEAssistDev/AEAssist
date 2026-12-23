@@ -348,6 +348,9 @@ public sealed partial class SimulatedCombatWorld
     {
         EmitNpcEntityCastDiffs(entities);
         _entityCount = CopyInto(entities, _entities, nameof(entities), "实体表");
+        for (var index = 0; index < _entityCount; index++)
+            _nonTimelineBaseTargetable[index] = entities[index].Snapshot.IsTargetable ?? true;
+        RefreshNonTimelineTargetability();
     }
 
     /// <summary>向实体表追加或更新一个非战斗交互体（宝箱/机关/出口/事件 NPC 等）。</summary>
@@ -924,4 +927,3 @@ public sealed partial class SimulatedCombatWorld
     private static uint ClampHp(long hp, uint maxHp) =>
         hp <= 0 ? 0u : hp >= maxHp ? maxHp : (uint)hp;
 }
-
