@@ -1795,6 +1795,8 @@ export function diagnoseFight(fight, focus = 'all', options = {}) {
     return max
   }
   const latestGcdDurationMs = (t) => {
+    if (gcdDurationSamples.size === 0)
+      return 0
     for (let second = Math.floor(t / 1000); second >= 0; second--) {
       const value = gcdDurationSamples.get(second)
       if (value !== undefined)
