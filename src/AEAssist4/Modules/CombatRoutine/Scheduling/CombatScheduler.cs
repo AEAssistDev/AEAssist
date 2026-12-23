@@ -938,10 +938,16 @@ public sealed class CombatScheduler
         IRotationCallbackHost? rotation, out FrameDecision decision)
     {
         decision = default;
-        if (rotation is null || rotation.ManagesAutoTrueNorth
-            || _plan.State == PlanState.Active || _frameworkActionDecision is null
-            || !LastWindow.CanSubmitOgcd
-            || !ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState))
+        if (rotation is null || _plan.State == PlanState.Active || _frameworkActionDecision is null)
+            return false;
+
+        var normalAllowed = !rotation.ManagesAutoTrueNorth
+            && LastWindow.CanSubmitOgcd
+            && ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
+        var emergencyAllowed = !LastWindow.CanSubmitOgcd
+            && ExecutionWindowGates.AllowsEmergencyTrueNorth(LastWindow, hostState)
+            && JobActionPositional.AllowsEmergencyTrueNorthClip(packageFrame.Player.JobId);
+        if (!normalAllowed && !emergencyAllowed)
             return false;
 
         // 必须传 resolvedGcdActionId: 0，避免拿上一发已打出的 GCD 误判下一发身位。
@@ -949,7 +955,11 @@ public sealed class CombatScheduler
             in packageFrame,
             resolvedGcdActionId: 0,
             acrForecastPositional: rotation.TryReadDesiredPositional());
-        if (_frameworkActionDecision.SelectTrueNorth(in packageFrame, desiredPositional, _hasSubmittedAction) is not { } choice)
+        if (_frameworkActionDecision.SelectTrueNorth(
+                in packageFrame,
+                desiredPositional,
+                _hasSubmittedAction,
+                emergencyWindow: emergencyAllowed) is not { } choice)
             return false;
 
         decision = PrepareFrameworkAction(in packageFrame, choice);

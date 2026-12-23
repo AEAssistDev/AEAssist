@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AEAssist4.CombatRoutine;
@@ -57,6 +58,10 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private bool _dungeonBossActive;
     private uint _territoryId;
     private ulong _runtimeSessionId;
+    private ulong _lastPlayerVelocityId;
+    private Vector3 _lastPlayerVelocityPos;
+    private long _lastPlayerVelocityMs;
+    private Vector3? _lastPlayerVelocity;
     // 避免同一帧反复查询 IMemApiCombat 时的接口虚调用与重复读 LocalPlayer。
     private readonly MemApiCombat? _nativeCombat = combat as MemApiCombat;
     // 单帧内由 TryCopyEntities 顺手收集的实体与映射，供同一帧内 ToSnapshot/TryCopyParty/TryCopyStatuses 复用，
@@ -145,16 +150,62 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             return null;
         var cast = NativeBattleCast.Read(player.Address);
         var jobId = ToJobId(player.ClassJob.RowId);
+        var isMoving = combat.IsMoving();
+        var nowMs = clock is not null ? clock.ElapsedMs : 0L;
+        var velocity = SamplePlayerVelocity(player.EntityId, player.Position, nowMs, isMoving);
         return new PlayerSnapshot(player.EntityId, jobId, player.Level, player.Position, player.Rotation,
-            player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, combat.IsMoving(), cast?.IsCasting,
+            player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, isMoving, cast?.IsCasting,
             CastingActionId(cast), CastRemainingMs(cast, local: true),
             player.CurrentHp == 0, condition[ConditionFlag.InCombat], player.TargetObject?.EntityId)
         {
             Role = ToJobRole(jobId, MemApiCombat.ReadClassJobRole(player.ClassJob)),
             HitboxRadiusYalms = player.HitboxRadius,
+            VelocityYalmsPerSecond = velocity,
             Combo = actions.ReadCombo(),
             ShieldPercent = player.ShieldPercentage
         };
+    }
+
+    private Vector3? SamplePlayerVelocity(ulong entityId, Vector3 position, long nowMs, bool? isMoving)
+    {
+        if (isMoving != true)
+        {
+            _lastPlayerVelocityId = entityId;
+            _lastPlayerVelocityPos = position;
+            _lastPlayerVelocityMs = nowMs;
+            _lastPlayerVelocity = Vector3.Zero;
+            return Vector3.Zero;
+        }
+
+        if (_lastPlayerVelocityId == entityId && nowMs >= _lastPlayerVelocityMs)
+        {
+            var dtMs = nowMs - _lastPlayerVelocityMs;
+            if (dtMs is >= 20 and <= 500)
+            {
+                var dtSec = dtMs / 1000f;
+                var vel = (position - _lastPlayerVelocityPos) / dtSec;
+                var horizSpeedSq = vel.X * vel.X + vel.Z * vel.Z;
+                _lastPlayerVelocity = float.IsFinite(horizSpeedSq) && horizSpeedSq <= 20f * 20f
+                    ? new Vector3(vel.X, 0f, vel.Z)
+                    : null;
+                _lastPlayerVelocityPos = position;
+                _lastPlayerVelocityMs = nowMs;
+            }
+            else if (dtMs > 500)
+            {
+                _lastPlayerVelocityPos = position;
+                _lastPlayerVelocityMs = nowMs;
+                _lastPlayerVelocity = null;
+            }
+
+            return _lastPlayerVelocity;
+        }
+
+        _lastPlayerVelocityId = entityId;
+        _lastPlayerVelocityPos = position;
+        _lastPlayerVelocityMs = nowMs;
+        _lastPlayerVelocity = null;
+        return null;
     }
 
     public bool TryReadCurrentTarget(out CurrentTargetSnapshot target)
@@ -646,6 +697,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         _copiedPendingAction = false;
         _copiedCaptureCount = 0;
         _copiedDiffCount = 0;
+        _lastPlayerVelocityId = 0;
+        _lastPlayerVelocity = null;
     }
 
     private void DiffEnemyCasts(long nowMs)
