@@ -281,17 +281,21 @@ public sealed class DutyFlowHostTests : IDisposable
         _navigation.IsAvailable = true;
         var plans = 0;
         _navigation.CustomPathPlanner = (from, to) => { plans++; return [from, to]; };
+        var movement = _provider.GetRequiredService<IMemApiMovement>();
         _duty.StartCycle();
         RunUntil(DutyCycleState.EnteringDuty);
         Inside(started: true);
-        RunSeconds(2f);
+        // 节点 0 在 12y，本地以 6y/s 移动 1 秒约走 6y，仍在前往节点 0 的路上。
+        RunSeconds(1f);
 
         Assert.Equal(1, plans);
-        Assert.NotEqual(0UL, _navigation.CurrentPlanId);
+        Assert.Equal(0, _navigation.ActivePlanCount);
+        Assert.True(_world.Player.PositionYalms.X > 4f);
+        Assert.True(movement.IsOverrideActive);
 
         _duty.StopCycle();
         Frame();
-        Assert.Equal(0UL, _navigation.CurrentPlanId);
+        Assert.False(movement.IsOverrideActive);
     }
 
     [Fact]
