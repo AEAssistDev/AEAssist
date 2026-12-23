@@ -844,9 +844,12 @@ public sealed class DragoonCombatRunTests
                 new(1, LanceChargeStatus, 1, 18_000, 1),
                 new(1, nastrondReadyStatus, 1, 18_000, 1)
             },
-            actionOverride: s => s.ActionKey.Value is "lance-charge" or "geirskogul"
-                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 58_000 }
-                : s);
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "lance-charge" or "geirskogul" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 58_000 },
+                "jump" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 },
+                _ => s
+            });
         frozen.Update?.Invoke(waitLitanyFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](waitLitanyFrame, resolverCtx).Outcome);
 
@@ -1179,9 +1182,12 @@ public sealed class DragoonCombatRunTests
                 new(1, PowerSurgeStatus, 1, 28_000, 1),
                 new(1, LanceChargeStatus, 1, 19_000, 1)
             },
-            actionOverride: s => s.ActionKey.Value == "lance-charge"
-                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 59_000 }
-                : s);
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "lance-charge" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 59_000 },
+                "jump" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 },
+                _ => s
+            });
         frozen.Update?.Invoke(openerEarlyFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, ogcd(openerEarlyFrame, resolverCtx).Outcome);
 
@@ -1284,6 +1290,103 @@ public sealed class DragoonCombatRunTests
         var decision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("jump", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void HighJumpFiresOnCooldownAndOnlyShiftsIntoTheBurstGcd()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"];
+
+        static ActionStateSnapshot BuildJumpStates(ActionStateSnapshot s) => s.ActionKey.Value switch
+        {
+            "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+            "lance-charge" or "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 4_000 },
+            "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 4_500 },
+            _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+        };
+
+        // 1. 核心爆发还在本 GCD 剩余时间 + 下一个 GCD 首插位之外（4s/4.5s）时，高跳在转好的当下就打，不再提前扣留。
+        var readyFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: BuildJumpStates);
+        frozen.Update?.Invoke(readyFrame, lifecycleCtx);
+        var readyDecision = ogcd(readyFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, readyDecision.Outcome);
+        Assert.Equal("jump", readyDecision.Intent.ActionKey.Value);
+
+        // 1b. 核心爆发会在本 GCD 内/下一个 GCD 首插位前转好（2s）时，仍只顺延到同一批 GCD，不顺延整轮。
+        var narrowFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "lance-charge" or "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_000 },
+                "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_500 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(narrowFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(narrowFrame, resolverCtx).Outcome);
+
+        // 2. 核心爆发当回合已经转好时：猛枪先占首插位，高跳在同一 GCD 的后续插槽跟上，不会因为等待而滑到下一个 GCD。
+        var burstFirstFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "lance-charge" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(burstFirstFrame, lifecycleCtx);
+        Assert.Equal("lance-charge", ogcd(burstFirstFrame, resolverCtx).Intent.ActionKey.Value);
+
+        var burstSecondFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 60_100, combatElapsedMs: 60_100, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_200, confirmedWeaveCount: 1,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1), new(1, LanceChargeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "stardiver" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 10_000 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(burstSecondFrame, lifecycleCtx);
+        Assert.Equal("jump", ogcd(burstSecondFrame, resolverCtx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PendingMirageDiveIsSpentBeforeNextHighJump()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"];
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 40_000, combatElapsedMs: 40_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses:
+            [
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(1, AEAssist4.Jobs.Dragoon.DragoonJobFacts.DiveReadyStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" or "mirage-dive" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        var decision = ogcd(frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("mirage-dive", decision.Intent.ActionKey.Value);
     }
 
     [Fact]

@@ -13,6 +13,9 @@ internal static class DragoonOgcdRules
     // 上游原门槛；严格单插模式在此基础上叠加 1.5s 长动画锁与宿主延迟/安全余量。
     private const long StardiverMinGcdRemainingMs = 1_200;
     private const long StardiverStrictMinGcdRemainingMs = 1_700;
+    // 高跳只为“会落在本 GCD 剩余时间 + 下一个 GCD 首插位内”的核心爆发顺延，且顺延上限沿用原来的 3s，避免 GCD 剩余较大时反而等得更久。
+    private const long NextGcdFirstWeaveLeadMs = 1_200;
+    private const long JumpBurstHoldMaxMs = 3_000;
 
     /// <summary>团辅开启与爆发药阶段 oGCD 优先级规则表。</summary>
     internal static readonly PriorityRule<DragoonOgcdContext>[] BurstBuffRules =
@@ -29,13 +32,14 @@ internal static class DragoonOgcdRules
         new("drg.ogcd.life-surge", LifeSurgeBuff),
         new("drg.ogcd.starcross", StarcrossBurst),
         new("drg.ogcd.wyrmwind-overcap", WyrmwindThrustOvercap),
+        // 幻象冲预备先在高跳之前结算：高跳会覆盖未消耗的预备，等于白白溢出一次；幻象冲本身只在有预备时命中。
+        new("drg.ogcd.mirage-dive", MirageDiveProc),
         new("drg.ogcd.stardiver", StardiverBurst),
         new("drg.ogcd.jump", HighJump),
         new("drg.ogcd.nastrond", NastrondBurst),
         new("drg.ogcd.wyrmwind-thrust", WyrmwindThrustSpend),
         new("drg.ogcd.dragonfire-dive", DragonfireDiveBurst),
         new("drg.ogcd.rise-of-the-dragon", RiseOfTheDragonBurst),
-        new("drg.ogcd.mirage-dive", MirageDiveProc),
     ];
 
     private static readonly PriorityPhase<DragoonOgcdContext>[] Phases =
@@ -295,14 +299,20 @@ internal static class DragoonOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 13. 高跳 / 跳跃（30s CD 对齐循环；停手前留足 800ms 动画落地即可倾泻，不再被 DowntimeImminent 误阻断）。
+    // 13. 高跳 / 跳跃（30s CD：转好即打；仅当核心爆发会在本 GCD 剩余时间 + 下一个 GCD 首插位内就绪时，
+    //     才把高跳顺延到同一个 GCD 里跟在爆发后面，避免提前 2.5–3s 扣留把高跳推后整整一个 GCD、
+    //     使 30s 周期与 60s 周期错位并整场少打若干发。停手前留足 800ms 动画落地即可倾泻，不再被 DowntimeImminent 误阻断。）
     private static ResolverResult HighJump(in DragoonOgcdContext ctx)
     {
+        // 只在本 GCD 剩余时间 + 下一个 GCD 首插位内核心爆发就会转好时才顺延高跳：
+        // 这样高跳会和猛枪/战斗连祷/武神枪落在同一个 GCD 里，不会被推迟整整一个 GCD。
+        var holdHorizonMs = Math.Min(JumpBurstHoldMaxMs,
+            Math.Max(0, ctx.Frame.ExecutionWindow.GcdRemainingMs ?? 0) + NextGcdFirstWeaveLeadMs);
         var holdJumpForBurst = !ctx.Frame.BurstDisabled && !ctx.FightEnding && !ctx.DowntimeImminent
-            && ((ctx.LanceChargeCd is > 0 and <= 3_000 && ctx.LanceChargeLeft == 0 && !ctx.ShortBurstHold)
-                || (ctx.BattleLitanyWaitUntilReadyMs is > 0 and <= 3_000 && ctx.BattleLitanyLeft == 0 && !ctx.LitanyBurstHold && !ctx.HasPartyLitany && !ctx.HoldLongTrashBurst)
-                || (ctx.Level >= GeirskogulLevel && !ctx.HoldShortTrashBurst && ctx.LifeLeft == 0 && ctx.GeirskogulCd is > 0 and <= 3_000)
-                || (ctx.BurstClock.ExpectedInMs is > 0 and <= 2_500 && ctx.RaidBuffLeft == 0));
+            && ((ctx.LanceChargeCd is > 0 and var lcCd && lcCd <= holdHorizonMs && ctx.LanceChargeLeft == 0 && !ctx.ShortBurstHold)
+                || (ctx.BattleLitanyWaitUntilReadyMs is > 0 and var blMs && blMs <= holdHorizonMs && ctx.BattleLitanyLeft == 0 && !ctx.LitanyBurstHold && !ctx.HasPartyLitany && !ctx.HoldLongTrashBurst)
+                || (ctx.Level >= GeirskogulLevel && !ctx.HoldShortTrashBurst && ctx.LifeLeft == 0 && ctx.GeirskogulCd is > 0 and var gCd && gCd <= holdHorizonMs)
+                || (ctx.BurstClock.ExpectedInMs is > 0 and var expMs && expMs <= holdHorizonMs && ctx.RaidBuffLeft == 0));
         if (ctx.Level >= JumpLevel && !ctx.OpenerWaitingPowerSurge && !holdJumpForBurst && !ctx.StardiverSingleWeaveBusy
             && (!ctx.HoldJumpMoving || ctx.FightEnding || ctx.DowntimeImminent)
             && (ctx.DowntimeInMs == long.MaxValue || ctx.DowntimeInMs > 800)
@@ -318,7 +328,10 @@ internal static class DragoonOgcdRules
         var burstWindowDelayMs = Math.Max(
             ctx.Level >= LanceChargeLevel && ctx.LanceChargeLeft == 0 && !ctx.ShortBurstHold ? ctx.LanceChargeCd : 0,
             ctx.Level >= GeirskogulLevel && ctx.LifeLeft == 0 && !ctx.HoldShortTrashBurst ? ctx.GeirskogulCd : 0);
+        // 下一发高跳就绪（或 6s 内就绪）时不再为爆发扣留幻象冲：此时若继续扣留，
+        // 随后转好的高跳会覆盖尚未消耗的幻象冲预备，等于白白溢出一次预备。
         var holdMirageForBurst = !ctx.Frame.BurstDisabled && !ctx.FightEnding && !ctx.DowntimeImminent && ctx.DiveReadyLeft > 6_000
+            && ctx.JumpCd > 6_000
             && ((burstWindowDelayMs is > 0 and <= 9_000
                     && ctx.DiveReadyLeft > burstWindowDelayMs + 4_500
                     && ctx.FightRemainingMs > burstWindowDelayMs + 2_500

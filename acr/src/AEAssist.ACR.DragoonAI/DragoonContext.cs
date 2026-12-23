@@ -169,6 +169,7 @@ internal readonly ref struct DragoonOgcdContext(
     public long LanceChargeCd => DragoonPolicy.Cooldown(Frame, LanceCharge);
     public long BattleLitanyCd => DragoonPolicy.Cooldown(Frame, BattleLitany);
     public long GeirskogulCd => DragoonPolicy.Cooldown(Frame, Geirskogul);
+    public long JumpCd => DragoonPolicy.Cooldown(Frame, Jump);
     public bool HasPartyLitany => DragoonPolicy.HasStatus(Frame, BattleLitanyStatus);
     public long LifeSurgeLeft => DragoonPolicy.Remaining(Frame, LifeSurgeStatus);
     public long StarcrossLeft => DragoonPolicy.Remaining(Frame, StarcrossReadyStatus);
