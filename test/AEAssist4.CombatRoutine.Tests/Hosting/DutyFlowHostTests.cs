@@ -724,6 +724,37 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Equal(0.5f, samples[2].Position.X);
     }
 
+    [Fact]
+    public void RecorderStampsCurrentTerritoryOnEventsAfterZoneTransition()
+    {
+        var clock = new ManualClock();
+        var recorder = new DutyFlowRecorder(clock);
+        recorder.Start(1041u, 7u, "rec_zone", "Zone Transition Test", 50, new Vector3(0f, 1f, 0f));
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(10f, 2f, 0f), inCombat: false), [], isYesNoOpen: false);
+        clock.ElapsedMs += 500;
+        recorder.RecordInteraction(900UL, 777u, DutyInteractableKind.Shortcut, new Vector3(10f, 2f, 0f), requiresYesNo: false);
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(10.2f, 2f, 0f), inCombat: false), [], isYesNoOpen: false);
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(50f, 3f, 0f), inCombat: false), [], isYesNoOpen: false);
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(60f, 3f, 0f), inCombat: false), [], isYesNoOpen: false);
+        recorder.Stop();
+
+        var recording = recorder.BuildRecording(DutyEntryMode.DutySupport);
+        var shortcutEvent = Assert.Single(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+        Assert.Equal(1042u, shortcutEvent.TerritoryId);
+        Assert.Equal(new DutyFlowVector3(50f, 3f, 0f), shortcutEvent.Destination);
+
+        var imported = new DutyFlowRecordingImporter().Import(recording);
+        Assert.True(imported.Report.Validation.IsValid,
+            string.Join("; ", imported.Report.Validation.Issues.Select(i => $"{i.Code} {i.NodeId}: {i.Message}")));
+        var shortcutNode = Assert.Single(imported.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Shortcut);
+        Assert.Equal(new DutyFlowVector3(50f, 3f, 0f), shortcutNode.ExpectedDestination);
+        Assert.Single(imported.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
+    }
+
     private static DutyFlowWorldState RecorderWorld(uint territoryId, Vector3 position, bool inCombat) =>
         new(territoryId, true, true, false, inCombat, false, false, 1UL, 50, DutyFlowRoleCategory.Melee, position, null);
 

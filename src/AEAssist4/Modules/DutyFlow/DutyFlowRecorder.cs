@@ -184,7 +184,7 @@ public sealed class DutyFlowRecorder
             DataId = dataId,
             RequiresYesNo = requiresYesNo,
             Label = label,
-            TerritoryId = _territoryId,
+            TerritoryId = CurrentTerritoryId(),
             InteractableKind = kind == DutyFlowNodeKind.Interactable ? DutyInteractableKind.Generic : null,
         };
         RecordRawEvent(rawEvent);
@@ -238,7 +238,7 @@ public sealed class DutyFlowRecorder
             DataId = dataId,
             InteractableKind = kind,
             RequiresYesNo = requiresYesNo,
-            TerritoryId = _territoryId,
+            TerritoryId = CurrentTerritoryId(),
         };
         RecordRawEvent(rawEvent);
         if (kind == DutyInteractableKind.Shortcut)
@@ -466,6 +466,8 @@ public sealed class DutyFlowRecorder
     }
 
     private long CurrentElapsedMs() => _clock.ElapsedMs - _recordingStartedAtMs;
+
+    private uint CurrentTerritoryId() => _prevTerritoryId != 0u ? _prevTerritoryId : _territoryId;
 
     private void RecordRawEvent(DutyFlowRecordingEvent recordingEvent)
     {

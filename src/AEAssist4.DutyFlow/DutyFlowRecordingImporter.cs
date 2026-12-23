@@ -112,8 +112,10 @@ public sealed class DutyFlowRecordingImporter
 
         // 同一帧内录制器先 UpdateFrame 落采样，再记录交互/手动标记事件，因此同毫秒采样先进入路线；
         // 转场事件则在落点所在帧记录，需先处理转场事件，再处理同毫秒的落点采样。
-        foreach (var evt in recording.Events.OrderBy(e => e.ElapsedMs))
+        var events = recording.Events.OrderBy(e => e.ElapsedMs).ToArray();
+        for (var ei = 0; ei < events.Length; ei++)
         {
+            var evt = events[ei];
             var strict = evt.Kind == DutyFlowRecordingEventKind.Transition;
             while (index < samples.Length &&
                    (strict ? samples[index].ElapsedMs < evt.ElapsedMs : samples[index].ElapsedMs <= evt.ElapsedMs))
@@ -144,10 +146,16 @@ public sealed class DutyFlowRecordingImporter
                 DutyFlowRecordingEventKind.Transition => DutyFlowNodeKind.Transition,
                 _ => throw new InvalidDataException($"Unknown recording event kind {evt.Kind}.")
             };
-            if (evt.Kind == DutyFlowRecordingEventKind.ManualMark)
-                report.ManualMarks++;
             if (kind == DutyFlowNodeKind.BossArena && evt.DataId != 0 && !bosses.Add(evt.DataId))
                 continue;
+            if (evt.Kind == DutyFlowRecordingEventKind.ManualMark)
+                report.ManualMarks++;
+
+            var isWarpEvent = kind is DutyFlowNodeKind.Transition or DutyFlowNodeKind.Shortcut
+                || (kind == DutyFlowNodeKind.Interactable
+                    && evt.InteractableKind is DutyInteractableKind.Portal or DutyInteractableKind.Lift);
+            if (!isWarpEvent && lastTarget is { } prevTarget)
+                BridgeGap(prevTarget, evt.Position);
 
             var node = new DutyFlowNode
             {
@@ -183,7 +191,16 @@ public sealed class DutyFlowRecordingImporter
                     break;
                 case DutyFlowNodeKind.Transition:
                 case DutyFlowNodeKind.Shortcut:
-                    var landing = FindLanding(evt);
+                    long? nextEventMs = null;
+                    for (var j = ei + 1; j < events.Length; j++)
+                    {
+                        if (events[j].Kind is not (DutyFlowRecordingEventKind.BossEngaged or DutyFlowRecordingEventKind.BossDefeated))
+                        {
+                            nextEventMs = events[j].ElapsedMs;
+                            break;
+                        }
+                    }
+                    var landing = FindLanding(evt, nextEventMs);
                     node.ExpectedDestination = evt.Destination ?? (landing >= 0 ? samples[landing].Position : null);
                     if (node.ExpectedDestination is null)
                         report.Warnings.Add($"{node.Id}: transition has no destination or landing sample.");
@@ -195,7 +212,9 @@ public sealed class DutyFlowRecordingImporter
                     break;
             }
             document.Nodes.Add(node);
-            lastTarget = node.ExpectedDestination ?? node.Position;
+            lastTarget = kind is DutyFlowNodeKind.Transition or DutyFlowNodeKind.Shortcut
+                ? node.ExpectedDestination
+                : node.Position;
         }
         while (index < samples.Length)
             AppendSample(samples[index++]);
@@ -204,16 +223,21 @@ public sealed class DutyFlowRecordingImporter
         report.Validation = DutyFlowValidator.Validate(document);
         return new(document, report);
 
-        int FindLanding(DutyFlowRecordingEvent evt)
+        int FindLanding(DutyFlowRecordingEvent evt, long? nextEventMs)
         {
             const long TransitionSearchWindowMs = 30_000;
             var originTerritory = evt.TerritoryId != 0 ? evt.TerritoryId : previous?.TerritoryId ?? 0;
             for (var i = index; i < samples.Length; i++)
             {
                 var sample = samples[i];
-                if (sample.ElapsedMs - evt.ElapsedMs > TransitionSearchWindowMs)
+                if (nextEventMs is { } limitMs && sample.ElapsedMs > limitMs)
                     return -1;
-                if ((originTerritory != 0 && sample.TerritoryId != 0 && sample.TerritoryId != originTerritory) ||
+                if (evt.Destination is null && sample.ElapsedMs - evt.ElapsedMs > TransitionSearchWindowMs)
+                    return -1;
+                if (evt.Destination is { } dest && Distance3D(dest, sample.Position) <= 2f)
+                    return i;
+                if ((evt.DestinationTerritoryId != 0 && sample.TerritoryId == evt.DestinationTerritoryId && sample.TerritoryId != originTerritory) ||
+                    (originTerritory != 0 && sample.TerritoryId != 0 && sample.TerritoryId != originTerritory) ||
                     Distance3D(evt.Position, sample.Position) >= options.TeleportDistanceYalms)
                     return i;
             }
@@ -265,24 +289,13 @@ public sealed class DutyFlowRecordingImporter
                 {
                     if (segment.Count > 0)
                     {
-                        EmitSegment(segmentStart, segment);
-                        segmentStart = segment[^1];
+                        if (EmitSegment(segmentStart, segment))
+                            segmentStart = segment[^1];
                         segment.Clear();
                     }
 
                     // 单个采样间隔就超过上限（例如战斗窗口后的断点）时，沿直线插入中间节点。
-                    var gap = Distance(segmentStart, point);
-                    if (gap > maxSegment)
-                    {
-                        var parts = (int)MathF.Ceiling(gap / maxSegment);
-                        var origin = segmentStart;
-                        for (var k = 1; k < parts; k++)
-                        {
-                            var mid = Lerp(origin, point, (float)k / parts);
-                            EmitSegment(segmentStart, [mid]);
-                            segmentStart = mid;
-                        }
-                    }
+                    segmentStart = BridgeGap(segmentStart, point);
                 }
                 segment.Add(point);
             }
@@ -291,11 +304,30 @@ public sealed class DutyFlowRecordingImporter
             route.Clear();
         }
 
-        void EmitSegment(DutyFlowVector3 start, List<DutyFlowVector3> segment)
+        DutyFlowVector3 BridgeGap(DutyFlowVector3 start, DutyFlowVector3 destination)
+        {
+            var maxSegment = options.MaxRouteSegmentYalms;
+            var gap = Distance(start, destination);
+            if (gap <= maxSegment)
+                return start;
+
+            var parts = (int)MathF.Ceiling(gap / maxSegment);
+            var origin = start;
+            for (var k = 1; k < parts; k++)
+            {
+                var mid = Lerp(origin, destination, (float)k / parts);
+                if (EmitSegment(start, [mid]))
+                    start = mid;
+            }
+            return start;
+        }
+
+        bool EmitSegment(DutyFlowVector3 start, List<DutyFlowVector3> segment)
         {
             var end = segment[^1];
             var waypoints = new List<DutyFlowVector3>();
             var anchor = start;
+            var dedupThreshold = MathF.Min(1f, options.MaxRouteSegmentYalms * 0.5f);
             for (var i = 0; i < segment.Count - 1; i++)
             {
                 if (Distance3D(anchor, segment[i]) < options.RouteStepYalms)
@@ -303,10 +335,10 @@ public sealed class DutyFlowRecordingImporter
                 anchor = segment[i];
                 waypoints.Add(anchor);
             }
-            if (waypoints.Count > 0 && Distance3D(waypoints[^1], end) < 1f)
+            if (waypoints.Count > 0 && Distance3D(waypoints[^1], end) < dedupThreshold)
                 waypoints.RemoveAt(waypoints.Count - 1);
-            if (waypoints.Count == 0 && lastTarget is { } target && Distance3D(target, end) < 1f)
-                return;
+            if (waypoints.Count == 0 && lastTarget is { } target && Distance3D(target, end) < dedupThreshold)
+                return false;
 
             document.Nodes.Add(new DutyFlowNode
             {
@@ -319,6 +351,7 @@ public sealed class DutyFlowRecordingImporter
             });
             report.RouteWaypoints += waypoints.Count;
             lastTarget = end;
+            return true;
         }
     }
 

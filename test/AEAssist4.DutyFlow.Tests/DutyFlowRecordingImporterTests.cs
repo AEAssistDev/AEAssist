@@ -140,7 +140,7 @@ public sealed class DutyFlowRecordingImporterTests
         if (engaged)
             recording.Events.Add(new() { Kind = DutyFlowRecordingEventKind.BossEngaged, DataId = 77, ElapsedMs = 200 });
         recording.Events.Add(new() { Kind = DutyFlowRecordingEventKind.BossDefeated, DataId = 77, ElapsedMs = 900 });
-        // An unkilled engagement (wipe/reset or a normal pull) is only a candidate too.
+        // 未击杀的进战事件（灭团重置或普通小怪）同样只作候选提示。
         recording.Events.Add(new() { Kind = DutyFlowRecordingEventKind.BossEngaged, DataId = 88, ElapsedMs = 1000 });
         var result = new DutyFlowRecordingImporter().Import(recording);
         Assert.DoesNotContain(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.BossArena);
@@ -394,5 +394,169 @@ public sealed class DutyFlowRecordingImporterTests
         recording.TerritoryId = 42;
         recording.Samples.Clear();
         Assert.Contains("samples", Assert.Throws<InvalidDataException>(() => importer.Import(recording)).Message);
+    }
+
+    [Fact]
+    public void DeduplicatedTinySegmentBeforeBoundaryStillSplitsWithinMaxSegment()
+    {
+        var recording = new DutyFlowRecordingDocument
+        {
+            TerritoryId = 42,
+            DutyKey = "tiny_dedup",
+            DisplayName = "TinyDedup",
+            Samples =
+            [
+                new() { ElapsedMs = 0, TerritoryId = 42, Position = new(0, 1, 3) },
+                new() { ElapsedMs = 100, TerritoryId = 42, Position = new(0.9f, 1, 3) },
+                new() { ElapsedMs = 200, TerritoryId = 42, Position = new(120.8f, 1, 3) }
+            ],
+            Events =
+            [
+                new()
+                {
+                    ElapsedMs = 50, Kind = DutyFlowRecordingEventKind.ManualMark,
+                    NodeKind = DutyFlowNodeKind.Wait, Position = new(0, 1, 3)
+                }
+            ]
+        };
+
+        var result = new DutyFlowRecordingImporter().Import(
+            recording,
+            new() { MaxRouteSegmentYalms = 120f, TeleportDistanceYalms = 200f });
+
+        for (var i = 1; i < result.Document.Nodes.Count; i++)
+            Assert.True(Horizontal(result.Document.Nodes[i - 1].Position, result.Document.Nodes[i].Position) <= 120f);
+        Assert.Equal(120.8f, result.Document.Nodes[^1].Position.X);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void NonWarpEventAfterLongCombatGapIsBridgedWithinMaxSegment()
+    {
+        var recording = new DutyFlowRecordingDocument
+        {
+            TerritoryId = 42,
+            DutyKey = "combat_gap_boss",
+            DisplayName = "CombatGapBoss",
+            Samples =
+            [
+                new() { ElapsedMs = 0, TerritoryId = 42, Position = new(0, 1, 3) },
+                new() { ElapsedMs = 100, TerritoryId = 42, InCombat = true, Position = new(50, 1, 3) },
+                new() { ElapsedMs = 200, TerritoryId = 42, InCombat = true, Position = new(150, 1, 3) }
+            ],
+            Events =
+            [
+                new()
+                {
+                    ElapsedMs = 300, Kind = DutyFlowRecordingEventKind.ManualMark,
+                    NodeKind = DutyFlowNodeKind.BossArena, DataId = 77, Position = new(200, 1, 3)
+                }
+            ]
+        };
+
+        var result = new DutyFlowRecordingImporter().Import(recording);
+
+        Assert.True(result.Document.Nodes.Count >= 4);
+        Assert.Equal(DutyFlowNodeKind.BossArena, result.Document.Nodes[^1].Kind);
+        for (var i = 1; i < result.Document.Nodes.Count; i++)
+            Assert.True(Horizontal(result.Document.Nodes[i - 1].Position, result.Document.Nodes[i].Position) <= 80f);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void TransitionWithoutDestinationDoesNotBridgeFromOrigin()
+    {
+        var recording = new DutyFlowRecordingDocument
+        {
+            TerritoryId = 42,
+            DutyKey = "orphan_warp",
+            DisplayName = "OrphanWarp",
+            Samples =
+            [
+                new() { ElapsedMs = 0, TerritoryId = 42, Position = new(0, 1, 3) },
+                new() { ElapsedMs = 50, TerritoryId = 42, Position = new(10, 1, 3) },
+                // 超过 30 秒无落点采样窗口后才出现远处采样，不得从旧起点强行插值桥接。
+                new() { ElapsedMs = 45_000, TerritoryId = 42, Position = new(250, 1, 3) },
+                new() { ElapsedMs = 45_500, TerritoryId = 42, Position = new(260, 1, 3) }
+            ],
+            Events =
+            [
+                new()
+                {
+                    ElapsedMs = 100, Kind = DutyFlowRecordingEventKind.Transition,
+                    TerritoryId = 42, Position = new(10, 1, 3), Destination = null
+                }
+            ]
+        };
+
+        var result = new DutyFlowRecordingImporter().Import(recording);
+
+        Assert.Equal(
+            new[] { DutyFlowNodeKind.PullAnchor, DutyFlowNodeKind.Transition, DutyFlowNodeKind.PullAnchor },
+            result.Document.Nodes.Select(n => n.Kind).ToArray());
+        Assert.Equal(260f, result.Document.Nodes[^1].Position.X);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void ExplicitDestinationShortcutSkipsOriginSamplesBeyondThirtySeconds()
+    {
+        var destination = new DutyFlowVector3(100, 5, 2);
+        var recording = new DutyFlowRecordingDocument
+        {
+            TerritoryId = 42,
+            DutyKey = "slow_warp",
+            DisplayName = "SlowWarp",
+            Samples =
+            [
+                new() { ElapsedMs = 0, TerritoryId = 42, Position = new(0, 1, 3) },
+                new() { ElapsedMs = 100, TerritoryId = 42, Position = new(10, 1, 3) },
+                new() { ElapsedMs = 20_000, TerritoryId = 42, Position = new(10.2f, 1, 3) },
+                new() { ElapsedMs = 40_000, TerritoryId = 43, Position = destination },
+                new() { ElapsedMs = 40_500, TerritoryId = 43, Position = new(110, 5, 2) }
+            ],
+            Events =
+            [
+                new()
+                {
+                    ElapsedMs = 100, Kind = DutyFlowRecordingEventKind.InteractObject,
+                    InteractableKind = DutyInteractableKind.Shortcut,
+                    TerritoryId = 42, DestinationTerritoryId = 43,
+                    Position = new(10, 1, 3), Destination = destination
+                }
+            ]
+        };
+
+        var result = new DutyFlowRecordingImporter().Import(recording);
+
+        var shortcut = Assert.Single(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Shortcut);
+        Assert.Equal(destination, shortcut.ExpectedDestination);
+        Assert.DoesNotContain(result.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
+        Assert.Equal(1, result.Report.Transitions);
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void ReportSerializesValidationSeverityAsString()
+    {
+        var recording = Recording();
+        recording.Events.Add(new()
+        {
+            ElapsedMs = 900, Kind = DutyFlowRecordingEventKind.BossDefeated,
+            DataId = 77, Position = new(18, 1, 3)
+        });
+        recording.DutyKey = string.Empty;
+        var result = new DutyFlowRecordingImporter().Import(recording);
+
+        var json = JsonSerializer.Serialize(result.Report, DutyFlowJsonContext.Default.DutyFlowRecordingImportReport);
+        using var parsed = JsonDocument.Parse(json);
+        var issues = parsed.RootElement.GetProperty("validation").GetProperty("issues");
+        Assert.True(issues.GetArrayLength() > 0);
+        Assert.All(issues.EnumerateArray(), item =>
+        {
+            var severity = item.GetProperty("severity");
+            Assert.Equal(JsonValueKind.String, severity.ValueKind);
+            Assert.Contains(severity.GetString(), new[] { "Warning", "Error" });
+        });
     }
 }
