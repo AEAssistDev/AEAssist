@@ -288,6 +288,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         foreach (var item in items.Values)
         {
             var baseActionId = HotkeyIconResolver.ActionIdFor(session.Definition, session.Catalog, item.IconActionId, item.Binding);
+            item.TargetCompatibility = HotkeyIconResolver.TargetCompatibilityFor(session.Catalog, baseActionId);
+            if (item.TargetCompatibility is null && baseActionId > 0
+                && _data?.GetActionTargetInfo(baseActionId) is { } targetInfo)
+                item.TargetCompatibility = HotkeyIconResolver.CompatibilityFromTargetInfo(targetInfo);
             if (item.CustomTargetKind.HasValue && baseActionId > 0)
             {
                 var adjusted = _action.CheckActionChange(baseActionId);
@@ -878,7 +882,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         // 除独立冷却外，动作未解锁、等级不足或使用条件不满足也压暗；动作 0 的纯文字/物品图标不参与该判定。
         // 已处于冷却或用户停用该热键时跳过原生动作状态查询；使用条件由状态 0 判定，已隐含解锁，只额外核对等级。
         var actionUnavailable = !coolingDown && enabled && item.ActionId != 0
-            && IsHotkeyActionUnavailable(_action.IsLevelEnough(item.ActionId), _action.AreUseConditionsMet(item.ActionId));
+            && IsHotkeyActionUnavailable(_action.IsLevelEnough(item.ActionId), AreHotkeyConditionsMet(item));
         var unavailable = IsHotkeyIconUnavailable(coolingDown, actionUnavailable);
         var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.FormatCompact(chord), enabled, active,
             troubled: false, unavailable: unavailable, clickBlocked: IsClickBlockedByCooldown(cooldownMs),
@@ -937,6 +941,19 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     // 图标压暗：独立冷却中，或动作不可用。仅影响样式，不改变派发与点击门。
     internal static bool IsHotkeyIconUnavailable(bool coolingDown, bool actionUnavailable)
         => coolingDown || actionUnavailable;
+
+    // 友方/倒地队友/地面目标的热键由命令自行选人或按玩家位置放置，原生动作状态里的目标结果不能代表命令能否执行：
+    // 只检查不依赖目标的解锁与资源；其余动作沿用原生使用条件判定（忽略复唱与读条/动画锁）。
+    private bool AreHotkeyConditionsMet(OverlayItem item)
+        => IsTargetAgnosticHotkey(item.TargetCompatibility)
+            ? _action.IsUnlocked(item.ActionId) && _action.IsResourceSufficient(item.ActionId)
+            : _action.AreUseConditionsMet(item.ActionId);
+
+    // 目标类别决定图标可用性是否需要目标参与：友方/倒地队友由命令自动选人，地面目标由命令按玩家位置放置。
+    internal static bool IsTargetAgnosticHotkey(ActionTargetCompatibility? compatibility)
+        => compatibility is ActionTargetCompatibility.Friendly
+            or ActionTargetCompatibility.DeadPartyMember
+            or ActionTargetCompatibility.Ground;
 
     private void DrawHotkeyStatus(OverlayItem item, Vector2 iconMin, Vector2 iconMax, float iconSize, float remainingMs)
     {
@@ -1331,6 +1348,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         public CustomHotkeyTargetKind? CustomTargetKind { get; init; }
         public byte CustomPartySlot { get; init; } = 1;
         public uint ActionId { get; set; }
+        public ActionTargetCompatibility? TargetCompatibility { get; set; }
 
         public static OverlayItem Unrenderable(string key)
             => new(key, OverlayItemRenderKind.Omitted, string.Empty, binding: null, isHotkey: false);
