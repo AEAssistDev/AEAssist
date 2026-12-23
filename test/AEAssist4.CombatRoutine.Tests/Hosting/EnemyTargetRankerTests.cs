@@ -318,6 +318,12 @@ public sealed class EnemyTargetRankerTests
         Assert.Equal(11UL, ranker.Pick(frame, settings, false)?.ObjectId);
         settings.EnemyListOnly = true;
         Assert.Null(ranker.Pick(frame, settings, false));
+
+        var highEnd = frame with { Encounter = frame.Encounter with { IsHighEndDuty = true } };
+        Assert.Null(ranker.Pick(highEnd, settings, false));
+        settings.DisableEnemyListOnlyInHighEndDuty = true;
+        Assert.Equal(11UL, ranker.Pick(highEnd, settings, false)?.ObjectId);
+        Assert.Null(ranker.Pick(frame, settings, false));
     }
 
     [Theory]

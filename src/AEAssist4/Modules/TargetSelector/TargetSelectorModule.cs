@@ -206,6 +206,18 @@ internal sealed class TargetSelectorModule : IModule
             }
             UiTooltip.ForLast(App.Loc("target_selector.enemy_list_only_hint")); // 仇恨列表限制与机制例外
 
+            if (enemyListOnly)
+            {
+                using var indent = UiLayout.Indent();
+                var disableInHighEnd = settings.DisableEnemyListOnlyInHighEndDuty;
+                if (ConfigCheckbox.Draw(App.Loc("target_selector.enemy_list_only_disable_high_end"), ref disableInHighEnd)) // 高难副本内不生效
+                {
+                    settings.DisableEnemyListOnlyInHighEndDuty = disableInHighEnd;
+                    _changed = true;
+                }
+                UiTooltip.ForLast(App.Loc("target_selector.enemy_list_only_disable_high_end_hint")); // 高难副本内恢复常规选敌
+            }
+
             var excludeTrainingDummies = settings.ExcludeTrainingDummies;
             if (ConfigCheckbox.Draw(App.Loc("target_selector.exclude_training_dummies"), ref excludeTrainingDummies)) // 排除训练假人
             {

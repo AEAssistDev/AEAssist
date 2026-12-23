@@ -258,11 +258,22 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(ts.ExcludeIgnoreMarkedTargets == !initialIgnore, "ExcludeIgnoreMarkedTargets did not flip");
 
             var listOnly = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("target_selector.enemy_list_only"));
-            var initialListOnly = ts.EnemyListOnly;
+            var highEndFilter = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("target_selector.enemy_list_only_disable_high_end"));
+            highEndFilter.ExpectNotVisible();
             listOnly.Click();
-            Require(ts.EnemyListOnly != initialListOnly, "EnemyListOnly did not flip");
+            Require(ts.EnemyListOnly, "EnemyListOnly did not enable");
+            highEndFilter.Click();
+            Require(ts.DisableEnemyListOnlyInHighEndDuty, "High-end exception did not enable");
+            session.StepFrame(8);
+            session.CaptureWindow(MainWin, "03_target_selector_enemy_list.png");
             listOnly.Click();
-            Require(ts.EnemyListOnly == initialListOnly, "EnemyListOnly did not flip back");
+            highEndFilter.ExpectNotVisible();
+            listOnly.Click();
+            Require(ts.DisableEnemyListOnlyInHighEndDuty, "Hiding the exception lost its value");
+            highEndFilter.Click();
+            Require(!ts.DisableEnemyListOnlyInHighEndDuty, "High-end exception did not disable");
+            listOnly.Click();
+            Require(!ts.EnemyListOnly, "EnemyListOnly did not disable");
 
             var initialDummies = ts.ExcludeTrainingDummies;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("target_selector.exclude_training_dummies")).Click();

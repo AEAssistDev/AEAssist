@@ -20,6 +20,7 @@ Dalamud 服务器信息栏（DTR Bar）的 `AEAssist4` 条目同时显示战斗�
 | 优先选中攻击标记目标 | `PrioritizeAttackMarkers` | `false` | 在允许候选中优先选「攻击 1」–「攻击 8」（按编号升序），再按其他条件排序 |
 | 排除带禁止标记的目标 | `ExcludeIgnoreMarkedTargets` | `false` | 从自动选敌与 AoE 选优中排除带「禁止 1」/「禁止 2」的敌人 |
 | 仅选择仇恨列表内的敌人 | `EnemyListOnly` | `false` | 自动锁定、时间轴指定与范围技能推荐只选列表内目标，列表为空或不可用时暂停。副本规则明确标记的机制目标除外，不限制手动选择。 |
+| 高难副本内不生效 | `DisableEnemyListOnlyInHighEndDuty` | `false` | 仅勾选上项时显示。勾选后，只在明确判定为高难副本时解除仇恨列表限制，其他选敌规则照常生效。 |
 | 排除训练假人 | `ExcludeTrainingDummies` | `false` | 按帧中 `IsDummy` 标记排除训练假人，不强制清除手动选中的训练假人 |
 | 当前有目标时不切换 | `KeepCurrentTarget` | `false` | 硬目标槽非空时不切换（含自动选中的目标），清空后恢复自动选敌 |
 | 固定选敌优先级 | `Priority` | `Nearest` | 供普通副本场景排序：最近、最大生命值最高/最低、当前生命值最高/最低 |

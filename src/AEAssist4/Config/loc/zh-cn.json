@@ -243,6 +243,8 @@
   "target_selector.exclude_ignore_markers_hint": "从自动选敌和 AoE 选优中排除带「禁止 1」或「禁止 2」标记的敌人。",
   "target_selector.enemy_list_only": "仅选择仇恨列表内的敌人",
   "target_selector.enemy_list_only_hint": "列表为空或无法读取时暂停自动选敌。副本机制目标除外，不限制手动选敌。",
+  "target_selector.enemy_list_only_disable_high_end": "高难副本内不生效",
+  "target_selector.enemy_list_only_disable_high_end_hint": "进入高难副本时，自动选敌不再限于仇恨列表。离开后自动恢复限制。",
   "target_selector.exclude_training_dummies": "排除训练假人",
   "target_selector.exclude_training_dummies_hint": "野外与住宅区不再自动选中训练假人；手动选中训练假人时不会被强制清除。",
   "target_selector.keep_current_target": "当前有目标时不切换",

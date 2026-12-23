@@ -186,7 +186,8 @@ internal sealed class TargetSelectorService(
             _automaticTarget = null;
 
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
-        var strategy = (settings.Enabled, settings.EnemyListOnly, settings.PrioritizeAttackMarkers, settings.Priority,
+        var enemyListOnly = settings.IsEnemyListOnlyEffective(frame.Encounter.IsHighEndDuty);
+        var strategy = (settings.Enabled, enemyListOnly, settings.PrioritizeAttackMarkers, settings.Priority,
             frame.Encounter.ActiveFateId, inDeepDungeon, waitingForDuty,
             _timelineAutoTargetSuspended, _timelinePriorityOverride);
         if (provider != _aoeProvider || strategy != _strategy)
@@ -199,7 +200,7 @@ internal sealed class TargetSelectorService(
         }
 
         var hasActiveRequestedTarget = _timelineRequestedTargetId != 0 && now < _timelineRequestedTargetExpiresAtMs
-            && (!settings.EnemyListOnly || _ranker.IsListedOrMechanic(frame, _timelineRequestedTargetId));
+            && (!enemyListOnly || _ranker.IsListedOrMechanic(frame, _timelineRequestedTargetId));
         if (_timelineRequestedTargetId != 0 && now >= _timelineRequestedTargetExpiresAtMs)
         {
             _timelineRequestedTargetId = 0;
@@ -243,10 +244,10 @@ internal sealed class TargetSelectorService(
         var automaticTargetDisengaged = !settings.KeepCurrentTarget
             && _automaticTarget is { } tracked && tracked.ObjectId == current
             && (inDeepDungeon && !IsEngaged(frame, tracked.ObjectId)
-                || settings.EnemyListOnly && !_ranker.IsListedOrMechanic(frame, tracked.ObjectId));
+                || enemyListOnly && !_ranker.IsListedOrMechanic(frame, tracked.ObjectId));
         var liveHostileCount = canScoreAoe ? CountLiveHostileEntities(frame.Entities.Span) : 0;
         var aoeDecisionStale = _aoeDecision.IsValid
-            && (settings.EnemyListOnly && !_ranker.IsListedOrMechanic(frame, _aoeDecision.ObjectId)
+            && (enemyListOnly && !_ranker.IsListedOrMechanic(frame, _aoeDecision.ObjectId)
                 || liveHostileCount < _aoeHostileCount
                 || liveHostileCount <= 1
                 || !IsCachedAoeActionReady(frame, _aoeDecision.ActionKey));

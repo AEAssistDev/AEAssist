@@ -243,6 +243,8 @@
   "target_selector.exclude_ignore_markers_hint": "Excludes enemies marked with Ignore 1 or Ignore 2 from both automatic targeting and AoE target selection.",
   "target_selector.enemy_list_only": "Only target enemies on the enmity list",
   "target_selector.enemy_list_only_hint": "Pauses automatic targeting when the list is empty or unavailable. Duty mechanics and manual targeting are exempt.",
+  "target_selector.enemy_list_only_disable_high_end": "Disable this filter in high-end duties",
+  "target_selector.enemy_list_only_disable_high_end_hint": "Use normal targeting rules in high-end duties. The enmity list filter resumes when you leave.",
   "target_selector.exclude_training_dummies": "Exclude training dummies",
   "target_selector.exclude_training_dummies_hint": "Skips training dummies in open world and housing areas; manually targeted dummies are not cleared.",
   "target_selector.keep_current_target": "Keep current target while selected",

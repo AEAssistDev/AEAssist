@@ -11,6 +11,10 @@ public sealed class TargetSelectorSettings
     public bool ExcludeIgnoreMarkedTargets { get; set; }
     public bool ExcludeTrainingDummies { get; set; }
     public bool EnemyListOnly { get; set; }
+    public bool DisableEnemyListOnlyInHighEndDuty { get; set; }
     public bool KeepCurrentTarget { get; set; }
     public TargetSelectorPriority Priority { get; set; } = TargetSelectorPriority.Nearest;
+
+    internal bool IsEnemyListOnlyEffective(bool? isHighEndDuty) =>
+        EnemyListOnly && !(DisableEnemyListOnlyInHighEndDuty && isHighEndDuty == true);
 }
