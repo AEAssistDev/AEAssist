@@ -13,7 +13,7 @@ internal static class DancerSettings
     public const string AutoImprovisation = "auto-improvisation";
     public const string StrongAlign = "strong-align";
     public const string SaberDanceThreshold = "saber-dance-threshold";
-    private const string AutoThreshold = "auto";
+    public const string AutoThreshold = "auto";
     public const string AutoPreDance = "auto-pre-dance";
 
     public const string MutAutoPreDanceOn = "mut.auto_pre_dance.on";
@@ -32,18 +32,33 @@ internal static class DancerSettings
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
 
+    // 下拉框与时间轴命令使用同一组档位。
+    public static readonly IReadOnlyList<UiOption> SaberDanceOptions =
+    [
+        new(AutoThreshold, "ai.dnc.saber_threshold.auto"), // 自动
+        new("50", "ai.dnc.saber_threshold.50"),
+        new("55", "ai.dnc.saber_threshold.55"),
+        new("60", "ai.dnc.saber_threshold.60"),
+        new("65", "ai.dnc.saber_threshold.65"),
+        new("70", "ai.dnc.saber_threshold.70"),
+        new("75", "ai.dnc.saber_threshold.75"),
+        new("80", "ai.dnc.saber_threshold.80"),
+        new("85", "ai.dnc.saber_threshold.85"),
+        new("90", "ai.dnc.saber_threshold.90"),
+    ];
+
     /// <summary>舞者声明的完整 UI、热键、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
 
     /// <summary>未指定有效档位时沿用自动策略，手动 80 与自动 80 在技巧舞步前的行为不同。</summary>
-    public static byte? ReadSaberDanceThreshold(ICallbackContext? context)
-    {
-        var option = SettingQuery.ReadOptionOrDefault(context, SaberDanceThreshold, AutoThreshold);
-        return option != AutoThreshold
-            && byte.TryParse(option, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
-            && value is >= EspritCost and <= DancerMicroRollout.SaberDanceCapThreshold && value % 5 == 0
+    public static byte? ReadSaberDanceThreshold(ICallbackContext? context) =>
+        ParseSaberDanceThreshold(SettingQuery.ReadOptionOrDefault(context, SaberDanceThreshold, AutoThreshold));
+
+    public static byte? ParseSaberDanceThreshold(string? option) =>
+        option is { Length: 2 }
+        && byte.TryParse(option, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        && value is >= EspritCost and <= DancerMicroRollout.SaberDanceCapThreshold && value % 5 == 0
             ? value : null;
-    }
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
@@ -76,18 +91,7 @@ internal static class DancerSettings
                 SaberDanceThreshold,
                 "ai.dnc.saber_threshold", // 剑舞阈值
                 AutoThreshold,
-                [
-                    new(AutoThreshold, "ai.dnc.saber_threshold.auto"), // 自动
-                    new("50", "ai.dnc.saber_threshold.50"),
-                    new("55", "ai.dnc.saber_threshold.55"),
-                    new("60", "ai.dnc.saber_threshold.60"),
-                    new("65", "ai.dnc.saber_threshold.65"),
-                    new("70", "ai.dnc.saber_threshold.70"),
-                    new("75", "ai.dnc.saber_threshold.75"),
-                    new("80", "ai.dnc.saber_threshold.80"),
-                    new("85", "ai.dnc.saber_threshold.85"),
-                    new("90", "ai.dnc.saber_threshold.90"),
-                ],
+                SaberDanceOptions,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
                 descriptionKey: "ai.dnc.saber_threshold_hint")
             .AddOverlayHotkey(

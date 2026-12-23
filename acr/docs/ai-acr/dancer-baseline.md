@@ -56,6 +56,17 @@
   - `dungeon-save-burst`（副本道中保留爆发，默认开启：四人本小怪残血收尾及无轴四人本 Boss `<= 5%` 血量时保留技巧舞步、标准舞步、进攻之探戈、百花争艳与即兴表演）
   - **模式预设与调试面板**：提供 `preset.high_end`（高难预设：开启倒计时开怪，关闭脱战预跳 `auto-pre-dance` 与道中留爆发）与 `preset.dungeon`（四人本预设：开启 `auto-pre-dance` 与道中留爆发，关闭 `potion`）；独立调试面板 `dnc.debug`（`DancerDebugPanel`）展示伶俐与幻扇进度条、标准/技巧舞步与进攻之探戈状态、舞伴及近期 24 条决策轨迹。
 - **标准化控制面命令（`DancerCommands`）**：
+  - `dnc.set_saber_dance_threshold` 在战斗中临时调整当前阶段的非爆发期剑舞阈值。必填参数 `value` 使用 `TimelineValue.FromUtf8String`，可选 `"50"` 至 `"90"`（每档 5 点）、`"auto"` 或 `"restore"`。数值档位和自动策略与循环设置一致，保留强对齐、爆发和防溢出保护。
+  - `"auto"` 临时启用自动策略。`"restore"` 立即恢复玩家当前的设置。后一次有效指令替换前一次覆盖，错误参数不会清除已有覆盖。切换阶段、换轴或脱战时覆盖自动失效，全程不写入玩家配置。
+  - 例如在已声明 `p1` 的职业脚本中，从第 35 秒起将阈值降到 50 点，第 55 秒恢复玩家设置。脚本回调也可调用 `context.InvokeCommand`，参数相同。
+
+    ```csharp
+    plan.AtPhaseTime("p1", 35_000)
+        .UseCommand("dnc.set_saber_dance_threshold", "value", TimelineValue.FromUtf8String("50"));
+    plan.AtPhaseTime("p1", 55_000)
+        .UseCommand("dnc.set_saber_dance_threshold", "value", TimelineValue.FromUtf8String("restore"));
+    ```
+
   - `mit.party.shield_samba`（防守之桑巴）
   - `mit.party.improvisation`（即兴表演 / 即兴表演结束）
   - `mit.party.curing_waltz`（治疗之华尔兹）

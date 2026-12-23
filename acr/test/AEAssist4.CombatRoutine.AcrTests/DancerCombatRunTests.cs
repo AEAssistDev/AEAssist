@@ -8,6 +8,9 @@ using AEAssist4.Jobs;
 using AEAssist4.Jobs.Dancer;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using AEAssist4.Timeline.Validator.Generation.Encounter;
+using AEAssist4.Timeline.Validator.Generation.Job;
+using AEAssist4.Timeline.Validator.Validation;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -1100,7 +1103,105 @@ public sealed class DancerCombatRunTests
             Assert.Equal(DancerActions.SaberDance.Key, Select("70").ActionKey);
             Assert.False(Select("85").IsValid);
             Assert.False(Select("42").IsValid);
+
+            var command = frozen.CommandHandlers["dnc.set_saber_dance_threshold"];
+            NamedCommandOutcome Set(TimelineValue value) => command(sample, new NamedCommandContext(1, default,
+                arguments: new Dictionary<string, TimelineValue> { ["value"] = value })).Outcome;
+            Assert.Equal(NamedCommandOutcome.Completed, Set(TimelineValue.FromUtf8String("50")));
+            Assert.Equal(DancerActions.SaberDance.Key, Select("85").ActionKey);
+            Assert.Equal(NamedCommandOutcome.Rejected, Set(TimelineValue.FromUtf8String("51")));
+            Assert.Equal(NamedCommandOutcome.Rejected, Set(TimelineValue.FromInt64(70)));
+            Assert.Equal(NamedCommandOutcome.Rejected, command(sample, new NamedCommandContext(1, default)).Outcome);
+            Assert.Equal(DancerActions.SaberDance.Key, Select("85").ActionKey);
+            Assert.Equal(NamedCommandOutcome.Completed, Set(TimelineValue.FromUtf8String("auto")));
+            Assert.False(Select("70").IsValid);
+            Assert.Equal(NamedCommandOutcome.Completed, Set(TimelineValue.FromUtf8String("restore")));
+            Assert.Equal(DancerActions.SaberDance.Key, Select("70").ActionKey);
+
+            Assert.Equal(NamedCommandOutcome.Completed, Set(TimelineValue.FromUtf8String("50")));
+            frozen.Update!(sample with { Encounter = sample.Encounter with { InCombat = false } }, new LifecycleContext(1, default));
+            Assert.False(Select("85").IsValid);
         }));
+    }
+
+    [Fact]
+    public void CompiledThresholdCommandSpendsEarlyAndRestoresPlayerSettingOnPhaseChange()
+    {
+        var world = SaberDanceWorld(65, 10_000);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null });
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetSetting("saber-dance-threshold", SettingValue.FromOptionKey("85")));
+            ui.PublishFrame();
+            combat.SelectTimeline("dnc-esprit.job");
+            world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+            world.PutOnRecast(CascadeId, 1_000);
+            combat.IsBurstEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 100; elapsed <= 5_000; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = elapsed });
+                // P2 再给相同的伶俐，排除第一发剑舞耗掉资源导致第二发无法施放。
+                if (elapsed == 3_000)
+                    world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(65, 0, 0, false, 0) });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                Assert.Equal("85", ui.ContractSettings["saber-dance-threshold"].Text);
+            }
+
+            Assert.Equal("dnc-esprit.job", combat.ActiveTimelineName);
+            Assert.Equal(new[] { SaberDanceId, CascadeId },
+                world.UseLog.Where(a => a.ActionId is SaberDanceId or CascadeId).Select(a => a.ActionId).Take(2));
+            return 0;
+        }, prepareTimeline: WriteThresholdTimeline);
+    }
+
+    [Fact]
+    public void L5ForwardsTheRequiredSaberDanceThresholdArgument()
+    {
+        using var directory = new TemporaryDirectory();
+        WriteThresholdTimeline(directory.Path);
+        var report = TimelineValidatorRunner.Run(new ValidationRequest
+        {
+            EncounterPath = Path.Combine(directory.Path, "encounters", "default", "dnc-esprit.encounter.json"),
+            JobPath = Path.Combine(directory.Path, "jobs", "default", "ai.dnc", "dnc-esprit.job.json"),
+            Level = "L5",
+            FastSimulation = true,
+        });
+        Assert.True(report.Passed, report.Summary + Environment.NewLine + string.Join(Environment.NewLine, report.Findings.Select(f => f.Message)));
+    }
+
+    private static void WriteThresholdTimeline(string root)
+    {
+        var encounters = Directory.CreateDirectory(Path.Combine(root, "encounters", "default")).FullName;
+        var job = Path.Combine(root, "jobs", "default", "ai.dnc");
+        Directory.CreateDirectory(Path.Combine(job, "scripts"));
+        var graph = new TimelinePhaseGraph("p1",
+        [
+            new TimelinePhase("p1", "Phase 1", null, [], [], [new TimelinePhaseTransition("p2", TimelinePhaseTrigger.Time(2_500))], []),
+            new TimelinePhase("p2", "Phase 2", null, [], [], [], []),
+        ]);
+        var schedule = new TimelineSchedule(60_000, [], [], [], [], [], graph);
+        var encounter = new EncounterGenerationResult("dnc-esprit", "Dancer", 1, 1, 1, 1, "7.5", schedule, [], []);
+        File.WriteAllText(Path.Combine(encounters, "dnc-esprit.encounter.json"), MultiLogPhaseAnalyzer.SerializeEncounterJson(encounter));
+        File.WriteAllText(Path.Combine(job, "dnc-esprit.job.json"), JobTimelineSerializer.Serialize(new JobTimelineDocument
+        {
+            SchemaVersion = 4, Kind = "job", AcrId = "ai.dnc", Id = "dnc-esprit-job", Title = "Dancer",
+            EncounterId = "dnc-esprit", EncounterHash = TimelineScheduleHash.Of(schedule), Scripts = ["scripts/Threshold.cs"],
+        }));
+        File.WriteAllText(Path.Combine(job, "scripts", "Threshold.cs"), """
+            using AEAssist4.CombatRoutine.Contracts;
+            public sealed class Threshold : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1", "p2");
+                    plan.AtPhaseTime("p1", 500).UseCommand("dnc.set_saber_dance_threshold", "value", TimelineValue.FromUtf8String("50"));
+                }
+            }
+            """);
     }
 
     [Fact]
@@ -1116,7 +1217,7 @@ public sealed class DancerCombatRunTests
         var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
         var frozen = rotation.Freeze();
 
-        string[] expectedCommands = ["mit.party.shield_samba", "mit.party.improvisation", "mit.party.curing_waltz", "util.anti_kb", "util.interrupt"];
+        string[] expectedCommands = ["mit.party.shield_samba", "mit.party.improvisation", "mit.party.curing_waltz", "util.anti_kb", "util.interrupt", "dnc.set_saber_dance_threshold"];
         foreach (var cmd in expectedCommands)
         {
             Assert.Contains(cmd, manifest.CommandNames);
@@ -2808,10 +2909,12 @@ public sealed class DancerCombatRunTests
         }, timeline, potion);
 
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate,
-        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null, bool potion = false)
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null, bool potion = false,
+        Action<string>? prepareTimeline = null)
     {
         var pack = JobCatalog.For(JobId.Dancer)!;
         using var directory = new TemporaryDirectory();
+        prepareTimeline?.Invoke(Path.Combine(directory.Path, "Timelines"));
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);

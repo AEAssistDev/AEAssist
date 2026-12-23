@@ -465,7 +465,7 @@ internal static class DancerGcdRules
     private static ResolverResult SaberDanceRule(in DancerGcdContext ctx)
     {
         var mini = DancerMicroRollout.FromContext(in ctx);
-        var threshold = DancerSettings.ReadSaberDanceThreshold(ctx.CallbackContext);
+        var threshold = ctx.Policy.SaberDanceThreshold.Read(ctx.Frame, ctx.CallbackContext);
         return DancerMicroRollout.CanSpendSaberDance(in mini, threshold) && !ReserveTechnicalStep(in ctx)
             && PickSaberDance(ctx.Frame, in ctx.Target, ctx.Native, ctx.Forecast) is { } saber
                 ? Hit(saber)
