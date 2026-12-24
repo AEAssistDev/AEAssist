@@ -38,11 +38,15 @@ internal sealed class BmrAstParser
         public Dictionary<string, ClassDeclarationSyntax> Classes { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, string> ClassFiles { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, ExpressionSyntax> StaticFields { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> StaticFieldTypes { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, HashSet<string>> UnqualifiedOwners { get; } = new(StringComparer.Ordinal);
 
-        public void AddStaticMember(string ownerType, string memberName, ExpressionSyntax expr)
+        public void AddStaticMember(string ownerType, string memberName, ExpressionSyntax expr, string? declaredType = null)
         {
-            StaticFields.TryAdd($"{ownerType}.{memberName}", expr);
+            var qualified = $"{ownerType}.{memberName}";
+            StaticFields.TryAdd(qualified, expr);
+            if (!string.IsNullOrWhiteSpace(declaredType))
+                StaticFieldTypes.TryAdd(qualified, declaredType);
             if (!UnqualifiedOwners.TryGetValue(memberName, out var owners))
             {
                 owners = new HashSet<string>(StringComparer.Ordinal);
@@ -50,20 +54,53 @@ internal sealed class BmrAstParser
             }
             owners.Add(ownerType);
             if (owners.Count == 1)
+            {
                 StaticFields.TryAdd(memberName, expr);
+                if (!string.IsNullOrWhiteSpace(declaredType))
+                    StaticFieldTypes.TryAdd(memberName, declaredType);
+            }
             else
+            {
                 StaticFields.Remove(memberName);
+                StaticFieldTypes.Remove(memberName);
+            }
         }
 
-        public bool TryGetStaticMember(string? ownerType, string? moduleClass, string memberName, out ExpressionSyntax expr)
+        public bool TryGetStaticMember(string? ownerType, string? moduleClass, string memberName, out ExpressionSyntax expr) =>
+            TryGetStaticMemberWithType(ownerType, moduleClass, memberName, out expr, out _);
+
+        public bool TryGetStaticMemberWithType(
+            string? ownerType,
+            string? moduleClass,
+            string memberName,
+            out ExpressionSyntax expr,
+            out string? declaredType)
         {
-            if (!string.IsNullOrEmpty(ownerType) && StaticFields.TryGetValue($"{ownerType}.{memberName}", out expr!))
-                return true;
-            if (!string.IsNullOrEmpty(moduleClass) && StaticFields.TryGetValue($"{moduleClass}.{memberName}", out expr!))
-                return true;
+            if (!string.IsNullOrEmpty(ownerType))
+            {
+                var key = $"{ownerType}.{memberName}";
+                if (StaticFields.TryGetValue(key, out expr!))
+                {
+                    declaredType = StaticFieldTypes.GetValueOrDefault(key);
+                    return true;
+                }
+            }
+            if (!string.IsNullOrEmpty(moduleClass))
+            {
+                var key = $"{moduleClass}.{memberName}";
+                if (StaticFields.TryGetValue(key, out expr!))
+                {
+                    declaredType = StaticFieldTypes.GetValueOrDefault(key);
+                    return true;
+                }
+            }
             if (StaticFields.TryGetValue(memberName, out expr!))
+            {
+                declaredType = StaticFieldTypes.GetValueOrDefault(memberName);
                 return true;
+            }
             expr = null!;
+            declaredType = null;
             return false;
         }
     }
@@ -174,10 +211,11 @@ internal sealed class BmrAstParser
         {
             if (!field.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword) || m.IsKind(SyntaxKind.ConstKeyword)))
                 continue;
+            var fieldType = field.Declaration.Type.ToString();
             foreach (var v in field.Declaration.Variables)
             {
                 if (v.Initializer is not null)
-                    index.AddStaticMember(ownerName, v.Identifier.ValueText, v.Initializer.Value);
+                    index.AddStaticMember(ownerName, v.Identifier.ValueText, v.Initializer.Value, fieldType);
             }
         }
 
@@ -187,7 +225,7 @@ internal sealed class BmrAstParser
                 continue;
             var expr = TryExtractStaticPropertyExpression(prop);
             if (expr is not null)
-                index.AddStaticMember(ownerName, prop.Identifier.ValueText, expr);
+                index.AddStaticMember(ownerName, prop.Identifier.ValueText, expr, prop.Type.ToString());
         }
     }
 
@@ -520,7 +558,7 @@ internal sealed class BmrAstParser
         // Check primary constructor base initializer or explicit constructor base initializer.
         BaseTypeSyntax? baseType = cls.BaseList?.Types.FirstOrDefault();
         var baseName = baseType is null ? string.Empty : StripGenericArgs(LastSegment(baseType.Type.ToString()));
-        if (string.Equals(baseName, "SimpleBossModule", StringComparison.Ordinal))
+        if (IsUnboundedBaseClass(baseName))
         {
             spec.Kind = BmrArenaKind.Unbounded;
             spec.IsSimpleBossModule = true;
@@ -568,12 +606,12 @@ internal sealed class BmrAstParser
                 }
             }
 
-            if (index.TryGetStaticMember(owner, owner, "arena", out var arenaExpr)
-                || index.TryGetStaticMember(owner, owner, "ArenaBounds", out arenaExpr)
-                || index.TryGetStaticMember(owner, owner, "DefaultBounds", out arenaExpr)
-                || index.TryGetStaticMember(owner, owner, "defaultBounds", out arenaExpr))
+            if (index.TryGetStaticMemberWithType(owner, owner, "arena", out var arenaExpr, out var arenaType)
+                || index.TryGetStaticMemberWithType(owner, owner, "ArenaBounds", out arenaExpr, out arenaType)
+                || index.TryGetStaticMemberWithType(owner, owner, "DefaultBounds", out arenaExpr, out arenaType)
+                || index.TryGetStaticMemberWithType(owner, owner, "defaultBounds", out arenaExpr, out arenaType))
             {
-                TryParseArenaBoundsExpr(arenaExpr, index, owner, spec, 0);
+                TryParseArenaBoundsExpr(arenaExpr, index, owner, spec, 0, arenaType);
             }
         }
 
@@ -596,20 +634,32 @@ internal sealed class BmrAstParser
         return spec;
     }
 
-    private static void TryParseArenaBoundsExpr(ExpressionSyntax expr, NamespaceIndex index, string ownerClass, BmrArenaSpec spec, int depth)
+    private static bool IsUnboundedBaseClass(string baseName) =>
+        string.Equals(baseName, "SimpleBossModule", StringComparison.Ordinal)
+        || string.Equals(baseName, "OpenWorldFate", StringComparison.Ordinal)
+        || baseName.StartsWith("OpenWorld", StringComparison.Ordinal);
+
+    private static void TryParseArenaBoundsExpr(
+        ExpressionSyntax expr,
+        NamespaceIndex index,
+        string ownerClass,
+        BmrArenaSpec spec,
+        int depth,
+        string? expectedType = null)
     {
         if (depth > MaxEvalDepth)
             return;
 
         if (expr is ParenthesizedExpressionSyntax par)
         {
-            TryParseArenaBoundsExpr(par.Expression, index, ownerClass, spec, depth + 1);
+            TryParseArenaBoundsExpr(par.Expression, index, ownerClass, spec, depth + 1, expectedType);
             return;
         }
 
-        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(ownerClass, ownerClass, id.Identifier.ValueText, out var resolved))
+        if (expr is IdentifierNameSyntax id
+            && index.TryGetStaticMemberWithType(ownerClass, ownerClass, id.Identifier.ValueText, out var resolved, out var declType))
         {
-            TryParseArenaBoundsExpr(resolved, index, ownerClass, spec, depth + 1);
+            TryParseArenaBoundsExpr(resolved, index, ownerClass, spec, depth + 1, declType ?? expectedType);
             return;
         }
 
@@ -617,10 +667,16 @@ internal sealed class BmrAstParser
         {
             var member = ma.Name.Identifier.ValueText;
             var leftType = LastSegment(ma.Expression.ToString());
-            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mResolved)
-                || index.TryGetStaticMember(ownerClass, ownerClass, member, out mResolved))
+            var key = $"{leftType}.{member}";
+            if (index.StaticFields.TryGetValue(key, out var mResolved))
             {
-                TryParseArenaBoundsExpr(mResolved, index, leftType, spec, depth + 1);
+                var mType = index.StaticFieldTypes.GetValueOrDefault(key) ?? expectedType;
+                TryParseArenaBoundsExpr(mResolved, index, leftType, spec, depth + 1, mType);
+                return;
+            }
+            if (index.TryGetStaticMemberWithType(ownerClass, ownerClass, member, out mResolved, out var mType2))
+            {
+                TryParseArenaBoundsExpr(mResolved, index, leftType, spec, depth + 1, mType2 ?? expectedType);
                 return;
             }
         }
@@ -628,7 +684,7 @@ internal sealed class BmrAstParser
         if (expr is not BaseObjectCreationExpressionSyntax obj || obj.ArgumentList is null)
             return;
 
-        var typeName = LastSegment(GetCreatedTypeName(obj, string.Empty));
+        var typeName = NormalizeTypeName(GetCreatedTypeName(obj, expectedType ?? string.Empty));
         var a = obj.ArgumentList.Arguments;
 
         switch (typeName)
@@ -669,47 +725,206 @@ internal sealed class BmrAstParser
                 spec.IsDynamic = true;
                 if (a.Count >= 1)
                 {
-                    var unionExpr = ResolveStaticExpr(a[0].Expression, index, ownerClass, depth + 1);
+                    var (unionExpr, unionType, unionOwner) = ResolveStaticExprWithType(a[0].Expression, index, ownerClass, depth + 1);
                     if (TryGetCollectionElements(unionExpr, out var unionItems) && unionItems.Count > 0)
-                        TryParseFirstCustomOuterShape(ResolveStaticExpr(unionItems[0], index, ownerClass, depth + 1), index, ownerClass, spec);
+                    {
+                        var elemType = TryGetCollectionElementType(unionType);
+                        var first = ResolveStaticExprWithType(unionItems[0], index, unionOwner, depth + 1, elemType);
+                        if (IsPolygonCustomCreation(first.Expr, first.DeclaredType))
+                            TryParseCustomPolygonsBounds(unionItems, elemType, index, unionOwner, spec, depth + 1);
+                        else if (string.Equals(elemType, "WPos", StringComparison.Ordinal))
+                            TryApplyVertexBoundingBox(unionExpr, index, unionOwner, spec, depth + 1);
+                        else if (unionItems.Count == 1)
+                            TryParseFirstCustomOuterShape(first.Expr, first.DeclaredType, index, first.OwnerClass, spec, depth + 1);
+                    }
                 }
                 break;
         }
     }
 
-    private static ExpressionSyntax ResolveStaticExpr(ExpressionSyntax expr, NamespaceIndex index, string ownerClass, int depth)
+    private static (ExpressionSyntax Expr, string? DeclaredType, string OwnerClass) ResolveStaticExprWithType(
+        ExpressionSyntax expr,
+        NamespaceIndex index,
+        string ownerClass,
+        int depth,
+        string? expectedType = null)
     {
         if (depth > MaxEvalDepth)
-            return expr;
-        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(ownerClass, ownerClass, id.Identifier.ValueText, out var f))
-            return ResolveStaticExpr(f, index, ownerClass, depth + 1);
+            return (expr, expectedType, ownerClass);
+        if (expr is ParenthesizedExpressionSyntax par)
+            return ResolveStaticExprWithType(par.Expression, index, ownerClass, depth + 1, expectedType);
+        if (expr is IdentifierNameSyntax id
+            && index.TryGetStaticMemberWithType(ownerClass, ownerClass, id.Identifier.ValueText, out var f, out var fType))
+        {
+            return ResolveStaticExprWithType(f, index, ownerClass, depth + 1, fType ?? expectedType);
+        }
         if (expr is MemberAccessExpressionSyntax ma)
         {
             var leftType = LastSegment(ma.Expression.ToString());
             var member = ma.Name.Identifier.ValueText;
-            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
-                || index.TryGetStaticMember(ownerClass, ownerClass, member, out mf))
-                return ResolveStaticExpr(mf, index, leftType, depth + 1);
+            var key = $"{leftType}.{member}";
+            if (index.StaticFields.TryGetValue(key, out var mf))
+            {
+                var mType = index.StaticFieldTypes.GetValueOrDefault(key) ?? expectedType;
+                return ResolveStaticExprWithType(mf, index, leftType, depth + 1, mType);
+            }
+            if (index.TryGetStaticMemberWithType(ownerClass, ownerClass, member, out mf, out var mType2))
+                return ResolveStaticExprWithType(mf, index, leftType, depth + 1, mType2 ?? expectedType);
         }
-        return expr;
+        return (expr, expectedType, ownerClass);
     }
 
-    private static void TryParseFirstCustomOuterShape(ExpressionSyntax expr, NamespaceIndex index, string ownerClass, BmrArenaSpec spec)
+    private static bool IsPolygonCustomCreation(ExpressionSyntax expr, string? expectedType)
+    {
+        if (expr is not BaseObjectCreationExpressionSyntax obj)
+            return false;
+        return string.Equals(NormalizeTypeName(GetCreatedTypeName(obj, expectedType ?? string.Empty)), "PolygonCustom", StringComparison.Ordinal);
+    }
+
+    private static void TryParseCustomPolygonsBounds(
+        List<ExpressionSyntax> unionItems,
+        string? elemType,
+        NamespaceIndex index,
+        string ownerClass,
+        BmrArenaSpec spec,
+        int depth)
+    {
+        var vertices = new List<Vector2>();
+        foreach (var item in unionItems)
+        {
+            var resolved = ResolveStaticExprWithType(item, index, ownerClass, depth + 1, elemType);
+            if (!IsPolygonCustomCreation(resolved.Expr, resolved.DeclaredType)
+                || resolved.Expr is not BaseObjectCreationExpressionSyntax pcObj
+                || pcObj.ArgumentList is not { Arguments.Count: >= 1 } al)
+            {
+                return;
+            }
+            TryCollectVertexList(al.Arguments[0].Expression, index, resolved.OwnerClass, depth + 1, vertices);
+        }
+
+        ApplyVertexBoundingBox(vertices, spec);
+    }
+
+    private static bool TryApplyVertexBoundingBox(
+        ExpressionSyntax expr,
+        NamespaceIndex index,
+        string ownerClass,
+        BmrArenaSpec spec,
+        int depth)
+    {
+        var vertices = new List<Vector2>();
+        TryCollectVertexList(expr, index, ownerClass, depth + 1, vertices);
+        return ApplyVertexBoundingBox(vertices, spec);
+    }
+
+    private static bool ApplyVertexBoundingBox(List<Vector2> vertices, BmrArenaSpec spec)
+    {
+        if (vertices.Count == 0)
+            return false;
+
+        var minX = vertices[0].X;
+        var maxX = vertices[0].X;
+        var minZ = vertices[0].Y;
+        var maxZ = vertices[0].Y;
+        for (var i = 1; i < vertices.Count; i++)
+        {
+            var v = vertices[i];
+            if (v.X < minX) minX = v.X;
+            if (v.X > maxX) maxX = v.X;
+            if (v.Y < minZ) minZ = v.Y;
+            if (v.Y > maxZ) maxZ = v.Y;
+        }
+
+        spec.Kind = BmrArenaKind.Custom;
+        spec.CenterXZ = new Vector2((minX + maxX) * 0.5f, (minZ + maxZ) * 0.5f);
+        spec.HalfWidthOrRadius = MathF.Max(1f, (maxX - minX) * 0.5f);
+        spec.HalfLength = MathF.Max(1f, (maxZ - minZ) * 0.5f);
+        spec.CenterResolved = true;
+        spec.ArenaResolved = true;
+        return true;
+    }
+
+    private static void TryCollectVertexList(
+        ExpressionSyntax expr,
+        NamespaceIndex index,
+        string ownerClass,
+        int depth,
+        List<Vector2> output)
+    {
+        if (depth > MaxEvalDepth)
+            return;
+
+        var (resolved, _, resolvedOwner) = ResolveStaticExprWithType(expr, index, ownerClass, depth + 1);
+        if (resolved is CollectionExpressionSyntax ce)
+        {
+            foreach (var el in ce.Elements)
+            {
+                if (el is ExpressionElementSyntax ee && TryEvalVector2(ee.Expression, index, resolvedOwner, out var v, depth + 1))
+                    output.Add(v);
+                else if (el is SpreadElementSyntax se)
+                    TryCollectVertexList(se.Expression, index, resolvedOwner, depth + 1, output);
+            }
+            return;
+        }
+
+        if (TryGetCollectionElements(resolved, out var items))
+        {
+            foreach (var item in items)
+            {
+                if (TryEvalVector2(item, index, resolvedOwner, out var v, depth + 1))
+                    output.Add(v);
+            }
+        }
+    }
+
+    private static string NormalizeTypeName(string rawType)
+    {
+        var t = rawType.Trim();
+        if (t.StartsWith("global::", StringComparison.Ordinal))
+            t = t["global::".Length..];
+        if (t.EndsWith('?'))
+            t = t[..^1].TrimEnd();
+        return LastSegment(t);
+    }
+
+    private static string? TryGetCollectionElementType(string? rawType)
+    {
+        if (string.IsNullOrWhiteSpace(rawType))
+            return null;
+        var t = rawType.Trim();
+        if (t.EndsWith('?'))
+            t = t[..^1].TrimEnd();
+        if (t.EndsWith("[]", StringComparison.Ordinal))
+            return NormalizeTypeName(t[..^2]);
+        var lt = t.IndexOf('<');
+        var gt = t.LastIndexOf('>');
+        if (lt > 0 && gt > lt)
+            return NormalizeTypeName(t[(lt + 1)..gt]);
+        return null;
+    }
+
+    private static void TryParseFirstCustomOuterShape(
+        ExpressionSyntax expr,
+        string? expectedType,
+        NamespaceIndex index,
+        string ownerClass,
+        BmrArenaSpec spec,
+        int depth)
     {
         if (expr is not BaseObjectCreationExpressionSyntax obj || obj.ArgumentList is null)
             return;
-        var typeName = LastSegment(GetCreatedTypeName(obj, string.Empty));
+        var typeName = NormalizeTypeName(GetCreatedTypeName(obj, expectedType ?? string.Empty));
         var a = obj.ArgumentList.Arguments;
         switch (typeName)
         {
             case "Square":
                 spec.Kind = BmrArenaKind.Square;
-                if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var sc))
+                if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var sc, depth + 1))
                 {
                     spec.CenterXZ = sc;
                     spec.CenterResolved = true;
                 }
-                if (a.Count >= 2 && TryEvalFloat(a[1].Expression, index, ownerClass, out var shw))
+                if (a.Count >= 2 && TryEvalFloat(a[1].Expression, index, ownerClass, out var shw, depth + 1))
                 {
                     spec.HalfWidthOrRadius = MathF.Max(1f, shw);
                     spec.HalfLength = MathF.Max(1f, shw);
@@ -718,14 +933,14 @@ internal sealed class BmrAstParser
                 break;
             case "Rectangle":
                 spec.Kind = BmrArenaKind.Rect;
-                if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var rc))
+                if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var rc, depth + 1))
                 {
                     spec.CenterXZ = rc;
                     spec.CenterResolved = true;
                 }
                 if (a.Count >= 3
-                    && TryEvalFloat(a[1].Expression, index, ownerClass, out var rhw)
-                    && TryEvalFloat(a[2].Expression, index, ownerClass, out var rhl))
+                    && TryEvalFloat(a[1].Expression, index, ownerClass, out var rhw, depth + 1)
+                    && TryEvalFloat(a[2].Expression, index, ownerClass, out var rhl, depth + 1))
                 {
                     spec.HalfWidthOrRadius = MathF.Max(1f, rhw);
                     spec.HalfLength = MathF.Max(1f, rhl);
@@ -735,16 +950,20 @@ internal sealed class BmrAstParser
             case "Polygon":
             case "Circle":
                 spec.Kind = BmrArenaKind.Circle;
-                if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var pc))
+                if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var pc, depth + 1))
                 {
                     spec.CenterXZ = pc;
                     spec.CenterResolved = true;
                 }
-                if (a.Count >= 2 && TryEvalFloat(a[1].Expression, index, ownerClass, out var pr))
+                if (a.Count >= 2 && TryEvalFloat(a[1].Expression, index, ownerClass, out var pr, depth + 1))
                 {
                     spec.HalfWidthOrRadius = MathF.Max(1f, pr);
                     spec.ArenaResolved = true;
                 }
+                break;
+            case "PolygonCustom":
+                if (a.Count >= 1)
+                    TryApplyVertexBoundingBox(a[0].Expression, index, ownerClass, spec, depth + 1);
                 break;
         }
     }
@@ -1713,8 +1932,19 @@ internal sealed class BmrAstParser
             var leftType = LastSegment(ma.Expression.ToString());
             var member = ma.Name.Identifier.ValueText;
             if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
-                || index.StaticFields.TryGetValue(ma.ToString(), out mf)
-                || index.TryGetStaticMember(owner, owner, member, out mf))
+                || index.StaticFields.TryGetValue(ma.ToString(), out mf))
+                return TryEvalVector2(mf, index, leftType, out result, depth + 1);
+            if (string.Equals(member, "Center", StringComparison.Ordinal))
+            {
+                var tempSpec = new BmrArenaSpec();
+                TryParseArenaBoundsExpr(ma.Expression, index, owner, tempSpec, depth + 1);
+                if (tempSpec.CenterResolved)
+                {
+                    result = tempSpec.CenterXZ;
+                    return true;
+                }
+            }
+            if (index.TryGetStaticMember(owner, owner, member, out mf))
                 return TryEvalVector2(mf, index, leftType, out result, depth + 1);
         }
 

@@ -430,4 +430,195 @@ public sealed class BmrFactAuditorTests
         Assert.Equal(8f, aoe.Param2, 2);
         Assert.Equal(135f * MathF.PI / 180f, aoe.Param3, 2);
     }
+
+    [Fact]
+    public void TargetTypedArenaBoundsCustomResolvesOuterPolygon()
+    {
+        const string bmr = """
+            namespace BossMod.Test.TargetTyped;
+            public enum OID : uint { Boss = 0x1001 }
+            sealed class TargetTypedStates : StateMachineBuilder { public TargetTypedStates(BossModule m) : base(m) { TrivialPhase(); } }
+            [ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 100u)]
+            public sealed class TestTargetTyped(WorldState ws, Actor primary) : BossModule(ws, primary, arena.Center, arena)
+            {
+                private static readonly ArenaBoundsCustom arena = new([new Polygon(new(-300f, -220f), 24.65f, 48)], [new Rectangle(new(-300f, -245f), 20f, 1.25f)]);
+            }
+            """;
+
+        var facts = BmrFactExtractor.ExtractFromSources([("TestTargetTyped.cs", bmr)], "test_target_typed", 999u, 100u);
+        var f = Assert.Single(facts);
+        Assert.True(f.Arena.ArenaResolved);
+        Assert.True(f.Arena.CenterResolved);
+        Assert.Equal(BmrArenaKind.Circle, f.Arena.Kind);
+        Assert.Equal(-300f, f.Arena.CenterXZ.X, 2);
+        Assert.Equal(-220f, f.Arena.CenterXZ.Y, 2);
+        Assert.Equal(24.65f, f.Arena.HalfWidthOrRadius, 2);
+
+        const string ae4Default20 = """
+            using System.Numerics;
+            using AEAssist4.Mechanics;
+            namespace AEAssist4.DutyScripts.Synth;
+            public sealed class SynthEncounterScript : EncounterModule, IEncounterScript
+            {
+                public SynthEncounterScript() : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f)) { }
+                public string DutyKey => "synth_duty";
+                public uint TerritoryId => 999u;
+                public void ApplyStrategy(DutyStrategySelection? s) { }
+            }
+            """;
+
+        var report = RunSyntheticAudit(bmr, ae4Default20);
+        Assert.Contains(report.Findings, x => x.RuleCode == "P0_ARENA_FALLBACK_ZERO");
+    }
+
+    [Fact]
+    public void PolygonCustomAndWPosArrayExtractBoundingBoxWithoutShapeSizeFalseAlarm()
+    {
+        const string bmrVertices = """
+            namespace BossMod.Test.Poly;
+            public enum OID : uint { Boss = 0x1001 }
+            sealed class PolyStates : StateMachineBuilder { public PolyStates(BossModule m) : base(m) { TrivialPhase(); } }
+            [ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 100u)]
+            public sealed class TestPoly(WorldState ws, Actor primary) : BossModule(ws, primary, arena.Center, arena)
+            {
+                private static readonly WPos[] vertices = [new(100f, 200f), new(140f, 200f), new(140f, 260f), new(100f, 260f)];
+                private static readonly ArenaBoundsCustom arena = new([new PolygonCustom(vertices)]);
+            }
+            """;
+
+        var f1 = Assert.Single(BmrFactExtractor.ExtractFromSources([("TestPoly.cs", bmrVertices)], "test_poly", 999u, 100u));
+        Assert.True(f1.Arena.ArenaResolved);
+        Assert.True(f1.Arena.CenterResolved);
+        Assert.Equal(BmrArenaKind.Custom, f1.Arena.Kind);
+        Assert.Equal(120f, f1.Arena.CenterXZ.X, 2);
+        Assert.Equal(230f, f1.Arena.CenterXZ.Y, 2);
+        Assert.Equal(20f, f1.Arena.HalfWidthOrRadius, 2);
+        Assert.Equal(30f, f1.Arena.HalfLength, 2);
+
+        const string bmrShapeArray = """
+            namespace BossMod.Test.PolyArr;
+            public enum OID : uint { Boss = 0x1001 }
+            sealed class PolyArrStates : StateMachineBuilder { public PolyArrStates(BossModule m) : base(m) { TrivialPhase(); } }
+            [ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 100u)]
+            public sealed class TestPolyArr(WorldState ws, Actor primary) : BossModule(ws, primary, arena.Center, arena)
+            {
+                private static readonly PolygonCustom[] shape = [new([new(60f, -80f), new(100f, -80f), new(100f, -20f), new(60f, -20f)])];
+                public static readonly ArenaBoundsCustom arena = new(shape);
+            }
+            """;
+
+        var f2 = Assert.Single(BmrFactExtractor.ExtractFromSources([("TestPolyArr.cs", bmrShapeArray)], "test_poly_arr", 999u, 100u));
+        Assert.True(f2.Arena.ArenaResolved);
+        Assert.True(f2.Arena.CenterResolved);
+        Assert.Equal(BmrArenaKind.Custom, f2.Arena.Kind);
+        Assert.Equal(80f, f2.Arena.CenterXZ.X, 2);
+        Assert.Equal(-50f, f2.Arena.CenterXZ.Y, 2);
+        Assert.Equal(20f, f2.Arena.HalfWidthOrRadius, 2);
+        Assert.Equal(30f, f2.Arena.HalfLength, 2);
+
+        const string ae4SameCenterDiffSize = """
+            using System.Numerics;
+            using AEAssist4.Mechanics;
+            namespace AEAssist4.DutyScripts.Synth;
+            public sealed class SynthEncounterScript : EncounterModule, IEncounterScript
+            {
+                public SynthEncounterScript() : base(ArenaBoundsSpec.Circle(new Vector2(120f, 230f), 12f)) { }
+                public string DutyKey => "synth_duty";
+                public uint TerritoryId => 999u;
+                public void ApplyStrategy(DutyStrategySelection? s) { }
+            }
+            """;
+
+        var okReport = RunSyntheticAudit(bmrVertices, ae4SameCenterDiffSize);
+        Assert.DoesNotContain(okReport.Findings, x => x.RuleCode is "P0_ARENA_SHAPE_SIZE_MISMATCH" or "P0_ARENA_CENTER_MISMATCH" or "P0_ARENA_FALLBACK_ZERO");
+
+        const string ae4WrongCenter = """
+            using System.Numerics;
+            using AEAssist4.Mechanics;
+            namespace AEAssist4.DutyScripts.Synth;
+            public sealed class SynthEncounterScript : EncounterModule, IEncounterScript
+            {
+                public SynthEncounterScript() : base(ArenaBoundsSpec.Circle(new Vector2(130f, 230f), 20f)) { }
+                public string DutyKey => "synth_duty";
+                public uint TerritoryId => 999u;
+                public void ApplyStrategy(DutyStrategySelection? s) { }
+            }
+            """;
+
+        var mismatchReport = RunSyntheticAudit(bmrVertices, ae4WrongCenter);
+        Assert.Contains(mismatchReport.Findings, x => x.RuleCode == "P0_ARENA_CENTER_MISMATCH");
+    }
+
+    [Fact]
+    public void FieldCenterAndQualifiedFieldCenterResolveFromArenaSpec()
+    {
+        const string bmr = """
+            namespace BossMod.Test.FieldCenter;
+            public enum OID : uint { Boss = 0x1001 }
+            public static class SharedArena
+            {
+                public static readonly ArenaBoundsCustom MainBounds = new([new Square(new(150f, -75f), 18f)]);
+            }
+            sealed class TestFieldCenterStates : StateMachineBuilder { public TestFieldCenterStates(BossModule m) : base(m) { TrivialPhase(); } }
+            [ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 100u)]
+            public sealed class TestFieldCenter(WorldState ws, Actor primary) : BossModule(ws, primary, SharedArena.MainBounds.Center, SharedArena.MainBounds)
+            {
+                public static readonly WPos Center = new(999f, 999f);
+            }
+            """;
+
+        var f = Assert.Single(BmrFactExtractor.ExtractFromSources([("TestFieldCenter.cs", bmr)], "test_fc", 999u, 100u));
+        Assert.True(f.Arena.ArenaResolved);
+        Assert.True(f.Arena.CenterResolved);
+        Assert.Equal(BmrArenaKind.Square, f.Arena.Kind);
+        Assert.Equal(150f, f.Arena.CenterXZ.X, 2);
+        Assert.Equal(-75f, f.Arena.CenterXZ.Y, 2);
+        Assert.Equal(18f, f.Arena.HalfWidthOrRadius, 2);
+    }
+
+    [Fact]
+    public void OpenWorldBaseClassesResolveUnboundedAndFlagFallbackZero()
+    {
+        const string bmrFate = """
+            namespace BossMod.Test.OpenWorld;
+            public enum OID : uint { Boss = 0x1001 }
+            sealed class FateStates : StateMachineBuilder { public FateStates(BossModule m) : base(m) { TrivialPhase(); } }
+            [ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 100u)]
+            public sealed class TestFate(WorldState ws, Actor primary) : OpenWorldFate(ws, primary);
+            """;
+
+        const string bmrPrefix = """
+            namespace BossMod.Test.OpenWorld2;
+            public enum OID : uint { Boss = 0x1002 }
+            sealed class OwStates : StateMachineBuilder { public OwStates(BossModule m) : base(m) { TrivialPhase(); } }
+            [ModuleInfo(BossModuleInfo.Maturity.Verified, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 100u)]
+            public sealed class TestOw(WorldState ws, Actor primary) : OpenWorldBozja(ws, primary);
+            """;
+
+        const string ae4Default20 = """
+            using System.Numerics;
+            using AEAssist4.Mechanics;
+            namespace AEAssist4.DutyScripts.Synth;
+            public sealed class SynthEncounterScript : EncounterModule, IEncounterScript
+            {
+                public SynthEncounterScript() : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f)) { }
+                public string DutyKey => "synth_duty";
+                public uint TerritoryId => 999u;
+                public void ApplyStrategy(DutyStrategySelection? s) { }
+            }
+            """;
+
+        var f1 = Assert.Single(BmrFactExtractor.ExtractFromSources([("TestFate.cs", bmrFate)], "test_ow", 999u, 100u));
+        Assert.True(f1.Arena.IsSimpleBossModule);
+        Assert.True(f1.Arena.ArenaResolved);
+        Assert.Equal(BmrArenaKind.Unbounded, f1.Arena.Kind);
+
+        var f2 = Assert.Single(BmrFactExtractor.ExtractFromSources([("TestOw.cs", bmrPrefix)], "test_ow2", 999u, 100u));
+        Assert.True(f2.Arena.IsSimpleBossModule);
+        Assert.True(f2.Arena.ArenaResolved);
+        Assert.Equal(BmrArenaKind.Unbounded, f2.Arena.Kind);
+
+        var report = RunSyntheticAudit(bmrFate, ae4Default20);
+        Assert.Contains(report.Findings, x => x.RuleCode == "P0_ARENA_FALLBACK_ZERO");
+    }
 }
