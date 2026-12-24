@@ -75,11 +75,27 @@ internal sealed class MechanicsModule : IModule
                 }
 
                 var controlMovement = settings.ControlMovement;
-                if (ConfigCheckbox.Draw(_localization.Translate("mechanics.control_movement"), ref controlMovement)) // 允许控制移动（关闭为纯视觉辅助）
+                if (ConfigCheckbox.Draw(_localization.Translate("mechanics.control_movement"), ref controlMovement)) // 允许控制移动
                 {
                     settings.ControlMovement = controlMovement;
                     changed = true;
                 }
+
+                var autoInteract = settings.AutoInteractInCombat;
+                if (ConfigCheckbox.Draw(_localization.Translate("mechanics.auto_interact_in_combat"), ref autoInteract)) // 战斗中自动交互机制物件
+                {
+                    settings.AutoInteractInCombat = autoInteract;
+                    changed = true;
+                }
+                UiTooltip.ForLast(_localization.Translate("mechanics.auto_interact_in_combat_hint")); // 靠近副本机制机关或气泡时自动发起交互，并保留原战斗目标。
+
+                var autoDutyActions = settings.AutoUseMechanicDutyActions;
+                if (ConfigCheckbox.Draw(_localization.Translate("mechanics.auto_use_mechanic_duty_actions"), ref autoDutyActions)) // 自动使用机制副本特殊技能
+                {
+                    settings.AutoUseMechanicDutyActions = autoDutyActions;
+                    changed = true;
+                }
+                UiTooltip.ForLast(_localization.Translate("mechanics.auto_use_mechanic_duty_actions_hint")); // 躲避地震或浮空等机制需要时自动触发副本特殊技能，避免延迟连按重复开关。
 
                 var asyncEnabled = settings.AsyncSolverEnabled;
                 if (ConfigCheckbox.Draw(_localization.Translate("mechanics.async_solver"), ref asyncEnabled)) // 启用后台异步求解
@@ -129,6 +145,22 @@ internal sealed class MechanicsModule : IModule
                     settings.Radar.Enabled = radarEnabled;
                     changed = true;
                 }
+
+                var showBossRings = settings.Radar.ShowBossHitboxRings;
+                if (ConfigCheckbox.Draw(_localization.Translate("mechanics.radar_show_boss_hitbox_rings"), ref showBossRings)) // 显示首领判定圈
+                {
+                    settings.Radar.ShowBossHitboxRings = showBossRings;
+                    changed = true;
+                }
+                UiTooltip.ForLast(_localization.Translate("mechanics.radar_show_boss_hitbox_rings_hint")); // 在 2D 战术雷达上显示首领与精英目标的判定范围圈。
+
+                var showTraversalGuides = settings.Radar.ShowTraversalGuides;
+                if (ConfigCheckbox.Draw(_localization.Translate("mechanics.show_traversal_guides"), ref showTraversalGuides)) // 显示立体穿越与交互引导
+                {
+                    settings.Radar.ShowTraversalGuides = showTraversalGuides;
+                    changed = true;
+                }
+                UiTooltip.ForLast(_localization.Translate("mechanics.show_traversal_guides_hint")); // 在 3D 场景与 2D 雷达上显示弹跳垫弧线、传送门、交互与特殊技能提示。
 
                 var sceneEnabled = settings.Radar.ShowWorld3DOverlay;
                 if (ConfigCheckbox.Draw(_localization.Translate("mechanics.scene_guide_enabled"), ref sceneEnabled)) // 显示 3D 场景辅助线

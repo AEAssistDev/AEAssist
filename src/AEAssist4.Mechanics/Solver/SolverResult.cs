@@ -141,6 +141,8 @@ public readonly struct SolverPlayerState
     public float? NextCastDurationSec { get; init; }
     /// <summary>下一发硬读条前的刹停冲刷余量（秒，0 表示采用默认 0.06s）。</summary>
     public float StopFlushMarginSec { get; init; }
+    /// <summary>非平面遍历状态、所在岛屿、高度及特殊技能快照。</summary>
+    public TraversalStateSnapshot TraversalState { get; init; }
 
     /// <summary>快速构造静止玩家状态。</summary>
     public static SolverPlayerState Standing(Vector2 position, float moveSpeedYalmsPerSec = 6.0f) =>

@@ -19,6 +19,9 @@ public enum HazardSourceKind : byte
 /// <summary>Lightweight diagnostic metadata paired with a <see cref="HazardPrimitive"/>.</summary>
 public readonly record struct HazardMetadata(uint ActionId, uint RuleId, HazardSourceKind Source);
 
+/// <summary>遍历状态位与游戏内 StatusId 的绑定条目（零堆分配）。</summary>
+public readonly record struct TraversalStateBinding(TraversalStateMask State, uint StatusId);
+
 /// <summary>
 /// Zero-allocation frame-local <see cref="IMechanicSink"/> collecting declarative engine and custom script outputs:
 /// hazards, arena bounds, goals, facing locks / special modes, combat hints (raidwide / tank buster / cleanse masks),
@@ -40,6 +43,12 @@ public sealed class EncounterMechanicSink : IMechanicSink
     public const int MaxDebuffWaves = 8;
     /// <summary>Maximum trailing waves retained per frame.</summary>
     public const int MaxTrailingWaves = 8;
+    /// <summary>单帧最多保留的离散平台岛屿数量。</summary>
+    public const int MaxPlatformIslands = TacticalInputSlot.MaxPlatformIslands;
+    /// <summary>单帧最多保留的非平面交互物数量。</summary>
+    public const int MaxAffordances = TacticalInputSlot.MaxAffordances;
+    /// <summary>单帧最多保留的遍历状态与 StatusId 绑定数量。</summary>
+    public const int MaxStateBindings = 16;
     private const int MaxTrailingWaveStepsEmitted = 6;
     private const float TrailingWavePreSnapshotSec = 0.35f;
     private const float TrailingWavePostHitSec = 0.15f;
@@ -56,6 +65,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private readonly TrailingWaveSpec[] _trailingWaves = new TrailingWaveSpec[MaxTrailingWaves];
     private readonly uint[] _engineOwnedActionIds = new uint[MaxEngineOwnedActionIds];
     private readonly uint[] _engineOwnedHeadmarkerIds = new uint[MaxEngineOwnedActionIds];
+    private readonly PlatformIslandSpec[] _platformIslands = new PlatformIslandSpec[MaxPlatformIslands];
+    private readonly AffordanceSpec[] _affordances = new AffordanceSpec[MaxAffordances];
+    private readonly TraversalStateBinding[] _stateBindings = new TraversalStateBinding[MaxStateBindings];
     private BranchSafeRegionBuffer8 _branchRegions;
     private int _hazardCount;
     private int _radarMarkerCount;
@@ -68,6 +80,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private int _trailingWaveCount;
     private int _engineOwnedActionIdCount;
     private int _engineOwnedHeadmarkerIdCount;
+    private int _platformIslandCount;
+    private int _affordanceCount;
+    private int _stateBindingCount;
     private HazardSourceKind _activeSource = HazardSourceKind.Declarative;
 
     /// <summary>Current frame hazards emitted by the encounter engine/script.</summary>
@@ -105,6 +120,15 @@ public sealed class EncounterMechanicSink : IMechanicSink
 
     /// <summary>Fixed-capacity table of engine-owned Headmarker IDs used for Layer A generic headmarker suppression.</summary>
     public ReadOnlySpan<uint> EngineOwnedHeadmarkerIds => _engineOwnedHeadmarkerIds.AsSpan(0, _engineOwnedHeadmarkerIdCount);
+
+    /// <summary>当前帧提交的离散平台岛屿集合（零堆分配）。</summary>
+    public ReadOnlySpan<PlatformIslandSpec> PlatformIslands => _platformIslands.AsSpan(0, _platformIslandCount);
+
+    /// <summary>当前帧提交的非平面交互物集合（零堆分配）。</summary>
+    public ReadOnlySpan<AffordanceSpec> Affordances => _affordances.AsSpan(0, _affordanceCount);
+
+    /// <summary>当前帧注册的遍历状态与 StatusId 绑定集合（零堆分配）。</summary>
+    public ReadOnlySpan<TraversalStateBinding> StateBindings => _stateBindings.AsSpan(0, _stateBindingCount);
 
     /// <summary>Active stochastic branch safe regions (fixed length 8).</summary>
     public ReadOnlySpan<BranchSafeRegion> BranchRegions => _branchRegions;
@@ -241,6 +265,69 @@ public sealed class EncounterMechanicSink : IMechanicSink
             _branchRegions[region.BranchId] = region;
     }
 
+    /// <inheritdoc />
+    public void SubmitPlatformIsland(in PlatformIslandSpec spec)
+    {
+        var shifted = _timeOffsetSec == 0f
+            ? spec
+            : spec with { CollapseAtSec = ShiftOptionalTime(spec.CollapseAtSec) };
+
+        for (var i = 0; i < _platformIslandCount; i++)
+        {
+            if (_platformIslands[i].IslandId == shifted.IslandId)
+            {
+                _platformIslands[i] = shifted;
+                return;
+            }
+        }
+
+        if (_platformIslandCount < _platformIslands.Length)
+            _platformIslands[_platformIslandCount++] = shifted;
+    }
+
+    /// <inheritdoc />
+    public void SubmitAffordance(in AffordanceSpec spec)
+    {
+        var shifted = _timeOffsetSec == 0f
+            ? spec
+            : spec with
+            {
+                ValidFromSec = ShiftOptionalTime(spec.ValidFromSec),
+                ValidUntilSec = ShiftOptionalTime(spec.ValidUntilSec)
+            };
+
+        if (shifted.Id != 0u)
+        {
+            for (var i = 0; i < _affordanceCount; i++)
+            {
+                if (_affordances[i].Id == shifted.Id)
+                {
+                    _affordances[i] = shifted;
+                    return;
+                }
+            }
+        }
+
+        if (_affordanceCount < _affordances.Length)
+            _affordances[_affordanceCount++] = shifted;
+    }
+
+    /// <inheritdoc />
+    public void RegisterStateBinding(TraversalStateMask state, uint statusId)
+    {
+        if (state == TraversalStateMask.None || statusId == 0u)
+            return;
+
+        for (var i = 0; i < _stateBindingCount; i++)
+        {
+            if (_stateBindings[i].State == state && _stateBindings[i].StatusId == statusId)
+                return;
+        }
+
+        if (_stateBindingCount < _stateBindings.Length)
+            _stateBindings[_stateBindingCount++] = new TraversalStateBinding(state, statusId);
+    }
+
     /// <summary>Clears all frame-local buffers before calling Emit/ProcessFrame.</summary>
     public void BeginFrame(float nowSec)
     {
@@ -257,6 +344,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
         _trailingWaveCount = 0;
         _engineOwnedActionIdCount = 0;
         _engineOwnedHeadmarkerIdCount = 0;
+        _platformIslandCount = 0;
+        _affordanceCount = 0;
+        _stateBindingCount = 0;
         _branchRegions = default;
         ActiveBranchMask = 0;
         ResolvedBranchId = 0;
@@ -358,7 +448,13 @@ public sealed class EncounterMechanicSink : IMechanicSink
                 goal.DeadbandYalms > 0f ? goal.DeadbandYalms : 0.35f,
                 goal.Weight > 0f ? goal.Weight : 2.5f,
                 requiresExactOccupancy: GoalRequiresExactOccupancy)
-        }) with { DeadlineSec = deadline };
+        }) with
+        {
+            DeadlineSec = deadline,
+            RequiredIslandIdPlusOne = goal.RequiredIslandIdPlusOne,
+            RequiredStateMask = goal.RequiredStateMask,
+            ForbiddenStateMask = goal.ForbiddenStateMask
+        };
     }
 
     /// <inheritdoc />

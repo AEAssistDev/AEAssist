@@ -178,6 +178,8 @@ export function createGitHubClient({
 
   return {
     getIssue: issueNumber => request('GET', `${repoPrefix}/issues/${issueNumber}`),
+    getPullRequest: prNumber =>
+      request('GET', `${repoPrefix}/pulls/${prNumber}`, undefined, { allowNotFound: true }),
     addAssignees: (issueNumber, assignees) =>
       request('POST', `${repoPrefix}/issues/${issueNumber}/assignees`, { assignees }),
     removeAssignees: (issueNumber, assignees) =>
@@ -325,7 +327,21 @@ export async function syncIssueStatusLabels(
 }
 
 /**
- * 处理 `issues` 与 `pull_request` / `pull_request_target` 事件并同步相关 Issue 的状态标签。
+ * 读取零权限触发器上传的 PR 信号文件；缺失或解析失败时返回 null。
+ */
+export function readPrSignalFile(signalPath, logger = console) {
+  if (!signalPath || !fs.existsSync(signalPath)) return null
+  try {
+    const parsed = JSON.parse(fs.readFileSync(signalPath, 'utf8'))
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch (err) {
+    logger.warn?.(`Failed to read PR signal file "${signalPath}": ${err?.message ?? err}`)
+    return null
+  }
+}
+
+/**
+ * 处理 `issues`、`pull_request` / `pull_request_target` 与 `workflow_run` 事件并同步相关 Issue 的状态标签。
  */
 export async function handleStatusLabelEvent(
   eventName,
@@ -333,6 +349,7 @@ export async function handleStatusLabelEvent(
   client,
   repoFullName = '',
   logger = console,
+  options = {},
 ) {
   if (eventName === 'issues') {
     const issue = payload?.issue
@@ -341,6 +358,42 @@ export async function handleStatusLabelEvent(
     }
     const res = await syncIssueStatusLabels(issue.number, client, { repoFullName, logger })
     return { event: eventName, results: [res] }
+  }
+
+  if (eventName === 'workflow_run') {
+    const conclusion = payload?.workflow_run?.conclusion
+    if (conclusion && conclusion !== 'success') {
+      return { event: eventName, skipped: true, reason: 'trigger_not_success', results: [] }
+    }
+
+    const signal = options?.prSignal ?? null
+    const signalPrNumber = signal?.prNumber
+    const fallbackPrNumber = payload?.workflow_run?.pull_requests?.[0]?.number
+    const prNumber = Number.isInteger(signalPrNumber) && signalPrNumber > 0
+      ? signalPrNumber
+      : Number.isInteger(fallbackPrNumber) && fallbackPrNumber > 0
+        ? fallbackPrNumber
+        : null
+    if (!prNumber) {
+      return { event: eventName, skipped: true, reason: 'missing_pr_number', results: [] }
+    }
+
+    const pr = await client.getPullRequest(prNumber)
+    if (!pr) {
+      return { event: eventName, skipped: true, reason: 'pr_not_found', results: [] }
+    }
+
+    const action = typeof signal?.action === 'string' ? signal.action : ''
+    const prevBody = action === 'edited' && typeof signal?.prevBody === 'string'
+      ? signal.prevBody
+      : ''
+    const syntheticPayload = {
+      action,
+      pull_request: pr,
+      changes: action === 'edited' ? { body: { from: prevBody } } : undefined,
+    }
+    const synced = await handleStatusLabelEvent('pull_request', syntheticPayload, client, repoFullName, logger)
+    return { event: eventName, prNumber, results: synced.results }
   }
 
   if (eventName === 'pull_request' || eventName === 'pull_request_target') {
@@ -395,7 +448,10 @@ export async function main(env = process.env, logger = console) {
 
   const payload = JSON.parse(fs.readFileSync(eventPath, 'utf8'))
   const client = createGitHubClient({ token, apiBaseUrl, owner, repo })
-  const result = await handleStatusLabelEvent(eventName, payload, client, repository, logger)
+  const prSignal = eventName === 'workflow_run'
+    ? readPrSignalFile(env.PR_SIGNAL_PATH, logger)
+    : null
+  const result = await handleStatusLabelEvent(eventName, payload, client, repository, logger, { prSignal })
   logger.log?.(`issue-status-labels result: ${JSON.stringify(result)}`)
   return result
 }

@@ -19,8 +19,11 @@ public enum MovementOwner : byte
     /// <summary>Micro geometric avoidance solver holds movement sovereignty.</summary>
     MicroSolver = 3,
 
+    /// <summary>空中滞空/跳板飞行/跨区切图安全锁（严格低于用户手动覆写，高于全部自动移动层）。</summary>
+    TransitLockout = 4,
+
     /// <summary>User manual movement input preempts all automation (with 0.4s release hysteresis).</summary>
-    UserManualOverride = 4
+    UserManualOverride = 5
 }
 
 /// <summary>Micro-solver movement and facing request submitted to <see cref="MovementArbiter"/> (zero allocation).</summary>

@@ -103,6 +103,8 @@ public readonly record struct PlayerSnapshot(
     public JobRole? Role { get; init; }
     /// <summary>碰撞箱半径（雅尔姆）。</summary>
     public float? HitboxRadiusYalms { get; init; }
+    /// <summary>玩家实时位移速度向量（雅尔姆/秒，由相邻帧坐标差计算）；null 表示来源未提供或本帧无法可靠估计。</summary>
+    public Vector3? VelocityYalmsPerSecond { get; init; }
     /// <summary>当前连击状态；null 表示不可读，空快照表示无连击。</summary>
     public ComboSnapshot? Combo { get; init; }
     /// <summary>宿主解析的本地玩家队内位置标记（MT/ST/H1/H2/D1/D2/D3/D4，未指定时为 <see cref="PartyPosition.None"/>）。</summary>

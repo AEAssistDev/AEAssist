@@ -119,6 +119,12 @@ internal sealed class DutyFlowModule : IModule
     {
         _changed = false;
 
+        if (!IsNavexAvailable())
+        {
+            UiBanner.Warning(App.Loc("dutyflow.navex_missing")); // 未检测到导航插件 Navex，副本流程无法启动。请先安装并启用 Navex。
+            UiLayout.Spacer();
+        }
+
         new Card
         {
             Id = "dutyflow_core_card",
@@ -164,12 +170,15 @@ internal sealed class DutyFlowModule : IModule
         return $"{state} [{_service.CurrentNodeIndex}/{_service.TotalNodes}]";
     }
 
+    private bool IsNavexAvailable() => _navigation?.IsAvailable ?? false;
+
     private void DrawCoreCardContent()
     {
         var settings = _configuration.DutyFlow;
         var runPlan = settings.GetActiveRunPlan();
         var enabled = settings.Enabled;
         var isPaused = _service.IsPaused;
+        var navexAvailable = IsNavexAvailable();
 
         // 顶部快捷操作栏：打开可视化编辑器与刷新流程目录
         if (ScaledButton.Draw(App.Loc("dutyflow.open_studio"))) // 打开流程编辑器
@@ -182,13 +191,24 @@ internal sealed class DutyFlowModule : IModule
         if (!string.IsNullOrEmpty(_studioLaunchError))
             UiText.Wrapped(_studioLaunchError);
 
-        if (ConfigCheckbox.Draw(App.Loc("dutyflow.enabled"), ref enabled)) // 启用自动副本流程
+        using (UiLayout.Disabled(!navexAvailable && !enabled))
         {
-            if (enabled)
-                _service.StartCycle();
-            else
-                _service.AbortCycle();
-            _changed = true;
+            if (ConfigCheckbox.Draw(App.Loc("dutyflow.enabled"), ref enabled)) // 启用自动副本流程
+            {
+                if (enabled)
+                {
+                    if (navexAvailable)
+                    {
+                        _service.StartCycle();
+                        _changed = true;
+                    }
+                }
+                else
+                {
+                    _service.AbortCycle();
+                    _changed = true;
+                }
+            }
         }
 
         UiLayout.SameLine();
@@ -213,13 +233,16 @@ internal sealed class DutyFlowModule : IModule
             var pauseText = isPaused
                 ? App.Loc("dutyflow.action.resume") // 继续
                 : App.Loc("dutyflow.action.pause"); // 暂停
-            if (ScaledButton.Draw($"{pauseText}##df-core-pause"))
+            using (UiLayout.Disabled(isPaused && !navexAvailable))
             {
-                if (isPaused)
-                    _service.ResumeCycle();
-                else
-                    _service.PauseCycle();
-                _controlFeedback = null;
+                if (ScaledButton.Draw($"{pauseText}##df-core-pause"))
+                {
+                    if (isPaused)
+                        _service.ResumeCycle();
+                    else
+                        _service.PauseCycle();
+                    _controlFeedback = null;
+                }
             }
 
             UiLayout.SameLine();
@@ -231,12 +254,15 @@ internal sealed class DutyFlowModule : IModule
             }
 
             UiLayout.SameLine();
-            if (ScaledButton.Draw($"{App.Loc("dutyflow.action.reload")}##df-core-reload")) // 重载继续
+            using (UiLayout.Disabled(!navexAvailable))
             {
-                var ok = _service.ReloadAndResume(_selectedResumeMode, _selectedManualNodeIndex, out var msg);
-                _controlFeedback = msg;
-                _controlFeedbackIsError = !ok;
-                _availableFlows = _service.GetAvailableFlows(forceReload: false);
+                if (ScaledButton.Draw($"{App.Loc("dutyflow.action.reload")}##df-core-reload")) // 重载继续
+                {
+                    var ok = _service.ReloadAndResume(_selectedResumeMode, _selectedManualNodeIndex, out var msg);
+                    _controlFeedback = msg;
+                    _controlFeedbackIsError = !ok;
+                    _availableFlows = _service.GetAvailableFlows(forceReload: false);
+                }
             }
         }
 
@@ -423,11 +449,14 @@ internal sealed class DutyFlowModule : IModule
                 UiSelect.Combo(App.Loc("dutyflow.debug.manual_node"), previewText, _drawManualNodeOptions); // 指定恢复节点
 
             UiLayout.SameLine();
-            if (ScaledButton.Draw(App.Loc("dutyflow.debug.jump_node"))) // 跳转执行
+            using (UiLayout.Disabled(!IsNavexAvailable()))
             {
-                var ok = _service.JumpToNode(_selectedManualNodeIndex, out var msg);
-                _controlFeedback = msg;
-                _controlFeedbackIsError = !ok;
+                if (ScaledButton.Draw(App.Loc("dutyflow.debug.jump_node"))) // 跳转执行
+                {
+                    var ok = _service.JumpToNode(_selectedManualNodeIndex, out var msg);
+                    _controlFeedback = msg;
+                    _controlFeedbackIsError = !ok;
+                }
             }
         }
 

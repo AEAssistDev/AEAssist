@@ -153,11 +153,11 @@ internal sealed class ConfigWindow
         }
     }
 
-    // 战斗日志：提供打开日志目录与一键打包最近 10 场战斗日志的快捷入口，方便排障反馈。
+    // 战斗日志：提供打开日志目录与一键打包最近 10 场战斗日志及 10 份常规日志的快捷入口，方便排障反馈。
     private void DrawCombatLogSection()
     {
         UiText.Label(App.Loc("config.combat_log_section")); // 战斗日志
-        UiText.Wrapped(App.Loc("config.combat_log_hint")); // 按场次保存在 Log/combats，反馈问题时可一键打包最近 10 场。
+        UiText.Wrapped(App.Loc("config.combat_log_hint")); // 按场次保存在 Log/combats，反馈问题时可一键打包最近 10 场战斗日志与 10 份常规日志。
 
         if (ScaledButton.Draw(App.Loc("config.combat_log_open_dir"))) // 打开日志目录
         {
@@ -176,7 +176,7 @@ internal sealed class ConfigWindow
 
     private void DrawPackCombatLogsButton()
     {
-        if (ScaledButton.Draw(App.Loc("config.combat_log_pack_recent"))) // 打包最近 10 场战斗日志
+        if (ScaledButton.Draw(App.Loc("config.combat_log_pack_recent"))) // 打包最近 10 份日志
         {
             var result = _logTools.LaunchPackRecentLogs(
                 ResolveLogDirectory(),
