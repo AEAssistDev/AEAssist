@@ -870,8 +870,6 @@ public sealed class ProductionAcceptanceTests
 
     private static void AssertMitigationSupport(LoadedRotation loaded, JobId job)
     {
-        if (JobBaseClassFacts.IsBaseClass(job))
-            return;
         Assert.True(loaded.Rotation.SupportsMitigation, loaded.FolderName);
         if (job is JobId.Paladin or JobId.Warrior or JobId.DarkKnight or JobId.Gunbreaker)
         {

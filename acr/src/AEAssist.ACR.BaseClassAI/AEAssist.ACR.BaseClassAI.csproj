@@ -12,7 +12,7 @@
     <GenerateTimelineApiDocs>false</GenerateTimelineApiDocs>
   </PropertyGroup>
 
-  <!-- 只引用宿主契约与职业事实；不依赖任何特职 ACR 包。 -->
+  <!-- 宿主对象与职业事实不复制进包目录；独立实现基础职业循环，不引用特职包。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
     <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" Private="false" />
