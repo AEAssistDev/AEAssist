@@ -79,3 +79,9 @@ node --test tools/generate-release-notes.test.mjs
 - 中英文键集合与占位符（`{0}`/`{1}`）必须严格一致。
 
 提交前可手动运行 `node tools/check-ui-copy.mjs`（`.githooks/pre-commit` 与 PR CI 也会自动拦截）。完整规则、句式模板与正反例见 [docs/conventions/comments-and-i18n.md](docs/conventions/comments-and-i18n.md#ui-文案写作规范)。
+
+## Issue 认领
+
+- 在开放且无人负责的 Issue 下单独评论 `/assign`，可将自己设为负责人（避免多人重复开发）。
+- 当前负责人单独评论 `/unassign` 可取消自己的认领，释放给其他贡献者接手。
+- 该命令仅对 Issue 生效，不处理 PR 评论，也不支持代替他人认领或移除他人。
