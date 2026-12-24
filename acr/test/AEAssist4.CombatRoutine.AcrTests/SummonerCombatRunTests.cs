@@ -723,13 +723,28 @@ public sealed class SummonerCombatRunTests
     }
 
     [Fact]
+    public void DisablingAutoSwiftcastMasterToggleReservesItForManualUse()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 190_000, configure: ui =>
+        {
+            Assert.True(ui.SetControl("auto-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("garuda-swiftcast", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("ifrit-swiftcast", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("smart-swiftcast", SettingValue.FromBool(true)));
+        });
+        Assert.DoesNotContain(attempts, a => a.ActualId == 7561);
+        Assert.Contains(attempts, a => a.ActualId == 25837 && a.ExpectedCastTimeMs > 0);
+        Assert.Contains(attempts, a => a.ActualId == 25823 && a.ExpectedCastTimeMs > 0);
+    }
+
+    [Fact]
     public void DisablingAllSwiftcastControlsReservesItForManualUse()
     {
         var attempts = Run(100, enemyCount: 1, duration: 190_000, configure: ui =>
         {
-            Assert.True(ui.SetControl("garuda-swiftcast", SettingValue.FromBool(false)));
-            Assert.True(ui.SetControl("ifrit-swiftcast", SettingValue.FromBool(false)));
-            Assert.True(ui.SetControl("smart-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("garuda-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("ifrit-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("smart-swiftcast", SettingValue.FromBool(false)));
         });
         Assert.DoesNotContain(attempts, a => a.ActualId == 7561);
         Assert.Contains(attempts, a => a.ActualId == 25837 && a.ExpectedCastTimeMs > 0);
@@ -744,14 +759,109 @@ public sealed class SummonerCombatRunTests
     {
         var attempts = Run(level, enemies, duration: 65_000, configure: ui =>
         {
-            Assert.True(ui.SetControl("garuda-swiftcast", SettingValue.FromBool(false)));
-            Assert.True(ui.SetControl("ifrit-swiftcast", SettingValue.FromBool(true)));
-            Assert.True(ui.SetControl("smart-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("garuda-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("ifrit-swiftcast", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("smart-swiftcast", SettingValue.FromBool(false)));
         });
         var swift = attempts.First(a => a.ActualId == 7561);
         var next = attempts.First(a => a.SubmittedAtMs > swift.SubmittedAtMs && a.ActionKind == ActionKind.Gcd);
         Assert.Equal(rubyId, next.ActualId);
         Assert.Equal(0, next.ExpectedCastTimeMs);
+    }
+
+    [Fact]
+    public void IfritSwiftcastSkipsDyingDungeonTrashAndBoss()
+    {
+        var frozen = LoadFrozenRotation();
+        var settings = new Dictionary<string, SettingValue>
+        {
+            ["auto-swiftcast"] = SettingValue.FromBool(true),
+            ["garuda-swiftcast"] = SettingValue.FromBool(false),
+            ["ifrit-swiftcast"] = SettingValue.FromBool(true),
+            ["smart-swiftcast"] = SettingValue.FromBool(false)
+        };
+        var resolver = new ResolverContext(1, default, settings);
+        var lifecycle = new LifecycleContext(1, default, settings);
+        var fireGauge = ReadyCarbuncleGauge().Summoner!.Value with
+        {
+            IsBahamutReady = false, Attunement = 2, AttunementRemainingMs = 20_000,
+            AttunementType = SummonerAttunement.Ifrit, IsIfritAttuned = true
+        };
+        static EntitySnapshot[] DungeonBoss(uint hp, uint maxHp) =>
+        [
+            new EntitySnapshot(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, hp, maxHp, 0, 0, null, IsDummy: false)
+            { IsBoss = true }
+        ];
+        ActionStateSnapshot OnlySwiftAndRuby(ActionStateSnapshot state) => state.ActionKey.Value switch
+        {
+            "swiftcast" => state,
+            "ruby-rite" => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+            _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+        };
+
+        // 濒死小怪波（非 Boss 且低血量）跳过火神即刻。
+        var dyingTrash = BuildResolverFrame(frozen.ActionCatalog, fireGauge, true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: false,
+            entities: BuildHostilePack(3, inCombat: true, hp: 5_000, maxHp: 100_000),
+            actionOverride: OnlySwiftAndRuby);
+        frozen.Update!(dyingTrash, lifecycle);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](dyingTrash, resolver), "swiftcast");
+
+        // 极残血四人本首领（<= 5%）跳过火神即刻。
+        var dyingBoss = BuildResolverFrame(frozen.ActionCatalog, fireGauge, true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: true,
+            entities: DungeonBoss(4_000, 100_000), actionOverride: OnlySwiftAndRuby);
+        frozen.Update!(dyingBoss, lifecycle);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](dyingBoss, resolver), "swiftcast");
+
+        // 健康四人本首领仍正常触发火神即刻。
+        var healthyBoss = BuildResolverFrame(frozen.ActionCatalog, fireGauge, true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: true,
+            entities: DungeonBoss(50_000, 100_000), actionOverride: OnlySwiftAndRuby);
+        frozen.Update!(healthyBoss, lifecycle);
+        var decision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](healthyBoss, resolver);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("swiftcast", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MovingWithoutFurtherRuinTriggersSmartSwiftcastOnSharedGcd()
+    {
+        var frozen = LoadFrozenRotation();
+        var gauge = ReadyCarbuncleGauge().Summoner!.Value with
+        {
+            IsBahamutReady = false,
+            IsPhoenixReady = false,
+            IsTitanReady = false,
+            IsGarudaReady = false,
+            IsIfritReady = false,
+            Attunement = 2,
+            AttunementRemainingMs = 20_000,
+            AttunementType = SummonerAttunement.Ifrit,
+            IsIfritAttuned = true
+        };
+        // 普通 GCD 共享 1200ms 复唱；亚灵神召唤处于 60s 独立冷却，无毁绝预备与蛮神就绪位时不得误判为有无损瞬发。
+        var gcdKeys = frozen.ActionCatalog.Entries
+            .Where(e => e.Kind == ActionKind.Gcd
+                && e.Key.Value is not ("summon-solar-bahamut" or "summon-bahamut" or "summon-phoenix"
+                    or "dreadwyrm-trance" or "aethercharge"))
+            .Select(e => e.Key)
+            .ToHashSet();
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, moving: true,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "swiftcast" => state,
+                "ruby-rite" => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+                "ruin" => SpellOnGlobalCooldown(state) with { CastTimeMs = 1_500 },
+                _ when gcdKeys.Contains(state.ActionKey) => SpellOnGlobalCooldown(state),
+                _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update!(frame, new LifecycleContext(1, default));
+        var choice = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, choice.Outcome);
+        Assert.Equal("swiftcast", choice.Intent.ActionKey.Value);
     }
 
     [Theory]
@@ -997,10 +1107,19 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(2, ui.Panes.Count);
         var controlsPane = Assert.Single(ui.Panes, p => p.Key == "controls");
         var hotkeysPane = Assert.Single(ui.Panes, p => p.Key == "hotkeys");
-        Assert.Equal(["garuda-swiftcast", "ifrit-swiftcast", "smart-swiftcast", "auto-crimson-cyclone"], controlsPane.ItemKeys);
-        Assert.True(Assert.Single(ui.Controls, c => c.Key == "garuda-swiftcast").DefaultValue.Bool);
-        Assert.False(Assert.Single(ui.Controls, c => c.Key == "ifrit-swiftcast").DefaultValue.Bool);
-        Assert.True(Assert.Single(ui.Controls, c => c.Key == "smart-swiftcast").DefaultValue.Bool);
+        Assert.Equal(["auto-swiftcast", "auto-crimson-cyclone"], controlsPane.ItemKeys);
+        Assert.True(Assert.Single(ui.Controls, c => c.Key == "auto-swiftcast").DefaultValue.Bool);
+        Assert.DoesNotContain(ui.Controls, c => c.Key is "garuda-swiftcast" or "ifrit-swiftcast" or "smart-swiftcast");
+
+        var garudaSetting = Assert.Single(ui.Settings, s => s.Key == "garuda-swiftcast");
+        var ifritSetting = Assert.Single(ui.Settings, s => s.Key == "ifrit-swiftcast");
+        var smartSetting = Assert.Single(ui.Settings, s => s.Key == "smart-swiftcast");
+        Assert.True(garudaSetting.DefaultValue.Bool);
+        Assert.False(ifritSetting.DefaultValue.Bool);
+        Assert.True(smartSetting.DefaultValue.Bool);
+        Assert.All([garudaSetting, ifritSetting, smartSetting], s =>
+            Assert.Contains(s.Dependencies, d => d.SettingKey == "auto-swiftcast" && d.Operator == UiDependencyOperator.Equals && d.Value.Bool));
+
         Assert.DoesNotContain("dungeon-save-burst", controlsPane.ItemKeys);
         Assert.Equal(3, hotkeysPane.ItemKeys.Count);
     }

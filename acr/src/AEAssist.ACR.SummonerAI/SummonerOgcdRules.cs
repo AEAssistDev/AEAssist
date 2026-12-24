@@ -273,12 +273,18 @@ internal static class SummonerOgcdRules
             || !Ready(ctx.Frame, Swiftcast))
             return ResolverResult.NoDecision;
 
+        if (!SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.AutoSwiftcast, true))
+            return ResolverResult.NoDecision;
+
         var smart = SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.SmartSwiftcast, true);
         var stationary = !ctx.Moving && !ctx.Frame.HoldCasts;
         var garuda = stationary && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.GarudaSwiftcast, true);
         var ifrit = stationary && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.IfritSwiftcast, false);
         if (!smart && !garuda && !ifrit)
             return ResolverResult.NoDecision;
+
+        var holdDyingTarget = (ctx.Pack.IsDungeonTrash && ctx.SaveBurst && ctx.Pack.IsDyingPack())
+            || ctx.HoldDyingBossBurst;
 
         var unconstrained = ctx.Policy.PickGcd(
             ctx.Frame,
@@ -296,6 +302,7 @@ internal static class SummonerOgcdRules
             && ctx.SlipstreamWindowValid
             && (FrameQuery.Action(ctx.Frame, Slipstream.Key)?.CastTimeMs ?? SlipstreamCastMs) > 0;
         var swiftForIfrit = ifrit
+            && !holdDyingTarget
             && ctx.Gauge.AttunementType == SummonerAttunement.Ifrit
             && ctx.Gauge.Attunement > 0
             && IsRubySpell(nextKey)
@@ -351,8 +358,7 @@ internal static class SummonerOgcdRules
 
         var movingWithoutInstant = smart && ctx.Moving
             && unconstrained.Outcome == ResolverOutcome.Execute
-            && !(ctx.Pack.IsDungeonTrash && ctx.SaveBurst && ctx.Pack.IsDyingPack())
-            && !ctx.HoldDyingBossBurst
+            && !holdDyingTarget
             && ctx.Policy.PickGcd(ctx.Frame, GcdEvalMode.ForecastLosslessInstant, out _,
                 ctx.Target, ctx.Hits5, ctx.Hits8, ctx.CallbackContext).Outcome == ResolverOutcome.NoDecision;
 

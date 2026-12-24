@@ -10,6 +10,7 @@ internal static class SummonerSettings
     public const string AutoCrimsonCyclone = "auto-crimson-cyclone";
     public const string CrimsonCycloneMeleeOnly = "crimson-cyclone-melee-only";
     public const string HoldCrimsonCycloneWhileMoving = "hold-crimson-cyclone-moving";
+    public const string AutoSwiftcast = "auto-swiftcast";
     public const string GarudaSwiftcast = "garuda-swiftcast";
     public const string IfritSwiftcast = "ifrit-swiftcast";
     public const string SmartSwiftcast = "smart-swiftcast";
@@ -28,6 +29,11 @@ internal static class SummonerSettings
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
 
+    private static readonly UiDependency[] AutoSwiftcastEnabled =
+    [
+        new(AutoSwiftcast, UiDependencyOperator.Equals, SettingValue.FromBool(true))
+    ];
+
     /// <summary>召唤师声明的完整 UI、热键、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
 
@@ -35,26 +41,33 @@ internal static class SummonerSettings
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.smn", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
+                AutoSwiftcast,
+                "ai.smn.auto_swiftcast", // 自动即刻
+                "ai.smn.short.auto_swiftcast", // 自动即刻
+                defaultValue: true,
+                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                descriptionKey: "ai.smn.auto_swiftcast_hint")
+            .AddToggleSetting(
                 GarudaSwiftcast,
                 "ai.smn.garuda_swiftcast", // 风神即刻
-                "ai.smn.short.garuda_swiftcast", // 风神即刻
                 defaultValue: true,
                 sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
-                descriptionKey: "ai.smn.garuda_swiftcast_hint")
-            .AddToggle(
+                descriptionKey: "ai.smn.garuda_swiftcast_hint",
+                dependencies: AutoSwiftcastEnabled)
+            .AddToggleSetting(
                 IfritSwiftcast,
                 "ai.smn.ifrit_swiftcast", // 火神即刻
-                "ai.smn.short.ifrit_swiftcast", // 火神即刻
                 defaultValue: false,
                 sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
-                descriptionKey: "ai.smn.ifrit_swiftcast_hint")
-            .AddToggle(
+                descriptionKey: "ai.smn.ifrit_swiftcast_hint",
+                dependencies: AutoSwiftcastEnabled)
+            .AddToggleSetting(
                 SmartSwiftcast,
                 "ai.smn.smart_swiftcast", // 智能即刻
-                "ai.smn.short.smart_swiftcast", // 智能即刻
                 defaultValue: true,
                 sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
-                descriptionKey: "ai.smn.smart_swiftcast_hint")
+                descriptionKey: "ai.smn.smart_swiftcast_hint",
+                dependencies: AutoSwiftcastEnabled)
             .AddToggle(
                 AutoCrimsonCyclone,
                 "ai.smn.auto_crimson_cyclone", // 自动深红旋风突进
