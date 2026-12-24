@@ -157,9 +157,34 @@ public sealed class HybridAvoidanceSolver
         var defaultBudget = LatencyBudgetModel.Default;
         var deadline = hardConstraints.EarliestDeadlineSec;
         var primaryGoal = hardConstraints.PrimaryGoal;
+        var noMobility = MobilityOptionBuffer.Empty;
         return SolveInternal(
             workspace, in domain, hazards, in primaryGoal, in hardConstraints, in combatValue,
-            useLayeredObjective: true, futureHazards, in player, nowSec, in config,
+            useLayeredObjective: true, futureHazards, in noMobility, in player, nowSec, in config,
+            computeClock, ReadOnlySpan<BranchSafeRegion>.Empty, activeBranchMask: 0, resolvedBranchId: 0,
+            deadline, in defaultBudget, updateHysteresis: true, hasResolvedBranch: false);
+    }
+
+    /// <summary>执行分层目标、多波前瞻与离散位移边联合求解（零堆分配）。</summary>
+    public SolverResult Solve(
+        SolverWorkspace workspace,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        in SolverPlayerState player,
+        float nowSec,
+        in SolverConfig config,
+        ReadOnlySpan<HazardPrimitive> futureHazards,
+        in MobilityOptionBuffer mobilityOptions,
+        IComputeClock? computeClock = null)
+    {
+        var defaultBudget = LatencyBudgetModel.Default;
+        var deadline = hardConstraints.EarliestDeadlineSec;
+        var primaryGoal = hardConstraints.PrimaryGoal;
+        return SolveInternal(
+            workspace, in domain, hazards, in primaryGoal, in hardConstraints, in combatValue,
+            useLayeredObjective: true, futureHazards, in mobilityOptions, in player, nowSec, in config,
             computeClock, ReadOnlySpan<BranchSafeRegion>.Empty, activeBranchMask: 0, resolvedBranchId: 0,
             deadline, in defaultBudget, updateHysteresis: true, hasResolvedBranch: false);
     }
@@ -189,9 +214,10 @@ public sealed class HybridAvoidanceSolver
         var hcDeadline = hardConstraints.EarliestDeadlineSec;
         if (float.IsFinite(hcDeadline))
             effectiveDeadline = float.IsFinite(effectiveDeadline) ? MathF.Min(effectiveDeadline, hcDeadline) : hcDeadline;
+        var noMobility = MobilityOptionBuffer.Empty;
         return SolveInternal(
             workspace, in domain, hazards, in primaryGoal, in hardConstraints, in combatValue,
-            useLayeredObjective: true, futureHazards, in player, nowSec, in config,
+            useLayeredObjective: true, futureHazards, in noMobility, in player, nowSec, in config,
             computeClock, branchRegions, activeBranchMask, resolvedBranchId,
             effectiveDeadline, in latencyBudget, updateHysteresis, hasResolvedBranch);
     }
@@ -216,9 +242,10 @@ public sealed class HybridAvoidanceSolver
     {
         var hardConstraints = HardConstraintBuffer.FromGoal(in goal);
         var inactiveValue = CombatValueField.None;
+        var noMobility = MobilityOptionBuffer.Empty;
         return SolveInternal(
             workspace, in domain, hazards, in goal, in hardConstraints, in inactiveValue,
-            useLayeredObjective: false, ReadOnlySpan<HazardPrimitive>.Empty, in player, nowSec, in config,
+            useLayeredObjective: false, ReadOnlySpan<HazardPrimitive>.Empty, in noMobility, in player, nowSec, in config,
             computeClock, branchRegions, activeBranchMask, resolvedBranchId,
             goalDeadlineSec, in latencyBudget, updateHysteresis, hasResolvedBranch);
     }
@@ -232,6 +259,7 @@ public sealed class HybridAvoidanceSolver
         in CombatValueField combatValue,
         bool useLayeredObjective,
         ReadOnlySpan<HazardPrimitive> futureHazards,
+        in MobilityOptionBuffer mobilityOptions,
         in SolverPlayerState player,
         float nowSec,
         in SolverConfig config,
@@ -386,6 +414,94 @@ public sealed class HybridAvoidanceSolver
                 }
 
                 finalResult = res;
+            }
+        }
+
+        // 离散位移边规划（Evade-Edge / Re-engage-Edge / AnchorReturn）：空缓冲时零开销旁路。
+        if (!mobilityOptions.IsEmpty)
+        {
+            var speed = player.MoveSpeedYalmsPerSec > 0.1f ? player.MoveSpeedYalmsPerSec : config.DefaultPlayerSpeedYalmsPerSec;
+            var effectiveGcdSec = player.EffectiveGcdSec > 0.1f ? player.EffectiveGcdSec : 2.5f;
+            var hardMobilityCfg = config with { ExtraSafetyClearanceYalms = 0f };
+            var earliestThreatSec = finalResult.EarliestThreatSec;
+            var stage0RefEndSec = float.IsFinite(earliestThreatSec)
+                ? earliestThreatSec + 0.15f
+                : nowSec + MathF.Min(config.L0MinDwellSec, 2.0f);
+            var walkUnifiedCost = MultiWaveLookahead.EvaluateUnifiedCost(
+                finalResult.TargetPoint,
+                player.Position,
+                finalResult.PlanNeedsMove ? finalResult.PathLengthYalms : 0f,
+                finalResult.WaitDurationSec,
+                finalResult.TargetMinHazardSdf,
+                finalResult.Stage1CostToGoYalms,
+                in goal,
+                in hardConstraints,
+                in combatValue,
+                useLayeredObjective,
+                in domain,
+                in player,
+                in hardMobilityCfg,
+                nowSec,
+                anyInLeyLines: false,
+                anyWithinSlidecast: false,
+                singleStepCap: 0f,
+                maxRatchetCap: float.PositiveInfinity,
+                hysteresisBonus: 0f,
+                out _);
+
+            if (MobilityEdgePlanner.TryPlan(
+                workspace,
+                in domain,
+                in player,
+                in goal,
+                in hardConstraints,
+                in combatValue,
+                useLayeredObjective,
+                in mobilityOptions,
+                in finalResult,
+                walkUnifiedCost,
+                earliestThreatSec,
+                stage0RefEndSec,
+                nowSec,
+                speed,
+                effectiveGcdSec,
+                in hardMobilityCfg,
+                out var plannedMob,
+                out var mobMinSdf,
+                out var mobCtg,
+                out var mobCvCost,
+                out var replacesCurrentMove))
+            {
+                if (replacesCurrentMove)
+                {
+                    var rescuedFromUnavoidable = finalResult.Tier == SolveTier.Unavoidable;
+                    var distToLanding = Vector2.Distance(player.Position, plannedMob.LandingPosXZ);
+                    var arrRel = MathF.Max(0.05f, distToLanding / MathF.Max(speed, 1f));
+                    workspace.SetSingleWaypoint(plannedMob.LandingPosXZ, arrRel, arrRel, TrajectoryMoveMode.Run);
+                    finalResult = finalResult with
+                    {
+                        Tier = rescuedFromUnavoidable ? SolveTier.L0Analytic : finalResult.Tier,
+                        UrgencyTier = rescuedFromUnavoidable ? GuideUrgencyTier.Critical : finalResult.UrgencyTier,
+                        PlanNeedsMove = true,
+                        NeedsMove = true,
+                        MovePermittedNow = true,
+                        WantSprint = false,
+                        TargetPoint = plannedMob.LandingPosXZ,
+                        NextWaypoint = plannedMob.LandingPosXZ,
+                        WaypointCount = 1,
+                        TargetMinHazardSdf = mobMinSdf,
+                        Stage1CostToGoYalms = mobCtg,
+                        CombatValueCost = combatValue.IsActive ? mobCvCost : finalResult.CombatValueCost,
+                        SatisfiedHardConstraintCount = useLayeredObjective
+                            ? hardConstraints.CountSatisfiedAt(plannedMob.LandingPosXZ, player.HasActiveLeyLines, nowSec)
+                            : finalResult.SatisfiedHardConstraintCount,
+                        PlannedMobility = plannedMob
+                    };
+                }
+                else
+                {
+                    finalResult = finalResult with { PlannedMobility = plannedMob };
+                }
             }
         }
 

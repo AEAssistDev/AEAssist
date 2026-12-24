@@ -140,6 +140,7 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
             in input.CombatValue,
             useLayeredObjective,
             futureHazards,
+            in input.MobilityOptions,
             in player,
             startSec,
             in input.SolverConfig,
@@ -252,6 +253,7 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         output.SatisfiedHardConstraintCount = res.SatisfiedHardConstraintCount;
         output.TotalHardConstraintCount = res.TotalHardConstraintCount;
         output.CombatValueCost = res.CombatValueCost;
+        output.PlannedMobility = res.PlannedMobility;
         output.CorridorCenterCount = _workspace.CopyCorridorCenters(output.CorridorCenters);
         output.WantSprint = res.WantSprint;
         output.WantAntiKnockback = res.WantAntiKnockback;

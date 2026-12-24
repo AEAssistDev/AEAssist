@@ -431,6 +431,8 @@ public sealed class TacticalInputSlot
     public HardConstraintBuffer HardConstraints;
     /// <summary>全职业连续战斗输出价值场（<see cref="CombatValueField.IsActive"/> 为 true 时启用）。</summary>
     public CombatValueField CombatValue;
+    /// <summary>可用离散位移能力定长缓冲（为空时与纯步行求解 100% 等价）。</summary>
+    public MobilityOptionBuffer MobilityOptions;
     /// <summary>当前目标绝对截止时刻（秒；正无穷表示无截止死线）。</summary>
     public float GoalDeadlineSec = float.PositiveInfinity;
     /// <summary>延迟预算模型。</summary>
@@ -718,7 +720,7 @@ public sealed class TacticalInputSlot
         HasObservedAntiKnockbackImmunity = false; AntiKnockbackImmunityRemainingSec = 0f;
         EffectiveGcdSec = 2.5f; HasActiveLeyLines = false; ActiveLeyLinesCenterXZ = Vector2.Zero;
         CurrentCastTotalSec = 0f; NextCastDurationSec = null; StopFlushMarginSec = 0f;
-        Goal = GoalSpec.None(); HardConstraints = HardConstraintBuffer.Empty; CombatValue = CombatValueField.None; GoalDeadlineSec = float.PositiveInfinity; LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
+        Goal = GoalSpec.None(); HardConstraints = HardConstraintBuffer.Empty; CombatValue = CombatValueField.None; MobilityOptions = MobilityOptionBuffer.Empty; GoalDeadlineSec = float.PositiveInfinity; LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
         ArenaSummary = new TacticalArenaSummary { Arena = ArenaBounds.CreateUnbounded() };
         CorridorPatch.Reset();
         StillnessWindow = default;
@@ -871,6 +873,8 @@ public sealed class CommittedTrajectoryPlan
     public int TotalHardConstraintCount;
     /// <summary>Stage 0 目标点对应的连续战斗输出价值代价。</summary>
     public float CombatValueCost;
+    /// <summary>规划器选出的离散位移边执行方案（Evade / ReEngage / AnchorReturn）。</summary>
+    public PlannedMobilityAction PlannedMobility;
 
     /// <summary>获取当前可执行阶段（Stage 0，排除后续虚线前瞻段）的轨迹段数量。</summary>
     public int GetStage0SegmentCount()
@@ -930,6 +934,7 @@ public sealed class CommittedTrajectoryPlan
         HasActiveTransitionAction = false; ActiveTransitionSegment = default;
         UsedAftermathCandidate = false; Stage1CostToGoYalms = 0f;
         SatisfiedHardConstraintCount = 0; TotalHardConstraintCount = 0; CombatValueCost = 0f;
+        PlannedMobility = PlannedMobilityAction.None;
     }
 
     /// <summary>原地深拷贝。</summary>
@@ -978,6 +983,7 @@ public sealed class CommittedTrajectoryPlan
         SatisfiedHardConstraintCount = source.SatisfiedHardConstraintCount;
         TotalHardConstraintCount = source.TotalHardConstraintCount;
         CombatValueCost = source.CombatValueCost;
+        PlannedMobility = source.PlannedMobility;
     }
 
     /// <summary>O(1) 插值采样（仅评估当前可执行阶段，不驱动预览段或后续虚线前瞻段）。</summary>

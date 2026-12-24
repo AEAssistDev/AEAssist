@@ -234,4 +234,6 @@ public readonly struct SolverResult
     public int TotalHardConstraintCount { get; init; }
     /// <summary>目标点对应的连续战斗输出价值代价（未启用时为 0）。</summary>
     public float CombatValueCost { get; init; }
+    /// <summary>规划器选出的离散位移边动作（Evade / ReEngage / AnchorReturn；无建议时 <see cref="PlannedMobilityAction.HasAction"/> 为 false）。</summary>
+    public PlannedMobilityAction PlannedMobility { get; init; }
 }
