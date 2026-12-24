@@ -1,0 +1,41 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Mechanics;
+
+namespace AEAssist4.DutyScripts.Deepdungeon562;
+
+/// <summary>
+/// Generated from BossModReborn CFC 175 for duty 'deepdungeon_562' (Territory 562).
+/// </summary>
+public sealed class Deepdungeon562EncounterScript : EncounterModule, IEncounterScript
+{
+    public const string Key = "deepdungeon_562";
+    public const uint MapTerritoryId = 562u;
+
+    public string DutyKey => Key;
+    public uint TerritoryId => MapTerritoryId;
+
+    public Deepdungeon562EncounterScript()
+        : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+    {
+        RegisterComponents();
+    }
+
+    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public new void ResetRun() => base.ResetRun();
+    protected override void OnInitializeComponents() => RegisterComponents();
+
+    private void RegisterComponents()
+    {
+        // Source: Heavensward/DeepDungeon/DD20Spurge.cs
+        // TODO(BMR-CUSTOM): BossAdds: custom AddAIHints()
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6425u, HazardShape.Rect, 48.6f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6423u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new CleaveComponent(this, 6421u, HazardShape.Cone, 11.6f, 1.047f));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6422u, HazardShape.Circle, 9.6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1763u], priority: 10));
+        ActivatePersistentComponent(new CombatHintsComponent(this, [
+            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 6424u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+        ]));
+    }
+}
