@@ -30,6 +30,10 @@ public sealed class EncounterMechanicSink : IMechanicSink
     public const int MaxKnockbacks = 8;
     /// <summary>Maximum gaze specs retained per frame.</summary>
     public const int MaxGazes = 8;
+    /// <summary>单帧最多保留的强制移动锁向规约数。</summary>
+    public const int MaxForcedMarches = 4;
+    /// <summary>单帧最多保留的时间回返锚点规约数。</summary>
+    public const int MaxTemporalAnchors = 4;
     /// <summary>Maximum engine-owned action IDs tracked for per-ID Layer A suppression.</summary>
     public const int MaxEngineOwnedActionIds = 128;
     /// <summary>Maximum coupled bands retained per frame.</summary>
@@ -50,6 +54,8 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private readonly SlotAssignmentSpec[] _slotAssignments = new SlotAssignmentSpec[8];
     private readonly KinematicsSpec[] _knockbacks = new KinematicsSpec[MaxKnockbacks];
     private readonly KinematicsSpec[] _gazes = new KinematicsSpec[MaxGazes];
+    private readonly KinematicsSpec[] _forcedMarches = new KinematicsSpec[MaxForcedMarches];
+    private readonly TemporalAnchorSpec[] _temporalAnchors = new TemporalAnchorSpec[MaxTemporalAnchors];
     private readonly CoupledBandSpec[] _coupledBands = new CoupledBandSpec[MaxCoupledBands];
     private readonly CloneProjectionSpec[] _cloneProjections = new CloneProjectionSpec[MaxCloneProjections];
     private readonly DebuffWaveSpec[] _debuffWaves = new DebuffWaveSpec[MaxDebuffWaves];
@@ -62,6 +68,8 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private int _slotAssignmentCount;
     private int _knockbackCount;
     private int _gazeCount;
+    private int _forcedMarchCount;
+    private int _temporalAnchorCount;
     private int _coupledBandCount;
     private int _cloneProjectionCount;
     private int _debuffWaveCount;
@@ -87,6 +95,18 @@ public sealed class EncounterMechanicSink : IMechanicSink
 
     /// <summary>Active gaze specs emitted this frame.</summary>
     public ReadOnlySpan<KinematicsSpec> Gazes => _gazes.AsSpan(0, _gazeCount);
+
+    /// <summary>本帧发射的强制移动锁向规约集合。</summary>
+    public ReadOnlySpan<KinematicsSpec> ForcedMarches => _forcedMarches.AsSpan(0, _forcedMarchCount);
+
+    /// <summary>本帧发射的时间回返锚点规约集合。</summary>
+    public ReadOnlySpan<TemporalAnchorSpec> TemporalAnchors => _temporalAnchors.AsSpan(0, _temporalAnchorCount);
+
+    /// <summary>本帧发射的静止/热病/冻结/加速度炸弹急停时间窗。</summary>
+    public StillnessWindowSpec StillnessWindow { get; private set; }
+
+    /// <summary>静止保护窗受影响小队成员位掩码（空掩码表示全员或本机生效）。</summary>
+    public PartyBitMask StillnessTargetPartyMask { get; private set; }
 
     /// <summary>Active coupled band specs emitted this frame.</summary>
     public ReadOnlySpan<CoupledBandSpec> CoupledBands => _coupledBands.AsSpan(0, _coupledBandCount);
@@ -251,6 +271,10 @@ public sealed class EncounterMechanicSink : IMechanicSink
         _slotAssignmentCount = 0;
         _knockbackCount = 0;
         _gazeCount = 0;
+        _forcedMarchCount = 0;
+        _temporalAnchorCount = 0;
+        StillnessWindow = default;
+        StillnessTargetPartyMask = default;
         _coupledBandCount = 0;
         _cloneProjectionCount = 0;
         _debuffWaveCount = 0;
@@ -431,8 +455,29 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <inheritdoc />
     public void SubmitTemporalAnchor(in TemporalAnchorSpec anchor)
     {
-        if (anchor.HasFacingLock && float.IsFinite(anchor.LockFacingRad))
-            LockedFacingRad = anchor.LockFacingRad;
+        var shifted = _timeOffsetSec == 0f
+            ? anchor
+            : anchor with
+            {
+                ReturnAtSec = ShiftOptionalTime(anchor.ReturnAtSec),
+                FreezeBeforeSec = ShiftOptionalTime(anchor.FreezeBeforeSec)
+            };
+
+        if (_temporalAnchorCount < _temporalAnchors.Length)
+            _temporalAnchors[_temporalAnchorCount++] = shifted;
+
+        if (shifted.HasFacingLock && float.IsFinite(shifted.LockFacingRad))
+        {
+            var lockDeadlineSec = shifted.FreezeBeforeSec > 0f && float.IsFinite(shifted.FreezeBeforeSec)
+                ? shifted.FreezeBeforeSec
+                : shifted.ReturnAtSec;
+            if (IsWithinFacingPreLock(lockDeadlineSec, isReturnStun: true))
+            {
+                LockedFacingRad = shifted.LockFacingRad;
+                SuppressTargetFacingActions = true;
+                ForbiddenDirectionsActive = true;
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -578,13 +623,20 @@ public sealed class EncounterMechanicSink : IMechanicSink
         {
             case KinematicsKind.Gaze:
                 ForbiddenDirectionsActive = true;
-                SuppressTargetFacingActions = true;
+                if (IsWithinFacingPreLock(shifted.EndSec, isReturnStun: false))
+                    SuppressTargetFacingActions = true;
                 if (_gazeCount < _gazes.Length)
                     _gazes[_gazeCount++] = shifted;
                 break;
             case KinematicsKind.ForcedMarch:
-                if (float.IsFinite(shifted.DirectionRad))
+                if (_forcedMarchCount < _forcedMarches.Length)
+                    _forcedMarches[_forcedMarchCount++] = shifted;
+                if (float.IsFinite(shifted.DirectionRad) && IsWithinFacingPreLock(shifted.EndSec, isReturnStun: false))
+                {
                     LockedFacingRad = shifted.DirectionRad;
+                    SuppressTargetFacingActions = true;
+                    ForbiddenDirectionsActive = true;
+                }
                 break;
             case KinematicsKind.Knockback:
                 NextKnockbackInSec = MinPositive(NextKnockbackInSec, shifted.EndSec - _nowSec);
@@ -594,15 +646,66 @@ public sealed class EncounterMechanicSink : IMechanicSink
             case KinematicsKind.Pyretic:
                 ImminentSpecialMode = WorldSpecialMode.Pyretic;
                 SuppressActions = true;
+                UpdateStillnessWindow(WorldSpecialMode.Pyretic, shifted.StartSec, shifted.EndSec, shifted.TargetPartyMask);
                 break;
             case KinematicsKind.Freezing:
                 ImminentSpecialMode = WorldSpecialMode.Freezing;
                 SuppressActions = true;
+                UpdateStillnessWindow(WorldSpecialMode.Freezing, shifted.StartSec, shifted.EndSec, shifted.TargetPartyMask);
                 break;
             case KinematicsKind.Acceleration:
-                ImminentSpecialMode = WorldSpecialMode.NoMovement;
+                if (ImminentSpecialMode == WorldSpecialMode.None)
+                    ImminentSpecialMode = WorldSpecialMode.NoMovement;
+                UpdateStillnessWindow(WorldSpecialMode.NoMovement, shifted.StartSec, shifted.EndSec, shifted.TargetPartyMask);
                 break;
         }
+    }
+
+    private bool IsWithinFacingPreLock(float deadlineSec, bool isReturnStun)
+    {
+        if (deadlineSec <= 0f || !float.IsFinite(deadlineSec))
+            return true;
+
+        var preLockSec = LatencyBudgetModel.Default.ComputeFacingPreLockSec(isReturnStun);
+        return _nowSec >= deadlineSec - preLockSec && _nowSec <= deadlineSec + 0.25f;
+    }
+
+    private void UpdateStillnessWindow(WorldSpecialMode mode, float startSec, float endSec, PartyBitMask targetPartyMask)
+    {
+        var effStart = float.IsFinite(startSec) && startSec > 0f ? startSec : _nowSec;
+        var effEnd = float.IsFinite(endSec) && endSec > 0f
+            ? MathF.Max(effStart, endSec)
+            : effStart + 1.0f;
+
+        if (!StillnessWindow.IsActive)
+        {
+            StillnessWindow = new StillnessWindowSpec
+            {
+                IsActive = true,
+                Mode = mode,
+                StartSec = effStart,
+                ScheduledEndSec = effEnd,
+                StatusRemovedOrResolved = false
+            };
+            StillnessTargetPartyMask = targetPartyMask;
+            return;
+        }
+
+        var mergedMode = StillnessWindow.Mode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing
+            ? StillnessWindow.Mode
+            : mode;
+        StillnessWindow = new StillnessWindowSpec
+        {
+            IsActive = true,
+            Mode = mergedMode,
+            StartSec = MathF.Min(StillnessWindow.StartSec, effStart),
+            ScheduledEndSec = MathF.Max(StillnessWindow.ScheduledEndSec, effEnd),
+            StatusRemovedOrResolved = false
+        };
+        if (StillnessTargetPartyMask.IsEmpty || targetPartyMask.IsEmpty)
+            StillnessTargetPartyMask = default;
+        else
+            StillnessTargetPartyMask = new PartyBitMask(StillnessTargetPartyMask.Bits | targetPartyMask.Bits);
     }
 
     /// <inheritdoc />

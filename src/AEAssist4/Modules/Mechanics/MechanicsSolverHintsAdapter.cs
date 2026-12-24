@@ -258,6 +258,9 @@ public static class MechanicsSolverHintsAdapter
             }
         }
 
+        if (context.IsMoveToAddOnly)
+            mobilityFlags |= CasterMobilityFlags.IsMoveToAddOnly;
+
         var casterMobility = new CasterMobilityHints
         {
             RecommendedTeleportAllyObjectId = context.RecommendedTeleportAllyObjectId,
@@ -283,9 +286,6 @@ public static class MechanicsSolverHintsAdapter
             Flags = mobilityFlags,
             SlidecastStepsPlanned = result.SlidecastStepsPlanned
         };
-
-        if (context.IsMoveToAddOnly)
-            mobilityFlags |= CasterMobilityFlags.IsMoveToAddOnly;
 
         var movementPlan = BuildMovementPlan(
             in result,
