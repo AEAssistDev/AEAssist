@@ -21,6 +21,11 @@ public class Configuration : IPluginConfiguration
     // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
     public string UiLanguage { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 可选的自定义用户数据根目录（绝对路径）；留空时生产环境默认使用 <c>pluginConfigs/AEAssist4/</c>，修改后重载插件生效。
+    /// </summary>
+    public string DataRootOverride { get; set; } = string.Empty;
+
     internal const int DefaultDockIconSize = 48;
     internal const int MinDockIconSize = 24;
     internal const int MaxDockIconSize = 96;
@@ -93,6 +98,7 @@ public class Configuration : IPluginConfiguration
     public Configuration Normalize()
     {
         UiLanguage ??= string.Empty;
+        DataRootOverride = DataRootOverride?.Trim() ?? string.Empty;
         StatusCapsule = StatusCapsule?.Normalize();
         OverlayStyle ??= new();
         OverlayStyle.Normalize();

@@ -230,12 +230,16 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     public DutyCycleDebugSnapshot GetDebugSnapshot() =>
         _cycle.GetDebugSnapshot(ResolveLivePlayerPosition(), _clock.ElapsedMs / 1000f);
 
+    /// <summary>解析当前 Duties 只读基线与可写用户根目录。</summary>
+    public (string? BundledDir, string? UserDir) ResolveDutiesDirectories() =>
+        EncounterHost.ResolveDutiesDirectories(_pathLayout, _configuration.Mechanics.CustomDutiesDirectory);
+
     /// <summary>解析当前 Duties 根目录。</summary>
     public string? ResolveDutiesDirectoryPath() =>
-        EncounterHost.ResolveDutiesDirectory(_pathLayout, _configuration.Mechanics.CustomDutiesDirectory);
+        ResolveDutiesDirectories().UserDir;
 
-    /// <summary>解析当前流程 JSON 目录。</summary>
-    public string? ResolveFlowsDirectoryPath() => ResolveFlowsDirectory();
+    /// <summary>解析当前流程 JSON 目录（优先用户可写目录）。</summary>
+    public string? ResolveFlowsDirectoryPath() => ResolveFlowsDirectories().UserFlowsDir;
 
     /// <summary>按需扫描可用流程文件供 UI 下拉列表使用（不影响正在运行的 <see cref="_catalog"/>）。</summary>
     public IReadOnlyList<DutyFlowDocument> GetAvailableFlows(bool forceReload = false)
@@ -243,17 +247,20 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         if (!forceReload && _previewCatalog.Documents.Count > 0)
             return _previewCatalog.Documents;
 
-        var flowsDir = ResolveFlowsDirectory();
-        if (string.IsNullOrWhiteSpace(flowsDir) || !Directory.Exists(flowsDir))
+        var (bundledFlowsDir, userFlowsDir) = ResolveFlowsDirectories();
+        var hasBundled = !string.IsNullOrWhiteSpace(bundledFlowsDir) && Directory.Exists(bundledFlowsDir);
+        var hasUser = !string.IsNullOrWhiteSpace(userFlowsDir) && Directory.Exists(userFlowsDir);
+        if (!hasBundled && !hasUser)
         {
             _previewCatalog.Clear();
             return [];
         }
 
-        if (string.Equals(_previewCatalog.DirectoryPath, flowsDir, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(_previewCatalog.BundledDirectoryPath, bundledFlowsDir, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(_previewCatalog.UserDirectoryPath, userFlowsDir, StringComparison.OrdinalIgnoreCase))
             _previewCatalog.TryReloadAtomic(out _, keepLastValidOnError: false);
         else
-            _previewCatalog.LoadFromDirectory(flowsDir);
+            _previewCatalog.LoadFromDirectories(bundledFlowsDir, userFlowsDir);
         if (forceReload)
             _visualPreviewScannedTerritoryId = 0u;
         return _previewCatalog.Documents;
@@ -509,19 +516,22 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         var cyclePlan = BuildCyclePlan(runPlan);
         _cycle.UpdatePlan(cyclePlan);
 
-        var flowsDir = ResolveFlowsDirectory();
-        if (string.IsNullOrWhiteSpace(flowsDir) || !Directory.Exists(flowsDir))
+        var (bundledFlowsDir, userFlowsDir) = ResolveFlowsDirectories();
+        var hasBundled = !string.IsNullOrWhiteSpace(bundledFlowsDir) && Directory.Exists(bundledFlowsDir);
+        var hasUser = !string.IsNullOrWhiteSpace(userFlowsDir) && Directory.Exists(userFlowsDir);
+        if (!hasBundled && !hasUser)
         {
-            feedback = $"DutyFlow directory not found: {flowsDir}";
+            feedback = $"DutyFlow directory not found: {userFlowsDir ?? bundledFlowsDir}";
             _lastReloadFeedback = feedback;
             PushTrace(DutyFlowTraceEventKind.Error, feedback);
             return false;
         }
 
         DutyFlowReloadResult reloadResult;
-        if (!string.Equals(_catalog.DirectoryPath, flowsDir, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(_catalog.UserDirectoryPath, userFlowsDir, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(_catalog.BundledDirectoryPath, bundledFlowsDir, StringComparison.OrdinalIgnoreCase))
         {
-            var count = _catalog.LoadFromDirectory(flowsDir);
+            var count = _catalog.LoadFromDirectories(bundledFlowsDir, userFlowsDir);
             reloadResult = new DutyFlowReloadResult(true, count, _catalog.LastErrors.Count, _catalog.LastErrors.ToArray());
         }
         else
@@ -534,8 +544,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             CoreLogger.Warning($"DutyFlow reload issue: {err.FilePath}: {err.Message}");
 
         // 同步刷新 UI 预览目录。
-        if (!string.Equals(_previewCatalog.DirectoryPath, flowsDir, StringComparison.OrdinalIgnoreCase))
-            _previewCatalog.LoadFromDirectory(flowsDir);
+        if (!string.Equals(_previewCatalog.UserDirectoryPath, userFlowsDir, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(_previewCatalog.BundledDirectoryPath, bundledFlowsDir, StringComparison.OrdinalIgnoreCase))
+            _previewCatalog.LoadFromDirectories(bundledFlowsDir, userFlowsDir);
         else
             _previewCatalog.TryReloadAtomic(out _, keepLastValidOnError: true);
 
@@ -736,8 +747,12 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         var saveResult = _recorder.ValidateAndSave(flowsDir, runPlan.EntryMode);
         if (saveResult.Succeeded)
         {
-            if (string.Equals(_catalog.DirectoryPath, flowsDir, StringComparison.OrdinalIgnoreCase))
+            var (bundledFlowsDir, userFlowsDir) = ResolveFlowsDirectories();
+            if (string.Equals(_catalog.UserDirectoryPath, userFlowsDir, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(_catalog.BundledDirectoryPath, bundledFlowsDir, StringComparison.OrdinalIgnoreCase))
                 _catalog.TryReloadAtomic(out _lastReloadResult, keepLastValidOnError: true);
+            else
+                _catalog.LoadFromDirectories(bundledFlowsDir, userFlowsDir);
             GetAvailableFlows(forceReload: true);
             PushTrace(DutyFlowTraceEventKind.Reload, $"Recorded flow saved: {saveResult.FilePath}");
         }
@@ -1282,28 +1297,34 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
 
     private void LoadCatalog()
     {
-        var flowsDir = ResolveFlowsDirectory();
-        if (string.IsNullOrWhiteSpace(flowsDir) || !Directory.Exists(flowsDir))
+        var (bundledFlowsDir, userFlowsDir) = ResolveFlowsDirectories();
+        var hasBundled = !string.IsNullOrWhiteSpace(bundledFlowsDir) && Directory.Exists(bundledFlowsDir);
+        var hasUser = !string.IsNullOrWhiteSpace(userFlowsDir) && Directory.Exists(userFlowsDir);
+        if (!hasBundled && !hasUser)
         {
             _catalog.Clear();
-            CoreLogger.Warning($"DutyFlow data directory not found: {flowsDir}");
+            CoreLogger.Warning($"DutyFlow data directory not found: {userFlowsDir ?? bundledFlowsDir}");
             return;
         }
 
-        _catalog.LoadFromDirectory(flowsDir);
+        _catalog.LoadFromDirectories(bundledFlowsDir, userFlowsDir);
         foreach (var error in _catalog.LastErrors)
             CoreLogger.Warning($"DutyFlow data rejected: {error.FilePath}: {error.Message}");
     }
 
-    private string? ResolveFlowsDirectory()
+    internal (string? BundledFlowsDir, string? UserFlowsDir) ResolveFlowsDirectories()
     {
         var custom = _configuration.DutyFlow.CustomFlowsDirectory;
         if (!string.IsNullOrWhiteSpace(custom))
-            return custom.Trim();
+            return (null, custom.Trim());
 
-        var dutiesDir = EncounterHost.ResolveDutiesDirectory(_pathLayout, _configuration.Mechanics.CustomDutiesDirectory);
-        return string.IsNullOrWhiteSpace(dutiesDir) ? null : Path.Combine(dutiesDir, "flows");
+        var (bundledDutiesDir, userDutiesDir) = ResolveDutiesDirectories();
+        var bundledFlows = string.IsNullOrWhiteSpace(bundledDutiesDir) ? null : Path.Combine(bundledDutiesDir, "flows");
+        var userFlows = string.IsNullOrWhiteSpace(userDutiesDir) ? null : Path.Combine(userDutiesDir, "flows");
+        return (bundledFlows, userFlows);
     }
+
+    private string? ResolveFlowsDirectory() => ResolveFlowsDirectories().UserFlowsDir;
 
     /// <summary>合并帧内敌人与附近可交互物件；战斗帧不含门、钥匙等物件，因此物件仍从交互接口读取。</summary>
     private int CollectNearbyActors()
