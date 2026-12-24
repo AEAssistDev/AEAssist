@@ -38,7 +38,7 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <summary>单帧最多保留的时间回返锚点规约数。</summary>
     public const int MaxTemporalAnchors = 4;
     /// <summary>Maximum engine-owned action IDs tracked for per-ID Layer A suppression.</summary>
-    public const int MaxEngineOwnedActionIds = 128;
+    public const int MaxEngineOwnedActionIds = 256;
     /// <summary>Maximum coupled bands retained per frame.</summary>
     public const int MaxCoupledBands = 8;
     /// <summary>Maximum clone projections retained per frame.</summary>
@@ -216,11 +216,32 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <summary>Seconds until the next knockback impact.</summary>
     public float? NextKnockbackInSec { get; private set; }
 
+    /// <summary>Seconds until the next tank swap hint.</summary>
+    public float? NextTankSwapInSec { get; private set; }
+
+    /// <summary>Seconds until the next interrupt hint.</summary>
+    public float? NextInterruptInSec { get; private set; }
+
+    /// <summary>Seconds until the next enemy dispel hint.</summary>
+    public float? NextDispelInSec { get; private set; }
+
+    /// <summary>Seconds until the next directional parry warning.</summary>
+    public float? NextDirectionalParryInSec { get; private set; }
+
+    /// <summary>Seconds until the next heal check / doom-to-full hint.</summary>
+    public float? NextHealCheckInSec { get; private set; }
+
+    /// <summary>Seconds until the next generic mitigation hint.</summary>
+    public float? NextMitigationInSec { get; private set; }
+
     /// <summary>Bitmask of party slots requiring cleanse/Esuna.</summary>
     public byte ShouldCleanseMask { get; private set; }
 
     /// <summary>Bitmask of party slots targeted by an imminent tank buster.</summary>
     public byte TankBusterPlayersMask { get; private set; }
+
+    /// <summary>Bitmask of party slots targeted by a heal check.</summary>
+    public byte HealCheckPlayersMask { get; private set; }
 
     /// <summary>Latest priority target recommendation emitted this frame.</summary>
     public PriorityTargetSpec? PriorityTarget { get; private set; }
@@ -243,6 +264,34 @@ public sealed class EncounterMechanicSink : IMechanicSink
 
     private float ShiftOptionalTime(float timeSec) =>
         timeSec > 0f && float.IsFinite(timeSec) ? timeSec + _timeOffsetSec : timeSec;
+
+    /// <inheritdoc />
+    public void RegisterOwnedActionId(uint actionId) => RegisterEngineOwnedActionId(actionId);
+
+    /// <inheritdoc />
+    public void RegisterOwnedHeadmarkerId(uint headmarkerId) => RegisterEngineOwnedHeadmarkerId(headmarkerId);
+
+    /// <inheritdoc />
+    public void SubmitLineOfSightShelter(in LineOfSightShelterSpec spec)
+    {
+        if (_hazardCount >= _hazards.Length)
+            return;
+
+        var prim = spec.ToHazardPrimitive();
+        if (_timeOffsetSec != 0f)
+        {
+            prim = prim with
+            {
+                StartSec = ShiftTime(prim.StartSec),
+                EndSec = ShiftTime(prim.EndSec),
+                MotionRefSec = prim.IsMovingOrRotating ? ShiftTime(prim.MotionRefSec) : prim.MotionRefSec
+            };
+        }
+
+        _hazards[_hazardCount] = prim;
+        _hazardMeta[_hazardCount] = new HazardMetadata(0u, spec.Id, _activeSource);
+        _hazardCount++;
+    }
 
     /// <summary>Registers a non-zero encounter-owned ActionId for per-ID suppression in Layer A sensing.</summary>
     public void RegisterEngineOwnedActionId(uint actionId)
@@ -396,8 +445,15 @@ public sealed class EncounterMechanicSink : IMechanicSink
         NextRaidwideInSec = null;
         NextTankBusterInSec = null;
         NextKnockbackInSec = null;
+        NextTankSwapInSec = null;
+        NextInterruptInSec = null;
+        NextDispelInSec = null;
+        NextDirectionalParryInSec = null;
+        NextHealCheckInSec = null;
+        NextMitigationInSec = null;
         ShouldCleanseMask = 0;
         TankBusterPlayersMask = 0;
+        HealCheckPlayersMask = 0;
         PriorityTarget = null;
     }
 
@@ -749,9 +805,8 @@ public sealed class EncounterMechanicSink : IMechanicSink
                 UpdateStillnessWindow(WorldSpecialMode.Pyretic, shifted.StartSec, shifted.EndSec, shifted.TargetPartyMask);
                 break;
             case KinematicsKind.Freezing:
+                // 冻结/冰花要求判定时持续移动，绝不误接入 StillnessWindow 或 SuppressActions。
                 ImminentSpecialMode = WorldSpecialMode.Freezing;
-                SuppressActions = true;
-                UpdateStillnessWindow(WorldSpecialMode.Freezing, shifted.StartSec, shifted.EndSec, shifted.TargetPartyMask);
                 break;
             case KinematicsKind.Acceleration:
                 if (ImminentSpecialMode == WorldSpecialMode.None)
@@ -791,7 +846,7 @@ public sealed class EncounterMechanicSink : IMechanicSink
             return;
         }
 
-        var mergedMode = StillnessWindow.Mode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing
+        var mergedMode = StillnessWindow.Mode == WorldSpecialMode.Pyretic
             ? StillnessWindow.Mode
             : mode;
         StillnessWindow = new StillnessWindowSpec
@@ -847,6 +902,25 @@ public sealed class EncounterMechanicSink : IMechanicSink
                 break;
             case CombatHintKind.Cleanse:
                 ShouldCleanseMask |= (byte)(hint.TargetPartyMask.Bits & 0xFFu);
+                break;
+            case CombatHintKind.TankSwap:
+                NextTankSwapInSec = MinPositive(NextTankSwapInSec, triggerAtSec - _nowSec);
+                break;
+            case CombatHintKind.Interrupt:
+                NextInterruptInSec = MinPositive(NextInterruptInSec, triggerAtSec - _nowSec);
+                break;
+            case CombatHintKind.Dispel:
+                NextDispelInSec = MinPositive(NextDispelInSec, triggerAtSec - _nowSec);
+                break;
+            case CombatHintKind.DirectionalParry:
+                NextDirectionalParryInSec = MinPositive(NextDirectionalParryInSec, triggerAtSec - _nowSec);
+                break;
+            case CombatHintKind.HealCheck:
+                NextHealCheckInSec = MinPositive(NextHealCheckInSec, triggerAtSec - _nowSec);
+                HealCheckPlayersMask |= (byte)(hint.TargetPartyMask.Bits & 0xFFu);
+                break;
+            case CombatHintKind.Mitigation:
+                NextMitigationInSec = MinPositive(NextMitigationInSec, triggerAtSec - _nowSec);
                 break;
         }
     }

@@ -430,17 +430,16 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             _lastStageId = curStageId;
         }
 
-        // 2. Sense automatic hazards with per-ID suppression for engine-owned ActionIds and Headmarkers
-        // (non-engine-owned generic hazards remain sensed when a declarative engine is active).
+        // 2. Sense automatic hazards with per-ID suppression for script-owned ActionIds and Headmarkers
+        // (unhandled generic casts/headmarkers/tethers/map effects remain active).
         var engineOwnedIds = _sink.EngineOwnedActionIds;
         var engineOwnedHeadmarkers = _sink.EngineOwnedHeadmarkerIds;
-        var suppressAllGeneric = hasEncounterEngine && engineOwnedIds.IsEmpty && _encounterHost.IsCustomScriptActive;
         var sensedCount = _hazardSensor.SenseHazards(
             in frame,
             _sensedHazards,
             _sensedHazardMeta,
             nowSec,
-            suppressGenericEventHazards: suppressAllGeneric,
+            suppressGenericEventHazards: false,
             engineOwnedActionIds: engineOwnedIds,
             engineOwnedHeadmarkerIds: engineOwnedHeadmarkers);
 
@@ -607,10 +606,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         if (goal.DeadlineSec > 0f && float.IsFinite(goal.DeadlineSec))
             goalDeadlineSec = float.IsFinite(goalDeadlineSec) ? MathF.Min(goalDeadlineSec, goal.DeadlineSec) : goal.DeadlineSec;
 
-        var futureHazardCount = _encounterHost.CollectDeferredSequenceHazards(
-            nowSec,
-            TacticalPipelineKernel.DefaultLookaheadHorizonSec,
-            _futureHazards);
+        var futureHazardCount = 0;
 
         // 6. Build ally poses (with real PartyPosition & smoothed velocity), read turret guidance, and solve avoidance.
         var allyCount = FillAllyPoses(in frame, in partyRoster, _allyPoses);
@@ -1022,7 +1018,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         {
             if (stillnessEnforced)
             {
-                // M-05: 静止/热病/冻结/加速度炸弹窗内强制锁停移动并占锁保护，绝不穿透给 MacroNavex/CombatPositioning。
+                // M-05: 静止/热病/加速度炸弹窗内强制锁停移动并占锁保护，绝不穿透给 MacroNavex/CombatPositioning。
                 LatestMicroRequest = new MicroMovementRequest(
                     IsActive: false,
                     HasActiveHazard: true,
@@ -1032,6 +1028,28 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
                     IsTurretMode: isTurretMode,
                     AllowEmergencyBreak: false,
                     HoldPosition: true,
+                    PreferFacingOverMove: preferFacingOverMove);
+            }
+            else if (_sink.ImminentSpecialMode == WorldSpecialMode.Freezing
+                && !result.NeedsMove
+                && TryPickContinuousMoveTarget(
+                    in domain,
+                    activeHazards,
+                    playerXZ,
+                    nowSec,
+                    settings.Coop.SafetyMarginYalms,
+                    out var freezeMoveTarget))
+            {
+                // 冻结/冰花要求判定时持续移动：安全范围内小步连续巡航，绝不原地站定。
+                LatestMicroRequest = new MicroMovementRequest(
+                    IsActive: true,
+                    HasActiveHazard: true,
+                    TargetPoint3D: new Vector3(freezeMoveTarget.X, playerPos3D.Y, freezeMoveTarget.Y),
+                    LockedFacingRad: effectiveLockedFacingRad,
+                    AllowMoveWhileCasting: true,
+                    IsTurretMode: isTurretMode,
+                    AllowEmergencyBreak: false,
+                    HoldPosition: false,
                     PreferFacingOverMove: preferFacingOverMove);
             }
             else if (takeoverActive && actuationOut.RequestStopMove)
@@ -1099,8 +1117,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             var effectiveSpecialMode = stillnessEnforced && effectiveStillness.Mode != WorldSpecialMode.None
                 ? effectiveStillness.Mode
                 : _sink.ImminentSpecialMode;
+            // Freezing 要求持续移动而非冻结原地，故绝不加入 movementProhibited。
             var movementProhibited = stillnessEnforced
-                || effectiveSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing;
+                || effectiveSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
             var wouldMissSprintDeadline = float.IsFinite(result.TimeUntilMandatoryMoveSec)
                 && result.TimeUntilMandatoryMoveSec >= 0f
                 && (result.RequiredMoveDistanceYalms / SprintMoveSpeedYalmsPerSec) > result.TimeUntilMandatoryMoveSec;
@@ -1171,7 +1190,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
                 ShouldCleanseMask = _sink.ShouldCleanseMask,
                 TankBusterPlayersMask = _sink.TankBusterPlayersMask,
                 SuppressActions = _sink.SuppressActions
-                    || (stillnessEnforced && effectiveSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing),
+                    || (stillnessEnforced && effectiveSpecialMode == WorldSpecialMode.Pyretic),
                 SuppressTargetFacingActions = facingPreLockActive,
                 ImminentSpecialMode = effectiveSpecialMode,
                 ForbiddenDirectionsActive = facingPreLockActive || _sink.ForbiddenDirectionsActive,
@@ -1221,7 +1240,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
         LastPlayerThoughtSafe = !result.NeedsMove && result.Tier != SolveTier.Unavoidable;
         var hitHint = $"tier={result.Tier},mode={modeTag}";
-        _unplannedHits.ObserveFrame(in frame, LastPlayerThoughtSafe, hitHint);
+        _unplannedHits.ObserveFrame(in frame, LastPlayerThoughtSafe, hitHint, isUnavoidable: result.Tier == SolveTier.Unavoidable);
 
         // 8. Publish shared double-buffered snapshot for 2D radar and/or 3D scene guides.
         var needVisual = settings.Radar.Enabled || (settings.Enabled && settings.Radar.ShowWorld3DOverlay);
@@ -1284,6 +1303,40 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         DeactivateAndRelease();
         _encounterHost.Dispose();
         _solveDispatcher.Dispose();
+    }
+
+    private static bool TryPickContinuousMoveTarget(
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> activeHazards,
+        Vector2 playerXZ,
+        float nowSec,
+        float safetyMargin,
+        out Vector2 targetXZ)
+    {
+        // 每 0.35 秒切换一个正交安全小步方向，确保判定窗口内始终保持移动。
+        const float StepYalms = 1.2f;
+        var baseIdx = ((int)MathF.Floor(nowSec / 0.35f)) & 3;
+        for (var i = 0; i < 4; i++)
+        {
+            var dirIdx = (baseIdx + i) & 3;
+            var offset = dirIdx switch
+            {
+                0 => new Vector2(StepYalms, 0f),
+                1 => new Vector2(0f, StepYalms),
+                2 => new Vector2(-StepYalms, 0f),
+                _ => new Vector2(0f, -StepYalms)
+            };
+            var cand = playerXZ + offset;
+            if (domain.ContainsWalkable(cand, nowSec)
+                && !IsPointInsideAnyHazard(activeHazards, cand, nowSec, safetyMargin))
+            {
+                targetXZ = cand;
+                return true;
+            }
+        }
+
+        targetXZ = playerXZ;
+        return false;
     }
 
     internal static bool ShouldTakeOverMovement(
