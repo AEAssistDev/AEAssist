@@ -322,7 +322,16 @@ public sealed class EncounterWorldTracker
             {
                 var caster = ResolveActorOrStub(ev.ActorObjectId, in playerActor, actorCount, partyCount);
                 var locXZ = ev.EffectPositionYalms is { } ep ? new System.Numerics.Vector2(ep.X, ep.Z) : caster.PosXZ;
-                var cast = new ActorCastInfo { ActionId = ev.ActionId, TargetEntityId = ev.TargetObjectId ?? 0UL, LocationXZ = locXZ, RotationRad = caster.FacingRad, StartSec = evSec, EndSec = evSec };
+                var cast = new ActorCastInfo
+                {
+                    ActionId = ev.ActionId,
+                    TargetEntityId = ev.TargetObjectId ?? 0UL,
+                    LocationXZ = locXZ,
+                    HasLocation = ev.EffectPositionYalms.HasValue,
+                    RotationRad = caster.FacingRad,
+                    StartSec = evSec,
+                    EndSec = evSec
+                };
                 module.DispatchEventCast(in caster, in cast, evSec);
                 break;
             }

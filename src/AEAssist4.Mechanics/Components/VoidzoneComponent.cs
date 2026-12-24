@@ -33,6 +33,8 @@ public sealed class VoidzoneComponent : EncounterComponent
     /// <inheritdoc />
     public override void OnActorEState(in EncounterActor actor, ushort state, float nowSec) => _inner.OnActorEState(in actor, state, nowSec);
     /// <inheritdoc />
+    public override void OnActorEventStateChanged(in EncounterActor actor, byte oldState, byte newState, float nowSec) => _inner.OnActorEventStateChanged(in actor, oldState, newState, nowSec);
+    /// <inheritdoc />
     public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec) => _inner.OnEventCast(in caster, in cast, nowSec);
     /// <inheritdoc />
     public override void Update(in EncounterWorldView world) => _inner.Update(in world);
