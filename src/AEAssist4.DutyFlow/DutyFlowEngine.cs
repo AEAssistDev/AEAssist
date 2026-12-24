@@ -176,9 +176,9 @@ public sealed class DutyFlowEngine
 
     private bool _usingRecoveryShortcut;
     private ulong _recoveryShortcutObjectId;
-    private uint _recoveryShortcutDataId;
     private Vector3 _recoveryShortcutStartPos;
     private float _recoveryShortcutStartSec = float.NegativeInfinity;
+    private float _recoveryShortcutBusyStartSec = float.NegativeInfinity;
     private float _recoveryShortcutLastTickSec = float.NegativeInfinity;
     private bool _recoveryShortcutSubmitted;
     private bool _recoveryShortcutApproached;
@@ -230,6 +230,10 @@ public sealed class DutyFlowEngine
     private uint _scriptLastCompletedInteractDataId;
     private int _scriptCompletedInteractCount;
     private uint _scriptActiveTargetDataId;
+    private ulong _scriptActiveTargetGameObjectId;
+    private int _scriptSkipCount;
+    private float _lastPauseTickSec = float.NegativeInfinity;
+    private float _nextReviveAttemptSec = float.NegativeInfinity;
 
     private bool _lastCombatActive;
     private bool _lastSuspendAutoTarget;
@@ -415,6 +419,7 @@ public sealed class DutyFlowEngine
             return false;
         }
 
+        ResetActiveScripts();
         ResetPerNodeState();
         _emittedMoveRequestLastTick = false;
         _nodeIndex = nodeIndex;
@@ -485,7 +490,13 @@ public sealed class DutyFlowEngine
             ]);
         }
 
-        var mergedDefeated = new HashSet<uint>(_defeatedBossDataIds);
+        var isTerritoryChange = _document is not null && _document.TerritoryId != document.TerritoryId;
+        var mergedDefeated = new HashSet<uint>();
+        if (!isTerritoryChange)
+        {
+            foreach (var id in _defeatedBossDataIds)
+                mergedDefeated.Add(id);
+        }
         if (externalDefeatedBossIds is not null)
         {
             foreach (var id in externalDefeatedBossIds)
@@ -493,6 +504,13 @@ public sealed class DutyFlowEngine
                 if (id != 0u)
                     mergedDefeated.Add(id);
             }
+        }
+
+        if (isTerritoryChange)
+        {
+            _completedNodeIds.Clear();
+            ClearActiveScripts();
+            _scriptSkipCount = 0;
         }
 
         _document = document;
@@ -637,7 +655,7 @@ public sealed class DutyFlowEngine
     /// <summary>按帧被动推进单一状态机。</summary>
     public DutyFlowStepResult Tick(in DutyFlowContext ctx)
     {
-        if (_isPaused)
+        if (_isPaused || !float.IsFinite(ctx.NowSec))
         {
             _emittedMoveRequestLastTick = false;
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
@@ -670,19 +688,20 @@ public sealed class DutyFlowEngine
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
 
-        // 开场屏障尚未解除，或团灭后等待重新开始：保留当前节点，清空战斗进度，等副本再次开始。
+        // 开场屏障尚未解除，或团灭后等待重新开始：保留当前节点，清空战斗进度与脚本状态，等副本再次开始。
         if (ctx.InDuty && !ctx.IsDutyStarted)
         {
             _emittedMoveRequestLastTick = false;
             if (ctx.IsDead)
                 _recoveringFromDeath = true;
             ResetRecoveryShortcutState();
+            ResetActiveScripts();
             ResetPerNodeState();
             ApplyCombatState(active: false, suspendAutoTarget: false);
             _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
             SetState(DutyFlowState.WaitingTransition);
             if (ctx.IsDead && ctx.IsRevivePromptOpen)
-                _port.TryConfirmRevive();
+                TryConfirmReviveThrottled(ctx.NowSec);
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
 
@@ -693,17 +712,24 @@ public sealed class DutyFlowEngine
             return recoveryResult;
         }
 
-        // 过场或切图读条期间暂停看门狗与移动请求（转场节点自身在 WaitingTransition 中继续检测）。
-        if ((ctx.IsCutscene || ctx.IsBetweenAreas) && _state != DutyFlowState.WaitingTransition)
+        // 过场或切图读条期间暂停看门狗、移动请求与全部非转场等待计时（转场节点自身在 WaitingTransition 中继续检测）。
+        if (ctx.IsCutscene || ctx.IsBetweenAreas)
         {
-            _emittedMoveRequestLastTick = false;
-            if (ctx.IsBetweenAreas)
-                _sawBetweenAreasOnNode = true;
-            if (!float.IsNegativeInfinity(_interactBusyStartSec) && !float.IsNegativeInfinity(_lastInteractBusyTickSec) && float.IsFinite(ctx.NowSec))
-                _interactBusyStartSec += MathF.Max(0f, ctx.NowSec - _lastInteractBusyTickSec);
-            _lastInteractBusyTickSec = ctx.NowSec;
-            _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
-            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+            if (_state != DutyFlowState.WaitingTransition)
+            {
+                _emittedMoveRequestLastTick = false;
+                if (ctx.IsBetweenAreas)
+                    _sawBetweenAreasOnNode = true;
+                if (!float.IsNegativeInfinity(_lastPauseTickSec))
+                    ShiftTimers(MathF.Max(0f, ctx.NowSec - _lastPauseTickSec));
+                _lastPauseTickSec = ctx.NowSec;
+                _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+            }
+        }
+        else
+        {
+            _lastPauseTickSec = float.NegativeInfinity;
         }
 
         if (ctx.IsBetweenAreas)
@@ -1266,8 +1292,8 @@ public sealed class DutyFlowEngine
             var busyLimit = MathF.Max(node.InteractTimeoutSec, InteractBusyTimeoutMinSec);
             if ((ctx.NowSec - _interactBusyStartSec) >= busyLimit)
             {
-                if (node.InteractableKind == DutyInteractableKind.Chest)
-                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Chest interaction stayed busy for {busyLimit:F1}s");
+                if (IsOptionalInteractable(node))
+                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) stayed busy for {busyLimit:F1}s");
 
                 return Fail(
                     DutyFlowFailureReason.InteractTimeout,
@@ -1359,14 +1385,23 @@ public sealed class DutyFlowEngine
 
         if (confirmRes.IsFailed)
         {
-            var reason = confirmRes.Reason.Contains("unavailable", StringComparison.OrdinalIgnoreCase)
+            var unavailable = confirmRes.Reason.Contains("unavailable", StringComparison.OrdinalIgnoreCase);
+            if (!unavailable && !beginTransitionOnConfirm && IsOptionalInteractable(node))
+                return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) SelectYesno failed: {confirmRes.Reason}");
+
+            var reason = unavailable
                 ? DutyFlowFailureReason.YesNoHandlerUnavailable
                 : DutyFlowFailureReason.YesNoConfirmFailed;
             return Fail(reason, confirmRes.Reason, abortDuty: false);
         }
 
         if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
+        {
+            if (!beginTransitionOnConfirm && IsOptionalInteractable(node))
+                return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) SelectYesno confirmation timed out");
+
             return Fail(DutyFlowFailureReason.InteractTimeout, "Timed out waiting for SelectYesno confirmation.", abortDuty: false);
+        }
 
         // 视线受阻或读条被打断时确认框不会出现，隔一段时间重新交互。
         if (ctx.IsPlayerBusy || ctx.IsYesNoOpen)
@@ -1454,7 +1489,8 @@ public sealed class DutyFlowEngine
                     in ctx,
                     anchorPos,
                     node.ToleranceYalms * StopDistanceFactor,
-                    requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+                    requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                    bypassNavmesh: node.BypassNavmesh);
             }
 
             _arrivedAtNode = true;
@@ -1518,6 +1554,13 @@ public sealed class DutyFlowEngine
 
             case DutyFlowScriptCommandKind.MoveTo:
             {
+                if (!float.IsFinite(res.TargetPosition.X)
+                    || !float.IsFinite(res.TargetPosition.Y)
+                    || !float.IsFinite(res.TargetPosition.Z))
+                {
+                    return Fail(DutyFlowFailureReason.ScriptFailed, "Script MoveTo target position contains NaN or Infinity.", abortDuty: false);
+                }
+
                 ApplyCombatState(active: res.AllowCombat, suspendAutoTarget: !res.AllowCombat);
                 SetState(DutyFlowState.RunningNode);
                 var stopDist = float.IsFinite(res.StopDistanceYalms)
@@ -1546,6 +1589,16 @@ public sealed class DutyFlowEngine
                         abortDuty: false);
                 }
 
+                var maxSkips = Math.Max(8, _document!.Nodes.Count * 2);
+                if (_scriptSkipCount >= maxSkips)
+                {
+                    return Fail(
+                        DutyFlowFailureReason.ScriptFailed,
+                        $"Script SkipTo exceeded hop budget ({maxSkips}); possible cycle targeting '{res.SkipToNodeId}'.",
+                        abortDuty: false);
+                }
+
+                _scriptSkipCount++;
                 _completedNodeIds.Add(node.Id);
                 ResetPerNodeState();
                 if (_lastSuspendAutoTarget)
@@ -1569,10 +1622,12 @@ public sealed class DutyFlowEngine
         DutyFlowNode node,
         in DutyFlowScriptResult res)
     {
-        if (_scriptActiveTargetDataId != res.TargetDataId)
+        if (_scriptActiveTargetDataId != res.TargetDataId
+            || _scriptActiveTargetGameObjectId != res.TargetGameObjectId)
         {
             ResetScriptInteractState();
             _scriptActiveTargetDataId = res.TargetDataId;
+            _scriptActiveTargetGameObjectId = res.TargetGameObjectId;
         }
 
         ApplyCombatState(active: res.AllowCombat, suspendAutoTarget: !res.AllowCombat);
@@ -1618,21 +1673,25 @@ public sealed class DutyFlowEngine
         if (!IsWithin(ctx.PlayerPosition, targetPos, maxInteractDist))
         {
             _interactApproached = true;
+            _interactSettled = false;
             _interactSettleUntilSec = float.NegativeInfinity;
             SetState(DutyFlowState.RunningNode);
             return IssueMoveWithWatchdog(
                 in ctx,
                 targetPos,
                 maxInteractDist * 0.75f,
-                requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+                requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                forceJump: res.ShouldJump,
+                bypassNavmesh: res.BypassNavmesh || node.BypassNavmesh);
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
 
-        // 走入交互距离后的首帧先停步静置 0.25s，防止残余惯性打断短读条交互。
-        if (_interactApproached)
+        // 走入交互距离或上一帧刚结束宏观移动后的首帧先停步静置 0.25s，防止残余惯性打断短读条交互。
+        if (!_interactSettled && (_interactApproached || ctx.WasMacroMovingLastFrame || _emittedMoveRequestLastTick))
         {
             _interactApproached = false;
+            _interactSettled = true;
             _interactSettleUntilSec = ctx.NowSec + InteractStopSettleSec;
             SetState(DutyFlowState.Interacting);
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
@@ -1717,10 +1776,26 @@ public sealed class DutyFlowEngine
 
         if (ctx.IsPlayerBusy)
         {
+            if (float.IsNegativeInfinity(_interactBusyStartSec))
+                _interactBusyStartSec = ctx.NowSec;
+            _lastInteractBusyTickSec = ctx.NowSec;
+
+            var busyLimit = MathF.Max(node.InteractTimeoutSec, InteractBusyTimeoutMinSec);
+            if ((ctx.NowSec - _interactBusyStartSec) >= busyLimit)
+            {
+                return Fail(
+                    DutyFlowFailureReason.InteractTimeout,
+                    $"Script interaction with GameObjectId={_activeInteractGameObjectId} remained busy for {busyLimit:F1}s without completing.",
+                    abortDuty: false);
+            }
+
             _lastInteractAttemptSec = ctx.NowSec;
             _interactStartSec = ctx.NowSec;
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
+
+        _interactBusyStartSec = float.NegativeInfinity;
+        _lastInteractBusyTickSec = float.NegativeInfinity;
 
         if (!TryFindActor(in ctx, _activeInteractGameObjectId, out var target) || !target.IsInteractable)
         {
@@ -1815,12 +1890,16 @@ public sealed class DutyFlowEngine
         _activeInteractDataId = 0u;
         _interactSubmitted = false;
         _interactApproached = false;
+        _interactSettled = false;
         _interactSettleUntilSec = float.NegativeInfinity;
         _awaitingYesNoConfirm = false;
         _nextDialogStepSec = float.NegativeInfinity;
         _interactStartSec = float.NegativeInfinity;
+        _interactBusyStartSec = float.NegativeInfinity;
+        _lastInteractBusyTickSec = float.NegativeInfinity;
         _lastInteractAttemptSec = float.NegativeInfinity;
         _scriptActiveTargetDataId = 0u;
+        _scriptActiveTargetGameObjectId = 0UL;
     }
 
     private DutyFlowStepResult ExecuteBossArena(in DutyFlowContext ctx, DutyFlowNode node)
@@ -1900,7 +1979,7 @@ public sealed class DutyFlowEngine
                 ApplyCombatState(active: true, suspendAutoTarget: false);
                 SetState(DutyFlowState.RunningNode);
                 var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, engagePos);
-                return IssueMoveWithWatchdog(in ctx, engagePos, Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f), requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+                return IssueMoveWithWatchdog(in ctx, engagePos, Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f), requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms, bypassNavmesh: node.BypassNavmesh);
             }
 
             _arrivedAtNode = true;
@@ -1938,12 +2017,13 @@ public sealed class DutyFlowEngine
             if (float.IsNegativeInfinity(_waitStartSec))
                 _waitStartSec = ctx.NowSec;
 
-            if ((ctx.NowSec - _waitStartSec) < node.WaitTimeoutSec)
-            {
-                ApplyCombatState(active: false, suspendAutoTarget: true);
-                SetState(DutyFlowState.WaitingTransition);
+            ApplyCombatState(active: false, suspendAutoTarget: true);
+            SetState(DutyFlowState.WaitingTransition);
+            if (PauseWaitTimerIfLoadingOrCutscene(in ctx))
                 return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
-            }
+
+            if ((ctx.NowSec - _waitStartSec) < node.WaitTimeoutSec)
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
 
         if (float.IsNegativeInfinity(_engageWaitStartSec))
@@ -2139,7 +2219,7 @@ public sealed class DutyFlowEngine
                 ApplyCombatState(active: false, suspendAutoTarget: true);
                 SetState(DutyFlowState.RunningNode);
                 var wpDistSq = HorizontalDistanceSquared(ctx.PlayerPosition, wp);
-                return IssueMoveWithWatchdog(in ctx, wp, Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f), requestSprint: wpDistSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+                return IssueMoveWithWatchdog(in ctx, wp, Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f), requestSprint: wpDistSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms, bypassNavmesh: node.BypassNavmesh);
             }
         }
 
@@ -2416,13 +2496,35 @@ public sealed class DutyFlowEngine
                     DirectMoveDirectionXZ: heading);
                 return BuildResult(directMove, default, shouldAbort: false);
             }
+
+            // 起点与目标重合（例如跳转/恢复直接落在节点上）时退回绕过导航的轻推移动，避免无声卡在原地。
+            var fallbackTarget = ComputeWalkThroughNudgeTarget(node, ctx.PlayerPosition, elapsed);
+            var fallbackDirXZ = new Vector2(fallbackTarget.X - ctx.PlayerPosition.X, fallbackTarget.Z - ctx.PlayerPosition.Z);
+            var fallbackHeading = fallbackDirXZ.LengthSquared() > 1e-4f ? Vector2.Normalize(fallbackDirXZ) : Vector2.Zero;
+            return IssueMoveWithWatchdog(
+                in ctx,
+                fallbackTarget,
+                stopDist: 0.15f,
+                requestSprint: false,
+                bypassNavmesh: true,
+                directMoveDirectionXZ: fallbackHeading);
         }
 
         // 无 DataId 步行踩点转场若到位后超过 3 秒仍未进入过图读条，不再静止干等超时，重新贴近节点坐标并交替微步轻推。
         if (node.DataId == 0u && !node.UseReturnSpell && elapsed >= WalkThroughTransitionNudgeDelaySec)
         {
             var nudgeTarget = ComputeWalkThroughNudgeTarget(node, ctx.PlayerPosition, elapsed);
-            return IssueMoveWithWatchdog(in ctx, nudgeTarget, stopDist: 0.15f, requestSprint: false);
+            var nudgeDirXZ = new Vector2(nudgeTarget.X - ctx.PlayerPosition.X, nudgeTarget.Z - ctx.PlayerPosition.Z);
+            var nudgeHeading = node.BypassNavmesh && nudgeDirXZ.LengthSquared() > 1e-4f
+                ? Vector2.Normalize(nudgeDirXZ)
+                : Vector2.Zero;
+            return IssueMoveWithWatchdog(
+                in ctx,
+                nudgeTarget,
+                stopDist: 0.15f,
+                requestSprint: false,
+                bypassNavmesh: node.BypassNavmesh,
+                directMoveDirectionXZ: nudgeHeading);
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
@@ -2525,7 +2627,7 @@ public sealed class DutyFlowEngine
         if (!_arrivedAtNode && !IsWithin(ctx.PlayerPosition, pos, node.ToleranceYalms))
         {
             SetState(DutyFlowState.RunningNode);
-            return IssueMoveWithWatchdog(in ctx, pos, node.ToleranceYalms * StopDistanceFactor, requestSprint: false);
+            return IssueMoveWithWatchdog(in ctx, pos, node.ToleranceYalms * StopDistanceFactor, requestSprint: false, bypassNavmesh: node.BypassNavmesh);
         }
 
         if (!_arrivedAtNode)
@@ -2539,13 +2641,19 @@ public sealed class DutyFlowEngine
         SetState(DutyFlowState.WaitingTransition);
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
 
+        if (PauseWaitTimerIfLoadingOrCutscene(in ctx))
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+
+        if (_waitStartTerritoryId == 0u && ctx.TerritoryId != 0u)
+            _waitStartTerritoryId = ctx.TerritoryId;
+
         var elapsed = ctx.NowSec - _waitStartSec;
         var satisfied = node.WaitCondition switch
         {
             DutyFlowWaitCondition.None => elapsed >= node.WaitTimeoutSec,
             DutyFlowWaitCondition.PartyGathered => ArePartyMembersWithin(in ctx, node.WaitThreshold > 0f ? node.WaitThreshold : node.PartyGatherDistanceYalms),
             DutyFlowWaitCondition.OutOfCombat => !ctx.InCombat,
-            DutyFlowWaitCondition.AreaChanged => ctx.TerritoryId != _waitStartTerritoryId && !ctx.IsBetweenAreas,
+            DutyFlowWaitCondition.AreaChanged => ctx.TerritoryId != 0u && _waitStartTerritoryId != 0u && ctx.TerritoryId != _waitStartTerritoryId && !ctx.IsBetweenAreas,
             DutyFlowWaitCondition.HealerMp => !TryGetHealer(in ctx, out var h) || h.MpRatio >= node.WaitThreshold,
             DutyFlowWaitCondition.DutyStarted => ctx.IsDutyStarted,
             DutyFlowWaitCondition.ManualSignal => ctx.ManualWaitSignal,
@@ -2577,12 +2685,14 @@ public sealed class DutyFlowEngine
             _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
 
             if (ctx.IsRevivePromptOpen)
-                _port.TryConfirmRevive();
+                TryConfirmReviveThrottled(ctx.NowSec);
 
             SetState(DutyFlowState.WaitingTransition);
             result = BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
             return true;
         }
+
+        _nextReviveAttemptSec = float.NegativeInfinity;
 
         if (!_recoveringFromDeath)
         {
@@ -2619,9 +2729,9 @@ public sealed class DutyFlowEngine
             {
                 _usingRecoveryShortcut = true;
                 _recoveryShortcutObjectId = shortcutActor.GameObjectId;
-                _recoveryShortcutDataId = shortcutActor.DataId;
                 _recoveryShortcutStartPos = ctx.PlayerPosition;
                 _recoveryShortcutStartSec = ctx.NowSec;
+                _recoveryShortcutBusyStartSec = float.NegativeInfinity;
                 _recoveryShortcutLastTickSec = ctx.NowSec;
                 return ExecuteRecoveryShortcut(in ctx, out result);
             }
@@ -2659,8 +2769,27 @@ public sealed class DutyFlowEngine
             return true;
         }
 
-        if (ctx.IsPlayerBusy && !float.IsNegativeInfinity(_recoveryShortcutLastTickSec) && float.IsFinite(ctx.NowSec))
-            _recoveryShortcutStartSec += MathF.Max(0f, ctx.NowSec - _recoveryShortcutLastTickSec);
+        if (ctx.IsPlayerBusy)
+        {
+            if (float.IsNegativeInfinity(_recoveryShortcutBusyStartSec))
+                _recoveryShortcutBusyStartSec = ctx.NowSec;
+
+            var busyLimit = MathF.Max(RecoveryShortcutTimeoutSec, InteractBusyTimeoutMinSec);
+            if ((ctx.NowSec - _recoveryShortcutBusyStartSec) >= busyLimit)
+            {
+                ResetRecoveryShortcutState();
+                ReanchorAfterDeath(ctx.PlayerPosition, ctx.NowSec);
+                result = default;
+                return false;
+            }
+
+            if (!float.IsNegativeInfinity(_recoveryShortcutLastTickSec) && float.IsFinite(ctx.NowSec))
+                _recoveryShortcutStartSec += MathF.Max(0f, ctx.NowSec - _recoveryShortcutLastTickSec);
+        }
+        else
+        {
+            _recoveryShortcutBusyStartSec = float.NegativeInfinity;
+        }
 
         _recoveryShortcutLastTickSec = ctx.NowSec;
 
@@ -3019,12 +3148,49 @@ public sealed class DutyFlowEngine
         _emittedMoveRequestLastTick = false;
         _defeatedBossDataIds.Clear();
         _completedNodeIds.Clear();
-        foreach (var script in _activeScripts.Values)
-            script.Reset();
-        _activeScripts.Clear();
+        ClearActiveScripts();
+        _scriptSkipCount = 0;
+        _lastPauseTickSec = float.NegativeInfinity;
+        _nextReviveAttemptSec = float.NegativeInfinity;
         ResetRecoveryShortcutState();
         ResetPerNodeState();
         _watchdog.Clear();
+    }
+
+    private void ResetActiveScripts()
+    {
+        foreach (var script in _activeScripts.Values)
+            script.Reset();
+    }
+
+    private void ClearActiveScripts()
+    {
+        ResetActiveScripts();
+        _activeScripts.Clear();
+    }
+
+    private bool PauseWaitTimerIfLoadingOrCutscene(in DutyFlowContext ctx)
+    {
+        if (ctx.IsBetweenAreas || ctx.IsCutscene)
+        {
+            if (!float.IsNegativeInfinity(_lastPauseTickSec))
+                Shift(ref _waitStartSec, MathF.Max(0f, ctx.NowSec - _lastPauseTickSec));
+            _lastPauseTickSec = ctx.NowSec;
+            _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+            return true;
+        }
+
+        _lastPauseTickSec = float.NegativeInfinity;
+        return false;
+    }
+
+    private void TryConfirmReviveThrottled(float nowSec)
+    {
+        if (!float.IsNegativeInfinity(_nextReviveAttemptSec) && nowSec < _nextReviveAttemptSec)
+            return;
+
+        _nextReviveAttemptSec = nowSec + DialogStepIntervalSec;
+        _port.TryConfirmRevive();
     }
 
     /// <summary>
@@ -3037,6 +3203,7 @@ public sealed class DutyFlowEngine
         var hasKnownBossId = (_document is not null && (uint)_nodeIndex < (uint)_document.Nodes.Count && _document.Nodes[_nodeIndex].PrimaryBossDataId != 0u)
             || preservedBossId != 0u;
         var keepEngaged = _bossEngaged && hasKnownBossId;
+        ResetActiveScripts();
         ResetPerNodeState();
         _bossEngaged = keepEngaged;
         if (keepEngaged)
@@ -3047,9 +3214,9 @@ public sealed class DutyFlowEngine
     {
         _usingRecoveryShortcut = false;
         _recoveryShortcutObjectId = 0UL;
-        _recoveryShortcutDataId = 0u;
         _recoveryShortcutStartPos = Vector3.Zero;
         _recoveryShortcutStartSec = float.NegativeInfinity;
+        _recoveryShortcutBusyStartSec = float.NegativeInfinity;
         _recoveryShortcutLastTickSec = float.NegativeInfinity;
         _recoveryShortcutSubmitted = false;
         _recoveryShortcutApproached = false;
@@ -3110,6 +3277,8 @@ public sealed class DutyFlowEngine
         _scriptLastCompletedInteractDataId = 0u;
         _scriptCompletedInteractCount = 0;
         _scriptActiveTargetDataId = 0u;
+        _scriptActiveTargetGameObjectId = 0UL;
+        _lastPauseTickSec = float.NegativeInfinity;
     }
 
     private void SetState(DutyFlowState next)
@@ -3149,9 +3318,11 @@ public sealed class DutyFlowEngine
         Shift(ref _scriptStartSec, delta);
         Shift(ref _scriptCombatHoldSinceSec, delta);
         Shift(ref _recoveryShortcutStartSec, delta);
+        Shift(ref _recoveryShortcutBusyStartSec, delta);
         Shift(ref _recoveryShortcutLastTickSec, delta);
         Shift(ref _recoveryShortcutSettleUntilSec, delta);
         Shift(ref _recoveryShortcutLastInteractSec, delta);
+        Shift(ref _nextReviveAttemptSec, delta);
     }
 
     private static void Shift(ref float value, float delta)
@@ -3757,77 +3928,25 @@ public sealed class DutyFlowEngine
         };
     }
 
-    private static bool IsInsideRectBounds(DutyFlowArenaBounds bounds, Vector3 position, float insetYalms)
-    {
-        if (MathF.Abs(position.Y - bounds.Center.Y) > MaxArrivalHeightDeltaYalms)
-            return false;
+    private static bool IsInsideRectBounds(DutyFlowArenaBounds bounds, Vector3 position, float insetYalms) =>
+        DutyFlowGeometry.IsInsideRectBounds(
+            bounds,
+            position.X,
+            position.Y,
+            position.Z,
+            insetYalms,
+            edgeEpsilonYalms: 0f,
+            maxHeightDeltaYalms: MaxArrivalHeightDeltaYalms);
 
-        var dx = position.X - bounds.Center.X;
-        var dz = position.Z - bounds.Center.Z;
-        var cos = MathF.Cos(bounds.RotationRad);
-        var sin = MathF.Sin(bounds.RotationRad);
-        // 与游戏朝向及 ArenaBounds 约定一致：前向=(sin f, cos f) 对应 HalfDepth，侧向=(cos f, -sin f) 对应 HalfWidth。
-        var forward = (dx * sin) + (dz * cos);
-        var side = (dx * cos) - (dz * sin);
-        var effHalfW = insetYalms > 0f ? MathF.Min(bounds.HalfWidth, MathF.Max(2.0f, bounds.HalfWidth - insetYalms)) : bounds.HalfWidth;
-        var effHalfD = insetYalms > 0f ? MathF.Min(bounds.HalfDepth, MathF.Max(2.0f, bounds.HalfDepth - insetYalms)) : bounds.HalfDepth;
-        return MathF.Abs(side) <= effHalfW && MathF.Abs(forward) <= effHalfD;
-    }
-
-    private static bool IsInsideConvexPolygonBounds(DutyFlowArenaBounds bounds, Vector3 position, float insetYalms)
-    {
-        var refY = bounds.Vertices[0].Y;
-        if (MathF.Abs(position.Y - refY) > MaxArrivalHeightDeltaYalms
-            && MathF.Abs(position.Y - bounds.Center.Y) > MaxArrivalHeightDeltaYalms)
-        {
-            return false;
-        }
-
-        // 射线法判定点在多边形内，兼容顺时针与逆时针顶点序。
-        var inside = false;
-        var count = bounds.Vertices.Count;
-        var px = position.X;
-        var pz = position.Z;
-        for (int i = 0, j = count - 1; i < count; j = i++)
-        {
-            var xi = bounds.Vertices[i].X;
-            var zi = bounds.Vertices[i].Z;
-            var xj = bounds.Vertices[j].X;
-            var zj = bounds.Vertices[j].Z;
-            var intersects = ((zi > pz) != (zj > pz))
-                && (px < ((xj - xi) * (pz - zi) / ((zj - zi) + 1e-12f)) + xi);
-            if (intersects)
-                inside = !inside;
-        }
-
-        if (!inside || insetYalms <= 0f)
-            return inside;
-
-        if (IsWithin(position, bounds.Center.ToVector3(), 2.0f))
-            return true;
-
-        var minEdgeDistSq = insetYalms * insetYalms;
-        for (int i = 0, j = count - 1; i < count; j = i++)
-        {
-            var ax = bounds.Vertices[j].X;
-            var az = bounds.Vertices[j].Z;
-            var bx = bounds.Vertices[i].X;
-            var bz = bounds.Vertices[i].Z;
-            var abX = bx - ax;
-            var abZ = bz - az;
-            var abLenSq = (abX * abX) + (abZ * abZ);
-            if (abLenSq <= 1e-6f)
-                continue;
-            var t = Math.Clamp((((px - ax) * abX) + ((pz - az) * abZ)) / abLenSq, 0f, 1f);
-            var projX = ax + (abX * t);
-            var projZ = az + (abZ * t);
-            var dSq = ((px - projX) * (px - projX)) + ((pz - projZ) * (pz - projZ));
-            if (dSq < minEdgeDistSq)
-                return false;
-        }
-
-        return true;
-    }
+    private static bool IsInsideConvexPolygonBounds(DutyFlowArenaBounds bounds, Vector3 position, float insetYalms) =>
+        DutyFlowGeometry.IsInsidePolygonBounds(
+            bounds,
+            position.X,
+            position.Y,
+            position.Z,
+            insetYalms,
+            edgeEpsilonYalms: 0f,
+            maxHeightDeltaYalms: MaxArrivalHeightDeltaYalms);
 
     private static bool TryGetHealer(in DutyFlowContext ctx, out DutyFlowActor healer, bool excludeSelf = false)
     {

@@ -1108,7 +1108,7 @@ public sealed class TargetSelectorIntegrationTests
     public void ProgrammaticTargetDoesNotOverwriteTheLastManualTarget()
     {
         var world = World();
-        var host = new MockDalamudHost(world);
+        using var host = new MockDalamudHost(world);
         var combat = new MemApiCombat(host.ObjectTable, host.DataManager);
         var targets = new MemApiTarget(host.TargetManager, host.ObjectTable, new MockTargetFacts(world), combat);
         var source = new MemApiCombatFrameSnapshotSource(
@@ -1337,7 +1337,7 @@ public sealed class TargetSelectorIntegrationTests
     private static ServiceProvider Services(SimulatedCombatWorld world, IReadOnlySet<uint>? invincibleStatusIds = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        services.AddSingleton<IDalamudHost>(_ => new MockDalamudHost(world));
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(new Configuration { Probe = new ProbeSettings { Enabled = false } });

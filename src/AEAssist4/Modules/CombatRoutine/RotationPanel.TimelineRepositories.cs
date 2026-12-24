@@ -192,7 +192,7 @@ internal sealed partial class RotationPanel
 
             UiLayout.SameLine(() =>
             {
-                if (DrawTimelineRepoDangerAction(
+                if (DrawDangerAction(
                         _timelineRepoUninstallStates,
                         source.Url,
                         App.Loc("combat.repo_uninstall"), // 卸载
@@ -206,7 +206,7 @@ internal sealed partial class RotationPanel
 
         UiLayout.SameLine(() =>
         {
-            if (DrawTimelineRepoDangerAction(
+            if (DrawDangerAction(
                     _timelineRepoRemoveStates,
                     source.Url,
                     App.Loc("combat.repo_remove"), // 移除
@@ -216,19 +216,6 @@ internal sealed partial class RotationPanel
                 _timelineRepositoryService!.RemoveSource(source.Url);
             }
         });
-    }
-
-    private static bool DrawTimelineRepoDangerAction(
-        Dictionary<string, UiDangerButtonState> states,
-        string key,
-        string label,
-        string confirmLabel,
-        long nowMs)
-    {
-        states.TryGetValue(key, out var state);
-        var confirmed = UiDangerButton.Draw(label, confirmLabel, ref state, nowMs);
-        states[key] = state;
-        return confirmed;
     }
 
     /// <summary>用时间轴编辑器打开指定仓库目录，并优先载入第一个副本轴文件。</summary>

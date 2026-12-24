@@ -12,6 +12,7 @@ namespace AEAssist4.ImGuiEx.Primitives;
 /// 所有自绘文字的坐标都取整到像素，落在半个像素上同样会发虚。
 /// 用于键位角标、热键格上的两行标签、设置行的说明这类次要文字。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0011", Justification = "UI-thread-only registered font handles and per-frame resolved pointers.")]
 public static class UiFont
 {
     /// <summary>小字的逻辑字号：说明文字、热键格上的两行标签。</summary>
@@ -23,6 +24,7 @@ public static class UiFont
     private static IFontHandle? _smallHandle;
     private static IFontHandle? _tinyHandle;
     private static int _resolvedFrame = -1;
+    private static float _cachedBodyFontSize;
     private static ImFontPtr _small;
     private static ImFontPtr _tiny;
     private static bool _hasSmall;
@@ -43,6 +45,7 @@ public static class UiFont
         _smallHandle = small;
         _tinyHandle = tiny;
         _resolvedFrame = -1;
+        _cachedBodyFontSize = 0f;
         _hasSmall = false;
         _hasTiny = false;
     }
@@ -162,9 +165,11 @@ public static class UiFont
     private static void Refresh()
     {
         var frame = ImGui.GetFrameCount();
-        if (frame == _resolvedFrame)
+        var bodySize = ImGui.GetFontSize();
+        if ((uint)(frame - _resolvedFrame) == 0u && MathF.Abs(bodySize - _cachedBodyFontSize) <= 0.1f)
             return;
         _resolvedFrame = frame;
+        _cachedBodyFontSize = bodySize;
         _hasSmall = TryGet(_smallHandle, out _small);
         _hasTiny = TryGet(_tinyHandle, out _tiny);
     }
@@ -196,9 +201,12 @@ public static class UiFont
     /// <summary>纯函数：文字宽度超过上限时等比缩小字号，但不低于下限。</summary>
     public static float FitSize(float fontSize, float naturalWidth, float maxWidth, float minFontSize)
     {
+        if (!float.IsFinite(fontSize) || !float.IsFinite(naturalWidth) || !float.IsFinite(maxWidth) || !float.IsFinite(minFontSize))
+            return float.IsFinite(fontSize) ? fontSize : 0f;
+        var floor = MathF.Min(fontSize, minFontSize);
         if (naturalWidth <= maxWidth || naturalWidth <= 0f)
             return fontSize;
-        return MathF.Max(minFontSize, fontSize * maxWidth / naturalWidth);
+        return MathF.Max(floor, fontSize * MathF.Max(0f, maxWidth) / naturalWidth);
     }
 
     /// <summary>

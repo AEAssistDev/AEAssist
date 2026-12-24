@@ -46,7 +46,7 @@ public sealed class RotationManager : IDisposable
     // 与 `_sessions` 同时发布——先写数组再写表，读者最多早一帧看到少几个 rotation。
     private LoadedRotation[] _rotations = [];
 
-    // 诊断记录表采用不可变整体替换：Snapshot 与 AddRecord 跨线程读写，避免 List<T>.ToArray 竞态。
+    // 诊断记录表采用不可变整体替换：Snapshot 与 AddRecord 跨线程读写，写端以 CAS 循环避免丢记录。
     private RotationLoadRecord[] _records = [];
     private readonly PackageInvocationRegistry _registry = new();
     private readonly ILocalization _localization;
@@ -321,10 +321,20 @@ public sealed class RotationManager : IDisposable
 
     public void Reload(string folderName)
     {
-        if (string.IsNullOrWhiteSpace(folderName)) return;
+        if (!RotationCandidateValidator.IsSafeSingleSegmentName(folderName))
+        {
+            if (!string.IsNullOrWhiteSpace(folderName))
+                CoreLogger.Warning($"RotationManager rejected unsafe folder name for reload: '{folderName}'.");
+            return;
+        }
         // 关旧之前先把身份记下来：ReloadFolder 第一段就会把 _currentRotation 清空。
         var previous = _currentRotation?.Identity;
         var folderPath = ResolvePackageFolderPath(folderName);
+        if (folderPath is null)
+        {
+            CoreLogger.Warning($"RotationManager rejected reload path outside ACR root: '{folderName}'.");
+            return;
+        }
         if (!ReloadFolder(folderPath))
         {
             // 单目录重载失败不跨目录选用备用项，下一帧也不重新尝试。
@@ -346,25 +356,39 @@ public sealed class RotationManager : IDisposable
             }
             else
             {
-                TrySwitchToRememberedPreference(active, current, ResolveDutyContext(), "reload", Path.GetFileName(Path.TrimEndingDirectorySeparator(folderName)));
+                TrySwitchToRememberedPreference(active, current, ResolveDutyContext(), "reload", folderName);
             }
         }
     }
 
-    private string ResolvePackageFolderPath(string folderName)
+    private string? ResolvePackageFolderPath(string folderName)
     {
-        var userPath = Path.Combine(AcrRootDirectory, folderName);
+        if (!RotationCandidateValidator.IsSafeSingleSegmentName(folderName))
+            return null;
+
+        var userPath = TryCombineContainedDirectory(AcrRootDirectory, folderName);
+        if (userPath is null)
+            return null;
+
         if (Directory.Exists(userPath))
             return userPath;
 
         if (!string.IsNullOrWhiteSpace(BundledAcrRootDirectory))
         {
-            var bundledPath = Path.Combine(BundledAcrRootDirectory, folderName);
-            if (Directory.Exists(bundledPath))
+            var bundledPath = TryCombineContainedDirectory(BundledAcrRootDirectory, folderName);
+            if (bundledPath is not null && Directory.Exists(bundledPath))
                 return bundledPath;
         }
 
         return userPath;
+    }
+
+    private static string? TryCombineContainedDirectory(string rootDir, string segment)
+    {
+        var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir));
+        var rootWithSep = rootFull + Path.DirectorySeparatorChar;
+        var combined = Path.GetFullPath(Path.Combine(rootFull, segment));
+        return combined.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase) ? combined : null;
     }
 
     private bool IsUnderBundledAcrRoot(string folderPath)
@@ -396,11 +420,10 @@ public sealed class RotationManager : IDisposable
         if (string.IsNullOrWhiteSpace(folderName))
             return true;
 
-        if (_currentRotation is { } active &&
-            string.Equals(active.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
+        if (!RotationCandidateValidator.IsSafeSingleSegmentName(folderName))
         {
-            InvokeLifecycle(active, PackageCallbackKind.Exit, active.Rotation.OnExit);
-            SetCurrentRotation(null);
+            CoreLogger.Warning($"RotationManager rejected unsafe folder name for unload: '{folderName}'.");
+            return false;
         }
 
         var folderLeases = _registry.GetActiveLeasesForFolder(folderName);
@@ -408,6 +431,13 @@ public sealed class RotationManager : IDisposable
         {
             CoreLogger.Warning($"RotationManager deferred unload of {folderName}: {folderLeases} callback lease(s) are still active.");
             return false;
+        }
+
+        if (_currentRotation is { } active &&
+            string.Equals(active.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
+        {
+            InvokeLifecycle(active, PackageCallbackKind.Exit, active.Rotation.OnExit);
+            SetCurrentRotation(null);
         }
 
         var previousSnapshot = Volatile.Read(ref _sessions);
@@ -518,11 +548,8 @@ public sealed class RotationManager : IDisposable
                         Release("rotation dispose", () => rotation.Frozen.Dispose?.Invoke());
                         Release("rotation delegate clear", () => { rotation.Frozen.ClearDelegates(); rotation.Fluent.ClearDelegates(); });
                     }
-                    // 卸载路径上等一次 UI 会话排空：会话内只有一个落盘 future，写循环本身有超时。
-#pragma warning disable AEAS0010
                     foreach (var session in uiSessions)
-                        Release("ui session dispose", () => session.DisposeAsync().AsTask().GetAwaiter().GetResult());
-#pragma warning restore AEAS0010
+                        Release("ui session dispose", () => DisposeUiSessionBounded(session, folderName));
                     rotations.Clear(); uiSessions.Clear();
                 }
                 finally
@@ -966,16 +993,42 @@ public sealed class RotationManager : IDisposable
         foreach (var session in sessions.Values)
             CloseSession(session);
     }
+    // 卸载路径上最多等 2 秒排空 UI 会话落盘任务，超时记录告警并继续卸载 ALC，避免卡死游戏线程。
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0010",
+        Justification = "Package unload drains the UI persistence flush synchronously with a bounded 2 s timeout so ALC teardown remains deterministic.")]
+    private static void DisposeUiSessionBounded(IRotationUiSession session, string folderName)
+    {
+        var task = session.DisposeAsync().AsTask();
+        if (task.IsCompleted)
+        {
+            task.GetAwaiter().GetResult();
+            return;
+        }
+
+        if (!task.Wait(TimeSpan.FromSeconds(2)))
+        {
+            CoreLogger.Warning($"UI session dispose timed out after 2 s for '{folderName}'; continuing ALC unload.");
+            return;
+        }
+
+        task.GetAwaiter().GetResult();
+    }
+
     // 追加一条诊断记录：构造一份新的、整体换上去（见 `_records` 的注释）。
-    // 容量与"挤掉最旧的"语义：上限 200，满了丢最旧的；与"整体替换、不就地改"的发布方式配套。
+    // 容量与"挤掉最旧的"语义：上限 200，满了丢最旧的；无锁 CAS 循环保证跨线程写不丢记录。
     private void AddRecord(string folder, string path, string? assembly, RotationLoadState state, string message, PackageSessionKey sessionKey, PackageResultReason reason)
     {
-        var records = Volatile.Read(ref _records);
-        var kept = records.Length < MaxRecords ? records.Length : MaxRecords - 1;
-        var next = new RotationLoadRecord[kept + 1];
-        Array.Copy(records, records.Length - kept, next, 0, kept);
-        next[kept] = new(folder, path, assembly, state, message, sessionKey, reason);
-        Volatile.Write(ref _records, next);
+        var entry = new RotationLoadRecord(folder, path, assembly, state, message, sessionKey, reason);
+        while (true)
+        {
+            var records = Volatile.Read(ref _records);
+            var kept = records.Length < MaxRecords ? records.Length : MaxRecords - 1;
+            var next = new RotationLoadRecord[kept + 1];
+            Array.Copy(records, records.Length - kept, next, 0, kept);
+            next[kept] = entry;
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _records, next, records), records))
+                return;
+        }
     }
 
     private const int MaxRecords = 200;
@@ -985,7 +1038,12 @@ public sealed class RotationManager : IDisposable
         var settingsRoot = hasOverride && _pathLayout is not null
             ? _pathLayout.EffectiveDataRootDirectory
             : _pluginInterface.GetPluginConfigDirectory();
-        return Path.Combine(settingsRoot, "CombatRoutine", "Settings", identity.PackageId.Value, identity.RotationId.Value);
+        var baseDir = Path.GetFullPath(Path.Combine(settingsRoot, "CombatRoutine", "Settings"));
+        var baseWithSep = Path.TrimEndingDirectorySeparator(baseDir) + Path.DirectorySeparatorChar;
+        var resolved = Path.GetFullPath(Path.Combine(baseDir, identity.PackageId.Value, identity.RotationId.Value));
+        if (!resolved.StartsWith(baseWithSep, StringComparison.OrdinalIgnoreCase))
+            throw new RotationCandidateValidator.CandidateException(PackageResultReason.InvalidDefinition, "Rotation settings path escapes the plugin settings directory.");
+        return resolved;
     }
     // `RotationManager` 的 ACR 根统一委托给 `RuntimePathLayout`，装载与卸载走同一份口径。
     public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface)

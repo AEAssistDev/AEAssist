@@ -35,6 +35,7 @@ public static class MetricGrid
     public static void MetricRow(string label, string value, Vector4? valueColor = null)
     {
         UiText.Disabled(label);
+        var rowMin = ImGui.GetItemRectMin();
         ImGui.SameLine();
         if (valueColor is { } color)
         {
@@ -47,7 +48,11 @@ public static class MetricGrid
         }
 
         if (UiAutomationProbe.Enabled)
-            UiAutomationProbe.RecordLastItem(UiWidgetRole.Metric, label, valueText: value, stripId: false);
+        {
+            var valueMax = ImGui.GetItemRectMax();
+            var rowMax = new Vector2(MathF.Max(rowMin.X, valueMax.X), MathF.Max(rowMin.Y, valueMax.Y));
+            UiAutomationProbe.RecordCustom(UiWidgetRole.Metric, label, rowMin, rowMax, visible: ImGui.IsItemVisible(), valueText: value, stripId: false);
+        }
     }
 
     /// <summary>绘制一行键值对指标，按 <paramref name="highlight"/> 决定是否高亮。</summary>
@@ -75,7 +80,7 @@ public static class MetricGrid
             ? barLogicalWidth * scale
             : MathF.Max(80f * scale, avail);
         var desiredWidth = MathF.Max(baseWidth, textSize.X + 16f * scale);
-        var width = avail > 0f ? MathF.Min(desiredWidth, MathF.Max(baseWidth, avail)) : desiredWidth;
+        var width = avail > 0f ? MathF.Min(desiredWidth, avail) : MathF.Max(1f, desiredWidth);
         var height = MathF.Max(14f * scale, ImGui.GetTextLineHeight() + 4f * scale);
 
         var min = ImGui.GetCursorScreenPos();

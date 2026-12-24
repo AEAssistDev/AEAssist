@@ -30,7 +30,7 @@ internal sealed class StatusCapsule
     private const string DutyModePopupId = "##aeassist-quick-duty-mode";
     private const string PartyPositionPopupId = "##aeassist-quick-party-position";
     private static readonly CombatDutyMode[] DutyModes = [CombatDutyMode.Auto, CombatDutyMode.Casual, CombatDutyMode.HighEnd];
-    internal static readonly PartyPosition[] AllPartyPositions =
+    internal static readonly System.Collections.Immutable.ImmutableArray<PartyPosition> AllPartyPositions =
     [
         PartyPosition.MT,
         PartyPosition.ST,
@@ -127,13 +127,20 @@ internal sealed class StatusCapsule
             Math.Clamp(position.X, viewportPos.X, viewportPos.X + MathF.Max(0f, viewportSize.X - keepVisible)),
             Math.Clamp(position.Y, viewportPos.Y, viewportPos.Y + MathF.Max(0f, viewportSize.Y - keepVisible)));
 
+    /// <summary>清空持有的会话引用并收起浮层（切换或卸载 ACR 时调用）。</summary>
+    public void Reset()
+    {
+        _session = null;
+        _dragging = false;
+        _quick.Reset();
+        _activity.Reset();
+    }
+
     public void Draw(IRotationUiSession session, OverlayLayout layout, string acrName)
     {
         if (!layout.CapsuleVisible)
         {
-            _dragging = false;
-            _quick.Reset();
-            _activity.Reset();
+            Reset();
             return;
         }
 
@@ -368,8 +375,11 @@ internal sealed class StatusCapsule
         if (released)
         {
             var position = ImGui.GetWindowPos();
-            if (position != _dragStart)
-                _apply(OverlayLayoutEdit.SetCapsulePosition(_current(), position.X, position.Y));
+            if (position != _dragStart && float.IsFinite(position.X) && float.IsFinite(position.Y))
+            {
+                var clamped = ClampToViewport(position, mainViewport.Pos, mainViewport.Size, KeepVisible * scale);
+                _apply(OverlayLayoutEdit.SetCapsulePosition(_current(), clamped.X, clamped.Y));
+            }
         }
 
         _dragging = dragging;

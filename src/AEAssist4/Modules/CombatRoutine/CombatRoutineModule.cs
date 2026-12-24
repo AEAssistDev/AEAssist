@@ -14,7 +14,7 @@ using Dalamud.Plugin;
 
 namespace AEAssist4.CombatRoutine;
 
-// CombatRoutine 模块：顶部状态与弹窗快捷发射器 + 单层 3 页签（概览与时间轴 / ACR 仓库 / 开发者）。
+// CombatRoutine 模块：顶部状态与弹窗快捷发射器 + 单层 4 页签（概览与时间轴 / 时间轴仓库 / ACR 仓库 / 开发者）。
 [Module]
 public sealed class CombatRoutineModule : IModule
 {
@@ -68,6 +68,8 @@ public sealed class CombatRoutineModule : IModule
     public void OnSelected() { }
 
     public void OnDeselected() { }
+
+    public bool WantsChatMessage(int chatType) => IsNpcDialogueChatType(chatType);
 
     /// <summary>接收 NPC 对话与播报频道台词并转发给时间轴阶段追踪器（驱动 <c>VoiceLine.Text</c> 触发）。</summary>
     public void OnChatMessage(int chatType, string message)

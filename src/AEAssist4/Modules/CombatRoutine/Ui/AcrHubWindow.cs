@@ -760,17 +760,18 @@ internal sealed class AcrHubWindow
 
             if (recording)
             {
-                if (ImGui.IsKeyPressed(ImGuiKey.Backspace))
+                var wantTextInput = ImGui.GetIO().WantTextInput;
+                if (!wantTextInput && ImGui.IsKeyPressed(ImGuiKey.Backspace))
                 {
                     // 录制时按退格键：清掉这个热键（和常见的热键录制器一样），不把退格本身绑上去。
                     _hotkeyCapture.Cancel();
                     session.ClearHotkey(hotkey.Key);
                 }
-                else if (pressed || rightClicked || ImGui.IsKeyPressed(ImGuiKey.Escape))
+                else if (pressed || rightClicked || (!wantTextInput && ImGui.IsKeyPressed(ImGuiKey.Escape)))
                 {
                     _hotkeyCapture.Cancel();
                 }
-                else if (_hotkeyCapture.TakeCapturedChord() is { } captured)
+                else if (!wantTextInput && _hotkeyCapture.TakeCapturedChord() is { } captured)
                 {
                     session.SetHotkey(hotkey.Key, chord.KeyCode <= 0 ? true : enabled, captured);
                     _hotkeyCapture.Cancel();
@@ -999,8 +1000,8 @@ internal sealed class AcrHubWindow
                         applyLayout(OverlayLayoutEdit.SetAccentColor(session.OverlayLayout, preset.R, preset.G, preset.B));
                 }
 
-                var accent = session.OverlayLayout.AccentColor;
-                var color = new Vector3((float)accent[0], (float)accent[1], (float)accent[2]);
+                var accentVec = OverlayItemHelper.ToVector4(session.OverlayLayout.AccentColor);
+                var color = new Vector3(accentVec.X, accentVec.Y, accentVec.Z);
                 UiLayout.Width(220f, () =>
                 {
                     if (UiInput.Color(App.Loc("combat.overlay_accent"), ref color)) // 主色

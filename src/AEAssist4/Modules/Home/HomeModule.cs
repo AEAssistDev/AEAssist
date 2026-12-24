@@ -165,6 +165,8 @@ internal sealed class HomeModule : IModule
             return;
 
         _cachedLabelLang = lang;
+        _cachedPotionId = 0;
+        _cachedPotionName = null;
         _hubOpenLabel = $"{App.Loc("home.action_open_hub")}##home-toggle-hub"; // 打开 ACR 总览
         _hubCloseLabel = $"{App.Loc("home.action_close_hub")}##home-toggle-hub"; // 关闭 ACR 总览
         _overlayShowLabel = $"{App.Loc("home.action_show_overlays")}##home-toggle-overlays"; // 显示浮层

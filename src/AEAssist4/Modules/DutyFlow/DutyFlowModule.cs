@@ -242,11 +242,17 @@ internal sealed class DutyFlowModule : IModule
 
         if (!string.IsNullOrEmpty(_studioLaunchError))
         {
-            UiBanner.Warning(_studioLaunchError);
-            if (_studioTools is not null && _studioTools.Snapshot.State is StudioToolsState.NotInstalled or StudioToolsState.Failed or StudioToolsState.UpdateAvailable)
+            var canInstallOrUpdate = _studioTools is not null
+                && _studioTools.Snapshot.State is StudioToolsState.NotInstalled or StudioToolsState.Failed or StudioToolsState.UpdateAvailable;
+            if (canInstallOrUpdate)
             {
+                UiBanner.Warning(_studioLaunchError);
                 if (ScaledButton.Draw(App.Loc("config.tools_install_btn"))) // 下载编辑器工具
-                    _studioTools.StartInstallOrUpdate();
+                    _studioTools!.StartInstallOrUpdate();
+            }
+            else
+            {
+                UiBanner.Error(_studioLaunchError);
             }
         }
 
@@ -346,12 +352,6 @@ internal sealed class DutyFlowModule : IModule
             MovementOwnerLabels.Color(owner));
 
         // 提示横幅与错误反馈
-        if (!string.IsNullOrEmpty(_studioLaunchError))
-        {
-            UiLayout.Spacer();
-            UiBanner.Error(_studioLaunchError);
-        }
-
         if (enabled && _service.CycleState == DutyCycleState.RunningDuty && _navex is { Status: MacroNavigationStatus.Failed, ConsecutiveFailures: >= 2 })
         {
             UiLayout.Spacer();

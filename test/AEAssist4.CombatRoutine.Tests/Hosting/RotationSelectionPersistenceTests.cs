@@ -45,6 +45,37 @@ public sealed class RotationSelectionPersistenceTests
     private const string HighEndMch = HighEndPackage + "::mch";
     private const string BothMch = BothPackage + "::mch";
 
+    [Theory]
+    [InlineData("../Outside")]
+    [InlineData(@"..\Outside")]
+    [InlineData("bad/name")]
+    [InlineData("..")]
+    public void ReloadRejectsTraversalFolderNames(string folderName)
+    {
+        using var harness = new Harness(JobId.Machinist);
+        var outsideDir = Path.Combine(Path.GetDirectoryName(harness.Manager.AcrRootDirectory)!, "Outside");
+        Directory.CreateDirectory(outsideDir);
+        File.WriteAllBytes(Path.Combine(outsideDir, "Outside.dll"), [1, 2, 3]);
+
+        harness.Manager.Reload(folderName);
+        Assert.DoesNotContain(harness.Manager.Snapshot.Records, r => r.FolderName == folderName);
+    }
+
+    [Theory]
+    [InlineData("../evil")]
+    [InlineData(@"a\b")]
+    [InlineData("a/b")]
+    [InlineData("..")]
+    public void PackageWithUnsafePackageIdIsRejected(string unsafePackageId)
+    {
+        using var harness = new Harness(JobId.Machinist);
+        harness.InstallPackage("03-unsafe", unsafePackageId, "Unsafe");
+        harness.ReloadAll();
+
+        var record = Assert.Single(harness.Manager.Snapshot.Records, r => r.FolderName == "03-unsafe");
+        Assert.Equal(RotationLoadState.Failed, record.State);
+    }
+
     [Fact]
     public void ManualSelectionsAreRememberedPerJobAcrossJobSwitches()
     {
@@ -641,6 +672,20 @@ public sealed class RotationSelectionPersistenceTests
                 duty: duty);
         }
 
+        private static readonly MetadataReference[] CompilationReferences = BuildCompilationReferences();
+
+        private static MetadataReference[] BuildCompilationReferences()
+        {
+            var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+            return
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Runtime.dll")),
+                MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Collections.dll")),
+                MetadataReference.CreateFromFile(typeof(IRoutinePackage).Assembly.Location)
+            ];
+        }
+
         private static void EmitPackage(
             string outputPath, string packageId, string label,
             string mchKind, string rprKind, string flexKind, bool includePugilist)
@@ -682,18 +727,10 @@ public sealed class RotationSelectionPersistenceTests
                 }
                 """;
 
-            var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-            var references = new MetadataReference[]
-            {
-                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-                MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Runtime.dll")),
-                MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Collections.dll")),
-                MetadataReference.CreateFromFile(typeof(IRoutinePackage).Assembly.Location)
-            };
             var compilation = CSharpCompilation.Create(
                 Path.GetFileNameWithoutExtension(outputPath),
                 [CSharpSyntaxTree.ParseText(source)],
-                references,
+                CompilationReferences,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             var result = compilation.Emit(outputPath);
             Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));

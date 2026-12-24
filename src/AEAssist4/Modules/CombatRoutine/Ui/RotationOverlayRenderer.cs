@@ -147,10 +147,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         SyncGateFeedback();
         var suppressOverlays = ShouldSuppressOverlays(layout);
         var hasVisibleHotkeysPane = !suppressOverlays && HasVisibleHotkeysPane();
-        // 全局强调色跟着当前 ACR 布局里选的主色走：主窗口、设置窗口等其余界面读的是同一个。
-        UiColors.SetAccent(OverlayItemHelper.ToVector4(layout.AccentColor));
         if (hideInPvp)
             return;
+        // 全局强调色跟着当前 ACR 布局里选的主色走：主窗口、设置窗口等其余界面读的是同一个。
+        UiColors.SetAccent(OverlayItemHelper.ToVector4(layout.AccentColor));
 
         // Popup 1（热键）与 Popup 2（开关）。显隐匀速淡入淡出：隐藏之后还要再画几帧，把淡出放完。
         for (var index = 0; index < _panes.Count; index++)
@@ -159,7 +159,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             if (pane.Layout is not { } windowLayout)
                 continue;
             var paneVisible = windowLayout.Visible && !suppressOverlays;
-            var shown = UiAnim.Towards(PaneFadeIdBase + (uint)index, paneVisible ? 1f : 0f, UiAnim.StateSeconds, 0f);
+            var shown = UiAnim.Towards(pane.FadeId, paneVisible ? 1f : 0f, UiAnim.StateSeconds, 0f);
             if (shown <= 0f)
                 continue;
             DrawPane(session, layout, pane, windowLayout, hasVisibleHotkeysPane, shown, paneVisible);
@@ -171,7 +171,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _drawer.Draw(session, layout, currentRotation);
 
         // Popup 3（ACR 总览）
-        _hubWindow.Draw(session, currentRotation, mutated => ApplyImmediateLayout(session, mutated));
+        _hubWindow.Draw(session, currentRotation, mutated =>
+            ImGui.IsMouseDown(ImGuiMouseButton.Left)
+                ? ApplyThrottledLayout(session, mutated)
+                : ApplyImmediateLayout(session, mutated));
 
         // 已弹出的 ACR 独立工具面板
         if (currentRotation is not null && !suppressOverlays)
@@ -194,7 +197,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             return;
 
         _dirtySinceMs = null;
-        session.ApplyOverlayLayout(BuildLayout());
+        if (BuildLayout() is { } flushLayout)
+            session.ApplyOverlayLayout(flushLayout);
     }
 
     private LoadedRotation? ResolveLoadedRotation(IRotationUiSession session)
@@ -214,6 +218,16 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         return true;
     }
 
+    private bool ApplyThrottledLayout(IRotationUiSession session, OverlayLayout mutated)
+    {
+        var previewApplied = RotationUiService.ApplyOverlayLayoutPreview(session, mutated);
+        if (!previewApplied && !session.ApplyOverlayLayout(mutated))
+            return false;
+        AdoptSessionLayout(session.OverlayLayout);
+        _dirtySinceMs ??= _clock.ElapsedMs;
+        return true;
+    }
+
     private void SyncSession(IRotationUiSession session)
     {
         _hasSession = true;
@@ -225,6 +239,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _dirtySinceMs = null;
         _gateToastExpiresAtMs = 0;
         _activeGateReason = HotkeyGateReason.None;
+        _capsule.Reset();
+        _drawer.Reset();
         _hubWindow.Reset();
 
         var controls = session.Definition.Controls;
@@ -280,7 +296,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             }
         }
 
-        _sessionLayout = null;
+        AdoptSessionLayout(session.OverlayLayout);
     }
 
     private void ResolveHotkeyPaneActionIds(IRotationUiSession session, Dictionary<string, OverlayItem> items)
@@ -317,6 +333,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _gateToastExpiresAtMs = 0;
         _activeGateReason = HotkeyGateReason.None;
         _hotkeyActiveUntilMs.Clear();
+        _capsule.Reset();
+        _drawer.Reset();
         _hubWindow.Reset();
     }
 
@@ -441,10 +459,6 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         if (editing && effectiveVisible)
             IslandPanel.DragSurfaceAt("##pane-drag", IslandPanel.LastBackingMin, IslandPanel.LastBackingMax - IslandPanel.LastBackingMin, out _);
-
-        pane.ContentOffset = IslandPanel.LastContentMin - ImGui.GetWindowPos();
-        pane.ContentSize = IslandPanel.LastContentMax - IslandPanel.LastContentMin;
-        pane.HasContentRect = true;
 
         if (!layout.Clickthrough && effectiveVisible)
             DrawPaneContextMenu(session, pane, currentLayout);
@@ -688,7 +702,11 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     private void ReadBackGeometry(PaneState pane, OverlayPaneLayout current)
     {
+        if (current.Locked)
+            return;
         var position = ImGui.GetWindowPos();
+        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y))
+            return;
         if (position.X == current.X && position.Y == current.Y)
             return;
 
@@ -698,7 +716,11 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     private void ReadBackPanelGeometry(PanelRuntimeState state, StandalonePanelLayout current)
     {
+        if (current.Locked)
+            return;
         var position = ImGui.GetWindowPos();
+        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y))
+            return;
         if (position.X == current.X && position.Y == current.Y)
             return;
 
@@ -1103,13 +1125,30 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     private OverlayLayout BuildLayout()
     {
-        var rows = new OverlayPaneLayout[_panes.Count];
-        for (var index = 0; index < _panes.Count; index++)
-            rows[index] = _panes[index].Layout!;
+        var current = _sessionLayout ?? _ui.Current?.OverlayLayout;
+        if (current is null)
+            throw new InvalidOperationException("Overlay layout is not initialized.");
 
-        var current = _sessionLayout!;
+        var rows = new List<OverlayPaneLayout>(_panes.Count + current.Panes.Count);
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < _panes.Count; index++)
+        {
+            if (_panes[index].Layout is { } row)
+            {
+                rows.Add(row);
+                seenKeys.Add(row.PaneKey);
+            }
+        }
+        // 保留尚未绑定到 _panes 或缺少运行期布局的既有窗格记录，避免写出 null 或丢失存档项。
+        for (var index = 0; index < current.Panes.Count; index++)
+        {
+            var existing = current.Panes[index];
+            if (existing is not null && seenKeys.Add(existing.PaneKey))
+                rows.Add(existing);
+        }
+
         if (_panelStates.Count == 0 || current.StandalonePanels.Count == 0)
-            return current with { Panes = rows };
+            return current with { Panes = rows.ToArray() };
 
         var panelRows = new StandalonePanelLayout[current.StandalonePanels.Count];
         for (var i = 0; i < panelRows.Length; i++)
@@ -1119,7 +1158,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 ? updated
                 : existing;
         }
-        return current with { Panes = rows, StandalonePanels = panelRows };
+        return current with { Panes = rows.ToArray(), StandalonePanels = panelRows };
     }
 
     private static OverlayPaneLayout? FindPane(OverlayLayout layout, string key)
@@ -1257,13 +1296,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         public string WindowIdSuffix { get; }
         public string ContextMenuId { get; }
         public Action DrawContextMenuAction { get; }
+        public uint FadeId { get; }
         public OverlayPaneLayout? Layout { get; set; }
         public bool PushGeometry { get; set; }
-
-        // 上一帧面板内容相对窗口左上角的位置与大小：解锁调整位置时，拖动区要在内容之前按这块矩形铺下去。
-        public Vector2 ContentOffset { get; set; }
-        public Vector2 ContentSize { get; set; }
-        public bool HasContentRect { get; set; }
         private IReadOnlyList<string>? _hiddenSource;
         private HashSet<string> _hidden = new(StringComparer.Ordinal);
         private string? _cachedTitleSource;
@@ -1278,9 +1313,21 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             TitleKey = titleKey;
             Kind = kind;
             Items = items;
+            FadeId = PaneFadeIdBase ^ ComputeStableHash(key);
             WindowIdSuffix = "###acr-overlay-" + key;
             ContextMenuId = "##overlay-ctx-" + key;
             DrawContextMenuAction = DrawContextMenu;
+        }
+
+        private static uint ComputeStableHash(string text)
+        {
+            var hash = 2166136261u;
+            for (var i = 0; i < text.Length; i++)
+            {
+                hash ^= text[i];
+                hash *= 16777619u;
+            }
+            return hash;
         }
 
         public string GetWindowTitle(string title)

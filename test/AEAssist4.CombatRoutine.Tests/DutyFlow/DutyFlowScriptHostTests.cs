@@ -73,13 +73,14 @@ public sealed class DutyFlowScriptHostTests
             if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Ignore cleanup errors for unloaded dynamic assembly cache files on Windows.
         }
     }
 
     [Theory]
+    [Trait("suite", "slow")]
     [InlineData(2000212u, 2000213u)]
     [InlineData(2001548u, 2000214u)]
     [InlineData(2001549u, 2000215u)]
@@ -249,6 +250,7 @@ public sealed class DutyFlowScriptHostTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void ScriptSafetyPolicyRejectsForbiddenApisAndHitsNegativeCache()
     {
         var tempScriptsDir = CreateTempDirectory("df_bad_scripts");
@@ -331,6 +333,7 @@ public sealed class DutyFlowScriptHostTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void SnowcloakScriptCompilesAndHandlesKeysDoorsAndMultiWaveGauntlet()
     {
         var scriptsDir = FindFlowScriptsDirectory();

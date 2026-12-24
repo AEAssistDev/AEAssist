@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -274,32 +275,42 @@ public sealed class DutyFlowRoleProfile
     };
 }
 
-/// <summary>Boss 场地边界参数 DTO。</summary>
+/// <summary>Boss 场地边界参数（不可变 DTO）。</summary>
 public sealed class DutyFlowArenaBounds
 {
+    private readonly ReadOnlyCollection<DutyFlowVector3> _vertices = ReadOnlyCollection<DutyFlowVector3>.Empty;
+
     /// <summary>无边界默认值。</summary>
     public static DutyFlowArenaBounds Unbounded { get; } = new() { Shape = DutyArenaShape.Unbounded };
 
     /// <summary>边界形状。</summary>
-    public DutyArenaShape Shape { get; set; } = DutyArenaShape.Unbounded;
+    public DutyArenaShape Shape { get; init; } = DutyArenaShape.Unbounded;
 
     /// <summary>场地中心三维坐标。</summary>
-    public DutyFlowVector3 Center { get; set; }
+    public DutyFlowVector3 Center { get; init; }
 
     /// <summary>圆形场地半径（雅尔姆）。</summary>
-    public float Radius { get; set; }
+    public float Radius { get; init; }
 
     /// <summary>矩形场地半宽（雅尔姆）。</summary>
-    public float HalfWidth { get; set; }
+    public float HalfWidth { get; init; }
 
     /// <summary>矩形场地半深（雅尔姆）。</summary>
-    public float HalfDepth { get; set; }
+    public float HalfDepth { get; init; }
 
     /// <summary>矩形场地旋转角（弧度）。</summary>
-    public float RotationRad { get; set; }
+    public float RotationRad { get; init; }
 
-    /// <summary>凸多边形顶点列表。</summary>
-    public List<DutyFlowVector3> Vertices { get; set => field = value ?? []; } = [];
+    /// <summary>凸多边形顶点只读列表。</summary>
+    public IReadOnlyList<DutyFlowVector3> Vertices
+    {
+        get => _vertices;
+        init => _vertices = value is null || value.Count == 0
+            ? ReadOnlyCollection<DutyFlowVector3>.Empty
+            : value is ReadOnlyCollection<DutyFlowVector3> rc
+                ? rc
+                : Array.AsReadOnly([.. value]);
+    }
 }
 
 /// <summary>纯 JSON 副本流程节点定义。</summary>

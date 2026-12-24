@@ -95,6 +95,8 @@ internal sealed class MainWindow : Window
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
 
+        // 不要标题栏上的折叠按钮：浮岛主题的控件内边距较大，ImGui 把折叠和关闭两个按钮的点击范围算得互相重叠，点 X 会点成折叠。
+        Flags |= ImGuiWindowFlags.NoCollapse;
         _versionText = version.DisplayText;
         _stackedVersionText = _versionText.Replace(" · ", "\n", StringComparison.Ordinal);
     }
@@ -105,8 +107,6 @@ internal sealed class MainWindow : Window
         AllowBackgroundBlur = false;
         ForceMainWindow = UiWindow.KeepInViewport;
         UiWindow.ClampWindowToViewport(_windowId);
-        // 不要标题栏上的折叠按钮：浮岛主题的控件内边距较大，ImGui 把折叠和关闭两个按钮的点击范围算得互相重叠，点 X 会点成折叠。
-        Flags |= ImGuiWindowFlags.NoCollapse;
         _theme = IslandTheme.Push(fadeId: 0xAE000001u);
     }
 

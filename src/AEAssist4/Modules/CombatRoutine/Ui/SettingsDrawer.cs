@@ -120,6 +120,7 @@ internal sealed class SettingsDrawer
     // 换 ACR 时收起并清掉筛选，免得上一个职业的搜索词留在新职业上。
     public void Reset()
     {
+        _lastSession = null;
         _open = false;
         _progress = 0f;
         _search = string.Empty;
@@ -228,7 +229,8 @@ internal sealed class SettingsDrawer
         using var window = UiWindow.Begin(
             WindowId,
             ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse
-            | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+            | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
+            | (!_open ? ImGuiWindowFlags.NoInputs : ImGuiWindowFlags.None));
         if (!window.Visible)
             return;
 
@@ -361,8 +363,10 @@ internal sealed class SettingsDrawer
 
         var snapshot = settings ? session.Snapshot.Settings : session.Snapshot.Controls;
         var rows = 0;
-        foreach (var section in UiSections.Group(definitions))
+        var sections = RotationUiService.GetCachedSections(session, definitions);
+        for (var sectionIndex = 0; sectionIndex < sections.Count; sectionIndex++)
         {
+            var section = sections[sectionIndex];
             var title = section.Key is { } key ? AcrComponentRenderer.LocalizeLabel(key) : fallbackTitle;
             var titleDrawn = false;
             for (var index = 0; index < section.Controls.Count; index++)
@@ -403,7 +407,6 @@ internal sealed class SettingsDrawer
         // 开关、滑块、整数放在行的右侧；下拉的选项名往往很长，放到标题下面占满一行；
         // 文本、列表和按钮这类占地方的控件放到行的外面。
         var inline = found && definition.Kind is UiControlKind.Toggle or UiControlKind.Slider or UiControlKind.Integer;
-        inline &= found;
         var stacked = found && definition.Kind == UiControlKind.Select;
 
         string? sub = description;

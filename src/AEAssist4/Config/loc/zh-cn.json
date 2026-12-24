@@ -766,6 +766,7 @@
   "command.trust_step_jumped": "已跳转至副本检查点 #{0}（总计 {1} 步）。",
   "command.trust_step_failed": "无法跳转至检查点 #{0}（当前装载副本共 {1} 步）。",
   "command.trust_status": "亲信战友：{0} | 雷达：{1} | 模式：{2} | 循环：{3} | 步骤：{4} | 移动：{5}",
+  "command.trust_service_unavailable": "副本流程服务当前不可用。",
   "home.dashboard_title": "控制面板",
   "home.card_combat_status": "战斗状态",
   "home.card_quick_actions": "快捷操作",

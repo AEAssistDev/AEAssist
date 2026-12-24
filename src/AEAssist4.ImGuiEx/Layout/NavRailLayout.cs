@@ -22,6 +22,7 @@ public readonly record struct NavRailItem(
 /// 左侧导航栏 + 右侧内容区双栏布局容器，左右分别以 <c>ImRaii.Child</c> 隔离滚动与裁切。
 /// 浮岛风格：两栏都不画边框，中间只有一条细竖线；导航条目是圆角行，选中的是亮底 + 左侧强调色竖条 + 粗体字。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0011", Justification = "UI-thread-only fixed-capacity active indicator bar cache.")]
 public static class NavRailLayout
 {
     /// <summary>两栏之间的间距（逻辑像素），竖线画在正中。</summary>
@@ -117,7 +118,7 @@ public static class NavRailLayout
                 break;
             }
 
-            if (BarSlots[victim].Used && slot.LastAccessFrame < BarSlots[victim].LastAccessFrame)
+            if (BarSlots[victim].Used && (uint)(frame - slot.LastAccessFrame) > (uint)(frame - BarSlots[victim].LastAccessFrame))
                 victim = i;
         }
 
@@ -126,6 +127,18 @@ public static class NavRailLayout
         target.Id = id;
         target.LastAccessFrame = frame;
         target.State = state;
+    }
+
+    private static void ClearBar(uint id)
+    {
+        for (var i = 0; i < BarSlots.Length; i++)
+        {
+            if (BarSlots[i].Used && BarSlots[i].Id == id)
+            {
+                BarSlots[i].Used = false;
+                return;
+            }
+        }
     }
 
     /// <summary>返回单条导航项的屏幕高度，供固定底部排版计算留白。</summary>
@@ -176,17 +189,27 @@ public static class NavRailLayout
         }
 
         var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, MathF.Max(on, hover)));
-        var textPos = new Vector2(MathF.Floor(min.X + ItemPadX * scale), MathF.Floor(min.Y + ItemPadY * scale));
-        using (new ClipRectScope(drawList, min, max, true))
+        var padX = ItemPadX * scale;
+        var textPos = new Vector2(MathF.Floor(min.X + padX), MathF.Floor(min.Y + ItemPadY * scale));
+        var hasBadge = !string.IsNullOrEmpty(badge);
+        var visibleBadge = hasBadge ? UiText.VisibleSpan(badge) : ReadOnlySpan<char>.Empty;
+        var badgeSize = hasBadge ? ImGui.CalcTextSize(visibleBadge) : Vector2.Zero;
+        var labelRight = hasBadge
+            ? MathF.Max(min.X + padX + 1f, max.X - padX - badgeSize.X - 6f * scale)
+            : max.X;
+
+        using (new ClipRectScope(drawList, min, new Vector2(labelRight, max.Y), true))
         {
             UiFont.Text(drawList, textPos, ink, visible);
-            if (!string.IsNullOrEmpty(badge))
+        }
+
+        if (hasBadge)
+        {
+            using (new ClipRectScope(drawList, min, max, true))
             {
-                var visibleBadge = UiText.VisibleSpan(badge);
-                var badgeSize = ImGui.CalcTextSize(visibleBadge);
                 UiFont.Text(
                     drawList,
-                    new Vector2(MathF.Floor(max.X - ItemPadX * scale - badgeSize.X), textPos.Y),
+                    new Vector2(MathF.Floor(max.X - padX - badgeSize.X), textPos.Y),
                     ImGui.GetColorU32(UiColors.IslandGrip),
                     visibleBadge);
             }
@@ -194,7 +217,7 @@ public static class NavRailLayout
 
         if (UiAutomationProbe.Enabled)
         {
-            var probeRaw = probeKeySuffix is not null ? $"{label}##nav-{probeKeySuffix}" : $"{label}{id}";
+            var probeRaw = probeKeySuffix is not null ? $"{label}##nav-{probeKeySuffix}" : UiAutomationProbe.CombineRawId(label, id);
             UiAutomationProbe.RecordLastItem(role, probeRaw, isChecked: active);
         }
 
@@ -202,18 +225,30 @@ public static class NavRailLayout
     }
 
     /// <summary>
-    /// 纯函数计算左右两栏宽度（保证内容区不低于 <paramref name="minContentWidth"/>）。
+    /// 纯函数计算左右两栏宽度（保证内容区不低于 <paramref name="minContentWidth"/>，默认最小导航栏宽 80）。
     /// </summary>
     public static (float RailWidth, float ContentWidth) ComputePaneWidths(
         float availableWidth,
         float railWidth,
         float minContentWidth = 220f,
         float spacing = 8f)
+        => ComputePaneWidths(availableWidth, railWidth, minContentWidth, spacing, minRailWidth: 80f);
+
+    /// <summary>
+    /// 纯函数计算左右两栏宽度（支持按 DPI 缩放后的 <paramref name="minRailWidth"/>）。
+    /// </summary>
+    public static (float RailWidth, float ContentWidth) ComputePaneWidths(
+        float availableWidth,
+        float railWidth,
+        float minContentWidth,
+        float spacing,
+        float minRailWidth)
     {
         var safeAvail = MathF.Max(1f, availableWidth);
         var safeSpacing = MathF.Max(0f, spacing);
-        var maxRail = MathF.Max(80f, safeAvail - MathF.Max(0f, minContentWidth) - safeSpacing);
-        var actualRail = Math.Clamp(railWidth, 80f, maxRail);
+        var safeMinRail = MathF.Max(1f, minRailWidth);
+        var maxRail = MathF.Max(safeMinRail, safeAvail - MathF.Max(0f, minContentWidth) - safeSpacing);
+        var actualRail = Math.Clamp(railWidth, safeMinRail, maxRail);
         var actualContent = MathF.Max(1f, safeAvail - actualRail - safeSpacing);
         return (actualRail, actualContent);
     }
@@ -232,7 +267,7 @@ public static class NavRailLayout
         var scale = ImGuiHelpers.GlobalScale;
         var avail = ImGui.GetContentRegionAvail();
         var spacing = PaneGap * scale;
-        var (railW, contentW) = ComputePaneWidths(avail.X, railLogicalWidth * scale, 200f * scale, spacing);
+        var (railW, contentW) = ComputePaneWidths(avail.X, railLogicalWidth * scale, 200f * scale, spacing, 80f * scale);
         var height = MathF.Max(1f, avail.Y);
 
         using var scopeId = ImRaii.PushId(id);
@@ -271,7 +306,7 @@ public static class NavRailLayout
         var scale = ImGuiHelpers.GlobalScale;
         var avail = ImGui.GetContentRegionAvail();
         var spacing = PaneGap * scale;
-        var (railW, contentW) = ComputePaneWidths(avail.X, railLogicalWidth * scale, 200f * scale, spacing);
+        var (railW, contentW) = ComputePaneWidths(avail.X, railLogicalWidth * scale, 200f * scale, spacing, 80f * scale);
         var height = MathF.Max(1f, avail.Y);
 
         using var scopeId = ImRaii.PushId(id);
@@ -282,6 +317,8 @@ public static class NavRailLayout
             if (railChild)
             {
                 using var railScroll = UiScroll.Begin();
+                if (items.Count == 0)
+                    ClearBar(ImGuiP.GetCurrentWindow().ID);
                 for (var i = 0; i < items.Count; i++)
                 {
                     var item = items[i];

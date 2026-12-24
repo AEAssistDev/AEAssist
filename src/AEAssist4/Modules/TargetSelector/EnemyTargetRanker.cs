@@ -209,21 +209,26 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
             var activityPriority = context.PriorityOf(frame, entity, onEnemyList);
             if (!inCombat && inActiveFixedDuty && (partyCombatTarget || onEnemyList))
                 activityPriority += 1;
-            if (canUseAoe && dutyPriority > candidateDutyPriority)
-            {
-                candidateDutyPriority = dutyPriority;
-                candidateCount = 0;
-            }
             // 可计入溅射的额外单位仍要通过敌对动作的准入条件，才能成为 AoE 主目标；
             // 副本内正在与小队交战的未入表敌人允许进入 AoE 候选，便于玩家建立群体仇恨前即选出最优溅射中心。
-            if (canUseAoe && dutyPriority == candidateDutyPriority
+            var isAoeCandidate = canUseAoe
                 && (!unlistedAttackableNpc || id == current)
-                && (context.Scene != SmartTargetScene.DeepDungeon || id == current || hostile && (!enemyList.IsAvailable || onEnemyList)))
+                && (context.Scene != SmartTargetScene.DeepDungeon || id == current || hostile && (!enemyList.IsAvailable || onEnemyList));
+            if (isAoeCandidate)
             {
-                if (candidateCount < _candidates.Length)
-                    _candidates[candidateCount++] = new(entity, score);
-                else
-                    canUseAoe = false;
+                if (dutyPriority > candidateDutyPriority)
+                {
+                    candidateDutyPriority = dutyPriority;
+                    candidateCount = 0;
+                }
+
+                if (dutyPriority == candidateDutyPriority)
+                {
+                    if (candidateCount < _candidates.Length)
+                        _candidates[candidateCount++] = new(entity, score);
+                    else
+                        canUseAoe = false;
+                }
             }
             // 同分时先保留当前目标。智能策略用距离处理其余并列，固定策略沿用实体 ID。
             var rank = (dutyPriority, attackMarkerPriority,

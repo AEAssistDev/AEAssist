@@ -24,14 +24,14 @@ using Dalamud.Plugin;
 namespace AEAssist4.CombatRoutine;
 
 /// <summary>
-/// CombatRoutine 主面板：顶部状态与浮窗快捷发射器 + 单层 3 页签（概览与时间轴 / ACR 仓库 / 开发者）。
+/// CombatRoutine 主面板：顶部状态与浮窗快捷发射器 + 单层 4 页签（概览与时间轴 / 时间轴仓库 / ACR 仓库 / 开发者）。
 /// </summary>
 internal sealed partial class RotationPanel
 {
     private const float LauncherPillHeight = 24f;
     private const float LauncherPillPadding = 10f;
 
-    internal static readonly string[] MainTabKeys =
+    internal static readonly System.Collections.Immutable.ImmutableArray<string> MainTabKeys =
     [
         "combat.tab_overview",              // 概览与时间轴
         "combat.tab_timeline_repositories", // 时间轴仓库

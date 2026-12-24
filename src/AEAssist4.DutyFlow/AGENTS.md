@@ -4,10 +4,11 @@
 
 ## 本目录顶层类型
 
-- `DutyFlowSchema.cs` — `*.flow.json` 纯数据模型与源生成 `DutyFlowJsonContext`。
-- `DutyFlowNodeLabeler.cs` — 步骤可读自动命名器（按 Boss 阶段分段并附加动作语义标签，支持 `Zh`/`En` 嵌入式模板与机械标签识别）。
-- `DutyFlowValidator.cs` — 严格静态校验器（空节点、非有限坐标、相邻跳距衔接、全图 `Y=0` 塌缩、环路/断链/职能参数校验）。
-- `DutyFlowCatalog.cs` — 目录驱动扫描、校验与基于 SHA-256 哈希的被动热重载（无硬编码路径、无后台线程）。
+- `DutyFlowSchema.cs` — `*.flow.json` 纯数据模型（含不可变 `DutyFlowArenaBounds`）与源生成 `DutyFlowJsonContext`。
+- `DutyFlowGeometry.cs` — 内部共享几何辅助（水平距离平方、旋转矩形与凸多边形判定/凸性校验，零分配无状态）。
+- `DutyFlowNodeLabeler.cs` — 步骤可读自动命名器（按 Boss 阶段分段并附加动作语义标签，支持 `Zh`/`En` 嵌入式模板与机械标签识别，含 `Script` 与 `Wait(InCombat)`）。
+- `DutyFlowValidator.cs` — 严格静态校验器（空节点、非有限坐标、相邻跳距/显式跳转衔接、全图 `Y=0` 塌缩、环路/断链/重复职能参数/凸多边形面积与凸性校验）。
+- `DutyFlowCatalog.cs` — 目录驱动扫描、只读集合暴露、严格校验与基于 `_fileHashes` 哈希门控的原子热重载（跳过未变更文件的反序列化与校验，无硬编码路径、无后台线程）。
 - `DutyFlowContracts.cs` — `DutyFlowContext`、64 位 `GameObjectId` 的 `DutyFlowActor`、三态 `DutyFlowPortResult`、`IDutyFlowPort` 及状态/失败枚举（含 `RunScripts` 能力与 `ScriptFailed`/`ScriptUnavailable`）。
 - `DutyFlowScriptContracts.cs` — 隔离流程脚本契约：`DutyFlowScriptCommandKind`、`DutyFlowScriptContext`、`DutyFlowScriptResult`、`IDutyFlowScript` 与 `IDutyFlowScriptResolver`。
 - `DutyFlowEngine.cs` — 单一纯数据驱动状态机（`Idle → RunningNode → CombatHold → Interacting → WaitingTransition → Completed / Failed`，支持 `DutyFlowNodeKind.Script`、`Optional`/`MissingSkipTimeoutSec`、`BypassNavmesh`/`DirectMoveDurationSec`、`PostCombatWaveGraceSec` 与 `DutyFlowWaitCondition.InCombat`）。

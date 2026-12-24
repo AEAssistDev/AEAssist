@@ -10,6 +10,7 @@ namespace AEAssist4.Framework.Windows;
 internal sealed class UiFontHandles : IDisposable
 {
     // 基本拉丁字符：空格到波浪号；以 0 结尾。
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0011", Justification = "Immutable Dalamud FontAtlas glyph range table; never mutated.")]
     private static readonly ushort[] LatinRange = [0x20, 0x7E, 0];
 
     private readonly IFontHandle _small;
@@ -30,8 +31,17 @@ internal sealed class UiFontHandles : IDisposable
 
         var small = atlas.NewDelegateFontHandle(static toolkit =>
             toolkit.OnPreBuild(static build => build.AddDalamudDefaultFont(UiFont.SmallLogicalSize)));
-        var tiny = atlas.NewDelegateFontHandle(static toolkit =>
-            toolkit.OnPreBuild(static build => build.AddDalamudDefaultFont(UiFont.TinyLogicalSize, LatinRange)));
+        IFontHandle tiny;
+        try
+        {
+            tiny = atlas.NewDelegateFontHandle(static toolkit =>
+                toolkit.OnPreBuild(static build => build.AddDalamudDefaultFont(UiFont.TinyLogicalSize, LatinRange)));
+        }
+        catch
+        {
+            small.Dispose();
+            throw;
+        }
         return new UiFontHandles(small, tiny);
     }
 

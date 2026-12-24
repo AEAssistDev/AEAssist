@@ -16,6 +16,7 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
 {
     private const string ScriptsSubDirectoryName = "flow-scripts";
     private const string CacheSubDirectoryName = ".cache";
+    private const long MaxScriptFileBytes = 1024L * 1024L;
     private const string ImplicitUsings = "global using System;\nglobal using System.Numerics;\nglobal using AEAssist4.DutyFlow;\n";
 
     private static readonly FrozenDictionary<string, Assembly> SharedAssemblies = CreateSharedAssemblies();
@@ -98,6 +99,12 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
         string sourceText;
         try
         {
+            var info = new FileInfo(scriptPath);
+            if (info.Length > MaxScriptFileBytes)
+            {
+                error = $"DutyFlow script exceeds size limit ({MaxScriptFileBytes} bytes): {scriptKey}.cs";
+                return false;
+            }
             sourceText = File.ReadAllText(scriptPath);
         }
         catch (Exception ex)
@@ -146,15 +153,17 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
             var scriptType = FindScriptType(compileResult.Assembly);
             if (scriptType is null)
             {
-                compileResult.LoadContext?.Unload();
                 error = "No concrete IDutyFlowScript implementation found.";
+                compileResult.LoadContext?.Unload();
+                _compiler.LatchNegativeCache(hash, error);
                 return false;
             }
 
             if (Activator.CreateInstance(scriptType) is not IDutyFlowScript instance)
             {
-                compileResult.LoadContext?.Unload();
                 error = $"Failed to instantiate {scriptType.Name}.";
+                compileResult.LoadContext?.Unload();
+                _compiler.LatchNegativeCache(hash, error);
                 return false;
             }
 
@@ -164,8 +173,9 @@ public sealed class DutyFlowScriptHost : IDutyFlowScriptResolver, IDisposable
         }
         catch (Exception ex)
         {
-            compileResult.LoadContext?.Unload();
             error = $"DutyFlow script activation error: {ex.Message}";
+            compileResult.LoadContext?.Unload();
+            _compiler.LatchNegativeCache(hash, error);
             return false;
         }
     }

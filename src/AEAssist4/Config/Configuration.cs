@@ -103,6 +103,13 @@ public class Configuration : IPluginConfiguration
         TankSupportBar ??= new();
         TankSupportBar.Normalize();
 
+        GlassOpacity = ClampGlassOpacity(GlassOpacity, AEAssist4.ImGuiEx.Effects.UiGlass.WindowSurfaceAlpha);
+        GlassPanelOpacity = ClampGlassOpacity(GlassPanelOpacity, AEAssist4.ImGuiEx.Effects.UiGlass.PanelSurfaceAlpha);
+        GlassCardOpacity = ClampGlassOpacity(GlassCardOpacity, AEAssist4.ImGuiEx.Effects.UiGlass.CardSurfaceAlpha);
+        GlassBlur = float.IsFinite(GlassBlur)
+            ? Math.Clamp(GlassBlur, 0f, AEAssist4.ImGuiEx.Effects.UiGlass.MaxBlur)
+            : AEAssist4.ImGuiEx.Effects.UiGlass.DefaultBlur;
+
         UiLanguage ??= string.Empty;
         DataRootOverride = DataRootOverride?.Trim() ?? string.Empty;
         StatusCapsule = StatusCapsule?.Normalize();
@@ -123,6 +130,11 @@ public class Configuration : IPluginConfiguration
         DutyActions.DisabledOccultCrescentActions ??= [];
         DutyActions.DisabledVariantActions ??= [];
         DutyActions.OccultCrescentConditions ??= [];
+        foreach (var (actionId, conditions) in DutyActions.OccultCrescentConditions.ToArray())
+        {
+            if (conditions is null)
+                DutyActions.OccultCrescentConditions.Remove(actionId);
+        }
         DebugRpc ??= new();
         Probe ??= new();
         WaymarkPeerDiscovery ??= new();
@@ -132,6 +144,11 @@ public class Configuration : IPluginConfiguration
         DutyFlow.Normalize();
         return this;
     }
+
+    private static float ClampGlassOpacity(float value, float fallback)
+        => float.IsFinite(value)
+            ? Math.Clamp(value, AEAssist4.ImGuiEx.Effects.UiGlass.MinOpacity, 1f)
+            : fallback;
 
     // 一次性配置迁移。只在新版本第一次启动时跑：跑完把 Version 推到 CurrentVersion 并落盘，
     // 否则用户之后主动关闭的东西会被每次启动重新打开。

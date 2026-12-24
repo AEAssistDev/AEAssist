@@ -500,9 +500,21 @@ public sealed class MovementArbiter
             {
                 ReleaseMacroTarget();
                 var withinDeadband = false;
-                if (macro.DirectMoveDirection3D.LengthSquared() > 1e-6f)
+                var hasDirectDir = IsFiniteVector3(macro.DirectMoveDirection3D)
+                    && macro.DirectMoveDirection3D.LengthSquared() > 1e-6f;
+                if (hasDirectDir)
                 {
                     _movement.MoveInDirection(macro.DirectMoveDirection3D);
+                }
+                else if (!IsFiniteVector3(playerPos3D) || !IsFiniteVector3(macro.Destination3D))
+                {
+                    _movement.Stop();
+                    WasMacroDrivingMovement = false;
+                    return Record(new MovementArbiterDecision(
+                        MovementOwner.MacroNavex,
+                        LocalMovementActive: false,
+                        WithinArrivalDeadband: false,
+                        RemainingHysteresisSec: 0f), MovementLockReason.MacroDirect);
                 }
                 else if (HorizontalDistance(playerPos3D, macro.Destination3D) <= stopDistance)
                 {
@@ -917,9 +929,19 @@ public sealed class MovementArbiter
 
         var effectiveDeadband = ResolveMicroDeadband(in micro);
         var dist = HorizontalDistance(playerPos3D, micro.TargetPoint3D);
+        if (!float.IsFinite(dist))
+        {
+            _movement.Stop();
+            return Record(new MovementArbiterDecision(
+                MovementOwner.MicroSolver,
+                LocalMovementActive: false,
+                WithinArrivalDeadband: false,
+                RemainingHysteresisSec: remaining,
+                FacingApplied: facingApplied), facingApplied ? MovementLockReason.MicroFacing : MovementLockReason.MicroHoldClear);
+        }
         if (dist <= effectiveDeadband)
         {
-            if (micro.FallbackDirection3D.LengthSquared() > 1e-6f)
+            if (IsFiniteVector3(micro.FallbackDirection3D) && micro.FallbackDirection3D.LengthSquared() > 1e-6f)
             {
                 _movement.MoveInDirection(micro.FallbackDirection3D);
                 return Record(new MovementArbiterDecision(
@@ -952,6 +974,9 @@ public sealed class MovementArbiter
             RemainingHysteresisSec: remaining,
             FacingApplied: facingApplied), MovementLockReason.MicroHazard);
     }
+
+    private static bool IsFiniteVector3(Vector3 v) =>
+        float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     private float ResolveMicroDeadband(in MicroMovementRequest micro) =>
         micro.ArrivalToleranceYalms is { } customTol && float.IsFinite(customTol)

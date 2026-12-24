@@ -766,6 +766,7 @@
   "command.trust_step_jumped": "Jumped to dungeon checkpoint #{0} ({1} total steps).",
   "command.trust_step_failed": "Cannot jump to checkpoint #{0} (active manifest has {1} steps).",
   "command.trust_status": "Trust: {0} | Radar: {1} | Mode: {2} | Cycle: {3} | Step: {4} | Move: {5}",
+  "command.trust_service_unavailable": "DutyFlow service is unavailable.",
   "home.dashboard_title": "Dashboard",
   "home.card_combat_status": "Combat Status",
   "home.card_quick_actions": "Quick Actions",

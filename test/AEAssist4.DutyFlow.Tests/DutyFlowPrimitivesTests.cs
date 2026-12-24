@@ -348,8 +348,8 @@ public sealed class DutyFlowPrimitivesTests
         Assert.Equal(DutyFlowState.WaitingTransition, directStart.State);
         Assert.True(directStart.MoveRequest.IsActive);
         Assert.True(directStart.MoveRequest.BypassNavmesh);
-        Assert.True(directStart.MoveRequest.DirectMoveDirectionXZ.LengthSquared() > 0.99f);
-        Assert.True(Vector2.Dot(directStart.MoveRequest.DirectMoveDirectionXZ, Vector2.UnitX) > 0.99f);
+        Assert.InRange(directStart.MoveRequest.DirectMoveDirectionXZ.LengthSquared(), 0.99f, 1.01f);
+        Assert.InRange(Vector2.Dot(directStart.MoveRequest.DirectMoveDirectionXZ, Vector2.UnitX), 0.99f, 1.01f);
 
         var loadingStep = engine.Tick(CreateContext(nowSec: 2f, new Vector3(10f, 1f, 0f), isBetweenAreas: true));
         Assert.Equal(DutyFlowState.WaitingTransition, loadingStep.State);
@@ -370,14 +370,19 @@ public sealed class DutyFlowPrimitivesTests
         timeoutEngine.Tick(CreateContext(nowSec: 0f, new Vector3(0f, 1f, 0f)));
         var direct = timeoutEngine.Tick(CreateContext(nowSec: 1f, new Vector3(10f, 1f, 0f)));
         Assert.True(direct.MoveRequest.BypassNavmesh);
-        Assert.True(direct.MoveRequest.DirectMoveDirectionXZ.LengthSquared() > 0.99f);
+        Assert.InRange(direct.MoveRequest.DirectMoveDirectionXZ.LengthSquared(), 0.99f, 1.01f);
 
         for (var t = 2f; t <= 10f; t += 1f)
         {
             var pending = timeoutEngine.Tick(CreateContext(nowSec: t, new Vector3(10f, 1f, 0f)));
             Assert.Equal(DutyFlowState.WaitingTransition, pending.State);
-            if (t >= 4f)
-                Assert.Equal(Vector2.Zero, pending.MoveRequest.DirectMoveDirectionXZ);
+            if (t >= 4f && t < 5f)
+            {
+                // DF-003: BypassNavmesh walk-through nudge after DirectMoveDurationSec (3s) emits +X heading.
+                Assert.True(pending.MoveRequest.BypassNavmesh);
+                Assert.InRange(pending.MoveRequest.DirectMoveDirectionXZ.LengthSquared(), 0.99f, 1.01f);
+                Assert.InRange(Vector2.Dot(pending.MoveRequest.DirectMoveDirectionXZ, Vector2.UnitX), 0.99f, 1.01f);
+            }
         }
 
         var timeoutStep = timeoutEngine.Tick(CreateContext(nowSec: 11f, new Vector3(10f, 1f, 0f)));

@@ -265,7 +265,8 @@ internal sealed class TargetSelectorService(
             _timelineRequestedTargetExpiresAtMs = 0;
         }
 
-        if (settings.KeepCurrentTarget && current is > 0 && !canScoreAoe && !hasActiveRequestedTarget)
+        var keepCurrentHardTarget = settings.KeepCurrentTarget && current is > 0;
+        if (keepCurrentHardTarget && !canScoreAoe && !hasActiveRequestedTarget)
             return false;
 
         // 脱战且视野内没有任何敌对实体时，跳过全量 512 状态与 256 实体的排除扫描。
@@ -325,6 +326,12 @@ internal sealed class TargetSelectorService(
                     if (!canScoreAoe)
                         return false;
                 }
+                else if (keepCurrentHardTarget)
+                {
+                    blockRankerSwitch = true;
+                    if (!canScoreAoe)
+                        return false;
+                }
                 else if (TryCommitPriorityTarget(in priorityEntity, current, now, priority, out selectedObjectId))
                 {
                     return true;
@@ -356,6 +363,12 @@ internal sealed class TargetSelectorService(
                     if (!canScoreAoe)
                         return false;
                 }
+                else if (keepCurrentHardTarget)
+                {
+                    blockRankerSwitch = true;
+                    if (!canScoreAoe)
+                        return false;
+                }
                 else if (now >= _preserveCurrentUntilMs)
                 {
                     if (TryCommitPriorityTarget(in priorityEntity, current, now, priority, out selectedObjectId))
@@ -374,6 +387,12 @@ internal sealed class TargetSelectorService(
                 else if (deferNormalSwitch)
                 {
                     _nextEvaluationAtMs = now;
+                    blockRankerSwitch = true;
+                    if (!canScoreAoe)
+                        return false;
+                }
+                else if (keepCurrentHardTarget)
+                {
                     blockRankerSwitch = true;
                     if (!canScoreAoe)
                         return false;
@@ -401,6 +420,11 @@ internal sealed class TargetSelectorService(
             else if (deferNormalSwitch)
             {
                 _nextEvaluationAtMs = now;
+                if (!canScoreAoe)
+                    return false;
+            }
+            else if (keepCurrentHardTarget)
+            {
                 if (!canScoreAoe)
                     return false;
             }
@@ -542,8 +566,8 @@ internal sealed class TargetSelectorService(
             return false;
         if (_excludedTargets.Contains(requestedId) || _blockedTargets.Contains(requestedId))
             return false;
-        if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is { } distance
-            && (!float.IsFinite(distance) || distance > RequestedTargetMaxRangeYalms))
+        if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance
+            || !float.IsFinite(distance) || distance > RequestedTargetMaxRangeYalms)
             return false;
 
         var selected = entity is { Category: CombatEntityCategory.Hostile, IsHostile: true }
@@ -605,15 +629,14 @@ internal sealed class TargetSelectorService(
                 continue;
             }
 
-            var distOpt = FrameQuery.HitboxDistanceYalms(frame.Player, candidate);
-            if (distOpt is { } distance && (!float.IsFinite(distance) || distance > SelectionRangeYalms))
+            if (FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is not { } distance
+                || !float.IsFinite(distance) || distance > SelectionRangeYalms)
                 continue;
 
-            var effectiveDistance = distOpt ?? float.MaxValue;
-            if (bestIndex < 0 || effectiveDistance < bestDistance)
+            if (bestIndex < 0 || distance < bestDistance)
             {
                 bestIndex = i;
-                bestDistance = effectiveDistance;
+                bestDistance = distance;
             }
         }
 
@@ -642,8 +665,8 @@ internal sealed class TargetSelectorService(
     {
         if (maxRangeYalms <= 0f)
             return true;
-        return FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance
-            || (float.IsFinite(distance) && distance <= maxRangeYalms);
+        return FrameQuery.HitboxDistanceYalms(frame.Player, entity) is { } distance
+            && float.IsFinite(distance) && distance <= maxRangeYalms;
     }
 
     private bool TryCommitPriorityTarget(in EntitySnapshot entity, ulong? current, long now, int priority, out ulong selectedObjectId)
@@ -711,8 +734,8 @@ internal sealed class TargetSelectorService(
         if (entity.IsDead != false || entity.CurrentHp == 0 || entity.CurrentHp == 1 || entity.IsTargetable != true)
             return false;
         if (maxRangeYalms > 0f
-            && FrameQuery.HitboxDistanceYalms(frame.Player, entity) is { } distance
-            && (!float.IsFinite(distance) || distance > maxRangeYalms))
+            && (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance
+                || !float.IsFinite(distance) || distance > maxRangeYalms))
         {
             return false;
         }

@@ -136,16 +136,19 @@ public readonly struct DutyFlowScriptResult
     /// <param name="searchRadiusYalms">搜索半径（雅尔姆）。</param>
     /// <param name="maxInteractDistanceYalms">最大交互距离（雅尔姆）。</param>
     /// <param name="fallbackPosition">可选回退坐标。</param>
+    /// <param name="targetGameObjectId">可选指定目标交互物件的 64 位 GameObjectId（0 表示按 DataId 搜索）。</param>
     public static DutyFlowScriptResult Interact(
         uint dataId,
         DutyInteractableKind kind = DutyInteractableKind.Generic,
         bool requiresYesNo = false,
         float searchRadiusYalms = 25f,
         float maxInteractDistanceYalms = 3.5f,
-        Vector3? fallbackPosition = null) => new()
+        Vector3? fallbackPosition = null,
+        ulong targetGameObjectId = 0UL) => new()
     {
         Command = DutyFlowScriptCommandKind.Interact,
         TargetDataId = dataId,
+        TargetGameObjectId = targetGameObjectId,
         InteractableKind = kind,
         RequiresYesNo = requiresYesNo,
         SearchRadiusYalms = searchRadiusYalms,
