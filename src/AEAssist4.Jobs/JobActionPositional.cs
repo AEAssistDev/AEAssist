@@ -87,7 +87,7 @@ public static class JobActionPositional
         NeedsTrueNorth(in player, in target, requiredPositional, default, 0L);
 
     /// <summary>
-    /// 判断当前帧是否需要开启真北：除当前已站错身位外，补充迫近危险区预判与基于面向的无状态跑位外推；
+    /// 判断当前帧是否需要开启真北：除当前已站错身位外，补充迫近危险区预判与优先基于真实位移速度向量、缺失时回退面向的无状态跑位外推；
     /// 对全向目标、无身位技能或几何不可用场景保守返回 <c>false</c>。
     /// </summary>
     public static bool NeedsTrueNorth(
@@ -114,8 +114,8 @@ public static class JobActionPositional
         var clampedGcdMs = Math.Max(0L, gcdRemainingMs);
         if (worldHints.IsAvailable
             && worldHints.IsPositionSafe == false
-            && (worldHints.MaxCastTimeMs is null or <= 0
-                || worldHints.MaxCastTimeMs.Value <= clampedGcdMs))
+            && worldHints.MaxCastTimeMs is { } maxCastMs
+            && maxCastMs <= clampedGcdMs)
         {
             return true;
         }

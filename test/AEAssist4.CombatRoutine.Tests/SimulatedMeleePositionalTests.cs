@@ -791,12 +791,17 @@ public sealed class SimulatedMeleePositionalTests
 
         var slowUnsafe = new WorldHints { IsAvailable = true, IsPositionSafe = false, MaxCastTimeMs = 3_000 };
         var imminentUnsafe = new WorldHints { IsAvailable = true, IsPositionSafe = false, MaxCastTimeMs = 700 };
+        var unknownHorizonUnsafe = new WorldHints { IsAvailable = true, IsPositionSafe = false, MaxCastTimeMs = null };
+        var zeroCastUnsafe = new WorldHints { IsAvailable = true, IsPositionSafe = false, MaxCastTimeMs = 0 };
         var safeHints = new WorldHints { IsAvailable = true, IsPositionSafe = true };
 
         // 正确身位 + 慢预告 AOE（未移动）→ 不误开。
         Assert.False(JobActionPositional.NeedsTrueNorth(MakePlayer(new Vector3(0f, 0f, -2.5f)), in target, JobActionPositional.Rear, in slowUnsafe, 850));
-        // 正确身位 + 迫近 AOE（判定 ≤ 剩余 GCD）→ 提前开。
+        // 正确身位 + 无倒计时/超 10s 预告危险区（MaxCastTimeMs = null）→ 不误开。
+        Assert.False(JobActionPositional.NeedsTrueNorth(MakePlayer(new Vector3(0f, 0f, -2.5f)), in target, JobActionPositional.Rear, in unknownHorizonUnsafe, 850));
+        // 正确身位 + 迫近 AOE（判定 ≤ 剩余 GCD，含 MaxCastTimeMs = 0）→ 提前开。
         Assert.True(JobActionPositional.NeedsTrueNorth(MakePlayer(new Vector3(0f, 0f, -2.5f)), in target, JobActionPositional.Rear, in imminentUnsafe, 850));
+        Assert.True(JobActionPositional.NeedsTrueNorth(MakePlayer(new Vector3(0f, 0f, -2.5f)), in target, JobActionPositional.Rear, in zeroCastUnsafe, 850));
         // 正确身位 + 慢预告危险区内且留在背面扇区移动 → 不误开。
         Assert.False(JobActionPositional.NeedsTrueNorth(MakePlayer(new Vector3(0f, 0f, -2.5f), isMoving: true, facing: MathF.PI), in target, JobActionPositional.Rear, in slowUnsafe, 850));
 

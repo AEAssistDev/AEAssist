@@ -187,7 +187,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                 var horizSpeedSq = vel.X * vel.X + vel.Z * vel.Z;
                 _lastPlayerVelocity = float.IsFinite(horizSpeedSq) && horizSpeedSq <= 20f * 20f
                     ? new Vector3(vel.X, 0f, vel.Z)
-                    : null;
+                    : Vector3.Zero;
                 _lastPlayerVelocityPos = position;
                 _lastPlayerVelocityMs = nowMs;
             }

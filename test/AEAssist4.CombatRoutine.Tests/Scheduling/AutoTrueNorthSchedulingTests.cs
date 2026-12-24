@@ -333,6 +333,26 @@ public sealed class AutoTrueNorthSchedulingTests
         Assert.Equal(0, executor.Requests);
     }
 
+    [Fact]
+    public void EmergencyTrueNorthIgnoresUnreadableGcdSentinel()
+    {
+        var settings = new CombatRoutineSettings { AutoTrueNorth = true };
+        var scheduler = CreateScheduler(settings, trueNorthReady: true, out _);
+        var executor = new HarnessExecutionHost();
+        var rotation = new StubMeleeRotation(managesAutoTrueNorth: true, desiredPositional: JobActionPositional.Rear);
+
+        scheduler.ExecuteFrame(
+            BuildFrame(jobId: JobId.Samurai, enemyFacingRadians: -MathF.PI * 0.5f),
+            State(nowMs: 10_000, gcdRemainingMs: 600, gcdDurationMs: 0),
+            executor,
+            rotation,
+            enabled: true,
+            paused: false);
+
+        Assert.Empty(scheduler.Attempts);
+        Assert.Equal(0, executor.Requests);
+    }
+
     private static CombatScheduler CreateScheduler(
         CombatRoutineSettings settings,
         bool trueNorthReady,
@@ -352,8 +372,8 @@ public sealed class AutoTrueNorthSchedulingTests
             frameworkActionDecision: frameworkActions, actions: actions);
     }
 
-    private static ExecutionHostState State(long nowMs, float gcdRemainingMs) =>
-        new(nowMs, PlayerId, gcdRemainingMs, 2_500, 0, false,
+    private static ExecutionHostState State(long nowMs, float gcdRemainingMs, float gcdDurationMs = 2_500) =>
+        new(nowMs, PlayerId, gcdRemainingMs, gcdDurationMs, 0, false,
             LatencyMs: 50, SafetyMarginMs: 100, WeaveLockBudgetMs: 600);
 
     private static CombatFrame BuildFrame(

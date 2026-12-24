@@ -17,6 +17,7 @@ internal static class ExecutionWindowGates
         => window.OgcdQueueOpen && !window.ClosedForCycle && !window.ServerAckPending
             && window.PrePullOpenMs is not > 0
             && window.SubmittedReservations == 0
+            && state.GcdDurationMs > 0
             && state.GcdRemainingMs >= JobActionPositional.EmergencyTrueNorthMinGcdRemainingMs
             && state.GcdRemainingMs > (window.GcdQueueOpenMs ?? 0);
 

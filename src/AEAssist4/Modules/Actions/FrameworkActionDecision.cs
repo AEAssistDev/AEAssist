@@ -164,7 +164,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         var weaveWindowMs = JobActionPositional.ComputeTrueNorthWeaveWindowMs(in window);
         if (emergencyWindow)
         {
-            if (gcdRemainingMs < JobActionPositional.EmergencyTrueNorthMinGcdRemainingMs
+            if ((window.GcdDurationMs ?? 0) <= 0
+                || gcdRemainingMs < JobActionPositional.EmergencyTrueNorthMinGcdRemainingMs
                 || gcdRemainingMs <= (window.GcdQueueOpenMs ?? 0)
                 || gcdRemainingMs > weaveWindowMs)
             {
