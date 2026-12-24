@@ -1244,17 +1244,18 @@ public sealed class TriEngineReplayRunner
                 }
 
                 var bossTargetableNow = primaryBoss is not null && primaryBossTargetable && bossPosXZ.HasValue;
+                var isMeleeRole = subRole is JobRole.MeleeDps or JobRole.Tank;
                 var outOfMeleeNow = false;
                 var gcdActiveNow = false;
                 if (bossTargetableNow)
                 {
                     bossTargetableSec += stepSec;
                     var distToBoss = Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), bossPosXZ!.Value);
-                    if (subRole == JobRole.MeleeDps && distToBoss > bossHitbox + DefaultBossMeleeBonus)
-                    {
+                    var beyondMeleeReach = distToBoss > bossHitbox + DefaultBossMeleeBonus;
+                    if (subRole == JobRole.MeleeDps && beyondMeleeReach)
                         outOfRangeLossMs += stepMs;
+                    if (isMeleeRole && beyondMeleeReach)
                         outOfMeleeNow = true;
-                    }
 
                     var curCastActionId = world.CurrentCastingActionId();
                     if (curCastActionId != 0 && gcdActionIds.Contains(curCastActionId))
@@ -1281,7 +1282,7 @@ public sealed class TriEngineReplayRunner
                     PlayerFacingRad: playerFacing,
                     BossTargetable: bossTargetableNow,
                     GcdActiveThisFrame: gcdActiveNow,
-                    IsMeleeRole: subRole == JobRole.MeleeDps,
+                    IsMeleeRole: isMeleeRole,
                     OutOfMeleeRange: outOfMeleeNow,
                     SprintActive: sprintBuffRemSec > 0f,
                     RequireStayStill: requireStayStill,
@@ -1405,7 +1406,6 @@ public sealed class TriEngineReplayRunner
                 totalCastInterruptsOverride: world.MoveInterruptedCastCount,
                 involuntaryCastInterruptsOverride: world.MoveInterruptedCastCount,
                 unforcedCastInterruptsOverride: world.UnforcedMoveInterruptedCastCount,
-                outOfMeleeRangeMsOverride: outOfRangeLossMs,
                 positionalAttemptsOverride: world.PositionalAttempts,
                 positionalNaturalHitsOverride: naturalPositionalHits,
                 positionalTrueNorthSavesOverride: world.PositionalTrueNorthSaves);

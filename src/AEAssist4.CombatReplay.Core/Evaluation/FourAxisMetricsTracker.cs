@@ -12,7 +12,7 @@ public sealed class FourAxisMetricsTracker
     /// <summary>标准战斗徒步跑速（yalms/s）。</summary>
     public const double NormalRunSpeedYalmsPerSec = 6.0;
 
-    /// <summary>疾跑跑速（yalms/s，+30%）。</summary>
+    /// <summary>冲刺跑速（yalms/s，+30%）。</summary>
     public const double SprintSpeedYalmsPerSec = 7.8;
 
     /// <summary>标准 GCD 周期（秒）。</summary>
@@ -387,7 +387,7 @@ public sealed class FourAxisMetricsTracker
         }
     }
 
-    /// <summary>记录一次疾跑激活。</summary>
+    /// <summary>记录一次冲刺激活。</summary>
     public void RecordSprintTriggered() => _sprintTriggerCount++;
 
     /// <summary>
@@ -576,7 +576,7 @@ public sealed class FourAxisMetricsTracker
             ? Math.Clamp(_oscillationDistanceYalms / _walkMoveDistanceYalms, 0.0, 1.0)
             : 0.0;
 
-        // 疾跑提速收益：跑 d_sprint 距离时耗时 d/7.8 相对常态 d/6.0 节省时间 d*(1/6 - 1/7.8)，折算常态跑动等效距离 = 节省时间 * 6.0。
+        // 冲刺提速收益：跑 d_sprint 距离时耗时 d/7.8 相对常态 d/6.0 节省时间 d*(1/6 - 1/7.8)，折算常态跑动等效距离 = 节省时间 * 6.0。
         var sprintTimeSavedSec = _sprintMovingDistanceYalms * ((1.0 / NormalRunSpeedYalmsPerSec) - (1.0 / SprintSpeedYalmsPerSec));
         var sprintEquivalentDistanceSaved = sprintTimeSavedSec * NormalRunSpeedYalmsPerSec;
         var mobilityTimeSavedSec = _effectiveDisplacementSavedYalms / NormalRunSpeedYalmsPerSec;

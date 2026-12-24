@@ -91,7 +91,7 @@ public readonly record struct FourAxisPriorityTargetEvent(
     uint ActionId = 0,
     string? Label = null);
 
-/// <summary>第四轴疾跑或职业位移技能触发事件。</summary>
+/// <summary>第四轴冲刺或职业位移技能触发事件。</summary>
 public readonly record struct FourAxisMobilityEvent(
     long AtMs,
     uint ActionId,
@@ -138,6 +138,6 @@ public sealed class FourAxisReplaySequence
     /// <summary>优先转火目标流转事件集合。</summary>
     public IReadOnlyList<FourAxisPriorityTargetEvent> PriorityTargetEvents { get; init; } = [];
 
-    /// <summary>疾跑与职业位移触发事件集合。</summary>
+    /// <summary>冲刺与职业位移触发事件集合。</summary>
     public IReadOnlyList<FourAxisMobilityEvent> MobilityEvents { get; init; } = [];
 }

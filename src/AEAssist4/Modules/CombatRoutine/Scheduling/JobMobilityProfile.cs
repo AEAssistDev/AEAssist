@@ -762,7 +762,7 @@ public static class JobMobilityProfile
         JobId.Pictomancer => PictomancerAbilities,
         JobId.Sage => SageAbilities,
         JobId.BlueMage => BlueMageAbilities,
-        // 机工士、学者、占星术士、驯兽师无原生位移技能（仅使用通用疾跑）。
+        // 机工士、学者、占星术士、驯兽师无原生位移技能（仅使用通用冲刺）。
         _ => ReadOnlySpan<JobMobilityAbilitySpec>.Empty,
     };
 
@@ -1286,7 +1286,7 @@ public static class JobMobilityProfile
         return false;
     }
 
-    // 零堆分配原位插入排序：Tier 升序（纯位移优先）→ 是否瞬移（Blink 略优）→ 可用充能降序 → 冷却升序。
+    // 零堆分配原位插入排序：Tier 升序（纯位移优先）→ 租约放行优先（UsedLease）→ 可用充能降序 → 冷却升序 → ActionId 升序。
     private static void InsertOrdered(
         Span<JobMobilityAbilityCandidate> destination,
         ref int count,

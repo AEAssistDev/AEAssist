@@ -221,8 +221,8 @@ public sealed class FourAxisMetricsCalculatorTests
         Assert.Equal(3.0, jitterReport.Movement.OscillationDistanceYalms, 4);
         Assert.Equal(0.75, jitterReport.Movement.OscillationRatio, 6);
 
-        // 3. 疾跑 + 位移收益统计 + 瞬移坐标基线同步不重复计入徒步距离 + 浪费位移记 0 收益。
-        // 疾跑徒步 15.6y：耗时 2.0s vs 常态 2.6s -> 节省 0.6s / 等效距离 3.6y；
+        // 3. 冲刺 + 位移收益统计 + 瞬移坐标基线同步不重复计入徒步距离 + 浪费位移记 0 收益。
+        // 冲刺徒步 15.6y：耗时 2.0s vs 常态 2.6s -> 节省 0.6s / 等效距离 3.6y；
         // Tier 0 彩绘滑步 15y（有效）：节省 15/6 = 2.5s / 15y；
         // Tier 2 突进 10y（落地进危险浪费）：计入总位移距离 10y 与 Tier2 次数，但不计入节省收益。
         // 合计节省时间 = 0.6 + 2.5 = 3.1s -> 挽回 GCD = 3.1 / 2.5 = 1.24。
@@ -380,5 +380,71 @@ public sealed class FourAxisMetricsCalculatorTests
         var serialized = FourAxisReportFormatter.ToJson(report.FourAxisReport);
         var parsed = FourAxisReportFormatter.FromJson(serialized);
         Assert.Equal("E2E_FOUR_AXIS", parsed.FightKey);
+    }
+
+    [Theory]
+    [InlineData(JobId.BlackMage, JobRole.MagicDps, PartyPosition.D4, false)]
+    [InlineData(JobId.Bard, JobRole.RangedDps, PartyPosition.D3, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, PartyPosition.H1, false)]
+    [InlineData(JobId.Paladin, JobRole.Tank, PartyPosition.MT, true)]
+    [InlineData(JobId.Monk, JobRole.MeleeDps, PartyPosition.D1, true)]
+    public void FflogsReplayRunnerFiltersOutOfMeleeRangeByRoleInFourAxisReport(
+        JobId job,
+        JobRole role,
+        PartyPosition pos,
+        bool expectOutOfMeleeRange)
+    {
+        // 玩家站位 (0, 0)，Boss 站位 (0, 15) 且 Hitbox=3y（超出 6y 近战环）：
+        // 法系/远敏/治疗在四轴报告中必须保持 OutOfMeleeRangeMs == 0；近战与坦克应准确计入超距毫秒。
+        var timeline = new ReplayFightTimeline
+        {
+            FightKey = $"E2E_ROLE_OOR_{job}",
+            TerritoryId = 0u,
+            DurationMs = 1_000L,
+            Actors =
+            [
+                new ReplayActorTrack
+                {
+                    ActorId = 1,
+                    ObjectId = 0x1000_0001UL,
+                    Kind = ReplayEntityKind.Player,
+                    JobId = job,
+                    Role = role,
+                    PartyPosition = pos,
+                    Waypoints = [new(0L, 0f, 0f, 0f), new(1_000L, 0f, 0f, 0f)],
+                },
+                new ReplayActorTrack
+                {
+                    ActorId = 2,
+                    ObjectId = 0x2000_0001UL,
+                    Kind = ReplayEntityKind.Boss,
+                    HitboxRadiusYalms = 3f,
+                    Waypoints = [new(0L, 0f, 15f, 0f), new(1_000L, 0f, 15f, 0f)],
+                },
+            ],
+            Events = [],
+        };
+
+        var runner = new FflogsCombatReplayRunner();
+        var report = runner.Run(timeline, new CombatReplayOptions
+        {
+            PerspectivePosition = pos,
+            PerspectiveJobId = job,
+            StepMs = 100L,
+            CaptureFrameTrace = false,
+            MeasureSteadyStateAllocations = false,
+        });
+
+        Assert.NotNull(report.FourAxisReport);
+        if (expectOutOfMeleeRange)
+        {
+            Assert.True(report.FourAxisReport!.Output.OutOfMeleeRangeMs >= 1_000L);
+            Assert.Equal(1.0, report.FourAxisReport.Output.OutOfMeleeRangeRatio, 4);
+        }
+        else
+        {
+            Assert.Equal(0L, report.FourAxisReport!.Output.OutOfMeleeRangeMs);
+            Assert.Equal(0.0, report.FourAxisReport.Output.OutOfMeleeRangeRatio, 6);
+        }
     }
 }

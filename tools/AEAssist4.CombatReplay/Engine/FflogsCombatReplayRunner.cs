@@ -861,6 +861,7 @@ public sealed class FflogsCombatReplayRunner
 
             var frameHints = hintsChannel.LatestOutput.WorldHints;
             var requireStayStill = frameHints.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
+            var isMeleeRole = selfRole is JobRole.MeleeDps or JobRole.Tank;
             fourAxis.RecordFrame(new FourAxisFrameSample(
                 AtMs: elapsedMs,
                 StepMs: stepMs,
@@ -868,8 +869,8 @@ public sealed class FflogsCombatReplayRunner
                 PlayerZ: playerPos.Z,
                 PlayerFacingRad: playerFacing,
                 BossTargetable: bossTargetableNow,
-                GcdActiveThisFrame: bossTargetableNow && (!outOfMeleeNow || selfRole != JobRole.MeleeDps),
-                IsMeleeRole: selfRole == JobRole.MeleeDps,
+                GcdActiveThisFrame: bossTargetableNow && (!outOfMeleeNow || !isMeleeRole),
+                IsMeleeRole: isMeleeRole,
                 OutOfMeleeRange: outOfMeleeNow,
                 SprintActive: sprintBuffRemSec > 0f,
                 RequireStayStill: requireStayStill,
@@ -970,7 +971,6 @@ public sealed class FflogsCombatReplayRunner
             strategyPresetId: effectivePresetId,
             durationMsOverride: totalDurationMs,
             bossTargetableMsOverride: (long)Math.Round(bossTargetableSec * 1000.0),
-            outOfMeleeRangeMsOverride: (long)Math.Round(meleeOutOfRangeSec * 1000.0),
             totalCastInterruptsOverride: casterInterruptedCount,
             involuntaryCastInterruptsOverride: casterInterruptedCount,
             unforcedCastInterruptsOverride: casterInterruptedCount);

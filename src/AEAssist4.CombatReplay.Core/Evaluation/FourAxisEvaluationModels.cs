@@ -246,11 +246,11 @@ public sealed record MovementEfficiencyAxis
     [JsonPropertyName("oscillationRatio")]
     public double OscillationRatio { get; init; }
 
-    /// <summary>疾跑触发次数。</summary>
+    /// <summary>冲刺触发次数。</summary>
     [JsonPropertyName("sprintTriggerCount")]
     public int SprintTriggerCount { get; init; }
 
-    /// <summary>疾跑生效期间累计徒步移动距离（yalms）。</summary>
+    /// <summary>冲刺生效期间累计徒步移动距离（yalms）。</summary>
     [JsonPropertyName("sprintMovingDistanceYalms")]
     public double SprintMovingDistanceYalms { get; init; }
 
@@ -274,11 +274,11 @@ public sealed record MovementEfficiencyAxis
     [JsonPropertyName("wastedMobilityActionCount")]
     public int WastedMobilityActionCount { get; init; }
 
-    /// <summary>疾跑与有效位移技能估算节省的等效徒步距离（yalms）。</summary>
+    /// <summary>冲刺与有效位移技能估算节省的等效徒步距离（yalms）。</summary>
     [JsonPropertyName("estimatedWalkDistanceSavedYalms")]
     public double EstimatedWalkDistanceSavedYalms { get; init; }
 
-    /// <summary>疾跑与有效位移技能估算节省的跑动耗时（秒）。</summary>
+    /// <summary>冲刺与有效位移技能估算节省的跑动耗时（秒）。</summary>
     [JsonPropertyName("estimatedTimeSavedSec")]
     public double EstimatedTimeSavedSec { get; init; }
 
