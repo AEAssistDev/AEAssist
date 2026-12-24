@@ -107,6 +107,8 @@ public sealed partial class TimelineInterpreter(
     private readonly TimelineBlackboard _blackboard = new();
 
     private readonly EncounterPhaseTracker _phaseTracker = new();
+    // 已由职业时间轴脚本以 mit.* 命令监听接管的机制事件（phaseId → eventId 集合），供宿主自动减伤避让。
+    private Dictionary<string, HashSet<string>>? _mitigationCoveredEvents;
     private bool _preAdvancedPhaseValid;
     private long _preAdvancedPhaseAtMs;
     private ulong _preAdvancedPhaseSessionId;
@@ -253,6 +255,7 @@ public sealed partial class TimelineInterpreter(
             _hasPublication = true;
             _hasPhaseGraph = hasPhaseGraph;
             _watches = [];
+            _mitigationCoveredEvents = null;
             _prebuiltActions = [];
             _prebuiltNodeIds = [];
             _phaseWatchBuckets = new Dictionary<string, int[]>(StringComparer.Ordinal);
@@ -363,6 +366,7 @@ public sealed partial class TimelineInterpreter(
         _hasPublication = true;
         _hasPhaseGraph = hasPhaseGraph;
         _watches = compiledWatches;
+        _mitigationCoveredEvents = BuildMitigationCoveredEvents(compiledWatches);
         _prebuiltActions = prebuiltActions;
         _prebuiltNodeIds = prebuiltNodeIds;
         _phaseWatchBuckets = phaseWatchBuckets;
@@ -410,6 +414,7 @@ public sealed partial class TimelineInterpreter(
         _hasPublication = false;
         _hasPhaseGraph = false;
         _watches = [];
+        _mitigationCoveredEvents = null;
         _prebuiltActions = [];
         _prebuiltNodeIds = [];
         _phaseWatchBuckets = new Dictionary<string, int[]>(StringComparer.Ordinal);
@@ -757,17 +762,33 @@ public sealed partial class TimelineInterpreter(
     internal int GetDispatchedWatchIndex(int index)
         => (uint)index < (uint)_dispatchedWatchIndices.Length ? _dispatchedWatchIndices[index] : -1;
 
-    /// <summary>向解释器回报本帧已派发命名命令的受理结果，供 <c>RetryUntilWindowEnd</c> 决定是否完成或继续在窗口内重试。</summary>
+    /// <summary>
+    /// 向解释器回报本帧已派发命名命令的受理结果：
+    /// 窗口型监听（<see cref="TimelineWatchKind.Mechanic"/> / <see cref="TimelineWatchKind.PhaseTime"/>）首次派发被拒时
+    /// 继续留在窗口内逐帧重试（与 <c>RetryUntilWindowEnd</c> 同一路径，脚本不写该方法也生效），
+    /// 并撤掉被拒那一次刚挂上的 <c>Confirm</c>，避免被拒的命令把整条监听静默消耗掉。
+    /// </summary>
     public void ReportDispatchedCommandResult(int watchIndex, bool accepted)
     {
         if ((uint)watchIndex >= (uint)_watches.Length)
             return;
 
         var watch = _watches[watchIndex];
-        if (!watch.RetryUntilWindowEnd || watch.ActionKind != TimelineWatchActionKind.Command)
+        if (watch.ActionKind != TimelineWatchActionKind.Command)
             return;
 
         if (!accepted)
+        {
+            if (watch.Kind is TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime)
+            {
+                if (!watch.RetryUntilWindowEnd && watch.ConfirmActionKey is not null)
+                    CancelArmedConfirmation(watch.CommandName, _watchRetryArmedNowMs[watchIndex]);
+                _watchCompletedThisVisit[watchIndex] = false;
+            }
+            return;
+        }
+
+        if (!watch.RetryUntilWindowEnd)
             return;
 
         _watchCompletedThisVisit[watchIndex] = true;
@@ -782,6 +803,49 @@ public sealed partial class TimelineInterpreter(
                 watch.ConfirmPhaseBound,
                 _watchRetryArmedTransitionCount[watchIndex]);
         }
+    }
+
+    /// <summary>
+    /// 该机制事件是否已由当前职业时间轴脚本的 <c>mit.*</c> 命名命令监听接管（且监听未限定队内位置）。
+    /// 宿主自动减伤据此避让：已被脚本安排的机制由脚本自己的命令负责，其余机制仍走自动减伤兜底。
+    /// </summary>
+    public bool IsMitigationCoveredEvent(string? phaseId, string eventId)
+        => phaseId is { Length: > 0 }
+           && eventId.Length > 0
+           && _mitigationCoveredEvents is { } coveredByPhase
+           && coveredByPhase.TryGetValue(phaseId, out var coveredEvents)
+           && coveredEvents.Contains(eventId);
+
+    private static Dictionary<string, HashSet<string>>? BuildMitigationCoveredEvents(TimelineCompiledWatch[] watches)
+    {
+        Dictionary<string, HashSet<string>>? coveredByPhase = null;
+        for (var i = 0; i < watches.Length; i++)
+        {
+            var watch = watches[i];
+            if (watch.Kind != TimelineWatchKind.Mechanic
+                || watch.ActionKind != TimelineWatchActionKind.Command
+                || watch.AllowedPositions != PartyPositionMask.All
+                || watch.CommandName is not { } commandName
+                || !commandName.StartsWith("mit.", StringComparison.Ordinal)
+                || watch.ResolvedEventId is not { Length: > 0 } eventId)
+            {
+                continue;
+            }
+
+            var phaseId = watch.ResolvedPhaseId is { Length: > 0 } resolvedPhase ? resolvedPhase : watch.PhaseId;
+            if (string.IsNullOrEmpty(phaseId) || phaseId == "*")
+                continue;
+
+            coveredByPhase ??= new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            if (!coveredByPhase.TryGetValue(phaseId, out var coveredEvents))
+            {
+                coveredEvents = new HashSet<string>(StringComparer.Ordinal);
+                coveredByPhase.Add(phaseId, coveredEvents);
+            }
+            coveredEvents.Add(eventId);
+        }
+
+        return coveredByPhase;
     }
 
     private static bool IsCombatRelevant(in CombatFrame frame) =>

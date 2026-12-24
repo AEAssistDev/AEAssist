@@ -237,7 +237,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             timelineContext: ReadTimelineMitigationContext,
             isServerActionEffectAvailable: () => IsServerActionEffectAvailable,
             onActionCommitted: _onActionCommitted,
-            damageForecast: damageForecast)
+            damageForecast: damageForecast,
+            timelineMitigationCoverage: IsTimelineMitigationCovered)
         {
             ActionEffectTargetSource = _eventCapture as IActionEffectTargetSource
         };
@@ -1730,6 +1731,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return (_timelineCoordinator.CurrentSchedule, _timelineCoordinator.CurrentPhaseState);
         return default;
     }
+
+    // 当前阶段这个机制事件是否已由职业时间轴脚本的 mit.* 命令接管（自动减伤避让，避免抢同一口的冷却）。
+    private bool IsTimelineMitigationCovered(string? phaseId, string eventId)
+        => _lastTimelineInterpreter?.IsMitigationCoveredEvent(phaseId, eventId) == true;
 
     private long? ComputeTimelineKnockbackAtMs(in CombatFrame frame)
     {

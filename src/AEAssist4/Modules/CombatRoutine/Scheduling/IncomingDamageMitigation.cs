@@ -13,12 +13,15 @@ internal readonly record struct IncomingMitigation(MitigationRequest Request, Mi
 // 从在线名单、副本时间轴事件、周边 Boss 读条、特效标记与 BMR 提示中选择团减及死刑候选，并跟踪提交与重试。
 internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeActions, Func<IReadOnlySet<uint>?>? tankBusterActions,
     DamageMarkerTracker? damageMarkers, Func<IReadOnlyList<TimelineEncounterEvent>?>? timelineEvents = null,
-    Func<(TimelineSchedule? Schedule, TimelinePhaseState PhaseState)>? timelineContext = null)
+    Func<(TimelineSchedule? Schedule, TimelinePhaseState PhaseState)>? timelineContext = null,
+    Func<string?, string, bool>? isMitigationEventCovered = null)
 {
     internal const long LeadMs = 3_000;
     internal const long TankBusterLeadMs = 4_500;
     internal const long PhantomLeadMs = 4_000;
     private const long ApplicationMarginMs = 650;
+    // 请求命中时刻与时间轴事件命中时刻的容差：已由职业脚本接管的事件不再由自动减伤重复响应。
+    private const long ScriptCoveredImpactToleranceMs = 1_200;
     private const long ImpactToleranceMs = 400;
     private const long MarkerCastEarlyToleranceMs = 1_500;
     private const long MarkerCastLateToleranceMs = 2_500;
@@ -330,7 +333,77 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
             && (earliestAoe is not { } local || !SameImpact(impact, local.Request.ImpactAtMs))
             && !MatchesObservedBuster(impact, observedBusters[..observedBusterCount]))
             Consider(new MitigationRequest(0, 0, impact), ref earliestAoe, now, MitigationHintSource.BossModRaidwide);
+        if (isMitigationEventCovered is not null && activePhaseState.PhaseId is { } coveredPhaseId)
+        {
+            // 职业时间轴脚本已用 mit.* 命令接管本次机制：由脚本自己的减伤计划负责，自动减伤不再抢同一口的冷却。
+            if (earliestAoe is { } aoeCandidate
+                && IsScriptCoveredRequest(aoeCandidate.Request, coveredPhaseId, activePhaseState.PhaseElapsedMs, now,
+                    phaseEvents, globalEvents, isMitigationEventCovered))
+                earliestAoe = null;
+            if (earliestTankBuster is { } busterCandidate
+                && IsScriptCoveredRequest(busterCandidate.Request, coveredPhaseId, activePhaseState.PhaseElapsedMs, now,
+                    phaseEvents, globalEvents, isMitigationEventCovered))
+                earliestTankBuster = null;
+            if (earliestAllyTankBuster is { } allyBusterCandidate
+                && IsScriptCoveredRequest(allyBusterCandidate.Request, coveredPhaseId, activePhaseState.PhaseElapsedMs, now,
+                    phaseEvents, globalEvents, isMitigationEventCovered))
+                earliestAllyTankBuster = null;
+        }
         return (earliestTankBuster, earliestAoe, earliestAllyTankBuster);
+    }
+
+    // 请求对应的机制是否已被职业时间轴脚本的 mit.* 监听接管：动作 ID（或别名）与命中时刻都要对上。
+    private static bool IsScriptCoveredRequest(
+        MitigationRequest request,
+        string phaseId,
+        long phaseElapsedMs,
+        long now,
+        IReadOnlyList<TimelineEncounterEvent>? phaseEvents,
+        IReadOnlyList<TimelineEncounterEvent>? globalEvents,
+        Func<string?, string, bool> isCovered)
+        => MatchesScriptCoveredEvent(request, phaseId, phaseElapsedMs, now, phaseEvents, isCovered)
+           || MatchesScriptCoveredEvent(request, phaseId, phaseElapsedMs, now, globalEvents, isCovered);
+
+    private static bool MatchesScriptCoveredEvent(
+        MitigationRequest request,
+        string phaseId,
+        long phaseElapsedMs,
+        long now,
+        IReadOnlyList<TimelineEncounterEvent>? events,
+        Func<string?, string, bool> isCovered)
+    {
+        if (events is null)
+            return false;
+
+        var enemyActionId = request.EnemyActionId;
+        var remainingMs = request.ImpactAtMs - now;
+        for (var i = 0; i < events.Count; i++)
+        {
+            var ev = events[i];
+            if (enemyActionId != 0
+                && ev.ActionId != enemyActionId
+                && !ContainsActionAlias(ev, enemyActionId))
+                continue;
+            var expectedRemainingMs = ev.ImpactAtMs - phaseElapsedMs;
+            if (expectedRemainingMs - remainingMs > ScriptCoveredImpactToleranceMs
+                || remainingMs - expectedRemainingMs > ScriptCoveredImpactToleranceMs)
+                continue;
+            if (isCovered(phaseId, ev.Id))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool ContainsActionAlias(in TimelineEncounterEvent ev, uint actionId)
+    {
+        var aliases = ev.ActionIds;
+        for (var i = 0; i < aliases.Count; i++)
+        {
+            if (aliases[i] == actionId)
+                return true;
+        }
+        return false;
     }
 
     private void ObservePhaseTimelineEvents(

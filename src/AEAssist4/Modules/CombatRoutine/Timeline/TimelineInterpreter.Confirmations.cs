@@ -90,6 +90,29 @@ public sealed partial class TimelineInterpreter
         }
     }
 
+    /// <summary>派发被拒时撤掉本次刚挂上的确认槽位：命令未受理就不会有执行，不能留下等不到结果的确认。</summary>
+    private void CancelArmedConfirmation(string? commandName, long startedAtMs)
+    {
+        if (commandName is null)
+            return;
+
+        for (var i = 0; i < _pendingConfirms.Length; i++)
+        {
+            ref var slot = ref _pendingConfirms[i];
+            if (!slot.Active || slot.StartedAtMs != startedAtMs
+                || !string.Equals(slot.CommandName, commandName, StringComparison.Ordinal))
+                continue;
+
+            slot.Active = false;
+            if (slot.UndecidableReported)
+            {
+                slot.UndecidableReported = false;
+                UndecidableConfirmations--;
+            }
+            return;
+        }
+    }
+
     private void UpdatePendingConfirmations(in CombatFrame frame, long nowMs, int transitionCount)
     {
         var history = frame.ExecutionHistory.Entries.Span;
