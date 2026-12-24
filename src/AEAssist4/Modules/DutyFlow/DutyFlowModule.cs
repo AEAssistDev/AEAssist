@@ -139,10 +139,7 @@ internal sealed class DutyFlowModule : IModule
     {
         _changed = false;
 
-        UiSectionHeader.Draw(App.Loc("module.dutyflow")); // 副本流程
-        using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
-            UiText.Wrapped(App.Loc("dutyflow.subtitle")); // 按纯 JSON 流程自动进出副本、寻路推进与战备维护。
-        UiLayout.Spacer();
+        PageScaffold.DrawHeader(App.Loc("module.dutyflow"), App.Loc("dutyflow.subtitle")); // 副本流程 / 按纯 JSON 流程自动进出副本、寻路推进与战备维护。
 
         if (!IsNavexAvailable())
         {

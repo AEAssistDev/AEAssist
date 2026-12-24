@@ -33,6 +33,8 @@ public static class NavRailLayout
     private const float ItemRadius = 8f;
     private const float ItemBarWidth = 3f;
     private const float ItemBarInset = 7f;
+    private const float ItemIconSize = 14f;
+    private const float ItemIconGap = 8f;
     private const int BarCacheCapacity = 64;
 
     private static bool _barPending;
@@ -56,10 +58,9 @@ public static class NavRailLayout
         // 位置按"相对本栏顶部"记，窗口拖动或滚动时竖条跟着条目走。
         var origin = ImGui.GetWindowPos().Y - ImGui.GetScrollY();
         if (_barPending && id == _barWindow)
-            StoreBar(id, new BarState(_barMinX - ImGui.GetWindowPos().X, _barTop - origin, _barHeight), frame);
+            StoreBar(id, new BarState(_barMinX - ImGui.GetWindowPos().X, _barTop - origin, _barHeight), frame, pending: true);
         _barPending = false;
-        // 点了排在前面的条目时，这一帧里旧的选中项已经不算选中、新的那项又已经画过了，没有任何条目报到。
-        // 这一帧照样按上次记下的位置推进弹簧并画出竖条——断一帧弹簧就会被当成"刚出现"直接跳到目标，往上切就没了动画。
+        // 点了排在前面的条目时允许断 1 帧复用上次记录位置保持弹簧连续；若连续 2 帧以上无任何条目选中（如切到非列表页），则清除残影。
         if (!TryGetBar(id, frame, out var bar))
             return;
         var barY = origin + UiAnim.Spring(id ^ 0x4E617642u, bar.Top);
@@ -79,6 +80,7 @@ public static class NavRailLayout
         public bool Used;
         public uint Id;
         public int LastAccessFrame;
+        public int LastPendingFrame;
         public BarState State;
     }
 
@@ -89,6 +91,13 @@ public static class NavRailLayout
             ref var slot = ref BarSlots[i];
             if (slot.Used && slot.Id == id)
             {
+                if (frame - slot.LastPendingFrame > 1)
+                {
+                    slot.Used = false;
+                    state = default;
+                    return false;
+                }
+
                 slot.LastAccessFrame = frame;
                 state = slot.State;
                 return true;
@@ -99,7 +108,7 @@ public static class NavRailLayout
         return false;
     }
 
-    private static void StoreBar(uint id, BarState state, int frame)
+    private static void StoreBar(uint id, BarState state, int frame, bool pending)
     {
         var victim = 0;
         for (var i = 0; i < BarSlots.Length; i++)
@@ -109,6 +118,8 @@ public static class NavRailLayout
             {
                 slot.State = state;
                 slot.LastAccessFrame = frame;
+                if (pending)
+                    slot.LastPendingFrame = frame;
                 return;
             }
 
@@ -126,6 +137,7 @@ public static class NavRailLayout
         target.Used = true;
         target.Id = id;
         target.LastAccessFrame = frame;
+        target.LastPendingFrame = pending ? frame : frame - 2;
         target.State = state;
     }
 
@@ -141,6 +153,20 @@ public static class NavRailLayout
         }
     }
 
+    /// <summary>绘制左导航栏的分组小标题（使用小字弱化色与顶部留白）。</summary>
+    public static void SectionHeader(string label, float topGapLogical = 10f)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        if (topGapLogical > 0f)
+            UiLayout.Placeholder(new Vector2(1f, topGapLogical * scale));
+
+        var pos = ImGui.GetCursorScreenPos();
+        var fontSize = UiFont.SmallSize;
+        var drawList = ImGui.GetWindowDrawList();
+        UiFont.Draw(drawList, new Vector2(pos.X + ItemPadX * scale, pos.Y), ImGui.GetColorU32(UiColors.IslandGrip with { W = 0.72f }), label, fontSize);
+        ImGui.Dummy(new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), fontSize + 3f * scale));
+    }
+
     /// <summary>返回单条导航项的屏幕高度，供固定底部排版计算留白。</summary>
     public static float ItemHeight(string label)
         => ImGui.CalcTextSize(UiText.VisibleSpan(label)).Y + ItemPadY * 2f * ImGuiHelpers.GlobalScale;
@@ -150,7 +176,14 @@ public static class NavRailLayout
     /// <paramref name="role"/> 是登记给界面自动化的角色（主窗口的模块列表沿用 <see cref="UiWidgetRole.Selectable"/>）。
     /// </summary>
     public static bool Item(string id, string label, bool active, string? badge = null, UiWidgetRole role = UiWidgetRole.NavItem)
-        => DrawItemCore(id, label, active, badge, role, probeKeySuffix: null);
+        => DrawItemCore(id, label, active, badge, role, probeKeySuffix: null, icon: null, statusDot: null);
+
+    /// <summary>
+    /// 画一个带左侧矢量图标与可选右侧状态点的导航条目并返回是否被点击。
+    /// </summary>
+    public static bool Item(string id, string label, bool active, AEAssist4.ImGuiEx.Controls.IslandGlyph? icon,
+        Vector4? statusDot = null, string? badge = null, UiWidgetRole role = UiWidgetRole.NavItem)
+        => DrawItemCore(id, label, active, badge, role, probeKeySuffix: null, icon, statusDot);
 
     private static bool DrawItemCore(
         string id,
@@ -158,7 +191,9 @@ public static class NavRailLayout
         bool active,
         string? badge,
         UiWidgetRole role,
-        string? probeKeySuffix)
+        string? probeKeySuffix,
+        AEAssist4.ImGuiEx.Controls.IslandGlyph? icon,
+        Vector4? statusDot)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var visible = UiText.VisibleSpan(label);
@@ -188,15 +223,33 @@ public static class NavRailLayout
             _barHeight = max.Y - min.Y;
         }
 
-        var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, MathF.Max(on, hover)));
+        var inkVec = UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, MathF.Max(on, hover));
+        var ink = ImGui.GetColorU32(inkVec);
         var padX = ItemPadX * scale;
-        var textPos = new Vector2(MathF.Floor(min.X + padX), MathF.Floor(min.Y + ItemPadY * scale));
+        var textOffsetX = padX;
+        if (icon is { } glyph)
+        {
+            var iconColor = ImGui.GetColorU32(active ? UiColors.Accent() : inkVec);
+            var iconCenter = new Vector2(min.X + textOffsetX + ItemIconSize * 0.5f * scale, (min.Y + max.Y) * 0.5f);
+            AEAssist4.ImGuiEx.Controls.IslandButton.DrawGlyphIcon(drawList, iconCenter, ItemIconSize * scale, glyph, iconColor);
+            textOffsetX += (ItemIconSize + ItemIconGap) * scale;
+        }
+
+        var textPos = new Vector2(MathF.Floor(min.X + textOffsetX), MathF.Floor(min.Y + ItemPadY * scale));
+        var tailX = max.X - padX;
+        if (statusDot is { } dotColor)
+        {
+            var dotRadius = 3f * scale;
+            drawList.AddCircleFilled(new Vector2(tailX - dotRadius, (min.Y + max.Y) * 0.5f), dotRadius, ImGui.GetColorU32(dotColor), 12);
+            tailX -= dotRadius * 2f + 6f * scale;
+        }
+
         var hasBadge = !string.IsNullOrEmpty(badge);
         var visibleBadge = hasBadge ? UiText.VisibleSpan(badge) : ReadOnlySpan<char>.Empty;
         var badgeSize = hasBadge ? ImGui.CalcTextSize(visibleBadge) : Vector2.Zero;
         var labelRight = hasBadge
-            ? MathF.Max(min.X + padX + 1f, max.X - padX - badgeSize.X - 6f * scale)
-            : max.X;
+            ? MathF.Max(min.X + textOffsetX + 1f, tailX - badgeSize.X - 6f * scale)
+            : (statusDot.HasValue ? MathF.Max(min.X + textOffsetX + 1f, tailX) : max.X);
 
         using (new ClipRectScope(drawList, min, new Vector2(labelRight, max.Y), true))
         {
@@ -209,7 +262,7 @@ public static class NavRailLayout
             {
                 UiFont.Text(
                     drawList,
-                    new Vector2(MathF.Floor(max.X - padX - badgeSize.X), textPos.Y),
+                    new Vector2(MathF.Floor(tailX - badgeSize.X), textPos.Y),
                     ImGui.GetColorU32(UiColors.IslandGrip),
                     visibleBadge);
             }
@@ -324,7 +377,7 @@ public static class NavRailLayout
                     var item = items[i];
                     var active = i == updatedIndex;
                     using var itemScope = ImRaii.PushId(item.Key);
-                    if (DrawItemCore("##nav", item.Label, active, item.Badge, UiWidgetRole.NavItem, item.Key))
+                    if (DrawItemCore("##nav", item.Label, active, item.Badge, UiWidgetRole.NavItem, item.Key, icon: null, statusDot: null))
                         updatedIndex = i;
                 }
 

@@ -87,10 +87,10 @@ internal sealed class ConfigWindow
     }
 
     /// <summary>画在主窗口右侧内容区里；滚动、毛玻璃由外层容器负责。</summary>
-    public void DrawContent()
+    public void DrawContent(bool embeddedHeader = false)
     {
-        UiText.Label(_localization.Translate("config.window_title")); // AEAssist4 设置
-        UiLayout.Placeholder(new Vector2(1f, 4f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale));
+        if (!embeddedHeader)
+            PageScaffold.DrawHeader(_localization.Translate("config.window_title")); // AEAssist4 设置
         // 一节一张卡片，和其余页面同一套排版。
         _debugRpcCard.Draw();
         _probeCard.Draw();

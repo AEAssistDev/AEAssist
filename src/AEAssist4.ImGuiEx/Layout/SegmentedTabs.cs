@@ -159,9 +159,9 @@ public static class SegmentedTabs
 
         // 高亮块用弹簧追向选中的页签：起步加速、到位前减速并略微回弹，隔几个页签跳也是同样的时长。
         // 再让一个更"懒"的影子跟在后面，高亮块横跨两者——移动时被拉长，停下时收回原宽，像一滴被拖着走的水。
-        var lead = UiAnim.Spring(barId, active);
-        var trail = UiAnim.Spring(barId ^ 0x5BD1E995u, lead, 900f, 1.2f);
-        var overshootUnit = 28f * scale;
+        var lead = UiAnim.Spring(barId, active, stiffness: 460f, dampingRatio: 0.88f);
+        var trail = UiAnim.Spring(barId ^ 0x5BD1E995u, lead, stiffness: 1200f, dampingRatio: 1.0f);
+        var overshootUnit = 10f * scale;
         HighlightSpan(lefts, widths, lead, overshootUnit, out var leadLeft, out var leadRight);
         HighlightSpan(lefts, widths, trail, overshootUnit, out var trailLeft, out var trailRight);
         var activeFill = UiColors.ReadableFill(UiColors.Accent(), out var activeInk);

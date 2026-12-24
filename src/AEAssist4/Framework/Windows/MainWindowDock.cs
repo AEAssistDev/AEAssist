@@ -49,7 +49,7 @@ internal sealed class MainWindowDock : Window
 
     public override void PreOpenCheck()
     {
-        var shouldOpen = !_mainWindow.IsOpen;
+        var shouldOpen = !_mainWindow.IsOpen && _configuration.ShowDockIcon;
         IsOpen = shouldOpen;
         if (!shouldOpen || _placed)
             return;

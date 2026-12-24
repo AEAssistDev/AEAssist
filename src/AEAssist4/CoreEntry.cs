@@ -106,8 +106,11 @@ public class CoreEntry : IDisposable
             // 先置位再逐项挂接：若中途任一订阅抛错，ReleaseCoreResources 仍能安全解绑已成功挂接的委托（C# 事件 -= 未挂接委托是无害空操作）。
             _uiSubscribed = true;
             _hostWindows = provider.GetService<HostWindowSwitchboard>();
+            var hudEdit = provider.GetService<HudEditModeService>();
             _hostWindows?.Attach(OpenMainUi, OpenConfigUi, () => _mainWindow?.IsOpen ?? false,
                 () => _mainWindow?.SettingsShowing ?? false);
+            if (_hostWindows is not null && _mainWindow is not null)
+                _hostWindows.AttachExtensions(_mainWindow.NavigateTo, () => hudEdit?.Toggle(), () => hudEdit?.IsActive ?? false);
             _uiBuilder.Draw += _windowHost.Draw;
             foreach (var overlayRenderer in _overlayRenderers)
                 _uiBuilder.Draw += overlayRenderer.Draw;

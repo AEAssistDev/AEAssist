@@ -48,6 +48,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly RotationManager? _rotationManager;
     private readonly RuntimePathLayout? _pathLayout;
     private readonly Configuration? _configuration;
+    private readonly HostWindowSwitchboard? _hostWindows;
+    private readonly HudEditModeService? _hudEditMode;
     private readonly HotkeyIconSkin _skin;
     private readonly AcrHubWindow _hubWindow;
     private readonly StatusCapsule _capsule;
@@ -89,7 +91,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         HostWindowSwitchboard? hostWindows = null,
         Configuration? configuration = null,
         IMemApiData? data = null,
-        ILocalization? localization = null)
+        ILocalization? localization = null,
+        HudEditModeService? hudEditMode = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
@@ -102,6 +105,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _rotationManager = rotationManager;
         _pathLayout = pathLayout;
         _configuration = configuration;
+        _hostWindows = hostWindows;
+        _hudEditMode = hudEditMode;
         _skin = new HotkeyIconSkin(icons);
         _hubWindow = new AcrHubWindow(
             dispatcher,
@@ -112,7 +117,26 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             data);
         Func<OverlayLayout, bool> applyLayout = mutated => _ui.Current is { } session && ApplyImmediateLayout(session, mutated);
         _drawer = new SettingsDrawer(dispatcher, clock, BuildLayout, applyLayout, _hubWindow, hostWindows);
-        _capsule = new StatusCapsule(combatRoutine, _drawer, BuildLayout, applyLayout, localization);
+        _capsule = new StatusCapsule(combatRoutine, _drawer, BuildLayout, applyLayout, localization, hostWindows, hudEditMode);
+        if (_hudEditMode is not null)
+            _hudEditMode.ResetAllRequested += OnHudEditResetAll;
+    }
+
+    private void OnHudEditResetAll()
+    {
+        if (_ui.Current is not { } session)
+            return;
+        var current = OverlayLayoutEdit.SetCapsulePosition(session.OverlayLayout, float.NaN, float.NaN);
+        var viewport = ImGui.GetMainViewport();
+        var placed = new List<OverlayPaneLayout>(current.Panes.Count);
+        for (var i = 0; i < current.Panes.Count; i++)
+        {
+            var pane = current.Panes[i];
+            var pos = OverlayGrid.NextPanePosition(placed, viewport.Pos, viewport.Size);
+            placed.Add(pane with { X = pos.X, Y = pos.Y });
+            current = OverlayLayoutEdit.Recentre(current, pane.PaneKey, pos);
+        }
+        ApplyImmediateLayout(session, current);
     }
 
     public int Priority => UpdatePriorities.OverlayLayoutFlush;
@@ -389,10 +413,12 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         // 浮岛面板：窗口本身不画标题、背景和描边，内容后面的半透明垫底由 IslandPanel 画。
         // 浮层出现时不抢焦点：它只是屏幕上的一块显示，不该打断正在操作的窗口。
         var flags = IslandPanel.WindowFlags | ImGuiWindowFlags.NoFocusOnAppearing;
-        if (windowLayout.Locked)
+        var hudEditing = _hudEditMode?.IsActive == true;
+        var effectivelyLocked = windowLayout.Locked && !hudEditing;
+        if (effectivelyLocked)
             flags |= ImGuiWindowFlags.NoMove;
-        // 淡出期间（已经隐藏、还在放动画）不再接收点击。
-        if (layout.Clickthrough || !effectiveVisible)
+        // 淡出期间（已经隐藏、还在放动画）不再接收点击；HUD 编辑模式下忽略穿透以便拖动。
+        if ((layout.Clickthrough && !hudEditing) || !effectiveVisible)
             flags |= ImGuiWindowFlags.NoInputs;
 
         if (pane.PushGeometry)
@@ -427,8 +453,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         // 锁定时只有垫底和内容；调整位置时垫底外多一圈缓慢流动的虚线框（淡入淡出）。
         // 调整位置期间里面的开关和热键照常能点：拖动区排在内容之后，只有按住标题、间隙、内边距这些空白处才会拖。
-        var editing = !currentLayout.Locked && !layout.Clickthrough;
-        var outline = UiAnim.Toggle(ImGui.GetID("##pane-outline"), !currentLayout.Locked, UiAnim.StateSeconds);
+        var editing = (!currentLayout.Locked && !layout.Clickthrough) || hudEditing;
+        var outline = UiAnim.Toggle(ImGui.GetID("##pane-outline"), !currentLayout.Locked || hudEditing, UiAnim.StateSeconds);
         using (IslandPanel.Begin(panel with { Outline = outline > 0f ? accent with { W = outline } : null }))
         {
             // 面板左上角的小标题（"AI 热键"、"AI 控制"）：一眼分得清哪块是哪块；可在外观页关掉。

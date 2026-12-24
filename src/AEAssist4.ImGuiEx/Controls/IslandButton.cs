@@ -64,6 +64,57 @@ public enum IslandGlyph
 
     /// <summary>安卡十字：复活使用与控制。</summary>
     Ankh,
+
+    /// <summary>首页：小屋轮廓。</summary>
+    Home,
+
+    /// <summary>战斗循环：交叉双剑。</summary>
+    Swords,
+
+    /// <summary>目标选择器：准星。</summary>
+    Crosshair,
+
+    /// <summary>机制避险：盾牌。</summary>
+    Shield,
+
+    /// <summary>副本流程：路径节点。</summary>
+    Route,
+
+    /// <summary>特殊玩法：罗盘。</summary>
+    Compass,
+
+    /// <summary>界面与 HUD：滑块调节。</summary>
+    Sliders,
+
+    /// <summary>插件联动：插头。</summary>
+    Plug,
+
+    /// <summary>系统与数据：数据库圆柱。</summary>
+    Database,
+
+    /// <summary>显示：睁开的眼睛。</summary>
+    Eye,
+
+    /// <summary>隐藏：带斜线的眼睛。</summary>
+    EyeOff,
+
+    /// <summary>HUD 布局编辑：四宫格。</summary>
+    LayoutGrid,
+
+    /// <summary>复制：叠放矩形。</summary>
+    Copy,
+
+    /// <summary>锁定：闭合挂锁。</summary>
+    Lock,
+
+    /// <summary>解锁：打开挂锁。</summary>
+    Unlock,
+
+    /// <summary>信息与关于：圆圈 i。</summary>
+    Info,
+
+    /// <summary>更新日志：历史时钟。</summary>
+    History,
 }
 
 /// <summary>浮岛文字按钮的样式。</summary>
@@ -426,6 +477,13 @@ public static class IslandButton
 
     private static Vector2 Turn(Vector2 offset, float cos, float sin)
         => new(offset.X * cos - offset.Y * sin, offset.X * sin + offset.Y * cos);
+
+    /// <summary>以逻辑像素尺寸在指定中心绘制矢量图标（供导航栏、设置行等复用）。</summary>
+    public static void DrawGlyphIcon(ImDrawListPtr drawList, Vector2 center, float size, IslandGlyph glyph, uint color)
+    {
+        var scale = MathF.Max(0.5f, size / 14f);
+        DrawGlyph(drawList, glyph, center, scale, color);
+    }
 
     /// <summary>在指定中心画一个图形（供搜索框这类非按钮的地方复用）。</summary>
     public static void DrawGlyph(ImDrawListPtr drawList, IslandGlyph glyph, Vector2 center, float scale, uint color)

@@ -92,10 +92,7 @@ internal sealed class ActionsModule : IModule
     {
         _changed = false;
 
-        UiSectionHeader.Draw(App.Loc("module.actions")); // 共通技能
-        using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
-            UiText.Wrapped(App.Loc("actions.subtitle")); // 共通技能副标题
-        UiLayout.Spacer();
+        PageScaffold.DrawHeader(App.Loc("module.actions"), App.Loc("actions.subtitle")); // 共通技能 / 副标题
 
         CollapsibleCard.Draw(
             "##actions-cat-action",
