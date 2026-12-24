@@ -904,6 +904,38 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.StepFrame(8);
                 session.CaptureWindow(MainWin, "05d_dutyflow.png");
 
+                // 切换到 Tab 1：录制与调试，验证卡片并截图
+                session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##dutyflow-tabs-1").Click();
+                session.StepFrame(12);
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_recorder_card").ExpectVisible();
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_diag_card").ExpectVisible();
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "dutyflow_trace_card").ExpectVisible();
+                session.CaptureWindow(MainWin, "05d_dutyflow_debug.png");
+                session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##dutyflow-tabs-0").Click();
+                session.StepFrame(12);
+
+                // 验证副本内精简浮岛状态卡可见并截图
+                const string DutyFlowOverlayWin = "###ae4_dutyflow_overlay";
+                var savedShowOverlay = dutyFlow.ShowInDutyOverlay;
+                var savedOverlayEncounter = session.World.Encounter;
+                try
+                {
+                    dutyFlow.ShowInDutyOverlay = true;
+                    session.World.SetEncounter(default(EncounterSnapshot) with { InCombat = false, IsPvp = false, DutyState = DutyState.InProgress, TerritoryId = 1040u });
+                    session.StepFrame(6);
+                    var ovWin = session.RequireWindow(DutyFlowOverlayWin);
+                    Require(ovWin.Visible, "DutyFlow overlay should be visible inside duty when ShowInDutyOverlay is enabled");
+                    session.ArrangeWindow(DutyFlowOverlayWin, 980f, 180f, ovWin.Size.X, ovWin.Size.Y);
+                    session.StepFrame(4);
+                    session.CaptureWindow(DutyFlowOverlayWin, "05d_dutyflow_overlay.png");
+                }
+                finally
+                {
+                    dutyFlow.ShowInDutyOverlay = savedShowOverlay;
+                    session.World.SetEncounter(savedOverlayEncounter);
+                    session.StepFrame(2);
+                }
+
                 if (mockNav is not null)
                 {
                     mockNav.IsAvailable = false;
@@ -980,6 +1012,22 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Input.MoveMouse(new Vector2(1400f, 880f));
             session.StepFrame(8);
             session.CaptureWindow(MainWin, "05e_mechanics.png");
+
+            // 切换到 Tab 1：调试与诊断，验证卡片并双向切换调试图层
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##mechanics-tabs-1").Click();
+            session.StepFrame(12);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "mechanics_debug_layers_card").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "mechanics_debug_card").ExpectVisible();
+            var initialSippLayer = mechanics.Debug.ShowSippPath;
+            var sippLayerBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("mechanics.debug_sipp_path"));
+            sippLayerBox.ExpectChecked(initialSippLayer);
+            sippLayerBox.Click();
+            Require(mechanics.Debug.ShowSippPath == !initialSippLayer, "Mechanics.Debug.ShowSippPath did not flip");
+            sippLayerBox.Click();
+            Require(mechanics.Debug.ShowSippPath == initialSippLayer, "Mechanics.Debug.ShowSippPath did not restore");
+            session.CaptureWindow(MainWin, "05e_mechanics_debug.png");
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##mechanics-tabs-0").Click();
+            session.StepFrame(12);
 
             Require(!mechanics.Radar.Enabled, "2D tactical radar should be disabled by default");
             Require(session.TryFindWindow(RadarWin) is not { Visible: true }, "2D tactical radar window should not be visible when disabled");
