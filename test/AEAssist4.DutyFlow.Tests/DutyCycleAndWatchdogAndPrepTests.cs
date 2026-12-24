@@ -38,12 +38,16 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
         public int QueueCalls { get; private set; }
         public uint LastConditionId { get; private set; }
         public DutyQueueState QueueState { get; set; } = DutyQueueState.Idle;
+        /// <summary>前多少次排本调用返回等待（面板未就绪或游戏还没选中目标副本）。</summary>
+        public int QueueWaitsBeforeSuccess { get; set; }
         public DutyFlowPortResult OpenDutyPanel(DutyEntryMode entryMode) { OpenPanelCalls++; return DutyFlowPortResult.Succeeded; }
         public DutyFlowPortResult QueueDuty(DutyEntryMode entryMode, uint contentFinderConditionId, ReadOnlySpan<byte> trustMemberIds, in DutyQueueOptions options)
         {
             QueueCalls++;
             LastConditionId = contentFinderConditionId;
-            return DutyFlowPortResult.Succeeded;
+            return QueueCalls <= QueueWaitsBeforeSuccess
+                ? DutyFlowPortResult.Waiting("QueuePanelNotReady")
+                : DutyFlowPortResult.Succeeded;
         }
         public DutyQueueState GetQueueState() => QueueState;
         public void CancelQueue() => QueueState = DutyQueueState.Idle;
@@ -265,4 +269,112 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
         Assert.Equal(DutyCycleState.Error, step.State);
         Assert.Contains("Entered territory 1193", orchestrator.ErrorDetail);
     }
+
+    [Fact]
+    public void QueueWaitsForTargetDutySelectionBeforeRegistering()
+    {
+        var cyclePort = new FakeCyclePort { QueueWaitsBeforeSuccess = 2 };
+        var orchestrator = CreateTrustTestOrchestrator(cyclePort, out var tempDir);
+        try
+        {
+            orchestrator.Start(CreateTrustTestPlan(), nowSec: 0f);
+            // SelectingDuty -> Preparing，再经检查耐久、维护消耗品两帧战备后进入 Queueing。
+            orchestrator.Tick(CycleContextAt(1.0f));
+            Assert.Equal(DutyCycleState.Preparing, orchestrator.State);
+            orchestrator.Tick(CycleContextAt(2.0f));
+            Assert.Equal(DutyCycleState.Preparing, orchestrator.State);
+            orchestrator.Tick(CycleContextAt(3.0f));
+            Assert.Equal(DutyCycleState.Queueing, orchestrator.State);
+
+            // 前两次排本调用返回等待（面板未就绪或游戏还没切到目标副本），循环保持 Queueing 且不推进。
+            orchestrator.Tick(CycleContextAt(4.0f));
+            Assert.Equal(DutyCycleState.Queueing, orchestrator.State);
+            Assert.Equal(1, cyclePort.QueueCalls);
+            Assert.Equal(6u, cyclePort.LastConditionId);
+
+            // 5 秒重试间隔内不重复调用。
+            orchestrator.Tick(CycleContextAt(5.0f));
+            Assert.Equal(1, cyclePort.QueueCalls);
+
+            orchestrator.Tick(CycleContextAt(9.0f));
+            Assert.Equal(2, cyclePort.QueueCalls);
+            Assert.Equal(DutyCycleState.Queueing, orchestrator.State);
+
+            // 第三次调用时游戏已选中目标副本，登记成功并进入等待匹配。
+            orchestrator.Tick(CycleContextAt(14.0f));
+            Assert.Equal(3, cyclePort.QueueCalls);
+            Assert.Equal(DutyCycleState.WaitingForMatch, orchestrator.State);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void QueueThatNeverGetsTheTargetDutySelectedStopsWithAReason()
+    {
+        var cyclePort = new FakeCyclePort { QueueWaitsBeforeSuccess = int.MaxValue };
+        var orchestrator = CreateTrustTestOrchestrator(cyclePort, out var tempDir);
+        try
+        {
+            orchestrator.Start(CreateTrustTestPlan(), nowSec: 0f);
+            orchestrator.Tick(CycleContextAt(1.0f));
+            orchestrator.Tick(CycleContextAt(2.0f));
+            orchestrator.Tick(CycleContextAt(3.0f));
+
+            // 选本一直没生效时每 5 秒重试一次，12 次排本调用用完后报错退出，不无限空转。
+            for (var i = 0; i <= 12; i++)
+                orchestrator.Tick(CycleContextAt(4.0f + (i * 5f)));
+
+            Assert.Equal(DutyCycleState.Error, orchestrator.State);
+            Assert.Contains("unlocked", orchestrator.ErrorDetail);
+            Assert.Equal(12, cyclePort.QueueCalls);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private static DutyCycleOrchestrator CreateTrustTestOrchestrator(FakeCyclePort cyclePort, out string tempDir)
+    {
+        var catalog = new DutyFlowCatalog();
+        var doc = new DutyFlowDocument
+        {
+            TerritoryId = 1040u,
+            ContentFinderConditionId = 6u,
+            DutyKey = "haukke",
+            MinLevel = 28,
+            PartySize = 4,
+            SupportsTrust = true,
+            Nodes = [new DutyFlowNode { Id = "n1", Position = new DutyFlowVector3(0f, 1f, 0f) }]
+        };
+        tempDir = Path.Combine(Path.GetTempPath(), $"ae4_dutyflow_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var json = System.Text.Json.JsonSerializer.Serialize(doc, DutyFlowJsonContext.Default.DutyFlowDocument);
+        File.WriteAllText(Path.Combine(tempDir, "1040.flow.json"), json);
+        Assert.Equal(1, catalog.LoadFromDirectory(tempDir));
+        var prepPlanner = new PrepAndRecoveryPlanner(new FakePrepPort { CurrentDurability = new DutyDurabilitySnapshot(12, 100, 0, false) });
+        return new DutyCycleOrchestrator(catalog, cyclePort, prepPlanner, new DutyFlowEngine(new NullFlowPort()));
+    }
+
+    private static DutyCyclePlan CreateTrustTestPlan() => new()
+    {
+        EntryMode = DutyEntryMode.Trust,
+        SelectionMode = DutySelectionMode.SpecificDuty,
+        TargetTerritoryId = 1040u,
+        TargetConditionId = 6u,
+        TargetRunCount = 1,
+        PrepOptions = new DutyPrepOptions { RepairMode = DutyRepairMode.Disabled }
+    };
+
+    private static DutyCycleContext CycleContextAt(float nowSec) => new()
+    {
+        PlayerLevel = 30,
+        IsDutyPanelOpen = true,
+        FlowContext = new DutyFlowContext { NowSec = nowSec }
+    };
 }
