@@ -76,3 +76,11 @@ Dalamud 每次升级插件都会切换到新的 `<AssemblyVersion>/` 安装目�
 3. **DryRun 出口**：传 `-DryRun` 时打印目标版本、zip 体积、`pluginmaster.json` 预览与 `gh release create` 命令后退出，不触碰 `version.json`、git 或 GitHub。
 4. **写回与推送**：仅写回并提交 `version.json`（`chore(release): 更新发布版本号为 <ver>`），创建 Tag `v<ver>` 并推送分支与 Tag 至 `origin`。
 5. **创建 Release**：执行 `gh release create v<ver> Output/Release/AEAssist4.zip Output/Release/pluginmaster.json --title "AEAssist4 v<ver>" --notes-file Output/Release/ReleaseNotes-<ver>.md`。交互模式成功后自动将更新日志 Markdown 复制到剪贴板并弹窗汇报。
+
+### 自动清理历史 Release
+
+仓库配置了 `.github/workflows/cleanup-releases.yml`：每次新 Release 发布（`release` 的 `published` 事件）后自动运行，仅保留最新的 3 个已发布 GitHub Release：
+
+- **草稿与 `latest` 保护**：跳过草稿（draft）不计入也不删除；始终保护当前 `latest` 正式版 Release，避免后续发布 prerelease 时导致 `releases/latest/download/pluginmaster.json` 失效。
+- **保留 Git Tag**：仅删除 GitHub Release 对象，不删除对应的 Git Tag。
+- **手动触发**：可在 Actions 页面通过 `workflow_dispatch` 手动执行，支持 `keep_count`（默认 `3`）与 `dry_run`（仅预览待删除列表，不实际删除）。
