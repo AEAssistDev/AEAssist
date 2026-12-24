@@ -151,8 +151,8 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var holdComboOutOfRange = SettingQuery.ReadBoolOrDefault(context, RedMageSettings.HoldComboOutOfRange, false);
         var extraFlags = (aimedAt.HasValue ? 1UL : 0UL)
             | (saveBurst ? 2UL : 0UL)
-            | ((ulong)(uint)((circleHits ?? -1) + 1) << 2)
-            | ((ulong)(uint)((coneHits ?? -1) + 1) << 18)
+            | (((ulong)(uint)((circleHits ?? -1) + 1) & 0xFFFFUL) << 2)
+            | (((ulong)(uint)((coneHits ?? -1) + 1) & 0xFFFFUL) << 18)
             | (holdComboOutOfRange ? 1UL << 34 : 0UL);
         var state = new ForecastEvalState(this, context, aimedAt, circleHits, coneHits);
         return _gcdForecastMemo.GetOrEvaluate(

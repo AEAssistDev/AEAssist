@@ -380,6 +380,11 @@ internal readonly ref struct RedMageContext
         {
             if (!EnchantedMeleeComboInProgress)
                 return false;
+            // 连击会在下一发 GCD 前过期时无需等待：届时连击已断，按常规决策处理。
+            if (Frame.ExecutionWindow.GcdRemainingMs is > 0 and var gcdRemaining
+                && Frame.Player.Combo is { RemainingMs: var comboRemaining }
+                && comboRemaining <= gcdRemaining)
+                return false;
             if (!SettingQuery.ReadBoolOrDefault(CallbackContext, RedMageSettings.HoldComboOutOfRange, false))
                 return false;
             if (!RedMagePolicy.TryPendingMeleeComboStep(in this, out var next, out var range, out var manaCost))

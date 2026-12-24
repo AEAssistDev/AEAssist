@@ -913,7 +913,9 @@ public sealed class RedMageCombatRunTests
         var forecastFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(40, 40, 1),
             inCombat: true, targetDistance: 12f, combo: new ComboSnapshot(EnchantedRiposteId, 20_000),
             canSubmitGcd: false, entities: enemies,
-            actionOverride: s => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_200 });
+            actionOverride: s => s.ActionKey.Value == "enchanted-zwerchhau"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_200 }
+                : s);
         frozen.Update?.Invoke(forecastFrame, lifecycleCtx);
         var candidates = new AoeTargetCandidate[]
         {
@@ -931,6 +933,26 @@ public sealed class RedMageCombatRunTests
 
         // 3. 关闭开关时同一帧仍会给出 AoE 建议，确认上面确实由等待逻辑拦截。
         Assert.True(selector(forecastFrame, new ResolverContext(1, default), targetCtx).IsValid);
+
+        // 4. 冷却晚 1ms 赶不上下一发 GCD 时不等待，照常给出 AoE 建议。
+        var lateFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(40, 40, 1),
+            inCombat: true, targetDistance: 12f, combo: new ComboSnapshot(EnchantedRiposteId, 20_000),
+            canSubmitGcd: false, entities: enemies,
+            actionOverride: s => s.ActionKey.Value == "enchanted-zwerchhau"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_201 }
+                : s);
+        frozen.Update?.Invoke(lateFrame, lifecycleCtx);
+        Assert.True(selector(lateFrame, holdCtx, targetCtx).IsValid);
+
+        // 5. 连击会在下一发 GCD 前过期时不等待。
+        var expiringFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(40, 40, 1),
+            inCombat: true, targetDistance: 12f, combo: new ComboSnapshot(EnchantedRiposteId, 800),
+            canSubmitGcd: false, entities: enemies,
+            actionOverride: s => s.ActionKey.Value == "enchanted-zwerchhau"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_200 }
+                : s);
+        frozen.Update?.Invoke(expiringFrame, lifecycleCtx);
+        Assert.True(selector(expiringFrame, holdCtx, targetCtx).IsValid);
     }
 
     [Fact]
