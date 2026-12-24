@@ -4,12 +4,15 @@ using AEAssist4.Jobs.Summoner;
 
 namespace AEAssist.ACR.SummonerAI;
 
-/// <summary>召唤师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配倒计时开怪开关、防御热键、更新日志与浮层窗格。</summary>
+/// <summary>召唤师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配战斗开关、防御热键、更新日志与浮层窗格。</summary>
 internal static class SummonerSettings
 {
     public const string AutoCrimsonCyclone = "auto-crimson-cyclone";
     public const string CrimsonCycloneMeleeOnly = "crimson-cyclone-melee-only";
     public const string HoldCrimsonCycloneWhileMoving = "hold-crimson-cyclone-moving";
+    public const string GarudaSwiftcast = "garuda-swiftcast";
+    public const string IfritSwiftcast = "ifrit-swiftcast";
+    public const string SmartSwiftcast = "smart-swiftcast";
     public const string HotkeyAddle = "mit.party.addle";
     public const string HotkeyRadiantAegis = "mit.self.radiant_aegis";
     public const string HotkeySurecast = "util.anti_kb";
@@ -32,6 +35,27 @@ internal static class SummonerSettings
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.smn", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
+                GarudaSwiftcast,
+                "ai.smn.garuda_swiftcast", // 风神即刻
+                "ai.smn.short.garuda_swiftcast", // 风神即刻
+                defaultValue: true,
+                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                descriptionKey: "ai.smn.garuda_swiftcast_hint")
+            .AddToggle(
+                IfritSwiftcast,
+                "ai.smn.ifrit_swiftcast", // 火神即刻
+                "ai.smn.short.ifrit_swiftcast", // 火神即刻
+                defaultValue: false,
+                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                descriptionKey: "ai.smn.ifrit_swiftcast_hint")
+            .AddToggle(
+                SmartSwiftcast,
+                "ai.smn.smart_swiftcast", // 智能即刻
+                "ai.smn.short.smart_swiftcast", // 智能即刻
+                defaultValue: true,
+                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                descriptionKey: "ai.smn.smart_swiftcast_hint")
+            .AddToggle(
                 AutoCrimsonCyclone,
                 "ai.smn.auto_crimson_cyclone", // 自动深红旋风突进
                 "ai.smn.short.auto_crimson_cyclone", // 深红旋风
@@ -43,13 +67,13 @@ internal static class SummonerSettings
                 CrimsonCycloneMeleeOnly,
                 "ai.smn.crimson_cyclone_melee_only", // 近战旋风
                 defaultValue: false,
-                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
+                sectionKey: "ai.smn.section.dash_limits", // 深红旋风限制
                 descriptionKey: "ai.smn.crimson_cyclone_melee_only_hint")
             .AddToggleSetting(
                 HoldCrimsonCycloneWhileMoving,
                 "ai.smn.hold_crimson_cyclone_moving", // 移动时暂停深红旋风突进
                 defaultValue: true,
-                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
+                sectionKey: "ai.smn.section.dash_limits", // 深红旋风限制
                 descriptionKey: "ai.smn.hold_crimson_cyclone_moving_hint")
             .AddOverlayHotkey(
                 HotkeyAddle,

@@ -384,6 +384,12 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("swiftcast", decision.Intent.ActionKey.Value);
         Assert.True(decision.Intent.AllowIdleOgcd);
+
+        var noSmart = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["smart-swiftcast"] = SettingValue.FromBool(false)
+        });
+        AssertNotAction(frozen.ResolverHandlers["Always:summoner-idle-ogcd"](frame, noSmart), "swiftcast");
     }
 
     [Fact]
@@ -717,6 +723,87 @@ public sealed class SummonerCombatRunTests
     }
 
     [Fact]
+    public void DisablingAllSwiftcastControlsReservesItForManualUse()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 190_000, configure: ui =>
+        {
+            Assert.True(ui.SetControl("garuda-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetControl("ifrit-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetControl("smart-swiftcast", SettingValue.FromBool(false)));
+        });
+        Assert.DoesNotContain(attempts, a => a.ActualId == 7561);
+        Assert.Contains(attempts, a => a.ActualId == 25837 && a.ExpectedCastTimeMs > 0);
+        Assert.Contains(attempts, a => a.ActualId == 25823 && a.ExpectedCastTimeMs > 0);
+    }
+
+    [Theory]
+    [InlineData(100, 1, 25823u)] // 红宝石之仪
+    [InlineData(100, 4, 25832u)] // 四目标范围魔法
+    [InlineData(50, 1, 25811u)]  // 等级同步
+    public void IfritSwiftcastWeavesBeforeTheNextRubySpell(byte level, int enemies, uint rubyId)
+    {
+        var attempts = Run(level, enemies, duration: 65_000, configure: ui =>
+        {
+            Assert.True(ui.SetControl("garuda-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetControl("ifrit-swiftcast", SettingValue.FromBool(true)));
+            Assert.True(ui.SetControl("smart-swiftcast", SettingValue.FromBool(false)));
+        });
+        var swift = attempts.First(a => a.ActualId == 7561);
+        var next = attempts.First(a => a.SubmittedAtMs > swift.SubmittedAtMs && a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(rubyId, next.ActualId);
+        Assert.Equal(0, next.ExpectedCastTimeMs);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void SwiftcastControlsSeparateRoutineCastsFromBuffTail(bool garuda, bool ifrit, bool smart)
+    {
+        var frozen = LoadFrozenRotation();
+        var settings = new Dictionary<string, SettingValue>
+        {
+            ["garuda-swiftcast"] = SettingValue.FromBool(garuda),
+            ["ifrit-swiftcast"] = SettingValue.FromBool(ifrit),
+            ["smart-swiftcast"] = SettingValue.FromBool(smart)
+        };
+        var resolver = new ResolverContext(1, default, settings);
+        var lifecycle = new LifecycleContext(1, default, settings);
+        var gauge = ReadyCarbuncleGauge().Summoner!.Value with
+        {
+            IsBahamutReady = false, Attunement = 2, AttunementRemainingMs = 20_000
+        };
+        var wind = gauge with { AttunementType = SummonerAttunement.Garuda, IsGarudaAttuned = true };
+        var fire = gauge with { AttunementType = SummonerAttunement.Ifrit, IsIfritAttuned = true };
+        var favor = new StatusSnapshot(1, SummonerJobFacts.GarudasFavorStatus, 1, 0, 1);
+        var buffTail = new StatusSnapshot(1, SummonerJobFacts.SearingLightStatus, 1, 2_500, 1);
+
+        Assert.Equal(garuda, UsesSwiftcast(wind, "slipstream", [favor]));
+        Assert.Equal(ifrit, UsesSwiftcast(fire, "ruby-rite", []));
+        Assert.Equal(garuda || smart, UsesSwiftcast(wind, "slipstream", [favor, buffTail]));
+        Assert.Equal(ifrit || smart, UsesSwiftcast(fire, "ruby-rite", [buffTail]));
+
+        bool UsesSwiftcast(SummonerGauge current, string spell, StatusSnapshot[] statuses)
+        {
+            var frame = BuildResolverFrame(frozen.ActionCatalog, current, true, statuses: statuses,
+                canSubmitGcd: false, canSubmitOgcd: true, actionOverride: state => state.ActionKey.Value switch
+                {
+                    "swiftcast" => state,
+                    var key when key == spell => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+                    _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                });
+            frozen.Update!(frame, lifecycle);
+            var result = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, resolver);
+            return result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "swiftcast";
+        }
+    }
+
+    [Fact]
     public void GarudaWeavesSwiftcastForSlipstreamAcrossThreeSummonCycles()
     {
         // 连续跑过第二次灼热之光，既要防火神技能挤掉风神，也要防团辅尾提前空交即刻。
@@ -910,7 +997,10 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(2, ui.Panes.Count);
         var controlsPane = Assert.Single(ui.Panes, p => p.Key == "controls");
         var hotkeysPane = Assert.Single(ui.Panes, p => p.Key == "hotkeys");
-        Assert.Equal(["auto-crimson-cyclone"], controlsPane.ItemKeys);
+        Assert.Equal(["garuda-swiftcast", "ifrit-swiftcast", "smart-swiftcast", "auto-crimson-cyclone"], controlsPane.ItemKeys);
+        Assert.True(Assert.Single(ui.Controls, c => c.Key == "garuda-swiftcast").DefaultValue.Bool);
+        Assert.False(Assert.Single(ui.Controls, c => c.Key == "ifrit-swiftcast").DefaultValue.Bool);
+        Assert.True(Assert.Single(ui.Controls, c => c.Key == "smart-swiftcast").DefaultValue.Bool);
         Assert.DoesNotContain("dungeon-save-burst", controlsPane.ItemKeys);
         Assert.Equal(3, hotkeysPane.ItemKeys.Count);
     }
@@ -1035,6 +1125,12 @@ public sealed class SummonerCombatRunTests
         var ogcdDecision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](ogcdFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, ogcdDecision.Outcome);
         Assert.Equal("swiftcast", ogcdDecision.Intent.ActionKey.Value);
+
+        var noSmart = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["smart-swiftcast"] = SettingValue.FromBool(false)
+        });
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](ogcdFrame, noSmart), "swiftcast");
 
         var gcdFrame = BuildResolverFrame(frozen.ActionCatalog, ifritGauge, inCombat: true,
             nowMs: 6_200, canSubmitGcd: true, canSubmitOgcd: false,
