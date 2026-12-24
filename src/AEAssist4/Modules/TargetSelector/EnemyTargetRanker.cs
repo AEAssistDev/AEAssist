@@ -96,6 +96,10 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         var entities = frame.Entities.Span;
         var current = frame.CurrentTarget.ObjectId ?? 0;
         var keepCurrent = settings.KeepCurrentTarget && current != 0;
+        var allowUnengaged = context.Scene == SmartTargetScene.DeepDungeon && settings.AllowUnengagedInDeepDungeon;
+        var fallbackIndex = -1;
+        float? currentFallbackDistance = null;
+        (float Distance, bool NotCurrent, ulong ObjectId) fallbackRank = default;
         var bestIndex = -1;
         (long Duty, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) bestRank = default;
         var hasCurrentCandidate = false;
@@ -149,7 +153,25 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 || excludedTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
                 || exclusiveTarget is { } required && id != required
-                || !treasureEnemy && (treasureHuntOnly || !context.Allows(frame, entity));
+                || !treasureEnemy && treasureHuntOnly;
+            if (!preDutyExcluded && !treasureEnemy && !context.Allows(frame, entity))
+            {
+                // 未进战的敌人仅作为硬目标备选，仍从 AoE 选优中排除。
+                if (allowUnengaged && !keepCurrent && bestIndex < 0
+                    && UnengagedDistance(frame, entity) is { } idleDistance
+                    && TryGetDutyPriority(rules, frame, entity, out _, out _, out _))
+                {
+                    if (id == current)
+                        currentFallbackDistance = idleDistance;
+                    var idleRank = (idleDistance, id != current, id);
+                    if (fallbackIndex < 0 || idleRank.CompareTo(fallbackRank) < 0)
+                    {
+                        fallbackIndex = i;
+                        fallbackRank = idleRank;
+                    }
+                }
+                preDutyExcluded = true;
+            }
             long dutyPriority = 0;
             IDutyTargetRule? excludingRule = null;
             if (preDutyExcluded || !TryGetDutyPriority(rules, frame, entity, out dutyPriority, out _, out excludingRule))
@@ -232,7 +254,16 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                     }
         }
         // 硬目标继续按用户和副本的优先级排序；AoE建议只供对应技能指定目标。
-        if (keepCurrent || bestIndex < 0 || entities[bestIndex].ObjectId == current)
+        if (keepCurrent)
+            return null;
+        if (bestIndex < 0)
+        {
+            if (fallbackIndex < 0 || fallbackRank.ObjectId == current
+                || currentFallbackDistance is { } previous && KeepNearest(frame.Player.Role, previous, fallbackRank.Distance))
+                return null;
+            return entities[fallbackIndex];
+        }
+        if (entities[bestIndex].ObjectId == current)
             return null;
 
         // 最近优先策略加入距离滞回，防止两个移动中的小怪距离微弱交错时高频来回切目标；
@@ -241,14 +272,9 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
             && hasCurrentCandidate
             && bestRank.Duty == currentRank.Duty
             && bestRank.AttackMarker == currentRank.AttackMarker
-            && bestRank.Activity == currentRank.Activity)
-        {
-            var bestDistance = (float)-bestRank.Score;
-            var roleRange = EffectiveRoleRangeYalms(frame.Player.Role);
-            var bestBringsIntoRange = roleRange > 0f && currentDistance > roleRange && bestDistance <= roleRange;
-            if (!bestBringsIntoRange && (currentDistance - bestDistance) < NearestHysteresisYalms)
-                return null;
-        }
+            && bestRank.Activity == currentRank.Activity
+            && KeepNearest(frame.Player.Role, currentDistance, (float)-bestRank.Score))
+            return null;
 
         var selected = entities[bestIndex];
         if (rules is not null)
@@ -388,6 +414,20 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         }
 
         return false;
+    }
+
+    // 选中与保留备选目标共用同一条件，进战状态未知时不主动拉怪。
+    internal static float? UnengagedDistance(in CombatFrame frame, in EntitySnapshot entity) =>
+        entity is { InCombat: false, Category: CombatEntityCategory.Hostile, IsHostile: true,
+                IsDead: false, IsTargetable: true, CurrentHp: not (0 or 1) }
+            && FrameQuery.HitboxDistanceYalms(frame.Player, entity) is { } distance
+            && float.IsFinite(distance) && distance <= SelectionRangeYalms ? distance : null;
+
+    private static bool KeepNearest(JobRole? role, float currentDistance, float bestDistance)
+    {
+        var roleRange = EffectiveRoleRangeYalms(role);
+        var bestBringsIntoRange = roleRange > 0f && currentDistance > roleRange && bestDistance <= roleRange;
+        return !bestBringsIntoRange && currentDistance - bestDistance < NearestHysteresisYalms;
     }
 
     private static float EffectiveRoleRangeYalms(JobRole? role) => role switch
