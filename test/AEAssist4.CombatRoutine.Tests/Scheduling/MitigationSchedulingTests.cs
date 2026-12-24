@@ -427,7 +427,9 @@ public sealed class MitigationSchedulingTests
         var frame = Frame(100, []) with
         {
             Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false },
-            Party = inParty ? new[] { default(PartyMemberSnapshot) with { ObjectId = 8, IsDead = false } } : [],
+            Party = inParty
+                ? new[] { new PartyMemberSnapshot(2, 8, JobId.Warrior, 100, 100, 100, 10_000, 10_000, false) { Role = JobRole.Tank, IsTargetable = true } }
+                : [],
             ActionStates = new[] { ItemState(MitigationKey, 0) with { IsUsable = false, IsOffCooldown = true } }
         };
         tracker.Observe(frame, active: true);
@@ -447,6 +449,74 @@ public sealed class MitigationSchedulingTests
             Assert.Equal(8ul, rotation.LastRequest.TargetObjectId);
             Assert.Equal(marker ? 3_150 : 1_600, rotation.LastRequest.ImpactAtMs);
         }
+    }
+
+    [Theory]
+    [InlineData(JobRole.Healer, false)]
+    [InlineData(JobRole.MeleeDps, false)]
+    [InlineData(JobRole.Tank, true)]
+    public void TankBusterMarkerAllyMitigationOnlyTargetsPartyTanks(JobRole role, bool expected)
+    {
+        // 4 人本里单体圆 AoE 的锁定特效也会命中 TankBuster 特效名单，非坦克队友不应因此被判定为死刑点名。
+        var source = new MarkerSource();
+        var tracker = new DamageMarkerTracker(source, ClassifyMarker);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: null, diagnosticsEnabled: false, damageMarkers: tracker);
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true, includePartyTargets: true);
+        var job = role == JobRole.Tank ? JobId.Warrior : role == JobRole.Healer ? JobId.WhiteMage : JobId.Dragoon;
+        var frame = Frame(100, []) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false },
+            Party = new[]
+            {
+                new PartyMemberSnapshot(2, 8, job, 100, 100, 100, 10_000, 10_000, false)
+                {
+                    Role = role,
+                    IsTargetable = true
+                }
+            },
+            ActionStates = new[] { ItemState(MitigationKey, 0) with { IsUsable = false, IsOffCooldown = true } }
+        };
+        tracker.Observe(frame, active: true);
+        source.Pending.Enqueue(new(8, TankPath, 150));
+        frame = frame with { Header = new(200, 1, 1), Entities = Array.Empty<EntitySnapshot>() };
+        tracker.Observe(frame, active: true);
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(200, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
+        if (expected)
+            Assert.Equal(8ul, rotation.LastRequest.TargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(JobRole.Healer, false)]
+    [InlineData(JobRole.MeleeDps, false)]
+    [InlineData(JobRole.Tank, true)]
+    public void BossModTankBusterCastFallbackOnlyProtectsPartyTanks(JobRole role, bool expected)
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true }, aoeActions: null);
+        using var rotation = new MitigationRotation(tankBuster: true, includePartyTargets: true);
+        var enemy = Enemy(30, 26153, 1_800) with { CastTargetObjectId = 8 };
+        var job = role == JobRole.Tank ? JobId.Warrior : role == JobRole.Healer ? JobId.WhiteMage : JobId.Dragoon;
+        var frame = Frame(1_000, [enemy]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false },
+            Party = new[]
+            {
+                new PartyMemberSnapshot(2, 8, job, 100, 100, 100, 10_000, 10_000, false)
+                {
+                    Role = role,
+                    IsTargetable = true
+                }
+            }
+        };
+        var state = State(1_000, gcd: 0) with { TankBusterAtMs = 2_750 };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, state, new Host(), rotation, true, false).Succeeded);
+        Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
+        if (expected)
+            Assert.Equal(new MitigationRequest(30, 26153, 2_800) { TargetObjectId = 8 }, rotation.LastRequest);
     }
 
     [Fact]
