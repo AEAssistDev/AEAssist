@@ -791,7 +791,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return _timeline.DowntimeEndMs(nowMs, nowMs) is { } end && end > nowMs ? end - nowMs : null;
         }
 
-        if (frame.WorldHints is { IsAvailable: true, NextDowntimeEndInMs: { } hintEnd } hints
+        if (frame.WorldHints is { IsAvailable: true, NextDowntimeEndInMs: >= 0 and < int.MaxValue and var hintEnd } hints
             && hints.NextDowntimeInMs is null or 0)
         {
             return hintEnd;
