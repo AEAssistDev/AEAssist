@@ -238,7 +238,8 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                 continue;
             if (marker.TargetObjectId == frame.Player.ObjectId)
                 Consider(in scriptCoverage, marker, ref earliestTankBuster, now, MitigationChannel.TankBuster);
-            else if (includePartyTargets)
+            // 特效标记没有可核对的读条受击目标：队友死刑保护只对坦克队友生效，避免单体圆 AoE 等标记误让奶妈/输出吃到支援减。
+            else if (includePartyTargets && IsPartyTank(frame, marker.TargetObjectId))
                 Consider(in scriptCoverage, marker, ref earliestAllyTankBuster, now, MitigationChannel.TankBuster);
         }
         if (partyMarker is { } party)
@@ -325,7 +326,8 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                 && tankBusterAtMs!.Value - now <= effectiveBmrBusterLeadMs
                 && knownTankBusters?.Contains(bmrAction) != true
                 && knownAoeActions?.Contains(bmrAction) != true
-                && (bmrTarget == frame.Player.ObjectId || includePartyTargets))
+                && (bmrTarget == frame.Player.ObjectId
+                    || includePartyTargets && IsPartyTank(frame, bmrTarget)))
             {
                 var buster = new MitigationRequest(caster.ObjectId, bmrAction, bmrCastImpactAtMs) { TargetObjectId = bmrTarget };
                 ref var earliest = ref (bmrTarget == frame.Player.ObjectId ? ref earliestTankBuster : ref earliestAllyTankBuster);
