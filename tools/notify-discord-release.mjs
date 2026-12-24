@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { containsChinese } from './commit-policy.mjs'
 import { formatMarkdown, generate, parseVersion } from './generate-release-notes.mjs'
 
 const defaultRepoRoot = fileURLToPath(new URL('../', import.meta.url))
@@ -206,10 +207,12 @@ export function buildChannelMessage({ lang, tag, version, releaseUrl, releaseBod
   } else {
     if (version && notes !== undefined) {
       content = formatMarkdown(version, notes, 'en').trim()
-    } else if (trimmedBody) {
+    } else if (trimmedBody && !containsChinese(trimmedBody)) {
       content = trimmedBody
+    } else if (version) {
+      content = formatMarkdown(version, [], 'en').trim()
     } else {
-      content = `## AEAssist4 ${tag || ''} Release Notes`.replace(/\s+/g, ' ').trim()
+      content = `${`## AEAssist4 ${tag || ''} Release Notes`.replace(/\s+/g, ' ').trim()}\n\nRoutine maintenance and internal improvements.`
     }
   }
 

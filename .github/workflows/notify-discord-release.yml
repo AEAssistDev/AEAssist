@@ -4,7 +4,8 @@
 # - Secrets：DISCORD_WEBHOOK_ZH（中文频道）、DISCORD_WEBHOOK_EN（英文频道），均可选；
 #   未配置的频道会自动跳过，支持带 ?thread_id= 的论坛/子区 Webhook URL。
 # - 双语文案：中文优先采用 GitHub Release 正文；英文直接读取本地 generate-release-notes
-#   生成的结果（仅含 Release-Note-en 的条目为英文，其余保留中文，不调用外部翻译 API）。
+#   生成的结果（仅含纯英文条目，来源为提交中的 Release-Note-en 与 release-notes.seed.json
+#   的 enOverrides，绝不混入或回退中文，不调用外部翻译 API）。
 # - 分段策略：单条消息严格不超过 2000 字符，避免标题孤立、保持代码块闭合、禁用 @ 提及。
 # - 需使用 fetch-depth: 0 检出完整历史，以便根据 tools/release-notes.seed.json 生成版本日志。
 
