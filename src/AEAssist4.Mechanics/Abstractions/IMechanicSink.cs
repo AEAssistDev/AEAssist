@@ -70,4 +70,7 @@ public interface IMechanicSink
 
     /// <summary>提交视线遮挡（LoS）掩体危险规约（单原语表达全范围危险与多遮挡体安全阴影）。</summary>
     void SubmitLineOfSightShelter(in LineOfSightShelterSpec spec) { }
+
+    /// <summary>提交任意禁止朝向弧段（与凝视弧段统一接入安全朝向求解与前锁向门控）。</summary>
+    void SubmitForbiddenFacingArc(in ForbiddenFacingArc arc) { }
 }

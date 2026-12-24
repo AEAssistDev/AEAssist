@@ -53,6 +53,10 @@ public sealed class EncounterMechanicSink : IMechanicSink
     public const int MaxAffordances = TacticalInputSlot.MaxAffordances;
     /// <summary>单帧最多保留的遍历状态与 StatusId 绑定数量。</summary>
     public const int MaxStateBindings = 16;
+    /// <summary>单帧最多保留的禁止攻击目标数量。</summary>
+    public const int MaxForbiddenTargets = 16;
+    /// <summary>单帧最多保留的任意禁止朝向弧段数量。</summary>
+    public const int MaxForbiddenFacingArcs = 8;
     private const int MaxTrailingWaveStepsEmitted = 6;
     private const float TrailingWavePreSnapshotSec = 0.35f;
     private const float TrailingWavePostHitSec = 0.15f;
@@ -74,6 +78,8 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private readonly PlatformIslandSpec[] _platformIslands = new PlatformIslandSpec[MaxPlatformIslands];
     private readonly AffordanceSpec[] _affordances = new AffordanceSpec[MaxAffordances];
     private readonly TraversalStateBinding[] _stateBindings = new TraversalStateBinding[MaxStateBindings];
+    private readonly PriorityTargetSpec[] _forbiddenTargets = new PriorityTargetSpec[MaxForbiddenTargets];
+    private readonly ForbiddenFacingArc[] _forbiddenFacingArcs = new ForbiddenFacingArc[MaxForbiddenFacingArcs];
     private BranchSafeRegionBuffer8 _branchRegions;
     private int _hazardCount;
     private int _radarMarkerCount;
@@ -91,6 +97,8 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private int _platformIslandCount;
     private int _affordanceCount;
     private int _stateBindingCount;
+    private int _forbiddenTargetCount;
+    private int _forbiddenFacingArcCount;
     private HazardSourceKind _activeSource = HazardSourceKind.Declarative;
 
     /// <summary>Current frame hazards emitted by the encounter engine/script.</summary>
@@ -245,6 +253,15 @@ public sealed class EncounterMechanicSink : IMechanicSink
 
     /// <summary>Latest priority target recommendation emitted this frame.</summary>
     public PriorityTargetSpec? PriorityTarget { get; private set; }
+
+    /// <summary>本帧是否禁止攻击所有敌对目标。</summary>
+    public bool ForbidAllTargets { get; private set; }
+
+    /// <summary>本帧发射的禁止攻击目标规约集合（零堆分配）。</summary>
+    public ReadOnlySpan<PriorityTargetSpec> ForbiddenTargets => _forbiddenTargets.AsSpan(0, _forbiddenTargetCount);
+
+    /// <summary>本帧发射的任意禁止朝向弧段集合（零堆分配）。</summary>
+    public ReadOnlySpan<ForbiddenFacingArc> ForbiddenFacingArcs => _forbiddenFacingArcs.AsSpan(0, _forbiddenFacingArcCount);
 
     private float _nowSec;
     private float _timeOffsetSec;
@@ -423,6 +440,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
         _platformIslandCount = 0;
         _affordanceCount = 0;
         _stateBindingCount = 0;
+        _forbiddenTargetCount = 0;
+        ForbidAllTargets = false;
+        _forbiddenFacingArcCount = 0;
         _branchRegions = default;
         ActiveBranchMask = 0;
         HasResolvedBranch = false;
@@ -872,8 +892,49 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <inheritdoc />
     public void SubmitPriorityTarget(in PriorityTargetSpec priorityTarget)
     {
+        if (priorityTarget.Kind == PriorityTargetKind.Forbidden)
+        {
+            if (priorityTarget.EntityId == 0UL && priorityTarget.DataId == 0u)
+            {
+                ForbidAllTargets = true;
+                return;
+            }
+
+            for (var i = 0; i < _forbiddenTargetCount; i++)
+            {
+                if (_forbiddenTargets[i].EntityId == priorityTarget.EntityId
+                    && _forbiddenTargets[i].DataId == priorityTarget.DataId)
+                {
+                    return;
+                }
+            }
+
+            if (_forbiddenTargetCount < _forbiddenTargets.Length)
+                _forbiddenTargets[_forbiddenTargetCount++] = priorityTarget;
+            return;
+        }
+
         if (!PriorityTarget.HasValue || priorityTarget.Priority > PriorityTarget.Value.Priority)
             PriorityTarget = priorityTarget;
+    }
+
+    /// <inheritdoc />
+    public void SubmitForbiddenFacingArc(in ForbiddenFacingArc arc)
+    {
+        var shifted = _timeOffsetSec == 0f
+            ? arc
+            : arc with
+            {
+                ActivateAtSec = ShiftTime(arc.ActivateAtSec),
+                ExpireAtSec = ShiftTime(arc.ExpireAtSec)
+            };
+
+        if (_forbiddenFacingArcCount < _forbiddenFacingArcs.Length)
+            _forbiddenFacingArcs[_forbiddenFacingArcCount++] = shifted;
+
+        ForbiddenDirectionsActive = true;
+        if (IsWithinFacingPreLock(shifted.ActivateAtSec, shifted.IsReturnStun))
+            SuppressTargetFacingActions = true;
     }
 
     /// <inheritdoc />

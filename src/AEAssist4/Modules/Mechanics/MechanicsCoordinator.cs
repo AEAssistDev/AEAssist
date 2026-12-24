@@ -723,9 +723,12 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
                 : 0f,
             TraversalState = traversalState
         };
-        // 凝视禁止弧、强制移动与回返锚点预锁向窗（M-07）：统一按 ComputeFacingPreLockSec 判定。
-        Span<ForbiddenFacingArc> forbiddenArcs = stackalloc ForbiddenFacingArc[EncounterMechanicSink.MaxGazes];
+        // 凝视禁止弧、任意禁止朝向弧、强制移动与回返锚点预锁向窗（M-07）：统一按 ComputeFacingPreLockSec 判定。
+        Span<ForbiddenFacingArc> forbiddenArcs = stackalloc ForbiddenFacingArc[EncounterMechanicSink.MaxGazes + EncounterMechanicSink.MaxForbiddenFacingArcs];
         var forbiddenArcCount = BuildGazeForbiddenArcs(_sink.Gazes, playerXZ, forbiddenArcs);
+        var sinkForbiddenArcs = _sink.ForbiddenFacingArcs;
+        for (var i = 0; i < sinkForbiddenArcs.Length && forbiddenArcCount < forbiddenArcs.Length; i++)
+            forbiddenArcs[forbiddenArcCount++] = sinkForbiddenArcs[i];
         var selfFacingRad = frame.Player.FacingRadians ?? 0f;
         var latencyBudget = new LatencyBudgetModel(settings.NetworkLatencyCapMs, hasRttSample: true);
         var solvedGazeFacing = selfFacingRad;
@@ -785,7 +788,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             resolvedBranchId: _sink.ResolvedBranchId,
             hasResolvedBranch: _sink.HasResolvedBranch,
             holdPolicyMode: holdPolicyMode,
-            forbiddenArcs: forbiddenArcs[..forbiddenArcCount],
+            forbiddenArcs: forbiddenArcs[..Math.Min(forbiddenArcCount, TacticalInputSlot.MaxForbiddenArcs)],
             goalDeadlineSec: goalDeadlineSec,
             futureHazards: _futureHazards.AsSpan(0, futureHazardCount),
             nextStageSlotAnchors: _nextStageSlotAnchors.AsSpan(0, nextStageSlotCount),
@@ -1223,11 +1226,11 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
                 _probesRegistered = true;
             }
 
-            _hintsChannel.PublishFromSolver(in result, in hintsCtx, _sink.PriorityTarget);
+            _hintsChannel.PublishFromSolver(in result, in hintsCtx, _sink.PriorityTarget, _sink.ForbiddenTargets, _sink.ForbidAllTargets);
             if (actuationOut.RequestHoldCasts && !_hintsChannel.LatestOutput.HoldCasts)
             {
                 var held = _hintsChannel.LatestOutput with { HoldCasts = true };
-                _hintsChannel.Publish(in held, nowMs, _sink.PriorityTarget);
+                _hintsChannel.Publish(in held, nowMs, _sink.PriorityTarget, _sink.ForbiddenTargets, _sink.ForbidAllTargets);
             }
         }
         else

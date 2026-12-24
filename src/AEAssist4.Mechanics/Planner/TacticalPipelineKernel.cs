@@ -163,11 +163,22 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
                 in curTraversal,
                 startSec,
                 startSec + MathF.Max(input.SolverConfig.L0HorizonSafeSec, 6.0f));
+            var hasForceAffordance = false;
+            var affCount = Math.Clamp(input.AffordanceCount, 0, TacticalInputSlot.MaxAffordances);
+            for (var i = 0; i < affCount; i++)
+            {
+                if (input.Affordances[i].ForceExecute && input.Affordances[i].IsValidAt(startSec))
+                {
+                    hasForceAffordance = true;
+                    break;
+                }
+            }
 
             if (res.Tier == SolveTier.Unavoidable
                 || goalViolatesNonPlanar
                 || islandUnwalkableOrCollapsing
-                || expiringImmunity)
+                || expiringImmunity
+                || hasForceAffordance)
             {
                 output.StillnessWindow = input.StillnessWindow;
                 output.ForbiddenArcCount = Math.Clamp(input.ForbiddenArcCount, 0, CommittedTrajectoryPlan.MaxForbiddenArcs);

@@ -121,7 +121,9 @@ public enum PriorityTargetKind : byte
     /// <summary>驱散敌方增益。</summary>
     Dispel = 2,
     /// <summary>特定引导目标。</summary>
-    BaitTarget = 3
+    BaitTarget = 3,
+    /// <summary>禁止攻击目标（如无敌或需停手目标）。</summary>
+    Forbidden = 4
 }
 
 /// <summary>转火/打断/驱散优先目标规约（纯值类型）。</summary>

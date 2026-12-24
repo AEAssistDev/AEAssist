@@ -813,6 +813,40 @@ internal sealed class TargetSelectorService(
                 _nextExcludedTargets.Add(entity.ObjectId);
         if (_statusDamageGate is not null && !_dutyRuleTerritories.Contains(frame.Header.TerritoryId))
             _statusDamageGate.CollectBlockedTargets(frame, _nextExcludedTargets);
+        if (mechanicsHints is { IsMechanicsSolverActive: true })
+        {
+            var entities = frame.Entities.Span;
+            if (mechanicsHints.ForbidAllTargets)
+            {
+                for (var i = 0; i < entities.Length; i++)
+                {
+                    ref readonly var entity = ref entities[i];
+                    if (entity.Category == CombatEntityCategory.Hostile || entity.IsHostile == true)
+                        _nextExcludedTargets.Add(entity.ObjectId);
+                }
+            }
+            else
+            {
+                var forbidden = mechanicsHints.LatestForbiddenTargets;
+                for (var f = 0; f < forbidden.Length; f++)
+                {
+                    ref readonly var spec = ref forbidden[f];
+                    if (spec.EntityId != 0UL)
+                    {
+                        _nextExcludedTargets.Add(spec.EntityId);
+                    }
+                    else if (spec.DataId != 0u)
+                    {
+                        for (var i = 0; i < entities.Length; i++)
+                        {
+                            ref readonly var entity = ref entities[i];
+                            if (entity.DataId == spec.DataId)
+                                _nextExcludedTargets.Add(entity.ObjectId);
+                        }
+                    }
+                }
+            }
+        }
 
         if (_excludedTargets.SetEquals(_nextExcludedTargets))
             return false;

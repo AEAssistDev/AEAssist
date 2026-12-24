@@ -53,6 +53,7 @@ public abstract class MultiBossEncounterScript : IEncounterScript
 
     private readonly List<BossStageEntry> _stages = [];
     private DutyStrategySelection? _lastStrategySelection;
+    private ulong _completedStageMask;
     private int _activeIndex = -1;
 
     /// <inheritdoc />
@@ -101,6 +102,8 @@ public abstract class MultiBossEncounterScript : IEncounterScript
             var stageIdx = FindStageByBossDataId(e.DataId);
             if (stageIdx >= 0)
             {
+                if (stageIdx < 64)
+                    _completedStageMask &= ~(1UL << stageIdx);
                 matchedIdx = stageIdx;
                 break;
             }
@@ -134,6 +137,8 @@ public abstract class MultiBossEncounterScript : IEncounterScript
             var stageIdx = FindStageByBossDataId(a.DataId);
             if (stageIdx >= 0)
             {
+                if (stageIdx < 64)
+                    _completedStageMask &= ~(1UL << stageIdx);
                 matchedIdx = stageIdx;
                 break;
             }
@@ -153,6 +158,7 @@ public abstract class MultiBossEncounterScript : IEncounterScript
     {
         for (var i = 0; i < _stages.Count; i++)
             _stages[i].Module.ResetRun();
+        _completedStageMask = 0UL;
         _activeIndex = -1;
     }
 
@@ -168,7 +174,17 @@ public abstract class MultiBossEncounterScript : IEncounterScript
     public virtual void Update(in EncounterWorldView world)
     {
         SyncActiveBoss(in world);
-        ActiveBossModule?.Update(in world);
+        if (ActiveBossModule is { } active)
+        {
+            active.Update(in world);
+            if (active.IsEncounterComplete(in world))
+            {
+                if ((uint)_activeIndex < 64u)
+                    _completedStageMask |= 1UL << _activeIndex;
+                active.ResetRun();
+                _activeIndex = -1;
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -207,7 +223,9 @@ public abstract class MultiBossEncounterScript : IEncounterScript
 
     private int FindStageByBounds(Vector2 playerXZ)
     {
-        if (_activeIndex >= 0 && _stages[_activeIndex].HasTriggerBounds
+        if (_activeIndex >= 0
+            && (_activeIndex >= 64 || (_completedStageMask & (1UL << _activeIndex)) == 0UL)
+            && _stages[_activeIndex].HasTriggerBounds
             && _stages[_activeIndex].TriggerBounds.ToArenaBounds().ContainsRawPoint(playerXZ))
         {
             return _activeIndex;
@@ -215,6 +233,8 @@ public abstract class MultiBossEncounterScript : IEncounterScript
 
         for (var i = 0; i < _stages.Count; i++)
         {
+            if (i < 64 && (_completedStageMask & (1UL << i)) != 0UL)
+                continue;
             if (_stages[i].HasTriggerBounds
                 && _stages[i].TriggerBounds.ToArenaBounds().ContainsRawPoint(playerXZ))
             {

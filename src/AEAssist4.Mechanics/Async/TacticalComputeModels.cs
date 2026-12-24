@@ -658,7 +658,7 @@ public sealed class TacticalInputSlot
             item = (item ^ (((ulong)aff.TriggerKind << 24) | ((ulong)aff.StateOp << 16) | ((ulong)aff.FromIslandId << 8) | aff.ToIslandId)) * prime;
             item = (item ^ PackQuantized2(aff.TriggerXZ.X, aff.TriggerXZ.Y, 2f)) * prime;
             item = (item ^ PackQuantized2(aff.LandingXZ.X, aff.LandingXZ.Y, 2f)) * prime;
-            item = (item ^ ((ulong)aff.LaunchMode | ((ulong)aff.StateDeltaMask << 8) | (aff.IsOneShotConsumable ? (1UL << 24) : 0UL) | (aff.HasLandingXZ ? (1UL << 25) : 0UL))) * prime;
+            item = (item ^ ((ulong)aff.LaunchMode | ((ulong)aff.StateDeltaMask << 8) | (aff.IsOneShotConsumable ? (1UL << 24) : 0UL) | (aff.HasLandingXZ ? (1UL << 25) : 0UL) | (aff.ForceExecute ? (1UL << 26) : 0UL))) * prime;
             var mixed = Mix64(item);
             affSum = unchecked(affSum + mixed);
             affXor ^= Mix64(mixed ^ 0x9E3779B97F4A7C15UL);

@@ -17,6 +17,8 @@ public sealed class MechanicsWorldHintsChannel
     private Func<Vector3, Vector3, bool>? _dashSafeProbe;
     private Func<Vector3, Vector3, bool>? _guardDashSafeProbe;
     private Func<Vector3, bool>? _guardPositionSafeProbe;
+    private readonly PriorityTargetSpec[] _forbiddenTargets = new PriorityTargetSpec[EncounterMechanicSink.MaxForbiddenTargets];
+    private int _forbiddenTargetCount;
 
     /// <summary>Whether the built-in mechanics solver currently holds exclusive hints ownership.</summary>
     public bool IsMechanicsSolverActive { get; private set; }
@@ -30,23 +32,41 @@ public sealed class MechanicsWorldHintsChannel
     /// <summary>Latest priority target recommendation emitted by the active encounter engine/script.</summary>
     public PriorityTargetSpec? LatestPriorityTarget { get; private set; }
 
+    /// <summary>本帧是否禁止攻击所有敌对目标。</summary>
+    public bool ForbidAllTargets { get; private set; }
+
+    /// <summary>本帧最新发布的禁止攻击目标列表（零堆分配）。</summary>
+    public ReadOnlySpan<PriorityTargetSpec> LatestForbiddenTargets => _forbiddenTargets.AsSpan(0, _forbiddenTargetCount);
+
     /// <summary>Publishes single-frame hints and activates exclusive ownership.</summary>
-    public void Publish(in WorldHintsFrameOutput output, long sampledAtMs, PriorityTargetSpec? priorityTarget = null)
+    public void Publish(
+        in WorldHintsFrameOutput output,
+        long sampledAtMs,
+        PriorityTargetSpec? priorityTarget = null,
+        ReadOnlySpan<PriorityTargetSpec> forbiddenTargets = default,
+        bool forbidAllTargets = false)
     {
         IsMechanicsSolverActive = true;
         LastPublishedAtMs = sampledAtMs;
         LatestOutput = output with { IsExclusive = true };
         LatestPriorityTarget = priorityTarget;
+        ForbidAllTargets = forbidAllTargets;
+        var count = Math.Min(forbiddenTargets.Length, _forbiddenTargets.Length);
+        if (count > 0)
+            forbiddenTargets[..count].CopyTo(_forbiddenTargets);
+        _forbiddenTargetCount = count;
     }
 
     /// <summary>Converts solver output and publishes it directly.</summary>
     public WorldHintsFrameOutput PublishFromSolver(
         in SolverResult result,
         in MechanicsSolverHintsContext context,
-        PriorityTargetSpec? priorityTarget = null)
+        PriorityTargetSpec? priorityTarget = null,
+        ReadOnlySpan<PriorityTargetSpec> forbiddenTargets = default,
+        bool forbidAllTargets = false)
     {
         var output = MechanicsSolverHintsAdapter.Convert(in result, in context);
-        Publish(in output, context.SampledAtMs, priorityTarget);
+        Publish(in output, context.SampledAtMs, priorityTarget, forbiddenTargets, forbidAllTargets);
         return output;
     }
 
@@ -104,6 +124,8 @@ public sealed class MechanicsWorldHintsChannel
         LastPublishedAtMs = long.MinValue;
         LatestOutput = default;
         LatestPriorityTarget = null;
+        ForbidAllTargets = false;
+        _forbiddenTargetCount = 0;
         _positionSafeProbe = null;
         _dashSafeProbe = null;
         _guardPositionSafeProbe = null;

@@ -195,6 +195,9 @@ public abstract class EncounterModule
             _stageComponents[i].Update(in world);
     }
 
+    /// <summary>判断当前模块对应的战斗或阶段是否已完成（如多小怪全灭，供 <see cref="MultiBossEncounterScript"/> 失活阶段）。</summary>
+    public virtual bool IsEncounterComplete(in EncounterWorldView world) => false;
+
     /// <summary>每帧向统一输出槽提交场地边界、全部组件信号与零拷贝地标标注。</summary>
     public virtual void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
