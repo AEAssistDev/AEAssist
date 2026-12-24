@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatReplay.Benchmarks;
 using AEAssist4.CombatReplay.Data;
 using AEAssist4.CombatReplay.Engine;
 using AEAssist4.CombatReplay.Evaluation;
@@ -13,7 +14,7 @@ namespace AEAssist4.CombatReplay;
 /// <summary>
 /// <c>AEAssist4.CombatReplay</c> 统一命令行入口：
 /// 支持 <c>replay</c> / <c>replay-log</c> / <c>compare</c> / <c>fetch</c> / <c>fetch-cohort</c> /
-/// <c>mine-turret-analysis</c> / <c>tri-replay</c> / <c>matrix</c> / <c>waymarks</c>。
+/// <c>mine-turret-analysis</c> / <c>tri-replay</c> / <c>matrix</c> / <c>waymarks</c> / <c>four-axis-bench</c>。
 /// </summary>
 public static class Program
 {
@@ -49,6 +50,7 @@ public static class Program
                 "tri-replay" => RunTriReplay(opts),
                 "matrix" => RunMatrix(opts),
                 "waymarks" => RunWaymarks(opts),
+                "four-axis-bench" => RunFourAxisBench(opts),
                 _ => FailUsage($"Unknown command: {args[0]}"),
             };
         }
@@ -859,6 +861,32 @@ public static class Program
         return 0;
     }
 
+    private static int RunFourAxisBench(Dictionary<string, string> args)
+    {
+        var filter = args.GetValueOrDefault("scenario");
+        var report = FourAxisBenchmarkRunner.RunAll(new FourAxisBenchmarkRunOptions
+        {
+            ScenarioFilter = filter,
+        });
+
+        if (report.TotalScenarios == 0)
+            return FailUsage($"No built-in four-axis benchmark scenario matched --scenario '{filter}'.");
+
+        if (args.TryGetValue("out", out var outPath) && !string.IsNullOrWhiteSpace(outPath))
+            ReplayTraceExporter.WriteFourAxisBenchmarkSuiteFile(outPath, report);
+
+        if (args.ContainsKey("json"))
+        {
+            Console.WriteLine(FourAxisBenchmarkFormatter.ToJson(report, indented: true));
+        }
+        else if (!args.ContainsKey("quiet"))
+        {
+            Console.WriteLine(FourAxisBenchmarkFormatter.FormatScoreboard(report));
+        }
+
+        return report.Passed ? 0 : 1;
+    }
+
     private static int RunReplay(Dictionary<string, string> args, bool fromCombatLog)
     {
         var inputKey = fromCombatLog ? "combat-log" : "fflogs";
@@ -1045,6 +1073,7 @@ public static class Program
               replay                --fflogs <path> [--augment <path>] [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-log <path>] [--out-trace <path>] [--out-four-axis <path>] [--print-four-axis]
               replay-log            --combat-log <path> [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-trace <path>] [--out-four-axis <path>] [--print-four-axis]
               compare               --fflogs <path> [--strat-a game8] [--strat-b moogle] [--pos D1] [--out <path>]
+              four-axis-bench       [--scenario <S1..S5|id>] [--out <path>] [--json] [--quiet]
             """);
     }
 }
