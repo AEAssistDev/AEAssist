@@ -68,6 +68,7 @@ internal sealed partial class RotationPanel
     private JobId? _acrPreferenceJob;
 
     private static readonly JobId[] AcrPreferenceJobs = [.. JobCatalog.All.Select(static job => job.Job)];
+    private static readonly JobId[] BaseClassPreferenceJobs = [.. Enum.GetValues<JobId>().Where(JobBaseClassFacts.IsBaseClass)];
 
     public RotationPanel(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IBindingDispatcher bindingDispatcher, Configuration configuration,
@@ -447,13 +448,16 @@ internal sealed partial class RotationPanel
             ? _rotationManager.GetRememberedRotationKey(currentJob)
             : null;
         bool IsAvailable(LoadedRotation rotation) => job is { } currentJob
-            && RotationManager.SupportsJob(rotation, currentJob) && !rotation.Rotation.Faulted;
+            && _rotationManager.IsCompatible(rotation, currentJob) && !rotation.Rotation.Faulted;
 
         var current = snapshot.CurrentRotation;
         var currentIsRemembered = rememberedKey is not null
             && current is not null
             && IsAvailable(current)
             && string.Equals(current.Key, rememberedKey, StringComparison.OrdinalIgnoreCase);
+        var rememberedIsAvailable = rememberedKey is not null
+            && snapshot.LoadedRotations.Any(rotation => IsAvailable(rotation)
+                && string.Equals(rotation.Key, rememberedKey, StringComparison.OrdinalIgnoreCase));
         var rememberedMark = App.Loc("combat.rotation_remembered_mark"); // 已记住
         var preview = current is not null && IsAvailable(current)
             ? current.DisplayName : App.Loc("combat.none"); // 无
@@ -486,13 +490,25 @@ internal sealed partial class RotationPanel
         });
 
         // 有手选记录但当前不是记录项：说明正在用回退循环，同时告诉玩家原选择没有被覆盖。
-        if (rememberedKey is not null && !currentIsRemembered)
+        if (rememberedKey is not null && !currentIsRemembered && !rememberedIsAvailable)
         {
             UiLayout.Spacer();
             if (current is not null && IsAvailable(current))
                 StatusBadge.Warning(App.Loc("combat.rotation_remembered_fallback", current.DisplayName)); // 记住的 ACR 暂不可用，已先用「{0}」；原选择已保留
             else
                 StatusBadge.Warning(App.Loc("combat.rotation_remembered_unavailable")); // 记住的 ACR 暂不可用，原选择已保留
+        }
+
+        // 基础职业可以展示并记住对应特职的 ACR，但实际战斗仍要求装备该特职。
+        if (current is not null && job.HasValue
+            && JobBaseClassFacts.IsBaseClass(job.Value)
+            && !current.SupportedJobs.Contains(job.Value)
+            && current.SupportedJobs.Contains(JobBaseClassFacts.Resolve(job.Value)))
+        {
+            UiLayout.Spacer();
+            StatusBadge.Warning(App.Loc(
+                "combat.rotation_base_class_requires_job",
+                JobLocalization.GetDisplayName(JobBaseClassFacts.Resolve(job.Value)))); // 当前为基础职业，使用{0}时才会执行此 ACR
         }
     }
 
@@ -509,9 +525,10 @@ internal sealed partial class RotationPanel
     private void DrawAcrPreferenceCard()
     {
         var currentJob = ResolveCurrentJob();
-        var selectedJob = _acrPreferenceJob is { } picked && Array.IndexOf(AcrPreferenceJobs, picked) >= 0
+        var selectedJob = _acrPreferenceJob is { } picked
+            && (Array.IndexOf(AcrPreferenceJobs, picked) >= 0 || _rotationManager.HasExplicitBaseClassRotation(picked))
             ? picked
-            : currentJob;
+            : currentJob is { } actualJob ? _rotationManager.GetPreferenceJob(actualJob) : (JobId?)null;
         if (selectedJob is not { } job)
         {
             UiText.Disabled(App.Loc("combat.acr_preference_no_job")); // 未检测到当前职业
@@ -522,6 +539,14 @@ internal sealed partial class RotationPanel
             UiSelect.Combo($"{App.Loc("combat.acr_preference_job")}##combat-acr-preference-job", JobLocalization.GetDisplayName(job), () => // 配置职业
             {
                 foreach (var option in AcrPreferenceJobs)
+                    DrawOption(option);
+                foreach (var option in BaseClassPreferenceJobs)
+                {
+                    if (_rotationManager.HasExplicitBaseClassRotation(option))
+                        DrawOption(option);
+                }
+
+                void DrawOption(JobId option)
                 {
                     if (UiSelect.Selectable($"{JobLocalization.GetDisplayName(option)}##acr-pref-job-{option}", option == job))
                         _acrPreferenceJob = option;
@@ -557,7 +582,9 @@ internal sealed partial class RotationPanel
         var selectedRotation = key is null
             ? null
             : snapshot.LoadedRotations.FirstOrDefault(rotation =>
-                RotationManager.SupportsJob(rotation, job)
+                _rotationManager.IsCompatible(rotation, job)
+                && !rotation.Rotation.Faulted
+                && RotationManager.SupportsContent(rotation.ContentKind, context)
                 && string.Equals(rotation.Key, key, StringComparison.OrdinalIgnoreCase));
         var preview = selectedRotation?.DisplayName
             ?? (key is not null
@@ -571,7 +598,7 @@ internal sealed partial class RotationPanel
                 UiLayout.Divider();
                 foreach (var rotation in snapshot.LoadedRotations)
                 {
-                    if (!RotationManager.SupportsJob(rotation, job)
+                    if (!_rotationManager.IsCompatible(rotation, job)
                         || rotation.Rotation.Faulted
                         || !RotationManager.SupportsContent(rotation.ContentKind, context))
                         continue;

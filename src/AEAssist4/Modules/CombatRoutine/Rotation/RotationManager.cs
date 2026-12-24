@@ -8,6 +8,7 @@ using AEAssist4.Framework.MemApi;
 using IMemApiClient = AEAssist4.Framework.MemApi.IMemApiClient;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Log;
+using AEAssist4.Jobs;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using System.Reflection;
@@ -187,7 +188,7 @@ public sealed class RotationManager : IDisposable
 
         if (_currentRotation is { } rotation)
         {
-            if (SupportsJob(rotation, current))
+            if (IsCompatible(rotation, current))
             {
                 // 跨职业共享的循环仍能运行，但新职业自己的记忆优先；切到高难/日常或强制副本模式变化时也应用场景记忆。
                 if (jobChanged || contextChanged)
@@ -234,8 +235,31 @@ public sealed class RotationManager : IDisposable
             : AcrDutyContext.Normal;
     }
 
-    internal static bool SupportsJob(LoadedRotation rotation, JobId job)
-        => rotation.SupportedJobs.Contains(job);
+    internal bool HasExplicitBaseClassRotation(JobId job)
+    {
+        if (!JobBaseClassFacts.IsBaseClass(job))
+            return false;
+
+        foreach (var rotation in Volatile.Read(ref _rotations))
+        {
+            if (!rotation.Rotation.Faulted && rotation.SupportedJobs.Contains(job))
+                return true;
+        }
+
+        return false;
+    }
+
+    internal bool IsCompatible(LoadedRotation rotation, JobId job)
+    {
+        if (rotation.SupportedJobs.Contains(job))
+            return true;
+
+        var mappedJob = JobBaseClassFacts.Resolve(job);
+        return mappedJob != job && rotation.SupportedJobs.Contains(mappedJob) && !HasExplicitBaseClassRotation(job);
+    }
+
+    internal JobId GetPreferenceJob(JobId job)
+        => HasExplicitBaseClassRotation(job) ? job : JobBaseClassFacts.Resolve(job);
 
     public void ReloadAll()
     {
@@ -313,7 +337,18 @@ public sealed class RotationManager : IDisposable
         if (_currentRotation == null)
             RestoreOrSelectFallbackRotation(job, previous);
         else if (job is { } current && _currentRotation is { } active)
-            TrySwitchToRememberedPreference(active, current, ResolveDutyContext(), "reload", Path.GetFileName(Path.TrimEndingDirectorySeparator(folderName)));
+        {
+            if (!IsCompatible(active, current))
+            {
+                InvokeLifecycle(active, PackageCallbackKind.Exit, active.Rotation.OnExit);
+                SetCurrentRotation(null);
+                RestoreOrSelectFallbackRotation(current);
+            }
+            else
+            {
+                TrySwitchToRememberedPreference(active, current, ResolveDutyContext(), "reload", Path.GetFileName(Path.TrimEndingDirectorySeparator(folderName)));
+            }
+        }
     }
 
     private string ResolvePackageFolderPath(string folderName)
@@ -674,7 +709,7 @@ public sealed class RotationManager : IDisposable
             return false;
         }
         // 选择校验：职业已知且不匹配时拒绝激活，保证"激活的 rotation 一定支持当前职业"这一宿主不变量。
-        if (!SupportsJob(rotation, current))
+        if (!IsCompatible(rotation, current))
         {
             CoreLogger.Warning($"Rotation {rotation.Key} does not support current job {current}; selection rejected.");
             return false;
@@ -718,7 +753,8 @@ public sealed class RotationManager : IDisposable
         if (job is not { } current)
             return;
         var candidates = Volatile.Read(ref _rotations)
-            .Where(rotation => SupportsJob(rotation, current) && !rotation.Rotation.Faulted)
+            .Where(rotation => !rotation.Rotation.Faulted && IsCompatible(rotation, current))
+            .OrderByDescending(rotation => rotation.SupportedJobs.Contains(current))
             .ToArray();
         var settings = _configuration.CombatRoutine;
         var rememberedKeys = GetRememberedKeys(current, context);
@@ -761,13 +797,20 @@ public sealed class RotationManager : IDisposable
     private string?[] GetRememberedKeys(JobId job, AcrDutyContext context)
     {
         var settings = _configuration.CombatRoutine;
-        var manual = settings.GetSelectedRotationKey(job);
-        var preferred = settings.GetPreferredRotationKey(job, context);
-        if (context == AcrDutyContext.HighEnd)
-            return [preferred, manual];
-        return settings.EffectiveNormalAcrSelectionMode == AcrSelectionMode.LastUsed
-            ? [manual, preferred]
-            : [preferred, manual];
+        var resolvedJob = GetPreferenceJob(job);
+        var manualFirst = context == AcrDutyContext.Normal
+            && settings.EffectiveNormalAcrSelectionMode == AcrSelectionMode.LastUsed;
+        var preferred = settings.GetPreferredRotationKey(resolvedJob, context);
+        var manual = settings.GetSelectedRotationKey(resolvedJob);
+        if (resolvedJob == job)
+            return manualFirst ? [manual, preferred] : [preferred, manual];
+
+        // 先恢复特职记录，再按相同策略回退到基础职业记录。
+        var basePreferred = settings.GetPreferredRotationKey(job, context);
+        var baseManual = settings.GetSelectedRotationKey(job);
+        return manualFirst
+            ? [manual, preferred, baseManual, basePreferred]
+            : [preferred, manual, basePreferred, baseManual];
     }
 
     private static LoadedRotation? FindByKey(LoadedRotation[] candidates, string? key, AcrDutyContext context)
@@ -780,21 +823,28 @@ public sealed class RotationManager : IDisposable
     // 命中可用项才切换。没有记录且当前兼容时保留当前循环；不兼容时才回退到同职业兼容候选。
     private bool TrySwitchToRememberedPreference(LoadedRotation currentRotation, JobId job, AcrDutyContext context, string trigger, string? folderName = null)
     {
+        var rotations = Volatile.Read(ref _rotations);
         foreach (var rememberedKey in GetRememberedKeys(job, context))
         {
             if (string.IsNullOrWhiteSpace(rememberedKey))
                 continue;
-            // 当前已是当前优先级的记忆项且兼容新场景，不再降级到下一优先级。
-            if (SupportsContent(currentRotation.ContentKind, context)
-                && string.Equals(currentRotation.Key, rememberedKey, StringComparison.OrdinalIgnoreCase))
-                return false;
-            var remembered = Volatile.Read(ref _rotations).FirstOrDefault(rotation =>
-                SupportsJob(rotation, job)
+            var remembered = rotations.FirstOrDefault(rotation =>
+                IsCompatible(rotation, job)
                 && !rotation.Rotation.Faulted
                 && SupportsContent(rotation.ContentKind, context)
-                && (folderName is null || string.Equals(rotation.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
                 && string.Equals(rotation.Key, rememberedKey, StringComparison.OrdinalIgnoreCase));
-            if (remembered != null && SelectRotation(remembered, false))
+            if (remembered is null)
+                continue;
+            // 当前已是当前优先级的记忆项且兼容新场景，不再降级到下一优先级。
+            if (SupportsContent(currentRotation.ContentKind, context)
+                && string.Equals(currentRotation.Key, remembered.Key, StringComparison.OrdinalIgnoreCase))
+                return false;
+            // 单包重载只处理本包：最高优先级的可用记忆项不在本包时保持现状，
+            // 不能跳过它去激活本包内优先级更低的记录。
+            if (folderName is not null
+                && !string.Equals(remembered.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (SelectRotation(remembered, false))
             {
                 CoreLogger.Info($"ACR preference applied: job={job} context={context} key={remembered.Key} trigger={trigger}");
                 return true;
@@ -804,7 +854,7 @@ public sealed class RotationManager : IDisposable
         if (folderName is not null || SupportsContent(currentRotation.ContentKind, context))
             return false;
         var fallback = Volatile.Read(ref _rotations).FirstOrDefault(rotation =>
-            SupportsJob(rotation, job)
+            IsCompatible(rotation, job)
             && !rotation.Rotation.Faulted
             && SupportsContent(rotation.ContentKind, context));
         return fallback != null && SelectRotation(fallback, false);
@@ -823,7 +873,7 @@ public sealed class RotationManager : IDisposable
         }
 
         var rotation = Volatile.Read(ref _rotations).FirstOrDefault(candidate =>
-            SupportsJob(candidate, job)
+            IsCompatible(candidate, job)
             && !candidate.Rotation.Faulted
             && SupportsContent(candidate.ContentKind, context)
             && string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase));
@@ -833,7 +883,8 @@ public sealed class RotationManager : IDisposable
         // 日常「上次使用」策略下，设置日常首选不会立刻覆盖当前循环，等下次切场景/切策略时再按优先级生效。
         var appliesImmediately = context == AcrDutyContext.HighEnd
             || settings.EffectiveNormalAcrSelectionMode == AcrSelectionMode.Preferred;
-        if (appliesImmediately && _client.CurrentJob == job && CurrentDutyContext == context)
+        if (appliesImmediately && _client.CurrentJob is { } currentJob
+            && GetPreferenceJob(currentJob) == job && CurrentDutyContext == context)
         {
             if (_currentRotation is { } current)
             {
@@ -842,7 +893,7 @@ public sealed class RotationManager : IDisposable
             }
             else
             {
-                RestoreOrSelectFallbackRotation(_client.CurrentJob);
+                RestoreOrSelectFallbackRotation(currentJob);
             }
         }
         return true;
@@ -879,13 +930,14 @@ public sealed class RotationManager : IDisposable
     {
         var settings = _configuration.CombatRoutine;
         var key = rotation.Key;
-        var changed = settings.SetSelectedRotationKey(job, key);
+        var storageJob = rotation.SupportedJobs.Contains(job) ? job : JobBaseClassFacts.Resolve(job);
+        var changed = settings.SetSelectedRotationKey(storageJob, key);
         var context = ResolveDutyContext();
         // 日常「上次使用」策略下不改写日常首选，保证用户配置的日常首选与「上次使用」两份偏好彼此独立。
         var updatesContextPreference = context == AcrDutyContext.HighEnd
             || settings.EffectiveNormalAcrSelectionMode == AcrSelectionMode.Preferred;
         if (updatesContextPreference && SupportsContent(rotation.ContentKind, context))
-            changed |= settings.SetPreferredRotationKey(job, context, key);
+            changed |= settings.SetPreferredRotationKey(storageJob, context, key);
         if (changed)
             _configuration.Save(_pluginInterface);
     }

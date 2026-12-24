@@ -297,6 +297,7 @@
   "combat.current_rotation_detail": "当前 ACR 详情：{0} / {1} / Lv.{2}-{3}",
   "combat.select_rotation": "选择当前 ACR",
   "combat.rotation_remembered_mark": "已记住",
+  "combat.rotation_base_class_requires_job": "当前为基础职业，使用{0}时才会执行此 ACR",
   "combat.rotation_remembered_fallback": "记住的 ACR 暂不可用，已先用「{0}」；原选择已保留",
   "combat.rotation_remembered_unavailable": "记住的 ACR 暂不可用，原选择已保留",
   "combat.acr_preference_card": "ACR 首选偏向",
