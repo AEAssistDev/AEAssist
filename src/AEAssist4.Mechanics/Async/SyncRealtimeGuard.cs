@@ -53,6 +53,12 @@ public readonly struct RealtimeGuardInput
     public GoalSpec Goal { get; init; }
     /// <summary>是否启用读条职业炮台模式（护栏回退时保留 4 态读条门控）。</summary>
     public bool TurretModeEnabled { get; init; }
+    /// <summary>可选求解器配置（缺省按 <see cref="TurretModeEnabled"/> 与延迟预算构造）。</summary>
+    public SolverConfig? SolverConfig { get; init; }
+    /// <summary>调用方将自行执行同步回退求解时置为 true，避免护栏内部重复同步求解。</summary>
+    public bool SkipReflexSolve { get; init; }
+    /// <summary>玩家当前非平面遍历状态、所在岛屿与滞空锁快照。</summary>
+    public TraversalStateSnapshot TraversalState { get; init; }
 }
 
 /// <summary>同步实时护栏单帧输出。</summary>
@@ -108,6 +114,19 @@ public sealed class SyncRealtimeGuard
     private CommittedTrajectoryPlan _pendingPlan = new();
     private bool _hasActivePlan;
     private bool _hasPendingPlan;
+
+    /// <summary>尝试获取护栏当前正在跟踪的已承诺轨迹方案。</summary>
+    public bool TryGetActivePlan(out CommittedTrajectoryPlan plan)
+    {
+        if (_hasActivePlan && _activePlan.IsValid)
+        {
+            plan = _activePlan;
+            return true;
+        }
+
+        plan = null!;
+        return false;
+    }
 
     /// <summary>清空当前与待切换轨迹。</summary>
     public void Reset()
@@ -168,9 +187,28 @@ public sealed class SyncRealtimeGuard
             else { _pendingPlan.Clear(); _hasPendingPlan = false; lateMismatch = true; }
         }
 
-        var selfUnsafe = HasImminentHazardViolation(frameHazards, input.SelfPositionXZ, input.NowSec, input.LatencyBudget);
+        var traversalState = input.TraversalState;
+        var selfUnsafe = !traversalState.IsAirborneOrLocked
+            && HasImminentHazardViolation(frameHazards, input.SelfPositionXZ, input.NowSec, input.LatencyBudget, in traversalState);
+        if (_hasActivePlan && input.NowSec > _activePlan.EndSec)
+        {
+            _activePlan.Clear();
+            _hasActivePlan = false;
+        }
+
         if (!_hasActivePlan || !_activePlan.EvaluateAt(input.NowSec, out var sample))
         {
+            if (input.TraversalState.IsAirborneOrLocked)
+            {
+                return new RealtimeGuardDecision
+                {
+                    Reason = RealtimeGuardReason.TrackingCommittedPlan, NeedsMove = false,
+                    TargetPointXZ = input.SelfPositionXZ, DesiredVelocityXZ = Vector2.Zero,
+                    HasFacingLock = gazeActive, LockedFacingRad = gazeActive ? gazeFacing : input.SelfFacingRad,
+                    SuppressTargetFacingActions = gazeActive, StopAutoAttack = gazeActive
+                };
+            }
+
             if (selfUnsafe || lateMismatch)
                 return BuildReflex(in input, frameHazards, lateMismatch ? RealtimeGuardReason.LateCommitMismatch : RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
 
@@ -179,6 +217,44 @@ public sealed class SyncRealtimeGuard
                 Reason = RealtimeGuardReason.IdleSafe, TargetPointXZ = input.SelfPositionXZ,
                 HasFacingLock = gazeActive, LockedFacingRad = gazeActive ? gazeFacing : input.SelfFacingRad,
                 SuppressTargetFacingActions = gazeActive, StopAutoAttack = gazeActive
+            };
+        }
+
+        // 原子滞空/弹跳/传送段：严禁触发追踪偏差或瞬时反射回退，保持中立零速度防止空中误输入。
+        var isAtomicFlight = input.TraversalState.IsAirborneOrLocked
+            || sample.MoveMode is TrajectoryMoveMode.JumpPad or TrajectoryMoveMode.Portal;
+        if (isAtomicFlight)
+        {
+            return new RealtimeGuardDecision
+            {
+                Reason = RealtimeGuardReason.TrackingCommittedPlan,
+                NeedsMove = false,
+                TargetPointXZ = sample.SegmentEndXZ,
+                DesiredVelocityXZ = Vector2.Zero,
+                HasFacingLock = gazeActive || sample.HasFacingLock,
+                LockedFacingRad = gazeActive ? gazeFacing : (sample.HasFacingLock ? sample.LockedFacingRad : input.SelfFacingRad),
+                SuppressTargetFacingActions = gazeActive || sample.HasFacingLock,
+                StopAutoAttack = gazeActive || sample.HasFacingLock,
+                WantSprint = false,
+                WantAntiKnockback = _activePlan.WantAntiKnockback
+            };
+        }
+
+        // 特殊技能/场景交互静止触发窗：输出中立零速度急停，不触发前瞻位移覆盖。
+        if (sample.MoveMode is TrajectoryMoveMode.DutyAction or TrajectoryMoveMode.Interact)
+        {
+            return new RealtimeGuardDecision
+            {
+                Reason = RealtimeGuardReason.TrackingCommittedPlan,
+                NeedsMove = false,
+                TargetPointXZ = input.SelfPositionXZ,
+                DesiredVelocityXZ = Vector2.Zero,
+                HasFacingLock = gazeActive || sample.HasFacingLock,
+                LockedFacingRad = gazeActive ? gazeFacing : (sample.HasFacingLock ? sample.LockedFacingRad : input.SelfFacingRad),
+                SuppressTargetFacingActions = gazeActive || sample.HasFacingLock,
+                StopAutoAttack = gazeActive || sample.HasFacingLock,
+                WantSprint = false,
+                WantAntiKnockback = _activePlan.WantAntiKnockback
             };
         }
 
@@ -191,11 +267,32 @@ public sealed class SyncRealtimeGuard
         if (selfUnsafe)
             return BuildReflex(in input, frameHazards, RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
 
-        var needsMove = !sample.IsWaiting && Vector2.Distance(input.SelfPositionXZ, sample.PositionXZ) > 0.25f;
+        var activeSegMove = !sample.IsWaiting && sample.MoveMode != TrajectoryMoveMode.Stop;
+        var lookaheadTargetXZ = sample.SegmentEndXZ;
+        var stage0Count = _activePlan.GetStage0SegmentCount();
+        if (activeSegMove
+            && sample.ActiveSegmentIndex + 1 < stage0Count
+            && Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ) <= 0.25f)
+        {
+            ref readonly var nextSeg = ref _activePlan.Segments[sample.ActiveSegmentIndex + 1];
+            if (nextSeg.MoveMode is not (TrajectoryMoveMode.Wait
+                or TrajectoryMoveMode.Stop
+                or TrajectoryMoveMode.Knockback
+                or TrajectoryMoveMode.JumpPad
+                or TrajectoryMoveMode.Portal
+                or TrajectoryMoveMode.Interact
+                or TrajectoryMoveMode.DutyAction
+                or TrajectoryMoveMode.StateZone)
+                && (nextSeg.Flags & (TrajectorySegmentFlags.IsFutureLookahead | TrajectorySegmentFlags.IsPreviewOnly)) == 0)
+                lookaheadTargetXZ = nextSeg.EndXZ;
+        }
+
+        var needsMove = activeSegMove
+            && (_activePlan.NeedsMove || Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ) > 0.25f);
         return new RealtimeGuardDecision
         {
             Reason = RealtimeGuardReason.TrackingCommittedPlan, NeedsMove = needsMove,
-            TargetPointXZ = needsMove ? sample.PositionXZ : input.SelfPositionXZ,
+            TargetPointXZ = needsMove ? lookaheadTargetXZ : input.SelfPositionXZ,
             DesiredVelocityXZ = needsMove ? sample.VelocityXZ : Vector2.Zero,
             HasFacingLock = gazeActive || sample.HasFacingLock,
             LockedFacingRad = gazeActive ? gazeFacing : (sample.HasFacingLock ? sample.LockedFacingRad : input.SelfFacingRad),
@@ -258,8 +355,33 @@ public sealed class SyncRealtimeGuard
 
     private RealtimeGuardDecision BuildReflex(in RealtimeGuardInput input, ReadOnlySpan<HazardPrimitive> hazards, RealtimeGuardReason reason, bool gazeActive, float gazeFacing, bool turretModeEnabled = false)
     {
-        var ps = new SolverPlayerState { Position = input.SelfPositionXZ, MoveSpeedYalmsPerSec = input.MoveSpeedYalmsPerSec > 0.1f ? input.MoveSpeedYalmsPerSec : 6.0f, IsCasting = input.IsCasting, RemainingCastSec = input.RemainingCastSec, SlidecastWindowActive = input.SlidecastWindowActive };
-        var cfg = (turretModeEnabled ? SolverConfig.CasterTurret : SolverConfig.Default) with { SafetyMarginYalms = input.LatencyBudget.SpatialMarginYalms, SnapshotCushionSec = input.LatencyBudget.ComputeExitMarginSec(true), MaxSippExpandedNodes = 256, MaxNarrowGapRetries = 1 };
+        if (input.SkipReflexSolve)
+        {
+            return new RealtimeGuardDecision
+            {
+                Reason = reason,
+                NeedsMove = false,
+                TargetPointXZ = input.SelfPositionXZ,
+                HasFacingLock = gazeActive,
+                LockedFacingRad = gazeActive ? gazeFacing : input.SelfFacingRad,
+                SuppressTargetFacingActions = gazeActive,
+                StopAutoAttack = gazeActive,
+                GuardFallbackActive = true,
+                RequestReplan = true
+            };
+        }
+
+        var ps = new SolverPlayerState { Position = input.SelfPositionXZ, MoveSpeedYalmsPerSec = input.MoveSpeedYalmsPerSec > 0.1f ? input.MoveSpeedYalmsPerSec : 6.0f, IsCasting = input.IsCasting, RemainingCastSec = input.RemainingCastSec, SlidecastWindowActive = input.SlidecastWindowActive, TraversalState = input.TraversalState };
+        var baseCfg = input.SolverConfig ?? (turretModeEnabled ? SolverConfig.CasterTurret : SolverConfig.Default);
+        var safetyMargin = input.SolverConfig.HasValue ? baseCfg.SafetyMarginYalms : input.LatencyBudget.SpatialMarginYalms;
+        var cfg = baseCfg with
+        {
+            TurretModeEnabled = turretModeEnabled || baseCfg.TurretModeEnabled,
+            SafetyMarginYalms = safetyMargin,
+            SnapshotCushionSec = input.LatencyBudget.ComputeExitMarginSec(true),
+            MaxSippExpandedNodes = Math.Min(baseCfg.MaxSippExpandedNodes > 0 ? baseCfg.MaxSippExpandedNodes : 256, 256),
+            MaxNarrowGapRetries = Math.Min(baseCfg.MaxNarrowGapRetries >= 0 ? baseCfg.MaxNarrowGapRetries : 1, 1)
+        };
         var domain = input.WalkableDomain;
         var goal = input.Goal;
         var res = _reflexSolver.Solve(_reflexWorkspace, in domain, hazards, in goal, in ps, input.NowSec, in cfg);
@@ -302,13 +424,19 @@ public sealed class SyncRealtimeGuard
         return (dist / effectiveSpeed) + cushion <= earliestThreat - nowSec;
     }
 
-    private static bool HasImminentHazardViolation(ReadOnlySpan<HazardPrimitive> hazards, Vector2 pos, float nowSec, in LatencyBudgetModel budget)
+    private static bool HasImminentHazardViolation(
+        ReadOnlySpan<HazardPrimitive> hazards,
+        Vector2 pos,
+        float nowSec,
+        in LatencyBudgetModel budget,
+        in TraversalStateSnapshot traversalState)
     {
         var horizonEnd = nowSec + ImminentHazardHorizonSec;
         for (var i = 0; i < hazards.Length; i++)
         {
-            ref readonly var h = ref hazards[i];
-            if (h.DangerWeight <= 0f || h.EndSec <= nowSec || h.StartSec > horizonEnd) continue;
+            if (!HybridAvoidanceSolver.TryFilterHazardForState(in hazards[i], nowSec, in traversalState, out var h))
+                continue;
+            if (h.StartSec > horizonEnd) continue;
             var evalSec = MathF.Max(nowSec, MathF.Min(h.StartSec, horizonEnd));
             if (h.SignedDistanceAt(pos, evalSec) < budget.SpatialMarginYalms) return true;
         }

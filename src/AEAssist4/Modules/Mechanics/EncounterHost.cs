@@ -73,6 +73,7 @@ public sealed class EncounterHost : IDisposable
     private string _activeStrategyId = string.Empty;
     private string _lastScriptError = string.Empty;
     private int _lastScriptState;
+    private float _lastEncounterTimeOffsetSec;
     private PendingCompileLog? _pendingCompileLog;
     private bool _disposed;
 
@@ -198,6 +199,7 @@ public sealed class EncounterHost : IDisposable
         _activeDutyKey = null;
         _activeStrategyId = string.Empty;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _lastEncounterTimeOffsetSec = 0f;
         return report;
     }
 
@@ -235,6 +237,9 @@ public sealed class EncounterHost : IDisposable
             return false;
 
         var world = _worldTracker.ProcessFrame(in frame, activeModule: null);
+        var timeOffsetSec = nowSec - world.NowSec;
+        _lastEncounterTimeOffsetSec = float.IsFinite(timeOffsetSec) ? timeOffsetSec : 0f;
+        sink.SetEncounterTimeOffset(_lastEncounterTimeOffsetSec);
         if (_activeScriptResult?.Script is { } script)
         {
             sink.SetActiveSource(HazardSourceKind.Script);
@@ -246,11 +251,16 @@ public sealed class EncounterHost : IDisposable
         if (_activeDeclarative is { } engine)
         {
             sink.SetActiveSource(HazardSourceKind.Declarative);
+            // 先处理当帧事件与多阶段自动切换，再导出当前活跃阶段的抑制列表，确保切阶段首帧同步生效。
+            engine.ProcessFrame(in frame, in world);
             Span<uint> ownedIds = stackalloc uint[EncounterMechanicSink.MaxEngineOwnedActionIds];
             var ownedCount = engine.CopyOwnedActionIds(ownedIds);
             for (var i = 0; i < ownedCount; i++)
                 sink.RegisterEngineOwnedActionId(ownedIds[i]);
-            engine.ProcessFrame(in frame, in world);
+            Span<uint> ownedHeadmarkers = stackalloc uint[EncounterMechanicSink.MaxEngineOwnedActionIds];
+            var hmCount = engine.CopyOwnedHeadmarkerIds(ownedHeadmarkers);
+            for (var i = 0; i < hmCount; i++)
+                sink.RegisterEngineOwnedHeadmarkerId(ownedHeadmarkers[i]);
             engine.Emit(in world, sink);
             return true;
         }
@@ -285,12 +295,49 @@ public sealed class EncounterHost : IDisposable
         return IsCustomScriptActive || _activeDeclarative is not null;
     }
 
+    /// <summary>
+    /// 收集当前活跃声明式引擎串行队列（<c>SequenceGroup</c>）中尚未发射的后续延迟危险原语（已平移至协调器时基，零堆分配）。
+    /// 未激活声明式引擎时返回 0。
+    /// </summary>
+    public int CollectDeferredSequenceHazards(
+        double nowSec,
+        double lookaheadSec,
+        Span<HazardPrimitive> destination)
+    {
+        if (_activeDeclarative is null || destination.IsEmpty || lookaheadSec <= 0d)
+            return 0;
+
+        var offset = _lastEncounterTimeOffsetSec;
+        var worldNowSec = nowSec - offset;
+        var count = _activeDeclarative.CollectDeferredSequenceHazards(worldNowSec, lookaheadSec, destination);
+        if (offset != 0f)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                ref var h = ref destination[i];
+                h = h with
+                {
+                    StartSec = float.IsFinite(h.StartSec) ? h.StartSec + offset : h.StartSec,
+                    EndSec = float.IsFinite(h.EndSec) ? h.EndSec + offset : h.EndSec,
+                    MotionRefSec = h.IsMovingOrRotating && float.IsFinite(h.MotionRefSec)
+                        ? h.MotionRefSec + offset
+                        : h.MotionRefSec
+                };
+            }
+        }
+
+        return count;
+    }
+
     /// <summary>Resets per-run state atomically on wipe or combat end (without unloading duty assets).</summary>
-    public void ResetRun()
+    public void ResetRun() => ResetRun(preserveStage: false);
+
+    /// <summary>重置单局状态；<paramref name="preserveStage"/> 为 true 时保留多阶段副本当前阶段。</summary>
+    public void ResetRun(bool preserveStage)
     {
         _runState.ResetRun();
         _worldTracker.Reset();
-        _activeDeclarative?.ResetRun();
+        _activeDeclarative?.ResetRun(preserveStage);
         _activeScriptResult?.Script?.ResetRun();
     }
 
@@ -318,6 +365,7 @@ public sealed class EncounterHost : IDisposable
         _activeStrategyId = string.Empty;
         _activeDeclarative = null;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _lastEncounterTimeOffsetSec = 0f;
         DisposeActiveScript();
         _worldTracker.Reset();
         _runState.ResetRun();
@@ -340,6 +388,7 @@ public sealed class EncounterHost : IDisposable
         _activeDutyKey = null;
         _activeDeclarative = null;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _lastEncounterTimeOffsetSec = 0f;
         DisposeActiveScript();
         _worldTracker.Reset();
         _runState.ResetRun();

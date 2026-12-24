@@ -20,7 +20,7 @@ public sealed class EnemyTargetRankerTests
         var mechanic = Enemy(17, 9) with { Category = CombatEntityCategory.Friendly, IsHostile = false, BattleNpcNameId = 100 };
         var frame = Frame([Enemy(11, 1), Enemy(12, 5), Enemy(13, 7), Enemy(14, 6), Enemy(15, 40), Enemy(16, 8), mechanic],
             11, 12, 13, 14, 15, 17);
-        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
+        frame = frame with { Encounter = frame.Encounter with { ContentId = 1, DutyState = DutyState.InProgress } };
         var provider = new AoeProvider(13);
         var ranker = new EnemyTargetRanker([new Rule(70, 12, 10), new Rule(70, 13, 10), new Rule(70, 14, null), new Rule(70, 16, 20)],
             (id, _) => id == mechanic.ObjectId);
@@ -256,6 +256,43 @@ public sealed class EnemyTargetRankerTests
     }
 
     [Fact]
+    public void FieldTreasureHuntAreaDoesNotSelectUnlistedAmbientEnemiesViaUnflaggedProbeOrFallback()
+    {
+        var ambientPassive = Enemy(21, 5) with { BattleNpcNameId = 13128, InCombat = false, IsTreasureHuntEnemy = false };
+        var ambientEngagedByOthers = Enemy(22, 6) with { InCombat = true, CurrentTargetObjectId = 999, IsTreasureHuntEnemy = false };
+        var treasureEnemy = Enemy(23, 8) with { InCombat = false, IsTreasureHuntEnemy = true };
+        var baseFrame = Frame([ambientPassive, ambientEngagedByOthers]) with
+        {
+            Header = new CombatFrameHeader(1_000, 1192, 1),
+            Encounter = default(EncounterSnapshot) with
+            {
+                ContentId = 0,
+                DutyState = DutyState.InProgress,
+                IsDutyStarted = true,
+                InCombat = true
+            },
+            EnemyList = new(Availability.Available, default)
+        };
+        var ranker = new EnemyTargetRanker([], (id, _) => id == 21);
+        var settings = new TargetSelectorSettings();
+
+        // 进战且仇恨列表为空（挖宝收尾窗口）：不经无敌对标志探针或他人交战怪误选野外普通怪。
+        Assert.Null(ranker.Pick(baseFrame, settings, false));
+
+        // 进战且仇恨列表不可用：不回退选中野外普通怪。
+        Assert.Null(ranker.Pick(baseFrame with { EnemyList = new(Availability.Unavailable, default) }, settings, false));
+
+        // 脱战且仇恨列表为空：仍不选野外普通怪，但带宝箱标记的挖宝怪可正常入选。
+        var outOfCombat = baseFrame with { Encounter = baseFrame.Encounter with { InCombat = false } };
+        Assert.Null(ranker.Pick(outOfCombat, settings, false));
+        Assert.Equal(23UL, ranker.Pick(outOfCombat with { Entities = new EntitySnapshot[] { ambientPassive, ambientEngagedByOthers, treasureEnemy } }, settings, false)?.ObjectId);
+
+        // 同一帧切换为带 ContentId 的正式副本后，无敌对标志可攻击 NPC 通道照常生效。
+        var formalDuty = baseFrame with { Encounter = baseFrame.Encounter with { ContentId = 1 } };
+        Assert.Equal(21UL, ranker.Pick(formalDuty, settings, false)?.ObjectId);
+    }
+
+    [Fact]
     public void UsesEnmityMembershipAndDistinguishesEmptyFromUnavailable()
     {
         var frame = Frame(
@@ -267,7 +304,7 @@ public sealed class EnemyTargetRankerTests
                 Enemy(17, 1, 100, 100), Enemy(18, 60, 100, 100), Enemy(19, 1, 100, 100) with { PositionYalms = null }],
             11, 14, 15, 16, 17, 18, 19)
             with { BlockedTargets = new BlockedTarget[] { new(17, 1_100) } };
-        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
+        frame = frame with { Encounter = frame.Encounter with { ContentId = 1, DutyState = DutyState.InProgress } };
         var ranker = new EnemyTargetRanker([]);
         Assert.Equal(11UL, ranker.Pick(frame, new(), false)?.ObjectId);
         Assert.Equal(12UL, ranker.Pick(frame with { EnemyList = new(Availability.Unavailable, default) }, new(), false)?.ObjectId);
@@ -515,6 +552,138 @@ public sealed class EnemyTargetRankerTests
 
         Assert.Equal(0, allocated);
         Assert.Equal(12UL, ranker.Pick(frame, settings, false, out _, timelineTargets: targets)?.ObjectId);
+    }
+
+    [Fact]
+    public void NearestPriorityAppliesDistanceHysteresisAndSwitchesOnMarginOrRange()
+    {
+        var ranker = new EnemyTargetRanker([]);
+        var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.Nearest };
+
+        // 两个移动中的目标距离仅差 0.01y 或 1.4y（< 1.5y 滞回阈值）：保持当前目标，避免高频来回切换。
+        var tight = Frame([Enemy(11, 4.99f), Enemy(12, 5.00f)], 11, 12) with
+        {
+            CurrentTarget = new(12),
+            Encounter = default(EncounterSnapshot) with { InCombat = true, DutyState = DutyState.InProgress }
+        };
+        Assert.Null(ranker.Pick(tight, settings, preserveCurrent: false));
+
+        var belowMargin = tight with { Entities = new[] { Enemy(11, 3.6f), Enemy(12, 5.0f) } };
+        Assert.Null(ranker.Pick(belowMargin, settings, preserveCurrent: false));
+
+        // 差值达到 1.5y：允许切换到更近的目标。
+        var atMargin = tight with { Entities = new[] { Enemy(11, 3.5f), Enemy(12, 5.0f) } };
+        Assert.Equal(11UL, ranker.Pick(atMargin, settings, preserveCurrent: false)?.ObjectId);
+
+        // 当前目标超出职业有效射程（法系 25y）而新候选在射程内：即使差值小于 1.5y 也立即切换。
+        var outOfRangeToInRange = tight with
+        {
+            Player = tight.Player with { Role = JobRole.MagicDps },
+            Entities = new[] { Enemy(11, 24.8f), Enemy(12, 26.0f) }
+        };
+        Assert.Equal(11UL, ranker.Pick(outOfRangeToInRange, settings, preserveCurrent: false)?.ObjectId);
+
+        // 两者都超出射程（如 25.9y vs 26.0y）：仍受滞回保护，不来回抖动。
+        var bothOutOfRange = outOfRangeToInRange with
+        {
+            Entities = new[] { Enemy(11, 25.9f), Enemy(12, 26.0f) }
+        };
+        Assert.Null(ranker.Pick(bothOutOfRange, settings, preserveCurrent: false));
+    }
+
+    [Fact]
+    public void FixedDutyAdmitsPartyCombatTargetWhileLocalPlayerIsOutOfCombatAndIncludesInAoeCandidates()
+    {
+        var npcTank = new PartyMemberSnapshot(2, 31, JobId.Warrior, 100, 10_000, 10_000, 10_000, 10_000, false)
+        {
+            Role = JobRole.Tank,
+            IsNpcBuddy = true
+        };
+        var unpulledNear = Enemy(11, 4) with { InCombat = false, CurrentTargetObjectId = null };
+        var npcMobA = Enemy(12, 12) with { InCombat = true, CurrentTargetObjectId = 31 };
+        var npcMobB = Enemy(13, 14) with { InCombat = true, CurrentTargetObjectId = 31 };
+        var npcMobC = Enemy(14, 15) with { InCombat = true, CurrentTargetObjectId = 31 };
+        var ranker = new EnemyTargetRanker([]);
+        var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.Nearest };
+
+        // 本地玩家尚未进战（InCombat = false）但 NPC 队友已接敌：优先选中交战中的敌人而非更近的未开怪目标。
+        var oocFrame = Frame([unpulledNear, npcMobA, npcMobB, npcMobC]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 1, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0, InCombat = false },
+            Party = new[] { npcTank },
+            Encounter = default(EncounterSnapshot) with { InCombat = false, DutyState = DutyState.InProgress, IsDutyStarted = true, IsPvp = false },
+            EnemyList = new(Availability.Available, ReadOnlyMemory<EnemyListEntry>.Empty)
+        };
+        Assert.Equal(12UL, ranker.Pick(oocFrame, settings, preserveCurrent: false)?.ObjectId);
+
+        // 玩家进战但尚未给整波怪建立仇恨（EnemyList 仍空）：与小队交战中的未入表敌人纳入 AoE 候选，使 AoE 评估生效。
+        var combatFrame = oocFrame with
+        {
+            Player = oocFrame.Player with { InCombat = true },
+            CurrentTarget = new(12),
+            Encounter = oocFrame.Encounter with { InCombat = true }
+        };
+        var provider = new AoeProvider(13);
+        _ = ranker.Pick(combatFrame, settings, preserveCurrent: false, out var advice, provider, epoch: 7);
+        Assert.Equal(1, provider.Calls);
+        Assert.Equal(new ulong[] { 12, 13, 14 }, provider.CandidateIds);
+        Assert.True(advice.IsValid);
+        Assert.Equal(13UL, advice.ObjectId);
+    }
+
+    [Fact]
+    public void ProgrammaticSwitchGraceWindowIgnoresClientReflectionLagAndExternalSuspendPausesSwitching()
+    {
+        ulong? liveTarget = 11;
+        var setCalls = 0;
+        var stubTargets = DispatchProxyStub.Create<IMemApiTarget>((method, args) =>
+        {
+            if (method.Name == nameof(IMemApiTarget.TrySetHostileTarget))
+            {
+                setCalls++;
+                return true;
+            }
+            return DispatchProxyStub.Default(method.ReturnType);
+        });
+        var configuration = new Configuration
+        {
+            TargetSelector = new() { Enabled = true, Priority = TargetSelectorPriority.Nearest }
+        };
+        var selector = new TargetSelectorService(configuration, stubTargets, []);
+
+        CombatFrame BuildFrame(long nowMs, ulong? currentTarget, params EntitySnapshot[] entities) =>
+            Frame(entities, entities.Select(static e => e.ObjectId).ToArray()) with
+            {
+                Header = new CombatFrameHeader(nowMs, 70, 1),
+                CurrentTarget = new(currentTarget),
+                Encounter = default(EncounterSnapshot) with { InCombat = true, DutyState = DutyState.InProgress, IsDutyStarted = true, IsPvp = false }
+            };
+
+        // t=1000：从 11（10y）切到 12（3y），记录程序化切目标宽限窗 [1000, 1100]。
+        Assert.True(selector.TrySelectTarget(BuildFrame(1_000, liveTarget, Enemy(11, 10), Enemy(12, 3)), out var selected));
+        Assert.Equal(12UL, selected);
+        Assert.Equal(1, setCalls);
+
+        // t=1008（客户端尚未回写，仍报旧目标 11）：不应误判为玩家手动切目标，也不应绕过 150ms 节流再次切目标。
+        Assert.False(selector.TrySelectTarget(BuildFrame(1_008, 11, Enemy(11, 10), Enemy(12, 3), Enemy(13, 1)), out _));
+        Assert.Equal(1, setCalls);
+
+        // t=1016（客户端已回写为 12）：宽限窗正常结束，节流窗仍保持至 t=1150。
+        Assert.False(selector.TrySelectTarget(BuildFrame(1_016, 12, Enemy(11, 10), Enemy(12, 3), Enemy(13, 1)), out _));
+        Assert.Equal(1, setCalls);
+
+        // 外部流程暂停自动选敌：不改动用户设置 Enabled，但阻止自动切目标；恢复后立刻允许切换。
+        selector.SetExternalSuspendAutoTarget(true);
+        Assert.True(configuration.TargetSelector.Enabled);
+        Assert.True(selector.IsExternalAutoTargetSuspended);
+        Assert.False(selector.TrySelectTarget(BuildFrame(1_200, 12, Enemy(11, 10), Enemy(12, 3), Enemy(13, 1)), out _));
+        Assert.Equal(1, setCalls);
+
+        selector.SetExternalSuspendAutoTarget(false);
+        Assert.False(selector.IsExternalAutoTargetSuspended);
+        Assert.True(selector.TrySelectTarget(BuildFrame(1_216, 12, Enemy(11, 10), Enemy(12, 3), Enemy(13, 1)), out var resumed));
+        Assert.Equal(13UL, resumed);
+        Assert.Equal(2, setCalls);
     }
 
     private static CombatFrame Frame(EntitySnapshot[] entities, params ulong[] listed) => new()

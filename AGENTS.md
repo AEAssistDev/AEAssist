@@ -98,7 +98,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 
 ## 提交与更新日志
 
-仅按用户要求提交，遵守 [CONTRIBUTING.md](CONTRIBUTING.md)（`type(scope): 中文描述`，`Release-Note:` 分条）。提交前跑 `node tools/check-commits.mjs --file <消息文件>`，不绕过 Hook/改写历史；发布前用 `node tools/generate-release-notes.mjs version.json --check` 预览。
+仅按用户要求提交，遵守 [CONTRIBUTING.md](CONTRIBUTING.md)（`type(scope): 中文描述`，公开提交必附 `Release-Note-en:`，多条用 `Release-Note:` 与 `Release-Note-en:` 成对填写）。提交前跑 `node tools/check-commits.mjs --file <消息文件>`，不绕过 Hook/改写历史；发布前用 `node tools/generate-release-notes.mjs version.json --check` 预览（缺失英文会失败）。
 
 ## 全仓约定
 

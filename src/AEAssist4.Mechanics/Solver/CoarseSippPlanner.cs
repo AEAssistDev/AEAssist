@@ -118,7 +118,7 @@ internal static class CoarseSippPlanner
                     {
                         var midSec = nowSec + (((startBit + endBit) * 0.5f) * dt);
                         var sdf = h.SignedDistanceAt(center, midSec) - cfg.SafetyMarginYalms;
-                        if (sdf < -cellRadius)
+                        if (sdf < 0f)
                         {
                             var mask = BuildRangeMask(startBit, endBit);
                             cell.SafeTimeMask &= ~mask;
@@ -142,7 +142,10 @@ internal static class CoarseSippPlanner
         float nowSec,
         in SolverConfig cfg,
         out int goalNodeIndex,
-        out int expandedNodes)
+        out int expandedNodes,
+        float earliestThreatSec = float.PositiveInfinity,
+        bool hasPrevTarget = false,
+        Vector2 prevTarget = default)
     {
         ws.BeginSippSearch();
         goalNodeIndex = -1;
@@ -160,6 +163,7 @@ internal static class CoarseSippPlanner
         ws.HeapPush(startIdx, ws.SippNodes[startIdx].FCost);
         var bestGoalNode = -1;
         var bestGoalScore = float.PositiveInfinity;
+        var bestGoalGCost = float.PositiveInfinity;
         var stepDistBase = ws.GridResolution;
         var maxNodes = Math.Clamp(cfg.MaxSippExpandedNodes, 64, SolverWorkspace.MaxSippNodes);
 
@@ -173,28 +177,40 @@ internal static class CoarseSippPlanner
             expandedNodes++;
 
             var cur = ws.SippNodes[curIdx];
+            // 命中可行目标后，继续展开完当前距离壳层以便贴边软代价选择更远离边缘的邻格。
+            if (bestGoalNode >= 0 && cur.GCost > bestGoalGCost + ws.GridResolution)
+                break;
+
             var curCenter = GetCellCenter(ws, cur.CellIndex);
             var curEnd = cur.IntervalId == 255
-                ? cfg.TimeStepSec
+                ? cur.ArrivalTimeSec + cfg.TimeStepSec
                 : GetInterval(ws, cur.CellIndex, cur.IntervalId).EndSec;
 
-            // 终止判定：当前格已满足目标且拥有足够驻留安全时间。
-            var minSdf = EvaluateCellStaticSafety(ws, curCenter, nowSec + cur.ArrivalTimeSec, cfg);
-            var dwellOk = cur.IntervalId != 255 && (curEnd - cur.ArrivalTimeSec) >= MathF.Min(cfg.TerminalDwellSec, 0.5f) && minSdf >= 0f;
+            // 终止判定：当前格已满足目标且在整个威胁与驻留视界内安全（避免把即将命中的起点格或邻格误判安全）。
+            var arrivalAbsSec = nowSec + cur.ArrivalTimeSec;
+            var evalHorizonSec = float.IsFinite(earliestThreatSec) && earliestThreatSec > arrivalAbsSec
+                ? MathF.Max(cfg.TerminalDwellSec, (earliestThreatSec - arrivalAbsSec) + 0.1f)
+                : MathF.Max(0.1f, cfg.TerminalDwellSec);
+            var minSdf = EvaluateCellHorizonSafety(ws, curCenter, arrivalAbsSec, evalHorizonSec, cfg);
+            var requiredDwellSec = MathF.Min(cfg.TerminalDwellSec, 0.5f);
+            if (float.IsFinite(earliestThreatSec) && earliestThreatSec > arrivalAbsSec)
+                requiredDwellSec = MathF.Max(requiredDwellSec, (earliestThreatSec - arrivalAbsSec) + 0.1f);
+            var dwellOk = cur.IntervalId != 255 && (curEnd - cur.ArrivalTimeSec) >= requiredDwellSec && minSdf >= 0f;
+            var hysteresisBonus = hasPrevTarget && Vector2.Distance(curCenter, prevTarget) <= 0.75f ? 0.35f : 0f;
             if (dwellOk && (goal.Kind == GoalKind.None || goal.IsSatisfiedAt(curCenter)))
             {
-                var score = cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf);
+                var score = cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf) - hysteresisBonus;
                 if (score < bestGoalScore)
                 {
                     bestGoalScore = score;
                     bestGoalNode = curIdx;
-                    if (cur.GCost > 0f)
-                        break;
                 }
+                if (cur.GCost > 0f && cur.GCost < bestGoalGCost)
+                    bestGoalGCost = cur.GCost;
             }
-            else if (cur.IntervalId != 255 && minSdf >= 0f && curEnd >= cfg.TerminalDwellSec)
+            else if (cur.IntervalId != 255 && minSdf >= 0f && (curEnd - cur.ArrivalTimeSec) >= requiredDwellSec)
             {
-                var fallbackScore = cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf) + 2f;
+                var fallbackScore = cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf) + 2f - hysteresisBonus;
                 if (fallbackScore < bestGoalScore)
                 {
                     bestGoalScore = fallbackScore;
@@ -204,6 +220,10 @@ internal static class CoarseSippPlanner
 
             var cx = cur.CellIndex % ws.GridCols;
             var cz = cur.CellIndex / ws.GridCols;
+            var curEscapeSdf = 0f;
+            var curEscapeMask = 0UL;
+            if (cur.IntervalId == 255)
+                EvaluateInstantHazardState(ws, curCenter, arrivalAbsSec, cfg, out curEscapeSdf, out curEscapeMask);
 
             for (var k = 0; k < NeighborOffsets.Length; k++)
             {
@@ -225,6 +245,31 @@ internal static class CoarseSippPlanner
                 EnsureIntervals(ws, nextCell, cfg);
                 var intervalCount = ws.Cells[nextCell].IntervalCount;
 
+                // 起点深陷大范围持续毒池时，邻格可能均无安全区间：允许沿已踩中危险的 SDF 递增方向向外脱困，严禁踏入新危险。
+                if (cur.IntervalId == 255 && intervalCount == 0)
+                {
+                    var escArrive = cur.ArrivalTimeSec + moveSec;
+                    EvaluateInstantHazardState(ws, nextCenter, nowSec + escArrive, cfg, out var nextEscapeSdf, out var nextEscapeMask);
+                    if ((nextEscapeMask & ~curEscapeMask) == 0UL && nextEscapeSdf > curEscapeSdf + 0.10f)
+                    {
+                        var escGCost = cur.GCost + (stepDistBase * scale) + 0.5f;
+                        var escKeySlot = nextCell * SolverWorkspace.MaxIntervalsPerCell;
+                        if (ws.CellIntervalNodeGen[escKeySlot] != ws.SearchGeneration
+                            || ws.SippNodes[ws.CellIntervalNodeIndex[escKeySlot]].GCost > escGCost)
+                        {
+                            var hEsc = ComputeHeuristic(ws, nextCell, in goal);
+                            var escNodeIdx = AllocateNode(ws, nextCell, 255, escArrive, cur.ArrivalTimeSec, escGCost, escGCost + hEsc, curIdx);
+                            if (escNodeIdx >= 0)
+                            {
+                                ws.CellIntervalNodeGen[escKeySlot] = ws.SearchGeneration;
+                                ws.CellIntervalNodeIndex[escKeySlot] = escNodeIdx;
+                                ws.HeapPush(escNodeIdx, escGCost + hEsc);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
                 for (byte iv = 0; iv < intervalCount; iv++)
                 {
                     var safeIv = GetInterval(ws, nextCell, iv);
@@ -236,7 +281,8 @@ internal static class CoarseSippPlanner
                     if (arrive > safeIv.EndSec)
                         continue;
 
-                    var gCost = cur.GCost + (stepDistBase * scale) + ((earliestDepart - cur.ArrivalTimeSec) * 0.25f);
+                    var ambigPenalty = ws.Cells[nextCell].IsAmbiguous ? 0.35f : 0f;
+                    var gCost = cur.GCost + (stepDistBase * scale) + ((earliestDepart - cur.ArrivalTimeSec) * 0.25f) + ambigPenalty;
                     var keySlot = (nextCell * SolverWorkspace.MaxIntervalsPerCell) + iv;
                     if (ws.CellIntervalNodeGen[keySlot] == ws.SearchGeneration)
                     {
@@ -363,17 +409,84 @@ internal static class CoarseSippPlanner
             ? Vector2.Distance(GetCellCenter(ws, cellIndex), goal.TargetPosition)
             : 0f;
 
-    private static float EvaluateCellStaticSafety(SolverWorkspace ws, Vector2 pos, float timeSec, in SolverConfig cfg)
+    private static float EvaluateCellHorizonSafety(SolverWorkspace ws, Vector2 pos, float fromSec, float horizonSec, in SolverConfig cfg)
     {
         var minSdf = float.PositiveInfinity;
+        var toSec = fromSec + MathF.Max(0.1f, horizonSec);
         for (var i = 0; i < ws.ActiveHazardCount; i++)
         {
             ref readonly var h = ref ws.Hazards[i];
-            if (h.EndSec <= timeSec || h.StartSec - cfg.SnapshotCushionSec > timeSec)
+            if (h.EndSec <= fromSec || h.StartSec - cfg.SnapshotCushionSec > toSec)
                 continue;
-            minSdf = MathF.Min(minSdf, h.SignedDistanceAt(pos, timeSec) - cfg.SafetyMarginYalms);
+
+            if (h.IsMovingOrRotating && h.EndSec > h.StartSec + 1e-4f)
+            {
+                var winStart = MathF.Max(fromSec, h.StartSec);
+                var winEnd = MathF.Min(toSec, h.EndSec);
+                if (winEnd > winStart + 1e-4f)
+                {
+                    const int DynamicSubSamples = 4;
+                    var span = winEnd - winStart;
+                    for (var k = 0; k < DynamicSubSamples; k++)
+                    {
+                        var t = winStart + (span * (k / (float)(DynamicSubSamples - 1)));
+                        minSdf = MathF.Min(minSdf, h.SignedDistanceAt(pos, t) - cfg.SafetyMarginYalms);
+                    }
+                    continue;
+                }
+            }
+
+            var evalSec = MathF.Max(fromSec, MathF.Min(h.StartSec, toSec));
+            minSdf = MathF.Min(minSdf, h.SignedDistanceAt(pos, evalSec) - cfg.SafetyMarginYalms);
+
+            if (h.Kind == HazardKind.KnockbackPreImage && h.StartSec >= fromSec - 0.1f && h.StartSec <= toSec)
+            {
+                var landing = KnockbackPreImage.ComputeLandingPointFromPrimitive(in h, pos);
+                var landingSdf = EvaluateLandingHazardsMinSdf(ws, landing, h.StartSec, cfg);
+                minSdf = MathF.Min(minSdf, landingSdf);
+            }
         }
         return minSdf;
+    }
+
+    private static float EvaluateLandingHazardsMinSdf(SolverWorkspace ws, Vector2 landing, float impactSec, in SolverConfig cfg)
+    {
+        var minSdf = float.PositiveInfinity;
+        var winStart = MathF.Max(0f, impactSec - 0.10f);
+        var winEnd = impactSec + 0.60f;
+        for (var i = 0; i < ws.ActiveHazardCount; i++)
+        {
+            ref readonly var h = ref ws.Hazards[i];
+            if (h.Kind == HazardKind.KnockbackPreImage || h.EndSec <= winStart || h.StartSec > winEnd)
+                continue;
+            var evalSec = MathF.Max(winStart, MathF.Min(h.StartSec, winEnd));
+            minSdf = MathF.Min(minSdf, h.SignedDistanceAt(landing, evalSec) - cfg.SafetyMarginYalms);
+        }
+        return minSdf;
+    }
+
+    private static void EvaluateInstantHazardState(
+        SolverWorkspace ws,
+        Vector2 pos,
+        float evalSec,
+        in SolverConfig cfg,
+        out float minSdf,
+        out ulong hitMask)
+    {
+        minSdf = float.PositiveInfinity;
+        hitMask = 0UL;
+        var count = Math.Min(ws.ActiveHazardCount, 64);
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var h = ref ws.Hazards[i];
+            if (h.EndSec <= evalSec || h.StartSec - cfg.SnapshotCushionSec > evalSec)
+                continue;
+            var sdf = h.SignedDistanceAt(pos, evalSec) - cfg.SafetyMarginYalms;
+            if (sdf < 0f)
+                hitMask |= 1UL << i;
+            if (sdf < minSdf)
+                minSdf = sdf;
+        }
     }
 
     private static ulong BuildRangeMask(int startBit, int endBit)

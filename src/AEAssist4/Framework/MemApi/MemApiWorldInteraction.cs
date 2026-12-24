@@ -17,7 +17,66 @@ internal sealed unsafe class MemApiWorldInteraction(
 {
     private const ulong InvalidEntityId = 0xE000_0000;
 
-    public int CopyInteractables(Span<WorldInteractableSnapshot> destination, float maxDistanceYalms = 60f)
+    public int CopyInteractables(Span<WorldInteractableSnapshot> destination, float maxDistanceYalms = 60f) =>
+        CopyInteractablesCore(destination, maxDistanceYalms, includeBattleNpcs: false);
+
+    public int CopyInteractables(Span<WorldInteractableSnapshot> destination, bool includeBattleNpcs) =>
+        CopyInteractablesCore(destination, maxDistanceYalms: 60f, includeBattleNpcs);
+
+    public bool TryFindNearestInteractable(
+        uint dataId,
+        Vector3 nearPosition,
+        float maxMatchRadius,
+        bool includeBattleNpcs,
+        out WorldInteractableSnapshot snapshot)
+    {
+        snapshot = default;
+        if (dataId == 0
+            || !float.IsFinite(maxMatchRadius)
+            || maxMatchRadius < 0f
+            || condition[ConditionFlag.BetweenAreas]
+            || condition[ConditionFlag.BetweenAreas51])
+        {
+            return false;
+        }
+
+        var maxDistSq = maxMatchRadius * maxMatchRadius;
+        var bestDistSq = float.PositiveInfinity;
+        IGameObject? bestObj = null;
+        var bestKind = WorldInteractableKind.Unknown;
+
+        foreach (var obj in objectTable)
+        {
+            if (obj is null || obj.BaseId != dataId)
+                continue;
+
+            var kind = MapObjectKind(obj.ObjectKind, includeBattleNpcs);
+            if (kind == WorldInteractableKind.Unknown)
+                continue;
+
+            var distSq = Vector3.DistanceSquared(nearPosition, obj.Position);
+            if (distSq > maxDistSq || distSq >= bestDistSq)
+                continue;
+
+            if (!IsTargetableAndVisible(obj))
+                continue;
+
+            bestDistSq = distSq;
+            bestObj = obj;
+            bestKind = kind;
+        }
+
+        if (bestObj is null)
+            return false;
+
+        snapshot = BuildSnapshot(bestObj, bestKind);
+        return true;
+    }
+
+    private int CopyInteractablesCore(
+        Span<WorldInteractableSnapshot> destination,
+        float maxDistanceYalms,
+        bool includeBattleNpcs)
     {
         if (destination.IsEmpty || condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
             return 0;
@@ -37,8 +96,11 @@ internal sealed unsafe class MemApiWorldInteraction(
             if (obj is null || written >= destination.Length)
                 continue;
 
-            var kind = MapObjectKind(obj.ObjectKind);
+            var kind = MapObjectKind(obj.ObjectKind, includeBattleNpcs);
             if (kind == WorldInteractableKind.Unknown)
+                continue;
+
+            if (kind == WorldInteractableKind.BattleNpc && !IsTargetableAndVisible(obj))
                 continue;
 
             var distSq = Vector3.DistanceSquared(playerPos, obj.Position);
@@ -55,7 +117,7 @@ internal sealed unsafe class MemApiWorldInteraction(
     {
         if (FindObject(entityId) is { } obj)
         {
-            var kind = MapObjectKind(obj.ObjectKind);
+            var kind = MapObjectKind(obj.ObjectKind, includeBattleNpcs: true);
             if (kind != WorldInteractableKind.Unknown)
             {
                 interactable = BuildSnapshot(obj, kind);
@@ -97,15 +159,27 @@ internal sealed unsafe class MemApiWorldInteraction(
         }
     }
 
-    private static WorldInteractableKind MapObjectKind(ObjectKind kind) => kind switch
+    private static WorldInteractableKind MapObjectKind(ObjectKind kind, bool includeBattleNpcs) => kind switch
     {
         ObjectKind.Treasure => WorldInteractableKind.Treasure,
         ObjectKind.EventObj => WorldInteractableKind.EventObject,
         ObjectKind.EventNpc => WorldInteractableKind.EventNpc,
         ObjectKind.Aetheryte => WorldInteractableKind.Aetheryte,
         ObjectKind.AreaObject => WorldInteractableKind.AreaExit,
+        ObjectKind.BattleNpc when includeBattleNpcs => WorldInteractableKind.BattleNpc,
         _ => WorldInteractableKind.Unknown
     };
+
+    private static bool IsTargetableAndVisible(IGameObject obj)
+    {
+        if (obj.Address != 0)
+        {
+            var native = (NativeGameObject*)obj.Address;
+            return native->GetIsTargetable() && native->RenderFlags == 0;
+        }
+
+        return obj.IsTargetable;
+    }
 
     private IGameObject? FindObject(ulong objectId)
     {
@@ -133,7 +207,7 @@ internal sealed unsafe class MemApiWorldInteraction(
             isInteractable = isTargetable && native->RenderFlags == 0;
         }
 
-        var stableObjectId = obj.GameObjectId != 0
+        var stableObjectId = obj.GameObjectId is not (0 or InvalidEntityId)
             ? obj.GameObjectId
             : (obj.EntityId != InvalidEntityId ? obj.EntityId : 0UL);
 

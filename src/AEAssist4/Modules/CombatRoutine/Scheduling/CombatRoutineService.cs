@@ -25,7 +25,7 @@ namespace AEAssist4.CombatRoutine;
 // 按职责拆分为四个 partial 文件：主文件（生命周期与每帧编排）、Telemetry（日志门控与心跳）、
 // Timeline（外部时间轴选择与派发门面）、Execution（请求冻结、实时校验与提交）。
 [Service]
-public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IFaceAwayControl, IDisposable
+public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IFaceAwayControl, AEAssist4.Movement.ICombatPositioningRangeFeedbackSource, IDisposable
 {
     private const int SnapshotSchemaVersion = 7;
     private const long BossModCancelCastCooldownMs = 200;
@@ -57,6 +57,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly ICombatFrameConsumer[] _frameConsumers;
     private readonly ICasterMoveCommitmentChannel? _moveCommitment;
     private readonly AEAssist4.Movement.IMicroMovementSource? _microMovement;
+    private readonly MechanicsActuationCoordinator? _mechanicsActuation;
     private bool _frameConsumersNotified;
     private readonly CombatRoutineIpcProvider _ipcProvider;
     private readonly OnlineDataCenter? _onlineData;
@@ -170,10 +171,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IExternalWorldHintsSource? externalWorldHints = null,
         IncomingDamageForecastTracker? damageForecast = null,
         ICasterMoveCommitmentChannel? moveCommitment = null,
-        AEAssist4.Movement.IMicroMovementSource? microMovement = null)
+        AEAssist4.Movement.IMicroMovementSource? microMovement = null,
+        MechanicsActuationCoordinator? mechanicsActuation = null)
     {
         _moveCommitment = moveCommitment;
         _microMovement = microMovement;
+        _mechanicsActuation = mechanicsActuation;
         _actions = actions;
         _faceAway = new TimelineFaceAwayController(combat);
         _data = data;
@@ -237,7 +240,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             timelineContext: ReadTimelineMitigationContext,
             isServerActionEffectAvailable: () => IsServerActionEffectAvailable,
             onActionCommitted: _onActionCommitted,
-            damageForecast: damageForecast)
+            damageForecast: damageForecast,
+            timelineMitigationCoverage: IsTimelineMitigationCovered,
+            onMechanicActionSubmitted: _mechanicsActuation is not null ? _mechanicsActuation.ConfirmDutyActionSubmitted : null)
         {
             ActionEffectTargetSource = _eventCapture as IActionEffectTargetSource
         };
@@ -865,6 +870,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             consumer.OnCombatFrame(in frame, IsPaused, IsStopped);
         _frameConsumersNotified = true;
 
+        if (_mechanicsActuation is not null)
+        {
+            if (_mechanicsActuation.PendingDutyActionRequest is { } pendingMechAction)
+                _execution.RequestMechanicActionScheduled(in pendingMechAction);
+            else if (_mechanicsActuation.ShouldCancelPendingDutyAction)
+                _execution.CancelScheduledMechanicAction(MechanicsActuationCoordinator.ScheduleSource);
+        }
+
         WorldHintsFrameOutput worldHintsOutput = default;
         if (executionEnabled && !IsPaused && !IsStopped && _worldHintsProvider.IsActiveFor(in frame))
         {
@@ -948,8 +961,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var effectivePaused = IsPaused || actionsSuppressed;
         _execution.SetPaused(effectivePaused, frame.Header.SampledAtMs);
 
+        var gcdRemMsForPonr = _actions.GetRemainingGCDMs();
         var sprintHardPonrCancel = executionEnabled && !IsPaused && !IsStopped && !actionsSuppressed
-            && _execution.RequiresHardPonrCastCancel(in frame);
+            && _execution.RequiresHardPonrCastCancel(in frame, gcdRemMsForPonr);
+        if (_mechanicsActuation is not null
+            && (IsPaused || _rotation is null)
+            && !IsStopped
+            && _mechanicsActuation.PendingDutyActionRequest is { } pausedMechReq)
+        {
+            var specialBlocks = effectiveWorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing;
+            if (TryExecutePausedMechanicActionDirect(in pausedMechReq, actionsSuppressed, specialBlocks))
+                _mechanicsActuation.ConfirmDutyActionSubmitted(pausedMechReq.ActionId, frame.Header.SampledAtMs);
+        }
         var effectiveForceCancelCast = worldHintsOutput.ForceCancelCast || sprintHardPonrCancel;
         var (isAnyCasting, castSettleHold) = ObserveAndManageCast(
             in frame,
@@ -1730,6 +1753,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return (_timelineCoordinator.CurrentSchedule, _timelineCoordinator.CurrentPhaseState);
         return default;
     }
+
+    // 当前阶段这个机制事件是否已由职业时间轴脚本的 mit.* 命令接管（自动减伤避让，避免抢同一口的冷却）。
+    private bool IsTimelineMitigationCovered(string? phaseId, string eventId)
+        => _lastTimelineInterpreter?.IsMitigationCoveredEvent(phaseId, eventId) == true;
 
     private long? ComputeTimelineKnockbackAtMs(in CombatFrame frame)
     {
