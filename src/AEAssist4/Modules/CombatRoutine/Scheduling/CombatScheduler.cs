@@ -112,11 +112,12 @@ public sealed class CombatScheduler
         Func<(TimelineSchedule? Schedule, TimelinePhaseState PhaseState)>? timelineContext = null,
         Func<bool>? isServerActionEffectAvailable = null,
         Action<CommittedActionNotice>? onActionCommitted = null,
-        IncomingDamageForecastTracker? damageForecast = null)
+        IncomingDamageForecastTracker? damageForecast = null,
+        Func<string?, string, bool>? timelineMitigationCoverage = null)
         : this(diagnosticsEnabled, actions, onLineOfSightBlocked, isServerActionEffectAvailable: isServerActionEffectAvailable)
     {
         _settings = settings;
-        _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents, timelineContext);
+        _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents, timelineContext, timelineMitigationCoverage);
         _frameworkActionDecision = frameworkActionDecision;
         _dutyActions = dutyActions;
         _onActionCommitted = onActionCommitted;
