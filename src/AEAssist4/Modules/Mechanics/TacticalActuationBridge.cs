@@ -551,6 +551,11 @@ public sealed class TacticalActuationBridge
             }
         }
 
+        var isDutyFlowApproachOnly = objective.IsDutyFlowAttackRangeApproach
+            && !hasActiveHazardOrBranch
+            && !objective.GoalIsMandatory
+            && !effectiveLockedFacingRad.HasValue;
+
         if (controlMove)
         {
             if (stillnessEnforced)
@@ -622,7 +627,7 @@ public sealed class TacticalActuationBridge
                 LatestMicroRequest = MicroMovementRequest.FromSolverResult(
                     in result,
                     playerPos3D.Y,
-                    hasActiveHazard: true,
+                    hasActiveHazard: !isDutyFlowApproachOnly,
                     lockedFacingRad: effectiveLockedFacingRad,
                     isTurretMode: objective.IsTurretMode,
                     needStopBeforeNextCast: reqNeedStop,
@@ -722,9 +727,10 @@ public sealed class TacticalActuationBridge
             {
                 SampledAtMs = nowMs,
                 SolvedNowSec = nowSec,
-                IsMovingToSafety = !stillnessEnforced && takeoverActive && (objective.IsTurretMode
+                IsMovingToSafety = !isDutyFlowApproachOnly && !stillnessEnforced && takeoverActive && (objective.IsTurretMode
                     ? (result.MovePermittedNow && result.Regime is CasterMovementRegime.PlannedInstant or CasterMovementRegime.EmergencyBreak)
                     : result.NeedsMove),
+                IsMoveToAddOnly = isDutyFlowApproachOnly,
                 NextKnockbackInSec = objective.EffectiveNextKnockbackInSec,
                 KnockbackLeadMs = Math.Max(3_000L, _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs),
                 NextRaidwideInSec = sink.NextRaidwideInSec,

@@ -395,7 +395,8 @@ public sealed class TacticalPlannerRuntime : IDisposable
 
     /// <summary>
     /// 零堆分配提取未来前瞻威胁：合并 <paramref name="sinkFutureHazards"/> 与
-    /// <paramref name="primaryHazards"/> 中尚未生效的远期波次（<c>StartSec &gt; nowSec + 0.15f</c>），自动去重并排除击退逆像。
+    /// <paramref name="primaryHazards"/> 中晚于首波（Stage 0）起效时刻的远期波次（<c>StartSec &gt; max(nowSec, earliestPrimaryStartSec) + 0.15f</c>），
+    /// 自动去重并排除击退逆像，避免预快照偏移（如 <c>hitSec - 0.35s</c>）导致首波自身污染未来前瞻槽位。
     /// </summary>
     internal static int CollectFutureHazards(
         ReadOnlySpan<HazardPrimitive> sinkFutureHazards,
@@ -404,7 +405,6 @@ public sealed class TacticalPlannerRuntime : IDisposable
         Span<HazardPrimitive> destination)
     {
         var count = 0;
-        var deferredStartFloor = nowSec + DeferredWaveStartThresholdSec;
 
         for (var i = 0; i < sinkFutureHazards.Length && count < destination.Length; i++)
         {
@@ -415,6 +415,21 @@ public sealed class TacticalPlannerRuntime : IDisposable
                 continue;
             destination[count++] = h;
         }
+
+        var earliestPrimaryStartSec = float.PositiveInfinity;
+        for (var i = 0; i < primaryHazards.Length; i++)
+        {
+            ref readonly var h = ref primaryHazards[i];
+            if (h.Kind == HazardKind.KnockbackPreImage || h.DangerWeight <= 0f || h.EndSec <= nowSec)
+                continue;
+            if (h.StartSec < earliestPrimaryStartSec)
+                earliestPrimaryStartSec = h.StartSec;
+        }
+
+        var stage0AnchorSec = float.IsFinite(earliestPrimaryStartSec)
+            ? MathF.Max(nowSec, earliestPrimaryStartSec)
+            : nowSec;
+        var deferredStartFloor = stage0AnchorSec + DeferredWaveStartThresholdSec;
 
         for (var i = 0; i < primaryHazards.Length && count < destination.Length; i++)
         {

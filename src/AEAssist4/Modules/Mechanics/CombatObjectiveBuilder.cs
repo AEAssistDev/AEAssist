@@ -93,6 +93,8 @@ public readonly struct CombatObjectiveFrameOutput
     public bool HasActiveMobilityLease { get; init; }
     /// <summary>本帧生效的 ACR 位移租约。</summary>
     public MobilityLease ActiveMobilityLease { get; init; }
+    /// <summary>当前帧是否因 DutyFlow 首领平面超距触发主动步行贴近攻击环（无活跃机制威胁与硬约束）。</summary>
+    public bool IsDutyFlowAttackRangeApproach { get; init; }
 }
 
 /// <summary>
@@ -670,6 +672,57 @@ public sealed class CombatObjectiveBuilder
             || sink.Affordances.Length > 0
             || !hardConstraints.IsEmpty;
 
+        // DutyFlow 平面首领房无威胁超距接缝：当 CombatPositioningController 礼让平面机制避险、无 AoE/硬约束且角色超出攻击环时，
+        // 在严守读条保护、静止/热病/加速度炸弹锁与凝视保护前提下放开主动步行贴近至攻击环内；DutyFlow 关闭时保持零入侵。
+        var stillnessEnforcedNow = effectiveStillness.IsEnforcedAt(nowSec, in latencyBudget);
+        var movementSuppressedNow = stillnessEnforcedNow
+            || sink.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
+        var slidecastWindowActive = isCasting && castRemainingMs is > 0 and <= SlidecastWindowMaxMs;
+        var isCastingOutsideSlidecast = isCasting && !slidecastWindowActive;
+        var inPlanarBossArena = !domain.Arena.IsUnbounded || perceptionPipeline.IsBossEngaged;
+        var needsDutyFlowApproach = !hasActiveAvoidanceContext
+            && _configuration.DutyFlow.Enabled
+            && _configuration.DutyFlow.EnableNonBossCombatMovement
+            && settings.Enabled
+            && settings.ControlMovement
+            && !isCombatStopped
+            && inPlanarBossArena
+            && hasValidTarget
+            && hasDefaultCombatGoal
+            && effectiveCombatValue.IsActive
+            && effectiveCombatValue.HasCombatTarget
+            && !effectiveCombatValue.IsWithinAttackRange(playerXZ)
+            && !movementSuppressedNow
+            && !facingPreLockActive
+            && !sink.ForbiddenDirectionsActive
+            && !isCastingOutsideSlidecast;
+
+        var approachGoal = defaultCombatGoal;
+        var approachCombatValue = effectiveCombatValue;
+        if (needsDutyFlowApproach)
+        {
+            // 略微内收到达死区余量，避免 MovementArbiter 提前停步在攻击环外缘导致贴近不足或边界抖动。
+            var deadband = Math.Clamp(settings.Coop.ArrivalDeadbandYalms, 0.25f, 0.40f);
+            if (effectiveCombatValue.IsMelee)
+            {
+                var tuck = MathF.Max(0.45f, deadband + 0.20f);
+                var minSafeMaxR = MathF.Max(defaultCombatGoal.MinRangeYalms + 0.10f, effectiveCombatValue.TargetHitboxRadiusYalms + 0.50f);
+                var tuckedMaxR = MathF.Max(minSafeMaxR, defaultCombatGoal.MaxRangeYalms - tuck);
+                var tuckedReach = MathF.Max(0.50f, effectiveCombatValue.MeleeReachYalms - tuck);
+                approachGoal = defaultCombatGoal with { MaxRangeYalms = tuckedMaxR };
+                approachCombatValue = effectiveCombatValue with { MeleeReachYalms = tuckedReach };
+            }
+            else
+            {
+                var tuck = MathF.Max(1.0f, deadband + 0.50f);
+                var minSafeMaxR = MathF.Max(5.0f, effectiveCombatValue.TargetHitboxRadiusYalms + 5.0f);
+                var tuckedMaxR = MathF.Max(minSafeMaxR, defaultCombatGoal.MaxRangeYalms - tuck);
+                var tuckedReach = MathF.Max(5.0f, effectiveCombatValue.RangedMaxRangeYalms - tuck);
+                approachGoal = defaultCombatGoal with { MaxRangeYalms = tuckedMaxR };
+                approachCombatValue = effectiveCombatValue with { RangedMaxRangeYalms = tuckedReach };
+            }
+        }
+
         // 走廊活跃 AoE 时兼容融合近距战斗走位通道目标。
         if (!sink.HasGoal
             && !hasSlotGoal
@@ -691,6 +744,8 @@ public sealed class CombatObjectiveBuilder
             effectiveGoal = defaultCombatGoal;
             if (hasActiveAvoidanceContext)
                 goal = defaultCombatGoal;
+            else if (needsDutyFlowApproach)
+                goal = approachGoal;
         }
         else
         {
@@ -736,7 +791,7 @@ public sealed class CombatObjectiveBuilder
             MoveSpeedYalmsPerSec = moveSpeed,
             IsCasting = isCasting,
             RemainingCastSec = remainingCastSec,
-            SlidecastWindowActive = isCasting && castRemainingMs is > 0 and <= SlidecastWindowMaxMs,
+            SlidecastWindowActive = slidecastWindowActive,
             HasObservedAntiKnockbackImmunity = perception.HasAntiKnockbackImmunity,
             AntiKnockbackImmunityRemainingSec = perception.AntiKnockbackRemainingSec,
             EffectiveGcdSec = effectiveGcdSec,
@@ -751,10 +806,8 @@ public sealed class CombatObjectiveBuilder
         };
 
         // 11. 按 MechanicsSettings.MobilityPolicy（默认 Conservative）+ MobilityLease 1:1 映射零分配 MobilityOptionBuffer。
-        var stillnessEnforcedNow = effectiveStillness.IsEnforcedAt(nowSec, in latencyBudget);
-        var mobilityBlocked = stillnessEnforcedNow
+        var mobilityBlocked = movementSuppressedNow
             || sink.SuppressActions
-            || sink.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic
             || isCombatStopped;
         var mobilityOptions = mobilityBlocked
             ? MobilityOptionBuffer.Empty
@@ -775,9 +828,11 @@ public sealed class CombatObjectiveBuilder
             && effectiveCombatValue.HasCombatTarget
             && !effectiveCombatValue.IsWithinAttackRange(playerXZ)
             && !mobilityOptions.IsEmpty;
-        var solverCombatValue = hasActiveAvoidanceContext || needsReEngageMobility
+        var solverCombatValue = hasActiveAvoidanceContext
             ? effectiveCombatValue
-            : CombatValueField.None;
+            : (needsDutyFlowApproach
+                ? approachCombatValue
+                : (needsReEngageMobility ? effectiveCombatValue : CombatValueField.None));
 
         LastHardConstraints = hardConstraints;
         LastCombatValueField = effectiveCombatValue;
@@ -827,7 +882,8 @@ public sealed class CombatObjectiveBuilder
             ForbiddenArcCount = _forbiddenArcCount,
             TargetInAttackRing = targetInAttackRing,
             HasActiveMobilityLease = mobilityLease.IsActive && !mobilityLease.IsExpiredAt(nowMs),
-            ActiveMobilityLease = mobilityLease
+            ActiveMobilityLease = mobilityLease,
+            IsDutyFlowAttackRangeApproach = needsDutyFlowApproach
         };
     }
 
