@@ -122,6 +122,22 @@ public sealed class DutyMechanicsDocument
     public List<MechanicRuleDef> GlobalRules { get; set; } = [];
 }
 
+/// <summary>由 MapEffect 触发的阶段场地边界变更定义。</summary>
+public sealed class StageArenaChangeDef
+{
+    /// <summary>触发变更的 MapEffect 状态值（如 <c>0x00020001</c> = 131073）。</summary>
+    [JsonPropertyName("mapEffectId")]
+    public uint MapEffectId { get; set; }
+
+    /// <summary>触发变更的 MapEffect 索引（null 表示匹配任意索引；0 表示索引 0）。</summary>
+    [JsonPropertyName("mapEffectSubId")]
+    public uint? MapEffectSubId { get; set; }
+
+    /// <summary>变更后的场地边界。</summary>
+    [JsonPropertyName("arena")]
+    public ArenaBoundsDto? Arena { get; set; }
+}
+
 /// <summary>声明式机制阶段定义。</summary>
 public sealed class MechanicStageDef
 {
@@ -136,6 +152,14 @@ public sealed class MechanicStageDef
     /// <summary>本阶段规则列表。</summary>
     [JsonPropertyName("rules")]
     public List<MechanicRuleDef> Rules { get; set; } = [];
+
+    /// <summary>本阶段需交由引擎抑制的假读条/无关技能 ActionId 列表（避免自动感知误判为危险）。</summary>
+    [JsonPropertyName("suppressActionIds")]
+    public List<uint>? SuppressActionIds { get; set; }
+
+    /// <summary>本阶段由 MapEffect 触发的场地边界缩圈/变更列表（可选）。</summary>
+    [JsonPropertyName("arenaChanges")]
+    public List<StageArenaChangeDef>? ArenaChanges { get; set; }
 }
 
 /// <summary>单条声明式机制规则定义（触发器 + 形状 + 动作）。</summary>
@@ -228,6 +252,54 @@ public sealed class MechanicRuleDef
     /// <summary>关联槽位阶段索引（0..7）。</summary>
     [JsonPropertyName("stageIndex")]
     public byte StageIndex { get; set; }
+
+    /// <summary>咏唱结束后在地面残留的持续秒数（&gt; 0 时 <c>CastFinished</c> 转为残留危险而非立即移除）。</summary>
+    [JsonPropertyName("persistAfterCastSec")]
+    public float PersistAfterCastSec { get; set; }
+
+    /// <summary>收到匹配的 <c>MapEffect</c> 动作/参数 ID 时提前清理该规则的活跃效果（0 表示不启用）。</summary>
+    [JsonPropertyName("clearOnMapEffectId")]
+    public uint ClearOnMapEffectId { get; set; }
+
+    /// <summary>配合 <see cref="ClearOnMapEffectId"/> 使用的可选副 ID（0 表示匹配任意副 ID）。</summary>
+    [JsonPropertyName("clearOnMapEffectSubId")]
+    public uint ClearOnMapEffectSubId { get; set; }
+
+    /// <summary>触发后延迟生效秒数（&gt; 0 表示预告型延迟结算机制，不会在预告咏唱结束时被删除）。</summary>
+    [JsonPropertyName("delayAfterTriggerSec")]
+    public float DelayAfterTriggerSec { get; set; }
+
+    /// <summary>同一 <see cref="SequenceGroup"/> 中每多一条在途预告时扣减的延迟秒数。</summary>
+    [JsonPropertyName("sequenceStepDeltaSec")]
+    public float SequenceStepDeltaSec { get; set; }
+
+    /// <summary>串行队列分组名（非空时同组按最早结算时刻 FIFO 仅发射队首一条危险，避免互相覆盖成全屏无解）。</summary>
+    [JsonPropertyName("sequenceGroup")]
+    public string? SequenceGroup { get; set; }
+
+    /// <summary>收到指定 <c>ActionEffect</c>（不限施法实体）时按 FIFO 清理最早一条匹配的活跃效果（0 表示不启用）。</summary>
+    [JsonPropertyName("clearOnActionId")]
+    public uint ClearOnActionId { get; set; }
+
+    /// <summary>规则生效阶段内一并抑制的通用头顶标点 ID（0 表示不抑制）。</summary>
+    [JsonPropertyName("suppressHeadmarkerId")]
+    public uint SuppressHeadmarkerId { get; set; }
+
+    /// <summary>实时追踪的地面残留区域 EventObj DataId（如 <c>0x1E9E3C</c>，0 表示不启用）。</summary>
+    [JsonPropertyName("voidzoneObjectDataId")]
+    public uint VoidzoneObjectDataId { get; set; }
+
+    /// <summary>地面残留区域 EventObj 视为消失的 <c>EventState</c> 状态值（默认 7）。</summary>
+    [JsonPropertyName("voidzoneDespawnEventState")]
+    public byte VoidzoneDespawnEventState { get; set; } = 7;
+
+    /// <summary>实时追踪的移动型实体残留区域 Actor DataId（如 <c>0x3AEC</c>/<c>0x3F47</c>，0 表示不启用）。</summary>
+    [JsonPropertyName("voidzoneActorDataId")]
+    public uint VoidzoneActorDataId { get; set; }
+
+    /// <summary>击退规则是否为拉近/吸引（true 表示向原点吸引，配合正值 <see cref="Param1"/> 使用）。</summary>
+    [JsonPropertyName("isPull")]
+    public bool IsPull { get; set; }
 }
 
 /// <summary>声明式触发器定义。</summary>

@@ -99,7 +99,7 @@ public readonly record struct PlayerSnapshot(
     // 当前选中目标的 ObjectId。
     ulong? CurrentTargetObjectId = null)
 {
-    /// <summary>职业职能（ClassJob.Role）；null 表示未知。</summary>
+    /// <summary>职业职能（按职业消歧后的 1 坦克 / 2 近战 / 3 远程物理 / 4 治疗 / 5 法系）；null 表示未知。</summary>
     public JobRole? Role { get; init; }
     /// <summary>碰撞箱半径（雅尔姆）。</summary>
     public float? HitboxRadiusYalms { get; init; }
@@ -142,7 +142,7 @@ public readonly record struct PartyMemberSnapshot(
     // 是否死亡。
     bool? IsDead)
 {
-    /// <summary>职业职能（ClassJob.Role）；null 表示未知。</summary>
+    /// <summary>职业职能（按职业消歧后的 1 坦克 / 2 近战 / 3 远程物理 / 4 治疗 / 5 法系）；null 表示未知。</summary>
     public JobRole? Role { get; init; }
     /// <summary>位置（雅尔姆）。</summary>
     public Vector3? PositionYalms { get; init; }
@@ -219,7 +219,7 @@ public readonly record struct EntitySnapshot(
     public uint? BattleNpcNameId { get; init; }
     /// <summary>客户端团队成员标志（小队身份以小队快照为准）。</summary>
     public bool IsAllianceMember { get; init; }
-    /// <summary>玩家角色的职能。</summary>
+    /// <summary>玩家角色的职能（按职业消歧后的 1 坦克 / 2 近战 / 3 远程物理 / 4 治疗 / 5 法系）；非玩家或未知时为 null。</summary>
     public JobRole? Role { get; init; }
     /// <summary>当前读条能否被打断；未读条或未采样时为 null。</summary>
     public bool? IsCastInterruptible { get; init; }
