@@ -32,6 +32,12 @@ public sealed class HybridAvoidanceSolver
     private const int MaxL0Candidates = 80;
     private const int MaxBranchCandidates = 32;
     private const int LeyLinesRingPointCount = 12;
+    private const float EmergencyHysteresisMarginYalms = 0.75f;
+    private const float EmergencyHysteresisWindowSec = 1.0f;
+
+    private bool _hasLastEmergencyTarget;
+    private Vector2 _lastEmergencyTarget;
+    private float _lastEmergencySec;
 
     private readonly struct StochasticSummary
     {
@@ -73,6 +79,122 @@ public sealed class HybridAvoidanceSolver
         ArgumentNullException.ThrowIfNull(workspace);
         var startUs = computeClock?.ElapsedMicroseconds ?? 0L;
 
+        var extra = float.IsFinite(config.ExtraSafetyClearanceYalms) ? MathF.Max(0f, config.ExtraSafetyClearanceYalms) : 0f;
+        SolverResult finalResult;
+        if (extra <= 1e-3f)
+        {
+            finalResult = SolveWithEffectiveConfig(
+                workspace, in domain, hazards, in goal, in player, nowSec, in config,
+                computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId);
+        }
+        else
+        {
+            var hardMargin = config.SafetyMarginYalms;
+            var preferredMargin = hardMargin + extra;
+            var prefCfg = config with
+            {
+                SafetyMarginYalms = preferredMargin,
+                SoftMarginYalms = MathF.Max(config.SoftMarginYalms, preferredMargin + 0.5f),
+                ExtraSafetyClearanceYalms = 0f
+            };
+            var chosenCfg = prefCfg;
+            var res = SolveWithEffectiveConfig(
+                workspace, in domain, hazards, in goal, in player, nowSec, in prefCfg,
+                computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId);
+
+            var selfInLeyLines = player.HasActiveLeyLines
+                && Vector2.Distance(player.Position, player.ActiveLeyLinesCenterXZ) <= EffectiveLeyLinesRadiusYalms + LeyLinesStayToleranceYalms;
+            var abandonedSoak = goal.Kind == GoalKind.SoakDisk && !goal.IsSatisfiedAt(res.TargetPoint, player.HasActiveLeyLines);
+            var abandonedLeyLines = selfInLeyLines && !res.StayedInLeyLines;
+            var tightDeadline = res.Tier != SolveTier.L0Stay && (res.MustInterruptCast || res.SlackToDeadlineSec < 0f);
+            var needsRelax = res.Tier == SolveTier.Unavoidable || abandonedSoak || abandonedLeyLines || tightDeadline;
+
+            if (needsRelax && extra >= 0.4f)
+            {
+                var midMargin = hardMargin + (extra * 0.5f);
+                var midCfg = config with
+                {
+                    SafetyMarginYalms = midMargin,
+                    SoftMarginYalms = MathF.Max(config.SoftMarginYalms, midMargin + 0.5f),
+                    ExtraSafetyClearanceYalms = 0f
+                };
+                var midRes = SolveWithEffectiveConfig(
+                    workspace, in domain, hazards, in goal, in player, nowSec, in midCfg,
+                    computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId);
+                var midAbandonedSoak = goal.Kind == GoalKind.SoakDisk && !goal.IsSatisfiedAt(midRes.TargetPoint, player.HasActiveLeyLines);
+                var midAbandonedLl = selfInLeyLines && !midRes.StayedInLeyLines;
+                var midTight = midRes.Tier != SolveTier.L0Stay && (midRes.MustInterruptCast || midRes.SlackToDeadlineSec < 0f);
+                if (midRes.Tier != SolveTier.Unavoidable && !midAbandonedSoak && !midAbandonedLl && !midTight)
+                {
+                    res = midRes;
+                    chosenCfg = midCfg;
+                    needsRelax = false;
+                }
+                else if (res.Tier == SolveTier.Unavoidable && midRes.Tier != SolveTier.Unavoidable)
+                {
+                    res = midRes;
+                    chosenCfg = midCfg;
+                }
+            }
+
+            if (needsRelax)
+            {
+                var hardCfg = config with { ExtraSafetyClearanceYalms = 0f };
+                var hardRes = SolveWithEffectiveConfig(
+                    workspace, in domain, hazards, in goal, in player, nowSec, in hardCfg,
+                    computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId);
+                var hardAbandonedSoak = goal.Kind == GoalKind.SoakDisk && !goal.IsSatisfiedAt(hardRes.TargetPoint, player.HasActiveLeyLines);
+                var hardAbandonedLl = selfInLeyLines && !hardRes.StayedInLeyLines;
+                var hardRescuesDeadline = tightDeadline && hardRes.Tier != SolveTier.Unavoidable && !hardRes.MustInterruptCast && hardRes.SlackToDeadlineSec >= 0f;
+
+                if (res.Tier == SolveTier.Unavoidable
+                    || (hardRes.Tier != SolveTier.Unavoidable
+                        && ((abandonedSoak && !hardAbandonedSoak)
+                            || (abandonedLeyLines && !hardAbandonedLl)
+                            || hardRescuesDeadline)))
+                {
+                    res = hardRes;
+                }
+                else
+                {
+                    // 维持更优的上一档结果并同步工作区航点。
+                    res = SolveWithEffectiveConfig(
+                        workspace, in domain, hazards, in goal, in player, nowSec, in chosenCfg,
+                        computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId);
+                }
+            }
+
+            finalResult = res;
+        }
+
+        if (finalResult.Tier == SolveTier.Unavoidable && finalResult.PlanNeedsMove)
+        {
+            _hasLastEmergencyTarget = true;
+            _lastEmergencyTarget = finalResult.TargetPoint;
+            _lastEmergencySec = nowSec;
+        }
+        else
+        {
+            _hasLastEmergencyTarget = false;
+        }
+
+        return finalResult;
+    }
+
+    private SolverResult SolveWithEffectiveConfig(
+        SolverWorkspace workspace,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        in GoalSpec goal,
+        in SolverPlayerState player,
+        float nowSec,
+        in SolverConfig config,
+        IComputeClock? computeClock,
+        long startUs,
+        ReadOnlySpan<BranchSafeRegion> branchRegions,
+        byte activeBranchMask,
+        byte resolvedBranchId)
+    {
         workspace.BeginFrame();
         var activeCount = LoadActiveHazards(workspace, hazards, nowSec);
         var speed = player.MoveSpeedYalmsPerSec > 0.1f ? player.MoveSpeedYalmsPerSec : config.DefaultPlayerSpeedYalmsPerSec;
@@ -870,12 +992,33 @@ public sealed class HybridAvoidanceSolver
     private static float ComputeEscapeMargin(in SolverConfig cfg) =>
         cfg.SafetyMarginYalms + MathF.Max(0f, cfg.ArrivalDeadbandYalms) + 0.05f;
 
-    private static Vector2 ComputeEmergencyEscapePoint(
+    private Vector2 ComputeEmergencyEscapePoint(
         SolverWorkspace ws, in WalkableDomain domain, Vector2 selfPos, float nowSec, float earliestThreatSec, in SolverConfig cfg)
     {
         var evalSec = float.IsFinite(earliestThreatSec) ? MathF.Max(nowSec, earliestThreatSec) : nowSec;
         var best = selfPos;
         var bestSdf = AnalyticRefiner.EvaluateMinSdf(ws, selfPos, evalSec, cfg);
+        var minMoveDist = MathF.Max(0.35f, cfg.ArrivalDeadbandYalms);
+
+        // 紧急回退承诺迟滞：上一帧应急目标仍有效且未抵达时优先保持，只有显著更优（+0.75y）的候选才切换，避免每帧 NE/SE 往复抖动。
+        var hasCommitted = _hasLastEmergencyTarget
+            && MathF.Abs(nowSec - _lastEmergencySec) <= EmergencyHysteresisWindowSec;
+        var switchThresholdSdf = bestSdf;
+        if (hasCommitted)
+        {
+            var prevClamped = domain.ClampWalkable(_lastEmergencyTarget, evalSec);
+            if (Vector2.Distance(selfPos, prevClamped) > minMoveDist)
+            {
+                var prevSdf = AnalyticRefiner.EvaluateMinSdf(ws, prevClamped, evalSec, cfg);
+                if (prevSdf >= bestSdf - 0.15f)
+                {
+                    best = prevClamped;
+                    bestSdf = prevSdf;
+                    switchThresholdSdf = prevSdf + EmergencyHysteresisMarginYalms;
+                }
+            }
+        }
+
         var escapeMargin = ComputeEscapeMargin(in cfg) + 0.05f;
         Span<Vector2> proj = stackalloc Vector2[8];
         for (var i = 0; i < ws.ActiveHazardCount; i++)
@@ -885,7 +1028,14 @@ public sealed class HybridAvoidanceSolver
             {
                 var c = domain.ClampWalkable(proj[k], evalSec);
                 var sdf = AnalyticRefiner.EvaluateMinSdf(ws, c, evalSec, cfg);
-                if (sdf > bestSdf) { bestSdf = sdf; best = c; }
+                // 绝不因迟滞锁死在不安全（bestSdf < 0）的旧应急目标上而拒绝真正安全（sdf >= 0）的候选点。
+                var isSafeUpgrade = sdf >= 0f && bestSdf < 0f;
+                if (isSafeUpgrade || (sdf > switchThresholdSdf && sdf > bestSdf))
+                {
+                    bestSdf = sdf;
+                    switchThresholdSdf = sdf;
+                    best = c;
+                }
             }
         }
         return best;

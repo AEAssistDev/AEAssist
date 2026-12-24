@@ -80,6 +80,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
     /// <summary>Most recent realtime guard decision reason.</summary>
     public RealtimeGuardReason LastGuardReason { get; private set; } = RealtimeGuardReason.IdleSafe;
 
+    /// <summary>Most recent realtime guard decision snapshot.</summary>
+    public RealtimeGuardDecision LastGuardDecision { get; private set; }
+
     /// <summary>Most recent solver output.</summary>
     public SolverResult LastResult { get; private set; }
 
@@ -175,7 +178,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         ReadOnlySpan<BranchSafeRegion> branchRegions = default,
         byte activeBranchMask = 0,
         byte resolvedBranchId = 0,
-        TimelineTurretHoldMode holdPolicyMode = TimelineTurretHoldMode.Default)
+        TimelineTurretHoldMode holdPolicyMode = TimelineTurretHoldMode.Default,
+        ReadOnlySpan<ForbiddenFacingArc> forbiddenArcs = default)
     {
         EnsureStarted();
         var config = _configuration.Mechanics.Coop.ToSolverConfig();
@@ -183,12 +187,15 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             config = config with { TurretModeEnabled = true, SlidecastWindowSec = 0.45f, MaxRatchetSteps = 4, HoldPolicyMode = holdPolicyMode };
 
         if (!_configuration.Mechanics.AsyncSolverEnabled || _asyncHost is null)
+        {
+            LastGuardDecision = default;
             return SolveSync(in domain, hazards, in goal, in player, nowSec, in config, MechanicsSolveMode.SyncDirect, branchRegions, activeBranchMask, resolvedBranchId);
+        }
 
-        // Fast safe-idle path when there are no hazards, no active goal, and no unresolved stochastic branch.
+        // Fast safe-idle path when there are no hazards, no active goal, no forbidden arcs, and no unresolved stochastic branch.
         // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针破坏安全空转判定，避免贴墙/拐角时不断触发异步求解并抢占寻路。
         var playerWithinArena = domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(player.Position);
-        if (hazards.IsEmpty && goal.Kind == GoalKind.None && activeBranchMask == 0 && playerWithinArena)
+        if (hazards.IsEmpty && goal.Kind == GoalKind.None && activeBranchMask == 0 && forbiddenArcs.IsEmpty && playerWithinArena)
         {
             _guard?.Reset();
             _lastEdgeHash = 0UL;
@@ -210,6 +217,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             };
             LastSolveMode = MechanicsSolveMode.AsyncCommitted;
             LastGuardReason = RealtimeGuardReason.IdleSafe;
+            LastGuardDecision = default;
             LastResult = stay;
             _lastSolveDurationUs = 0L;
             return stay;
@@ -254,6 +262,11 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         slot.ActiveBranchMask = activeBranchMask;
         slot.ResolvedBranchId = resolvedBranchId;
 
+        var fc = Math.Min(forbiddenArcs.Length, TacticalInputSlot.MaxForbiddenArcs);
+        for (var i = 0; i < fc; i++)
+            slot.ForbiddenArcs[i] = forbiddenArcs[i];
+        slot.ForbiddenArcCount = fc;
+
         var edgeHash = slot.ComputePreemptionEdgeHash();
         var priority = (edgeHash != _lastEdgeHash || playerInDangerHint)
             ? ComputeTriggerPriority.P0Critical
@@ -277,14 +290,17 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             LatencyBudget = budget,
             WalkableDomain = domain,
             Goal = goal,
-            TurretModeEnabled = turretModeEnabled
+            TurretModeEnabled = turretModeEnabled,
+            SolverConfig = config,
+            SkipReflexSolve = true
         };
         var guardDecision = _guard!.Evaluate(
             in guardInput,
             hazards,
-            ReadOnlySpan<ForbiddenFacingArc>.Empty,
+            forbiddenArcs,
             hasFresh ? freshPlan : null);
         LastGuardReason = guardDecision.Reason;
+        LastGuardDecision = guardDecision;
 
         if (guardDecision.GuardFallbackActive)
         {
@@ -333,6 +349,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         _lastWaypointCount = 0;
         _lastCorridorCenterCount = 0;
         LastGuardReason = RealtimeGuardReason.IdleSafe;
+        LastGuardDecision = default;
     }
 
     /// <summary>Stops background compute thread and drops allocated solver workspace when disabled.</summary>

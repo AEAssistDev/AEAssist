@@ -161,6 +161,7 @@ internal static class CoarseSippPlanner
         ws.HeapPush(startIdx, ws.SippNodes[startIdx].FCost);
         var bestGoalNode = -1;
         var bestGoalScore = float.PositiveInfinity;
+        var bestGoalGCost = float.PositiveInfinity;
         var stepDistBase = ws.GridResolution;
         var maxNodes = Math.Clamp(cfg.MaxSippExpandedNodes, 64, SolverWorkspace.MaxSippNodes);
 
@@ -174,6 +175,10 @@ internal static class CoarseSippPlanner
             expandedNodes++;
 
             var cur = ws.SippNodes[curIdx];
+            // 命中可行目标后，继续展开完当前距离壳层以便贴边软代价选择更远离边缘的邻格。
+            if (bestGoalNode >= 0 && cur.GCost > bestGoalGCost + ws.GridResolution)
+                break;
+
             var curCenter = GetCellCenter(ws, cur.CellIndex);
             var curEnd = cur.IntervalId == 255
                 ? cfg.TimeStepSec
@@ -196,9 +201,9 @@ internal static class CoarseSippPlanner
                 {
                     bestGoalScore = score;
                     bestGoalNode = curIdx;
-                    if (cur.GCost > 0f)
-                        break;
                 }
+                if (cur.GCost > 0f && cur.GCost < bestGoalGCost)
+                    bestGoalGCost = cur.GCost;
             }
             else if (cur.IntervalId != 255 && minSdf >= 0f && (curEnd - cur.ArrivalTimeSec) >= requiredDwellSec)
             {
@@ -244,7 +249,8 @@ internal static class CoarseSippPlanner
                     if (arrive > safeIv.EndSec)
                         continue;
 
-                    var gCost = cur.GCost + (stepDistBase * scale) + ((earliestDepart - cur.ArrivalTimeSec) * 0.25f);
+                    var ambigPenalty = ws.Cells[nextCell].IsAmbiguous ? 0.35f : 0f;
+                    var gCost = cur.GCost + (stepDistBase * scale) + ((earliestDepart - cur.ArrivalTimeSec) * 0.25f) + ambigPenalty;
                     var keySlot = (nextCell * SolverWorkspace.MaxIntervalsPerCell) + iv;
                     if (ws.CellIntervalNodeGen[keySlot] == ws.SearchGeneration)
                     {

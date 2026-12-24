@@ -178,7 +178,9 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
         ReadOnlySpan<HazardPrimitive> activeHazards,
         IMemApiNavigation? navigation,
         float nowSec,
-        bool enabled)
+        bool enabled,
+        float hazardSafetyMarginYalms = HazardSafetyMarginYalms,
+        float hardHazardSafetyMarginYalms = HazardSafetyMarginYalms)
     {
         if (!enabled)
         {
@@ -241,7 +243,9 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
             activeHazards,
             losCheck,
             nowSec,
-            enabled);
+            enabled,
+            hazardSafetyMarginYalms,
+            hardHazardSafetyMarginYalms);
 
         LatestCombatPositioningRequest = req;
         return req;
@@ -255,7 +259,9 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
         ReadOnlySpan<HazardPrimitive> activeHazards,
         Func<Vector3, Vector3, bool>? hasLineOfSight,
         float nowSec,
-        bool enabled = true)
+        bool enabled = true,
+        float hazardSafetyMarginYalms = HazardSafetyMarginYalms,
+        float hardHazardSafetyMarginYalms = HazardSafetyMarginYalms)
     {
         var effectiveRole = ResolveEffectiveRole(frame.Player.JobId, frame.Player.Role);
         InspectActionRanges(frame.ActionStates.Span, effectiveRole, out var primaryRange, out var hasCloseAoe);
@@ -299,7 +305,9 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
             activeHazards,
             hasLineOfSight,
             nowSec,
-            enabled);
+            enabled,
+            hazardSafetyMarginYalms,
+            hardHazardSafetyMarginYalms);
 
         LatestCombatPositioningRequest = req;
         return req;
@@ -321,7 +329,9 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
         ReadOnlySpan<HazardPrimitive> activeHazards,
         Func<Vector3, Vector3, bool>? hasLineOfSight,
         float nowSec,
-        bool enabled)
+        bool enabled,
+        float hazardSafetyMarginYalms,
+        float hardHazardSafetyMarginYalms)
     {
         var role = ResolveEffectiveRole(player.JobId, player.Role);
 
@@ -390,6 +400,10 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
             in dutyContext,
             out var target);
 
+        var prefMargin = float.IsFinite(hazardSafetyMarginYalms) && hazardSafetyMarginYalms >= 0f
+            ? hazardSafetyMarginYalms
+            : HazardSafetyMarginYalms;
+
         if (!hasTarget)
         {
             return TryBuildNpcTankFallback(
@@ -406,7 +420,8 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
                 activeHazards,
                 hasLineOfSight,
                 nowSec,
-                sampledAtMs);
+                sampledAtMs,
+                prefMargin);
         }
 
         var targetPos = target.PositionYalms!.Value;
@@ -608,27 +623,30 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
             return CombatPositioningRequest.None;
         }
 
-        // 5. 混合路由：远距/高差/视线受阻走 Navex，近距清晰视线走直行并做 AoE 危险区校验。
+        // 5. 混合路由：远距/高差/视线受阻走 Navex，近距清晰视线走直行；两条路径均须校验危险区安全。
         var preferNavex = moveHorizontalDist > DirectMoveMaxDistanceYalms
             || heightDelta > NavexHeightDeltaThresholdYalms
             || !groundLosClear
             || feedbackLosBlocked;
+        var hardMargin = float.IsFinite(hardHazardSafetyMarginYalms) && hardHazardSafetyMarginYalms >= 0f
+            ? MathF.Min(prefMargin, hardHazardSafetyMarginYalms)
+            : MathF.Min(prefMargin, HazardSafetyMarginYalms);
 
-        if (!preferNavex)
+        if (activeHazards.Length > 0)
         {
             var playerXZ = new Vector2(playerPos.X, playerPos.Z);
             var destXZ = new Vector2(desiredDest.X, desiredDest.Z);
-            if (activeHazards.Length > 0
-                && !IsDestinationAndSegmentSafe(activeHazards, playerXZ, destXZ, nowSec))
+            var isPathSafe = !preferNavex
+                ? IsDestinationAndSegmentSafe(activeHazards, playerXZ, destXZ, nowSec, prefMargin)
+                : (!IsPointInsideAnyHazard(activeHazards, destXZ, nowSec, prefMargin)
+                    && (!groundLosClear || IsDestinationAndSegmentSafe(activeHazards, playerXZ, destXZ, nowSec, prefMargin)));
+
+            if (!isPathSafe)
             {
-                if (TryFindSafeStandPoint(
-                    activeHazards,
-                    playerPos,
-                    targetPos,
-                    MathF.Max(combinedHitbox + 1.0f, HorizontalDistance(targetPos, desiredDest)),
-                    in dutyContext,
-                    nowSec,
-                    out var safeDest))
+                var ringRadius = MathF.Max(combinedHitbox + 1.0f, HorizontalDistance(targetPos, desiredDest));
+                if (TryFindSafeStandPoint(activeHazards, playerPos, targetPos, ringRadius, in dutyContext, nowSec, prefMargin, checkSegment: !preferNavex || groundLosClear, out var safeDest)
+                    || (hardMargin < prefMargin - 1e-3f
+                        && TryFindSafeStandPoint(activeHazards, playerPos, targetPos, ringRadius, in dutyContext, nowSec, hardMargin, checkSegment: !preferNavex || groundLosClear, out safeDest)))
                 {
                     desiredDest = safeDest;
                 }
@@ -636,11 +654,14 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
                 {
                     // 整个接敌环被 AoE 覆盖：绝不主动踩火，交由避险层接管或原地等待。
                     _goalChannel?.Clear();
-                    LastDiagnostics = MakeDiagnostics(true, hasCapturedFrame, liveHostiles.Length, partyOrPlayerInCombat, role, false, "HazardBlocked", reason, target.ObjectId, targetHitboxDist, desiredDest, false, in dutyContext);
+                    LastDiagnostics = MakeDiagnostics(true, hasCapturedFrame, liveHostiles.Length, partyOrPlayerInCombat, role, false, "HazardBlocked", reason, target.ObjectId, targetHitboxDist, desiredDest, preferNavex, in dutyContext);
                     return CombatPositioningRequest.None;
                 }
             }
+        }
 
+        if (!preferNavex)
+        {
             // 向避险求解器发布近距接敌 GoalSpec，使走廊躲 AoE 时顺带贴近攻击环。
             if (_goalChannel is not null)
             {
@@ -681,7 +702,8 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
         ReadOnlySpan<HazardPrimitive> activeHazards,
         Func<Vector3, Vector3, bool>? hasLineOfSight,
         float nowSec,
-        long sampledAtMs)
+        long sampledAtMs,
+        float prefMargin)
     {
         if (!dutyContext.IsNonBossCombatHold || (!hasAnyLiveHostile && !localInCombat))
         {
@@ -767,13 +789,19 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
             || MathF.Abs(dest.Y - playerPos.Y) > NavexHeightDeltaThresholdYalms
             || !losClear;
 
-        if (!preferNavex
-            && activeHazards.Length > 0
-            && !IsDestinationAndSegmentSafe(activeHazards, new Vector2(playerPos.X, playerPos.Z), new Vector2(dest.X, dest.Z), nowSec))
+        if (activeHazards.Length > 0)
         {
-            _goalChannel?.Clear();
-            LastDiagnostics = MakeDiagnostics(true, hasCapturedFrame, capturedHostileCount, partyOrPlayerInCombat, role, false, "HazardBlocked", "npc_tank_fallback", npcTankId, distToTank, dest, false, in dutyContext);
-            return CombatPositioningRequest.None;
+            var playerXZ = new Vector2(playerPos.X, playerPos.Z);
+            var destXZ = new Vector2(dest.X, dest.Z);
+            var unsafeMove = !preferNavex
+                ? !IsDestinationAndSegmentSafe(activeHazards, playerXZ, destXZ, nowSec, prefMargin)
+                : IsPointInsideAnyHazard(activeHazards, destXZ, nowSec, prefMargin);
+            if (unsafeMove)
+            {
+                _goalChannel?.Clear();
+                LastDiagnostics = MakeDiagnostics(true, hasCapturedFrame, capturedHostileCount, partyOrPlayerInCombat, role, false, "HazardBlocked", "npc_tank_fallback", npcTankId, distToTank, dest, preferNavex, in dutyContext);
+                return CombatPositioningRequest.None;
+            }
         }
 
         _goalChannel?.Clear();
@@ -1094,6 +1122,8 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
         float ringRadius,
         in CombatPositioningDutyContext dutyContext,
         float nowSec,
+        float marginYalms,
+        bool checkSegment,
         out Vector3 safeDest)
     {
         const int Samples = 8;
@@ -1113,7 +1143,10 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
                 cand = ClampToRadius(cand, dutyContext.AnchorPosition, dutyContext.LeashRadiusYalms);
 
             var candXZ = new Vector2(cand.X, cand.Z);
-            if (!IsDestinationAndSegmentSafe(hazards, playerXZ, candXZ, nowSec))
+            var safe = checkSegment
+                ? IsDestinationAndSegmentSafe(hazards, playerXZ, candXZ, nowSec, marginYalms)
+                : !IsPointInsideAnyHazard(hazards, candXZ, nowSec, marginYalms);
+            if (!safe)
                 continue;
 
             var dSq = Vector2.DistanceSquared(playerXZ, candXZ);
@@ -1132,20 +1165,26 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
         ReadOnlySpan<HazardPrimitive> hazards,
         Vector2 startXZ,
         Vector2 destXZ,
-        float nowSec)
+        float nowSec,
+        float marginYalms)
     {
-        const int Steps = 4;
-        for (var s = 1; s <= Steps; s++)
+        var dist = Vector2.Distance(startXZ, destXZ);
+        var steps = Math.Clamp((int)MathF.Ceiling(dist / 0.5f), 2, 48);
+        for (var s = 1; s <= steps; s++)
         {
-            var t = s / (float)Steps;
+            var t = s / (float)steps;
             var p = Vector2.Lerp(startXZ, destXZ, t);
-            if (IsPointInsideAnyHazard(hazards, p, nowSec))
+            if (IsPointInsideAnyHazard(hazards, p, nowSec, marginYalms))
                 return false;
         }
         return true;
     }
 
-    private static bool IsPointInsideAnyHazard(ReadOnlySpan<HazardPrimitive> hazards, Vector2 pointXZ, float nowSec)
+    private static bool IsPointInsideAnyHazard(
+        ReadOnlySpan<HazardPrimitive> hazards,
+        Vector2 pointXZ,
+        float nowSec,
+        float marginYalms)
     {
         for (var i = 0; i < hazards.Length; i++)
         {
@@ -1153,7 +1192,7 @@ public sealed class CombatPositioningController : ICombatFrameConsumer, ICombatP
             if (h.DangerWeight <= 0f || h.EndSec <= nowSec)
                 continue;
             var evalSec = MathF.Max(nowSec, h.StartSec);
-            if (h.SignedDistanceAt(pointXZ, evalSec) < HazardSafetyMarginYalms)
+            if (h.SignedDistanceAt(pointXZ, evalSec) < marginYalms)
                 return true;
         }
         return false;

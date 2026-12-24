@@ -268,6 +268,9 @@ public readonly struct DutyFlowContext
 
     /// <summary>本地玩家当前选中的目标 64 位 GameObjectId（0 表示无目标）。</summary>
     public ulong CurrentTargetGameObjectId { get; init; }
+
+    /// <summary>当前宏观移动是否被外部更高优先级控制权（手动移动、机制避险、战斗走位、读条保持或寻路规划中）暂停。</summary>
+    public bool IsMovementBlockedExternally { get; init; }
 }
 
 /// <summary>战斗保持或首领场地阶段的战斗站位锚点快照（纯值类型）。</summary>

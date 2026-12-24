@@ -175,11 +175,18 @@
       "id": "lgb_warp_7",
       "kind": "Transition",
       "position": {
-        "x": -100.3,
+        "x": -99.944,
         "y": -500,
-        "z": 153.7
+        "z": 138.515
       },
-      "toleranceYalms": 2.5,
+      "toleranceYalms": 2,
+      "waypoints": [
+        {
+          "x": -100.3,
+          "y": -500,
+          "z": 153.7
+        }
+      ],
       "dataId": 0,
       "interactableKind": "Generic",
       "requiresYesNo": false,
@@ -201,7 +208,7 @@
       },
       "toleranceYalms": 3,
       "bossKey": "d051herpekaris",
-      "primaryBossDataId": 0,
+      "primaryBossDataId": 16773,
       "arenaBounds": {
         "shape": "Rect",
         "center": {

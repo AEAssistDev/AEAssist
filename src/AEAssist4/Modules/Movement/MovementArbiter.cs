@@ -328,7 +328,7 @@ public sealed class MovementArbiter
             }
 
             if (macro.DeflectDirection3D.LengthSquared() > 1e-6f
-                && step.Status is MacroNavigationStatus.Moving or MacroNavigationStatus.DegradedStraightLine)
+                && step.Status is MacroNavigationStatus.Moving or MacroNavigationStatus.DegradedStraightLine or MacroNavigationStatus.Failed)
             {
                 var deflectDir = ResolveMacroDeflectDirection(playerPos3D, macro.DeflectDirection3D, in step);
                 _movement.MoveInDirection(deflectDir);

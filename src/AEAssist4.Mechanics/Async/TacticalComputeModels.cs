@@ -334,6 +334,12 @@ public sealed class TacticalInputSlot
             ref readonly var hz = ref Hazards[i];
             h = (h ^ hz.Id) * prime;
             h = (h ^ (ulong)hz.Kind) * prime;
+            var qx = unchecked((uint)(int)MathF.Floor(hz.Origin.X * 2f));
+            var qz = unchecked((uint)(int)MathF.Floor(hz.Origin.Y * 2f));
+            var qf = unchecked((uint)(int)MathF.Floor(hz.FacingRadians * 5f));
+            var qe = unchecked((uint)(int)MathF.Floor(hz.EndSec * 2f));
+            h = (h ^ (((ulong)qx << 32) | qz)) * prime;
+            h = (h ^ (((ulong)qf << 32) | qe)) * prime;
         }
         var aliveMask = 0UL;
         for (var i = 0; i < AllyCount && i < 64; i++)

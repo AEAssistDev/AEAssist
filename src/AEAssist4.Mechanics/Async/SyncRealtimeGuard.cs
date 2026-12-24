@@ -53,6 +53,10 @@ public readonly struct RealtimeGuardInput
     public GoalSpec Goal { get; init; }
     /// <summary>是否启用读条职业炮台模式（护栏回退时保留 4 态读条门控）。</summary>
     public bool TurretModeEnabled { get; init; }
+    /// <summary>可选求解器配置（缺省按 <see cref="TurretModeEnabled"/> 与延迟预算构造）。</summary>
+    public SolverConfig? SolverConfig { get; init; }
+    /// <summary>调用方将自行执行同步回退求解时置为 true，避免护栏内部重复同步求解。</summary>
+    public bool SkipReflexSolve { get; init; }
 }
 
 /// <summary>同步实时护栏单帧输出。</summary>
@@ -289,8 +293,33 @@ public sealed class SyncRealtimeGuard
 
     private RealtimeGuardDecision BuildReflex(in RealtimeGuardInput input, ReadOnlySpan<HazardPrimitive> hazards, RealtimeGuardReason reason, bool gazeActive, float gazeFacing, bool turretModeEnabled = false)
     {
+        if (input.SkipReflexSolve)
+        {
+            return new RealtimeGuardDecision
+            {
+                Reason = reason,
+                NeedsMove = false,
+                TargetPointXZ = input.SelfPositionXZ,
+                HasFacingLock = gazeActive,
+                LockedFacingRad = gazeActive ? gazeFacing : input.SelfFacingRad,
+                SuppressTargetFacingActions = gazeActive,
+                StopAutoAttack = gazeActive,
+                GuardFallbackActive = true,
+                RequestReplan = true
+            };
+        }
+
         var ps = new SolverPlayerState { Position = input.SelfPositionXZ, MoveSpeedYalmsPerSec = input.MoveSpeedYalmsPerSec > 0.1f ? input.MoveSpeedYalmsPerSec : 6.0f, IsCasting = input.IsCasting, RemainingCastSec = input.RemainingCastSec, SlidecastWindowActive = input.SlidecastWindowActive };
-        var cfg = (turretModeEnabled ? SolverConfig.CasterTurret : SolverConfig.Default) with { SafetyMarginYalms = input.LatencyBudget.SpatialMarginYalms, SnapshotCushionSec = input.LatencyBudget.ComputeExitMarginSec(true), MaxSippExpandedNodes = 256, MaxNarrowGapRetries = 1 };
+        var baseCfg = input.SolverConfig ?? (turretModeEnabled ? SolverConfig.CasterTurret : SolverConfig.Default);
+        var safetyMargin = input.SolverConfig.HasValue ? baseCfg.SafetyMarginYalms : input.LatencyBudget.SpatialMarginYalms;
+        var cfg = baseCfg with
+        {
+            TurretModeEnabled = turretModeEnabled || baseCfg.TurretModeEnabled,
+            SafetyMarginYalms = safetyMargin,
+            SnapshotCushionSec = input.LatencyBudget.ComputeExitMarginSec(true),
+            MaxSippExpandedNodes = Math.Min(baseCfg.MaxSippExpandedNodes > 0 ? baseCfg.MaxSippExpandedNodes : 256, 256),
+            MaxNarrowGapRetries = Math.Min(baseCfg.MaxNarrowGapRetries >= 0 ? baseCfg.MaxNarrowGapRetries : 1, 1)
+        };
         var domain = input.WalkableDomain;
         var goal = input.Goal;
         var res = _reflexSolver.Solve(_reflexWorkspace, in domain, hazards, in goal, in ps, input.NowSec, in cfg);

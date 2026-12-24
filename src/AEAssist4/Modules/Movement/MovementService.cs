@@ -90,6 +90,51 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     /// <inheritdoc />
     public int Priority => UpdatePriorities.MovementArbitration;
 
+    /// <summary>当前运动仲裁器持锁者。</summary>
+    public MovementOwner CurrentOwner => _arbiter.Owner;
+
+    /// <summary>最近一次运动仲裁持锁原因。</summary>
+    public MovementLockReason LastLockReason => _arbiter.LastLockReason;
+
+    /// <summary>当前宏观导航控制器状态。</summary>
+    public MacroNavigationStatus MacroStatus => _macroController.Status;
+
+    /// <summary>宏观寻路当前是否被手动输入、微观避险、战斗走位、读条保护或 Navex 异步规划阻塞/抢占。</summary>
+    public bool IsMacroMovementBlocked => IsMacroMovementBlockedBy(_arbiter, _macroController);
+
+    /// <summary>按仲裁器与 Navex 控制器状态判定宏观寻路是否正被外部阻塞或抢占（供统一运动与副本流程共用）。</summary>
+    internal static bool IsMacroMovementBlockedBy(MovementArbiter? arbiter, MacroNavexController? macroController)
+    {
+        if (arbiter is not null)
+        {
+            if (arbiter.IsStopFlushActive)
+                return true;
+
+            if (arbiter.Owner is MovementOwner.UserManualOverride
+                or MovementOwner.MicroSolver
+                or MovementOwner.CombatPositioning)
+            {
+                return true;
+            }
+
+            if (arbiter.LastLockReason is MovementLockReason.ManualOverride
+                or MovementLockReason.ManualHysteresis
+                or MovementLockReason.MicroHazard
+                or MovementLockReason.MicroFacing
+                or MovementLockReason.MicroHoldClear
+                or MovementLockReason.MicroStopFlush
+                or MovementLockReason.MacroCastHold
+                or MovementLockReason.CombatPositioningDirect
+                or MovementLockReason.CombatPositioningNavex
+                or MovementLockReason.CombatPositioningCastHold)
+            {
+                return true;
+            }
+        }
+
+        return macroController is { Status: MacroNavigationStatus.Planning };
+    }
+
     /// <inheritdoc />
     public void OnFrameworkUpdate()
     {
@@ -125,13 +170,17 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             var hazardCount = _mechanicsCoordinator is not null
                 ? _mechanicsCoordinator.CopyResolvedHazardPrimitives(_hazardScratch)
                 : 0;
+            var hardHazardMargin = _configuration.Mechanics.Coop.SafetyMarginYalms;
+            var preferredHazardMargin = hardHazardMargin + _configuration.Mechanics.Coop.ExtraSafetyClearanceYalms;
             combatPositioningReq = _combatPositioning.UpdateFromCapturedFrame(
                 in dutyCtx,
                 in rangeFeedback,
                 _hazardScratch.AsSpan(0, hazardCount),
                 _navigation,
                 nowSec,
-                enabled: _configuration.DutyFlow.EnableNonBossCombatMovement);
+                enabled: _configuration.DutyFlow.EnableNonBossCombatMovement,
+                hazardSafetyMarginYalms: preferredHazardMargin,
+                hardHazardSafetyMarginYalms: hardHazardMargin);
             LogCombatPositioningTransition(in dutyCtx, _combatPositioning.LastDiagnostics);
         }
         else

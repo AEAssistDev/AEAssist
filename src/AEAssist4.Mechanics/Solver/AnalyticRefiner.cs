@@ -31,32 +31,87 @@ internal static class AnalyticRefiner
         var wpCount = 0;
         var anchor = startPos;
         var anchorTime = 0f;
+        var hasLastClear = false;
+        var lastClearPt = startPos;
+        var lastClearRelT = 0f;
 
         for (var i = 1; i < len && wpCount < SolverWorkspace.MaxWaypoints; i++)
         {
-            var pt = CoarseSippPlanner.GetCellCenter(ws, ws.CorridorCells[i]);
+            var isLast = i == len - 1;
             var relT = ws.CorridorArrivalTimes[i];
-            var refined = RefinePoint(ws, in domain, pt, startPos, in goal, nowSec + relT, cfg, earliestThreatSec);
+            var departT = ws.CorridorDepartTimes[i];
+            var pt = domain.ClampWalkable(CoarseSippPlanner.GetCellCenter(ws, ws.CorridorCells[i]), nowSec + relT);
+            // 中间走廊格保留 SIPP 格心做拉直，避免梯度精修把拐点拉入障碍边沿；仅终点格做解析精修。
+            var candidate = isLast
+                ? RefinePoint(ws, in domain, pt, startPos, in goal, nowSec + relT, cfg, earliestThreatSec)
+                : pt;
 
-            // 检查是否可通过直线切线跳过中间格。
-            if (i + 1 < len && IsSegmentClear(ws, in domain, anchor, refined, nowSec + anchorTime, nowSec + relT, cfg))
+            // 若 SIPP 在上一格插入了等待窗口，不得跨等待点做直线拉直，须先落位等待点再从 departT 出发校验。
+            if (departT > ws.CorridorArrivalTimes[i - 1] + 0.05f)
             {
-                if (i == len - 1)
-                    ws.Waypoints[wpCount++] = refined;
+                if (hasLastClear)
+                {
+                    ws.Waypoints[wpCount++] = lastClearPt;
+                    anchor = lastClearPt;
+                    hasLastClear = false;
+                    if (wpCount >= SolverWorkspace.MaxWaypoints)
+                        break;
+                }
+                anchorTime = departT;
+            }
+
+            // 检查是否可通过直线切线跳过中间格，并记录最近可达拐点供拐弯处拉直使用。
+            if (IsSegmentClear(ws, in domain, anchor, candidate, nowSec + anchorTime, nowSec + relT, cfg))
+            {
+                lastClearPt = candidate;
+                lastClearRelT = relT;
+                hasLastClear = true;
+                if (isLast)
+                {
+                    ws.Waypoints[wpCount++] = candidate;
+                    anchor = candidate;
+                    anchorTime = relT;
+                    hasLastClear = false;
+                }
                 continue;
             }
 
-            if (!IsSegmentClear(ws, in domain, anchor, refined, nowSec + anchorTime, nowSec + relT, cfg))
+            if (hasLastClear)
             {
-                failedNarrowGap = true;
-                failFromCell = ws.CorridorCells[i - 1];
-                failToCell = ws.CorridorCells[i];
-                return 0;
+                ws.Waypoints[wpCount++] = lastClearPt;
+                anchor = lastClearPt;
+                anchorTime = lastClearRelT;
+                hasLastClear = false;
+
+                if (wpCount >= SolverWorkspace.MaxWaypoints)
+                    break;
+
+                if (IsSegmentClear(ws, in domain, anchor, candidate, nowSec + anchorTime, nowSec + relT, cfg))
+                {
+                    lastClearPt = candidate;
+                    lastClearRelT = relT;
+                    hasLastClear = true;
+                    if (isLast)
+                    {
+                        ws.Waypoints[wpCount++] = candidate;
+                        hasLastClear = false;
+                    }
+                    continue;
+                }
             }
 
-            ws.Waypoints[wpCount++] = refined;
-            anchor = refined;
-            anchorTime = relT;
+            // 终点经梯度精修后若被窄缝阻挡，回退至未精修的走廊终点格心，避免精修破坏可行 SIPP 走廊。
+            if (isLast && candidate != pt && IsSegmentClear(ws, in domain, anchor, pt, nowSec + anchorTime, nowSec + relT, cfg))
+            {
+                ws.Waypoints[wpCount++] = pt;
+                hasLastClear = false;
+                continue;
+            }
+
+            failedNarrowGap = true;
+            failFromCell = ws.CorridorCells[i - 1];
+            failToCell = ws.CorridorCells[i];
+            return 0;
         }
 
         if (wpCount == 0 && len > 0)
@@ -86,6 +141,7 @@ internal static class AnalyticRefiner
             ? MathF.Max(evalTimeSec + MathF.Max(0.1f, cfg.TerminalDwellSec), earliestThreatSec + 0.1f)
             : evalTimeSec + MathF.Max(0.1f, cfg.TerminalDwellSec);
         var pushMargin = cfg.SafetyMarginYalms + MathF.Max(0f, cfg.ArrivalDeadbandYalms) + 0.05f;
+        var minAcceptSdf = MathF.Max(0f, cfg.ArrivalDeadbandYalms) + 0.05f;
         const float step = 0.25f;
 
         for (var iter = 0; iter < 6; iter++)
@@ -94,7 +150,7 @@ internal static class AnalyticRefiner
             if (grad.LengthSquared() > 1e-6f)
             {
                 var next = domain.ClampWalkable(p - (Vector2.Normalize(grad) * (step * (1f - (iter * 0.1f)))), evalTimeSec);
-                if (EvaluateMinSdfWithDynamicSweep(ws, next, evalTimeSec, horizonEndSec, cfg) >= 0f)
+                if (EvaluateMinSdfWithDynamicSweep(ws, next, evalTimeSec, horizonEndSec, cfg) >= minAcceptSdf)
                     p = next;
             }
 

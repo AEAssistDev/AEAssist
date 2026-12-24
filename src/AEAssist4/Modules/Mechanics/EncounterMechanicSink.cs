@@ -28,6 +28,8 @@ public sealed class EncounterMechanicSink : IMechanicSink
 {
     /// <summary>Maximum knockback specs retained per frame.</summary>
     public const int MaxKnockbacks = 8;
+    /// <summary>Maximum gaze specs retained per frame.</summary>
+    public const int MaxGazes = 8;
     /// <summary>Maximum engine-owned action IDs tracked for per-ID Layer A suppression.</summary>
     public const int MaxEngineOwnedActionIds = 32;
     /// <summary>Maximum coupled bands retained per frame.</summary>
@@ -47,21 +49,25 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private readonly RadarMarkerSpec[] _radarMarkers = new RadarMarkerSpec[32];
     private readonly SlotAssignmentSpec[] _slotAssignments = new SlotAssignmentSpec[8];
     private readonly KinematicsSpec[] _knockbacks = new KinematicsSpec[MaxKnockbacks];
+    private readonly KinematicsSpec[] _gazes = new KinematicsSpec[MaxGazes];
     private readonly CoupledBandSpec[] _coupledBands = new CoupledBandSpec[MaxCoupledBands];
     private readonly CloneProjectionSpec[] _cloneProjections = new CloneProjectionSpec[MaxCloneProjections];
     private readonly DebuffWaveSpec[] _debuffWaves = new DebuffWaveSpec[MaxDebuffWaves];
     private readonly TrailingWaveSpec[] _trailingWaves = new TrailingWaveSpec[MaxTrailingWaves];
     private readonly uint[] _engineOwnedActionIds = new uint[MaxEngineOwnedActionIds];
+    private readonly uint[] _engineOwnedHeadmarkerIds = new uint[MaxEngineOwnedActionIds];
     private BranchSafeRegionBuffer8 _branchRegions;
     private int _hazardCount;
     private int _radarMarkerCount;
     private int _slotAssignmentCount;
     private int _knockbackCount;
+    private int _gazeCount;
     private int _coupledBandCount;
     private int _cloneProjectionCount;
     private int _debuffWaveCount;
     private int _trailingWaveCount;
     private int _engineOwnedActionIdCount;
+    private int _engineOwnedHeadmarkerIdCount;
     private HazardSourceKind _activeSource = HazardSourceKind.Declarative;
 
     /// <summary>Current frame hazards emitted by the encounter engine/script.</summary>
@@ -79,6 +85,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <summary>Active knockback specs emitted this frame.</summary>
     public ReadOnlySpan<KinematicsSpec> Knockbacks => _knockbacks.AsSpan(0, _knockbackCount);
 
+    /// <summary>Active gaze specs emitted this frame.</summary>
+    public ReadOnlySpan<KinematicsSpec> Gazes => _gazes.AsSpan(0, _gazeCount);
+
     /// <summary>Active coupled band specs emitted this frame.</summary>
     public ReadOnlySpan<CoupledBandSpec> CoupledBands => _coupledBands.AsSpan(0, _coupledBandCount);
 
@@ -93,6 +102,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
 
     /// <summary>Fixed-capacity table of engine-owned ActionIds used for per-ID Layer A suppression.</summary>
     public ReadOnlySpan<uint> EngineOwnedActionIds => _engineOwnedActionIds.AsSpan(0, _engineOwnedActionIdCount);
+
+    /// <summary>Fixed-capacity table of engine-owned Headmarker IDs used for Layer A generic headmarker suppression.</summary>
+    public ReadOnlySpan<uint> EngineOwnedHeadmarkerIds => _engineOwnedHeadmarkerIds.AsSpan(0, _engineOwnedHeadmarkerIdCount);
 
     /// <summary>Active stochastic branch safe regions (fixed length 8).</summary>
     public ReadOnlySpan<BranchSafeRegion> BranchRegions => _branchRegions;
@@ -198,7 +210,26 @@ public sealed class EncounterMechanicSink : IMechanicSink
     }
 
     /// <summary>Clears all registered encounter-owned ActionIds.</summary>
-    public void ClearEngineOwnedActionIds() => _engineOwnedActionIdCount = 0;
+    public void ClearEngineOwnedActionIds()
+    {
+        _engineOwnedActionIdCount = 0;
+        _engineOwnedHeadmarkerIdCount = 0;
+    }
+
+    /// <summary>Registers a non-zero encounter-owned Headmarker ID for generic headmarker suppression.</summary>
+    public void RegisterEngineOwnedHeadmarkerId(uint headmarkerId)
+    {
+        if (headmarkerId == 0u || _engineOwnedHeadmarkerIdCount >= _engineOwnedHeadmarkerIds.Length)
+            return;
+
+        for (var i = 0; i < _engineOwnedHeadmarkerIdCount; i++)
+        {
+            if (_engineOwnedHeadmarkerIds[i] == headmarkerId)
+                return;
+        }
+
+        _engineOwnedHeadmarkerIds[_engineOwnedHeadmarkerIdCount++] = headmarkerId;
+    }
 
     /// <summary>Stores a safe region descriptor for a stochastic branch (0..7).</summary>
     public void SubmitBranchSafeRegion(in BranchSafeRegion region)
@@ -216,11 +247,13 @@ public sealed class EncounterMechanicSink : IMechanicSink
         _radarMarkerCount = 0;
         _slotAssignmentCount = 0;
         _knockbackCount = 0;
+        _gazeCount = 0;
         _coupledBandCount = 0;
         _cloneProjectionCount = 0;
         _debuffWaveCount = 0;
         _trailingWaveCount = 0;
         _engineOwnedActionIdCount = 0;
+        _engineOwnedHeadmarkerIdCount = 0;
         _branchRegions = default;
         ActiveBranchMask = 0;
         ResolvedBranchId = 0;
@@ -538,8 +571,8 @@ public sealed class EncounterMechanicSink : IMechanicSink
             case KinematicsKind.Gaze:
                 ForbiddenDirectionsActive = true;
                 SuppressTargetFacingActions = true;
-                if (float.IsFinite(shifted.DirectionRad))
-                    LockedFacingRad = shifted.DirectionRad + MathF.PI;
+                if (_gazeCount < _gazes.Length)
+                    _gazes[_gazeCount++] = shifted;
                 break;
             case KinematicsKind.ForcedMarch:
                 if (float.IsFinite(shifted.DirectionRad))

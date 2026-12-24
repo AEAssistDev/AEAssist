@@ -21,6 +21,7 @@ internal sealed class DutyFlowModule : IModule
 {
     private const float FoodComboWidth = 320f;
     private const float SelectorComboWidth = 340f;
+    private const float RunCountInputWidth = 84f;
     private const float FoodIconSize = 24f;
     private const long FoodRefreshIntervalMs = 2_000;
 
@@ -262,10 +263,13 @@ internal sealed class DutyFlowModule : IModule
                 UiText.Wrapped(mismatchWarning);
 
             var runCount = runPlan.TargetRunCount;
-            if (UiInput.SliderInt(App.Loc("dutyflow.run_count"), ref runCount, 0, DutyRunPlan.MaxTargetRunCount)) // 运行次数（0 为一直运行）
+            using (UiLayout.WithItemWidth(RunCountInputWidth))
             {
-                runPlan.TargetRunCount = runCount;
-                _changed = true;
+                if (UiInput.DigitsInt(App.Loc("dutyflow.run_count"), ref runCount, 0, DutyRunPlan.MaxTargetRunCount)) // 运行次数（0 = 无限）
+                {
+                    runPlan.TargetRunCount = runCount;
+                    _changed = true;
+                }
             }
 
             using (UiLayout.WithItemWidth(FoodComboWidth))

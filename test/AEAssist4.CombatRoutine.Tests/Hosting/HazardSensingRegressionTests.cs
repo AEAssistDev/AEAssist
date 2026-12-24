@@ -215,16 +215,28 @@ public sealed class HazardSensingRegressionTests
         Assert.Equal(1, output.ResolvedHazardCount);
         Assert.Equal(HazardCertainty.DeterministicStatic, resolved[0].Certainty);
 
-        // Contrast: a cast targeting an actual party ally MUST remain AllyOwnedDynamic.
-        var allyTargetedCast = helper with
+        // Contrast 1: a static boss cone targeting a party ally remains DeterministicStatic (never shifted by ally kinematics).
+        var allyTargetedCone = helper with
         {
             CastTargetObjectId = PartyAllyId,
             CurrentTargetObjectId = PartyAllyId
         };
-        var allyFrame = frame with { Entities = new[] { allyTargetedCast } };
-        var allyCount = sensor.SenseHazards(in allyFrame, sensed, nowSec: 50.935f);
+        var allyConeFrame = frame with { Entities = new[] { allyTargetedCone } };
+        var allyConeCount = sensor.SenseHazards(in allyConeFrame, sensed, nowSec: 50.935f);
 
-        Assert.Equal(1, allyCount);
+        Assert.Equal(1, allyConeCount);
+        Assert.Equal(HazardCertainty.DeterministicStatic, sensed[0].Certainty);
+
+        // Contrast 2: a target-centered circle (CastType=2, Range>0) targeting an actual party ally MUST remain AllyOwnedDynamic.
+        const uint AllySpreadActionId = 37921u;
+        var spreadSensor = new AutoHazardSensor(new StubActionGeometryData(
+            AllySpreadActionId,
+            new ActionGeometryInfo(CastType: 2, EffectRange: 5, XAxisModifier: 0, Range: 30, TargetArea: false)));
+        var allyTargetedSpread = allyTargetedCone with { CastActionId = AllySpreadActionId };
+        var allySpreadFrame = frame with { Entities = new[] { allyTargetedSpread } };
+        var allySpreadCount = spreadSensor.SenseHazards(in allySpreadFrame, sensed, nowSec: 50.935f);
+
+        Assert.Equal(1, allySpreadCount);
         Assert.Equal(HazardCertainty.AllyOwnedDynamic, sensed[0].Certainty);
     }
 

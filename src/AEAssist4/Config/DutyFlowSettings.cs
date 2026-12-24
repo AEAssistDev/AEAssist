@@ -145,7 +145,7 @@ public sealed class DutyRunPlan
             LevelBandRules[i].Normalize();
         }
 
-        TargetRunCount = Math.Max(0, TargetRunCount);
+        TargetRunCount = Math.Clamp(TargetRunCount, 0, MaxTargetRunCount);
         RepairThresholdPercent = Math.Clamp(RepairThresholdPercent, 1, 99);
         NpcRepairSearchRangeYalms = float.IsFinite(NpcRepairSearchRangeYalms)
             ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 60f)

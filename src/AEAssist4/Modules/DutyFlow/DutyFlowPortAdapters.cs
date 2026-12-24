@@ -28,6 +28,8 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
     private readonly IClock? _clock;
     private Action<bool>? _onSuspendAutoTargetChanged;
     private bool _dialogAnswered;
+    private ulong _dialogIgnoredForObjectId;
+    private int _lastObservedNodeIndex = -1;
 
     /// <summary>Constructs the host duty-flow port.</summary>
     public HostDutyFlowPort(
@@ -64,8 +66,14 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
         if (gameObjectId == 0)
             return Record("TryInteract", DutyFlowPortResult.Failed("InvalidGameObjectId"), gameObjectId, dataId);
 
-        _dialog.IgnoreOpenDialogs();
-        _dialogAnswered = false;
+        // 仅在首次与该物件交互时屏蔽交互前已存在的无关确认框；后续重试绝不再次屏蔽，避免拉黑正在弹出的目标确认框。
+        if (gameObjectId != _dialogIgnoredForObjectId)
+        {
+            _dialog.IgnoreOpenDialogs();
+            _dialogIgnoredForObjectId = gameObjectId;
+            _dialogAnswered = false;
+        }
+
         var res = _worldInteraction.TryInteract(gameObjectId, checkLineOfSight: true)
             ? DutyFlowPortResult.Succeeded
             : DutyFlowPortResult.Waiting("InteractRetry");
@@ -122,6 +130,13 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
     /// <inheritdoc />
     public void OnNodeChanged(int nodeIndex, string nodeId, DutyFlowNodeKind kind, DutyFlowState state)
     {
+        if (nodeIndex != _lastObservedNodeIndex || state is DutyFlowState.Idle or DutyFlowState.Completed or DutyFlowState.Failed)
+        {
+            _lastObservedNodeIndex = nodeIndex;
+            _dialogIgnoredForObjectId = 0UL;
+            _dialogAnswered = false;
+        }
+
         // 脱战跑图/交互/转场同样写入内存环形缓冲与运行日志，避免仅战斗内落盘的 CombatLog 丢失节点记录。
         _trace?.Push(
             NowSec(),
