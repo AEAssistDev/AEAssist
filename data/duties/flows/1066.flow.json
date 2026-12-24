@@ -149,7 +149,7 @@
       },
       "toleranceYalms": 3,
       "bossKey": "d_r2d2_1066_b1",
-      "primaryBossDataId": 0,
+      "primaryBossDataId": 4177,
       "arenaBounds": {
         "shape": "Circle",
         "center": {
@@ -313,7 +313,7 @@
       },
       "toleranceYalms": 3,
       "bossKey": "d_r2d2_1066_b2",
-      "primaryBossDataId": 0,
+      "primaryBossDataId": 4180,
       "arenaBounds": {
         "shape": "Circle",
         "center": {
@@ -349,21 +349,6 @@
       "toleranceYalms": 2.5,
       "waypoints": [
         {
-          "x": -39.857,
-          "y": 0,
-          "z": 72.637
-        },
-        {
-          "x": -58.927,
-          "y": 0,
-          "z": 73.295
-        },
-        {
-          "x": -59.803,
-          "y": 0,
-          "z": 63.505
-        },
-        {
           "x": -65.8,
           "y": 0,
           "z": 33.357
@@ -382,7 +367,7 @@
       "kind": "PullAnchor",
       "position": {
         "x": -116.48,
-        "y": -0,
+        "y": 0,
         "z": -0.144
       },
       "toleranceYalms": 2.5,
@@ -394,7 +379,7 @@
       "kind": "Transition",
       "position": {
         "x": -116.48,
-        "y": -0,
+        "y": 0,
         "z": -0.144
       },
       "toleranceYalms": 2.5,
@@ -459,7 +444,7 @@
       },
       "toleranceYalms": 3,
       "bossKey": "d_r2d2_1066_b3",
-      "primaryBossDataId": 0,
+      "primaryBossDataId": 4182,
       "arenaBounds": {
         "shape": "Rect",
         "center": {
