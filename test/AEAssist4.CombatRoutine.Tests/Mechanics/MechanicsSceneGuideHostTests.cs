@@ -259,7 +259,12 @@ public sealed class MechanicsSceneGuideHostTests
             Flags = TrajectorySegmentFlags.IsFutureLookahead | TrajectorySegmentFlags.IsTerminalOfStage
         };
 
-        var guard = new RealtimeGuardDecision { Reason = RealtimeGuardReason.TrackingCommittedPlan };
+        var guard = new RealtimeGuardDecision
+        {
+            Reason = RealtimeGuardReason.TrackingCommittedPlan,
+            NeedsMove = true,
+            TargetPointXZ = new Vector2(3f, 2f)
+        };
         var freePlayer = SolverPlayerState.Standing(Vector2.Zero);
 
         var res = MechanicsSolveDispatcher.BuildResultFromPlan(plan, in guard, in freePlayer, nowSec: 10.1f);

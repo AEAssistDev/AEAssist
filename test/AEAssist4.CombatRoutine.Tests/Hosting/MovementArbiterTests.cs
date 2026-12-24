@@ -301,7 +301,8 @@ public sealed class MovementArbiterTests
         Assert.False(ctrl.IsDegradedMode);
         Assert.False(decision.LocalMovementActive);
         Assert.False(movement.IsOverrideActive);
-        Assert.True(MovementService.IsMacroMovementBlockedBy(arbiter, ctrl));
+        Assert.False(MovementService.IsMacroMovementBlockedBy(arbiter, ctrl));
+        Assert.Equal(MovementMacroBlockKind.NavexWaitingForNavigation, arbiter.MacroBlockKind);
         Assert.Equal(0, navigation.PlanCreateCount);
 
         // Navex 进程恢复但导航网格尚未就绪：继续等待，不提前直线移动。

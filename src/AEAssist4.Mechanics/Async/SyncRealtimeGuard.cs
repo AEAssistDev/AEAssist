@@ -19,7 +19,9 @@ public enum RealtimeGuardReason : byte
     /// <summary>突发危险回退。</summary>
     ImminentHazardReflexFallback = 5,
     /// <summary>轻超时拼接超差。</summary>
-    LateCommitMismatch = 6
+    LateCommitMismatch = 6,
+    /// <summary>已承诺轨迹自然执行完成且当前安全（无需回退同步重解）。</summary>
+    CompletedSafe = 7
 }
 
 /// <summary>同步实时护栏单帧输入。</summary>
@@ -103,8 +105,12 @@ public sealed class SyncRealtimeGuard
     public const float MaxTrackingDeviationYalms = 0.60f;
     /// <summary>最大允许方案陈旧度（毫秒）。</summary>
     public const long MaxAllowedStalenessMs = 150L;
-    /// <summary>轻超时最大允许拼接误差（yalms）。</summary>
+    /// <summary>轻超时最大允许点距拼接误差（yalms）。</summary>
     public const float MaxLateCommitSpliceErrorYalms = 0.25f;
+    /// <summary>轻超时新计划首段折线最大允许垂距拼接误差（yalms）。</summary>
+    public const float MaxLateCommitSpliceLineDeviationYalms = 0.45f;
+    /// <summary>轨迹自然完成后的安全驻留宽限窗口（秒），避免结束后立即跌落同步回退。</summary>
+    public const float CompletedPlanGraceSec = 0.50f;
     /// <summary>突发危险前瞻窗口（秒）。</summary>
     public const float ImminentHazardHorizonSec = 0.30f;
 
@@ -163,23 +169,26 @@ public sealed class SyncRealtimeGuard
             out var gazeFacing);
 
         var stillness = input.StillnessWindow.IsActive ? input.StillnessWindow : (_hasActivePlan ? _activePlan.StillnessWindow : default);
-        if (stillness.IsActive && input.NowSec >= stillness.StartSec - input.LatencyBudget.ComputeStillnessPreCutSec() &&
-            !input.LatencyBudget.ShouldReleaseStillness(stillness.StatusRemovedOrResolved, input.NowSec, stillness.ScheduledEndSec))
+        var latencyBudget = input.LatencyBudget;
+        if (stillness.IsEnforcedAt(input.NowSec, in latencyBudget))
         {
+            var effectiveMode = stillness.Mode != WorldSpecialMode.None ? stillness.Mode : WorldSpecialMode.Pyretic;
+            var suppressActions = effectiveMode != WorldSpecialMode.NoMovement;
             return new RealtimeGuardDecision
             {
                 Reason = RealtimeGuardReason.StillnessEmergencyStop, NeedsMove = false,
                 TargetPointXZ = input.SelfPositionXZ, HasFacingLock = gazeActive, LockedFacingRad = gazeActive ? gazeFacing : input.SelfFacingRad,
-                SuppressActions = true, SuppressTargetFacingActions = gazeActive, ForceCancelCast = input.IsCasting,
-                StopAutoAttack = true, ImminentSpecialMode = stillness.Mode != WorldSpecialMode.None ? stillness.Mode : WorldSpecialMode.Pyretic
+                SuppressActions = suppressActions, SuppressTargetFacingActions = gazeActive, ForceCancelCast = input.IsCasting && suppressActions,
+                StopAutoAttack = suppressActions, ImminentSpecialMode = effectiveMode
             };
         }
 
+        var walkableDomain = input.WalkableDomain;
+        var traversalState = input.TraversalState;
         var lateMismatch = false;
         if (_hasPendingPlan && input.NowSec + 1e-4f >= _pendingPlan.CommitAtSec)
         {
-            if (_pendingPlan.EvaluateAt(input.NowSec, out var pendingSample) &&
-                Vector2.Distance(input.SelfPositionXZ, pendingSample.PositionXZ) <= MaxLateCommitSpliceErrorYalms)
+            if (IsLateCommitSpliceCompatible(_pendingPlan, input.NowSec, input.SelfPositionXZ, in walkableDomain, frameHazards, in latencyBudget, in traversalState))
             {
                 (_activePlan, _pendingPlan) = (_pendingPlan, _activePlan);
                 _hasActivePlan = true; _pendingPlan.Clear(); _hasPendingPlan = false;
@@ -187,16 +196,44 @@ public sealed class SyncRealtimeGuard
             else { _pendingPlan.Clear(); _hasPendingPlan = false; lateMismatch = true; }
         }
 
-        var traversalState = input.TraversalState;
         var selfUnsafe = !traversalState.IsAirborneOrLocked
             && HasImminentHazardViolation(frameHazards, input.SelfPositionXZ, input.NowSec, input.LatencyBudget, in traversalState);
+        var arrivalDeadband = input.SolverConfig is { ArrivalDeadbandYalms: > 0.05f } cfgDeadband
+            ? cfgDeadband.ArrivalDeadbandYalms
+            : 0.25f;
+        var effectiveSafetyMargin = input.SolverConfig is { SafetyMarginYalms: > 0f } cfgMargin
+            ? cfgMargin.SafetyMarginYalms
+            : input.LatencyBudget.SpatialMarginYalms;
+
         if (_hasActivePlan && input.NowSec > _activePlan.EndSec)
         {
+            var withinGrace = (input.NowSec - _activePlan.EndSec) <= CompletedPlanGraceSec;
+            if (withinGrace
+                && !selfUnsafe
+                && !lateMismatch
+                && Vector2.Distance(input.SelfPositionXZ, _activePlan.TargetPointXZ) <= arrivalDeadband + 0.05f
+                && IsPositionSafeForCompletion(frameHazards, input.SelfPositionXZ, input.NowSec, effectiveSafetyMargin, in traversalState)
+                && input.Goal.IsSatisfiedAt(input.SelfPositionXZ))
+            {
+                return new RealtimeGuardDecision
+                {
+                    Reason = RealtimeGuardReason.CompletedSafe,
+                    NeedsMove = false,
+                    TargetPointXZ = input.SelfPositionXZ,
+                    DesiredVelocityXZ = Vector2.Zero,
+                    HasFacingLock = gazeActive,
+                    LockedFacingRad = gazeActive ? gazeFacing : input.SelfFacingRad,
+                    SuppressTargetFacingActions = gazeActive,
+                    StopAutoAttack = gazeActive,
+                    WantAntiKnockback = _activePlan.WantAntiKnockback
+                };
+            }
+
             _activePlan.Clear();
             _hasActivePlan = false;
         }
 
-        if (!_hasActivePlan || !_activePlan.EvaluateAt(input.NowSec, out var sample))
+        if (!_hasActivePlan || !_activePlan.EvaluateAt(input.NowSec, input.SelfPositionXZ, out var sample, MaxTrackingDeviationYalms))
         {
             if (input.TraversalState.IsAirborneOrLocked)
             {
@@ -259,22 +296,31 @@ public sealed class SyncRealtimeGuard
         }
 
         var stalenessMs = Math.Max(0L, input.SampledAtMs - _activePlan.InputSampledAtMs);
-        var err = Vector2.Distance(input.SelfPositionXZ, sample.PositionXZ);
+        var err = ComputeTrackingDeviation(_activePlan, in sample, input.SelfPositionXZ);
         if (stalenessMs > MaxAllowedStalenessMs)
+        {
+            _activePlan.Clear();
+            _hasActivePlan = false;
             return BuildReflex(in input, frameHazards, RealtimeGuardReason.PlanStaleFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
+        }
         if (err > MaxTrackingDeviationYalms)
+        {
+            _activePlan.Clear();
+            _hasActivePlan = false;
             return BuildReflex(in input, frameHazards, RealtimeGuardReason.TrackingDeviationFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
+        }
         if (selfUnsafe)
             return BuildReflex(in input, frameHazards, RealtimeGuardReason.ImminentHazardReflexFallback, gazeActive, gazeFacing, input.TurretModeEnabled);
 
-        var activeSegMove = !sample.IsWaiting && sample.MoveMode != TrajectoryMoveMode.Stop;
+        var activeSegMove = !sample.IsWaiting && !sample.IsCompleted && sample.MoveMode != TrajectoryMoveMode.Stop;
         var lookaheadTargetXZ = sample.SegmentEndXZ;
         var stage0Count = _activePlan.GetStage0SegmentCount();
+        var activeSegIndex = sample.ActiveSegmentIndex;
         if (activeSegMove
-            && sample.ActiveSegmentIndex + 1 < stage0Count
+            && activeSegIndex + 1 < stage0Count
             && Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ) <= 0.25f)
         {
-            ref readonly var nextSeg = ref _activePlan.Segments[sample.ActiveSegmentIndex + 1];
+            ref readonly var nextSeg = ref _activePlan.Segments[activeSegIndex + 1];
             if (nextSeg.MoveMode is not (TrajectoryMoveMode.Wait
                 or TrajectoryMoveMode.Stop
                 or TrajectoryMoveMode.Knockback
@@ -284,11 +330,23 @@ public sealed class SyncRealtimeGuard
                 or TrajectoryMoveMode.DutyAction
                 or TrajectoryMoveMode.StateZone)
                 && (nextSeg.Flags & (TrajectorySegmentFlags.IsFutureLookahead | TrajectorySegmentFlags.IsPreviewOnly)) == 0)
+            {
+                activeSegIndex++;
                 lookaheadTargetXZ = nextSeg.EndXZ;
+            }
         }
 
+        // 若当前已处于最终可执行段且落入终点死区、原地安全并满足目标，立即停步避免多余抖动。
+        var isFinalStage0Seg = stage0Count == 0 || activeSegIndex >= stage0Count - 1;
+        var distToTarget = Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ);
+        var withinFinalSafeDeadband = isFinalStage0Seg
+            && distToTarget <= arrivalDeadband
+            && IsPositionSafeForCompletion(frameHazards, input.SelfPositionXZ, input.NowSec, effectiveSafetyMargin, in traversalState)
+            && input.Goal.IsSatisfiedAt(input.SelfPositionXZ);
+
         var needsMove = activeSegMove
-            && (_activePlan.NeedsMove || Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ) > 0.25f);
+            && !withinFinalSafeDeadband
+            && (_activePlan.NeedsMove || distToTarget > arrivalDeadband);
         return new RealtimeGuardDecision
         {
             Reason = RealtimeGuardReason.TrackingCommittedPlan, NeedsMove = needsMove,
@@ -422,6 +480,99 @@ public sealed class SyncRealtimeGuard
         var effectiveSpeed = speed > 0.1f ? speed : 6.0f;
         var cushion = budget.ComputeExitMarginSec(true);
         return (dist / effectiveSpeed) + cushion <= earliestThreat - nowSec;
+    }
+
+    private static bool IsLateCommitSpliceCompatible(
+        CommittedTrajectoryPlan pending,
+        float nowSec,
+        Vector2 selfPosXZ,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> frameHazards,
+        in LatencyBudgetModel budget,
+        in TraversalStateSnapshot traversalState)
+    {
+        if (!pending.EvaluateAt(nowSec, selfPosXZ, out var pendingSample, MaxTrackingDeviationYalms))
+            return false;
+
+        // 快速路径：与时间插值点严格在刚性 0.25y 容差内。
+        if (Vector2.Distance(selfPosXZ, pendingSample.PositionXZ) <= MaxLateCommitSpliceErrorYalms)
+            return true;
+
+        // 放宽刚性点距误杀：对于可跑动首段，校验点到首段折线的垂距与直达可行性。
+        var stage0Count = pending.GetStage0SegmentCount();
+        if (stage0Count <= 0
+            || pendingSample.IsWaiting
+            || pendingSample.IsCompleted
+            || pendingSample.MoveMode is not (TrajectoryMoveMode.Run or TrajectoryMoveMode.Slidecast or TrajectoryMoveMode.ForcedMarch))
+        {
+            return false;
+        }
+
+        var segIdx = Math.Clamp(pendingSample.ActiveSegmentIndex, 0, stage0Count - 1);
+        ref readonly var seg = ref pending.Segments[segIdx];
+        var distToSegSq = CommittedTrajectoryPlan.DistanceSquaredPointToSegment(selfPosXZ, seg.StartXZ, seg.EndXZ);
+        if (distToSegSq > MaxLateCommitSpliceLineDeviationYalms * MaxLateCommitSpliceLineDeviationYalms)
+            return false;
+
+        // 限制纵向漂移在最大追踪偏差内，防止拼接完全过时的旧轨迹。
+        if (Vector2.Distance(selfPosXZ, pendingSample.PositionXZ) > MaxTrackingDeviationYalms)
+            return false;
+
+        // 校验当前位置与指向段终点中点的可行走性与瞬时安全可达性。
+        var mid = (selfPosXZ + seg.EndXZ) * 0.5f;
+        if (!domain.Arena.IsUnbounded && (!domain.ContainsWalkable(selfPosXZ, nowSec) || !domain.ContainsWalkable(mid, nowSec)))
+            return false;
+        if (!traversalState.IsAirborneOrLocked && HasImminentHazardViolation(frameHazards, mid, nowSec, in budget, in traversalState))
+            return false;
+
+        return true;
+    }
+
+    private static float ComputeTrackingDeviation(
+        CommittedTrajectoryPlan plan,
+        in TrajectorySample sample,
+        Vector2 selfPosXZ)
+    {
+        var pointErr = Vector2.Distance(selfPosXZ, sample.PositionXZ);
+        if (pointErr <= MaxTrackingDeviationYalms)
+            return pointErr;
+
+        // 玩家在规划折线上略微超前（例如疾跑或起步更快）时，按当前段的垂距与端点距离放行，避免误熔断。
+        var stage0Count = plan.GetStage0SegmentCount();
+        if (sample.IsWaiting
+            || sample.IsCompleted
+            || (uint)sample.ActiveSegmentIndex >= (uint)stage0Count
+            || sample.MoveMode is not (TrajectoryMoveMode.Run or TrajectoryMoveMode.Slidecast or TrajectoryMoveMode.ForcedMarch))
+        {
+            return pointErr;
+        }
+
+        ref readonly var seg = ref plan.Segments[sample.ActiveSegmentIndex];
+        var lineErr = MathF.Sqrt(CommittedTrajectoryPlan.DistanceSquaredPointToSegment(selfPosXZ, seg.StartXZ, seg.EndXZ));
+        // 若仍在折线廊道内且沿前进方向超前（未落后于起点），采用折线垂距判定。
+        var segVec = seg.EndXZ - seg.StartXZ;
+        if (segVec.LengthSquared() > 1e-6f && Vector2.Dot(selfPosXZ - sample.PositionXZ, segVec) >= 0f)
+            return lineErr;
+
+        return pointErr;
+    }
+
+    private static bool IsPositionSafeForCompletion(
+        ReadOnlySpan<HazardPrimitive> hazards,
+        Vector2 pos,
+        float nowSec,
+        float safetyMargin,
+        in TraversalStateSnapshot traversalState)
+    {
+        for (var i = 0; i < hazards.Length; i++)
+        {
+            if (!HybridAvoidanceSolver.TryFilterHazardForState(in hazards[i], nowSec, in traversalState, out var h))
+                continue;
+            var evalSec = MathF.Max(nowSec, h.StartSec);
+            if (h.SignedDistanceAt(pos, evalSec) < safetyMargin)
+                return false;
+        }
+        return true;
     }
 
     private static bool HasImminentHazardViolation(

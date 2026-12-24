@@ -67,6 +67,7 @@ public sealed class EncounterHost : IDisposable
     private DeclarativeEncounterEngine? _activeDeclarative;
     private EncounterScriptLoadResult? _activeScriptResult;
     private DutyStrategyCatalog _activeStrategies = DutyStrategyCatalog.Empty;
+    private DutyStrategyRuntime _activeStrategyRuntime = DutyStrategyRuntime.Default;
     private long _prewarmGeneration;
     private uint _prewarmingTerritoryId;
     private Task? _prewarmTask;
@@ -111,6 +112,9 @@ public sealed class EncounterHost : IDisposable
 
     /// <summary>Available strategy catalog for the currently active duty.</summary>
     public DutyStrategyCatalog ActiveStrategies => _activeStrategies;
+
+    /// <summary>当前生效攻略的预烘焙只读运行态（热路径零分配，供槽位分配器直接消费）。</summary>
+    public DutyStrategyRuntime ActiveStrategyRuntime => _activeStrategyRuntime;
 
     /// <summary>Private per-run encounter state (never shared globally).</summary>
     public EncounterRunState RunState => _runState;
@@ -206,6 +210,7 @@ public sealed class EncounterHost : IDisposable
         _activeDutyKey = null;
         _activeStrategyId = string.Empty;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _activeStrategyRuntime = DutyStrategyRuntime.Default;
         _lastEncounterTimeOffsetSec = 0f;
         return report;
     }
@@ -353,6 +358,7 @@ public sealed class EncounterHost : IDisposable
     {
         var selection = _configuration.Mechanics.GetEffectiveSelection(_activeDutyKey);
         _activeStrategyId = selection.StrategyId;
+        _activeStrategyRuntime = _activeStrategies.CreateRuntime(selection);
         _activeDeclarative?.SetActiveStrategy(selection.StrategyId);
         _activeScriptResult?.Script?.ApplyStrategy(selection);
     }
@@ -372,6 +378,7 @@ public sealed class EncounterHost : IDisposable
         _activeStrategyId = string.Empty;
         _activeDeclarative = null;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _activeStrategyRuntime = DutyStrategyRuntime.Default;
         _lastEncounterTimeOffsetSec = 0f;
         DisposeActiveScript();
         _worldTracker.Reset();
@@ -395,6 +402,7 @@ public sealed class EncounterHost : IDisposable
         _activeDutyKey = null;
         _activeDeclarative = null;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _activeStrategyRuntime = DutyStrategyRuntime.Default;
         _lastEncounterTimeOffsetSec = 0f;
         DisposeActiveScript();
         _worldTracker.Reset();
@@ -408,6 +416,7 @@ public sealed class EncounterHost : IDisposable
 
         var selection = _configuration.Mechanics.GetEffectiveSelection(bundle.DutyKey);
         _activeStrategyId = selection.StrategyId;
+        _activeStrategyRuntime = _activeStrategies.CreateRuntime(selection);
         if (bundle.Mechanics is not null)
         {
             _activeDeclarative = new DeclarativeEncounterEngine(bundle.Mechanics);
