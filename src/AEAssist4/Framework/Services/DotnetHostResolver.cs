@@ -52,7 +52,8 @@ public static class DotnetHostResolver
         }
 
         // 2. 其次探测同目录原生 apphost 可执行文件（如 AEAssist4.Studio.exe）。
-        var apphostPath = Path.ChangeExtension(fullDll, OperatingSystem.IsWindows() ? ".exe" : string.Empty);
+        // Linux 下用 null 去除 .dll 扩展名；传 string.Empty 会得到带尾点的 "*.Studio."，导致 apphost 探测失败。
+        var apphostPath = Path.ChangeExtension(fullDll, OperatingSystem.IsWindows() ? ".exe" : null);
         if (!string.IsNullOrWhiteSpace(apphostPath)
             && !string.Equals(apphostPath, fullDll, StringComparison.OrdinalIgnoreCase)
             && fileExists(apphostPath))
