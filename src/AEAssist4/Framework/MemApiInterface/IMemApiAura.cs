@@ -1,7 +1,21 @@
 namespace AEAssist4.Framework.MemApi;
 
+/// <summary>玩家位移、跨区与占用状态位标志（零分配只读枚举，由 <see cref="IMemApiAura.ReadLocomotionFlags"/> 返回）。</summary>
+[Flags]
+public enum PlayerLocomotionFlags : byte
+{
+    /// <summary>无特殊位移或占用状态。</summary>
+    None = 0,
+    /// <summary>玩家处于跳跃或跳板腾空态（ConditionFlag.Jumping / Jumping61）。</summary>
+    IsJumping = 1 << 0,
+    /// <summary>玩家处于区域切换/读图态（ConditionFlag.BetweenAreas / BetweenAreas51）。</summary>
+    IsBetweenAreas = 1 << 1,
+    /// <summary>玩家被游戏事件、过场、骑乘等状态占用（对应 <see cref="IMemApiAura.IsPlayerOccupied"/>）。</summary>
+    IsOccupied = 1 << 2
+}
+
 // 战斗/区域状态 MemApi 接口。
-// 本接口仅暴露非帧内的全局环境标量（IsInCombat / IsBetweenAreas / IsPlayerOccupied）。
+// 本接口仅暴露非帧内的全局环境标量（IsInCombat / IsBetweenAreas / IsPlayerOccupied / ReadLocomotionFlags）。
 // 状态与 Aura 的详细查询统一走每帧的 StatusSnapshot 与 FrameQuery（见 MemApi/AGENTS.md 的"环境面"一节）。
 public interface IMemApiAura
 {
@@ -16,4 +30,6 @@ public interface IMemApiAura
     /// ——骑乘时用动作**会下坐骑**。</para>
     /// </summary>
     bool IsPlayerOccupied();
+    /// <summary>读取玩家当前的跳跃/读图/占用复合状态标志；来源不可用或未覆写时返回 <see cref="PlayerLocomotionFlags.None"/>。</summary>
+    PlayerLocomotionFlags ReadLocomotionFlags() => PlayerLocomotionFlags.None;
 }

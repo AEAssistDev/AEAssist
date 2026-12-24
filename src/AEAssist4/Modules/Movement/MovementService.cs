@@ -21,6 +21,12 @@ namespace AEAssist4.Movement;
 public sealed class MovementService : IFrameworkUpdate, IDisposable
 {
     private const long SlidecastWindowMaxMs = 450L;
+    private const float VerticalDiscontinuityThresholdYalms = 1.2f;
+    private const float HorizontalJumpFloorYalms = 3.5f;
+    private const float ConservativeMaxRunSpeedYalmsPerSec = 7.8f;
+    private const float LandingSettleDeltaYThresholdYalms = 0.05f;
+    private const int LandingSettleRequiredFrames = 3;
+    private const long LandingSettleHysteresisMs = 400L;
 
     private readonly Configuration _configuration;
     private readonly MovementArbiter _arbiter;
@@ -39,9 +45,18 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     private readonly IMemApiNavigation? _navigation;
     private readonly ICasterMoveCommitmentChannel? _moveCommitment;
     private readonly ICondition? _condition;
+    private readonly IMemApiAura? _auras;
     private readonly HazardPrimitive[] _hazardScratch = new HazardPrimitive[SolverWorkspace.MaxHazards];
     private bool _wasActive;
     private bool _wasControllingMovement;
+    private bool _hasLastPlayerPos;
+    private Vector3 _lastPlayerPos3D;
+    private long _lastSampleMs;
+    private bool _transitAirborneActive;
+    private int _landingSettleFrames;
+    private long _transitSettleUntilMs;
+    private bool _isInTransitLockout;
+    private long _lastTransitLandedAtMs;
     private bool _lastCpLoggedDutyActive;
     private bool _lastCpLoggedActive;
     private string _lastCpLoggedSkipReason = string.Empty;
@@ -66,7 +81,8 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         MechanicsCoordinator? mechanicsCoordinator = null,
         IMemApiNavigation? navigation = null,
         ICasterMoveCommitmentChannel? moveCommitment = null,
-        ICondition? condition = null)
+        ICondition? condition = null,
+        IMemApiAura? auras = null)
     {
         _configuration = configuration;
         _arbiter = arbiter;
@@ -85,6 +101,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _navigation = navigation;
         _moveCommitment = moveCommitment;
         _condition = condition;
+        _auras = auras;
     }
 
     /// <inheritdoc />
@@ -99,6 +116,12 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     /// <summary>当前宏观导航控制器状态。</summary>
     public MacroNavigationStatus MacroStatus => _macroController.Status;
 
+    /// <summary>当前是否处于跳板滞空/跨区转场及其落地稳定锁定期。</summary>
+    public bool IsInTransitLockout => _isInTransitLockout;
+
+    /// <summary>最近一次跳板/转场落地稳定完成时的单调时间戳（毫秒；未发生时为 0）。</summary>
+    public long LastTransitLandedAtMs => _lastTransitLandedAtMs;
+
     /// <summary>宏观寻路当前是否被手动输入、微观避险、战斗走位、读条保护或 Navex 异步规划阻塞/抢占。</summary>
     public bool IsMacroMovementBlocked => IsMacroMovementBlockedBy(_arbiter, _macroController);
 
@@ -111,6 +134,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
                 return true;
 
             if (arbiter.Owner is MovementOwner.UserManualOverride
+                or MovementOwner.TransitLockout
                 or MovementOwner.MicroSolver
                 or MovementOwner.CombatPositioning)
             {
@@ -119,6 +143,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
 
             if (arbiter.LastLockReason is MovementLockReason.ManualOverride
                 or MovementLockReason.ManualHysteresis
+                or MovementLockReason.AirborneOrTransit
                 or MovementLockReason.MicroHazard
                 or MovementLockReason.MicroFacing
                 or MovementLockReason.MicroHoldClear
@@ -205,6 +230,8 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             plannedNextCastMs = commitment.PlannedNextCastMs;
         }
 
+        var transitLockRemainingSec = UpdateTransitLockout(player.Position, nowMs);
+
         _arbiter.Update(
             player.Position,
             in micro,
@@ -215,7 +242,10 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             gcdRemainingMs,
             needStopBeforeNextCast,
             stopFlushMarginMs,
-            plannedNextCastMs);
+            plannedNextCastMs,
+            isAirborneOrTransit: _isInTransitLockout,
+            transitLockRemainingSec: transitLockRemainingSec,
+            lastTransitLandedAtMs: _lastTransitLandedAtMs);
 
         var inCombat = _condition is not null && _condition[ConditionFlag.InCombat];
         var shouldSampleCorridor = (macro.IsActive || combatPositioningReq.IsActive || inCombat)
@@ -290,6 +320,73 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         }
     }
 
+    private float UpdateTransitLockout(Vector3 playerPos3D, long nowMs)
+    {
+        var flags = _auras?.ReadLocomotionFlags() ?? PlayerLocomotionFlags.None;
+        var flagAirborne = (flags & (PlayerLocomotionFlags.IsJumping | PlayerLocomotionFlags.IsBetweenAreas)) != 0;
+
+        var absDy = 0f;
+        var hasDiscontinuity = false;
+        if (_hasLastPlayerPos)
+        {
+            var dtSec = (nowMs - _lastSampleMs) / 1000f;
+            absDy = MathF.Abs(playerPos3D.Y - _lastPlayerPos3D.Y);
+            if (dtSec > 0f && dtSec <= 0.5f)
+            {
+                var dx = playerPos3D.X - _lastPlayerPos3D.X;
+                var dz = playerPos3D.Z - _lastPlayerPos3D.Z;
+                var deltaXZ = MathF.Sqrt((dx * dx) + (dz * dz));
+                var maxHorizontalStep = MathF.Max(HorizontalJumpFloorYalms, 2.5f * ConservativeMaxRunSpeedYalmsPerSec * dtSec);
+                hasDiscontinuity = absDy > VerticalDiscontinuityThresholdYalms || deltaXZ > maxHorizontalStep;
+            }
+        }
+
+        if (flagAirborne || hasDiscontinuity)
+        {
+            _transitAirborneActive = true;
+            _landingSettleFrames = 0;
+            _transitSettleUntilMs = 0L;
+            _isInTransitLockout = true;
+        }
+        else if (_transitAirborneActive)
+        {
+            if (_hasLastPlayerPos && absDy < LandingSettleDeltaYThresholdYalms)
+            {
+                _landingSettleFrames++;
+                if (_landingSettleFrames >= LandingSettleRequiredFrames)
+                {
+                    _transitAirborneActive = false;
+                    _transitSettleUntilMs = checked(nowMs + LandingSettleHysteresisMs);
+                }
+            }
+            else
+            {
+                _landingSettleFrames = 0;
+            }
+
+            _isInTransitLockout = true;
+        }
+        else if (_isInTransitLockout)
+        {
+            if (nowMs >= _transitSettleUntilMs)
+            {
+                _isInTransitLockout = false;
+                _lastTransitLandedAtMs = nowMs;
+            }
+        }
+
+        _lastPlayerPos3D = playerPos3D;
+        _lastSampleMs = nowMs;
+        _hasLastPlayerPos = true;
+
+        if (!_isInTransitLockout)
+            return 0f;
+
+        return _transitAirborneActive
+            ? LandingSettleHysteresisMs / 1000f
+            : MathF.Max(0f, (_transitSettleUntilMs - nowMs) / 1000f);
+    }
+
     private void ResetCombatPositioningLogState()
     {
         _lastCpLoggedDutyActive = false;
@@ -305,6 +402,11 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
 
         _wasActive = false;
         _wasControllingMovement = false;
+        _hasLastPlayerPos = false;
+        _transitAirborneActive = false;
+        _landingSettleFrames = 0;
+        _transitSettleUntilMs = 0L;
+        _isInTransitLockout = false;
         _combatPositioning?.Reset();
         ResetCombatPositioningLogState();
         _arbiter.Reset();

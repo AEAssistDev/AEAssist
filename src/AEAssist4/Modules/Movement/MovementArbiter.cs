@@ -29,7 +29,9 @@ public enum MovementLockReason : byte
     /// <summary>In-combat positioning paused to protect an active cast.</summary>
     CombatPositioningCastHold = 11,
     /// <summary>Macro navigation paused to protect an active cast.</summary>
-    MacroCastHold = 12
+    MacroCastHold = 12,
+    /// <summary>玩家处于跳板滞空、传送跨区或落地稳定期，抑制自动移动与朝向写入。</summary>
+    AirborneOrTransit = 13
 }
 
 /// <summary>
@@ -105,6 +107,15 @@ public sealed class MovementArbiter
     /// <summary>Whether pre-cast stop flush is actively halting movement this frame.</summary>
     public bool IsStopFlushActive { get; private set; }
 
+    /// <summary>当前是否处于跳板滞空/跨区转场安全锁期间。</summary>
+    public bool IsInTransitLockout { get; private set; }
+
+    /// <summary>最近一次滞空/转场落地稳定完成时的单调时间戳（毫秒；未发生过时为 0）。</summary>
+    public long LastTransitLandedAtMs { get; private set; }
+
+    /// <summary>滞空/转场安全锁剩余秒数（未锁定时为 0）。</summary>
+    public float TransitLockoutRemainingSec { get; private set; }
+
     /// <summary>Arrival deadband radius clamped to [0.25, 0.40] yalms.</summary>
     public float ArrivalDeadbandYalms
     {
@@ -139,6 +150,9 @@ public sealed class MovementArbiter
         LastDecision = default;
         LastLockReason = MovementLockReason.Idle;
         IsStopFlushActive = false;
+        IsInTransitLockout = false;
+        LastTransitLandedAtMs = 0L;
+        TransitLockoutRemainingSec = 0f;
     }
 
     /// <summary>
@@ -156,6 +170,9 @@ public sealed class MovementArbiter
         LastDecision = default;
         LastLockReason = MovementLockReason.Idle;
         IsStopFlushActive = false;
+        IsInTransitLockout = false;
+        LastTransitLandedAtMs = 0L;
+        TransitLockoutRemainingSec = 0f;
     }
 
     /// <summary>Executes single-frame movement and facing arbitration.</summary>
@@ -177,7 +194,7 @@ public sealed class MovementArbiter
 
     /// <summary>
     /// Executes single-frame movement and facing arbitration enforcing strict priority:
-    /// <c>UserManualOverride</c> &gt; <c>MicroSolver</c> &gt; <c>CombatPositioning</c> &gt; <c>MacroNavex</c> &gt; <c>Idle</c>.
+    /// <c>UserManualOverride</c> &gt; <c>TransitLockout</c> &gt; <c>MicroSolver</c> &gt; <c>CombatPositioning</c> &gt; <c>MacroNavex</c> &gt; <c>Idle</c>.
     /// </summary>
     public MovementArbiterDecision Update(
         Vector3 playerPos3D,
@@ -189,9 +206,18 @@ public sealed class MovementArbiter
         float gcdRemainingMs = float.PositiveInfinity,
         bool needStopBeforeNextCast = false,
         int stopFlushMarginMs = DefaultStopFlushMarginMs,
-        int plannedNextCastMs = 0)
+        int plannedNextCastMs = 0,
+        bool isAirborneOrTransit = false,
+        float transitLockRemainingSec = 0f,
+        long lastTransitLandedAtMs = 0L)
     {
         IsStopFlushActive = false;
+        IsInTransitLockout = isAirborneOrTransit;
+        TransitLockoutRemainingSec = isAirborneOrTransit && float.IsFinite(transitLockRemainingSec)
+            ? MathF.Max(0f, transitLockRemainingSec)
+            : 0f;
+        if (lastTransitLandedAtMs > LastTransitLandedAtMs)
+            LastTransitLandedAtMs = lastTransitLandedAtMs;
 
         // 1. Highest priority: user manual movement input + hysteresis lock.
         if (_movement.IsManualMovementActive())
@@ -218,6 +244,23 @@ public sealed class MovementArbiter
         }
 
         if (_owner == MovementOwner.UserManualOverride)
+            _owner = MovementOwner.None;
+
+        // 1.5. Airborne / transit lockout: strictly below UserManualOverride, strictly above all automated movement layers.
+        if (isAirborneOrTransit)
+        {
+            _movement.Stop();
+            _macroController.NotifyArbitrationPreempted();
+            _microHoldUntilSec = float.NegativeInfinity;
+            _owner = MovementOwner.TransitLockout;
+            return Record(new MovementArbiterDecision(
+                MovementOwner.TransitLockout,
+                LocalMovementActive: false,
+                WithinArrivalDeadband: false,
+                RemainingHysteresisSec: TransitLockoutRemainingSec), MovementLockReason.AirborneOrTransit);
+        }
+
+        if (_owner == MovementOwner.TransitLockout)
             _owner = MovementOwner.None;
 
         var wantsFacing = micro.LockedFacingRad is { } faceRad && float.IsFinite(faceRad);

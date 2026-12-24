@@ -40,4 +40,16 @@ internal sealed class MemApiAura : IMemApiAura
         || _condition[ConditionFlag.InThisState89]
         || _condition[ConditionFlag.MeldingMateria]
         || _condition[ConditionFlag.BetweenAreas51];
+
+    public PlayerLocomotionFlags ReadLocomotionFlags()
+    {
+        var flags = PlayerLocomotionFlags.None;
+        if (_condition[ConditionFlag.Jumping] || _condition[ConditionFlag.Jumping61])
+            flags |= PlayerLocomotionFlags.IsJumping;
+        if (_condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51])
+            flags |= PlayerLocomotionFlags.IsBetweenAreas;
+        if (IsPlayerOccupied())
+            flags |= PlayerLocomotionFlags.IsOccupied;
+        return flags;
+    }
 }

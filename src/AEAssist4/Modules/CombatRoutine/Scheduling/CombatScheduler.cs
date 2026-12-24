@@ -48,6 +48,7 @@ public sealed class CombatScheduler
     private readonly Func<uint, bool> _hasSubmittedAction;
     private readonly Func<bool>? _isServerActionEffectAvailable;
     private readonly Action<CommittedActionNotice>? _onActionCommitted;
+    private readonly Action<uint, long>? _onMechanicActionSubmitted;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
     // 最后一次已知的帧时间戳（供帧外暂停/停止/卸载/换 scope 使用）；首帧前为 0。
@@ -113,7 +114,8 @@ public sealed class CombatScheduler
         Func<bool>? isServerActionEffectAvailable = null,
         Action<CommittedActionNotice>? onActionCommitted = null,
         IncomingDamageForecastTracker? damageForecast = null,
-        Func<string?, string, bool>? timelineMitigationCoverage = null)
+        Func<string?, string, bool>? timelineMitigationCoverage = null,
+        Action<uint, long>? onMechanicActionSubmitted = null)
         : this(diagnosticsEnabled, actions, onLineOfSightBlocked, isServerActionEffectAvailable: isServerActionEffectAvailable)
     {
         _settings = settings;
@@ -121,6 +123,7 @@ public sealed class CombatScheduler
         _frameworkActionDecision = frameworkActionDecision;
         _dutyActions = dutyActions;
         _onActionCommitted = onActionCommitted;
+        _onMechanicActionSubmitted = onMechanicActionSubmitted;
         _damageForecast = damageForecast;
     }
 
@@ -381,11 +384,49 @@ public sealed class CombatScheduler
 
     public SprintScheduleRequest? PendingScheduledSprint => _priority.PendingSprint;
 
-    internal bool RequiresHardPonrCastCancel(in CombatFrame frame)
+    public ContractExecutionResult RequestMechanicActionScheduled(in MechanicActionScheduleRequest request)
     {
-        if (_stopped || _priority.PendingSprint is not { } sprint)
+        if (_stopped || request.ActionId == 0u || request.DeadlineMs < request.EarliestMs)
+            return ContractExecutionResult.Error(ContractErrorCode.CapabilityDenied);
+        if (_priority.PendingMechanicAction is { } existing
+            && existing.Priority > request.Priority
+            && !string.Equals(existing.Source, request.Source, StringComparison.Ordinal))
+        {
+            return ContractExecutionResult.Error(ContractErrorCode.CapabilityDenied);
+        }
+        _priority.PendingMechanicAction = request;
+        return new(true, ContractErrorCode.None, null);
+    }
+
+    public bool CancelScheduledMechanicAction(string? source = null)
+    {
+        if (_priority.PendingMechanicAction is not { } existing)
             return false;
-        return sprint.IsInHardPonrWindow(frame.Header.SampledAtMs) && IsSprintReadyForSchedule();
+        if (source is not null && !string.Equals(existing.Source, source, StringComparison.Ordinal))
+            return false;
+        _priority.PendingMechanicAction = null;
+        return true;
+    }
+
+    public MechanicActionScheduleRequest? PendingScheduledMechanicAction => _priority.PendingMechanicAction;
+
+    internal bool RequiresHardPonrCastCancel(in CombatFrame frame, float gcdRemainingMs = 0f)
+    {
+        if (_stopped)
+            return false;
+        if (_priority.PendingSprint is { } sprint
+            && sprint.IsInHardPonrWindow(frame.Header.SampledAtMs)
+            && IsSprintReadyForSchedule())
+        {
+            return true;
+        }
+        if (_priority.PendingMechanicAction is { } mechAction
+            && mechAction.IsInHardPonrWindow(frame.Header.SampledAtMs, gcdRemainingMs)
+            && IsMechanicActionReadyForSchedule(in mechAction, frame.Player.ObjectId))
+        {
+            return true;
+        }
+        return false;
     }
 
     public void SetPaused(bool paused, long nowMs)
@@ -421,6 +462,7 @@ public sealed class CombatScheduler
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
         _plan.Cancel(PlanCancellationReason.Stop, nowMs);
         _priority.PendingSprint = null;
+        _priority.PendingMechanicAction = null;
     }
 
     public void Resume()
@@ -469,6 +511,7 @@ public sealed class CombatScheduler
         _plan.Cancel(PlanCancellationReason.Stop, frame.Header.SampledAtMs);
         _priority.PendingUtility = null;
         _priority.PendingSprint = null;
+        _priority.PendingMechanicAction = null;
         if (!_entered || rotation == null) return;
         // Stop 只投 Exit，不投 OnReset。Exit 的 fault 不阻塞 stop（registry 已记 Warning）。
         _ = rotation.OnExit();
@@ -681,6 +724,8 @@ public sealed class CombatScheduler
         _priority.Queue.Expire(hostState.NowMs);
         if (_priority.PendingSprint is { } pendingSprint && hostState.NowMs > pendingSprint.DeadlineMs)
             _priority.PendingSprint = null;
+        if (_priority.PendingMechanicAction is { } pendingMech && hostState.NowMs > pendingMech.DeadlineMs)
+            _priority.PendingMechanicAction = null;
         if (_priority.PendingUtility is { DeadlineMs: { } utilityDeadline } && hostState.NowMs > utilityDeadline)
             _priority.PendingUtility = null;
         var effectiveHostState = WithEffectiveAnimationLock(in hostState);
@@ -746,6 +791,7 @@ public sealed class CombatScheduler
         Utility,
         ScheduledSprint,
         HardSprint,
+        MechanicDutyAction,
         Mitigation,
         TankBusterMitigation,
         FrameworkAction,
@@ -1034,6 +1080,10 @@ public sealed class CombatScheduler
         if (TrySelectScheduledSprint(in frame, hostState, out decision))
             return true;
 
+        // 机制驱动的副本特殊技能预约器：与冲刺预约同级、高于常规减伤/副本技能/Plan/Resolver。
+        if (TrySelectMechanicDutyAction(in frame, hostState, out decision))
+            return true;
+
         // 减伤有明确截止时间；激活中的 plan 留到下一帧继续推进。
         var mitigation = SelectMitigation(packageFrame, hostState, rotation, castGate);
         if (mitigation.Intent is not null)
@@ -1134,6 +1184,87 @@ public sealed class CombatScheduler
             return false;
 
         decision = new(softIntent, DecisionSource.ScheduledSprint, null, false);
+        return true;
+    }
+
+    private bool IsMechanicActionReadyForSchedule(in MechanicActionScheduleRequest request, ulong playerObjectId)
+    {
+        if (_actions is null)
+            return true;
+
+        var actionId = request.ActionId;
+        if (_actions.CurrentCharges(actionId) > 0u)
+            return true;
+        if (_actions.IsActionOffCooldown(actionId) && _actions.GetCooldownMs(actionId) <= 0f)
+            return true;
+        if (request.IsGcd && !request.IsTargetArea)
+        {
+            var targetId = request.TargetObjectId != 0UL ? request.TargetObjectId : playerObjectId;
+            if (targetId != 0UL && _actions.CanQueueGcd(actionId, _actions.GetCooldownMs(actionId), targetId))
+                return true;
+        }
+        return false;
+    }
+
+    private bool TrySelectMechanicDutyAction(in CombatFrame frame, in ExecutionHostState hostState, out FrameDecision decision)
+    {
+        decision = default;
+        if (_priority.PendingMechanicAction is not { } req)
+            return false;
+
+        var nowMs = hostState.NowMs;
+        if (nowMs > req.DeadlineMs)
+        {
+            _priority.PendingMechanicAction = null;
+            return false;
+        }
+
+        if (nowMs < req.EarliestMs || !IsMechanicActionReadyForSchedule(in req, frame.Player.ObjectId))
+            return false;
+
+        var targetId = req.TargetObjectId != 0UL ? req.TargetObjectId : frame.Player.ObjectId;
+        if (!req.IsTargetArea && targetId == 0UL)
+            return false;
+
+        var resolvedTarget = req.IsTargetArea
+            ? ResolvedActionTarget.ForLocation(req.TargetLocation)
+            : ResolvedActionTarget.ForObjectId(targetId);
+
+        var inHardPonr = req.IsInHardPonrWindow(nowMs, hostState.GcdRemainingMs);
+        if (inHardPonr && hostState.IsCasting)
+        {
+            if (!hostState.ForceCancelCast)
+                _actions?.TryCancelCast(frame.Player.ObjectId);
+            return false;
+        }
+
+        if (!inHardPonr && SprintJobGuardrails.HasDisruptiveState(in frame, hostState.IsCasting))
+            return false;
+
+        if (req.IsGcd)
+        {
+            var canQueue = !LastWindow.ClosedForCycle
+                && !LastWindow.ServerAckPending
+                && !req.IsTargetArea
+                && _actions is not null
+                && _actions.CanQueueGcd(req.ActionId, _actions.GetCooldownMs(req.ActionId), targetId);
+            if (!LastWindow.CanSubmitGcd && !canQueue)
+                return false;
+        }
+        else
+        {
+            if (hostState.IsCasting)
+                return false;
+            if (!LastWindow.OgcdQueueOpen || LastWindow.ClosedForCycle || LastWindow.ServerAckPending)
+                return false;
+        }
+
+        var intent = CombatRoutineService.CreateMechanicActionIntent(in req, frame.Encounter.InCombat == true);
+        var frozen = new FrozenSubmission(ContractErrorCode.None, req.ActionId, resolvedTarget)
+        {
+            ExpectedCastTimeMs = req.HasCastTime ? (long)MathF.Ceiling(req.CastTimeMs) : 0L
+        };
+        decision = new(intent, DecisionSource.MechanicDutyAction, null, false, FrozenAction: frozen);
         return true;
     }
 
@@ -1299,6 +1430,18 @@ public sealed class CombatScheduler
         if (decision.Source is DecisionSource.ScheduledSprint or DecisionSource.HardSprint
             && (LastResult.Succeeded || LastResult.ErrorCode == ContractErrorCode.DeadlineExpired))
             _priority.PendingSprint = null;
+        if (decision.Source == DecisionSource.MechanicDutyAction)
+        {
+            if (LastResult.Succeeded)
+            {
+                _priority.PendingMechanicAction = null;
+                _onMechanicActionSubmitted?.Invoke(submittedActionId, hostState.NowMs);
+            }
+            else if (LastResult.ErrorCode == ContractErrorCode.DeadlineExpired)
+            {
+                _priority.PendingMechanicAction = null;
+            }
+        }
         // 仅 Plan 来源的提交反馈给激活中的 plan：外来 attempt（强制请求/宿主 utility/规则动作）既不能推进它也不能失败它。
         if (decision.Source == DecisionSource.Plan)
         {
@@ -1377,8 +1520,9 @@ public sealed class CombatScheduler
                 break;
 
             case DecisionSource.DutyAction:
+            case DecisionSource.MechanicDutyAction:
                 source = CombatActivitySource.Host;
-                tone = CombatActivityTone.Info;
+                tone = decision.Source == DecisionSource.MechanicDutyAction ? CombatActivityTone.Warning : CombatActivityTone.Info;
                 kind = CombatActivityKind.HostDutyAction;
                 break;
 
@@ -1483,6 +1627,15 @@ public sealed class CombatScheduler
                 => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
             DecisionSource.HardSprint
                 => currentWindow.OgcdQueueOpen && !currentWindow.ClosedForCycle && !currentWindow.ServerAckPending,
+            DecisionSource.MechanicDutyAction
+                => intent.Lane == ActionLane.Gcd
+                    ? (currentWindow.CanSubmitGcd
+                        || (!currentWindow.ClosedForCycle
+                            && !currentWindow.ServerAckPending
+                            && decision.FrozenAction is { ActualId: > 0 and var mechActionId, Target: { Kind: ResolvedActionTargetKind.ObjectId, ObjectId: > 0 } mechTarget }
+                            && _actions is not null
+                            && _actions.CanQueueGcd(mechActionId, _actions.GetCooldownMs(mechActionId), mechTarget.ObjectId)))
+                    : (currentWindow.OgcdQueueOpen && !currentWindow.ClosedForCycle && !currentWindow.ServerAckPending),
             _ => ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan,
                 forced: decision.Source == DecisionSource.ForcedRequest)
         };
@@ -1497,8 +1650,10 @@ public sealed class CombatScheduler
             castTimeMs ??= _actions?.GetCastTimeMs(frozen.ActualId);
         if (decision.PrioritySource?.IsCustomHotkey == true)
             castTimeMs ??= decision.PrioritySource.Frozen.ExpectedCastTimeMs;
-        if (castGate.IsRestricted && castGate.Blocks(intent.Kind,
-            castTimeMs ?? FrameQuery.Action(_callbackFrame, intent.ActionKey)?.CastTimeMs, intent.ActionKey, frozen.ActualId))
+        if (decision.Source != DecisionSource.MechanicDutyAction
+            && castGate.IsRestricted
+            && castGate.Blocks(intent.Kind,
+                castTimeMs ?? FrameQuery.Action(_callbackFrame, intent.ActionKey)?.CastTimeMs, intent.ActionKey, frozen.ActualId))
         {
             castDeferred = true;
             return default;
@@ -2080,6 +2235,7 @@ public sealed class CombatScheduler
         DecisionSource.Utility => "Utility",
         DecisionSource.ScheduledSprint => "ScheduledSprint",
         DecisionSource.HardSprint => "HardSprint",
+        DecisionSource.MechanicDutyAction => "MechanicDutyAction",
         DecisionSource.Mitigation => "Mitigation",
         DecisionSource.TankBusterMitigation => "TankBusterMitigation",
         DecisionSource.FrameworkAction => "FrameworkAction",

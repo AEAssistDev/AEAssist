@@ -43,6 +43,7 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
 
     private string? _cachedTitleBase;
     private string _cachedWindowTitle = "Tactical Radar###ae4_mechanics_radar";
+    private TraversalGuideTagCache _tags = TraversalGuideTagCache.CreateDefault();
 
     /// <summary>Initializes the radar overlay renderer.</summary>
     public MechanicsRadarOverlayRenderer(
@@ -107,8 +108,9 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
         if (!transform.IsValid)
             return;
 
+        _tags.RefreshIfNeeded(_localization);
         var drawList = ImGui.GetWindowDrawList();
-        DrawLayers(drawList, in transform, snapshot, _configuration.Mechanics.Debug);
+        DrawLayers(drawList, in transform, snapshot, _configuration.Mechanics.Debug, _configuration.Mechanics.Radar, in _tags);
     }
 
     /// <summary>
@@ -140,6 +142,21 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             MathF.Max(0f, canvasScreenSize.X) / safeDpi,
             MathF.Max(0f, canvasScreenSize.Y) / safeDpi);
 
+        if (snapshot.IslandCount > 0 && TryComputeIslandsAabb(snapshot, out var islMin, out var islMax))
+        {
+            var center = (islMin + islMax) * 0.5f;
+            var halfExtent = ((islMax - islMin) * 0.5f) + new Vector2(1.5f, 1.5f);
+            return RadarCanvasTransform.FitBounds(
+                canvasMinScreen,
+                logicalSize,
+                center,
+                halfExtent,
+                orientation,
+                cameraAzimuthRadians,
+                zoomScale,
+                safeDpi);
+        }
+
         if (!snapshot.Arena.IsUnbounded && snapshot.Arena.TryComputeAabb(out var min, out var max))
         {
             var center = (min + max) * 0.5f;
@@ -166,38 +183,60 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             safeDpi);
     }
 
-    private static void DrawLayers(
+    internal static void DrawLayers(
         ImDrawListPtr drawList,
         in RadarCanvasTransform transform,
         RadarRenderSnapshot snapshot,
-        MechanicsDebugOverlaySettings? debug)
+        MechanicsDebugOverlaySettings? debug,
+        RadarUiSettings? radarSettings = null)
+    {
+        var defaultTags = TraversalGuideTagCache.CreateDefault();
+        DrawLayers(drawList, in transform, snapshot, debug, radarSettings, in defaultTags);
+    }
+
+    internal static void DrawLayers(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot,
+        MechanicsDebugOverlaySettings? debug,
+        RadarUiSettings? radarSettings,
+        in TraversalGuideTagCache tags)
     {
         if (drawList.IsNull || !transform.IsValid)
             return;
 
+        var showBossHitboxRings = radarSettings?.ShowBossHitboxRings ?? true;
+        var showTraversalGuides = radarSettings?.ShowTraversalGuides ?? true;
+
         using var clip = new ClipRectScope(drawList, transform.CanvasMin, transform.CanvasMax);
         using var channels = DrawListChannelsScope.Split(drawList, 5, 0);
 
-        // Layer 0: arena boundary & optional SIPP corridor cells.
+        // Layer 0: arena boundary / multi-island decks & optional SIPP corridor cells.
         channels.SetCurrentChannel(0);
-        var bgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.06f, 0.08f, 0.11f, 0.90f));
+        var hasIslands = snapshot.IslandCount > 0;
+        var bgCol = ImGui.ColorConvertFloat4ToU32(hasIslands
+            ? new Vector4(0.03f, 0.04f, 0.07f, 0.94f)
+            : new Vector4(0.06f, 0.08f, 0.11f, 0.90f));
         drawList.AddRectFilled(transform.CanvasMin, transform.CanvasMax, bgCol, 6f * transform.DpiScale);
-        if (!snapshot.Arena.IsUnbounded)
+
+        var borderCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandBorder);
+        if (hasIslands)
         {
-            var borderCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandBorder);
-            if (snapshot.Arena.Kind == ArenaBoundsKind.Circle)
+            var deckFillCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.11f, 0.14f, 0.21f, 0.92f));
+            var collapsedFillCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.16f, 0.09f, 0.12f, 0.55f));
+            var collapsedBorderCol = ImGui.ColorConvertFloat4ToU32(UiColors.Error with { W = 0.45f });
+            var ic = Math.Clamp(snapshot.IslandCount, 0, RadarRenderSnapshot.MaxIslands);
+            for (var i = 0; i < ic; i++)
             {
-                var c = transform.WorldToScreen(snapshot.Arena.Center);
-                drawList.AddCircle(c, snapshot.Arena.Param1 * transform.PixelsPerYalm, borderCol, 48, 1.5f);
+                ref readonly var island = ref snapshot.Islands[i];
+                var fill = island.IsWalkableNow ? deckFillCol : collapsedFillCol;
+                var stroke = island.IsWalkableNow ? borderCol : collapsedBorderCol;
+                DrawRadarBoundsDeck(drawList, in transform, island.Bounds, fill, stroke);
             }
-            else if (snapshot.Arena.TryComputeAabb(out var min, out var max))
-            {
-                var p0 = transform.WorldToScreen(min);
-                var p1 = transform.WorldToScreen(new Vector2(max.X, min.Y));
-                var p2 = transform.WorldToScreen(max);
-                var p3 = transform.WorldToScreen(new Vector2(min.X, max.Y));
-                drawList.AddQuad(p0, p1, p2, p3, borderCol, 1.5f);
-            }
+        }
+        else if (!snapshot.Arena.IsUnbounded)
+        {
+            DrawRadarBoundsOutline(drawList, in transform, snapshot.Arena, borderCol);
         }
 
         if (debug?.ShowCorridorCells == true && snapshot.SippCorridorCount > 0)
@@ -222,12 +261,16 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             DrawHazardShape(drawList, in transform, in prim, fillCol, strokeCol);
         }
 
-        // Layer 2: target waypoint path, future lookahead preview, knockback vectors, and optional slot anchors.
+        // Layer 2: Stage-0 path (prefer TrajectorySegments, fallback Waypoints), traversal guides, future preview, knockbacks, and slot anchors.
         channels.SetCurrentChannel(2);
         DrawRadarKnockbacks(drawList, in transform, snapshot);
-        DrawRadarFutureSegments(drawList, in transform, snapshot);
+        DrawRadarFutureSegments(drawList, in transform, snapshot, showTraversalGuides);
 
-        if (snapshot.PlanNeedsMove || snapshot.NeedsMove || (debug?.ShowSippPath == true && snapshot.WaypointCount > 0))
+        var showActiveTransition = showTraversalGuides && snapshot.HasActiveTransitionAction;
+        var hasInPlaceDutyBadge = false;
+        TrajectorySegment inPlaceDutySeg = default;
+
+        if (snapshot.PlanNeedsMove || snapshot.NeedsMove || showActiveTransition || (debug?.ShowSippPath == true && snapshot.WaypointCount > 0))
         {
             var tierCode = (byte)snapshot.UrgencyTier;
             if (tierCode == WorldDraw3D.UrgencyNone)
@@ -243,8 +286,89 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
                 lineCol = ImGui.ColorConvertFloat4ToU32(snapshot.IsUnavoidable ? UiColors.Error : UiColors.Success);
 
             var lineThick = 2.0f * widthMult;
-            var prev = transform.WorldToScreen(snapshot.SelfPosition);
-            if (snapshot.WaypointCount > 0)
+            var segCount = Math.Clamp(snapshot.TrajectorySegmentCount, 0, RadarRenderSnapshot.MaxTrajectorySegments);
+            var stage0Count = 0;
+            for (var i = 0; i < segCount; i++)
+            {
+                if ((snapshot.TrajectorySegments[i].Flags & TrajectorySegmentFlags.IsFutureLookahead) != 0)
+                    break;
+                if (snapshot.TrajectorySegments[i].MoveMode is not (TrajectoryMoveMode.Knockback or TrajectoryMoveMode.Stop))
+                    stage0Count++;
+            }
+
+            var prevWorld = snapshot.SelfPosition;
+            var prev = transform.WorldToScreen(prevWorld);
+            var drewWalkOrJump = false;
+
+            if (stage0Count > 0)
+            {
+                for (var i = 0; i < segCount; i++)
+                {
+                    ref readonly var seg = ref snapshot.TrajectorySegments[i];
+                    if ((seg.Flags & TrajectorySegmentFlags.IsFutureLookahead) != 0)
+                        break;
+                    if (seg.MoveMode is TrajectoryMoveMode.Knockback or TrajectoryMoveMode.Stop)
+                        continue;
+
+                    if (seg.MoveMode == TrajectoryMoveMode.Wait)
+                    {
+                        var waitCol = ImGui.ColorConvertFloat4ToU32(UiColors.Warning);
+                        var wp = transform.WorldToScreen(seg.EndXZ);
+                        drawList.AddCircle(wp, 4.6f * transform.DpiScale, waitCol, 4, 1.5f * transform.DpiScale);
+                        continue;
+                    }
+
+                    if (seg.IsTransitionAction)
+                    {
+                        if (seg.MoveMode == TrajectoryMoveMode.DutyAction
+                            && Vector2.DistanceSquared(seg.StartXZ, seg.EndXZ) <= 0.04f
+                            && Vector2.DistanceSquared(snapshot.SelfPosition, seg.StartXZ) <= 0.36f)
+                        {
+                            if (showTraversalGuides)
+                            {
+                                hasInPlaceDutyBadge = true;
+                                inPlaceDutySeg = seg;
+                            }
+                            continue;
+                        }
+
+                        if (showTraversalGuides)
+                        {
+                            DrawRadarTransitionSegment(drawList, in transform, prevWorld, in seg, lineCol, lineThick);
+                            drewWalkOrJump = true;
+                        }
+                        prevWorld = seg.EndXZ;
+                        prev = transform.WorldToScreen(prevWorld);
+                        continue;
+                    }
+
+                    var endScreen = transform.WorldToScreen(seg.EndXZ);
+                    drawList.AddLine(prev, endScreen, lineCol, lineThick);
+                    if (debug?.ShowSippPath == true)
+                        drawList.AddCircleFilled(endScreen, 2.6f * transform.DpiScale, lineCol, 8);
+                    prevWorld = seg.EndXZ;
+                    prev = endScreen;
+                    drewWalkOrJump = true;
+                }
+            }
+            else if (showActiveTransition && snapshot.ActiveTransitionSegment.IsTransitionAction)
+            {
+                var seg = snapshot.ActiveTransitionSegment;
+                if (seg.MoveMode == TrajectoryMoveMode.DutyAction
+                    && Vector2.DistanceSquared(seg.StartXZ, seg.EndXZ) <= 0.04f
+                    && Vector2.DistanceSquared(snapshot.SelfPosition, seg.StartXZ) <= 0.36f)
+                {
+                    hasInPlaceDutyBadge = true;
+                    inPlaceDutySeg = seg;
+                }
+                else
+                {
+                    DrawRadarTransitionSegment(drawList, in transform, prevWorld, in seg, lineCol, lineThick);
+                    prev = transform.WorldToScreen(seg.EndXZ);
+                    drewWalkOrJump = true;
+                }
+            }
+            else if (snapshot.WaypointCount > 0)
             {
                 for (var i = 0; i < snapshot.WaypointCount; i++)
                 {
@@ -253,16 +377,19 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
                     if (debug?.ShowSippPath == true)
                         drawList.AddCircleFilled(wp, 2.6f * transform.DpiScale, lineCol, 8);
                     prev = wp;
+                    drewWalkOrJump = true;
                 }
             }
-            else
+            else if (snapshot.PlanNeedsMove || snapshot.NeedsMove)
             {
                 var to = transform.WorldToScreen(snapshot.TargetPointXZ);
                 drawList.AddLine(prev, to, lineCol, lineThick);
                 prev = to;
+                drewWalkOrJump = true;
             }
 
-            drawList.AddCircleFilled(prev, 4.2f * transform.DpiScale, lineCol, 12);
+            if (drewWalkOrJump)
+                drawList.AddCircleFilled(prev, 4.2f * transform.DpiScale, lineCol, 12);
         }
 
         if (snapshot.HasSippWait && debug?.ShowSippPath == true)
@@ -298,8 +425,11 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             }
             else if (ent.IsBoss)
             {
-                var bossCol = ImGui.ColorConvertFloat4ToU32(UiColors.Warning);
-                drawList.AddCircle(p, MathF.Max(4f, ent.HitboxRadius * transform.PixelsPerYalm), bossCol, 24, 1.8f);
+                if (showBossHitboxRings)
+                {
+                    var bossCol = ImGui.ColorConvertFloat4ToU32(UiColors.Warning);
+                    drawList.AddCircle(p, MathF.Max(4f, ent.HitboxRadius * transform.PixelsPerYalm), bossCol, 24, 1.8f);
+                }
             }
             else if (ent.IsParty)
             {
@@ -308,8 +438,11 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             }
         }
 
-        // Layer 4: optional compact hazard labels (zero-allocation TryFormat buffer).
+        // Layer 4: in-place DutyAction top-center pill badge & optional compact hazard labels (zero-allocation).
         channels.SetCurrentChannel(4);
+        if (hasInPlaceDutyBadge)
+            DrawRadarInPlaceDutyBadge(drawList, in transform, snapshot, in inPlaceDutySeg, in tags);
+
         if (debug?.ShowHazardLabels == true)
         {
             var labelCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandText);
@@ -325,6 +458,211 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
                 drawList.AddText(p, labelCol, buf[..len]);
             }
         }
+    }
+
+    private static bool TryComputeIslandsAabb(RadarRenderSnapshot snapshot, out Vector2 min, out Vector2 max)
+    {
+        min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        var found = false;
+        var ic = Math.Clamp(snapshot.IslandCount, 0, RadarRenderSnapshot.MaxIslands);
+        for (var i = 0; i < ic; i++)
+        {
+            if (snapshot.Islands[i].Bounds.TryComputeAabb(out var bMin, out var bMax))
+            {
+                min = Vector2.Min(min, bMin);
+                max = Vector2.Max(max, bMax);
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    private static void DrawRadarBoundsOutline(ImDrawListPtr drawList, in RadarCanvasTransform transform, ArenaBounds bounds, uint borderCol)
+    {
+        if (bounds.Kind == ArenaBoundsKind.Circle)
+        {
+            var c = transform.WorldToScreen(bounds.Center);
+            drawList.AddCircle(c, bounds.Param1 * transform.PixelsPerYalm, borderCol, 48, 1.5f);
+        }
+        else if (bounds.TryComputeAabb(out var min, out var max))
+        {
+            var p0 = transform.WorldToScreen(min);
+            var p1 = transform.WorldToScreen(new Vector2(max.X, min.Y));
+            var p2 = transform.WorldToScreen(max);
+            var p3 = transform.WorldToScreen(new Vector2(min.X, max.Y));
+            drawList.AddQuad(p0, p1, p2, p3, borderCol, 1.5f);
+        }
+    }
+
+    private static void DrawRadarBoundsDeck(ImDrawListPtr drawList, in RadarCanvasTransform transform, ArenaBounds bounds, uint fillCol, uint borderCol)
+    {
+        if (bounds.Kind == ArenaBoundsKind.Circle)
+        {
+            var c = transform.WorldToScreen(bounds.Center);
+            var r = MathF.Max(3f, bounds.Param1 * transform.PixelsPerYalm);
+            drawList.AddCircleFilled(c, r, fillCol, 36);
+            drawList.AddCircle(c, r, borderCol, 36, 1.4f);
+        }
+        else if (bounds.TryComputeAabb(out var min, out var max))
+        {
+            var p0 = transform.WorldToScreen(min);
+            var p1 = transform.WorldToScreen(new Vector2(max.X, min.Y));
+            var p2 = transform.WorldToScreen(max);
+            var p3 = transform.WorldToScreen(new Vector2(min.X, max.Y));
+            drawList.AddQuadFilled(p0, p1, p2, p3, fillCol);
+            drawList.AddQuad(p0, p1, p2, p3, borderCol, 1.4f);
+        }
+    }
+
+    private static void DrawRadarTransitionSegment(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        Vector2 prevWorld,
+        in TrajectorySegment seg,
+        uint walkCol,
+        float walkThick)
+    {
+        var scale = transform.DpiScale;
+        var pStart = transform.WorldToScreen(seg.StartXZ);
+        var pEnd = transform.WorldToScreen(seg.EndXZ);
+
+        if (Vector2.DistanceSquared(prevWorld, seg.StartXZ) > 0.09f)
+            drawList.AddLine(transform.WorldToScreen(prevWorld), pStart, walkCol, walkThick);
+
+        switch (seg.MoveMode)
+        {
+            case TrajectoryMoveMode.JumpPad:
+            {
+                var goldCol = WorldDraw3D.PackColor(new Vector4(0xFC / 255f, 0xD3 / 255f, 0x4D / 255f, 0.95f));
+                drawList.AddCircle(pStart, 5.5f * scale, goldCol, 16, 1.8f * scale);
+                DrawRadarChevronGlyph(drawList, pStart, 3.2f * scale, rising: true, goldCol, 1.6f * scale);
+                DrawScreenQuadraticArcDotted(drawList, pStart, pEnd, goldCol, 2.0f * scale, scale);
+                drawList.AddCircle(pEnd, 4.2f * scale, goldCol, 14, 1.5f * scale);
+                break;
+            }
+            case TrajectoryMoveMode.Portal:
+            {
+                var violetCol = WorldDraw3D.PackColor(new Vector4(0xC0 / 255f, 0x84 / 255f, 0xFC / 255f, 0.95f));
+                drawList.AddCircle(pStart, 5.5f * scale, violetCol, 16, 1.8f * scale);
+                drawList.AddCircle(pStart, 3.0f * scale, violetCol, 12, 1.2f * scale);
+                DrawScreenDashedLine(drawList, pStart, pEnd, violetCol, 1.8f * scale, 8.0f * scale);
+                drawList.AddCircle(pEnd, 4.8f * scale, violetCol, 16, 1.6f * scale);
+                break;
+            }
+            case TrajectoryMoveMode.Interact:
+            {
+                var mintCol = WorldDraw3D.PackColor(new Vector4(0x2D / 255f, 0xD4 / 255f, 0xBF / 255f, 0.95f));
+                drawList.AddCircle(pStart, 5.6f * scale, mintCol, 16, 1.7f * scale);
+                drawList.AddCircle(pStart, 3.2f * scale, mintCol, 4, 1.5f * scale);
+                break;
+            }
+            case TrajectoryMoveMode.StateZone:
+            {
+                var isDrop = (seg.Flags & TrajectorySegmentFlags.IsStateDropAction) != 0
+                    || seg.ActionMeta.Tag is TraversalActionTag.ExitLevitate or TraversalActionTag.EnterSubmerge;
+                var stateCol = WorldDraw3D.PackColor(isDrop
+                    ? new Vector4(0xF5 / 255f, 0x9E / 255f, 0x0B / 255f, 0.95f)
+                    : new Vector4(0x38 / 255f, 0xBD / 255f, 0xF8 / 255f, 0.95f));
+                drawList.AddCircle(pStart, 5.5f * scale, stateCol, 16, 1.7f * scale);
+                DrawRadarChevronGlyph(drawList, pStart, 3.2f * scale, rising: !isDrop, stateCol, 1.6f * scale);
+                break;
+            }
+            case TrajectoryMoveMode.DutyAction:
+            {
+                var isDrop = (seg.Flags & TrajectorySegmentFlags.IsStateDropAction) != 0
+                    || seg.ActionMeta.Tag is TraversalActionTag.ExitLevitate or TraversalActionTag.EnterSubmerge;
+                var col = WorldDraw3D.PackColor(isDrop
+                    ? new Vector4(0xF5 / 255f, 0x9E / 255f, 0x0B / 255f, 0.95f)
+                    : new Vector4(0x38 / 255f, 0xBD / 255f, 0xF8 / 255f, 0.95f));
+                drawList.AddCircle(pStart, 5.2f * scale, col, 16, 1.7f * scale);
+                drawList.AddCircleFilled(pStart, 2.5f * scale, col, 10);
+                break;
+            }
+        }
+    }
+
+    private static void DrawRadarChevronGlyph(ImDrawListPtr drawList, Vector2 center, float sizePx, bool rising, uint color, float thickness)
+    {
+        var dy = rising ? -sizePx * 0.55f : sizePx * 0.55f;
+        var tip = new Vector2(center.X, center.Y + dy);
+        var left = new Vector2(center.X - sizePx, center.Y - dy);
+        var right = new Vector2(center.X + sizePx, center.Y - dy);
+        drawList.AddLine(left, tip, color, thickness);
+        drawList.AddLine(tip, right, color, thickness);
+    }
+
+    private static void DrawScreenQuadraticArcDotted(ImDrawListPtr drawList, Vector2 start, Vector2 end, uint color, float thickness, float dpiScale)
+    {
+        var delta = end - start;
+        var len = delta.Length();
+        if (!float.IsFinite(len) || len < 2f)
+            return;
+
+        var perp = new Vector2(-delta.Y / len, delta.X / len);
+        var bow = Math.Clamp(len * 0.22f, 10f * dpiScale, 28f * dpiScale);
+        var control = ((start + end) * 0.5f) + (perp * bow);
+
+        const int segs = 14;
+        const float inv = 1f / segs;
+        for (var i = 0; i < segs; i++)
+        {
+            var t0 = i * inv;
+            var t1 = MathF.Min(1f, t0 + (inv * 0.62f));
+            var p0 = EvalQuadBezier(start, control, end, t0);
+            var p1 = EvalQuadBezier(start, control, end, t1);
+            drawList.AddLine(p0, p1, color, thickness);
+        }
+    }
+
+    private static Vector2 EvalQuadBezier(Vector2 p0, Vector2 p1, Vector2 p2, float t)
+    {
+        var mt = 1f - t;
+        return (mt * mt * p0) + (2f * mt * t * p1) + (t * t * p2);
+    }
+
+    private static void DrawRadarInPlaceDutyBadge(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot,
+        in TrajectorySegment seg,
+        in TraversalGuideTagCache tags)
+    {
+        Span<char> tagScratch = stackalloc char[32];
+        var tag = tags.ResolveTag(in seg, tagScratch);
+        var remSec = seg.DeadlineSec > 0f && float.IsFinite(seg.DeadlineSec)
+            ? MathF.Max(0f, seg.DeadlineSec - snapshot.NowSec)
+            : (float.IsFinite(snapshot.EarliestThreatSec) ? MathF.Max(0f, snapshot.EarliestThreatSec - snapshot.NowSec) : float.NaN);
+        var showRem = float.IsFinite(remSec) && remSec <= 3.0f ? remSec : float.NaN;
+
+        Span<char> buf = stackalloc char[40];
+        var len = WorldDraw3D.FormatActionBadgeText(tag, showRem, buf);
+        if (len <= 0)
+            return;
+
+        var text = buf[..len];
+        var textSize = ImGui.CalcTextSize(text);
+        var scale = transform.DpiScale;
+        var padX = 8f * scale;
+        var padY = 4f * scale;
+        var pillW = textSize.X + (padX * 2f);
+        var pillH = textSize.Y + (padY * 2f);
+        var centerX = (transform.CanvasMin.X + transform.CanvasMax.X) * 0.5f;
+        var min = new Vector2(centerX - (pillW * 0.5f), transform.CanvasMin.Y + (8f * scale));
+        var max = new Vector2(min.X + pillW, min.Y + pillH);
+
+        var isDrop = (seg.Flags & TrajectorySegmentFlags.IsStateDropAction) != 0
+            || seg.ActionMeta.Tag is TraversalActionTag.ExitLevitate or TraversalActionTag.EnterSubmerge;
+        var accentCol = WorldDraw3D.PackColor(isDrop
+            ? new Vector4(0xF5 / 255f, 0x9E / 255f, 0x0B / 255f, 0.96f)
+            : new Vector4(0x38 / 255f, 0xBD / 255f, 0xF8 / 255f, 0.96f));
+        var bgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.05f, 0.07f, 0.11f, 0.90f));
+        var textCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandText);
+
+        var rounding = pillH * 0.5f;
+        drawList.AddRectFilled(min, max, bgCol, rounding);
+        drawList.AddRect(min, max, accentCol, rounding, ImDrawFlags.None, 1.5f * scale);
+        drawList.AddText(new Vector2(min.X + padX, min.Y + padY), textCol, text);
     }
 
     private static void DrawHazardShape(
@@ -535,13 +873,15 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
     private static void DrawRadarFutureSegments(
         ImDrawListPtr drawList,
         in RadarCanvasTransform transform,
-        RadarRenderSnapshot snapshot)
+        RadarRenderSnapshot snapshot,
+        bool showTraversalGuides)
     {
         var segCount = Math.Clamp(snapshot.TrajectorySegmentCount, 0, RadarRenderSnapshot.MaxTrajectorySegments);
         if (segCount <= 0)
             return;
 
         var dashCol = WorldDraw3D.PackColor(new Vector4(0x7D / 255f, 0xD3 / 255f, 0xFC / 255f, 0.65f));
+        var futureGoldCol = WorldDraw3D.PackColor(new Vector4(0xFC / 255f, 0xD3 / 255f, 0x4D / 255f, 0.62f));
         var dashStepPx = 9.0f * transform.DpiScale;
         var thick = 1.6f * transform.DpiScale;
 
@@ -558,6 +898,12 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             if (seg.MoveMode == TrajectoryMoveMode.Wait)
             {
                 drawList.AddCircle(p1, 3.5f * transform.DpiScale, dashCol, 4, 1.4f * transform.DpiScale);
+                continue;
+            }
+
+            if (showTraversalGuides && seg.MoveMode == TrajectoryMoveMode.JumpPad)
+            {
+                DrawScreenQuadraticArcDotted(drawList, p0, p1, futureGoldCol, thick, transform.DpiScale);
                 continue;
             }
 

@@ -53,6 +53,22 @@ public sealed class ArenaBoundsDto
     [JsonPropertyName("vertices")]
     public List<Vec2Dto>? Vertices { get; set; }
 
+    /// <summary>差集挖空洞中心 X（仅 <see cref="ArenaShape.CustomDiff"/> 可选）。</summary>
+    [JsonPropertyName("cutoutCenterX")]
+    public float? CutoutCenterX { get; set; }
+
+    /// <summary>差集挖空洞中心 Z（仅 <see cref="ArenaShape.CustomDiff"/> 可选）。</summary>
+    [JsonPropertyName("cutoutCenterZ")]
+    public float? CutoutCenterZ { get; set; }
+
+    /// <summary>差集挖空洞半径或半宽（仅 <see cref="ArenaShape.CustomDiff"/> 可选）。</summary>
+    [JsonPropertyName("cutoutRadiusOrHalfWidth")]
+    public float? CutoutRadiusOrHalfWidth { get; set; }
+
+    /// <summary>差集挖空洞半长（0 或 null 表示圆形洞，&gt; 0 表示矩形洞）。</summary>
+    [JsonPropertyName("cutoutHalfLength")]
+    public float? CutoutHalfLength { get; set; }
+
     /// <summary>转换为运行时值类型 <see cref="ArenaBoundsSpec"/>。</summary>
     public ArenaBoundsSpec ToSpec()
     {
@@ -63,6 +79,19 @@ public sealed class ArenaBoundsDto
             for (var i = 0; i < pts.Length; i++)
                 pts[i] = Vertices[i].ToVector2();
             return ArenaBoundsSpec.ConvexPolygon(pts, EdgeInsetYalms);
+        }
+
+        if (Shape == ArenaShape.CustomDiff && CutoutRadiusOrHalfWidth is > 0f)
+        {
+            var cutoutCenter = new Vector2(CutoutCenterX ?? CenterX, CutoutCenterZ ?? CenterZ);
+            return ArenaBoundsSpec.CustomDiff(
+                center,
+                HalfWidthOrRadius,
+                HalfLength,
+                cutoutCenter,
+                CutoutRadiusOrHalfWidth.Value,
+                CutoutHalfLength ?? 0f,
+                EdgeInsetYalms);
         }
 
         return Shape switch

@@ -104,6 +104,12 @@ public sealed class MechanicsSolveDispatcher : IDisposable
     /// <summary>最近一次求解产出的轨迹段数量。</summary>
     public int LastSegmentCount => _lastSegmentCount;
 
+    /// <summary>最近一次求解的 Stage 0 是否包含活跃非平面过渡动作。</summary>
+    public bool LastHasActiveTransitionAction { get; private set; }
+
+    /// <summary>最近一次求解的 Stage 0 首个非平面过渡动作段。</summary>
+    public TrajectorySegment LastActiveTransitionSegment { get; private set; }
+
     /// <summary>Returns a lightweight read-only diagnostic snapshot.</summary>
     public SolveDispatchStats GetStats() => new(
         IsWorkspaceAllocated: _syncKernel is not null,
@@ -193,7 +199,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         float goalDeadlineSec = float.PositiveInfinity,
         ReadOnlySpan<HazardPrimitive> futureHazards = default,
         ReadOnlySpan<Vector2> nextStageSlotAnchors = default,
-        ReadOnlySpan<float> nextStageSlotDeadlines = default)
+        ReadOnlySpan<float> nextStageSlotDeadlines = default,
+        ReadOnlySpan<PlatformIslandSpec> platformIslands = default,
+        ReadOnlySpan<AffordanceSpec> affordances = default)
     {
         EnsureStarted();
         var config = _configuration.Mechanics.Coop.ToSolverConfig();
@@ -223,16 +231,21 @@ public sealed class MechanicsSolveDispatcher : IDisposable
                 goalDeadlineSec,
                 futureHazards,
                 nextStageSlotAnchors,
-                nextStageSlotDeadlines);
+                nextStageSlotDeadlines,
+                platformIslands,
+                affordances);
         }
 
-        // Fast safe-idle path when there are no hazards, no future lookahead inputs, no active goal, no forbidden arcs, and no unresolved stochastic branch.
+        // Fast safe-idle path when there are no hazards, no future lookahead inputs, no active goal, no forbidden arcs, no unresolved stochastic branch, and no multi-island/affordance/state requirement.
         // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针破坏安全空转判定，避免贴墙/拐角时不断触发异步求解并抢占寻路。
         var playerWithinArena = domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(player.Position);
         if (hazards.IsEmpty
             && futureHazards.IsEmpty
             && nextStageSlotAnchors.IsEmpty
             && goal.Kind == GoalKind.None
+            && !goal.HasIslandOrStateRequirement
+            && affordances.IsEmpty
+            && platformIslands.Length <= 1
             && activeBranchMask == 0
             && forbiddenArcs.IsEmpty
             && playerWithinArena)
@@ -243,6 +256,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             _lastWaypointCount = 0;
             _lastCorridorCenterCount = 0;
             _lastSegmentCount = 0;
+            LastHasActiveTransitionAction = false;
+            LastActiveTransitionSegment = default;
             var stay = new SolverResult
             {
                 NeedsMove = false,
@@ -289,7 +304,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             goalDeadlineSec,
             futureHazards,
             nextStageSlotAnchors,
-            nextStageSlotDeadlines);
+            nextStageSlotDeadlines,
+            platformIslands,
+            affordances);
 
         var edgeHash = slot.ComputePreemptionEdgeHash();
         var priority = (edgeHash != _lastEdgeHash || playerInDangerHint)
@@ -316,6 +333,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             Goal = goal,
             TurretModeEnabled = turretModeEnabled,
             SolverConfig = config,
+            TraversalState = player.TraversalState,
             SkipReflexSolve = true
         };
         var guardDecision = _guard!.Evaluate(
@@ -361,7 +379,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
                 goalDeadlineSec,
                 futureHazards,
                 nextStageSlotAnchors,
-                nextStageSlotDeadlines);
+                nextStageSlotDeadlines,
+                platformIslands,
+                affordances);
         }
 
         _wasInGuardFallback = false;
@@ -400,7 +420,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             goalDeadlineSec,
             futureHazards,
             nextStageSlotAnchors,
-            nextStageSlotDeadlines);
+            nextStageSlotDeadlines,
+            platformIslands,
+            affordances);
     }
 
     /// <summary>Clears the guard circuit-breaker and invalidates any in-flight async epoch (called on wipe/zone change/strategy switch).</summary>
@@ -413,6 +435,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         _lastWaypointCount = 0;
         _lastCorridorCenterCount = 0;
         _lastSegmentCount = 0;
+        LastHasActiveTransitionAction = false;
+        LastActiveTransitionSegment = default;
         LastGuardReason = RealtimeGuardReason.IdleSafe;
         LastGuardDecision = default;
     }
@@ -439,6 +463,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         _lastWaypointCount = 0;
         _lastCorridorCenterCount = 0;
         _lastSegmentCount = 0;
+        LastHasActiveTransitionAction = false;
+        LastActiveTransitionSegment = default;
         _lastSolveDurationUs = 0L;
         LastSolveMode = MechanicsSolveMode.Idle;
         LastGuardReason = RealtimeGuardReason.IdleSafe;
@@ -474,7 +500,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         float goalDeadlineSec,
         ReadOnlySpan<HazardPrimitive> futureHazards,
         ReadOnlySpan<Vector2> nextStageSlotAnchors,
-        ReadOnlySpan<float> nextStageSlotDeadlines)
+        ReadOnlySpan<float> nextStageSlotDeadlines,
+        ReadOnlySpan<PlatformIslandSpec> platformIslands,
+        ReadOnlySpan<AffordanceSpec> affordances)
     {
         var hasCorridorPatch = domain.CorridorPatch is { HasAnchor: true };
         slot.ArenaSummary = new TacticalArenaSummary { Arena = arena, HasCorridorPatch = hasCorridorPatch };
@@ -502,6 +530,17 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         slot.CurrentCastTotalSec = player.CurrentCastTotalSec;
         slot.NextCastDurationSec = player.NextCastDurationSec;
         slot.StopFlushMarginSec = player.StopFlushMarginSec;
+        slot.TraversalState = player.TraversalState;
+
+        var ic = Math.Min(platformIslands.Length, TacticalInputSlot.MaxPlatformIslands);
+        for (var i = 0; i < ic; i++)
+            slot.PlatformIslands[i] = platformIslands[i];
+        slot.PlatformIslandCount = ic;
+
+        var afc = Math.Min(affordances.Length, TacticalInputSlot.MaxAffordances);
+        for (var i = 0; i < afc; i++)
+            slot.Affordances[i] = affordances[i];
+        slot.AffordanceCount = afc;
 
         var hc = Math.Min(hazards.Length, TacticalInputSlot.MaxHazards);
         for (var i = 0; i < hc; i++)
@@ -558,7 +597,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         float goalDeadlineSec,
         ReadOnlySpan<HazardPrimitive> futureHazards,
         ReadOnlySpan<Vector2> nextStageSlotAnchors,
-        ReadOnlySpan<float> nextStageSlotDeadlines)
+        ReadOnlySpan<float> nextStageSlotDeadlines,
+        ReadOnlySpan<PlatformIslandSpec> platformIslands,
+        ReadOnlySpan<AffordanceSpec> affordances)
     {
         var budget = new LatencyBudgetModel(_configuration.Mechanics.NetworkLatencyCapMs, hasRttSample: true);
         var slot = _syncInputSlot!;
@@ -582,7 +623,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             goalDeadlineSec,
             futureHazards,
             nextStageSlotAnchors,
-            nextStageSlotDeadlines);
+            nextStageSlotDeadlines,
+            platformIslands,
+            affordances);
         slot.NowSec = nowSec;
         slot.InputSampledAtMs = sampledAtMs;
         slot.SolveOriginTimeSec = nowSec;
@@ -740,6 +783,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         if (sc > 0)
             Array.Copy(plan.Segments, _lastSegments, sc);
         _lastSegmentCount = sc;
+        LastHasActiveTransitionAction = plan.HasActiveTransitionAction;
+        LastActiveTransitionSegment = plan.HasActiveTransitionAction ? plan.ActiveTransitionSegment : default;
 
         // 保持 LastWaypoints 仅包含 Stage 0 航点，避免后续虚线前瞻污染旧调用方。
         var stage0Count = plan.GetStage0SegmentCount();

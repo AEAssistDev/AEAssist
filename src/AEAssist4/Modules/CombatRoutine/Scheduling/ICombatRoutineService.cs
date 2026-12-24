@@ -55,6 +55,15 @@ public interface ICombatRoutineService
     SprintScheduleRequest? PendingScheduledSprint => null;
     /// <summary>在战斗循环暂停或无活动 ACR 时安全直通执行疾跑（显式加闸拦截停手/热病/冻结/占用/死亡/读条/动画锁/冷却）。</summary>
     bool TryExecutePausedSprintDirect(in SprintScheduleRequest request, bool actionsSuppressed, bool imminentSpecialBlocksAction) => false;
+    /// <summary>提交机制副本特殊技能的非阻塞预约请求（支持瞬发 oGCD、GCD、读条与地面目标技能）。</summary>
+    ContractExecutionResult RequestMechanicActionScheduled(in MechanicActionScheduleRequest request)
+        => ContractExecutionResult.Error(Contracts.ErrorCode.CapabilityDenied);
+    /// <summary>撤销当前挂起的机制副本特殊技能预约（<paramref name="source"/> 为 null 时无条件撤销）。</summary>
+    bool CancelScheduledMechanicAction(string? source = null) => false;
+    /// <summary>读取当前挂起的机制副本特殊技能预约；无挂起时返回 null。</summary>
+    MechanicActionScheduleRequest? PendingScheduledMechanicAction => null;
+    /// <summary>在战斗循环暂停或无活动 ACR 时安全直通执行机制副本特殊技能（复核停手/热病/冻结/占用/切图/读条/动画锁/冷却）。</summary>
+    bool TryExecutePausedMechanicActionDirect(in MechanicActionScheduleRequest request, bool actionsSuppressed, bool imminentSpecialBlocksAction) => false;
     /// <summary>调用命名命令。<paramref name="invokerKey"/> 是触发它的把手名（热键 key 等），只用于诊断来源。</summary>
     bool InvokeNamedCommand(string name, string? invokerKey = null);
     /// <summary>调用命名命令并传入可选时间轴参数。</summary>
