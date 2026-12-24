@@ -55,10 +55,10 @@ public interface IMemApiDutyControl
 {
     // ── 亲信战友与剧情辅助器 ───────────────────────────────────────
 
-    /// <summary>通过亲信战友（<c>AgentDawn</c>）选中指定副本、配置队员并登记进本；不可用或副本未找到时返回 false。</summary>
+    /// <summary>通过亲信战友（<c>AgentDawn</c>）选中指定副本、配置队员并登记进本；面板未就绪或游戏尚未选中该副本时按目标副本打开面板并返回 false（由调用方重试）。</summary>
     bool TryQueueTrustDuty(uint contentFinderConditionId, ReadOnlySpan<byte> preferredMemberIds = default);
 
-    /// <summary>通过剧情辅助器（<c>AgentDawnStory</c>）选中指定副本并登记进本；不可用或副本未找到时返回 false。</summary>
+    /// <summary>通过剧情辅助器（<c>AgentDawnStory</c>）选中指定副本并登记进本；面板未就绪或游戏尚未选中该副本时按目标副本打开面板并返回 false（由调用方重试）。</summary>
     bool TryQueueDutySupport(uint contentFinderConditionId);
 
     // ── 任务搜索器 ─────────────────────────────────────────────────

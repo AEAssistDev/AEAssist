@@ -1,4 +1,5 @@
 using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Log;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Enums;
@@ -43,25 +44,33 @@ internal sealed unsafe class MemApiDutyControl(
                 return false;
 
             var agent = (AgentDawn*)agentModule->GetAgentByInternalId(AgentId.Dawn);
-            if (agent == null)
+            if (agent == null || agent->VirtualTable == null)
                 return false;
 
-            if (!EnsureDawnAgentReady(agent))
+            // 只 Show() 打开的是游戏默认/上次选中的副本；必须按目标副本打开面板，
+            // 否则登记时游戏会按默认副本校验编队并报队伍配置不对。
+            if (!IsDawnAgentReady(agent))
+            {
+                OpenDawnPanel(contentFinderConditionId, isTrust: true);
                 return false;
+            }
 
             var data = agent->Data;
             if (data == null)
                 return false;
 
-            var entries = data->ContentData.ContentEntries;
-            var count = Math.Min((int)data->ContentData.ContentEntryCount, entries.Length);
+            var contentData = data->ContentData;
+            var entries = contentData.ContentEntries;
+            var count = Math.Min((int)contentData.ContentEntryCount, entries.Length);
             if (count <= 0)
                 return false;
 
             var matchedIndex = -1;
             for (var i = 0; i < count; i++)
             {
-                if (entries[i].ContentFinderConditionId == contentFinderConditionId && entries[i].IsTrustAvailable)
+                if (entries[i].ContentFinderConditionId == contentFinderConditionId
+                    && entries[i].IsTrustAvailable
+                    && entries[i].DawnContentId != 0)
                 {
                     matchedIndex = i;
                     break;
@@ -71,7 +80,14 @@ internal sealed unsafe class MemApiDutyControl(
             if (matchedIndex < 0)
                 return false;
 
-            agent->SelectContentEntry((uint)matchedIndex);
+            if (agent->SelectedContentId != entries[matchedIndex].DawnContentId)
+            {
+                // 还没选中目标副本：按目标副本重新打开亲信面板，等游戏把页签和条目切过去再登记。
+                CoreLogger.Info($"[DutyFlow] Trust panel selection mismatch: target={contentFinderConditionId} selected={agent->SelectedContentId}; reopening at target");
+                OpenDawnPanel(contentFinderConditionId, isTrust: true);
+                return false;
+            }
+
             agent->SetupDefaultParty();
 
             if (!preferredMemberIds.IsEmpty)
@@ -98,35 +114,35 @@ internal sealed unsafe class MemApiDutyControl(
                 return false;
 
             var agent = (AgentDawnStory*)agentModule->GetAgentByInternalId(AgentId.DawnStory);
-            if (agent == null)
+            if (agent == null || agent->VirtualTable == null)
                 return false;
 
-            if (!EnsureDawnStoryAgentReady(agent))
+            if (!IsDawnStoryAgentReady(agent))
+            {
+                OpenDawnPanel(contentFinderConditionId, isTrust: false);
                 return false;
+            }
 
             var data = agent->Data;
             if (data == null)
                 return false;
 
-            var entries = data->ContentData.ContentEntries;
-            var count = Math.Min((int)data->ContentData.ContentEntryCount, entries.Length);
+            var contentData = data->ContentData;
+            var entries = contentData.ContentEntries;
+            var count = Math.Min((int)contentData.ContentEntryCount, entries.Length);
             if (count <= 0)
                 return false;
 
-            var matchedIndex = -1;
-            for (var i = 0; i < count; i++)
+            var selectedIndex = contentData.SelectedContentEntry;
+            if (selectedIndex >= count || entries[selectedIndex].ContentFinderConditionId != contentFinderConditionId)
             {
-                if (entries[i].ContentFinderConditionId == contentFinderConditionId && !entries[i].IsNotYetSupported)
-                {
-                    matchedIndex = i;
-                    break;
-                }
+                // 当前选中的不是目标副本：按目标副本重新打开剧情辅助器面板，等游戏应用选择后再登记。
+                var selectedId = selectedIndex < count ? entries[selectedIndex].ContentFinderConditionId : 0u;
+                CoreLogger.Info($"[DutyFlow] DutySupport panel selection mismatch: target={contentFinderConditionId} selected={selectedId}; reopening at target");
+                OpenDawnPanel(contentFinderConditionId, isTrust: false);
+                return false;
             }
 
-            if (matchedIndex < 0)
-                return false;
-
-            agent->SelectContentEntry((uint)matchedIndex);
             agent->SetupDefaultParty();
             agent->RegisterForDuty();
             return true;
@@ -542,32 +558,32 @@ internal sealed unsafe class MemApiDutyControl(
         && !condition[ConditionFlag.BoundByDuty95]
         && !IsInCutscene();
 
-    private bool EnsureDawnAgentReady(AgentDawn* agent)
+    private static bool IsDawnAgentReady(AgentDawn* agent) =>
+        agent->Data != null && agent->IsAddonReady();
+
+    private static bool IsDawnStoryAgentReady(AgentDawnStory* agent) =>
+        agent->Data != null && agent->IsAddonReady();
+
+    /// <summary>按指定副本打开亲信战友（<c>OpenDawn</c>）或剧情辅助器（<c>OpenDawnStory</c>）面板，让游戏切到对应资料片页签并选中该条目。</summary>
+    private void OpenDawnPanel(uint contentFinderConditionId, bool isTrust)
     {
-        if (agent->VirtualTable == null)
-            return false;
+        if (!CanOpenDutyAgent())
+            return;
 
-        if (agent->Data != null && agent->IsAgentActive() && agent->IsAddonReady())
-            return true;
+        var module = RaptureAtkModule.Instance();
+        if (module == null)
+            return;
 
-        if (!agent->IsAgentActive() && CanOpenDutyAgent() && agent->VirtualTable->Show != null)
-            agent->Show();
+        if (isTrust)
+        {
+            if (RaptureAtkModule.MemberFunctionPointers.OpenDawn != null)
+                module->OpenDawn(contentFinderConditionId);
 
-        return false;
-    }
+            return;
+        }
 
-    private bool EnsureDawnStoryAgentReady(AgentDawnStory* agent)
-    {
-        if (agent->VirtualTable == null)
-            return false;
-
-        if (agent->Data != null && agent->IsAgentActive() && agent->IsAddonReady())
-            return true;
-
-        if (!agent->IsAgentActive() && CanOpenDutyAgent() && agent->VirtualTable->Show != null)
-            agent->Show();
-
-        return false;
+        if (RaptureAtkModule.MemberFunctionPointers.OpenDawnStory != null)
+            module->OpenDawnStory(contentFinderConditionId);
     }
 
     private static void ApplyPreferredTrustMembers(AgentDawn* agent, AgentDawn.DawnData* data, ReadOnlySpan<byte> preferredMemberIds)
