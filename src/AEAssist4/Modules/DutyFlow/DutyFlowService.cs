@@ -354,7 +354,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         return SelectNearestValidNodeIndex(document, ResolveLivePlayerPosition(), CollectMergedDefeatedBossIds(), out _);
     }
 
-    /// <summary>读取流程数据并开始循环。</summary>
+    /// <summary>读取流程数据并开始循环；调用方须先确认 Navex 导航可用（界面、命令与自动启动路径已拦截）。</summary>
     public void StartCycle()
     {
         _configuration.DutyFlow.Enabled = true;
@@ -997,7 +997,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         {
             _lastObservedNavNode = curNode;
             _nextNavFailLogSec = float.NegativeInfinity;
-        _nextNavWaitLogSec = float.NegativeInfinity;
+            _nextNavWaitLogSec = float.NegativeInfinity;
         }
 
         if (_navex is null)
@@ -1006,7 +1006,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         if (_navex.ConsecutiveFailures == 0)
         {
             _nextNavFailLogSec = float.NegativeInfinity;
-        _nextNavWaitLogSec = float.NegativeInfinity;
+            _nextNavWaitLogSec = float.NegativeInfinity;
             return;
         }
 

@@ -62,7 +62,8 @@ internal sealed unsafe class MemApiMovement(
     // 操作模式（UiControl.MoveMode）：1 = Legacy（相机基准），0 = Standard（角色朝向基准）。
     private const uint LegacyMoveModeValue = 1;
     private const float FacingSnapThresholdRad = 0.05f;
-    private bool _legacyMode;
+    // 读取失败时保持传统模式（相机基准），与旧行为一致，避免误用未验证的角色朝向基准。
+    private bool _legacyMode = true;
 
     // 水平方向平滑阈值：小于 ~1.5° 视为墙体微抖直接忽略，大于 45° 立即吸附以保证闪避与急转响应。
     private const float DirectionDeadbandCos = 0.99965f;
@@ -583,11 +584,13 @@ internal sealed unsafe class MemApiMovement(
 
     private void RefreshLegacyMode()
     {
-        _legacyMode = TryReadLegacyMode();
+        if (TryReadLegacyMode(out var legacy))
+            _legacyMode = legacy;
     }
 
-    private static bool TryReadLegacyMode()
+    private static bool TryReadLegacyMode(out bool legacy)
     {
+        legacy = true;
         try
         {
             if (NativeFramework.StaticAddressPointers.ppInstance == null
@@ -604,7 +607,8 @@ internal sealed unsafe class MemApiMovement(
             if (entry == null || entry->Type != (int)ConfigType.UInt)
                 return false;
 
-            return entry->Value.UInt == LegacyMoveModeValue;
+            legacy = entry->Value.UInt == LegacyMoveModeValue;
+            return true;
         }
         catch (InvalidOperationException)
         {

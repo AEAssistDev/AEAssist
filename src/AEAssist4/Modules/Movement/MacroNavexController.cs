@@ -89,7 +89,7 @@ public sealed class MacroNavexController
     /// <summary>Maximum horizontal offset allowed when snapping an off-mesh same-floor target onto the navmesh.</summary>
     public const float SameFloorSnapMaxHorizontalYalms = 3.0f;
 
-    /// <summary>Maximum horizontal distance that may still use straight-line fallback when Navex is unavailable.</summary>
+    /// <summary>Maximum horizontal distance that may still use straight-line fallback on the same floor when Navex is unavailable.</summary>
     public const float MaxDegradedStraightLineYalms = 15.0f;
 
     private static readonly Vector3 SameFloorSnapHalfExtents = new(3.0f, 4.0f, 3.0f);
@@ -860,7 +860,8 @@ public sealed class MacroNavexController
     }
 
     private static bool CanUseDegradedStraightLine(Vector3 from, Vector3 to) =>
-        HorizontalDistance(from, to) <= MaxDegradedStraightLineYalms;
+        HorizontalDistance(from, to) <= MaxDegradedStraightLineYalms
+        && MathF.Abs(from.Y - to.Y) <= MaxArrivalHeightDeltaYalms;
 
     /// <summary>Whether <paramref name="position"/> is close enough to <paramref name="destination"/> on the same floor.</summary>
     internal static bool IsWithinArrival(Vector3 position, Vector3 destination, float toleranceYalms) =>

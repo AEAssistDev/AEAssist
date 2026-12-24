@@ -321,6 +321,25 @@ public sealed class MovementArbiterTests
     }
 
     [Fact]
+    public void ShortHorizontalTargetOnAnotherFloorWaitsWithoutNavex()
+    {
+        var world = new SimulatedCombatWorld();
+        var movement = new MockMemApiMovement(world);
+        var navigation = new MockMemApiNavigation(world) { IsAvailable = false };
+        var ctrl = new MacroNavexController(navigation);
+        var arbiter = new MovementArbiter(movement, navigation, ctrl);
+        var macro = new MacroMovementRequest(IsActive: true, Destination3D: new Vector3(10f, 20f, 0f), StopDistanceYalms: 2f);
+
+        var decision = arbiter.Update(Vector3.Zero, MicroMovementRequest.None, in macro, nowSec: 1f);
+
+        Assert.Equal(MacroNavigationStatus.WaitingForNavigation, ctrl.Status);
+        Assert.False(ctrl.IsDegradedMode);
+        Assert.False(decision.LocalMovementActive);
+        Assert.False(movement.IsOverrideActive);
+        Assert.Equal(0, navigation.PlanCreateCount);
+    }
+
+    [Fact]
     public void AsyncPlanningPollsUntilReadyReleasesPlanAndFollowsMultiSegmentWaypointsLocally()
     {
         var world = new SimulatedCombatWorld();
