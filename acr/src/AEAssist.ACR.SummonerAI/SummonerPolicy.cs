@@ -291,7 +291,20 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             return true;
         return forecast && ActionReadyQuery.TryReadyByResolved(state, action,
             Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future, native)
-            && future == action.CanonicalId;
+            && future == action.CanonicalId
+            && HasPrimalForecastStatus(frame, future);
+    }
+
+    // 三个奥义共享 GCD，复唱转好不能证明招式已触发。仅在按冷却前瞻时补查状态，保留当前帧的可用判定。
+    private static bool HasPrimalForecastStatus(ICombatFrame frame, uint actionId)
+    {
+        if (actionId == CrimsonStrike.CanonicalId)
+            return HasStatus(frame, CrimsonStrikeReadyStatus);
+        if (actionId == CrimsonCyclone.CanonicalId)
+            return HasStatus(frame, IfritsFavorStatus);
+        if (actionId == Slipstream.CanonicalId)
+            return HasStatus(frame, GarudasFavorStatus);
+        return true;
     }
 
     internal static bool TryReadyResolvedAny(ICombatFrame frame, in ActionCatalogEntry action, ulong? native, bool forecast, out uint resolvedId)

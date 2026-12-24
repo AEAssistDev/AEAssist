@@ -717,6 +717,67 @@ public sealed class SummonerCombatRunTests
     }
 
     [Fact]
+    public void GarudaWeavesSwiftcastForSlipstreamAcrossThreeSummonCycles()
+    {
+        // 连续跑过第二次灼热之光，既要防火神技能挤掉风神，也要防团辅尾提前空交即刻。
+        var attempts = Run(100, enemyCount: 1, duration: 190_000);
+        uint[] cycle = [25840, 7561, 25837]; // 风神召唤 II → 即刻咏唱 → 螺旋气流
+        var casts = attempts.Where(a => cycle.Contains(a.ActualId)).Select(a => a.ActualId);
+        Assert.Equal(Enumerable.Repeat(cycle, 3).SelectMany(ids => ids), casts);
+        Assert.All(attempts.Where(a => a.ActualId == 25837), a => Assert.Equal(0, a.ExpectedCastTimeMs));
+    }
+
+    [Theory]
+    [InlineData("crimson-strike")]
+    [InlineData("crimson-cyclone")]
+    public void GarudaForecastIgnoresIfritActionsWithoutTheirProcs(string ifritAction)
+    {
+        var frozen = LoadFrozenRotation();
+        var gauge = new SummonerGauge(4, 0, 0, 20_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle, SummonerAttunement.Garuda,
+            IsBahamutReady: false, IsPhoenixReady: false, IsIfritReady: false, IsTitanReady: false,
+            IsGarudaReady: false, IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: true);
+        var enemies = BuildHostilePack(1, inCombat: true);
+        enemies[0] = enemies[0] with { PositionYalms = new Vector3(0, 0, 2.5f) };
+        // 火神奥义和螺旋气流都随 GCD 转好，但只有风神的状态存在，常驻状态可以显示为 0 ms。
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, entities: enemies,
+            statuses: [new(1, SummonerJobFacts.GarudasFavorStatus, 1, 0, 1)], canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "swiftcast" => state,
+                "slipstream" => SpellOnGlobalCooldown(state) with { CastTimeMs = 3_000 },
+                var key when key == ifritAction => SpellOnGlobalCooldown(state),
+                _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update!(frame, new LifecycleContext(1, default));
+        var choice = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, choice.Outcome);
+        Assert.Equal("swiftcast", choice.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SearingLightTailDoesNotSpendSwiftcastForUnavailableSlipstream()
+    {
+        var frozen = LoadFrozenRotation();
+        var gauge = ReadyCarbuncleGauge().Summoner!.Value with { IsBahamutReady = false };
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            statuses: [new(1, SummonerJobFacts.SearingLightStatus, 1, 2_500, 1)], canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "swiftcast" => state,
+                "slipstream" => SpellOnGlobalCooldown(state) with { CastTimeMs = 3_000 },
+                _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update!(frame, new LifecycleContext(1, default));
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, new ResolverContext(1, default)), "swiftcast");
+    }
+
+    private static ActionStateSnapshot SpellOnGlobalCooldown(ActionStateSnapshot state) => state with
+    {
+        IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_200, IsResourceSufficient = true
+    };
+
+    [Fact]
     public void SwiftcastPendingBlocksDuplicateSwiftcast()
     {
         var frozen = LoadFrozenRotation();
