@@ -42,7 +42,7 @@ internal sealed class TargetSelectorService(
     private long _programmaticSwitchUntilMs;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
     private (bool AutoSelectEnabled, bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
-        ushort? ActiveFateId, bool InDeepDungeon, bool WaitingForDuty,
+        ushort? ActiveFateId, bool InDeepDungeon, bool AllowUnengagedInDeepDungeon, bool WaitingForDuty,
         bool TimelineSuspended, bool ExternalSuspended, TimelineTargetPriority TimelinePriority,
         TimelineTargetSwitchPolicy TimelineSwitchPolicy, float TimelineSwitchMaxRangeYalms) _strategy;
     private long _nextEvaluationAtMs;
@@ -244,8 +244,9 @@ internal sealed class TargetSelectorService(
             _automaticTarget = null;
 
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
+        var allowUnengaged = inDeepDungeon && settings.AllowUnengagedInDeepDungeon;
         var strategy = (settings.Enabled, settings.PrioritizeAttackMarkers, settings.Priority,
-            frame.Encounter.ActiveFateId, inDeepDungeon, waitingForDuty,
+            frame.Encounter.ActiveFateId, inDeepDungeon, allowUnengaged, waitingForDuty,
             _timelineAutoTargetSuspended, _externalAutoTargetSuspended, _timelinePriorityOverride,
             _timelineSwitchPolicy, _timelineSwitchMaxRangeYalms);
         if (provider != _aoeProvider || strategy != _strategy)
@@ -412,7 +413,8 @@ internal sealed class TargetSelectorService(
         var currentBlocked = !settings.KeepCurrentTarget && current is > 0 && _blockedTargets.Contains(currentId);
         var aoeTargetBlocked = _aoeDecision.IsValid && _blockedTargets.Contains(_aoeDecision.ObjectId);
         var automaticTargetDisengaged = inDeepDungeon && !settings.KeepCurrentTarget
-            && _automaticTarget is { } tracked && tracked.ObjectId == current && !IsEngaged(frame, tracked.ObjectId);
+            && _automaticTarget is { } tracked && tracked.ObjectId == current
+            && !CanKeepDeepDungeonTarget(frame, tracked.ObjectId, allowUnengaged);
         var liveHostileCount = canScoreAoe ? CountLiveHostileEntities(frame.Entities.Span) : 0;
         var aoeDecisionStale = _aoeDecision.IsValid
             && (liveHostileCount < _aoeHostileCount
@@ -730,6 +732,17 @@ internal sealed class TargetSelectorService(
 
     private static bool IsEngaged(in CombatFrame frame, ulong objectId) =>
         TargetSelection.TryFindEntity(frame, objectId, out var entity) && entity.InCombat == true;
+
+    private bool CanKeepDeepDungeonTarget(in CombatFrame frame, ulong objectId, bool allowUnengaged)
+    {
+        if (!TargetSelection.TryFindEntity(frame, objectId, out var entity))
+            return false;
+        if (entity.InCombat == true)
+            return true;
+        return allowUnengaged && !_blockedTargets.Contains(objectId) && !_excludedTargets.Contains(objectId)
+            && EnemyTargetRanker.UnengagedDistance(frame, entity).HasValue
+            && _ranker.IsAllowedByDuty(frame, objectId);
+    }
 
     private static bool IsCachedAoeActionReady(in CombatFrame frame, ActionCatalogKey actionKey)
     {
