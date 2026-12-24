@@ -1625,7 +1625,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             Span<MovementSegment> segs = stackalloc MovementSegment[MovementPlanIntent.MaxSegments];
             var segCount = Math.Min((int)plan.SegmentCount, MovementPlanIntent.MaxSegments);
             for (var i = 0; i < segCount; i++)
-                segs[i] = plan.GetSegment(i);
+            {
+                var seg = plan.GetSegment(i);
+                if (MechanicsSolverHintsAdapter.OverlapsUntargetableWindow(
+                        seg.StartEarliestMs,
+                        seg.DeadlineMs,
+                        untargInMs,
+                        plan.NextUntargetableDurationMs))
+                {
+                    seg = seg with { Flags = seg.Flags | MovementSegmentFlags.OverlapsUntargetable };
+                }
+                segs[i] = seg;
+            }
             plan = MovementPlanIntent.Create(
                 untargInMs,
                 plan.NextUntargetableDurationMs,

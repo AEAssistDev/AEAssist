@@ -307,6 +307,10 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         if (!isCasting)
             return false;
 
+        // 坐骑、返回与任务道具/机关交互读条（Mount / EventItem）不可滑步，整段读条期间一律保持 CastHold。
+        if (liveCast is { IsMountOrEventItem: true })
+            return true;
+
         var totalSec = player.TotalCastTime;
         var currentSec = player.CurrentCastTime;
         if (float.IsFinite(totalSec) && totalSec > 0f && float.IsFinite(currentSec) && currentSec >= 0f)

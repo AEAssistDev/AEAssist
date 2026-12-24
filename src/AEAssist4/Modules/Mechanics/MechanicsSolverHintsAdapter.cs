@@ -392,10 +392,13 @@ public static class MechanicsSolverHintsAdapter
 
     internal static bool OverlapsUntargetableWindow(int segStartMs, int segDeadlineMs, int untargStartMs, int untargDurationMs)
     {
-        if (untargStartMs < 0 || untargDurationMs <= 0)
+        if (untargStartMs < 0)
             return false;
 
         var segEndMs = Math.Max(segStartMs, segDeadlineMs);
+        if (untargDurationMs <= 0)
+            return segEndMs > untargStartMs;
+
         var untargEndMs = (long)untargStartMs + untargDurationMs;
         return segStartMs < untargEndMs && segEndMs > untargStartMs;
     }
