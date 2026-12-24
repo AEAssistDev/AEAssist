@@ -130,6 +130,32 @@ test('buildChannelMessage chooses proper source per language and deduplicates re
   assert.match(enMsg, /^## AEAssist4 v1\.5\.0 Release Notes/)
   assert.match(enMsg, /- \*\*UI\*\*: Added toggle\./)
   assert.match(enMsg, /\[View GitHub Release\]\(<https:\/\/github\.com\/AEAssistDev\/AEAssist\/releases\/tag\/v1\.5\.0>\)/)
+  assert.ok(!/\p{Script=Han}/u.test(enMsg))
+
+  const enNoLeakFromNotes = buildChannelMessage({
+    lang: 'en',
+    tag: 'v1.5.0',
+    version: '1.5.0',
+    releaseUrl: url,
+    releaseBody: '## 中文正文',
+    notes: [
+      { category: 'feature', zh: '界面：新增开关。', en: '' },
+      { category: 'fix', zh: '自动选敌：修复延迟。', en: '自动选敌：修复延迟。' },
+    ],
+  })
+  assert.match(enNoLeakFromNotes, /Routine maintenance and internal improvements\./)
+  assert.ok(!/\p{Script=Han}/u.test(enNoLeakFromNotes))
+
+  const enNoLeakFromBody = buildChannelMessage({
+    lang: 'en',
+    tag: 'v1.5.0',
+    version: '1.5.0',
+    releaseUrl: url,
+    releaseBody: '## 中文正文',
+    notes: undefined,
+  })
+  assert.match(enNoLeakFromBody, /Routine maintenance and internal improvements\./)
+  assert.ok(!/\p{Script=Han}/u.test(enNoLeakFromBody))
 
   const alreadyHasUrl = buildChannelMessage({
     lang: 'zh',
@@ -195,8 +221,10 @@ test('notifyRelease handles both channels, single channel, none configured, and 
 
   // Both channels configured
   const sentUrls = []
-  const okFetch = async target => {
+  const sentBodies = []
+  const okFetch = async (target, init) => {
     sentUrls.push(target)
+    if (init?.body) sentBodies.push({ target, content: JSON.parse(init.body).content })
     return new Response('{}', { status: 200 })
   }
   const rBoth = await notifyRelease({
@@ -219,6 +247,9 @@ test('notifyRelease handles both channels, single channel, none configured, and 
   assert.equal(sentUrls.filter(u => u.includes('/1/zh')).length, 1)
   assert.ok(sentUrls.filter(u => u.includes('/2/en')).length >= 2)
   assert.equal(sentUrls.length, rBoth.results[0].sent + rBoth.results[1].sent)
+  for (const item of sentBodies.filter(b => b.target.includes('/2/en'))) {
+    assert.ok(!/\p{Script=Han}/u.test(item.content), `EN Discord chunk leaked Chinese:\n${item.content}`)
+  }
 
   // Only ZH configured
   const onlyZhUrls = []
