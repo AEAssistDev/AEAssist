@@ -35,6 +35,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     private readonly InvocationIdentity _eventInvocation;
     private readonly InvocationIdentity _enterInvocation;
     private readonly InvocationIdentity _exitInvocation;
+    private readonly bool _supportsAnyBaseClass;
     private bool _faulted;
     private string? _faultDetail;
 
@@ -91,6 +92,15 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         _eventInvocation = new(metadata.Identity, InvocationKind.ExecutionEvent, "execution-event");
         _enterInvocation = new(metadata.Identity, InvocationKind.Lifecycle, "Enter");
         _exitInvocation = new(metadata.Identity, InvocationKind.Lifecycle, "Exit");
+
+        for (var i = 0; i < metadata.SupportedJobs.Count; i++)
+        {
+            if (JobBaseClassFacts.IsBaseClass(metadata.SupportedJobs[i]))
+            {
+                _supportsAnyBaseClass = true;
+                break;
+            }
+        }
     }
 
     internal void AttachActions(IMemApiAction? actions, Action<ulong, long>? onLineOfSightBlocked = null, FrameRangeCheckCache? sharedRangeChecks = null)
@@ -350,9 +360,21 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     // 基础职业只执行显式声明该基础职业的 rotation；映射选中的特职 ACR 仅用于界面与偏好记忆。
     private bool CanExecuteJob(JobId? job)
-        => job is not { } current
-            || !JobBaseClassFacts.IsBaseClass(current)
-            || Metadata.SupportedJobs.Contains(current);
+    {
+        if (job is not { } current || !JobBaseClassFacts.IsBaseClass(current))
+            return true;
+        if (!_supportsAnyBaseClass)
+            return false;
+
+        var supported = Metadata.SupportedJobs;
+        for (var i = 0; i < supported.Count; i++)
+        {
+            if (supported[i] == current)
+                return true;
+        }
+
+        return false;
+    }
 
     // 设置读取出错的处理：把 rotation 标成故障并记一条 Error。只置位一次，避免每帧刷屏。
     private void Observe<T>(InvocationResult<T> result)

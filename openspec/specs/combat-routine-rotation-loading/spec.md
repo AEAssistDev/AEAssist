@@ -339,7 +339,7 @@ ACR SHALL 可以通过 `RotationInfo.ContentKind` 声明适用内容类型（`Bo
 
 宿主 SHALL 按固定映射为基础职业匹配特职 ACR：剑术师 → 骑士、格斗家 → 武僧、斧术师 → 战士、枪术师 → 龙骑士、弓箭手 → 吟游诗人、幻术师 → 白魔法师、咒术师 → 黑魔法师、秘术师 → 召唤师、双剑士 → 忍者。有已加载且未故障的 rotation 显式支持当前基础职业时，宿主 SHALL 只匹配显式支持该职业的 rotation；首选与手选 SHALL 只读写基础职业键。无专用 rotation 时宿主 SHALL 才按映射匹配特职，并先按当前策略查找特职首选及手选记忆，再按同一顺序查找基础职业记录；手选映射的特职 ACR SHALL 使用特职键。
 
-宿主发布的帧与队伍站位 SHALL 保留原始职业。基础职业映射 SHALL 只用于 ACR 候选匹配、首选与手选记忆，SHALL NOT 改写帧职业或量谱。基础职业帧 SHALL NOT 执行未显式声明该基础职业的 rotation 回调（resolver、减伤、AoE 选靶、命名命令、plan、Update 与执行事件）；显式声明基础职业的 rotation 照常执行。
+宿主发布的帧与队伍站位 SHALL 保留原始职业。基础职业映射 SHALL 只用于 ACR 候选匹配、首选与手选记忆，SHALL NOT 改写帧职业；宿主仅对游戏内原生具备量谱的基础职业（格斗家、咒术师、秘术师）读取真实量谱，SHALL NOT 为无量谱基础职业伪造量谱。基础职业帧 SHALL NOT 执行未显式声明该基础职业的 rotation 回调（resolver、减伤、AoE 选靶、命名命令、plan、Update 与执行事件）；显式声明基础职业的 rotation 照常执行。
 
 #### Scenario: 没有格斗家专用 ACR 时匹配武僧 ACR
 - **WHEN** 当前职业为格斗家，没有已加载且未故障的格斗家专用 rotation，且设有兼容的武僧场景首选

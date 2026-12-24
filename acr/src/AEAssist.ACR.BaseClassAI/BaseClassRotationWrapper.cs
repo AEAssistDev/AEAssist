@@ -4,12 +4,14 @@ using AEAssist4.Jobs;
 
 namespace AEAssist.ACR.BaseClassAI;
 
-/// <summary>把特职 rotation 回调整理为基础职业可用的 rotation：帧归一、无量谱补齐、只保留 30 级动作。</summary>
+/// <summary>把特职 rotation 回调整理为基础职业可用的 rotation：帧归一、量谱透传与缺省兜底、只保留 30 级动作。</summary>
 internal static class BaseClassRotationWrapper
 {
     public static Rotation Wrap(FrozenRotation frozen, JobId job, string rotationId)
     {
         var gauge = BaseClassDefaultGauge.For(job);
+        var expectedGaugeKind = JobCatalog.For(job)?.GaugeKind;
+        var frameAdapter = new BaseClassFrame(job, expectedGaugeKind, gauge);
         var rotation = Rotation.Create()
             .ActionCatalog(FilterCatalog(frozen.ActionCatalog, job))
             .Ui(BaseClassUi.Build(rotationId))
@@ -21,17 +23,104 @@ internal static class BaseClassRotationWrapper
             rotation.OnEnter(enter);
         if (frozen.Exit is { } exit)
             rotation.OnExit(exit);
+        rotation.OnDispose(() =>
+        {
+            try
+            {
+                frozen.Dispose?.Invoke();
+            }
+            finally
+            {
+                frozen.ClearDelegates();
+            }
+        });
         if (frozen.Update is { } update)
-            rotation.OnUpdate((frame, context) => update(WrapFrame(frame, job, gauge), context));
+            rotation.OnUpdate((frame, context) =>
+            {
+                if (frame is BaseClassFrame)
+                {
+                    update(frame, context);
+                    return;
+                }
+
+                var previous = frameAdapter.Swap(frame);
+                try
+                {
+                    update(frameAdapter, context);
+                }
+                finally
+                {
+                    frameAdapter.Restore(previous);
+                }
+            });
         if (frozen.Events is { } events)
-            rotation.Events((executionEvent, frame, context) => events(executionEvent, WrapFrame(frame, job, gauge), context));
+            rotation.Events((executionEvent, frame, context) =>
+            {
+                if (frame is BaseClassFrame)
+                {
+                    events(executionEvent, frame, context);
+                    return;
+                }
+
+                var previous = frameAdapter.Swap(frame);
+                try
+                {
+                    events(executionEvent, frameAdapter, context);
+                }
+                finally
+                {
+                    frameAdapter.Restore(previous);
+                }
+            });
         if (frozen.AoeTargeting is { } aoe)
-            rotation.AoeTargeting((frame, context, targets) => aoe(WrapFrame(frame, job, gauge), context, targets));
+            rotation.AoeTargeting((frame, context, targets) =>
+            {
+                if (frame is BaseClassFrame)
+                    return aoe(frame, context, targets);
+
+                var previous = frameAdapter.Swap(frame);
+                try
+                {
+                    return aoe(frameAdapter, context, targets);
+                }
+                finally
+                {
+                    frameAdapter.Restore(previous);
+                }
+            });
         if (frozen.Mitigation is { } mitigation)
-            rotation.Mitigation((frame, context, request) => mitigation(WrapFrame(frame, job, gauge), context, request));
+            rotation.Mitigation((frame, context, request) =>
+            {
+                if (frame is BaseClassFrame)
+                    return mitigation(frame, context, request);
+
+                var previous = frameAdapter.Swap(frame);
+                try
+                {
+                    return mitigation(frameAdapter, context, request);
+                }
+                finally
+                {
+                    frameAdapter.Restore(previous);
+                }
+            });
         if (frozen.TankBusterMitigation is { } tankBuster)
             rotation.TankBusterMitigation(
-                (frame, context, request) => tankBuster(WrapFrame(frame, job, gauge), context, request),
+                (frame, context, request) =>
+                {
+                    if (frame is BaseClassFrame)
+                        return tankBuster(frame, context, request);
+
+                    var previous = frameAdapter.Swap(frame);
+                    try
+                    {
+                        return tankBuster(frameAdapter, context, request);
+                    }
+                    finally
+                    {
+                        frameAdapter.Restore(previous);
+                    }
+                },
                 frozen.IncludePartyTankBusterTargets);
 
         foreach (var registration in frozen.Resolvers)
@@ -40,14 +129,25 @@ internal static class BaseClassRotationWrapper
                 continue;
             var separator = registration.Key.IndexOf(':');
             var name = separator >= 0 ? registration.Key[(separator + 1)..] : registration.Key;
-            rotation.Resolver(registration.Lane, name, (frame, context) => handler(WrapFrame(frame, job, gauge), context));
+            rotation.Resolver(registration.Lane, name, (frame, context) =>
+            {
+                if (frame is BaseClassFrame)
+                    return handler(frame, context);
+
+                var previous = frameAdapter.Swap(frame);
+                try
+                {
+                    return handler(frameAdapter, context);
+                }
+                finally
+                {
+                    frameAdapter.Restore(previous);
+                }
+            });
         }
 
         return rotation;
     }
-
-    private static ICombatFrame WrapFrame(ICombatFrame frame, JobId job, JobGaugePayload? gauge)
-        => frame is BaseClassFrame ? frame : new BaseClassFrame(frame, job, gauge);
 
     private static ActionCatalog FilterCatalog(ActionCatalog catalog, JobId job)
     {
@@ -56,14 +156,14 @@ internal static class BaseClassRotationWrapper
             return catalog;
 
         var allowed = new HashSet<uint>();
-        foreach (var action in definition.World.Actions)
+        foreach (var action in definition.World.ActionsForLevel(30))
         {
             if (action.Level > 30)
                 continue;
             allowed.Add(action.ActionId);
             if (action.CanonicalId != 0)
                 allowed.Add(action.CanonicalId);
-            if (action.ReplacementInto != 0)
+            if (action.ReplacementInto != 0 && action.ReplacementMinLevel <= 30)
                 allowed.Add(action.ReplacementInto);
         }
 

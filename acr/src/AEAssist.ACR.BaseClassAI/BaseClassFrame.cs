@@ -3,48 +3,70 @@ using AEAssist4.Jobs;
 
 namespace AEAssist.ACR.BaseClassAI;
 
-/// <summary>把基础职业帧在包内归一为对应特职身份，并补上特职策略所需的默认量谱。</summary>
-internal sealed class BaseClassFrame(ICombatFrame inner, JobId job, JobGaugePayload? gauge) : ICombatFrame
+/// <summary>可复用的基础职业帧适配器：把帧身份归一为对应特职并截断等级上限至 30，优先透传匹配的真实量谱。</summary>
+internal sealed class BaseClassFrame(JobId job, JobGaugeKind? expectedGaugeKind, JobGaugePayload? fallbackGauge) : ICombatFrame
 {
-    private readonly PlayerSnapshot _player = inner.Player with
-    {
-        JobId = job,
-        Level = inner.Player.Level is { } level ? Math.Min(level, (byte)30) : null,
-    };
+    private ICombatFrame? _inner;
+    private PlayerSnapshot _player;
 
-    public CombatFrameHeader Header => inner.Header;
+    /// <summary>切换为新的底层帧并返回旧帧快照，供调用方在 <c>finally</c> 中安全恢复以支持重入且零堆分配。</summary>
+    public (ICombatFrame? Frame, PlayerSnapshot Player) Swap(ICombatFrame inner)
+    {
+        var previous = (_inner, _player);
+        _inner = inner;
+        _player = inner.Player with
+        {
+            JobId = job,
+            Level = inner.Player.Level is { } level ? Math.Min(level, (byte)30) : null,
+        };
+        return previous;
+    }
+
+    /// <summary>恢复先前的底层帧快照；最外层退出时清空引用以避免持有已过期帧。</summary>
+    public void Restore((ICombatFrame? Frame, PlayerSnapshot Player) previous)
+    {
+        _inner = previous.Frame;
+        _player = previous.Player;
+    }
+
+    private ICombatFrame Inner => _inner!;
+
+    public CombatFrameHeader Header => Inner.Header;
     public PlayerSnapshot Player => _player;
-    public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
-    public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
-    public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
-    public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
-    public JobGaugePayload? JobGauge => gauge ?? inner.JobGauge;
-    public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+    public CurrentTargetSnapshot CurrentTarget => Inner.CurrentTarget;
+    public ReadOnlyMemory<PartyMemberSnapshot> Party => Inner.Party;
+    public ReadOnlyMemory<EntitySnapshot> Entities => Inner.Entities;
+    public ReadOnlyMemory<StatusSnapshot> Statuses => Inner.Statuses;
+    public JobGaugePayload? JobGauge =>
+        expectedGaugeKind is { } kind && Inner.JobGauge is { } actual && actual.Kind == kind
+            ? actual
+            : fallbackGauge;
+    public ReadOnlyMemory<ActionStateSnapshot> ActionStates => Inner.ActionStates;
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId)
-        => inner.IsActionTargetReachable(action, targetObjectId);
-    public EncounterSnapshot Encounter => inner.Encounter;
-    public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
-    public CombatEventBatch Events => inner.Events;
-    public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
-    public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
-    public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
-    public ActionStateIndex ActionIndex => inner.ActionIndex;
-    public StatusIndex StatusIndex => inner.StatusIndex;
-    public EntityIndex EntityIndex => inner.EntityIndex;
-    public EnemyListSnapshot EnemyList => inner.EnemyList;
-    public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
-    public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
-    public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
-    public bool AutoPotionEnabled => inner.AutoPotionEnabled;
-    public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
-    public bool BurstDisabled => inner.BurstDisabled;
-    public bool AoeDisabled => inner.AoeDisabled;
-    public bool DungeonSaveBurstDisabled => inner.DungeonSaveBurstDisabled;
-    public float? DamageDashMaxRangeYalms => inner.DamageDashMaxRangeYalms;
-    public bool IsProactiveAttack => inner.IsProactiveAttack;
-    public WorldHints WorldHints => inner.WorldHints;
-    public bool HoldCasts => inner.HoldCasts;
-    public bool? HasAnyDispellableStatus => inner.HasAnyDispellableStatus;
+        => Inner.IsActionTargetReachable(action, targetObjectId);
+    public EncounterSnapshot Encounter => Inner.Encounter;
+    public ExecutionWindow ExecutionWindow => Inner.ExecutionWindow;
+    public CombatEventBatch Events => Inner.Events;
+    public ExecutionHistory ExecutionHistory => Inner.ExecutionHistory;
+    public PriorityRequestHistory PriorityRequestHistory => Inner.PriorityRequestHistory;
+    public TargetMemorySnapshot TargetMemory => Inner.TargetMemory;
+    public ActionStateIndex ActionIndex => Inner.ActionIndex;
+    public StatusIndex StatusIndex => Inner.StatusIndex;
+    public EntityIndex EntityIndex => Inner.EntityIndex;
+    public EnemyListSnapshot EnemyList => Inner.EnemyList;
+    public ReadOnlyMemory<BlockedTarget> BlockedTargets => Inner.BlockedTargets;
+    public AoeTargetingDecision AoeTargeting => Inner.AoeTargeting;
+    public bool AutoMitigationEnabled => Inner.AutoMitigationEnabled;
+    public bool AutoPotionEnabled => Inner.AutoPotionEnabled;
+    public bool AutoTrueNorthEnabled => Inner.AutoTrueNorthEnabled;
+    public bool BurstDisabled => Inner.BurstDisabled;
+    public bool AoeDisabled => Inner.AoeDisabled;
+    public bool DungeonSaveBurstDisabled => Inner.DungeonSaveBurstDisabled;
+    public float? DamageDashMaxRangeYalms => Inner.DamageDashMaxRangeYalms;
+    public bool IsProactiveAttack => Inner.IsProactiveAttack;
+    public WorldHints WorldHints => Inner.WorldHints;
+    public bool HoldCasts => Inner.HoldCasts;
+    public bool? HasAnyDispellableStatus => Inner.HasAnyDispellableStatus;
 }
 
 /// <summary>为特职策略构造基础职业缺省量谱；每个特职只构造一次。</summary>
@@ -74,7 +96,8 @@ internal static class BaseClassDefaultGauge
         public MachinistGauge Machinist => default;
         public DancerGauge Dancer => default;
         public BlackMageGauge BlackMage => default;
-        public SummonerGauge Summoner => default;
+        // 无真实量谱兜底时默认视为宝石兽已在场，避免秘术师在无量谱环境下反复召唤宝石兽。
+        public SummonerGauge Summoner => new() { HasPet = true };
         public RedMageGauge RedMage => default;
         public PictomancerGauge Pictomancer => default;
         public WhiteMageGauge WhiteMage => default;
