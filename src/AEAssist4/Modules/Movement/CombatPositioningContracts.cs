@@ -18,6 +18,25 @@ public readonly record struct CombatPositioningDutyContext(
     public static CombatPositioningDutyContext None => default;
 }
 
+/// <summary>
+/// 机制避险模块当前帧的平面控制上下文（零分配值类型），
+/// 供 <see cref="CombatPositioningController"/> 判定礼让平面机制站位还是主导 3D 走廊/LoS 寻路。
+/// </summary>
+public readonly record struct CombatPositioningMechanicsContext(
+    bool IsControlMovementEnabled,
+    bool IsMicroActivelyDriving,
+    bool IsBossEngaged,
+    bool HasActiveBoundedArena,
+    bool HasActivePlanarGoal)
+{
+    /// <summary>机制未接管移动时的空上下文。</summary>
+    public static CombatPositioningMechanicsContext None => default;
+
+    /// <summary>机制避险当前是否已进入首领平面控制态（首领已交战或有界首领场地已门控生效）。</summary>
+    public bool IsPlanarBossControlActive =>
+        IsControlMovementEnabled && (IsBossEngaged || HasActiveBoundedArena);
+}
+
 /// <summary>战斗循环上报的超距或视线受阻反馈（零分配值类型）。</summary>
 public readonly record struct CombatPositioningRangeFeedback(
     ulong TargetObjectId,

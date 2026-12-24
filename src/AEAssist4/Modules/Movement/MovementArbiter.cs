@@ -236,6 +236,26 @@ public sealed class MovementArbiter
         TransitLockoutRemainingSec = 0f;
     }
 
+    /// <summary>微观避险当前是否正处于脱险后的短时保锁迟滞期内（只读查询，零分配）。</summary>
+    public bool IsMicroHoldActive(float nowSec) =>
+        _owner == MovementOwner.MicroSolver && (_microHoldUntilSec - nowSec) > 1e-4f;
+
+    /// <summary>
+    /// 立即撤销战斗走位导航计划并在当前归属为战斗走位时立刻停步，绝不干扰活跃的微观避险或手动覆写。
+    /// </summary>
+    public void ReleaseCombatPositioningOwnership()
+    {
+        ReleaseCombatNavexTarget();
+        if (_owner != MovementOwner.CombatPositioning)
+            return;
+
+        _movement.Stop();
+        ResetStopFlushAndCastHoldState();
+        _owner = MovementOwner.None;
+        LastDecision = default;
+        LastLockReason = MovementLockReason.Idle;
+    }
+
     /// <summary>
     /// 立即撤销宏观导航计划并在当前归属为宏观寻路时立刻停步，绝不干扰活跃的微观避险或手动覆写。
     /// </summary>
@@ -421,8 +441,12 @@ public sealed class MovementArbiter
         // 3.5. External facing lock (e.g. timeline FaceAway): strictly below UserManual & MicroSolver, above CombatPositioning & MacroNavex.
         if (hasValidExternalFacing && externalFacing.SuppressMovementWhileLocked)
         {
-            if (_owner == MovementOwner.MacroNavex)
+            if (!macro.IsActive)
+                ReleaseMacroTarget();
+            else if (_owner == MovementOwner.MacroNavex)
                 _macroController.NotifyArbitrationPreempted();
+            if (!combatPositioning.IsActive)
+                ReleaseCombatNavexTarget();
             else if (_owner == MovementOwner.CombatPositioning)
                 _combatNavexController.NotifyArbitrationPreempted();
             _movement.Stop();
