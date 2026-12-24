@@ -27,6 +27,8 @@ public static class Program
             return RecordingCommand.Run(args);
         if (command == "import-bmr")
             return BmrTranspilerCommand.Run(args);
+        if (command == "audit-bmr")
+            return BmrAuditCommand.Run(args);
 
         try
         {
@@ -252,6 +254,7 @@ public static class Program
         Console.WriteLine("  validate --data <dir> [--cache-dir <dir>] [--no-script-cache] [--max-errors <n>] [--all] [--strict-warnings]");
         Console.WriteLine("  export-metadata --maplist <maplist.json> --out <duties.json> (legacy bootstrapper; superseded by DutyDataGen.Lumina sync-metadata)");
         BmrTranspilerCommand.PrintUsage();
+        BmrAuditCommand.PrintUsage();
         RecordingCommand.PrintUsage();
     }
 }

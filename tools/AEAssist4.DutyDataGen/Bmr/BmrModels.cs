@@ -21,6 +21,9 @@ internal sealed class BmrArenaSpec
     public float HalfLength { get; set; } = 20f;
     public float RotationRad { get; set; }
     public bool IsDynamic { get; set; }
+    public bool ArenaResolved { get; set; }
+    public bool CenterResolved { get; set; }
+    public bool IsSimpleBossModule { get; set; }
     public List<BmrCutoutSpec> Cutouts { get; } = [];
 }
 
@@ -28,7 +31,7 @@ internal sealed class BmrArenaSpec
 internal readonly record struct BmrCutoutSpec(bool IsRect, Vector2 CenterXZ, float Param1, float Param2, float RotationRad);
 
 /// <summary>Parsed shape extracted from BMR AOEShape* expressions or float radius arguments.</summary>
-internal readonly record struct BmrAoeShape(string Kind, float Param1, float Param2, float Param3, bool IsCharge = false);
+internal readonly record struct BmrAoeShape(string Kind, float Param1, float Param2, float Param3, bool IsCharge = false, bool IsFallback = false);
 
 /// <summary>Single combat hint entry extracted from BMR hint/raidwide/tankbuster/cleanse/interrupt components.</summary>
 internal readonly record struct BmrHintEntry(string Kind, uint ActionId, uint StatusId, byte Severity, string HintCode);

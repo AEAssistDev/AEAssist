@@ -30,13 +30,50 @@ internal sealed class BmrAstParser
         "TheForkedTowerMagicNormal"
     };
 
-    private sealed class NamespaceIndex
+    private const int MaxEvalDepth = 16;
+
+    internal sealed class NamespaceIndex
     {
         public Dictionary<string, Dictionary<string, uint>> Enums { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, ClassDeclarationSyntax> Classes { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, string> ClassFiles { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, ExpressionSyntax> StaticFields { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, HashSet<string>> UnqualifiedOwners { get; } = new(StringComparer.Ordinal);
+
+        public void AddStaticMember(string ownerType, string memberName, ExpressionSyntax expr)
+        {
+            StaticFields.TryAdd($"{ownerType}.{memberName}", expr);
+            if (!UnqualifiedOwners.TryGetValue(memberName, out var owners))
+            {
+                owners = new HashSet<string>(StringComparer.Ordinal);
+                UnqualifiedOwners[memberName] = owners;
+            }
+            owners.Add(ownerType);
+            if (owners.Count == 1)
+                StaticFields.TryAdd(memberName, expr);
+            else
+                StaticFields.Remove(memberName);
+        }
+
+        public bool TryGetStaticMember(string? ownerType, string? moduleClass, string memberName, out ExpressionSyntax expr)
+        {
+            if (!string.IsNullOrEmpty(ownerType) && StaticFields.TryGetValue($"{ownerType}.{memberName}", out expr!))
+                return true;
+            if (!string.IsNullOrEmpty(moduleClass) && StaticFields.TryGetValue($"{moduleClass}.{memberName}", out expr!))
+                return true;
+            if (StaticFields.TryGetValue(memberName, out expr!))
+                return true;
+            expr = null!;
+            return false;
+        }
     }
+
+    internal sealed record IndexedModuleEntry(
+        string File,
+        string Namespace,
+        ClassDeclarationSyntax ClassDecl,
+        AttributeSyntax ModuleInfoAttr,
+        NamespaceIndex Index);
 
     /// <summary>Parses all CFC BossModule classes under <paramref name="modulesRoot"/>.</summary>
     public List<BmrParsedModule> ParseAllCfcModules(string modulesRoot) =>
@@ -46,8 +83,8 @@ internal sealed class BmrAstParser
     public List<BmrParsedModule> ParseForayModules(string modulesRoot) =>
         ParseCfcAndForayModules(modulesRoot).Foray;
 
-    /// <summary>Parses both CFC and Foray BossModule classes under <paramref name="modulesRoot"/> in a single pass.</summary>
-    public (List<BmrParsedModule> Cfc, List<BmrParsedModule> Foray) ParseCfcAndForayModules(string modulesRoot)
+    /// <summary>Indexes all namespaces, enums, classes, static fields/properties, and [ModuleInfo] declarations under <paramref name="modulesRoot"/>.</summary>
+    internal static (List<IndexedModuleEntry> Entries, Dictionary<string, NamespaceIndex> Namespaces) IndexDirectory(string modulesRoot)
     {
         if (!Directory.Exists(modulesRoot))
             throw new DirectoryNotFoundException($"BMR modules directory not found: {modulesRoot}");
@@ -56,9 +93,8 @@ internal sealed class BmrAstParser
         Array.Sort(files, StringComparer.OrdinalIgnoreCase);
 
         var nsIndexes = new Dictionary<string, NamespaceIndex>(StringComparer.Ordinal);
-        var moduleDecls = new List<(string File, string Namespace, ClassDeclarationSyntax Cls, AttributeSyntax Attr)>();
+        var entries = new List<IndexedModuleEntry>();
 
-        // Pass 1: parse all files and index enums, classes, static fields, and [ModuleInfo] candidates.
         foreach (var file in files)
         {
             string text;
@@ -75,64 +111,113 @@ internal sealed class BmrAstParser
                 && !text.Contains("ModuleInfo", StringComparison.Ordinal)
                 && !text.Contains("BossComponent", StringComparison.Ordinal)
                 && !text.Contains("Components.", StringComparison.Ordinal)
-                && !text.Contains("StateMachineBuilder", StringComparison.Ordinal))
+                && !text.Contains("StateMachineBuilder", StringComparison.Ordinal)
+                && !text.Contains("ArenaBounds", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var tree = CSharpSyntaxTree.ParseText(text, ParseOptions, file);
-            var root = tree.GetCompilationUnitRoot();
-            var ns = GetNamespace(root);
-            if (!nsIndexes.TryGetValue(ns, out var index))
+            IndexSourceText(text, file, nsIndexes, entries);
+        }
+
+        return (entries, nsIndexes);
+    }
+
+    /// <summary>Indexes a single in-memory BMR C# source string (used by tests and fact extraction).</summary>
+    internal static void IndexSourceText(
+        string text,
+        string filePath,
+        Dictionary<string, NamespaceIndex> nsIndexes,
+        List<IndexedModuleEntry> entries)
+    {
+        var tree = CSharpSyntaxTree.ParseText(text, ParseOptions, filePath);
+        var root = tree.GetCompilationUnitRoot();
+        var ns = GetNamespace(root);
+        if (!nsIndexes.TryGetValue(ns, out var index))
+        {
+            index = new NamespaceIndex();
+            nsIndexes[ns] = index;
+        }
+
+        foreach (var en in root.DescendantNodes().OfType<EnumDeclarationSyntax>())
+        {
+            var enumName = en.Identifier.ValueText;
+            if (!index.Enums.TryGetValue(enumName, out var dict))
             {
-                index = new NamespaceIndex();
-                nsIndexes[ns] = index;
+                dict = new Dictionary<string, uint>(StringComparer.Ordinal);
+                index.Enums[enumName] = dict;
             }
+            PopulateEnum(en, dict);
+        }
 
-            foreach (var en in root.DescendantNodes().OfType<EnumDeclarationSyntax>())
+        foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            var name = cls.Identifier.ValueText;
+            index.Classes.TryAdd(name, cls);
+            index.ClassFiles.TryAdd(name, filePath);
+            IndexTypeStaticMembers(cls, name, index);
+
+            var modAttr = FindModuleInfoAttribute(cls);
+            if (modAttr is not null)
+                entries.Add(new IndexedModuleEntry(filePath, ns, cls, modAttr, index));
+        }
+
+        foreach (var st in root.DescendantNodes().OfType<StructDeclarationSyntax>())
+        {
+            IndexTypeStaticMembers(st, st.Identifier.ValueText, index);
+        }
+    }
+
+    private static void IndexTypeStaticMembers(TypeDeclarationSyntax typeDecl, string ownerName, NamespaceIndex index)
+    {
+        foreach (var field in typeDecl.Members.OfType<FieldDeclarationSyntax>())
+        {
+            if (!field.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword) || m.IsKind(SyntaxKind.ConstKeyword)))
+                continue;
+            foreach (var v in field.Declaration.Variables)
             {
-                var enumName = en.Identifier.ValueText;
-                if (!index.Enums.TryGetValue(enumName, out var dict))
-                {
-                    dict = new Dictionary<string, uint>(StringComparer.Ordinal);
-                    index.Enums[enumName] = dict;
-                }
-                PopulateEnum(en, dict);
-            }
-
-            foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
-            {
-                var name = cls.Identifier.ValueText;
-                index.Classes.TryAdd(name, cls);
-                index.ClassFiles.TryAdd(name, file);
-
-                foreach (var field in cls.Members.OfType<FieldDeclarationSyntax>())
-                {
-                    if (!field.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword) || m.IsKind(SyntaxKind.ConstKeyword)))
-                        continue;
-                    foreach (var v in field.Declaration.Variables)
-                    {
-                        if (v.Initializer is not null)
-                        {
-                            index.StaticFields.TryAdd($"{name}.{v.Identifier.ValueText}", v.Initializer.Value);
-                            index.StaticFields.TryAdd(v.Identifier.ValueText, v.Initializer.Value);
-                        }
-                    }
-                }
-
-                var modAttr = FindModuleInfoAttribute(cls);
-                if (modAttr is not null)
-                    moduleDecls.Add((file, ns, cls, modAttr));
+                if (v.Initializer is not null)
+                    index.AddStaticMember(ownerName, v.Identifier.ValueText, v.Initializer.Value);
             }
         }
+
+        foreach (var prop in typeDecl.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            if (!prop.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword)))
+                continue;
+            var expr = TryExtractStaticPropertyExpression(prop);
+            if (expr is not null)
+                index.AddStaticMember(ownerName, prop.Identifier.ValueText, expr);
+        }
+    }
+
+    private static ExpressionSyntax? TryExtractStaticPropertyExpression(PropertyDeclarationSyntax prop)
+    {
+        if (prop.ExpressionBody is not null)
+            return prop.ExpressionBody.Expression;
+        if (prop.Initializer is not null)
+            return prop.Initializer.Value;
+        var getter = prop.AccessorList?.Accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
+        if (getter is null)
+            return null;
+        if (getter.ExpressionBody is not null)
+            return getter.ExpressionBody.Expression;
+        if (getter.Body is { Statements.Count: 1 } body && body.Statements[0] is ReturnStatementSyntax ret)
+            return ret.Expression;
+        return null;
+    }
+
+    /// <summary>Parses both CFC and Foray BossModule classes under <paramref name="modulesRoot"/> in a single pass.</summary>
+    public (List<BmrParsedModule> Cfc, List<BmrParsedModule> Foray) ParseCfcAndForayModules(string modulesRoot)
+    {
+        var (moduleDecls, _) = IndexDirectory(modulesRoot);
 
         // Pass 2: build IR separately for strict CFC and Foray buckets.
         var cfcResults = new List<BmrParsedModule>();
         var forayResults = new List<BmrParsedModule>();
-        foreach (var (file, ns, cls, attr) in moduleDecls)
+        foreach (var entry in moduleDecls)
         {
-            var index = nsIndexes[ns];
-            var parsed = ParseModule(modulesRoot, file, ns, cls, attr, index);
+            var parsed = ParseModule(modulesRoot, entry.File, entry.Namespace, entry.ClassDecl, entry.ModuleInfoAttr, entry.Index);
             if (parsed is null || parsed.GroupId == 0u)
                 continue;
 
@@ -161,7 +246,7 @@ internal sealed class BmrAstParser
         return (cfcResults, forayResults);
     }
 
-    private static bool IsForayModule(BmrParsedModule parsed)
+    internal static bool IsForayModule(BmrParsedModule parsed)
     {
         if (ForayGroupTypes.Contains(parsed.GroupType))
             return true;
@@ -428,12 +513,25 @@ internal sealed class BmrAstParser
         }
     }
 
-    private static BmrArenaSpec ParseModuleArena(ClassDeclarationSyntax cls, NamespaceIndex index)
+    internal static BmrArenaSpec ParseModuleArena(ClassDeclarationSyntax cls, NamespaceIndex index)
     {
         var spec = new BmrArenaSpec();
 
         // Check primary constructor base initializer or explicit constructor base initializer.
         BaseTypeSyntax? baseType = cls.BaseList?.Types.FirstOrDefault();
+        var baseName = baseType is null ? string.Empty : StripGenericArgs(LastSegment(baseType.Type.ToString()));
+        if (string.Equals(baseName, "SimpleBossModule", StringComparison.Ordinal))
+        {
+            spec.Kind = BmrArenaKind.Unbounded;
+            spec.IsSimpleBossModule = true;
+            spec.ArenaResolved = true;
+            spec.CenterResolved = true;
+            spec.CenterXZ = Vector2.Zero;
+            spec.HalfWidthOrRadius = 0f;
+            spec.HalfLength = 0f;
+            return spec;
+        }
+
         ArgumentListSyntax? args = null;
         if (baseType is PrimaryConstructorBaseTypeSyntax pbt)
         {
@@ -446,31 +544,50 @@ internal sealed class BmrAstParser
             args = ctor?.Initializer?.ArgumentList;
         }
 
-        // If ctor delegates to BuildArena() / this(...), inspect BuildArena method body or static arena field.
+        var owner = cls.Identifier.ValueText;
+
+        // If ctor delegates to BuildArena() / this(...), inspect BuildArena method body or static arena field/property.
         if (args is not null && args.Arguments.Count >= 4)
         {
-            if (TryEvalVector2(args.Arguments[2].Expression, index, cls.Identifier.ValueText, out var center))
+            if (TryEvalVector2(args.Arguments[2].Expression, index, owner, out var center))
+            {
                 spec.CenterXZ = center;
-            TryParseArenaBoundsExpr(args.Arguments[3].Expression, index, cls.Identifier.ValueText, spec);
+                spec.CenterResolved = true;
+            }
+            TryParseArenaBoundsExpr(args.Arguments[3].Expression, index, owner, spec, 0);
         }
-        else if (index.StaticFields.TryGetValue($"{cls.Identifier.ValueText}.arena", out var arenaExpr)
-                 || index.StaticFields.TryGetValue($"{cls.Identifier.ValueText}.ArenaBounds", out arenaExpr)
-                 || index.StaticFields.TryGetValue($"{cls.Identifier.ValueText}.DefaultBounds", out arenaExpr))
+        else
         {
-            TryParseArenaBoundsExpr(arenaExpr, index, cls.Identifier.ValueText, spec);
+            if (index.TryGetStaticMember(owner, owner, "ArenaCenter", out var centerExpr)
+                || index.TryGetStaticMember(owner, owner, "DefaultCenter", out centerExpr))
+            {
+                if (TryEvalVector2(centerExpr, index, owner, out var center))
+                {
+                    spec.CenterXZ = center;
+                    spec.CenterResolved = true;
+                }
+            }
+
+            if (index.TryGetStaticMember(owner, owner, "arena", out var arenaExpr)
+                || index.TryGetStaticMember(owner, owner, "ArenaBounds", out arenaExpr)
+                || index.TryGetStaticMember(owner, owner, "DefaultBounds", out arenaExpr)
+                || index.TryGetStaticMember(owner, owner, "defaultBounds", out arenaExpr))
+            {
+                TryParseArenaBoundsExpr(arenaExpr, index, owner, spec, 0);
+            }
         }
 
-        // Inspect BuildArena() if present.
+        // Inspect BuildArena() / MakeArena() if present.
         var buildArena = cls.Members.OfType<MethodDeclarationSyntax>()
             .FirstOrDefault(m => m.Identifier.ValueText is "BuildArena" or "MakeArena");
         if (buildArena is not null)
         {
             foreach (var obj in buildArena.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
             {
-                var typeName = GetCreatedTypeName(obj, "ArenaBounds");
+                var typeName = LastSegment(GetCreatedTypeName(obj, "ArenaBounds"));
                 if (typeName.StartsWith("ArenaBounds", StringComparison.Ordinal))
                 {
-                    TryParseArenaBoundsExpr(obj, index, cls.Identifier.ValueText, spec);
+                    TryParseArenaBoundsExpr(obj, index, owner, spec, 0);
                     break;
                 }
             }
@@ -479,12 +596,33 @@ internal sealed class BmrAstParser
         return spec;
     }
 
-    private static void TryParseArenaBoundsExpr(ExpressionSyntax expr, NamespaceIndex index, string ownerClass, BmrArenaSpec spec)
+    private static void TryParseArenaBoundsExpr(ExpressionSyntax expr, NamespaceIndex index, string ownerClass, BmrArenaSpec spec, int depth)
     {
-        if (expr is IdentifierNameSyntax id && index.StaticFields.TryGetValue($"{ownerClass}.{id.Identifier.ValueText}", out var resolved))
-        {
-            TryParseArenaBoundsExpr(resolved, index, ownerClass, spec);
+        if (depth > MaxEvalDepth)
             return;
+
+        if (expr is ParenthesizedExpressionSyntax par)
+        {
+            TryParseArenaBoundsExpr(par.Expression, index, ownerClass, spec, depth + 1);
+            return;
+        }
+
+        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(ownerClass, ownerClass, id.Identifier.ValueText, out var resolved))
+        {
+            TryParseArenaBoundsExpr(resolved, index, ownerClass, spec, depth + 1);
+            return;
+        }
+
+        if (expr is MemberAccessExpressionSyntax ma)
+        {
+            var member = ma.Name.Identifier.ValueText;
+            var leftType = LastSegment(ma.Expression.ToString());
+            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mResolved)
+                || index.TryGetStaticMember(ownerClass, ownerClass, member, out mResolved))
+            {
+                TryParseArenaBoundsExpr(mResolved, index, leftType, spec, depth + 1);
+                return;
+            }
         }
 
         if (expr is not BaseObjectCreationExpressionSyntax obj || obj.ArgumentList is null)
@@ -498,7 +636,10 @@ internal sealed class BmrAstParser
             case "ArenaBoundsCircle":
                 spec.Kind = BmrArenaKind.Circle;
                 if (a.Count >= 1 && TryEvalFloat(a[0].Expression, index, ownerClass, out var r))
+                {
                     spec.HalfWidthOrRadius = MathF.Max(1f, r);
+                    spec.ArenaResolved = true;
+                }
                 break;
             case "ArenaBoundsSquare":
                 spec.Kind = BmrArenaKind.Square;
@@ -506,6 +647,7 @@ internal sealed class BmrAstParser
                 {
                     spec.HalfWidthOrRadius = MathF.Max(1f, hw);
                     spec.HalfLength = MathF.Max(1f, hw);
+                    spec.ArenaResolved = true;
                 }
                 break;
             case "ArenaBoundsRect":
@@ -516,19 +658,40 @@ internal sealed class BmrAstParser
                 {
                     spec.HalfWidthOrRadius = MathF.Max(1f, rhw);
                     spec.HalfLength = MathF.Max(1f, rhl);
+                    spec.ArenaResolved = true;
                 }
                 if (a.Count >= 3 && TryEvalAngleRad(a[2].Expression, index, ownerClass, out var rot))
                     spec.RotationRad = rot;
                 break;
             case "ArenaBoundsCustom":
+            case "ArenaBoundsComplex":
                 spec.Kind = BmrArenaKind.Custom;
                 spec.IsDynamic = true;
-                if (a.Count >= 1 && TryGetCollectionElements(a[0].Expression, out var unionItems) && unionItems.Count > 0)
+                if (a.Count >= 1)
                 {
-                    TryParseFirstCustomOuterShape(unionItems[0], index, ownerClass, spec);
+                    var unionExpr = ResolveStaticExpr(a[0].Expression, index, ownerClass, depth + 1);
+                    if (TryGetCollectionElements(unionExpr, out var unionItems) && unionItems.Count > 0)
+                        TryParseFirstCustomOuterShape(ResolveStaticExpr(unionItems[0], index, ownerClass, depth + 1), index, ownerClass, spec);
                 }
                 break;
         }
+    }
+
+    private static ExpressionSyntax ResolveStaticExpr(ExpressionSyntax expr, NamespaceIndex index, string ownerClass, int depth)
+    {
+        if (depth > MaxEvalDepth)
+            return expr;
+        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(ownerClass, ownerClass, id.Identifier.ValueText, out var f))
+            return ResolveStaticExpr(f, index, ownerClass, depth + 1);
+        if (expr is MemberAccessExpressionSyntax ma)
+        {
+            var leftType = LastSegment(ma.Expression.ToString());
+            var member = ma.Name.Identifier.ValueText;
+            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
+                || index.TryGetStaticMember(ownerClass, ownerClass, member, out mf))
+                return ResolveStaticExpr(mf, index, leftType, depth + 1);
+        }
+        return expr;
     }
 
     private static void TryParseFirstCustomOuterShape(ExpressionSyntax expr, NamespaceIndex index, string ownerClass, BmrArenaSpec spec)
@@ -542,32 +705,46 @@ internal sealed class BmrAstParser
             case "Square":
                 spec.Kind = BmrArenaKind.Square;
                 if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var sc))
+                {
                     spec.CenterXZ = sc;
+                    spec.CenterResolved = true;
+                }
                 if (a.Count >= 2 && TryEvalFloat(a[1].Expression, index, ownerClass, out var shw))
                 {
                     spec.HalfWidthOrRadius = MathF.Max(1f, shw);
                     spec.HalfLength = MathF.Max(1f, shw);
+                    spec.ArenaResolved = true;
                 }
                 break;
             case "Rectangle":
                 spec.Kind = BmrArenaKind.Rect;
                 if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var rc))
+                {
                     spec.CenterXZ = rc;
+                    spec.CenterResolved = true;
+                }
                 if (a.Count >= 3
                     && TryEvalFloat(a[1].Expression, index, ownerClass, out var rhw)
                     && TryEvalFloat(a[2].Expression, index, ownerClass, out var rhl))
                 {
                     spec.HalfWidthOrRadius = MathF.Max(1f, rhw);
                     spec.HalfLength = MathF.Max(1f, rhl);
+                    spec.ArenaResolved = true;
                 }
                 break;
             case "Polygon":
             case "Circle":
                 spec.Kind = BmrArenaKind.Circle;
                 if (a.Count >= 1 && TryEvalVector2(a[0].Expression, index, ownerClass, out var pc))
+                {
                     spec.CenterXZ = pc;
+                    spec.CenterResolved = true;
+                }
                 if (a.Count >= 2 && TryEvalFloat(a[1].Expression, index, ownerClass, out var pr))
+                {
                     spec.HalfWidthOrRadius = MathF.Max(1f, pr);
+                    spec.ArenaResolved = true;
+                }
                 break;
         }
     }
@@ -742,7 +919,7 @@ internal sealed class BmrAstParser
             var e = Arg(idx, names);
             if (e is not null && TryEvalShape(e, index, owner, out var sh))
                 return sh;
-            return new BmrAoeShape("Circle", 5f, 0f, 0f);
+            return new BmrAoeShape("Circle", 5f, 0f, 0f, IsFallback: true);
         }
 
         switch (spec.BaseTypeName)
@@ -1240,11 +1417,11 @@ internal sealed class BmrAstParser
             }
             case "StatusDrivenForcedMarch":
             {
-                var f = Flt(2, 12f, "duration");
-                var fwd = Aids(3, "statusForward");
-                var bwd = Aids(4, "statusBackward");
-                var lft = Aids(5, "statusLeft");
-                var rgt = Aids(6, "statusRight");
+                var f = Flt(1, 12f, "duration");
+                var fwd = Aids(2, "statusForward");
+                var bwd = Aids(3, "statusBackward");
+                var lft = Aids(4, "statusLeft");
+                var rgt = Aids(5, "statusRight");
                 if (fwd.Length == 0) return false;
                 spec.Emissions.Add(new BmrEmission
                 {
@@ -1350,22 +1527,21 @@ internal sealed class BmrAstParser
         }
     }
 
-    private static uint[] EvalUIntArray(ExpressionSyntax expr, NamespaceIndex index, string owner, string moduleClass)
+    internal static uint[] EvalUIntArray(ExpressionSyntax expr, NamespaceIndex index, string owner, string moduleClass, int depth = 0)
     {
-        if (expr is IdentifierNameSyntax id)
-        {
-            if (index.StaticFields.TryGetValue($"{owner}.{id.Identifier.ValueText}", out var f)
-                || index.StaticFields.TryGetValue($"{moduleClass}.{id.Identifier.ValueText}", out f)
-                || index.StaticFields.TryGetValue(id.Identifier.ValueText, out f))
-            {
-                return EvalUIntArray(f, index, owner, moduleClass);
-            }
-        }
+        if (depth > MaxEvalDepth)
+            return [];
 
-        if (expr is MemberAccessExpressionSyntax ma
-            && index.StaticFields.TryGetValue(ma.ToString(), out var mf))
+        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(owner, moduleClass, id.Identifier.ValueText, out var f))
+            return EvalUIntArray(f, index, owner, moduleClass, depth + 1);
+
+        if (expr is MemberAccessExpressionSyntax ma)
         {
-            return EvalUIntArray(mf, index, owner, moduleClass);
+            var leftType = LastSegment(ma.Expression.ToString());
+            var member = ma.Name.Identifier.ValueText;
+            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
+                || index.StaticFields.TryGetValue(ma.ToString(), out mf))
+                return EvalUIntArray(mf, index, leftType, moduleClass, depth + 1);
         }
 
         if (TryGetCollectionElements(expr, out var items))
@@ -1385,7 +1561,7 @@ internal sealed class BmrAstParser
         return [];
     }
 
-    private static bool TryGetCollectionElements(ExpressionSyntax expr, out List<ExpressionSyntax> items)
+    internal static bool TryGetCollectionElements(ExpressionSyntax expr, out List<ExpressionSyntax> items)
     {
         items = [];
         switch (expr)
@@ -1408,15 +1584,28 @@ internal sealed class BmrAstParser
         }
     }
 
-    private static bool TryEvalShape(ExpressionSyntax expr, NamespaceIndex index, string owner, out BmrAoeShape shape)
+    internal static bool TryEvalShape(ExpressionSyntax expr, NamespaceIndex index, string owner, out BmrAoeShape shape, int depth = 0)
     {
         shape = default;
-        if (expr is IdentifierNameSyntax id && index.StaticFields.TryGetValue($"{owner}.{id.Identifier.ValueText}", out var f))
-            return TryEvalShape(f, index, owner, out shape);
-        if (expr is IdentifierNameSyntax id2 && index.StaticFields.TryGetValue(id2.Identifier.ValueText, out var f2))
-            return TryEvalShape(f2, index, owner, out shape);
+        if (depth > MaxEvalDepth)
+            return false;
 
-        if (TryEvalFloat(expr, index, owner, out var radius) && radius > 0f)
+        if (expr is ParenthesizedExpressionSyntax par)
+            return TryEvalShape(par.Expression, index, owner, out shape, depth + 1);
+
+        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(owner, owner, id.Identifier.ValueText, out var f))
+            return TryEvalShape(f, index, owner, out shape, depth + 1);
+
+        if (expr is MemberAccessExpressionSyntax ma)
+        {
+            var leftType = LastSegment(ma.Expression.ToString());
+            var member = ma.Name.Identifier.ValueText;
+            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
+                || index.TryGetStaticMember(owner, owner, member, out mf))
+                return TryEvalShape(mf, index, leftType, out shape, depth + 1);
+        }
+
+        if (TryEvalFloat(expr, index, owner, out var radius, depth + 1) && radius > 0f)
         {
             shape = new BmrAoeShape("Circle", radius, 0f, 0f);
             return true;
@@ -1430,7 +1619,7 @@ internal sealed class BmrAstParser
         switch (typeName)
         {
             case "AOEShapeCircle":
-                if (a.Count >= 1 && TryEvalFloat(a[0].Expression, index, owner, out var cr))
+                if (a.Count >= 1 && TryEvalFloat(a[0].Expression, index, owner, out var cr, depth + 1))
                 {
                     shape = new BmrAoeShape("Circle", MathF.Max(0.5f, cr), 0f, 0f);
                     return true;
@@ -1438,8 +1627,8 @@ internal sealed class BmrAstParser
                 return false;
             case "AOEShapeDonut":
                 if (a.Count >= 2
-                    && TryEvalFloat(a[0].Expression, index, owner, out var di)
-                    && TryEvalFloat(a[1].Expression, index, owner, out var douter))
+                    && TryEvalFloat(a[0].Expression, index, owner, out var di, depth + 1)
+                    && TryEvalFloat(a[1].Expression, index, owner, out var douter, depth + 1))
                 {
                     shape = new BmrAoeShape("Donut", MathF.Max(1f, douter), MathF.Max(0.1f, di), 0f);
                     return true;
@@ -1447,8 +1636,8 @@ internal sealed class BmrAstParser
                 return false;
             case "AOEShapeCone":
                 if (a.Count >= 2
-                    && TryEvalFloat(a[0].Expression, index, owner, out var cor)
-                    && TryEvalAngleRad(a[1].Expression, index, owner, out var coa))
+                    && TryEvalFloat(a[0].Expression, index, owner, out var cor, depth + 1)
+                    && TryEvalAngleRad(a[1].Expression, index, owner, out var coa, depth + 1))
                 {
                     shape = new BmrAoeShape("Cone", MathF.Max(0.5f, cor), Math.Clamp(MathF.Abs(coa), 0.05f, MathF.PI), 0f);
                     return true;
@@ -1456,18 +1645,18 @@ internal sealed class BmrAstParser
                 return false;
             case "AOEShapeRect":
                 if (a.Count >= 2
-                    && TryEvalFloat(a[0].Expression, index, owner, out var rlen)
-                    && TryEvalFloat(a[1].Expression, index, owner, out var rhw))
+                    && TryEvalFloat(a[0].Expression, index, owner, out var rlen, depth + 1)
+                    && TryEvalFloat(a[1].Expression, index, owner, out var rhw, depth + 1))
                 {
-                    var back = a.Count >= 3 && TryEvalFloat(a[2].Expression, index, owner, out var rb) ? MathF.Max(0f, rb) : 0f;
+                    var back = a.Count >= 3 && TryEvalFloat(a[2].Expression, index, owner, out var rb, depth + 1) ? MathF.Max(0f, rb) : 0f;
                     shape = new BmrAoeShape("Rect", MathF.Max(0.5f, rlen), MathF.Max(0.25f, rhw), back);
                     return true;
                 }
                 return false;
             case "AOEShapeCross":
                 if (a.Count >= 2
-                    && TryEvalFloat(a[0].Expression, index, owner, out var xlen)
-                    && TryEvalFloat(a[1].Expression, index, owner, out var xhw))
+                    && TryEvalFloat(a[0].Expression, index, owner, out var xlen, depth + 1)
+                    && TryEvalFloat(a[1].Expression, index, owner, out var xhw, depth + 1))
                 {
                     shape = new BmrAoeShape("Cross", MathF.Max(0.5f, xlen), MathF.Max(0.25f, xhw), 0f);
                     return true;
@@ -1475,18 +1664,19 @@ internal sealed class BmrAstParser
                 return false;
             case "AOEShapeDonutSector":
                 if (a.Count >= 3
-                    && TryEvalFloat(a[0].Expression, index, owner, out var dsi)
-                    && TryEvalFloat(a[1].Expression, index, owner, out var dso)
-                    && TryEvalAngleRad(a[2].Expression, index, owner, out var dsa))
+                    && TryEvalFloat(a[0].Expression, index, owner, out var dsi, depth + 1)
+                    && TryEvalFloat(a[1].Expression, index, owner, out var dso, depth + 1)
+                    && TryEvalAngleRad(a[2].Expression, index, owner, out var dsa, depth + 1))
                 {
-                    shape = new BmrAoeShape("DonutSector", MathF.Max(1f, dso), Math.Clamp(MathF.Abs(dsa), 0.05f, MathF.PI), MathF.Max(0.1f, dsi));
+                    // Canonical AE4 order: Param1 = outerRadius, Param2 = innerRadius, Param3 = halfAngleRad.
+                    shape = new BmrAoeShape("DonutSector", MathF.Max(1f, dso), MathF.Max(0.1f, dsi), Math.Clamp(MathF.Abs(dsa), 0.05f, MathF.PI));
                     return true;
                 }
                 return false;
             case "AOEShapeCapsule":
                 if (a.Count >= 2
-                    && TryEvalFloat(a[0].Expression, index, owner, out var capR)
-                    && TryEvalFloat(a[1].Expression, index, owner, out var capLen))
+                    && TryEvalFloat(a[0].Expression, index, owner, out var capR, depth + 1)
+                    && TryEvalFloat(a[1].Expression, index, owner, out var capLen, depth + 1))
                 {
                     shape = new BmrAoeShape("Capsule", MathF.Max(0.5f, capLen), MathF.Max(0.25f, capR), 0f);
                     return true;
@@ -1497,22 +1687,52 @@ internal sealed class BmrAstParser
         }
     }
 
-    private static bool TryEvalVector2(ExpressionSyntax expr, NamespaceIndex index, string owner, out Vector2 result)
+    internal static bool TryEvalVector2(ExpressionSyntax expr, NamespaceIndex index, string owner, out Vector2 result, int depth = 0)
     {
         result = Vector2.Zero;
-        if (expr is IdentifierNameSyntax id)
+        if (depth > MaxEvalDepth)
+            return false;
+
+        if (expr is ParenthesizedExpressionSyntax par)
+            return TryEvalVector2(par.Expression, index, owner, out result, depth + 1);
+
+        if (expr is CastExpressionSyntax cast)
+            return TryEvalVector2(cast.Expression, index, owner, out result, depth + 1);
+
+        if (expr is InvocationExpressionSyntax inv && inv.Expression is MemberAccessExpressionSyntax invMa
+            && invMa.Name.Identifier.ValueText is "Quantized")
         {
-            if (index.StaticFields.TryGetValue($"{owner}.{id.Identifier.ValueText}", out var f)
-                || index.StaticFields.TryGetValue(id.Identifier.ValueText, out f))
-                return TryEvalVector2(f, index, owner, out result);
+            return TryEvalVector2(invMa.Expression, index, owner, out result, depth + 1);
         }
-        if (expr is MemberAccessExpressionSyntax ma && index.StaticFields.TryGetValue(ma.ToString(), out var mf))
-            return TryEvalVector2(mf, index, owner, out result);
+
+        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(owner, owner, id.Identifier.ValueText, out var f))
+            return TryEvalVector2(f, index, owner, out result, depth + 1);
+
+        if (expr is MemberAccessExpressionSyntax ma)
+        {
+            var leftType = LastSegment(ma.Expression.ToString());
+            var member = ma.Name.Identifier.ValueText;
+            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
+                || index.StaticFields.TryGetValue(ma.ToString(), out mf)
+                || index.TryGetStaticMember(owner, owner, member, out mf))
+                return TryEvalVector2(mf, index, leftType, out result, depth + 1);
+        }
+
+        if (expr is BinaryExpressionSyntax bin)
+        {
+            if (TryEvalVector2(bin.Left, index, owner, out var l, depth + 1)
+                && TryEvalVector2(bin.Right, index, owner, out var r, depth + 1))
+            {
+                if (bin.IsKind(SyntaxKind.AddExpression)) { result = l + r; return true; }
+                if (bin.IsKind(SyntaxKind.SubtractExpression)) { result = l - r; return true; }
+            }
+            return false;
+        }
 
         if (expr is BaseObjectCreationExpressionSyntax obj && obj.ArgumentList is { Arguments.Count: >= 2 } al)
         {
-            if (TryEvalFloat(al.Arguments[0].Expression, index, owner, out var x)
-                && TryEvalFloat(al.Arguments[1].Expression, index, owner, out var z))
+            if (TryEvalFloat(al.Arguments[0].Expression, index, owner, out var x, depth + 1)
+                && TryEvalFloat(al.Arguments[1].Expression, index, owner, out var z, depth + 1))
             {
                 result = new Vector2(x, z);
                 return true;
@@ -1521,37 +1741,116 @@ internal sealed class BmrAstParser
         return false;
     }
 
-    private static bool TryEvalAngleRad(ExpressionSyntax expr, NamespaceIndex index, string owner, out float rad)
+    internal static bool TryEvalAngleRad(ExpressionSyntax expr, NamespaceIndex index, string owner, out float rad, int depth = 0)
     {
         rad = 0f;
+        if (depth > MaxEvalDepth)
+            return false;
+
+        if (expr is ParenthesizedExpressionSyntax par)
+            return TryEvalAngleRad(par.Expression, index, owner, out rad, depth + 1);
+
         if (expr is PrefixUnaryExpressionSyntax pu && pu.IsKind(SyntaxKind.UnaryMinusExpression))
         {
-            if (TryEvalAngleRad(pu.Operand, index, owner, out var inner))
+            if (TryEvalAngleRad(pu.Operand, index, owner, out var inner, depth + 1))
             {
                 rad = -inner;
                 return true;
             }
             return false;
         }
+
+        if (expr is PrefixUnaryExpressionSyntax pup && pup.IsKind(SyntaxKind.UnaryPlusExpression))
+            return TryEvalAngleRad(pup.Operand, index, owner, out rad, depth + 1);
+
         if (expr is InvocationExpressionSyntax inv && inv.Expression is MemberAccessExpressionSyntax ma)
         {
-            if (ma.Name.Identifier.ValueText == "Degrees" && TryEvalFloat(ma.Expression, index, owner, out var deg))
+            var mName = ma.Name.Identifier.ValueText;
+            if (mName == "Degrees" && TryEvalFloat(ma.Expression, index, owner, out var deg, depth + 1))
             {
                 rad = deg * (MathF.PI / 180f);
                 return true;
             }
-            if (ma.Name.Identifier.ValueText == "Radians" && TryEvalFloat(ma.Expression, index, owner, out var r))
+            if (mName == "Radians" && TryEvalFloat(ma.Expression, index, owner, out var r, depth + 1))
             {
                 rad = r;
                 return true;
             }
+            if (mName == "FromDegrees" && inv.ArgumentList.Arguments.Count >= 1
+                && TryEvalFloat(inv.ArgumentList.Arguments[0].Expression, index, owner, out var fdeg, depth + 1))
+            {
+                rad = fdeg * (MathF.PI / 180f);
+                return true;
+            }
+            if (mName == "FromRadians" && inv.ArgumentList.Arguments.Count >= 1
+                && TryEvalFloat(inv.ArgumentList.Arguments[0].Expression, index, owner, out var frad, depth + 1))
+            {
+                rad = frad;
+                return true;
+            }
         }
-        return TryEvalFloat(expr, index, owner, out rad);
+
+        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(owner, owner, id.Identifier.ValueText, out var f))
+            return TryEvalAngleRad(f, index, owner, out rad, depth + 1);
+
+        if (expr is MemberAccessExpressionSyntax propMa)
+        {
+            var leftType = LastSegment(propMa.Expression.ToString());
+            var member = propMa.Name.Identifier.ValueText;
+            if (member == "Rad")
+                return TryEvalAngleRad(propMa.Expression, index, owner, out rad, depth + 1);
+            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
+                || index.StaticFields.TryGetValue(propMa.ToString(), out mf))
+                return TryEvalAngleRad(mf, index, leftType, out rad, depth + 1);
+        }
+
+        if (expr is BinaryExpressionSyntax bin)
+        {
+            if (bin.IsKind(SyntaxKind.AddExpression) || bin.IsKind(SyntaxKind.SubtractExpression))
+            {
+                if (TryEvalAngleRad(bin.Left, index, owner, out var al, depth + 1)
+                    && TryEvalAngleRad(bin.Right, index, owner, out var ar, depth + 1))
+                {
+                    rad = bin.IsKind(SyntaxKind.AddExpression) ? al + ar : al - ar;
+                    return true;
+                }
+            }
+            else if (bin.IsKind(SyntaxKind.MultiplyExpression))
+            {
+                if (TryEvalAngleRad(bin.Left, index, owner, out var ml, depth + 1)
+                    && TryEvalFloat(bin.Right, index, owner, out var mr, depth + 1))
+                {
+                    rad = ml * mr;
+                    return true;
+                }
+                if (TryEvalFloat(bin.Left, index, owner, out var ml2, depth + 1)
+                    && TryEvalAngleRad(bin.Right, index, owner, out var mr2, depth + 1))
+                {
+                    rad = ml2 * mr2;
+                    return true;
+                }
+            }
+            else if (bin.IsKind(SyntaxKind.DivideExpression))
+            {
+                if (TryEvalAngleRad(bin.Left, index, owner, out var dl, depth + 1)
+                    && TryEvalFloat(bin.Right, index, owner, out var dr, depth + 1)
+                    && MathF.Abs(dr) > 1e-6f)
+                {
+                    rad = dl / dr;
+                    return true;
+                }
+            }
+        }
+
+        return TryEvalFloat(expr, index, owner, out rad, depth + 1);
     }
 
-    private static bool TryEvalFloat(ExpressionSyntax expr, NamespaceIndex index, string owner, out float value)
+    internal static bool TryEvalFloat(ExpressionSyntax expr, NamespaceIndex index, string owner, out float value, int depth = 0)
     {
         value = 0f;
+        if (depth > MaxEvalDepth)
+            return false;
+
         switch (expr)
         {
             case LiteralExpressionSyntax lit when lit.IsKind(SyntaxKind.NumericLiteralExpression):
@@ -1564,21 +1863,65 @@ internal sealed class BmrAstParser
                 value = 0f;
                 return true;
             case PrefixUnaryExpressionSyntax pu when pu.IsKind(SyntaxKind.UnaryMinusExpression):
-                if (TryEvalFloat(pu.Operand, index, owner, out var neg)) { value = -neg; return true; }
+                if (TryEvalFloat(pu.Operand, index, owner, out var neg, depth + 1)) { value = -neg; return true; }
                 return false;
             case PrefixUnaryExpressionSyntax pu when pu.IsKind(SyntaxKind.UnaryPlusExpression):
-                return TryEvalFloat(pu.Operand, index, owner, out value);
+                return TryEvalFloat(pu.Operand, index, owner, out value, depth + 1);
             case CastExpressionSyntax cast:
-                return TryEvalFloat(cast.Expression, index, owner, out value);
+                return TryEvalFloat(cast.Expression, index, owner, out value, depth + 1);
             case ParenthesizedExpressionSyntax par:
-                return TryEvalFloat(par.Expression, index, owner, out value);
+                return TryEvalFloat(par.Expression, index, owner, out value, depth + 1);
             case IdentifierNameSyntax id:
-                if (index.StaticFields.TryGetValue($"{owner}.{id.Identifier.ValueText}", out var f)
-                    || index.StaticFields.TryGetValue(id.Identifier.ValueText, out f))
-                    return TryEvalFloat(f, index, owner, out value);
+                if (index.TryGetStaticMember(owner, owner, id.Identifier.ValueText, out var f))
+                    return TryEvalFloat(f, index, owner, out value, depth + 1);
                 return false;
+            case MemberAccessExpressionSyntax ma:
+            {
+                var left = LastSegment(ma.Expression.ToString());
+                var member = ma.Name.Identifier.ValueText;
+                if (left is "MathF" or "Math")
+                {
+                    if (member == "PI") { value = MathF.PI; return true; }
+                    if (member == "Tau") { value = MathF.Tau; return true; }
+                }
+                if (member == "Rad")
+                    return TryEvalAngleRad(ma.Expression, index, owner, out value, depth + 1);
+                if (index.StaticFields.TryGetValue($"{left}.{member}", out var mf)
+                    || index.StaticFields.TryGetValue(ma.ToString(), out mf)
+                    || index.TryGetStaticMember(owner, owner, member, out mf))
+                    return TryEvalFloat(mf, index, left, out value, depth + 1);
+                return false;
+            }
+            case InvocationExpressionSyntax inv when inv.Expression is MemberAccessExpressionSyntax invMa:
+            {
+                var left = LastSegment(invMa.Expression.ToString());
+                var mName = invMa.Name.Identifier.ValueText;
+                if (left is "MathF" or "Math" && inv.ArgumentList.Arguments.Count >= 1
+                    && TryEvalFloat(inv.ArgumentList.Arguments[0].Expression, index, owner, out var argVal, depth + 1))
+                {
+                    if (mName == "Sqrt" && argVal >= 0f) { value = MathF.Sqrt(argVal); return true; }
+                    if (mName == "Abs") { value = MathF.Abs(argVal); return true; }
+                }
+                if (mName == "Degrees" && TryEvalFloat(invMa.Expression, index, owner, out var deg, depth + 1))
+                {
+                    value = deg * (MathF.PI / 180f);
+                    return true;
+                }
+                if (mName == "Radians")
+                    return TryEvalFloat(invMa.Expression, index, owner, out value, depth + 1);
+                if (mName == "FromDegrees" && inv.ArgumentList.Arguments.Count >= 1
+                    && TryEvalFloat(inv.ArgumentList.Arguments[0].Expression, index, owner, out var fdeg, depth + 1))
+                {
+                    value = fdeg * (MathF.PI / 180f);
+                    return true;
+                }
+                if (mName == "FromRadians" && inv.ArgumentList.Arguments.Count >= 1)
+                    return TryEvalFloat(inv.ArgumentList.Arguments[0].Expression, index, owner, out value, depth + 1);
+                return false;
+            }
             case BinaryExpressionSyntax bin:
-                if (TryEvalFloat(bin.Left, index, owner, out var l) && TryEvalFloat(bin.Right, index, owner, out var r))
+                if (TryEvalFloat(bin.Left, index, owner, out var l, depth + 1)
+                    && TryEvalFloat(bin.Right, index, owner, out var r, depth + 1))
                 {
                     if (bin.IsKind(SyntaxKind.AddExpression)) { value = l + r; return true; }
                     if (bin.IsKind(SyntaxKind.SubtractExpression)) { value = l - r; return true; }
@@ -1591,16 +1934,18 @@ internal sealed class BmrAstParser
         }
     }
 
-    private static bool TryEvalInt(ExpressionSyntax expr, NamespaceIndex index, string owner, out int value)
+    internal static bool TryEvalInt(ExpressionSyntax expr, NamespaceIndex index, string owner, out int value, int depth = 0)
     {
         value = 0;
-        if (TryEvalUInt(expr, index, owner, out var u))
+        if (depth > MaxEvalDepth)
+            return false;
+        if (TryEvalUInt(expr, index, owner, out var u, depth))
         {
             value = unchecked((int)u);
             return true;
         }
         if (expr is PrefixUnaryExpressionSyntax pu && pu.IsKind(SyntaxKind.UnaryMinusExpression)
-            && TryEvalUInt(pu.Operand, index, owner, out var un))
+            && TryEvalUInt(pu.Operand, index, owner, out var un, depth + 1))
         {
             value = -unchecked((int)un);
             return true;
@@ -1608,9 +1953,11 @@ internal sealed class BmrAstParser
         return false;
     }
 
-    private static bool TryEvalUInt(ExpressionSyntax expr, NamespaceIndex index, string owner, out uint value)
+    internal static bool TryEvalUInt(ExpressionSyntax expr, NamespaceIndex index, string owner, out uint value, int depth = 0)
     {
         value = 0u;
+        if (depth > MaxEvalDepth)
+            return false;
         switch (expr)
         {
             case LiteralExpressionSyntax lit when lit.IsKind(SyntaxKind.NumericLiteralExpression):
@@ -1624,23 +1971,33 @@ internal sealed class BmrAstParser
                     return false;
                 }
             case CastExpressionSyntax cast:
-                return TryEvalUInt(cast.Expression, index, owner, out value);
+                return TryEvalUInt(cast.Expression, index, owner, out value, depth + 1);
             case ParenthesizedExpressionSyntax par:
-                return TryEvalUInt(par.Expression, index, owner, out value);
+                return TryEvalUInt(par.Expression, index, owner, out value, depth + 1);
             case MemberAccessExpressionSyntax ma:
             {
                 var left = LastSegment(ma.Expression.ToString());
                 var member = ma.Name.Identifier.ValueText;
                 if (index.Enums.TryGetValue(left, out var dict) && dict.TryGetValue(member, out value))
                     return true;
-                if (index.StaticFields.TryGetValue(ma.ToString(), out var sf))
-                    return TryEvalUInt(sf, index, owner, out value);
+                if (index.StaticFields.TryGetValue($"{left}.{member}", out var sf)
+                    || index.StaticFields.TryGetValue(ma.ToString(), out sf))
+                    return TryEvalUInt(sf, index, left, out value, depth + 1);
                 return false;
             }
             case IdentifierNameSyntax id:
-                if (index.StaticFields.TryGetValue($"{owner}.{id.Identifier.ValueText}", out var f)
-                    || index.StaticFields.TryGetValue(id.Identifier.ValueText, out f))
-                    return TryEvalUInt(f, index, owner, out value);
+                if (index.TryGetStaticMember(owner, owner, id.Identifier.ValueText, out var f))
+                    return TryEvalUInt(f, index, owner, out value, depth + 1);
+                return false;
+            case BinaryExpressionSyntax bin:
+                if (TryEvalUInt(bin.Left, index, owner, out var l, depth + 1)
+                    && TryEvalUInt(bin.Right, index, owner, out var r, depth + 1))
+                {
+                    if (bin.IsKind(SyntaxKind.AddExpression)) { value = unchecked(l + r); return true; }
+                    if (bin.IsKind(SyntaxKind.SubtractExpression)) { value = unchecked(l - r); return true; }
+                    if (bin.IsKind(SyntaxKind.BitwiseOrExpression)) { value = l | r; return true; }
+                    if (bin.IsKind(SyntaxKind.LeftShiftExpression)) { value = l << (int)(r & 31u); return true; }
+                }
                 return false;
             default:
                 return false;
@@ -1678,13 +2035,13 @@ internal sealed class BmrAstParser
             _ => fallback
         };
 
-    private static string LastSegment(string dotted)
+    internal static string LastSegment(string dotted)
     {
         var idx = dotted.LastIndexOf('.');
         return idx >= 0 ? dotted[(idx + 1)..] : dotted;
     }
 
-    private static string StripGenericArgs(string name)
+    internal static string StripGenericArgs(string name)
     {
         var idx = name.IndexOf('<');
         return idx >= 0 ? name[..idx] : name;

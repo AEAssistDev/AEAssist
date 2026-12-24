@@ -194,7 +194,7 @@ internal static class BmrScriptEmitter
                     "Capsule" => "HazardShape.Capsule",
                     _ => "HazardShape.Circle"
                 };
-                var origin = em.Shape is "Circle" or "Donut" && !em.Flag1 ? "AoeOriginSource.SourceActor" : "AoeOriginSource.SourceActor";
+                var origin = em.Flag1 ? "AoeOriginSource.SourceActor" : "AoeOriginSource.CastLocation";
                 foreach (var aid in em.ActionIds)
                 {
                     var isCharge = em.Flag1 ? "true" : "false";
