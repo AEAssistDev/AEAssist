@@ -45,7 +45,7 @@ internal static class SummonerSettings
                 "ai.smn.auto_swiftcast", // 自动即刻
                 "ai.smn.short.auto_swiftcast", // 自动即刻
                 defaultValue: true,
-                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
                 descriptionKey: "ai.smn.auto_swiftcast_hint")
             .AddToggleSetting(
                 GarudaSwiftcast,

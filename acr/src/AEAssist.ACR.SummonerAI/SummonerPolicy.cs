@@ -306,15 +306,12 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             return HasStatus(frame, GarudasFavorStatus);
         if (actionId == RuinIV.CanonicalId)
             return HasStatus(frame, FurtherRuinStatus);
-        if (frame.JobGauge?.Summoner is { } gauge)
-        {
-            if (action.Key == SummonRuby.Key)
-                return gauge.IsIfritReady;
-            if (action.Key == SummonTopaz.Key)
-                return gauge.IsTitanReady;
-            if (action.Key == SummonEmerald.Key)
-                return gauge.IsGarudaReady;
-        }
+        if (action.Key == SummonRuby.Key)
+            return frame.JobGauge?.Summoner is { HasCarbuncle: true, SummonRemainingMs: <= 0, IsIfritReady: true };
+        if (action.Key == SummonTopaz.Key)
+            return frame.JobGauge?.Summoner is { HasCarbuncle: true, SummonRemainingMs: <= 0, IsTitanReady: true };
+        if (action.Key == SummonEmerald.Key)
+            return frame.JobGauge?.Summoner is { HasCarbuncle: true, SummonRemainingMs: <= 0, IsGarudaReady: true };
         return true;
     }
 

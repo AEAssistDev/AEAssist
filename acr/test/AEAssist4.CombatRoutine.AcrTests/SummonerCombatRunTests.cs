@@ -862,6 +862,41 @@ public sealed class SummonerCombatRunTests
         var choice = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, new ResolverContext(1, default));
         Assert.Equal(ResolverOutcome.Execute, choice.Outcome);
         Assert.Equal("swiftcast", choice.Intent.ActionKey.Value);
+
+        ActionStateSnapshot SharedGcdOverride(ActionStateSnapshot state) => state.ActionKey.Value switch
+        {
+            "swiftcast" => state,
+            "ruby-rite" => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+            "ruin" => SpellOnGlobalCooldown(state) with { CastTimeMs = 1_500 },
+            _ when gcdKeys.Contains(state.ActionKey) => SpellOnGlobalCooldown(state),
+            _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+        };
+
+        var fillerGauge = gauge with
+        {
+            Attunement = 0,
+            AttunementRemainingMs = 0,
+            AttunementType = SummonerAttunement.None,
+            IsIfritAttuned = false
+        };
+        var fillerFrame = BuildResolverFrame(frozen.ActionCatalog, fillerGauge, inCombat: true, moving: true,
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: SharedGcdOverride);
+        frozen.Update!(fillerFrame, new LifecycleContext(1, default));
+        var fillerChoice = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](fillerFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, fillerChoice.Outcome);
+        Assert.Equal("swiftcast", fillerChoice.Intent.ActionKey.Value);
+
+        var withFurtherRuin = BuildResolverFrame(frozen.ActionCatalog, fillerGauge, inCombat: true, moving: true,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: [new(1, SummonerJobFacts.FurtherRuinStatus, 1, 20_000, 1)],
+            actionOverride: SharedGcdOverride);
+        frozen.Update!(withFurtherRuin, new LifecycleContext(1, default));
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](withFurtherRuin, new ResolverContext(1, default)), "swiftcast");
+
+        var withTitanReady = BuildResolverFrame(frozen.ActionCatalog, fillerGauge with { IsTitanReady = true },
+            inCombat: true, moving: true, canSubmitGcd: false, canSubmitOgcd: true, actionOverride: SharedGcdOverride);
+        frozen.Update!(withTitanReady, new LifecycleContext(1, default));
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](withTitanReady, new ResolverContext(1, default)), "swiftcast");
     }
 
     [Theory]
