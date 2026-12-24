@@ -446,6 +446,7 @@ public sealed partial class CriticalengagementEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 23606u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23616u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23617u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = 23607u, StatusId = 0u, Severity = 2, HintCode = "analysis_face_weakpoint" },
             ]));
         }
@@ -1691,6 +1692,7 @@ public sealed partial class CriticalengagementEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 23960u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23962u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23963u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 23961u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
         }
@@ -1986,6 +1988,7 @@ public sealed partial class CriticalengagementEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 24127u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 24124u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 24125u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 24123u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
         }
@@ -2201,6 +2204,7 @@ public sealed partial class CriticalengagementEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 23826u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23828u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23829u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 23827u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
         }
@@ -2417,8 +2421,11 @@ public sealed partial class CriticalengagementEncounterScript
                 new CombatHintRule { Kind = CombatHintKind.HealCheck, ActionId = 23979u, StatusId = 0u, Severity = 4, HintCode = "charybdis_hp_to_1" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 23985u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23981u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23982u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23974u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23975u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23964u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 23966u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }

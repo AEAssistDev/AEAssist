@@ -686,6 +686,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 41332u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41333u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41334u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }
@@ -1043,7 +1044,9 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 41358u, HazardShape.Rect, 60f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41361u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41362u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41336u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41337u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41339u, StatusId = 0u, Severity = 5, HintCode = "enrage_seal_asunder" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41340u, StatusId = 0u, Severity = 5, HintCode = "enrage_seal_asunder" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41341u, StatusId = 0u, Severity = 5, HintCode = "enrage_seal_asunder" },
@@ -1198,6 +1201,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 41137u, HazardShape.Cone, 40f, 0.5235988f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41141u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41142u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41138u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
@@ -1491,6 +1495,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 41834u, HazardShape.Rect, 60f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41820u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41821u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41830u, StatusId = 0u, Severity = 5, HintCode = "enrage_barefisted_death" },
             ]));
         }
@@ -1974,6 +1979,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 41970u, HazardShape.Cone, 50f, 0.5235988f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41689u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41691u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }
@@ -2203,6 +2209,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 41411u, HazardShape.Cone, 60f, 0.7853982f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41412u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41414u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }
@@ -2560,6 +2567,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 41180u, HazardShape.Cone, 60f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41188u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41190u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 41189u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
         }
@@ -2924,6 +2932,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 41527u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41528u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41529u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }
@@ -3329,6 +3338,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 41301u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41279u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41345u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }
@@ -3680,6 +3690,7 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new Ce110MoltComponent(this));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41381u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 41744u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 41380u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
         }

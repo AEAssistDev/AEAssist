@@ -22,6 +22,7 @@ public sealed partial class Ba1artEncounterScript
         private const uint AidMedusaJavelin = 14235u;
         private const uint AidExplosionWyvern = 14676u;
         private const uint AidMeteorEnrage = 14700u;
+        private const uint AidMeteorEnrageRepeat = 14703u;
 
         private const uint OidAernsWynav = 0x25DEu;
         private const uint OidDarkAuroraHelper = 0x1EAA49u;
@@ -70,6 +71,7 @@ public sealed partial class Ba1artEncounterScript
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMeteor, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidExplosionWyvern, StatusId = 0u, Severity = 5, HintCode = "aerns_wynav_enrage" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMeteorEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMeteorEnrageRepeat, StatusId = 0u, Severity = 5, HintCode = "enrage" },
             ]));
         }
 

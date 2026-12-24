@@ -17,6 +17,7 @@ public sealed partial class Ba1artEncounterScript
         private const uint AidCloudToGroundFirst = 14449u;
         private const uint AidCloudToGroundRest = 14450u;
         private const uint AidSilentLevin = 14451u;
+        private const uint AidBitterBarbs = 14452u;
         private const uint AidLancingBlow = 14455u;
         private const uint AidUltimateZantetsuken = 14456u;
         private const uint AidSpiritsOfTheFallen = 14458u;
@@ -70,6 +71,7 @@ public sealed partial class Ba1artEncounterScript
             ActivatePersistentComponent(new LancingBlowComponent(this));
             ActivatePersistentComponent(new CloudToGroundComponent(this));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
+                new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = AidBitterBarbs, StatusId = 0u, Severity = 3, HintCode = "bitter_barbs_chains" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidShingan, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSpiritsOfTheFallen, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidLevinwhorlVisual, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

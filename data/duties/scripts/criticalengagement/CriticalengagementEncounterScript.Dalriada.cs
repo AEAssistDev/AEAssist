@@ -1371,7 +1371,11 @@ public sealed partial class CriticalengagementEncounterScript
             ActivatePersistentComponent(new BurgeoningDreadComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 23687u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new AmbientPulsationComponent(this));
-            ActivatePersistentComponent(new MisdirectionComponent(this, 24909u));
+            // TemporaryMisdirection statuses (1422/2936/3694/3909) applied by GhastlyAura1 (24909u).
+            ActivatePersistentComponent(new MisdirectionComponent(this, 1422u));
+            ActivatePersistentComponent(new MisdirectionComponent(this, 2936u));
+            ActivatePersistentComponent(new MisdirectionComponent(this, 3694u));
+            ActivatePersistentComponent(new MisdirectionComponent(this, 3909u));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 50f, 0.262f, actionId: 23692u, iconId: 40u, tetherId: 0u, isTankBuster: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 23691u, HazardShape.Cone, 50f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [

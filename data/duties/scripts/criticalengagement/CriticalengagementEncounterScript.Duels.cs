@@ -537,8 +537,8 @@ public sealed partial class CriticalengagementEncounterScript
             // All mechanics are cast/status/event driven and stay active for the whole duel.
             // SIDs verified against Duel5MeneniusEnums: Forward=1293, AboutFace=1294, LeftFace=1295, RightFace=1296.
             ActivatePersistentComponent(new ForcedMarchComponent(this, forwardStatusId: 1293u, backwardStatusId: 1294u, leftStatusId: 1295u, rightStatusId: 1296u, marchDistanceYalms: 18f));
-            // SID.AccelerationBomb = 1072 -> Requirement.Stay (NoMovement stillness window).
-            ActivatePersistentComponent(new StayMoveComponent(this, noMovementStatusId: 1072u));
+            // SID.AccelerationBomb = 1072 -> Requirement.Stay (Pyretic: stop moving and acting).
+            ActivatePersistentComponent(new StayMoveComponent(this, pyreticStatusId: 1072u));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 23880u, HazardShape.Cross, 40f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // Ruination
             ActivatePersistentComponent(new ExaflareComponent(this, 23881u, 23882u, radiusYalms: 4f, stepDistanceYalms: 4f, intervalSec: 1.1f, totalExplosions: 6)); // RuinationExaflare
             ActivatePersistentComponent(new Duel5RedHiddenMinesComponent(this));

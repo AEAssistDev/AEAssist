@@ -2718,6 +2718,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             ActivatePersistentComponent(new LineOfSightAoeComponent(this, 20194u, 30f, [0x2DCCu], mode: LineOfSightMode.Radial));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 20200u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 20201u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }
