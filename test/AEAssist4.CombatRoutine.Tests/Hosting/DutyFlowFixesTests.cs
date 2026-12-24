@@ -779,7 +779,7 @@ public sealed class DutyFlowFixesTests
     {
         var config = new Configuration();
         config.DutyFlow.Enabled = false;
-        var recorder = new DutyFlowRecorder();
+        var recorder = new DutyFlowRecorder(new AEAssist4.Framework.Services.Clock());
         var sensor = new DutyFlowWorldSensor(config, recorder);
 
         Assert.False(sensor.RequiresFullFrameSampling);

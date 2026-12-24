@@ -841,7 +841,7 @@ public sealed class DutyFlowAuditFixesTests
         Assert.False(port.CombatStates[^1].SuspendAutoTarget);
 
         // DutyFlowRecorder 不把普通小怪（IsBoss=false）记录成 BossArena，仅记录 IsBoss=true 的首领。
-        var recorder = new DutyFlowRecorder();
+        var recorder = new DutyFlowRecorder(new AEAssist4.Framework.Services.Clock());
         recorder.Start(1208u, 825u, "rec", "rec", 99, new Vector3(0f, 1f, 0f));
         var trash = new DutyFlowActor { GameObjectId = 10UL, DataId = 555u, Kind = DutyFlowActorKind.Enemy, IsBoss = false, InCombat = true, Position = new Vector3(2f, 1f, 0f) };
         var realBoss = new DutyFlowActor { GameObjectId = 11UL, DataId = 16773u, Kind = DutyFlowActorKind.Enemy, IsBoss = true, InCombat = true, Position = new Vector3(2f, 1f, 0f) };
