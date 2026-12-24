@@ -190,7 +190,9 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             _arbiter.ReleaseMicroOwnership();
         _wasControllingMovement = controlMove;
 
-        var active = (dutyFlowActive || controlMove)
+        var externalFacing = _externalFacingSource?.LatestExternalFacingRequest ?? ExternalFacingRequest.None;
+        var hasExternalFacing = externalFacing.IsActive && float.IsFinite(externalFacing.FacingRadians);
+        var active = (dutyFlowActive || controlMove || hasExternalFacing)
             && !_configuration.ShouldDisableInPvp(_duty.IsPvP());
         if (!active || _objectTable.LocalPlayer is not { } player)
         {
@@ -217,7 +219,6 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
         _arbiter.ArrivalDeadbandYalms = _configuration.Mechanics.Coop.ArrivalDeadbandYalms;
         var micro = controlMove ? _micro.LatestMicroRequest : MicroMovementRequest.None;
         var macro = dutyFlowActive ? _macro.LatestMacroRequest : MacroMovementRequest.None;
-        var externalFacing = _externalFacingSource?.LatestExternalFacingRequest ?? ExternalFacingRequest.None;
         var nowMs = _clock.ElapsedMs;
         var nowSec = nowMs / 1000f;
 

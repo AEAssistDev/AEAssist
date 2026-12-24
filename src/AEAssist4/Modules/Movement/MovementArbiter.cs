@@ -235,6 +235,23 @@ public sealed class MovementArbiter
         TransitLockoutRemainingSec = 0f;
     }
 
+    /// <summary>
+    /// 立即撤销宏观导航计划并在当前归属为宏观寻路时立刻停步，绝不干扰活跃的微观避险或手动覆写。
+    /// </summary>
+    public void ReleaseMacroOwnership()
+    {
+        ReleaseMacroTarget();
+        if (_owner != MovementOwner.MacroNavex)
+            return;
+
+        _movement.Stop();
+        _owner = MovementOwner.None;
+        WasMacroDrivingMovement = false;
+        ResetStopFlushAndCastHoldState();
+        LastDecision = default;
+        LastLockReason = MovementLockReason.Idle;
+    }
+
     /// <summary>Executes single-frame movement and facing arbitration.</summary>
     public MovementArbiterDecision Update(
         Vector3 playerPos3D,

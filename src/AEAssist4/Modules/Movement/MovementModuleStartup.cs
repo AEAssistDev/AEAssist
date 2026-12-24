@@ -31,5 +31,6 @@ internal sealed class MovementModuleStartup : IModuleStartup
             sp.GetRequiredService<IMemApiNavigation>(),
             sp.GetRequiredService<MacroNavexController>(),
             new MacroNavexController(sp.GetRequiredService<IMemApiNavigation>())));
+        services.TryAddSingleton<IExternalFacingSource>(static sp => sp.GetRequiredService<AEAssist4.CombatRoutine.CombatRoutineService>());
     }
 }

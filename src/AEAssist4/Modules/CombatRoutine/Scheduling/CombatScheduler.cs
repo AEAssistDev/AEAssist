@@ -80,6 +80,7 @@ public sealed class CombatScheduler
     private bool _stopFlushNeedStopBeforeNextCast;
     private int _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
     private int _stopFlushPlannedNextCastMs;
+    private bool _stopFlushAwaitingArbiterStop;
 
 
     public CombatScheduler(bool diagnosticsEnabled = true) : this(diagnosticsEnabled, null) { }
@@ -166,17 +167,26 @@ public sealed class CombatScheduler
     public void SetStopFlushState(
         bool needStopBeforeNextCast,
         int stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs,
-        int plannedNextCastMs = 0)
+        int plannedNextCastMs = 0,
+        bool awaitingArbiterStop = false)
     {
         _stopFlushNeedStopBeforeNextCast = needStopBeforeNextCast;
         _stopFlushMarginMs = Movement.MovementArbiter.ClampStopFlushMarginMs(stopFlushMarginMs);
         _stopFlushPlannedNextCastMs = plannedNextCastMs;
+        _stopFlushAwaitingArbiterStop = needStopBeforeNextCast && awaitingArbiterStop;
     }
 
     internal bool IsStopFlushDeferringCast(in ExecutionHostState state) =>
         _stopFlushNeedStopBeforeNextCast
         && _stopFlushPlannedNextCastMs > 0
-        && state.GcdRemainingMs > _stopFlushMarginMs;
+        && (state.GcdRemainingMs > _stopFlushMarginMs || _stopFlushAwaitingArbiterStop);
+
+    internal bool IsStopFlushDeferringCast(in CombatFrame frame, in ExecutionHostState state) =>
+        _stopFlushNeedStopBeforeNextCast
+        && _stopFlushPlannedNextCastMs > 0
+        && (state.GcdRemainingMs > _stopFlushMarginMs
+            || frame.Player.IsMoving == true
+            || _stopFlushAwaitingArbiterStop);
 
     // 仅测试与 Benchmark 使用；生产路径由 InstallPublication 装载。
     public void RegisterPlans(IEnumerable<PlanDefinition> plans) => _plan.RegisterPlans(plans);
@@ -225,6 +235,7 @@ public sealed class CombatScheduler
         _stopFlushNeedStopBeforeNextCast = false;
         _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
         _stopFlushPlannedNextCastMs = 0;
+        _stopFlushAwaitingArbiterStop = false;
         _epoch++;
     }
 
@@ -435,6 +446,7 @@ public sealed class CombatScheduler
         _stopFlushNeedStopBeforeNextCast = false;
         _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
         _stopFlushPlannedNextCastMs = 0;
+        _stopFlushAwaitingArbiterStop = false;
         _epoch++;
     }
 
@@ -489,6 +501,7 @@ public sealed class CombatScheduler
         _stopFlushNeedStopBeforeNextCast = false;
         _stopFlushMarginMs = Movement.MovementArbiter.DefaultStopFlushMarginMs;
         _stopFlushPlannedNextCastMs = 0;
+        _stopFlushAwaitingArbiterStop = false;
         _epoch++;
         Enter(rotation);
     }
@@ -707,7 +720,7 @@ public sealed class CombatScheduler
         if (!enabled || paused || _stopped)
             return LastResult;
 
-        var stopFlushHoldCasts = IsStopFlushDeferringCast(in effectiveHostState);
+        var stopFlushHoldCasts = IsStopFlushDeferringCast(in frame, in effectiveHostState);
         var castGate = new CastSubmissionGate(hostState.HoldCasts || stopFlushHoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast);
         var decision = SelectIntent(in frame, in packageFrame, effectiveHostState, host, rotation, castGate);
         if (decision.StopFrame || decision.Intent is not { } intent)
