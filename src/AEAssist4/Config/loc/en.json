@@ -1239,6 +1239,7 @@
   "dutyflow.subtitle": "Pure JSON dungeon flow and automated duty loop.",
   "dutyflow.core_card": "Duty Flow Control",
   "dutyflow.enabled": "Enable Automated Duty Flow",
+  "dutyflow.navex_missing": "Navigation plugin Navex is not installed or enabled. Install and enable Navex to start Duty Flow.",
   "dutyflow.status_line": "State: {0} | Node: {1}/{2} | Move: {3}",
   "dutyflow.run_count": "Runs (0 = infinite)",
   "dutyflow.food": "Eat food before queueing",
