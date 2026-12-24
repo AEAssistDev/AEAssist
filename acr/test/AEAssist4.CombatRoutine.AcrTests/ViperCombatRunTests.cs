@@ -1500,28 +1500,13 @@ public sealed class ViperCombatRunTests
             rotation.SettingsValues = loaded.Ui.ContractSettings;
             var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var potionEntry = rotation.ActionCatalog.Entries.Single(e => e.Key.Value == "potion");
-            var scheduler = new CombatScheduler();
-
-            CombatFrame FrameAt(long elapsedMs) => FollowupFrame() with
-            {
-                AutoPotionEnabled = true,
-                Header = new(elapsedMs, 20, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = elapsedMs, IsHighEndDuty = true },
-                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(elapsedMs, 1, 1_200, 2_500, 0, false)),
-                Statuses = new[] { new StatusSnapshot(1, ReadyToReawakenStatus, 1, 20_000, 1) },
-                JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
-                {
-                    Viper = new(0, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None)
-                },
-                ActionStates = new[] { ReadyState(potionEntry) }
-            };
 
             // 开场窗起点剩余 ≥ 505s：8s 与 16s（后者已跌破阈值）都应保持跳过。
-            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(FrameAt(8_000), ogcd, 1).Outcome);
-            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(FrameAt(16_000), ogcd, 1).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(OpenerPotionFrame(potionEntry, 8_000), ogcd, 1).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(OpenerPotionFrame(potionEntry, 16_000), ogcd, 1).Outcome);
 
             // 2m 窗内正常使用爆发药。
-            var twoMinResult = rotation.Resolve(FrameAt(128_000), ogcd, 1);
+            var twoMinResult = rotation.Resolve(OpenerPotionFrame(potionEntry, 128_000), ogcd, 1);
             Assert.Equal(ResolverOutcome.Execute, twoMinResult.Outcome);
             Assert.Equal(potionEntry.Key, twoMinResult.Intent.ActionKey);
             return true;
@@ -1551,26 +1536,30 @@ public sealed class ViperCombatRunTests
             rotation.SettingsValues = loaded.Ui.ContractSettings;
             var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var potionEntry = rotation.ActionCatalog.Entries.Single(e => e.Key.Value == "potion");
-            var scheduler = new CombatScheduler();
-            var openerFrame = FollowupFrame() with
-            {
-                AutoPotionEnabled = true,
-                Header = new(16_000, 20, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 16_000, IsHighEndDuty = true },
-                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(16_000, 1, 1_200, 2_500, 0, false)),
-                Statuses = new[] { new StatusSnapshot(1, ReadyToReawakenStatus, 1, 20_000, 1) },
-                JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
-                {
-                    Viper = new(0, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None)
-                },
-                ActionStates = new[] { ReadyState(potionEntry) }
-            };
 
-            var openerResult = rotation.Resolve(openerFrame, ogcd, 1);
+            var openerResult = rotation.Resolve(OpenerPotionFrame(potionEntry, 16_000), ogcd, 1);
             Assert.Equal(ResolverOutcome.Execute, openerResult.Outcome);
             Assert.Equal(potionEntry.Key, openerResult.Intent.ActionKey);
             return true;
         }, timeline: shortSchedule);
+    }
+
+    private static CombatFrame OpenerPotionFrame(ActionCatalogEntry potionEntry, long elapsedMs)
+    {
+        var scheduler = new CombatScheduler();
+        return FollowupFrame() with
+        {
+            AutoPotionEnabled = true,
+            Header = new(elapsedMs, 20, 1),
+            Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = elapsedMs, IsHighEndDuty = true },
+            ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(elapsedMs, 1, 1_200, 2_500, 0, false)),
+            Statuses = new[] { new StatusSnapshot(1, ReadyToReawakenStatus, 1, 20_000, 1) },
+            JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
+            {
+                Viper = new(0, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None)
+            },
+            ActionStates = new[] { ReadyState(potionEntry) }
+        };
     }
 
     [Theory]
