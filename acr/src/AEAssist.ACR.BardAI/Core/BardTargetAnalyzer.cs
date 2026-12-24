@@ -44,16 +44,17 @@ public static class BardTargetAnalyzer
         ICombatFrame frame,
         in EntitySnapshot primary,
         AcrTimelineView timeline,
-        long timelineNowMs) =>
-        AnalyzeCore(frame, in primary, nativeTargetId: null, timeline, timelineNowMs);
+        long timelineNowMs,
+        byte maxRuleLevel = 100) =>
+        AnalyzeCore(frame, in primary, nativeTargetId: null, timeline, timelineNowMs, maxRuleLevel);
 
     /// <summary>在单帧栈上分析主目标、第二 DoT 焦点目标与 AoE 覆盖（零堆分配）。</summary>
-    public static BardTargetInfo Analyze(ICombatFrame frame, AcrTimelineView timeline, long timelineNowMs)
+    public static BardTargetInfo Analyze(ICombatFrame frame, AcrTimelineView timeline, long timelineNowMs, byte maxRuleLevel = 100)
     {
         if (!TargetQuery.TryAttackTarget(frame, out var primary, out var nativeTargetId, WeaponRangeYalms))
             return default;
 
-        return AnalyzeCore(frame, in primary, nativeTargetId, timeline, timelineNowMs);
+        return AnalyzeCore(frame, in primary, nativeTargetId, timeline, timelineNowMs, maxRuleLevel);
     }
 
     private static BardTargetInfo AnalyzeCore(
@@ -61,7 +62,8 @@ public static class BardTargetAnalyzer
         in EntitySnapshot primary,
         ulong? nativeTargetId,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        byte maxRuleLevel)
     {
 
         var primaryBlacklisted = timeline.IsDotBlacklisted(primary.DataId);
@@ -101,7 +103,7 @@ public static class BardTargetAnalyzer
         if (frame.AoeDisabled || circleCount <= 2 || allowBossPairScan)
         {
             // 64 级起风暴/毒咬升级为狂风蚀箭/烈毒咬箭；按有效等级查对应形态，避免低等级拿 64 级键做原生可达判定。
-            var effectiveLevel = RoutineGuard.EffectiveLevel(frame);
+            var effectiveLevel = Math.Min(RoutineGuard.EffectiveLevel(frame), maxRuleLevel);
             var stormKey = BardActions.EntryOf(effectiveLevel >= 64 ? BardAction.Stormbite : BardAction.Windbite).Key;
             var causticKey = BardActions.EntryOf(effectiveLevel >= 64 ? BardAction.CausticBite : BardAction.VenomousBite).Key;
             var ironJawsKey = BardActions.EntryOf(BardAction.IronJaws).Key;

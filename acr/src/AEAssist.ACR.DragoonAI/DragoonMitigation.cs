@@ -8,9 +8,10 @@ namespace AEAssist.ACR.DragoonAI;
 /// <summary>响应宿主识别的敌方读条团伤，按牵制冷却、覆盖检查与 10 米射程自动施放牵制。</summary>
 internal static class DragoonMitigation
 {
-    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request,
+        JobId expectedJob = JobId.Dragoon, byte maxRuleLevel = MaxLevel, bool allowMissingGauge = false)
     {
-        if (!DragoonPolicy.TryState(frame, out var level, out _)
+        if (!DragoonPolicy.TryState(frame, expectedJob, maxRuleLevel, allowMissingGauge, out var level, out _)
             || level < FeintLevel
             || PendingEffectQuery.IsActionOnDebounce(frame, Feint.Key, 1_500, request.CasterObjectId))
         {

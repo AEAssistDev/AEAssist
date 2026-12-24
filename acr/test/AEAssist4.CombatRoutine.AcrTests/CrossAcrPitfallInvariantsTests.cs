@@ -526,7 +526,7 @@ public sealed class CrossAcrPitfallInvariantsTests
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
         var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = Assert.Single(package.GetRotations());
+        var info = RotationTestPackage.JobRotation(package, folder);
         var frozen = package.CreateRotation(info.RotationId).Freeze();
         factStore = new RotationFactStore(frozen.Facts, new TimelineInterpreter());
         return frozen;

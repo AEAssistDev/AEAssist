@@ -60,7 +60,7 @@ internal readonly record struct MonkTrackerSnapshot(
 /// 武僧跨帧状态追踪器：由 <see cref="Observe"/>、执行事件回调与外层提交后钩子维护
 /// 会话归属、进战时间与阴阳命轮补偿，向纯求值阶段提供不可变值快照。
 /// </summary>
-internal sealed class MonkTracker
+internal sealed class MonkTracker(JobId expectedJob = JobId.Monk, byte maxRuleLevel = MaxLevel)
 {
     private bool _hasObservedSession;
     private uint _territoryId;
@@ -157,11 +157,12 @@ internal sealed class MonkTracker
                 _lastEngagementActiveSampledAtMs = frame.Header.SampledAtMs;
             }
 
-            var hasBrotherhood = RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
-                && level >= BrotherhoodLevel;
+            var hasBrotherhood = RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out var level)
+                && Math.Min(level, maxRuleLevel) >= BrotherhoodLevel;
             var ownBurstActive = hasBrotherhood
                 ? FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BrotherhoodStatus) is > 0
-                : FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, RiddleOfFireStatus) is > 0;
+                : maxRuleLevel >= RiddleOfFireLevel
+                    && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, RiddleOfFireStatus) is > 0;
             _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
         }
         else

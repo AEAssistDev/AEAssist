@@ -32,5 +32,10 @@
   "ai.nin.debug.ready": "就绪",
   "ai.nin.debug.cd_sec": "冷却 ({0:F1}s)",
   "ai.nin.debug.charges_fmt": "{0}/2",
-  "ai.nin.debug.switch_trace": "轨迹采样"
+  "ai.nin.debug.switch_trace": "轨迹采样",
+  "ai.rog.overlay.controls_title": "战斗控制",
+  "ai.rog.overlay.hotkeys_title": "热键",
+  "ai.rog.hotkey.feint": "牵制",
+  "ai.rog.changelog.1_0_0.title": "双剑士 ACR",
+  "ai.rog.changelog.1_0_0.body": "新增独立的双剑士循环，使用 1–30 级技能。"
 }

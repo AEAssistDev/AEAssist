@@ -8,9 +8,10 @@ namespace AEAssist.ACR.NinjaAI;
 /// <summary>响应宿主识别的团队伤害事件并按血量提供忍者自身减伤（残影）。</summary>
 internal static class NinjaMitigation
 {
-    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request,
+        JobId expectedJob = JobId.Ninja, byte maxRuleLevel = MaxLevel)
     {
-        if (!NinjaPolicy.TryLevel(frame, out var level)
+        if (!NinjaPolicy.TryLevel(frame, expectedJob, maxRuleLevel, out var level)
             || NinjaPolicy.IsMudraOrTcjLocked(frame))
             return null;
 

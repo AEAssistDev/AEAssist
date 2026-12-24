@@ -14,11 +14,15 @@ public static class BardDefensiveRules
     public static MitigationAction? SelectMitigation(
         ICombatFrame frame,
         ICallbackContext context,
-        MitigationRequest request)
+        MitigationRequest request,
+        JobId expectedJob = JobId.Bard,
+        byte maxRuleLevel = 100)
     {
         _ = context;
         if (!frame.AutoMitigationEnabled
-            || !RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
+            || expectedJob != JobId.Bard
+            || !RoutineGuard.TryActiveLevel(frame, expectedJob, 1, 100, out var level)
+            || Math.Min(level, maxRuleLevel) < 62)
             return null;
 
         ref readonly var troubadour = ref BardActions.EntryOf(BardAction.Troubadour);

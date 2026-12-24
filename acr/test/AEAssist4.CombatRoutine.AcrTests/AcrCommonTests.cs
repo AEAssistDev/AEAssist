@@ -1088,7 +1088,7 @@ public sealed class AcrCommonTests
             var assembly = alc.ResolveManagedAssembly(new AssemblyName(folder))!;
             var packageType = assembly.GetTypes().Single(t => !t.IsAbstract && typeof(IRoutinePackage).IsAssignableFrom(t));
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var id = rotationId is null ? Assert.Single(package.GetRotations()).RotationId : new RotationId(rotationId);
+            var id = ResolveRotationId(package, folder, rotationId);
             var frozen = package.CreateRotation(id).Freeze();
             try
             {
@@ -1103,6 +1103,17 @@ public sealed class AcrCommonTests
         {
             alc.Unload();
         }
+    }
+
+    private static RotationId ResolveRotationId(IRoutinePackage package, string folder, string? rotationId)
+    {
+        if (rotationId is not null)
+            return new RotationId(rotationId);
+
+        var jobName = folder.EndsWith("AI", StringComparison.Ordinal) ? folder[..^2] : folder;
+        return Enum.TryParse<JobId>(jobName, out var job)
+            ? Assert.Single(package.GetRotations(), rotation => rotation.SupportedJobs.Contains(job)).RotationId
+            : Assert.Single(package.GetRotations()).RotationId;
     }
 
     private static CombatFrame BaseFrame() => new(
@@ -1250,34 +1261,37 @@ public sealed class AcrCommonTests
 
         var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = Assert.Single(package.GetRotations());
-        var rotation = package.CreateRotation(info.RotationId).Freeze();
-
-        Assert.NotNull(rotation.Ui);
-        Assert.NotEmpty(rotation.Ui.Changelog);
-        Assert.NotEmpty(rotation.StandalonePanels);
-        Assert.Contains(rotation.StandalonePanels, p => p is PriorityDebugPanelBase);
-
-        foreach (var entry in rotation.Ui.Changelog)
+        var rotations = package.GetRotations();
+        Assert.NotEmpty(rotations);
+        foreach (var info in rotations)
         {
-            Assert.Contains(entry.TitleKey, zhKeys);
-            foreach (var itemKey in entry.ItemKeys)
-                Assert.Contains(itemKey, zhKeys);
+            var rotation = package.CreateRotation(info.RotationId).Freeze();
+            Assert.NotNull(rotation.Ui);
+            Assert.NotEmpty(rotation.Ui.Changelog);
+            Assert.NotEmpty(rotation.StandalonePanels);
+            Assert.Contains(rotation.StandalonePanels, p => p is PriorityDebugPanelBase);
+
+            foreach (var entry in rotation.Ui.Changelog)
+            {
+                Assert.Contains(entry.TitleKey, zhKeys);
+                foreach (var itemKey in entry.ItemKeys)
+                    Assert.Contains(itemKey, zhKeys);
+            }
+            foreach (var ctrl in rotation.Ui.Controls.Concat(rotation.Ui.Settings))
+            {
+                Assert.Contains(ctrl.LabelKey, zhKeys);
+                if (!string.IsNullOrEmpty(ctrl.ShortLabelKey))
+                    Assert.Contains(ctrl.ShortLabelKey, zhKeys);
+                if (!string.IsNullOrEmpty(ctrl.SectionKey))
+                    Assert.Contains(ctrl.SectionKey, zhKeys);
+                if (!string.IsNullOrEmpty(ctrl.DescriptionKey))
+                    Assert.Contains(ctrl.DescriptionKey, zhKeys);
+            }
+            foreach (var hk in rotation.Ui.Hotkeys)
+                Assert.Contains(hk.LabelKey, zhKeys);
+            foreach (var panel in rotation.StandalonePanels)
+                Assert.Contains(panel.TitleKey, zhKeys);
         }
-        foreach (var ctrl in rotation.Ui.Controls.Concat(rotation.Ui.Settings))
-        {
-            Assert.Contains(ctrl.LabelKey, zhKeys);
-            if (!string.IsNullOrEmpty(ctrl.ShortLabelKey))
-                Assert.Contains(ctrl.ShortLabelKey, zhKeys);
-            if (!string.IsNullOrEmpty(ctrl.SectionKey))
-                Assert.Contains(ctrl.SectionKey, zhKeys);
-            if (!string.IsNullOrEmpty(ctrl.DescriptionKey))
-                Assert.Contains(ctrl.DescriptionKey, zhKeys);
-        }
-        foreach (var hk in rotation.Ui.Hotkeys)
-            Assert.Contains(hk.LabelKey, zhKeys);
-        foreach (var panel in rotation.StandalonePanels)
-            Assert.Contains(panel.TitleKey, zhKeys);
     }
 
     private sealed class SpyCombatFrame(CombatFrame inner, bool? reachabilityResult) : ICombatFrame

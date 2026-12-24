@@ -1011,7 +1011,7 @@ public sealed class SummonerCombatRunTests
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
         if (timeline is not null && package is ICombatRoutinePackageHost hostAware)
             hostAware.Start(new StubHostAbilities(new StaticCombatTimeline(timeline)));
-        var info = Assert.Single(package.GetRotations());
+        var info = RotationTestPackage.JobRotation(package, JobId.Summoner);
         return package.CreateRotation(info.RotationId).Freeze();
     }
 

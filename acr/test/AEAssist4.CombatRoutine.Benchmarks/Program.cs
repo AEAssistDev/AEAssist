@@ -1184,7 +1184,7 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         JobGaugePayload gauge,
         PartyMemberSnapshot[]? party = null,
         StatusSnapshot[]? statuses = null) =>
-        new(package, package.GetRotations()[0].RotationId, jobId, role, gauge, party, statuses);
+        new(package, package.GetRotations().Single(rotation => rotation.SupportedJobs.Contains(jobId)).RotationId, jobId, role, gauge, party, statuses);
 
     private static JobGaugePayload CreateGauge(JobId jobId, params (int Slot, int Value)[] fields)
     {

@@ -8,13 +8,19 @@ namespace AEAssist.ACR.SummonerAI;
 /// <summary>响应宿主识别的团伤或点名，优先给可达目标施放昏乱，其次施放守护之光自保。</summary>
 internal static class SummonerMitigation
 {
-    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? Select(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MitigationRequest request,
+        JobId expectedJob = JobId.Summoner,
+        byte maxRuleLevel = MaxLevel)
     {
         if (!RangedMitigationQuery.TryTimeToImpactMs(frame, in request, out var remaining)
             || remaining <= CasterMitigationQuery.MitigationApplicationMs
-            || !RoutineGuard.TryActiveLevel(frame, JobId.Summoner, MinLevel, MaxLevel, out var level))
+            || !RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out var level))
             return null;
 
+        level = Math.Min(level, maxRuleLevel);
         var self = frame.Player.ObjectId;
         var addlePending = PendingEffectQuery.IsActionOnDebounce(frame, Addle.Key, 1_500, request.CasterObjectId);
         if (level >= AddleLevel

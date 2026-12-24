@@ -792,7 +792,7 @@ public sealed class AcrStructureRefactorTests
 
             var packageType = types.Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = Assert.Single(package.GetRotations());
+            var info = RotationTestPackage.JobRotation(package, folder);
             frozen = package.CreateRotation(info.RotationId).Freeze();
 
             Assert.Contains(frozen.StandalonePanels, p => p is PriorityDebugPanelBase);
@@ -836,7 +836,7 @@ public sealed class AcrStructureRefactorTests
             var packageType = assembly.GetTypes()
                 .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = Assert.Single(package.GetRotations());
+            var info = Assert.Single(package.GetRotations(), rotation => rotation.SupportedJobs.Contains(job));
             frozen = package.CreateRotation(info.RotationId).Freeze();
 
             var settings = BuildDefaultSettings(frozen.Ui);

@@ -65,7 +65,7 @@ public sealed class AoeTargetingAllJobsTests
         var packageType = assembly.GetTypes()
             .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = Assert.Single(package.GetRotations());
+        var info = RotationTestPackage.JobRotation(package, folder);
         return (assembly, package.CreateRotation(info.RotationId).Freeze());
     }
 

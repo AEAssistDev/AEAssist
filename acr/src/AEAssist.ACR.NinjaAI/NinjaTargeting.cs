@@ -21,7 +21,7 @@ internal sealed class NinjaTargeting(
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !NinjaPolicy.TryLevel(frame, out var level))
+            || !policy.TryLevel(frame, out var level))
         {
             return default;
         }
@@ -165,9 +165,10 @@ internal sealed class NinjaTargeting(
         return RangedReach;
     }
 
-    internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key)
+    internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key,
+        JobId expectedJob = JobId.Ninja, byte maxRuleLevel = MaxLevel)
     {
-        if (!NinjaPolicy.TryLevel(frame, out var level)
+        if (!NinjaPolicy.TryLevel(frame, expectedJob, maxRuleLevel, out var level)
             || FrameQuery.Action(frame, key)?.ResolvedId is not { } id)
         {
             return false;

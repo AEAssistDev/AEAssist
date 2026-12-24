@@ -19,7 +19,7 @@ internal sealed class PaladinTargeting(
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !PaladinPolicy.TryLevel(frame, out var level))
+            || !policy.TryLevel(frame, out var level))
         {
             return default;
         }

@@ -6,6 +6,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.Monk;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
@@ -530,7 +531,7 @@ public sealed class MonkCombatRunTests
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
         var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = Assert.Single(package.GetRotations());
+        var info = Assert.Single(package.GetRotations(), rotation => rotation.SupportedJobs.Contains(JobId.Monk));
         var rotation = package.CreateRotation(info.RotationId);
         var pack = JobCatalog.For(JobId.Monk)!;
         var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
@@ -573,6 +574,70 @@ public sealed class MonkCombatRunTests
         var hotkeysPane = Assert.Single(frozen.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
         Assert.Empty(controlsPane.ItemKeys);
         Assert.Equal(5, hotkeysPane.ItemKeys.Count);
+    }
+
+    [Fact]
+    public void PugilistHasIndependentRegistrationAndControlSurface()
+    {
+        var package = LoadMonkPackage();
+        var infos = package.GetRotations();
+        Assert.Equal(2, infos.Count);
+        var info = Assert.Single(infos, rotation => rotation.SupportedJobs.Contains(JobId.Pugilist));
+        Assert.Equal(JobId.Pugilist, Assert.Single(info.SupportedJobs));
+        Assert.Equal(new RotationId("ai.pgl"), info.RotationId);
+        Assert.Equal("Pugilist", info.Name);
+        Assert.Equal(1, info.MinLevel);
+        Assert.Equal(30, info.MaxLevel);
+        Assert.Equal(RotationContentKind.Both, info.ContentKind);
+
+        var monkInfo = Assert.Single(infos, rotation => rotation.SupportedJobs.Contains(JobId.Monk));
+        var monk = package.CreateRotation(monkInfo.RotationId).Freeze();
+        var pugilist = package.CreateRotation(info.RotationId).Freeze();
+        Assert.True(monk.ManagesAutoTrueNorth);
+        Assert.False(pugilist.ManagesAutoTrueNorth);
+        Assert.NotEmpty(pugilist.ActionCatalog.Entries);
+        Assert.All(pugilist.ActionCatalog.Entries, entry =>
+            Assert.Contains(MonkActionTable.ForLevel(30), action => action.ActionId == entry.CanonicalId));
+        Assert.NotNull(pugilist.AoeTargeting);
+        Assert.Equal("mit.party.feint", Assert.Single(pugilist.CommandHandlers).Key);
+        Assert.NotNull(pugilist.Ui);
+        Assert.NotNull(monk.Ui);
+        var hotkey = Assert.Single(pugilist.Ui.Hotkeys);
+        Assert.DoesNotContain(monk.Ui.Hotkeys, item => item.Key == hotkey.Key);
+        Assert.Empty(pugilist.Ui.Panes.Select(pane => pane.Key).Intersect(monk.Ui.Panes.Select(pane => pane.Key)));
+    }
+
+    [Theory]
+    [InlineData(15, 0u, "bootshine")]
+    [InlineData(30, RaptorFormStatus, "twin-snakes")]
+    [InlineData(100, CoeurlFormStatus, "demolish")]
+    public void PugilistUsesLowLevelFormsWithoutMonkGauge(byte level, uint form, string expectedAction)
+    {
+        var pugilist = LoadFrozenRotation(job: JobId.Pugilist);
+        var statuses = form == 0 ? Array.Empty<StatusSnapshot>() : [new StatusSnapshot(1, form, 1, 20_000, 1)];
+        var frame = BuildResolverFrame(pugilist.ActionCatalog, default, inCombat: true, statuses: statuses, canSubmitOgcd: true);
+        frame = frame with { Player = frame.Player with { JobId = JobId.Pugilist, Level = level }, JobGauge = null };
+        pugilist.Update?.Invoke(frame, new LifecycleContext(1, default));
+        var resolver = new ResolverContext(1, default);
+        var gcd = pugilist.ResolverHandlers["Gcd:monk-gcd"](frame, resolver);
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal(expectedAction, gcd.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.NoDecision, pugilist.ResolverHandlers["Ogcd:monk-ogcd"](frame, resolver).Outcome);
+
+        var feint = pugilist.CommandHandlers["mit.party.feint"](frame, new NamedCommandContext(0, default));
+        if (level >= 22)
+        {
+            Assert.Equal(NamedCommandOutcome.Execute, feint.Outcome);
+            Assert.Equal("feint", feint.Intent.ActionKey.Value);
+        }
+        else
+        {
+            Assert.Equal(NamedCommandOutcome.Rejected, feint.Outcome);
+        }
+
+        var monkFrame = frame with { Player = frame.Player with { JobId = JobId.Monk } };
+        Assert.Equal(ResolverOutcome.NoDecision, pugilist.ResolverHandlers["Gcd:monk-gcd"](monkFrame, resolver).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, LoadFrozenRotation().ResolverHandlers["Gcd:monk-gcd"](monkFrame, resolver).Outcome);
     }
 
     [Fact]
@@ -2425,16 +2490,21 @@ public sealed class MonkCombatRunTests
         public string Resolve(string textId, params object?[] args) => string.Format(textId, args);
     }
 
-    private static FrozenRotation LoadFrozenRotation(ICombatTimeline? timeline = null)
+    private static IRoutinePackage LoadMonkPackage()
     {
         var assemblyPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, "MonkAI.dll");
         Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
         var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        return (IRoutinePackage)Activator.CreateInstance(packageType)!;
+    }
+
+    private static FrozenRotation LoadFrozenRotation(ICombatTimeline? timeline = null, JobId job = JobId.Monk)
+    {
+        var package = LoadMonkPackage();
         if (timeline is not null && package is ICombatRoutinePackageHost packageHost)
             packageHost.Start(new TestHostAbilities(timeline));
-        var info = Assert.Single(package.GetRotations());
+        var info = Assert.Single(package.GetRotations(), rotation => rotation.SupportedJobs.Contains(job));
         return package.CreateRotation(info.RotationId).Freeze();
     }
 

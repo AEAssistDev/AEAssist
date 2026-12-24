@@ -215,6 +215,9 @@ internal sealed class BlackMageTracker
     private const long IcePendingGraceMs = 1_500;
     private const long ElementTransitionGraceMs = 1_200;
     private const long FailureLookupWindowMs = 5_000;
+    private readonly byte _maxRuleLevel;
+
+    public BlackMageTracker(byte maxRuleLevel = MaxLevel) => _maxRuleLevel = maxRuleLevel;
 
     private readonly MotionStateTracker _motion = new();
     private bool _inCombat;
@@ -433,7 +436,7 @@ internal sealed class BlackMageTracker
         long dotRemainingMs,
         bool hasAttackTarget)
     {
-        var level = frame.Player.Level ?? 0;
+        var level = Math.Min(frame.Player.Level ?? 0, _maxRuleLevel);
         var gcdMs = frame.ExecutionWindow.GcdDurationMs is > 0 and var rawGcd
             ? (int)Math.Clamp(rawGcd, 1_500L, 3_000L)
             : 2_500;
@@ -841,7 +844,7 @@ internal sealed class BlackMageTracker
         bool inHighBuff,
         bool hasAttackTarget)
     {
-        var level = frame.Player.Level ?? 0;
+        var level = Math.Min(frame.Player.Level ?? 0, _maxRuleLevel);
         var gcdMs = frame.ExecutionWindow.GcdDurationMs is > 0 and var rawGcd
             ? (int)Math.Clamp(rawGcd, 1_500L, 3_000L)
             : 2_500;

@@ -21,8 +21,16 @@ internal sealed class NinjaCommands
     private const int MaxDeferredCommands = 4;
     private const long DeferredCommandTtlMs = 5_000;
     private readonly DeferredCommand[] _deferred = new DeferredCommand[MaxDeferredCommands];
+    private readonly JobId _expectedJob;
+    private readonly byte _maxRuleLevel;
     private int _deferredCount;
     private ulong _deferredSessionId;
+
+    public NinjaCommands(JobId expectedJob = JobId.Ninja, byte maxRuleLevel = MaxLevel)
+    {
+        _expectedJob = expectedJob;
+        _maxRuleLevel = maxRuleLevel;
+    }
 
     public static readonly CommandSpec SpecFeint = AcrCommonCommands.MitigationSpec(
         "Request Feint on the current attackable target within the next oGCD weave window.",
@@ -136,12 +144,12 @@ internal sealed class NinjaCommands
         SelfOgcd(frame, in ArmsLength, ArmsLengthLevel);
 
     private NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, in action, JobId.Ninja, requiredLevel, MaxLevel);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in action, _expectedJob, requiredLevel, _maxRuleLevel);
 
     private static bool CanExecuteMudraFree(ICombatFrame frame) => !NinjaPolicy.IsMudraOrTcjLocked(frame);
 
-    private static bool CanExecuteCommand(ICombatFrame frame, byte requiredLevel) =>
-        NinjaPolicy.TryLevel(frame, out var level)
+    private bool CanExecuteCommand(ICombatFrame frame, byte requiredLevel) =>
+        NinjaPolicy.TryLevel(frame, _expectedJob, _maxRuleLevel, out var level)
         && level >= requiredLevel;
 
     private NamedCommandResult Defer(ICombatFrame frame, string name)

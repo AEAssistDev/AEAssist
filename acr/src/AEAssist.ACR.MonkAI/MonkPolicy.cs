@@ -7,8 +7,8 @@ using static AEAssist4.Jobs.Monk.MonkJobFacts;
 
 namespace AEAssist.ACR.MonkAI;
 
-/// <summary>按身形、功力、斗气、震脚必杀技、团辅与时间轴前瞻调度武僧优先级求值与单帧缓存。</summary>
-internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
+/// <summary>按身形、功力、斗气、震脚必杀技、团辅与时间轴前瞻调度武僧/格斗家优先级求值与单帧缓存。</summary>
+internal sealed class MonkPolicy
 {
     internal const long ProcMarginMs = 250;
     internal const long TimelineBurstHoldLimitMs = 25_000;
@@ -41,7 +41,23 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             state.Policy.EvaluateGcdCore(frame, state.Context, mode, out matchedRuleId);
 
     private readonly AcrTimelineView _timeline = new();
-    private readonly MonkTracker _tracker = new();
+    private readonly ICombatTimeline? _timelineSource;
+    private readonly MonkTracker _tracker;
+    private readonly JobId _expectedJob;
+    private readonly bool _allowMissingGauge;
+    private readonly byte _maxRuleLevel;
+    private readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> _adviceCanAim;
+
+    internal MonkPolicy(ICombatTimeline? timelineSource = null, JobId expectedJob = JobId.Monk,
+        bool allowMissingGauge = false, byte maxRuleLevel = MaxLevel)
+    {
+        _timelineSource = timelineSource;
+        _expectedJob = expectedJob;
+        _allowMissingGauge = allowMissingGauge;
+        _maxRuleLevel = maxRuleLevel;
+        _tracker = new MonkTracker(expectedJob, maxRuleLevel);
+        _adviceCanAim = CanAim;
+    }
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _trashMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private FrameSliceMemo<EntitySnapshot, int> _nearbyHitsMemo;
@@ -66,7 +82,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (_tracker.NeedsSessionReset(frame))
             Reset();
 
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(_timelineSource);
         var target = AttackTarget(frame);
         _tracker.Observe(frame, IsRangedChakraStalled(frame, target), _timeline, target);
     }
@@ -77,7 +93,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             || frame.Player.IsDead == true
             || frame.AoeDisabled
             || frame.JobGauge?.Monk is not { Chakra: >= ChakraCost }
-            || !RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
+            || !TryState(frame, out var level, out _)
             || level < HowlingFistLevel)
         {
             return false;
@@ -125,8 +141,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
             state.Policy.PickOgcd(frame, state.Context, candidate, out ruleId);
 
-    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
-        static (frame, candidate, key) => MonkTargeting.CanAim(frame, in candidate, key);
+    private bool CanAim(ICombatFrame frame, EntitySnapshot candidate, ActionCatalogKey key) =>
+        MonkTargeting.CanAim(this, frame, in candidate, key);
 
     /// <summary>评估当前帧 GCD 动作并输出命中的稳定规则标识。</summary>
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext context, out string? matchedRuleId)
@@ -139,7 +155,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 GcdAdviceEvaluator,
                 out var suggested,
                 out matchedRuleId,
-                AdviceCanAim)
+                _adviceCanAim)
             ? suggested
             : EvaluateGcdCore(frame, context, GcdEvalMode.Execute, out matchedRuleId);
         _tracker.TrackGcdSubmission(frame, in result);
@@ -161,7 +177,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 OgcdAdviceEvaluator,
                 out var suggested,
                 out matchedRuleId,
-                AdviceCanAim))
+                _adviceCanAim))
         {
             return suggested;
         }
@@ -268,10 +284,10 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return MonkGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
-    private static ulong PackForecastFlags(ICombatFrame frame, ICallbackContext? context)
+    private ulong PackForecastFlags(ICombatFrame frame, ICallbackContext? context)
     {
         ulong flags = 0;
-        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.HoldThunderclapWhileMoving, true))
+        if (_maxRuleLevel >= ThunderclapLevel && SettingQuery.ReadBoolOrDefault(context, MonkSettings.HoldThunderclapWhileMoving, true))
             flags |= 1UL << 3;
         if (frame.AoeDisabled)
             flags |= 1UL << 4;
@@ -383,7 +399,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     internal long TargetAvailableRemainingMs(in EntitySnapshot target, long nowMs)
     {
         var remaining = _timeline.NextDowntimeInMs(nowMs);
-        if (timelineSource?.Current?.Targets is not { Count: > 0 } targets)
+        if (_timelineSource?.Current?.Targets is not { Count: > 0 } targets)
             return remaining;
 
         var matchedAny = false;
@@ -421,11 +437,14 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return 0L;
     }
 
-    internal static bool TryState(ICombatFrame frame, out byte level, out MonkGauge gauge)
+    internal bool TryState(ICombatFrame frame, out byte level, out MonkGauge gauge)
     {
         gauge = frame.JobGauge?.Monk ?? default;
-        return RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out level)
-            && frame.JobGauge?.Monk is not null;
+        if (!RoutineGuard.TryActiveLevel(frame, _expectedJob, MinLevel, MaxLevel, out level))
+            return false;
+
+        level = Math.Min(level, _maxRuleLevel);
+        return _allowMissingGauge || frame.JobGauge?.Monk is not null;
     }
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, bool forecast = false)

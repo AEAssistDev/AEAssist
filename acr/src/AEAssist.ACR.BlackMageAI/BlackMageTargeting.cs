@@ -12,7 +12,7 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !BlackMagePolicy.TryState(frame, out var level, out _))
+            || !policy.TryState(frame, out var level, out _))
             return default;
 
         var gauge = frame.JobGauge?.BlackMage ?? default;

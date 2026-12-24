@@ -38,5 +38,9 @@
   "ai.whm.debug.ready": "Ready",
   "ai.whm.debug.cd_sec": "CD ({0:F1}s)",
   "ai.whm.debug.stacks_fmt": "{0}/3",
-  "ai.whm.debug.switch_trace": "Trace Capture"
+  "ai.whm.debug.switch_trace": "Trace Capture",
+  "ai.cnj.overlay.controls_title": "AI Controls",
+  "ai.cnj.overlay.hotkeys_title": "AI Hotkeys",
+  "ai.cnj.changelog.1_0_0.title": "Conjurer Level 1-30 Rotation",
+  "ai.cnj.changelog.1_0_0.body": "Added a dedicated Conjurer rotation reusing the White Mage low-level healing and damage rules with level-capped actions and no job gauge; no hotkeys above level 30 are registered."
 }

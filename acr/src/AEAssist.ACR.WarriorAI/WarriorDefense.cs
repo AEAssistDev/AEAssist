@@ -117,9 +117,14 @@ internal static class WarriorDefense
         return target is { } ally ? IntentBuild.Ogcd(NascentFlash.Key, target: ActionTarget.ForObjectId(ally.ObjectId)) : null;
     }
 
-    public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? Mitigation(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MitigationRequest request,
+        JobId expectedJob = JobId.Warrior,
+        byte maxRuleLevel = 100)
     {
-        if (!TryLevel(frame, out _))
+        if (!WarriorPolicy.TryLevel(frame, expectedJob, maxRuleLevel, out _))
             return null;
 
         // 摆脱会解除这些个人减伤；有正在生效的个人减伤、刚提交尚待落地或 Boss 定向死刑即将来袭时跳过摆脱。
@@ -148,9 +153,11 @@ internal static class WarriorDefense
         ICombatFrame frame,
         ICallbackContext context,
         MitigationRequest request,
-        AcrTimelineView? timeline = null)
+        AcrTimelineView? timeline = null,
+        JobId expectedJob = JobId.Warrior,
+        byte maxRuleLevel = 100)
     {
-        if (!TryLevel(frame, out var level))
+        if (!WarriorPolicy.TryLevel(frame, expectedJob, maxRuleLevel, out var level))
             return null;
 
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;

@@ -292,6 +292,7 @@
   "combat.current_rotation_detail": "Current ACR detail: {0} / {1} / Lv.{2}-{3}",
   "combat.select_rotation": "Select Current ACR",
   "combat.rotation_remembered_mark": "Remembered",
+  "combat.rotation_base_class_requires_job": "You are on a base class; this ACR will run while playing as {0}.",
   "combat.rotation_remembered_fallback": "Your remembered ACR is unavailable; using \"{0}\" for now. Your choice is kept.",
   "combat.rotation_remembered_unavailable": "Your remembered ACR is unavailable. Your choice is kept.",
   "combat.acr_preference_card": "ACR Preferences",

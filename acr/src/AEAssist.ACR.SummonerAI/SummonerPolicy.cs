@@ -5,8 +5,12 @@ using static AEAssist4.Jobs.Summoner.SummonerJobFacts;
 
 namespace AEAssist.ACR.SummonerAI;
 
-/// <summary>召唤师跨帧运行态、时间轴视图与公共帧查询；决策细节委托给 GCD/oGCD 优先级规则表。</summary>
-internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
+/// <summary>召唤师/秘术家跨帧运行态、时间轴视图与公共帧查询；决策细节委托给 GCD/oGCD 优先级规则表。</summary>
+internal sealed class SummonerPolicy(
+    ICombatTimeline? timelineSource = null,
+    JobId expectedJob = JobId.Summoner,
+    bool allowMissingGauge = false,
+    byte maxRuleLevel = MaxLevel)
 {
     internal const long FightEndDumpMs = 12_000;
     internal const long DowntimeDumpMs = 5_000;
@@ -15,7 +19,10 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
     internal const long DemiDowntimeHoldMs = 8_500;
 
     private readonly AcrTimelineView _timeline = new();
-    private readonly SummonerTracker _tracker = new();
+    private readonly JobId _expectedJob = expectedJob;
+    private readonly bool _allowMissingGauge = allowMissingGauge;
+    private readonly byte _maxRuleLevel = maxRuleLevel;
+    private readonly SummonerTracker _tracker = new(expectedJob, maxRuleLevel);
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private GcdForecastMemo _gcdMemo;
@@ -60,6 +67,12 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
     internal AcrTimelineView Timeline => _timeline;
 
     internal SelfBurstCadenceSnapshot BurstCadence => _tracker.BurstCadence;
+
+    /// <summary>当前循环负责的职业（召唤师或基础职业秘术师）。</summary>
+    internal JobId ExpectedJob => _expectedJob;
+
+    /// <summary>是否为无量谱的基础职业模式。</summary>
+    internal bool IsBaseClassMode => _allowMissingGauge;
 
     public void Reset()
     {
@@ -276,11 +289,22 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
     internal long GetRaidBuffRemainingMs(ICombatFrame frame, ulong targetObjectId) =>
         FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId, excludePlayerSource: true);
 
-    internal static bool TryState(ICombatFrame frame, out byte level, out SummonerGauge gauge)
+    internal bool TryState(ICombatFrame frame, out byte level, out SummonerGauge gauge) =>
+        TryState(frame, _expectedJob, _allowMissingGauge, _maxRuleLevel, out level, out gauge);
+
+    internal static bool TryState(
+        ICombatFrame frame,
+        JobId expectedJob,
+        bool allowMissingGauge,
+        byte maxRuleLevel,
+        out byte level,
+        out SummonerGauge gauge)
     {
         gauge = frame.JobGauge?.Summoner ?? default;
-        return RoutineGuard.TryActiveLevel(frame, JobId.Summoner, MinLevel, MaxLevel, out level)
-            && frame.JobGauge?.Summoner is not null;
+        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out level))
+            return false;
+        level = Math.Min(level, maxRuleLevel);
+        return allowMissingGauge || frame.JobGauge?.Summoner is not null;
     }
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, ulong? native = null, bool forecast = false)

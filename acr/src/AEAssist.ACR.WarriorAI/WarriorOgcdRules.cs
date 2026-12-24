@@ -74,10 +74,13 @@ internal static class WarriorOgcdRules
     private static ResolverResult OgcdTrashMitigation(in WarriorOgcdContext ctx) =>
         WarriorDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
 
-    private static ResolverResult OgcdEnmity(in WarriorOgcdContext ctx) =>
-        TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity
+    private static ResolverResult OgcdEnmity(in WarriorOgcdContext ctx)
+    {
+        var spec = ctx.Policy.EnmitySpecForRotation;
+        return TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in spec) is { Outcome: ResolverOutcome.Execute } enmity
             ? enmity
             : ResolverResult.NoDecision;
+    }
 
     private static ResolverResult OgcdPrimalWrath(in WarriorOgcdContext ctx)
     {

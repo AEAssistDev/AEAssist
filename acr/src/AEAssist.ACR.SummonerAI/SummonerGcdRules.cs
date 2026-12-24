@@ -123,7 +123,7 @@ internal static class SummonerGcdRules
             && PickAttunedGemGcd(ctx.Frame, ctx.Level, ctx.Gauge.AttunementType, hits5, ctx.CannotHardcast, ctx.Swift, native, forecast: false) is { Outcome: ResolverOutcome.Execute } gem)
             return gem;
 
-        if (ctx.Gauge.Attunement == 0 && ctx.Gauge.SummonRemainingMs <= 0)
+        if (!ctx.Policy.IsBaseClassMode && ctx.Gauge.Attunement == 0 && ctx.Gauge.SummonRemainingMs <= 0)
         {
             if (TryReadyResolvedAny(ctx.Frame, SummonTopaz, native, forecast: false, out _))
                 return Hit(SummonTopaz);
@@ -215,7 +215,7 @@ internal static class SummonerGcdRules
     // 3a. 终战或停手前 <= EndgameSearchMaxGcds 个 GCD 窗：栈上确定性微前瞻择优，避免长咏唱打不完或误开低收益蛮神。
     private static ResolverResult EndgameRollout(in SummonerContext ctx)
     {
-        if (ctx.Gauge.SummonRemainingMs > 0)
+        if (ctx.Policy.IsBaseClassMode || ctx.Gauge.SummonRemainingMs > 0)
             return ResolverResult.NoDecision;
 
         var rawWindow = Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs);
@@ -300,7 +300,8 @@ internal static class SummonerGcdRules
 
     // 5. 召唤下一位蛮神（团辅/爆发药/双目标且站定安全时优先火神，其余常规顺序泰坦 -> 迦楼罗 -> 伊弗利特）。
     private static ResolverResult PrimalSummon(in SummonerContext ctx) =>
-        ctx.Gauge.Attunement == 0 && ctx.Gauge.SummonRemainingMs <= 0
+        !ctx.Policy.IsBaseClassMode
+        && ctx.Gauge.Attunement == 0 && ctx.Gauge.SummonRemainingMs <= 0
         && !ctx.HoldForSlipstream && !ctx.HoldForCrimsonStrike
         && PickPrimalSummon(ctx.Frame, ctx.NativeTarget, ctx.Forecast, ctx.PreferIfritFirst) is { Outcome: ResolverOutcome.Execute } primalSummon
             ? primalSummon

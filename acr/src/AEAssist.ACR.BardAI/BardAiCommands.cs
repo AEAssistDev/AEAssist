@@ -324,18 +324,24 @@ public sealed class BardAiCommands
     private readonly ICombatRoutineHostAbilities? _host;
     private readonly AcrTimelineView? _timeline;
     private readonly BardRuntimeState? _runtime;
+    private readonly JobId _expectedJob;
+    private readonly byte _maxRuleLevel;
 
     /// <summary>构造命令处理器；<paramref name="host"/> 为 null 时跳过聊天/日志输出。</summary>
     public BardAiCommands(
         BardControl control,
         ICombatRoutineHostAbilities? host,
         AcrTimelineView? timeline = null,
-        BardRuntimeState? runtime = null)
+        BardRuntimeState? runtime = null,
+        JobId expectedJob = JobId.Bard,
+        byte maxRuleLevel = 100)
     {
         _control = control;
         _host = host;
         _timeline = timeline;
         _runtime = runtime;
+        _expectedJob = expectedJob;
+        _maxRuleLevel = maxRuleLevel;
     }
 
     /// <summary>热键/时间轴命令：临时抑制爆发（支持可选参数 <c>seconds</c>，缺省取设置时长）。</summary>
@@ -480,8 +486,10 @@ public sealed class BardAiCommands
     internal static MitigationAction? SelectMitigation(
         ICombatFrame frame,
         ICallbackContext context,
-        MitigationRequest request) =>
-        BardDefensiveRules.SelectMitigation(frame, context, request);
+        MitigationRequest request,
+        JobId expectedJob = JobId.Bard,
+        byte maxRuleLevel = 100) =>
+        BardDefensiveRules.SelectMitigation(frame, context, request, expectedJob, maxRuleLevel);
 
     /// <summary>时间轴/热键命令：立即请求执行行吟。</summary>
     public NamedCommandResult Troubadour(ICombatFrame frame, INamedCommandContext context) =>
@@ -583,7 +591,7 @@ public sealed class BardAiCommands
             allowDowntime = downtimeArg.Bool;
         }
 
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
+        if (!RoutineGuard.TryActiveLevel(frame, _expectedJob, 1, _maxRuleLevel, out _))
             return NamedCommandResult.Rejected;
 
         if (action == BardAction.RadiantFinale && (frame.JobGauge?.Bard?.CodaCount() ?? 0) < 1)
@@ -740,7 +748,7 @@ public sealed class BardAiCommands
     /// <summary>时间轴/热键命令：立即打断当前或最近的可打断敌对读条（伤头）。</summary>
     public NamedCommandResult Interrupt(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _)
+        if (!RoutineGuard.TryActiveLevel(frame, _expectedJob, 1, _maxRuleLevel, out _)
             || InterruptQuery.TryInterrupt(
                 frame,
                 BardActions.EntryOf(BardAction.HeadGraze),
@@ -756,7 +764,7 @@ public sealed class BardAiCommands
     private NamedCommandResult ExecuteDefensive(ICombatFrame frame, BardAction action, ActionTarget target)
     {
         ref readonly var entry = ref BardActions.EntryOf(action);
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _)
+        if (!RoutineGuard.TryActiveLevel(frame, _expectedJob, 1, _maxRuleLevel, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, entry))
         {
             return NamedCommandResult.Rejected;

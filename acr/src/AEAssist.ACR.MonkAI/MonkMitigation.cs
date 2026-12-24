@@ -10,11 +10,13 @@ internal static class MonkMitigation
 {
     private const long MantraLeadMs = 3_000;
 
-    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? Select(ICombatFrame frame, MitigationRequest request,
+        JobId expectedJob = JobId.Monk, byte maxRuleLevel = MaxLevel)
     {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level))
+        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out var level))
             return null;
 
+        level = Math.Min(level, maxRuleLevel);
         var feintPending = PendingEffectQuery.IsActionOnDebounce(frame, Feint.Key, 1_500, request.CasterObjectId);
         if (level >= FeintLevel
             && !feintPending
@@ -22,6 +24,9 @@ internal static class MonkMitigation
         {
             return feintAction;
         }
+
+        if (level < Math.Min(MantraLevel, RiddleOfEarthLevel))
+            return null;
 
         var self = frame.Player.ObjectId;
         var riddlePending = PendingEffectQuery.IsActionOnDebounce(frame, RiddleOfEarth.Key, 1_500);

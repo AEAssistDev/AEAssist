@@ -13,7 +13,18 @@ namespace AEAssist.ACR.NinjaAI;
 /// </summary>
 internal sealed class NinjaPolicy
 {
+    private readonly JobId _expectedJob;
+    private readonly byte _maxRuleLevel;
+    private readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> _adviceCanAim;
     private NinjaCommands? _commands;
+
+    internal NinjaPolicy(JobId expectedJob = JobId.Ninja, byte maxRuleLevel = MaxLevel)
+    {
+        _expectedJob = expectedJob;
+        _maxRuleLevel = maxRuleLevel;
+        _adviceCanAim = (frame, candidate, key) =>
+            NinjaTargeting.CanAim(frame, in candidate, key, _expectedJob, _maxRuleLevel);
+    }
 
     /// <summary>绑定本会话的命名命令实例，用于补发结印期间被延迟的命令。</summary>
     internal void AttachCommands(NinjaCommands commands) => _commands = commands;
@@ -157,9 +168,6 @@ internal sealed class NinjaPolicy
         static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
             state.Policy.EvaluateOgcdCore(frame, state.Context, state.Timeline, state.Motion, candidate, out ruleId);
 
-    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
-        static (frame, candidate, key) => NinjaTargeting.CanAim(frame, in candidate, key);
-
     /// <summary>求值当前帧 GCD 动作并输出命中规则标识，同时在规则求值外部提交结印意图。</summary>
     public ResolverResult Gcd(
         ICombatFrame frame,
@@ -183,7 +191,7 @@ internal sealed class NinjaPolicy
                 GcdAdviceEvaluator,
                 out var suggested,
                 out matchedRuleId,
-                AdviceCanAim))
+                _adviceCanAim))
         {
             _tracker.CommitGcdDecision(frame, in suggested, MudraGoal.None);
             return suggested;
@@ -245,7 +253,7 @@ internal sealed class NinjaPolicy
                 OgcdAdviceEvaluator,
                 out var suggested,
                 out matchedRuleId,
-                AdviceCanAim))
+                _adviceCanAim))
         {
             return suggested;
         }
@@ -474,8 +482,16 @@ internal sealed class NinjaPolicy
     internal static ResolverResult WeaponSkill(in ActionCatalogEntry action, ActionTarget hostile) =>
         IntentBuild.Gcd(action.Key, action.TargetCompatibility == ActionTargetCompatibility.Self ? ActionTarget.Self : hostile);
 
-    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
-        RoutineGuard.TryActiveLevel(frame, JobId.Ninja, MinLevel, MaxLevel, out level);
+    internal bool TryLevel(ICombatFrame frame, out byte level)
+        => TryLevel(frame, _expectedJob, _maxRuleLevel, out level);
+
+    internal static bool TryLevel(ICombatFrame frame, JobId expectedJob, byte maxRuleLevel, out byte level)
+    {
+        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out level))
+            return false;
+        level = Math.Min(level, maxRuleLevel);
+        return true;
+    }
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, bool forecast = false)
     {

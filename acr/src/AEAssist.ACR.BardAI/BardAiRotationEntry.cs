@@ -8,7 +8,7 @@ using AEAssist4.Jobs.Bard;
 namespace AEAssist.ACR.BardAI;
 
 /// <summary>
-/// 诗人循环组合入口：挂载动作目录、纯优先级 GCD/oGCD 解析器、参数化控制命令、
+/// 诗人/弓箭手循环组合入口：挂载动作目录、纯优先级 GCD/oGCD 解析器、参数化控制命令、
 /// 六项实时命名事实、独立调试面板与宿主时间轴引用刷新。
 /// </summary>
 public sealed class BardAiRotationEntry
@@ -53,30 +53,84 @@ public sealed class BardAiRotationEntry
     private ReadOnlyMemory<EntitySnapshot> _lastEntities;
     private BardTargetInfo _cachedTargets;
     private BardSettingsSnapshot _settings = BardSettingsSnapshot.Default;
+    private JobId _expectedJob = JobId.Bard;
+    private byte _maxRuleLevel = 100;
+
+    private static readonly ActionCatalog ArcherCatalog = BuildArcherCatalog();
 
     /// <summary>以独立控制状态构造循环（测试与离线能力导出用）。</summary>
     public Rotation Create() => Create(new BardControl(), null);
 
     /// <summary>以共享控制状态与宿主门面构造循环。</summary>
-    public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
+    public Rotation Create(
+        BardControl control,
+        ICombatRoutineHostAbilities? host,
+        JobId expectedJob = JobId.Bard,
+        byte maxRuleLevel = 100)
     {
         _control = control;
+        _expectedJob = expectedJob;
+        _maxRuleLevel = maxRuleLevel;
         _timelineSource = host?.Services.Get<ICombatTimeline>();
         _log = host?.Log;
         _timeline.Refresh(_timelineSource);
         LogInitialTimelineState();
 
-        var commands = new BardAiCommands(control, host, _timeline, _runtime);
+        var commands = new BardAiCommands(control, host, _timeline, _runtime, expectedJob, maxRuleLevel);
         var debugPanel = new BardDebugPanel(_runtime, control);
         var targeting = new BardTargeting(this, control);
 
-        return Rotation.Create()
-            .ActionCatalog(BardActions.Catalog)
-            .Mitigation(BardAiCommands.SelectMitigation)
+        var rotation = Rotation.Create()
+            .ActionCatalog(expectedJob == JobId.Archer ? ArcherCatalog : BardActions.Catalog)
+            .Mitigation((frame, context, request) =>
+                BardAiCommands.SelectMitigation(frame, context, request, expectedJob, maxRuleLevel))
             .AoeTargeting(targeting.Select)
             .OnUpdate((frame, context) => PrepareFrame(frame, context, control))
             .Resolver(ResolverLane.Gcd, "priority", (frame, context) => ResolveGcd(frame, context, control))
             .Resolver(ResolverLane.Ogcd, "priority", (frame, context) => ResolveOgcd(frame, context, control))
+            .Facts(
+                new RotationFactDeclaration(FactActiveSong, RotationFactKind.Text)
+                {
+                    Summary = "Active song: none, wm, mb, or ap.",
+                },
+                new RotationFactDeclaration(FactSongRemainingMs, RotationFactKind.Int64)
+                {
+                    Summary = "Remaining active song duration in milliseconds.",
+                },
+                new RotationFactDeclaration(FactSoulVoice, RotationFactKind.Int64)
+                {
+                    Summary = "Current Soul Voice gauge (0-100).",
+                },
+                new RotationFactDeclaration(FactRepertoire, RotationFactKind.Int64)
+                {
+                    Summary = "Current Repertoire stacks.",
+                },
+                new RotationFactDeclaration(FactInBurst, RotationFactKind.Bool)
+                {
+                    Summary = "Whether Raging Strikes, Battle Voice, or Radiant Finale is active.",
+                },
+                new RotationFactDeclaration(FactCodaCount, RotationFactKind.Int64)
+                {
+                    Summary = "Current Coda count (0-3).",
+                })
+            .Ui(expectedJob == JobId.Archer ? ArcherSettings.Ui : BardAiSettings.Ui)
+            .StandalonePanels(debugPanel)
+            .OnEnter(_ => ResetSession());
+
+        if (expectedJob == JobId.Archer)
+            rotation = rotation.Command(
+                BardAiCommands.CommandInterrupt,
+                commands.Interrupt,
+                BardAiCommands.SpecInterrupt);
+        else
+            AddBardCommands(rotation, commands);
+
+        return rotation;
+    }
+
+    private static void AddBardCommands(Rotation rotation, BardAiCommands commands)
+    {
+        rotation
             .Command(commands.SuppressBurst, BardAiCommands.SpecSuppressBurst)
             .Command(BardAiCommands.CommandSuppressBurst, commands.SuppressBurst, BardAiCommands.SpecSuppressBurst)
             .Command(commands.SuppressDot, BardAiCommands.SpecSuppressDot)
@@ -105,39 +159,30 @@ public sealed class BardAiRotationEntry
             .Command(BardAiCommands.CommandHoldApex, commands.HoldApex, BardAiCommands.SpecHoldApex)
             .Command(BardAiCommands.CommandEmergencyCeasefire, commands.EmergencyCeasefire, BardAiCommands.SpecEmergencyCeasefire)
             .Command(BardAiCommands.CommandRestoreDefaults, commands.RestoreDefaults, BardAiCommands.SpecRestoreDefaults)
-            .Command(BardAiCommands.CommandPotion, commands.Potion, BardAiCommands.SpecPotion)
-            .Facts(
-                new RotationFactDeclaration(FactActiveSong, RotationFactKind.Text)
-                {
-                    Summary = "Active song: none, wm, mb, or ap.",
-                },
-                new RotationFactDeclaration(FactSongRemainingMs, RotationFactKind.Int64)
-                {
-                    Summary = "Remaining active song duration in milliseconds.",
-                },
-                new RotationFactDeclaration(FactSoulVoice, RotationFactKind.Int64)
-                {
-                    Summary = "Current Soul Voice gauge (0-100).",
-                },
-                new RotationFactDeclaration(FactRepertoire, RotationFactKind.Int64)
-                {
-                    Summary = "Current Repertoire stacks.",
-                },
-                new RotationFactDeclaration(FactInBurst, RotationFactKind.Bool)
-                {
-                    Summary = "Whether Raging Strikes, Battle Voice, or Radiant Finale is active.",
-                },
-                new RotationFactDeclaration(FactCodaCount, RotationFactKind.Int64)
-                {
-                    Summary = "Current Coda count (0-3).",
-                })
-            .Ui(BardAiSettings.Ui)
-            .StandalonePanels(debugPanel)
-            .OnEnter(_ => ResetSession());
+            .Command(BardAiCommands.CommandPotion, commands.Potion, BardAiCommands.SpecPotion);
+    }
+
+    private static ActionCatalog BuildArcherCatalog()
+    {
+        var allowed = BardActionTable.Actions
+            .Where(static action => action.Level <= 30)
+            .SelectMany(static action => new[] { action.ActionId, action.CanonicalId })
+            .Where(static id => id != 0)
+            .ToHashSet();
+        var songIds = BardActions.Defs
+            .Where(static def => (def.Tags & BardActionTag.Song) != 0)
+            .Select(static def => def.CanonicalId)
+            .ToHashSet();
+        return new(BardActions.Entries
+            .Where(entry => entry.CanonicalId == 0
+                || (allowed.Contains(entry.CanonicalId) && !songIds.Contains(entry.CanonicalId)))
+            .ToArray());
     }
 
     internal AcrTimelineView Timeline => _timeline;
     internal BardRuntimeState Runtime => _runtime;
+    internal JobId ExpectedJob => _expectedJob;
+    internal byte MaxRuleLevel => _maxRuleLevel;
 
     internal void ResetSession()
     {
@@ -173,11 +218,12 @@ public sealed class BardAiRotationEntry
 
     internal ResolverResult ResolveGcd(ICombatFrame frame, IResolverContext? context, BardControl control)
     {
-        if (frame.Player.JobId == JobId.Bard)
+        if (frame.Player.JobId == _expectedJob)
             PrepareFrame(frame, context, control);
 
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out var level))
+        if (!RoutineGuard.TryActiveLevel(frame, _expectedJob, 1, 100, out var level))
             return ResolverResult.NoDecision;
+        level = Math.Min(level, _maxRuleLevel);
 
         var adviceState = new AdviceEvalState(this, context, control);
         if (AoeTargetingHelper.TryResolveAdvice(
@@ -206,11 +252,12 @@ public sealed class BardAiRotationEntry
 
     internal ResolverResult ResolveOgcd(ICombatFrame frame, IResolverContext? context, BardControl control)
     {
-        if (frame.Player.JobId == JobId.Bard)
+        if (frame.Player.JobId == _expectedJob)
             PrepareFrame(frame, context, control);
 
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out var level))
+        if (!RoutineGuard.TryActiveLevel(frame, _expectedJob, 1, 100, out var level))
             return ResolverResult.NoDecision;
+        level = Math.Min(level, _maxRuleLevel);
 
         var adviceState = new AdviceEvalState(this, context, control);
         if (AoeTargetingHelper.TryResolveAdvice(
@@ -251,9 +298,9 @@ public sealed class BardAiRotationEntry
         bool forecast,
         out string? ruleId)
     {
-        var targets = BardTargetAnalyzer.AnalyzeForTarget(frame, in candidate, _timeline, _runtime.GetTimelineNowMs(frame));
+        var targets = BardTargetAnalyzer.AnalyzeForTarget(frame, in candidate, _timeline, _runtime.GetTimelineNowMs(frame), _maxRuleLevel);
         var ctx = new BardContext(frame, context, control, _timeline, _runtime, targets, _settings, forecast);
-        if (RoutineGuard.EffectiveLevel(frame) < 100)
+        if (_maxRuleLevel < 100 || RoutineGuard.EffectiveLevel(frame) < 100)
             return BardLevelSyncGcdRules.Evaluate(in ctx, out ruleId);
         return BardGcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -266,16 +313,16 @@ public sealed class BardAiRotationEntry
         bool forecast,
         out string? ruleId)
     {
-        var targets = BardTargetAnalyzer.AnalyzeForTarget(frame, in candidate, _timeline, _runtime.GetTimelineNowMs(frame));
+        var targets = BardTargetAnalyzer.AnalyzeForTarget(frame, in candidate, _timeline, _runtime.GetTimelineNowMs(frame), _maxRuleLevel);
         var ctx = new BardContext(frame, context, control, _timeline, _runtime, targets, _settings, forecast);
-        if (RoutineGuard.EffectiveLevel(frame) < 100)
+        if (_maxRuleLevel < 100 || RoutineGuard.EffectiveLevel(frame) < 100)
             return BardLevelSyncOgcdRules.Evaluate(in ctx, out ruleId);
         return BardOgcdRules.Evaluate(in ctx, out ruleId);
     }
 
     private void PrepareFrame(ICombatFrame frame, ICallbackContext? context, BardControl control)
     {
-        if (frame.Player.JobId != JobId.Bard)
+        if (frame.Player.JobId != _expectedJob)
             return;
 
         var sampledAtMs = frame.Header.SampledAtMs;
@@ -308,7 +355,7 @@ public sealed class BardAiRotationEntry
         {
             control.ClearPotionRequest();
         }
-        _cachedTargets = BardTargetAnalyzer.Analyze(frame, _timeline, _runtime.GetTimelineNowMs(frame));
+        _cachedTargets = BardTargetAnalyzer.Analyze(frame, _timeline, _runtime.GetTimelineNowMs(frame), _maxRuleLevel);
         _runtime.ObserveTargets(in _cachedTargets);
 
         if (context is ILifecycleContext lifecycle)

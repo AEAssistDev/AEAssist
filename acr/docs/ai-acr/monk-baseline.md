@@ -2,6 +2,10 @@
 
 适用 1–100 级 PvE，按有效等级与实时帧状态选招。循环键 `AEAssist.ACR.MonkAI::ai.mnk`，策略包位于 `Output/<配置>/ACR/MonkAI/`（`MonkAI.dll`）。时间轴 `jobGauge` 对外暴露 9 项自定义字段：`chakra`（0–10）、`beastChakra1`..`beastChakra3`（0–3）、`nadi`（0–2）、`opoOpoFury`（0–1）、`raptorFury`（0–1）、`coeurlFury`（0–2）与 `blitzRemainingMs`（0–20000）。
 
+## 格斗家（Pugilist）1–30 级
+
+同一策略包还注册独立循环 `AEAssist.ACR.MonkAI::ai.pgl`，面向 1–30 级格斗家，支持 `JobId.Pugilist`，不要求武僧量谱。该循环复用武僧优先级规则，但把规则等级上限固定为 30，仅使用格斗家可用的低等级身形连击，并只注册 `mit.party.feint` 与对应热键。宿主存在格斗家专用 rotation 时，只把该 rotation 作为格斗家候选与偏好键，不再用武僧 ACR 替代。
+
 ## 输出与爆发逻辑
 
 - **纯优先级调度与身形循环（`MonkPolicy` + `MonkContext` + `MonkGcdRules` / `MonkOgcdRules` + `MonkMicroRollout` + `MonkResidualRules`）**：

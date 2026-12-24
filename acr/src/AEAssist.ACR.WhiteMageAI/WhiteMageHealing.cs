@@ -25,12 +25,20 @@ internal sealed class WhiteMageHealing
 
     // 限制等待前置状态、动画锁及提交确认的总时间，避免异常时卡住循环。
     private const long CaressTimeoutMs = 2_500;
+    private readonly JobId _expectedJob;
+    private readonly byte _maxRuleLevel;
 
     // 标记减伤与治疗前瞻可能在不同穿插窗口发现同一波伤害。
     private Preplacement? _asylum;
     private Preplacement? _bell;
 
     public WhiteMageStackPlenary StackPlenary { get; } = new();
+
+    public WhiteMageHealing(JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel)
+    {
+        _expectedJob = expectedJob;
+        _maxRuleLevel = maxRuleLevel;
+    }
 
     public void Reset()
     {
@@ -141,7 +149,7 @@ internal sealed class WhiteMageHealing
 
         if (heal && EmergencyBenediction(frame, party) is { } benediction)
             return benediction;
-        if (mitigate && !delayCaress && AwaitingCaress(frame) && CanCastCaress(frame))
+        if (mitigate && !delayCaress && AwaitingCaress(frame, _expectedJob, _maxRuleLevel) && CanCastCaress(frame))
             return IntentBuild.Ogcd(Caress.Key, target: ActionTarget.Self);
 
         var self = frame.Player.ObjectId;
@@ -264,7 +272,7 @@ internal sealed class WhiteMageHealing
 
     public MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!TryLevel(frame, out var level))
+        if (!WhiteMagePolicy.TryLevel(frame, _expectedJob, _maxRuleLevel, out var level))
             return null;
         var impact = request.ImpactAtMs - frame.Header.SampledAtMs;
         var self = frame.Player.ObjectId;
@@ -274,7 +282,7 @@ internal sealed class WhiteMageHealing
         // 第二段必须在节制的防重复检查之前处理，且须等神爱抚的前置状态实际生效。
         var multiStack = request.MarkerKind == DamageMarkerKind.MultiHitStack;
         var delayCaress = multiStack && SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
-        if (multiStack && !delayCaress && AwaitingCaress(frame) && CanCastCaress(frame))
+        if (multiStack && !delayCaress && AwaitingCaress(frame, _expectedJob, _maxRuleLevel) && CanCastCaress(frame))
             return new(Caress.Key, ActionTarget.Self);
 
         // 明确的分摊标记优先于时间轴的通用多段提示。预放无需等队伍掉血。
@@ -364,10 +372,12 @@ internal sealed class WhiteMageHealing
     }
 
     // Always 先于常规 GCD 决策。最后一插空间不足时保留空转，直至可直接交能力技。
-    public static ResolverResult FollowTemperance(ICombatFrame frame, IResolverContext context)
+    public static ResolverResult FollowTemperance(ICombatFrame frame, IResolverContext context,
+        JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel)
     {
         if (!frame.AutoMitigationEnabled || frame.Encounter.InCombat != true
-            || !AwaitingCaress(frame) || SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false))
+            || !AwaitingCaress(frame, expectedJob, maxRuleLevel)
+            || SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false))
             return ResolverResult.NoDecision;
 
         var window = frame.ExecutionWindow;
@@ -378,8 +388,8 @@ internal sealed class WhiteMageHealing
         return ResolverResult.Execute(next.Intent with { AllowIdleOgcd = true });
     }
 
-    private static bool AwaitingCaress(ICombatFrame frame) =>
-        TryLevel(frame, out var level) && level >= CaressLevel
+    private static bool AwaitingCaress(ICombatFrame frame, JobId expectedJob, byte maxRuleLevel) =>
+        WhiteMagePolicy.TryLevel(frame, expectedJob, maxRuleLevel, out var level) && level >= CaressLevel
         && PendingEffectQuery.IsActionOnDebounce(frame, Temperance.Key, CaressTimeoutMs)
         && FrameQuery.Action(frame, Caress.Key) is { IsUnlocked: true }
         && !HasStatus(frame, frame.Player.ObjectId, DivineCaressStatus)

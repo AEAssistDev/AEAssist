@@ -183,16 +183,19 @@ internal sealed class BlackMageCommands(BlackMageTracker tracker)
         Category: "control",
         UsageExample: "context.InvokeCommand(\"blm.restore_defaults\");");
 
-    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
-        RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
+    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.BlackMage, byte maxRuleLevel = MaxLevel) =>
+        RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, Math.Min(MaxLevel, maxRuleLevel), out _)
             ? CasterMitigationQuery.TryExecuteAddleCommand(frame, in Addle, AttackRange)
             : NamedCommandResult.Rejected;
 
-    public static NamedCommandResult MitSelfManaward(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Manaward, JobId.BlackMage, MinLevel, MaxLevel);
+    public static NamedCommandResult MitSelfManaward(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.BlackMage, byte maxRuleLevel = MaxLevel) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Manaward, expectedJob, MinLevel, Math.Min(MaxLevel, maxRuleLevel));
 
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.BlackMage, MinLevel, MaxLevel);
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.BlackMage, byte maxRuleLevel = MaxLevel) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, expectedJob, MinLevel, Math.Min(MaxLevel, maxRuleLevel));
 
     public NamedCommandResult ReserveInstants(ICombatFrame frame, INamedCommandContext context)
     {

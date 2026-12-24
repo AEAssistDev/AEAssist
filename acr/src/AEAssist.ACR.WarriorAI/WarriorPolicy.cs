@@ -41,6 +41,36 @@ internal sealed class WarriorPolicy
         CircleRadius,
         static (entry, id) => Accepts(in entry, id));
 
+    internal static readonly TankEnmitySpec MarauderEnmitySpec = new(
+        JobId.Marauder,
+        MinLevel: 1,
+        MaxLevel: 30,
+        MarauderSettings.AutoPull,
+        HeavySwing,
+        Tomahawk,
+        TomahawkLevel,
+        Overpower,
+        Overpower,
+        Provoke,
+        MeleeRange,
+        RangedReach,
+        ProvokeRange,
+        CircleRadius,
+        static (entry, id) => Accepts(in entry, id));
+
+    private readonly JobId _expectedJob;
+    private readonly byte _maxRuleLevel;
+    private readonly TankEnmitySpec _enmitySpec;
+
+    internal WarriorPolicy(JobId expectedJob = JobId.Warrior, byte maxRuleLevel = 100)
+    {
+        _expectedJob = expectedJob;
+        _maxRuleLevel = maxRuleLevel;
+        _enmitySpec = expectedJob == JobId.Marauder ? MarauderEnmitySpec : EnmitySpec;
+    }
+
+    internal TankEnmitySpec EnmitySpecForRotation => _enmitySpec;
+
     private FrameSliceMemo<EntitySnapshot, (int Hits, bool PreferAreaSpenders)> _nearbyMemo;
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
@@ -132,7 +162,7 @@ internal sealed class WarriorPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
+        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in _enmitySpec);
         var ctx = new WarriorGcdContext(
             this,
             frame,
@@ -166,7 +196,7 @@ internal sealed class WarriorPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
+        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in _enmitySpec);
         var ctx = new WarriorOgcdContext(
             this,
             frame,
@@ -275,8 +305,16 @@ internal sealed class WarriorPolicy
     internal static ResolverResult WeaponSkill(in ActionCatalogEntry action, ActionTarget hostile) =>
         IntentBuild.Gcd(action.Key, action.TargetCompatibility == ActionTargetCompatibility.Self ? ActionTarget.Self : hostile);
 
-    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
-        RoutineGuard.TryActiveLevel(frame, JobId.Warrior, 1, 100, out level);
+    internal bool TryLevel(ICombatFrame frame, out byte level) =>
+        TryLevel(frame, _expectedJob, _maxRuleLevel, out level);
+
+    internal static bool TryLevel(ICombatFrame frame, JobId expectedJob, byte maxRuleLevel, out byte level)
+    {
+        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, 1, 100, out level))
+            return false;
+        level = Math.Min(level, maxRuleLevel);
+        return true;
+    }
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
         ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)

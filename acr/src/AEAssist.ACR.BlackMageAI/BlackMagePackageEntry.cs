@@ -22,6 +22,9 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
     public const string FactInFire = "blm.in_fire";
     public const string FactCastRemainingMs = "blm.cast_remaining_ms";
 
+    private static readonly RotationId ThaumaturgeRotationId = new("ai.thm");
+    private const byte ThaumaturgeMaxLevel = 30;
+    private static readonly ActionCatalog ThaumaturgeCatalog = BuildThaumaturgeCatalog();
     private ICombatRoutineHostAbilities? _host;
 
     public PackageId PackageId => new("AEAssist.ACR.BlackMageAI");
@@ -29,44 +32,72 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
     public IReadOnlyList<RotationInfo> GetRotations() =>
     [
         new(new("ai.blm"), "Black Mage", "AEAssist4", [JobId.BlackMage],
-            MinLevel: BlackMageJobFacts.MinLevel, MaxLevel: BlackMageJobFacts.MaxLevel)
+            MinLevel: BlackMageJobFacts.MinLevel, MaxLevel: BlackMageJobFacts.MaxLevel),
+        new(ThaumaturgeRotationId, "Thaumaturge", "AEAssist4", [JobId.Thaumaturge],
+            MinLevel: BlackMageJobFacts.MinLevel, MaxLevel: ThaumaturgeMaxLevel)
     ];
 
     public Rotation CreateRotation(RotationId rotationId)
     {
-        if (rotationId.Value != "ai.blm")
+        var isThaumaturge = rotationId == ThaumaturgeRotationId;
+        if (!isThaumaturge && rotationId.Value != "ai.blm")
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
+        var expectedJob = isThaumaturge ? JobId.Thaumaturge : JobId.BlackMage;
+        var allowMissingGauge = isThaumaturge;
+        var maxRuleLevel = isThaumaturge ? ThaumaturgeMaxLevel : BlackMageJobFacts.MaxLevel;
         var policy = new BlackMagePolicy(
             _host?.Services.Get<ICombatTimeline>(),
-            _host?.Services.Get<ICasterMoveCommitmentChannel>());
+            _host?.Services.Get<ICasterMoveCommitmentChannel>(),
+            expectedJob,
+            allowMissingGauge,
+            maxRuleLevel);
         var commands = new BlackMageCommands(policy.Tracker);
         var targeting = new BlackMageTargeting(policy);
         var debugMonitor = new AcrDebugMonitor<BlackMageDebugMetrics>();
         var debugPanel = new BlackMageDebugPanel(debugMonitor);
-        return Rotation.Create()
-            .ActionCatalog(BlackMageActions.Catalog)
-            .Ui(BlackMageSettings.Ui)
+        var rotation = Rotation.Create()
+            .ActionCatalog(isThaumaturge ? ThaumaturgeCatalog : BlackMageActions.Catalog)
+            .Ui(isThaumaturge ? ThaumaturgeSettings.Ui : BlackMageSettings.Ui)
             .StandalonePanels(debugPanel)
-            .Plans([BlackMageOpener.Build()])
             .AoeTargeting(targeting.Select)
-            .Mitigation(BlackMageMitigation.Select)
-            .Command(BlackMageCommands.CommandMitPartyAddle, BlackMageCommands.MitPartyAddle, BlackMageCommands.SpecMitPartyAddle)
-            .Command(BlackMageCommands.CommandMitSelfManaward, BlackMageCommands.MitSelfManaward, BlackMageCommands.SpecMitSelfManaward)
-            .Command(BlackMageCommands.CommandUtilAntiKb, BlackMageCommands.UtilAntiKb, BlackMageCommands.SpecUtilAntiKb)
-            .Command(BlackMageCommands.CommandReserveInstants, commands.ReserveInstants, BlackMageCommands.SpecReserveInstants)
-            .Command(BlackMageCommands.CommandReleaseReserve, commands.ReleaseReserve, BlackMageCommands.SpecReleaseReserve)
-            .Command(BlackMageCommands.CommandHoldLeyLines, commands.HoldLeyLines, BlackMageCommands.SpecHoldLeyLines)
-            .Command(BlackMageCommands.CommandReleaseLeyLines, commands.ReleaseLeyLines, BlackMageCommands.SpecReleaseLeyLines)
-            .Command(BlackMageCommands.CommandUseLeyLines, commands.UseLeyLines, BlackMageCommands.SpecUseLeyLines)
-            .Command(BlackMageCommands.CommandSetRetracePolicy, commands.SetRetracePolicy, BlackMageCommands.SpecSetRetracePolicy)
-            .Command(BlackMageCommands.CommandUseRetrace, commands.UseRetrace, BlackMageCommands.SpecUseRetrace)
-            .Command(BlackMageCommands.CommandUseBtl, commands.UseBtl, BlackMageCommands.SpecUseBtl)
-            .Command(BlackMageCommands.CommandSetAmPolicy, commands.SetAmPolicy, BlackMageCommands.SpecSetAmPolicy)
-            .Command(BlackMageCommands.CommandSetTurretMode, commands.SetTurretMode, BlackMageCommands.SpecSetTurretMode)
-            .Command(BlackMageCommands.CommandSetAddRetargetMode, commands.SetAddRetargetMode, BlackMageCommands.SpecSetAddRetargetMode)
-            .Command(BlackMageCommands.CommandRestoreDefaults, commands.RestoreDefaults, BlackMageCommands.SpecRestoreDefaults)
-            .Facts(
+            .Mitigation((frame, context, request) =>
+                BlackMageMitigation.Select(frame, context, request, expectedJob, allowMissingGauge, maxRuleLevel));
+
+        if (isThaumaturge)
+        {
+            rotation.Command(BlackMageCommands.CommandMitPartyAddle,
+                (frame, context) => BlackMageCommands.MitPartyAddle(frame, context, expectedJob, maxRuleLevel),
+                BlackMageCommands.SpecMitPartyAddle);
+        }
+        else
+        {
+            rotation
+                .Plans([BlackMageOpener.Build()])
+                .Command(BlackMageCommands.CommandMitPartyAddle,
+                    (frame, context) => BlackMageCommands.MitPartyAddle(frame, context, expectedJob, maxRuleLevel),
+                    BlackMageCommands.SpecMitPartyAddle)
+                .Command(BlackMageCommands.CommandMitSelfManaward,
+                    (frame, context) => BlackMageCommands.MitSelfManaward(frame, context, expectedJob, maxRuleLevel),
+                    BlackMageCommands.SpecMitSelfManaward)
+                .Command(BlackMageCommands.CommandUtilAntiKb,
+                    (frame, context) => BlackMageCommands.UtilAntiKb(frame, context, expectedJob, maxRuleLevel),
+                    BlackMageCommands.SpecUtilAntiKb)
+                .Command(BlackMageCommands.CommandReserveInstants, commands.ReserveInstants, BlackMageCommands.SpecReserveInstants)
+                .Command(BlackMageCommands.CommandReleaseReserve, commands.ReleaseReserve, BlackMageCommands.SpecReleaseReserve)
+                .Command(BlackMageCommands.CommandHoldLeyLines, commands.HoldLeyLines, BlackMageCommands.SpecHoldLeyLines)
+                .Command(BlackMageCommands.CommandReleaseLeyLines, commands.ReleaseLeyLines, BlackMageCommands.SpecReleaseLeyLines)
+                .Command(BlackMageCommands.CommandUseLeyLines, commands.UseLeyLines, BlackMageCommands.SpecUseLeyLines)
+                .Command(BlackMageCommands.CommandSetRetracePolicy, commands.SetRetracePolicy, BlackMageCommands.SpecSetRetracePolicy)
+                .Command(BlackMageCommands.CommandUseRetrace, commands.UseRetrace, BlackMageCommands.SpecUseRetrace)
+                .Command(BlackMageCommands.CommandUseBtl, commands.UseBtl, BlackMageCommands.SpecUseBtl)
+                .Command(BlackMageCommands.CommandSetAmPolicy, commands.SetAmPolicy, BlackMageCommands.SpecSetAmPolicy)
+                .Command(BlackMageCommands.CommandSetTurretMode, commands.SetTurretMode, BlackMageCommands.SpecSetTurretMode)
+                .Command(BlackMageCommands.CommandSetAddRetargetMode, commands.SetAddRetargetMode, BlackMageCommands.SpecSetAddRetargetMode)
+                .Command(BlackMageCommands.CommandRestoreDefaults, commands.RestoreDefaults, BlackMageCommands.SpecRestoreDefaults);
+        }
+
+        return rotation.Facts(
                 new RotationFactDeclaration(FactPolyglot, RotationFactKind.Int64)
                 {
                     Summary = "Current Polyglot stacks (0-3).",
@@ -161,7 +192,7 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
 
     private static void PublishFacts(BlackMagePolicy policy, ICombatFrame frame, ILifecycleContext lifecycle)
     {
-        if (!BlackMagePolicy.TryState(frame, out var level, out var gauge))
+        if (!policy.TryState(frame, out var level, out var gauge))
             return;
 
         var buffs = policy.GetPlayerBuffMask(frame);
@@ -207,5 +238,15 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
         lifecycle.TrySetFact(FactAstralSoul, SettingValue.FromInt64(gauge.AstralSoulStacks));
         lifecycle.TrySetFact(FactInFire, SettingValue.FromBool(gauge.InAstralFire));
         lifecycle.TrySetFact(FactCastRemainingMs, SettingValue.FromInt64(castRemainingMs));
+    }
+
+    private static ActionCatalog BuildThaumaturgeCatalog()
+    {
+        var allowed = BlackMageActionTable.ForLevel(ThaumaturgeMaxLevel)
+            .Select(static action => action.ActionId)
+            .ToHashSet();
+        return new(BlackMageActions.Catalog.Entries
+            .Where(entry => entry.CanonicalId == 0 || allowed.Contains(entry.CanonicalId))
+            .ToArray());
     }
 }

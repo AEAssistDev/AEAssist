@@ -253,7 +253,7 @@ public sealed class BlackMageCombatRunTests
         var packageType = assembly.GetTypes()
             .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = Assert.Single(package.GetRotations());
+        var info = RotationTestPackage.JobRotation(package, JobId.BlackMage);
         var rotation = package.CreateRotation(info.RotationId);
         var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
         var frozen = rotation.Freeze();
@@ -2946,7 +2946,7 @@ public sealed class BlackMageCombatRunTests
         var packageType = assembly.GetTypes()
             .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = Assert.Single(package.GetRotations());
+        var info = RotationTestPackage.JobRotation(package, JobId.BlackMage);
         return package.CreateRotation(info.RotationId).Freeze();
     }
 

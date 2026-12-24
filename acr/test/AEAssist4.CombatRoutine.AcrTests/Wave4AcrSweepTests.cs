@@ -721,7 +721,7 @@ public sealed class Wave4AcrSweepTests
             if (package is ICombatRoutinePackageHost hostAware && timeline is not null)
                 hostAware.Start(new StubHostAbilities(timeline));
 
-            var info = Assert.Single(package.GetRotations());
+            var info = RotationTestPackage.JobRotation(package, folder);
             var rotation = package.CreateRotation(info.RotationId);
             var frozen = rotation.Freeze();
             return new LoadedAcr(package, frozen, alc);

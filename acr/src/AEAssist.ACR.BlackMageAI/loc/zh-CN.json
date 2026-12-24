@@ -40,5 +40,10 @@
   "ai.blm.debug.cd_sec": "冷却 ({0:F1}s)",
   "ai.blm.debug.state_on": "可用",
   "ai.blm.debug.state_off": "无",
-  "ai.blm.debug.switch_trace": "轨迹采样"
+  "ai.blm.debug.switch_trace": "轨迹采样",
+  "ai.thm.overlay.controls_title": "AI 控制",
+  "ai.thm.overlay.hotkeys_title": "AI 热键",
+  "ai.thm.hotkey.addle": "昏乱",
+  "ai.thm.changelog.1_0_0.title": "咒术师 1–30 级循环",
+  "ai.thm.changelog.1_0_0.body": "新增咒术师专用循环，复用黑魔法师低等级规则，按 1–30 级技能与无量谱运行；仅注册 30 级前可用的昏乱命令与热键。"
 }

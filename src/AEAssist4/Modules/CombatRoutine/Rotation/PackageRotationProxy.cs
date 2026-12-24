@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -134,7 +135,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
     {
         // delegate-first：按 resolverKey 查表找到该声明的 handler cell；未命中或回调失败一律 NoDecision。
-        if (Faulted || !_callbacks.Resolvers.TryGetValue(resolverKey, out var id))
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || !_callbacks.Resolvers.TryGetValue(resolverKey, out var id))
             return ResolverResult.NoDecision;
         var invocation = _resolverInvocations.TryGetValue(resolverKey, out var cached)
             ? cached
@@ -169,7 +170,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     private MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch, CallbackId? callbackId, InvocationIdentity invocation)
     {
-        if (Faulted || callbackId is not { } id)
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || callbackId is not { } id)
             return null;
         var rented = _mitigationContext.TryRentBase(epoch, invocation, SettingsValues, _facts);
         var context = rented ? _mitigationContext : new ResolverContext(epoch, invocation, SettingsValues, _facts);
@@ -190,7 +191,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     public AoeTargetingDecision SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch)
     {
-        if (Faulted || _callbacks.AoeTargeting is not { } id)
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || _callbacks.AoeTargeting is not { } id)
             return default;
         _targetingFrame.Update(frame);
         var rented = _aoeTargetingContext.TryRentBase(epoch, _aoeTargetingInvocation, SettingsValues, _facts);
@@ -217,7 +218,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch, IReadOnlyDictionary<string, TimelineValue>? arguments)
     {
         // 未命中表示无此 command；回调失败保守 Rejected。
-        if (Faulted || !_callbacks.Commands.TryGetValue(commandName, out var id))
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || !_callbacks.Commands.TryGetValue(commandName, out var id))
             return NamedCommandResult.Rejected;
         var invocation = _commandInvocations.TryGetValue(commandName, out var cached)
             ? cached
@@ -244,6 +245,8 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         // 未命中或回调失败视为 callback 故障 Abort。
         if (Faulted || !_callbacks.Plans.TryGetValue(invocation.PlanKey, out var id))
             return PlanStepResult.Abort(PlanAbortReason.CallbackFault);
+        if (!CanExecuteJob(frame.Player.JobId))
+            return PlanStepResult.Wait;
         var identity = _planStepInvocations.TryGetValue((invocation.PlanKey, invocation.StepKey), out var cached)
             ? cached
             : Invocation(InvocationKind.PlanStep, $"{invocation.PlanKey}:{invocation.StepKey}");
@@ -275,7 +278,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     public void OnUpdate(ICombatFrame frame, long epoch)
     {
-        if (Faulted || _callbacks.Update is not { } updateId) return;
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || _callbacks.Update is not { } updateId) return;
         var rented = _updateContext.TryRentBase(epoch, _updateInvocation, SettingsValues, _facts);
         var context = rented ? _updateContext : new LifecycleContext(epoch, _updateInvocation, SettingsValues, _facts);
         try
@@ -298,7 +301,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     public void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame)
     {
-        if (Faulted || _callbacks.ExecutionEvent is not { } eventId) return;
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || _callbacks.ExecutionEvent is not { } eventId) return;
         var epoch = executionEvent.AttemptId?.Epoch ?? 0;
         var rented = _eventContext.TryRentBase(epoch, _eventInvocation, SettingsValues, _facts);
         var context = rented ? _eventContext : new ExecutionEventContext(epoch, _eventInvocation, SettingsValues, _facts);
@@ -344,6 +347,12 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     }
 
     public void Dispose() { }
+
+    // 基础职业只执行显式声明该基础职业的 rotation；映射选中的特职 ACR 仅用于界面与偏好记忆。
+    private bool CanExecuteJob(JobId? job)
+        => job is not { } current
+            || !JobBaseClassFacts.IsBaseClass(current)
+            || Metadata.SupportedJobs.Contains(current);
 
     // 设置读取出错的处理：把 rotation 标成故障并记一条 Error。只置位一次，避免每帧刷屏。
     private void Observe<T>(InvocationResult<T> result)

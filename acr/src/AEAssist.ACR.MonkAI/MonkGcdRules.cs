@@ -111,9 +111,9 @@ internal static class MonkGcdRules
             if (MonkPolicy.ReadyOnTarget(frame, opener, target, distance is <= MeleeRange))
                 return IntentBuild.Gcd(opener.Key, hostile, prePull: true);
 
-            var holdThunderclapMoving = SettingQuery.ReadBoolOrDefault(context, MonkSettings.HoldThunderclapWhileMoving, true);
             if (level >= ThunderclapLevel
-                && (!holdThunderclapMoving || frame.Player.IsMoving != true)
+                && (frame.Player.IsMoving != true
+                    || !SettingQuery.ReadBoolOrDefault(context, MonkSettings.HoldThunderclapWhileMoving, true))
                 && frame.WorldHints.IsDashSafe != false
                 && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
                 && distance is > MeleeRange and <= ThunderclapRange

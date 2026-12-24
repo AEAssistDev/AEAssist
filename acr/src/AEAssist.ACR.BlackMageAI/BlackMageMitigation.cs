@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using static AEAssist4.Jobs.BlackMage.BlackMageActions;
 using static AEAssist4.Jobs.BlackMage.BlackMageJobFacts;
 
@@ -8,11 +9,12 @@ namespace AEAssist.ACR.BlackMageAI;
 /// <summary>响应宿主识别的伤害事件，优先对施法源上昏乱，不可达或冷却时开魔罩。</summary>
 internal static class BlackMageMitigation
 {
-    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request,
+        JobId expectedJob = JobId.BlackMage, bool allowMissingGauge = false, byte maxRuleLevel = MaxLevel)
     {
         if (!RangedMitigationQuery.TryTimeToImpactMs(frame, in request, out var remaining)
             || remaining <= CasterMitigationQuery.MitigationApplicationMs
-            || !BlackMagePolicy.TryState(frame, out var level, out _))
+            || !BlackMagePolicy.TryState(frame, expectedJob, allowMissingGauge, maxRuleLevel, out var level, out _))
             return null;
 
         var self = frame.Player.ObjectId;
@@ -23,6 +25,7 @@ internal static class BlackMageMitigation
             return addle;
 
         if (!addlePending
+            && !JobBaseClassFacts.IsBaseClass(expectedJob)
             && RangedMitigationQuery.TargetsLocalPlayer(frame, in request)
             && !RangedMitigationQuery.IsStatusCoveringImpact(frame, self, ManawardStatus, remaining)
             && !RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)

@@ -32,12 +32,15 @@ internal static class WhiteMageCommands
         "Activate Surecast for knockback immunity and uninterruptible casting.",
         "util.anti_kb");
 
-    public static NamedCommandResult MitPartyTemperance(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Temperance, JobId.WhiteMage);
+    public static NamedCommandResult MitPartyTemperance(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Temperance, expectedJob,
+            maxLevel: Math.Min(WhiteMagePolicy.MaxLevel, maxRuleLevel));
 
-    public static NamedCommandResult MitPartyLiturgy(ICombatFrame frame, INamedCommandContext context)
+    public static NamedCommandResult MitPartyLiturgy(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel)
     {
-        if (!WhiteMagePolicy.TryLevel(frame, out _))
+        if (!WhiteMagePolicy.TryLevel(frame, expectedJob, maxRuleLevel, out _))
             return NamedCommandResult.Rejected;
 
         var state = FrameQuery.Action(frame, Bell.Key);
@@ -59,15 +62,23 @@ internal static class WhiteMageCommands
         return NamedCommandResult.Execute(IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(pos)).Intent with { AllowIdleOgcd = true });
     }
 
-    public static NamedCommandResult MitPartyPlenary(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Plenary, JobId.WhiteMage);
+    public static NamedCommandResult MitPartyPlenary(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Plenary, expectedJob,
+            maxLevel: Math.Min(WhiteMagePolicy.MaxLevel, maxRuleLevel));
 
-    public static NamedCommandResult MitAllyBenison(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteAllyMitigation(frame, Benison, HealRange, JobId.WhiteMage, preferTankAndSelfFallback: true);
+    public static NamedCommandResult MitAllyBenison(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel) =>
+        AcrCommonCommands.ExecuteAllyMitigation(frame, Benison, HealRange, expectedJob,
+            maxLevel: Math.Min(WhiteMagePolicy.MaxLevel, maxRuleLevel), preferTankAndSelfFallback: true);
 
-    public static NamedCommandResult MitAllyAquaveil(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteAllyMitigation(frame, Aquaveil, HealRange, JobId.WhiteMage, preferTankAndSelfFallback: true);
+    public static NamedCommandResult MitAllyAquaveil(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel) =>
+        AcrCommonCommands.ExecuteAllyMitigation(frame, Aquaveil, HealRange, expectedJob,
+            maxLevel: Math.Min(WhiteMagePolicy.MaxLevel, maxRuleLevel), preferTankAndSelfFallback: true);
 
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.WhiteMage);
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context,
+        JobId expectedJob = JobId.WhiteMage, byte maxRuleLevel = WhiteMagePolicy.MaxLevel) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, expectedJob,
+            maxLevel: Math.Min(WhiteMagePolicy.MaxLevel, maxRuleLevel));
 }

@@ -73,7 +73,8 @@ public sealed class ExportApiCommandTests
     {
         var acrDir = CapabilitiesCommand.TryResolveAcrDirectory(null);
         Assert.NotNull(acrDir);
-        var manifest = CapabilitiesCommand.ExportFromAcrDirectory(acrDir!, "BardAI").Single().Manifest;
+        var manifest = CapabilitiesCommand.ExportFromAcrDirectory(acrDir!, "BardAI")
+            .Single(item => item.Manifest.AcrId == "ai.bard").Manifest;
 
         var tempDir = Path.Combine(Path.GetTempPath(), "ae-l4-param-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
