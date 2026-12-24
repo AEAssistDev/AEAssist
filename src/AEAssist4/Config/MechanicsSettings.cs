@@ -19,6 +19,12 @@ public sealed class RadarUiSettings
     /// <summary>Whether to render minimal 3D ground projection hints.</summary>
     public bool ShowWorld3DOverlay { get; set; } = true;
 
+    /// <summary>是否在 3D 场景引导中以虚线预告后续阶段移动路径。</summary>
+    public bool ShowFuturePathSegments { get; set; } = true;
+
+    /// <summary>是否在 3D 场景引导中绘制击退/吸引人字纹与落点提示。</summary>
+    public bool ShowKnockbackChevrons { get; set; } = true;
+
     /// <summary>Whether to show rolling corridor walkable walls on the radar.</summary>
     public bool ShowCorridorWalls { get; set; } = true;
 

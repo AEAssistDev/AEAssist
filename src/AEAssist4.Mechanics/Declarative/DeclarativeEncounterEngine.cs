@@ -538,6 +538,56 @@ public sealed class DeclarativeEncounterEngine
             sink.SubmitPriorityTarget(in _livePriorityTargets[i]);
     }
 
+    /// <summary>
+    /// 收集串行队列（<c>SequenceGroup</c>）中尚未发射的后续延迟危险原语（零堆分配），
+    /// 按生效起始时刻升序写入 <paramref name="destination"/>，供多段前瞻轨迹规划使用。
+    /// </summary>
+    public int CollectDeferredSequenceHazards(
+        double nowSec,
+        double lookaheadSec,
+        Span<HazardPrimitive> destination)
+    {
+        if (destination.IsEmpty || lookaheadSec <= 0d)
+            return 0;
+
+        var nowF = (float)nowSec;
+        var horizonEndF = (float)(nowSec + lookaheadSec);
+        var written = 0;
+
+        for (var i = 0; i < _activeCount && written < destination.Length; i++)
+        {
+            ref readonly var eff = ref _activeEffects[i];
+            if (!eff.IsActive || eff.EndSec <= nowF || eff.StartSec > horizonEndF)
+                continue;
+
+            var compiled = _rules[eff.RuleIndex];
+            if (compiled.SequenceGroupId == 0 || IsEarliestInSequenceGroup(i, compiled.SequenceGroupId))
+                continue;
+
+            var def = compiled.Def;
+            if (def.Action != MechanicActionKind.Hazard)
+                continue;
+
+            var mask = def.TargetPartyMask == 0UL ? PartyBitMask.All8 : new PartyBitMask(def.TargetPartyMask);
+            destination[written++] = BuildHazardSpec(compiled, in eff, mask, def.DangerWeight).ToPrimitive();
+        }
+
+        // 就地按 StartSec 升序插入排序（n <= 32，零堆分配）。
+        for (var i = 1; i < written; i++)
+        {
+            var key = destination[i];
+            var j = i - 1;
+            while (j >= 0 && destination[j].StartSec > key.StartSec)
+            {
+                destination[j + 1] = destination[j];
+                j--;
+            }
+            destination[j + 1] = key;
+        }
+
+        return written;
+    }
+
     private void FireTrigger(MechanicTriggerKind kind, uint id, uint subId, ulong sourceId, ulong targetId,
         Vector2? explicitLocXZ, float nowSec, in EncounterWorldView world)
     {

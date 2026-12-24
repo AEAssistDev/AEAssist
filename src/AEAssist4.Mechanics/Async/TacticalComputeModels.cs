@@ -27,7 +27,25 @@ public enum TrajectoryMoveMode : byte
     /// <summary>滑步微调。</summary>
     Slidecast = 3,
     /// <summary>强制移动锁向。</summary>
-    ForcedMarch = 4
+    ForcedMarch = 4,
+    /// <summary>击退/吸引强制位移段。</summary>
+    Knockback = 5
+}
+
+/// <summary>轨迹段语义与可视化标志位。</summary>
+[Flags]
+public enum TrajectorySegmentFlags : byte
+{
+    /// <summary>无特殊标记（常规当前执行段）。</summary>
+    None = 0,
+    /// <summary>后续前瞻预测段（3D 场景虚线渲染，不触发当前物理移动）。</summary>
+    IsFutureLookahead = 1 << 0,
+    /// <summary>读条职业待机预告段（仅视觉预览，不触发当前物理移动）。</summary>
+    IsPreviewOnly = 1 << 1,
+    /// <summary>无可行解时的应急逃生段。</summary>
+    IsUnavoidableFallback = 1 << 2,
+    /// <summary>本阶段终点段（绘制安全点圆环）。</summary>
+    IsTerminalOfStage = 1 << 3
 }
 
 /// <summary>特殊机制即时护栏标记位。</summary>
@@ -79,6 +97,12 @@ public readonly struct TrajectorySegment
     public byte StageIndex { get; init; }
     /// <summary>是否需要疾跑。</summary>
     public bool RequiresSprint { get; init; }
+    /// <summary>本段关联的最早威胁/目标死线绝对时刻（秒；无威胁为正无穷或 0）。</summary>
+    public float DeadlineSec { get; init; }
+    /// <summary>本段宽裕秒数（无威胁为正无穷或 0）。</summary>
+    public float SlackSec { get; init; }
+    /// <summary>轨迹段语义与可视化标志位。</summary>
+    public TrajectorySegmentFlags Flags { get; init; }
 }
 
 /// <summary>队友瞬时位姿与速度快照。</summary>
@@ -237,6 +261,10 @@ public sealed class TacticalInputSlot
     public const int MaxAllies = 8;
     /// <summary>最大危险原语数。</summary>
     public const int MaxHazards = 64;
+    /// <summary>最大未来前瞻危险原语数。</summary>
+    public const int MaxFutureHazards = 32;
+    /// <summary>最大后续阶段槽位锚点数。</summary>
+    public const int MaxNextStageSlots = 4;
     /// <summary>最大禁止弧数。</summary>
     public const int MaxForbiddenArcs = 8;
     /// <summary>最大随机分支安全区数。</summary>
@@ -286,8 +314,16 @@ public sealed class TacticalInputSlot
     public bool HasActiveLeyLines;
     /// <summary>活跃己方黑魔纹圆心坐标（X, Z）。</summary>
     public Vector2 ActiveLeyLinesCenterXZ;
+    /// <summary>当前读条总时长（秒，0 表示未知或瞬发）。</summary>
+    public float CurrentCastTotalSec;
+    /// <summary>下一步计划动作的读条时长（秒，null 表示未知，0 表示瞬发）。</summary>
+    public float? NextCastDurationSec;
+    /// <summary>下一发硬读条前的刹停冲刷余量（秒，0 表示采用默认 0.06s）。</summary>
+    public float StopFlushMarginSec;
     /// <summary>当前目标规约。</summary>
     public GoalSpec Goal;
+    /// <summary>当前目标绝对截止时刻（秒；正无穷表示无截止死线）。</summary>
+    public float GoalDeadlineSec = float.PositiveInfinity;
     /// <summary>延迟预算模型。</summary>
     public LatencyBudgetModel LatencyBudget;
     /// <summary>求解器配置。</summary>
@@ -306,6 +342,16 @@ public sealed class TacticalInputSlot
     public readonly HazardPrimitive[] Hazards = new HazardPrimitive[MaxHazards];
     /// <summary>有效危险数。</summary>
     public int HazardCount;
+    /// <summary>未来阶段/延迟串行队列危险原语缓冲（仅用于多段前瞻，不参与 P0 边沿抢占）。</summary>
+    public readonly HazardPrimitive[] FutureHazards = new HazardPrimitive[MaxFutureHazards];
+    /// <summary>有效未来前瞻危险数。</summary>
+    public int FutureHazardCount;
+    /// <summary>后续阶段槽位目标锚点缓冲（供多阶段前瞻使用）。</summary>
+    public readonly Vector2[] NextStageSlotAnchors = new Vector2[MaxNextStageSlots];
+    /// <summary>后续阶段槽位截止时刻缓冲（秒）。</summary>
+    public readonly float[] NextStageSlotDeadlines = new float[MaxNextStageSlots];
+    /// <summary>有效后续阶段槽位数。</summary>
+    public int NextStageSlotCount;
     /// <summary>凝视禁止弧缓冲。</summary>
     public readonly ForbiddenFacingArc[] ForbiddenArcs = new ForbiddenFacingArc[MaxForbiddenArcs];
     /// <summary>有效禁止弧数。</summary>
@@ -362,11 +408,12 @@ public sealed class TacticalInputSlot
         IsCasting = false; RemainingCastSec = 0f; SlidecastWindowActive = false;
         HasObservedAntiKnockbackImmunity = false; AntiKnockbackImmunityRemainingSec = 0f;
         EffectiveGcdSec = 2.5f; HasActiveLeyLines = false; ActiveLeyLinesCenterXZ = Vector2.Zero;
-        Goal = GoalSpec.None(); LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
+        CurrentCastTotalSec = 0f; NextCastDurationSec = null; StopFlushMarginSec = 0f;
+        Goal = GoalSpec.None(); GoalDeadlineSec = float.PositiveInfinity; LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
         ArenaSummary = new TacticalArenaSummary { Arena = ArenaBounds.CreateUnbounded() };
         CorridorPatch.Reset();
         StillnessWindow = default;
-        AllyCount = 0; HazardCount = 0; ForbiddenArcCount = 0;
+        AllyCount = 0; HazardCount = 0; FutureHazardCount = 0; NextStageSlotCount = 0; ForbiddenArcCount = 0;
         BranchRegions = default; ActiveBranchMask = 0; ResolvedBranchId = 0;
     }
 
@@ -380,7 +427,10 @@ public sealed class TacticalInputSlot
         AntiKnockbackImmunityRemainingSec = AntiKnockbackImmunityRemainingSec,
         EffectiveGcdSec = EffectiveGcdSec > 0.1f ? EffectiveGcdSec : 2.5f,
         HasActiveLeyLines = HasActiveLeyLines,
-        ActiveLeyLinesCenterXZ = ActiveLeyLinesCenterXZ
+        ActiveLeyLinesCenterXZ = ActiveLeyLinesCenterXZ,
+        CurrentCastTotalSec = CurrentCastTotalSec,
+        NextCastDurationSec = NextCastDurationSec,
+        StopFlushMarginSec = StopFlushMarginSec
     };
 }
 
@@ -438,6 +488,16 @@ public sealed class CommittedTrajectoryPlan
     public float TimeUntilMandatoryMoveSec = float.PositiveInfinity;
     /// <summary>距快照死线的宽裕秒数。</summary>
     public float SlackToDeadlineSec = float.PositiveInfinity;
+    /// <summary>最早威胁或强制目标绝对死线时刻（秒；无威胁为正无穷）。</summary>
+    public float EarliestThreatSec = float.PositiveInfinity;
+    /// <summary>规划折线总路径长度（yalms）。</summary>
+    public float PathLengthYalms;
+    /// <summary>预计按当前移速完成折线路径的耗时（秒）。</summary>
+    public float EstimatedTravelSec;
+    /// <summary>3D 场景引导路径紧迫度分级。</summary>
+    public GuideUrgencyTier UrgencyTier;
+    /// <summary>归一化紧迫度 [0..1]。</summary>
+    public float Urgency01;
     /// <summary>完成目标所需位移距离（yalms）。</summary>
     public float RequiredMoveDistanceYalms;
     /// <summary>推荐滑步方向。</summary>
@@ -485,12 +545,22 @@ public sealed class CommittedTrajectoryPlan
     /// <summary>是否有效。</summary>
     public bool IsValid;
 
+    /// <summary>获取当前可执行阶段（Stage 0，排除后续虚线前瞻段）的轨迹段数量。</summary>
+    public int GetStage0SegmentCount()
+    {
+        var total = Math.Clamp(SegmentCount, 0, MaxSegments);
+        var count = 0;
+        while (count < total && (Segments[count].Flags & TrajectorySegmentFlags.IsFutureLookahead) == 0)
+            count++;
+        return count;
+    }
+
     /// <summary>当前轨迹方案的结束逻辑时刻（秒）。</summary>
     public float EndSec
     {
         get
         {
-            var count = Math.Clamp(SegmentCount, 0, MaxSegments);
+            var count = GetStage0SegmentCount();
             if (!IsValid || count == 0)
                 return SolvedAtSec;
             ref readonly var last = ref Segments[count - 1];
@@ -512,6 +582,11 @@ public sealed class CommittedTrajectoryPlan
         SlidecastStepsPlanned = 0;
         TimeUntilMandatoryMoveSec = float.PositiveInfinity;
         SlackToDeadlineSec = float.PositiveInfinity;
+        EarliestThreatSec = float.PositiveInfinity;
+        PathLengthYalms = 0f;
+        EstimatedTravelSec = 0f;
+        UrgencyTier = GuideUrgencyTier.None;
+        Urgency01 = 0f;
         RequiredMoveDistanceYalms = 0f;
         PreferredSlidecastDir = Vector2.Zero;
         StayedInLeyLines = false;
@@ -547,6 +622,11 @@ public sealed class CommittedTrajectoryPlan
         SlidecastStepsPlanned = source.SlidecastStepsPlanned;
         TimeUntilMandatoryMoveSec = source.TimeUntilMandatoryMoveSec;
         SlackToDeadlineSec = source.SlackToDeadlineSec;
+        EarliestThreatSec = source.EarliestThreatSec;
+        PathLengthYalms = source.PathLengthYalms;
+        EstimatedTravelSec = source.EstimatedTravelSec;
+        UrgencyTier = source.UrgencyTier;
+        Urgency01 = source.Urgency01;
         RequiredMoveDistanceYalms = source.RequiredMoveDistanceYalms;
         PreferredSlidecastDir = source.PreferredSlidecastDir;
         StayedInLeyLines = source.StayedInLeyLines;
@@ -563,12 +643,23 @@ public sealed class CommittedTrajectoryPlan
         SolveDurationMicroseconds = source.SolveDurationMicroseconds; WasPreempted = source.WasPreempted; IsValid = source.IsValid;
     }
 
-    /// <summary>O(1) 插值采样。</summary>
+    /// <summary>O(1) 插值采样（仅评估当前可执行阶段，不驱动预览段或后续虚线前瞻段）。</summary>
     public bool EvaluateAt(float nowSec, out TrajectorySample sample)
     {
-        var count = Math.Clamp(SegmentCount, 0, MaxSegments);
+        var count = GetStage0SegmentCount();
         if (!IsValid || count == 0) { sample = default; return false; }
         ref readonly var first = ref Segments[0];
+        if ((first.Flags & TrajectorySegmentFlags.IsPreviewOnly) != 0)
+        {
+            sample = new TrajectorySample
+            {
+                IsValid = true, PositionXZ = first.StartXZ, SegmentEndXZ = first.StartXZ,
+                ActiveSegmentIndex = 0, MoveMode = TrajectoryMoveMode.Stop,
+                HasFacingLock = first.HasFacingLock, LockedFacingRad = first.LockedFacingRad,
+                StageIndex = first.StageIndex, IsCompleted = true
+            };
+            return true;
+        }
         if (nowSec <= CommitAtSec)
         {
             var dur = first.ArriveAtSec - CommitAtSec;

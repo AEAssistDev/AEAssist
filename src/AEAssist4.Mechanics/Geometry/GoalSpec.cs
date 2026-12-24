@@ -63,6 +63,8 @@ public readonly struct GoalSpec
     public bool RequiresExactOccupancy { get; init; }
     /// <summary>目标求值时玩家是否处于活跃黑魔纹圆盘内。</summary>
     public bool IsInActiveLeyLines { get; init; }
+    /// <summary>目标绝对截止时刻（秒；0 或非有限值表示无截止死线）。</summary>
+    public float DeadlineSec { get; init; }
 
     /// <summary>默认无目标规约。</summary>
     public static GoalSpec None(float softMarginYalms = 0.75f) => new()
