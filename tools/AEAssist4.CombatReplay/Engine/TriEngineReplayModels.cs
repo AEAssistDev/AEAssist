@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using AEAssist4.CombatReplay.Evaluation;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Mechanics;
 using AEAssist4.CombatReplay.Data;
@@ -494,4 +495,8 @@ public sealed class TriEngineReplayReport
     /// <summary>含 HumanGhost 双影姿态的 2D 回放帧轨迹。</summary>
     [JsonPropertyName("frames")]
     public IReadOnlyList<TriReplayFrameSnapshot> Frames { get; init; } = [];
+
+    /// <summary>统一四轴自动化评测报告（机制零失误、输出保持、极速转火、移动精简与位移收益）。</summary>
+    [JsonPropertyName("fourAxisReport")]
+    public FourAxisEvaluationReport? FourAxisReport { get; init; }
 }

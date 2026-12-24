@@ -4,6 +4,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatReplay.Data;
 using AEAssist4.CombatReplay.Engine;
+using AEAssist4.CombatReplay.Evaluation;
 using AEAssist4.CombatReplay.Optimize;
 using AEAssist4.CombatReplay.Waymarks;
 
@@ -557,6 +558,13 @@ public static class Program
         if (args.TryGetValue("out-report", out var outReport) && !string.IsNullOrWhiteSpace(outReport))
             FflogsV2Client.WriteJsonAtomic(outReport, report);
 
+        if (report.FourAxisReport is not null
+            && args.TryGetValue("out-four-axis", out var outFourAxis)
+            && !string.IsNullOrWhiteSpace(outFourAxis))
+        {
+            ReplayTraceExporter.WriteFourAxisReportFile(outFourAxis, report.FourAxisReport);
+        }
+
         Console.WriteLine(
             $"TRI-REPLAY fight={report.FightKey} enc={report.EncounterKey} fidelity={report.Fidelity.Tier} " +
             $"sub={report.Substitution.SubstituteJobId}->{report.Substitution.Target.PartyPosition}({report.Substitution.Fidelity},casts={report.Substitution.Target.CastCount}) " +
@@ -566,6 +574,9 @@ public static class Program
             $"uptime={report.Scorecard.ActiveGcdUptime:P1} epps={report.Scorecard.EffectivePotencyPerSec:F1} " +
             $"mit={report.Scorecard.MitigationCoverageRate:P0} interrupts={report.Scorecard.CastInterrupts} " +
             $"deltaGcd={report.GhostComparison.DeltaGcdCount} wallMs={report.ElapsedWallMs}");
+
+        if (report.FourAxisReport is not null && args.ContainsKey("print-four-axis"))
+            Console.WriteLine(FourAxisReportFormatter.FormatTextSummary(report.FourAxisReport));
 
         return report.Scorecard.PassedSurvivalGate ? 0 : 1;
     }
@@ -885,12 +896,22 @@ public static class Program
         if (args.TryGetValue("out-trace", out var outTrace) && !string.IsNullOrWhiteSpace(outTrace))
             ReplayTraceExporter.WriteTraceFile(outTrace, report);
 
+        if (report.FourAxisReport is not null
+            && args.TryGetValue("out-four-axis", out var outFourAxis)
+            && !string.IsNullOrWhiteSpace(outFourAxis))
+        {
+            ReplayTraceExporter.WriteFourAxisReportFile(outFourAxis, report.FourAxisReport);
+        }
+
         Console.WriteLine(
             $"REPLAY fight={report.FightKey} module={report.ModuleKey} pos={report.PerspectivePosition} " +
             $"strat={report.StrategyPresetId} avoidableHits={report.Metrics.AvoidableHits} " +
             $"unavoidableHits={report.Metrics.UnavoidableHits} meleeOutSec={report.Metrics.MeleeOutOfRangeSec:F2} " +
             $"moveDist={report.Metrics.TotalMoveDistanceYalms:F2}y avgScriptUs={report.Metrics.AvgScriptFrameUs:F1} " +
             $"steadyAllocB={report.Metrics.SteadyStateAllocBytes}");
+
+        if (report.FourAxisReport is not null && args.ContainsKey("print-four-axis"))
+            Console.WriteLine(FourAxisReportFormatter.FormatTextSummary(report.FourAxisReport));
 
         return report.IsModuleTripped ? 1 : 0;
     }
@@ -1018,11 +1039,11 @@ public static class Program
               fetch                 --report <url|code:fightId> | --encounter <id> [--realm cn|global] [--out-dir <dir>] [--force]
               fetch-cohort          --encounter <id> [--encounter-key <slug>] [--realm cn|global] [--count >=20] [--train-ratio 0.70] [--max-per-report 2] [--require-zero-death-role <role>] [--out-dir <dir>] [--manifest <path>] [--credentials <path>] [--resume] [--force]
               mine-turret-analysis  --cohort <cohort.json> --split train --encounter <slug> --encounter-timeline <path> --out <turret-analysis.json> [--job <JobId>] [--bucket-ms 1000] [--no-waymarks]
-              tri-replay            --fflogs <path> | --combat-log <path> [--encounter <key>] [--job <JobId>] [--strategy <id>] [--no-waymarks] [--high-fidelity] [--acr-dir <dir>] [--out-report <path>]
+              tri-replay            --fflogs <path> | --combat-log <path> [--encounter <key>] [--job <JobId>] [--strategy <id>] [--no-waymarks] [--high-fidelity] [--acr-dir <dir>] [--out-report <path>] [--out-four-axis <path>] [--print-four-axis]
               matrix                (--fflogs <path> | --cohort <cohort.json>) [--mode standard|train-holdout|cv] [--folds 5] [--encounter <key>] [--strategies game8,cn-pug,naur] [--expand-perspectives] [--with-perturbations] [--high-fidelity] [--workers <N>] [--worker-single] [--out <path>]
               waymarks              --encounter <key> [--strategy <id>]
-              replay                --fflogs <path> [--augment <path>] [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-log <path>] [--out-trace <path>]
-              replay-log            --combat-log <path> [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-trace <path>]
+              replay                --fflogs <path> [--augment <path>] [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-log <path>] [--out-trace <path>] [--out-four-axis <path>] [--print-four-axis]
+              replay-log            --combat-log <path> [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-trace <path>] [--out-four-axis <path>] [--print-four-axis]
               compare               --fflogs <path> [--strat-a game8] [--strat-b moogle] [--pos D1] [--out <path>]
             """);
     }

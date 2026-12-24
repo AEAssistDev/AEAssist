@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json.Serialization;
+using AEAssist4.CombatReplay.Evaluation;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Mechanics;
 
@@ -360,6 +361,10 @@ public sealed class CombatReplayReport
     /// <summary>按需采集的 2D 帧轨迹快照。</summary>
     [JsonPropertyName("frameTrace")]
     public IReadOnlyList<ReplayFrameSnapshot> FrameTrace { get; init; } = [];
+
+    /// <summary>统一四轴自动化评测报告（机制零失误、输出保持、极速转火、移动精简与位移收益）。</summary>
+    [JsonPropertyName("fourAxisReport")]
+    public FourAxisEvaluationReport? FourAxisReport { get; init; }
 
     /// <summary>内部记录的回放阶段/决策事件，用于生成标准 <c>combat-log-v1</c> 日志。</summary>
     [JsonIgnore]

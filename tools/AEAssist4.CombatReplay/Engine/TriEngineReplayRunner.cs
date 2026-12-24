@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using AEAssist4.CombatReplay.Adjudication;
 using AEAssist4.CombatReplay.Data;
+using AEAssist4.CombatReplay.Evaluation;
 using AEAssist4.CombatReplay.Waymarks;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
@@ -360,6 +361,10 @@ public sealed class TriEngineReplayRunner
             }
 
             var adjudicator = new MechanicAdjudicator();
+            var fourAxis = new FourAxisMetricsTracker();
+            var activePriorityAdds = new HashSet<ulong>();
+            var currentTickPriorityAdds = new HashSet<ulong>();
+            var endedPriorityAddsBuf = new List<ulong>(8);
             var previousHazards = new List<HazardPrimitive>(32);
             var activeStatuses = new Dictionary<(ulong Target, uint StatusId), (ulong Source, uint StatusId, long ExpireAtMs, byte Stacks, ushort ExtraParam)>();
             var activeRaidBuffKeys = new HashSet<(ulong Target, uint StatusId)>();
@@ -756,6 +761,35 @@ public sealed class TriEngineReplayRunner
                 }
 
                 // 安全上限裁剪：优先级 self + allies + leyLines > 目标可选/施法 Boss > 目标可选/施法 Hostile > 其他 worldTracks。
+                currentTickPriorityAdds.Clear();
+                for (var i = 0; i < sampledWorldTracks.Count; i++)
+                {
+                    var item = sampledWorldTracks[i];
+                    if (item.IsHostile && item.Track.Kind != ReplayEntityKind.Boss && item.AliveAndTargetable)
+                    {
+                        currentTickPriorityAdds.Add(item.Track.ObjectId);
+                        if (activePriorityAdds.Add(item.Track.ObjectId))
+                            fourAxis.RecordPriorityTargetBecameAttackable(item.Track.ObjectId, elapsedMs, item.Track.Name);
+                    }
+                }
+
+                if (activePriorityAdds.Count > 0)
+                {
+                    endedPriorityAddsBuf.Clear();
+                    foreach (var prevId in activePriorityAdds)
+                    {
+                        if (!currentTickPriorityAdds.Contains(prevId))
+                            endedPriorityAddsBuf.Add(prevId);
+                    }
+
+                    for (var i = 0; i < endedPriorityAddsBuf.Count; i++)
+                    {
+                        var endedId = endedPriorityAddsBuf[i];
+                        activePriorityAdds.Remove(endedId);
+                        fourAxis.RecordPriorityTargetEnded(endedId, elapsedMs);
+                    }
+                }
+
                 var hostileInCombatCount = 0;
                 for (var tier = 0; tier <= 2 && simEntities.Count < MaxReplaySimEntities; tier++)
                 {
@@ -889,6 +923,9 @@ public sealed class TriEngineReplayRunner
                                 : quantizer.ComputeSafetyLeadTimeMs(simNowMs, BaseSimTimeMs, p => Vector2.Distance(p, goalCenter) <= goalRadius);
                             adjudicator.RecordHazardCheck(elapsedMs, encounterHost.ActiveDutyKey, ae.ActionId, rule.ActionName ?? ae.Label, ae.SourceDataId,
                                 isUnavoidable: false, wasHit: wasHit, isFatal: wasHit, serverNowXZ, ghostXZ, marginYalms, marginMs, "ExplicitSoakGoal");
+                            fourAxis.RecordMandatoryGoalOutcome(!wasHit);
+                            if (wasHit)
+                                fourAxis.RecordUnplannedHit(isFatal: true);
                         }
                         else if (rule.Kind != ReplayHitRuleKind.FromActiveHazards)
                         {
@@ -899,20 +936,23 @@ public sealed class TriEngineReplayRunner
                             var prim = ReplayOverrideStaging.BuildHazardFromRule(rule, center, facing, nowSec);
                             var sdf = prim.SignedDistance(serverNowXZ);
                             var wasHit = sdf < 0f;
+                            var isFatalHit = wasHit && prim.DangerWeight >= 3.0f;
                             var marginMs = wasHit
                                 ? 0.0
                                 : quantizer.ComputeSafetyLeadTimeMs(simNowMs, BaseSimTimeMs, p => prim.SignedDistance(p) >= 0f);
                             adjudicator.RecordHazardCheck(elapsedMs, encounterHost.ActiveDutyKey, ae.ActionId, rule.ActionName ?? ae.Label, ae.SourceDataId,
-                                isUnavoidable: false, wasHit: wasHit, isFatal: wasHit && prim.DangerWeight >= 3.0f, serverNowXZ, ghostXZ, sdf, marginMs, $"ExplicitRule:{rule.Kind}");
+                                isUnavoidable: false, wasHit: wasHit, isFatal: isFatalHit, serverNowXZ, ghostXZ, sdf, marginMs, $"ExplicitRule:{rule.Kind}");
+                            if (wasHit)
+                                fourAxis.RecordUnplannedHit(isFatal: isFatalHit);
                         }
                         else if (previousHazards.Count > 0)
                         {
-                            EvaluateHazardHit(adjudicator, previousHazards, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                            EvaluateHazardHit(adjudicator, fourAxis, previousHazards, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
                         }
                     }
                     else if (previousHazards.Count > 0)
                     {
-                        EvaluateHazardHit(adjudicator, previousHazards, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                        EvaluateHazardHit(adjudicator, fourAxis, previousHazards, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
                     }
 
                     if (!mitChecked && ae.IsUnavoidable)
@@ -965,9 +1005,13 @@ public sealed class TriEngineReplayRunner
                 prevWorldWeightedPotency = world.TotalWeightedPotency;
 
                 // (d) 统计 ACR 动作（基于 JobCatalog 真实 GCD 判定）、黑魔纹空间账本与位移回写。
+                var usedActionThisTick = false;
                 while (lastUseTargetLogCursor < world.UseTargetLog.Count)
                 {
                     var (_, usedActionId, targetObjectId) = world.UseTargetLog[lastUseTargetLogCursor++];
+                    usedActionThisTick = true;
+                    if (targetObjectId != 0UL)
+                        fourAxis.RecordPlayerActionHitOnTarget(targetObjectId, elapsedMs);
                     var inBuff = frameRaidBuffMult > 1.001f;
                     if (inBuff)
                         actionsInRaidBuff++;
@@ -985,6 +1029,7 @@ public sealed class TriEngineReplayRunner
                         if (defSpec.Category == DefensiveActionCategory.Sprint && sprintCooldownRemSec <= 0f)
                         {
                             sprintActivations++;
+                            fourAxis.RecordSprintTriggered();
                             sprintBuffRemSec = SprintDurationSec;
                             sprintCooldownRemSec = SprintCooldownSec;
                         }
@@ -1033,8 +1078,13 @@ public sealed class TriEngineReplayRunner
                             playerPos = new Vector3(nextXZ.X, 0f, nextXZ.Y);
                             totalMoveDistance += d;
                             displacementActionsApplied++;
-                            if (IsInsideActiveHazard(previousHazards, nowSec, nextXZ))
+                            var landedInHazard = IsInsideActiveHazard(previousHazards, nowSec, nextXZ);
+                            if (landedInHazard)
                                 wastedDisplacements++;
+                            var mobilityTier = JobMobilityProfile.TryGetAbility(usedActionId, out var mobSpec)
+                                ? mobSpec.Tier
+                                : MobilityTier.Tier1Conditional;
+                            fourAxis.RecordMobilityAction(mobilityTier, d, landedInHazard, nextXZ.X, nextXZ.Y);
                             world.SetPlayer(world.Player with { PositionYalms = playerPos, FacingRadians = playerFacing });
                             quantizer.RecordClientSample(simNowMs, nextXZ, playerFacing, isMoving: false, forceExplicitTeleport: true);
                         }
@@ -1193,19 +1243,57 @@ public sealed class TriEngineReplayRunner
                     unsettledCastTargetableMs = 0.0;
                 }
 
-                if (primaryBoss is not null && primaryBossTargetable && bossPosXZ.HasValue)
+                var bossTargetableNow = primaryBoss is not null && primaryBossTargetable && bossPosXZ.HasValue;
+                var outOfMeleeNow = false;
+                var gcdActiveNow = false;
+                if (bossTargetableNow)
                 {
                     bossTargetableSec += stepSec;
-                    var distToBoss = Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), bossPosXZ.Value);
+                    var distToBoss = Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), bossPosXZ!.Value);
                     if (subRole == JobRole.MeleeDps && distToBoss > bossHitbox + DefaultBossMeleeBonus)
+                    {
                         outOfRangeLossMs += stepMs;
+                        outOfMeleeNow = true;
+                    }
 
                     var curCastActionId = world.CurrentCastingActionId();
                     if (curCastActionId != 0 && gcdActionIds.Contains(curCastActionId))
+                    {
                         unsettledCastTargetableMs += stepMs;
+                        gcdActiveNow = true;
+                    }
                     else if (world.GetRemainingGCDMs() > 0f)
+                    {
                         committedGcdActiveMs += stepMs;
+                        gcdActiveNow = true;
+                    }
                 }
+
+                var frameWorldHints = options.EnableTrust ? hintsChannel.LatestOutput.WorldHints : default;
+                var requireStayStill = frameWorldHints.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
+                var actedWhilePyretic = frameWorldHints.ImminentSpecialMode == WorldSpecialMode.Pyretic && usedActionThisTick;
+                var requireLookAway = frameWorldHints.ForbiddenDirectionsActive && bossPosXZ.HasValue && frameActionEffects.Count > 0;
+                fourAxis.RecordFrame(new FourAxisFrameSample(
+                    AtMs: elapsedMs,
+                    StepMs: stepMs,
+                    PlayerX: playerPos.X,
+                    PlayerZ: playerPos.Z,
+                    PlayerFacingRad: playerFacing,
+                    BossTargetable: bossTargetableNow,
+                    GcdActiveThisFrame: gcdActiveNow,
+                    IsMeleeRole: subRole == JobRole.MeleeDps,
+                    OutOfMeleeRange: outOfMeleeNow,
+                    SprintActive: sprintBuffRemSec > 0f,
+                    RequireStayStill: requireStayStill,
+                    StayStillWindowId: 0L,
+                    ActedWhileStayStill: actedWhilePyretic,
+                    RequireLookAway: requireLookAway,
+                    GazeOriginX: bossPosXZ?.X ?? 0f,
+                    GazeOriginZ: bossPosXZ?.Y ?? 0f,
+                    GazeHalfConeRad: FourAxisMetricsTracker.DefaultGazeHalfConeRad,
+                    LookAwayWindowId: 0L,
+                    ExplicitLookAwayViolated: false,
+                    CurrentTargetObjectId: world.CurrentTargetObjectId));
 
                 if (traceFrames is not null && traceActors is not null)
                 {
@@ -1304,6 +1392,24 @@ public sealed class TriEngineReplayRunner
                 HarnessSuppressedMoveFrames = harnessSuppressedMoveFrames,
             };
 
+            var naturalPositionalHits = Math.Max(0, world.PositionalHits - world.PositionalTrueNorthSaves);
+            var fourAxisReport = fourAxis.FinalizeReport(
+                fightKey: timeline.FightKey,
+                encounterKey: tape.EncounterKey,
+                perspectiveJob: subJob.ToString(),
+                strategyPresetId: effectivePresetId,
+                durationMsOverride: wipedAtMs ?? totalDurationMs,
+                bossTargetableMsOverride: (long)Math.Round(bossTargetableSec * 1000.0),
+                activeGcdMsOverride: (long)Math.Round(activeGcdMs),
+                totalGcdCountOverride: realGcdCount,
+                totalCastInterruptsOverride: world.MoveInterruptedCastCount,
+                involuntaryCastInterruptsOverride: world.MoveInterruptedCastCount,
+                unforcedCastInterruptsOverride: world.UnforcedMoveInterruptedCastCount,
+                outOfMeleeRangeMsOverride: outOfRangeLossMs,
+                positionalAttemptsOverride: world.PositionalAttempts,
+                positionalNaturalHitsOverride: naturalPositionalHits,
+                positionalTrueNorthSavesOverride: world.PositionalTrueNorthSaves);
+
             wallSw.Stop();
 
             return new TriEngineReplayReport
@@ -1338,6 +1444,7 @@ public sealed class TriEngineReplayRunner
                     GhostCastTrack = ghostBars,
                 },
                 Frames = traceFrames ?? [],
+                FourAxisReport = fourAxisReport,
             };
         }
         finally
@@ -1353,6 +1460,7 @@ public sealed class TriEngineReplayRunner
 
     private static void EvaluateHazardHit(
         MechanicAdjudicator adjudicator,
+        FourAxisMetricsTracker fourAxis,
         List<HazardPrimitive> hazards,
         ClientPositionPacketQuantizer quantizer,
         long simNowMs,
@@ -1386,6 +1494,7 @@ public sealed class TriEngineReplayRunner
             return;
 
         var wasHit = worstSdf < 0f;
+        var isFatalHit = wasHit && worst.DangerWeight >= 3.0f;
         var marginMs = wasHit
             ? 0.0
             : quantizer.ComputeSafetyLeadTimeMs(simNowMs, BaseSimTimeMs, p => worst.SignedDistance(p) >= 0f);
@@ -1398,12 +1507,14 @@ public sealed class TriEngineReplayRunner
             ae.SourceDataId,
             isUnavoidable: false,
             wasHit: wasHit,
-            isFatal: wasHit && worst.DangerWeight >= 3.0f,
+            isFatal: isFatalHit,
             serverPlayerXZ: serverPosXZ,
             ghostXZ: ghostXZ,
             safetyMarginYalms: worstSdf,
             safetyMarginMs: marginMs,
             reason: $"ActiveHazard:{worst.Kind}");
+        if (wasHit)
+            fourAxis.RecordUnplannedHit(isFatal: isFatalHit);
     }
 
     private static bool TryStageAndActivateTimeline(
