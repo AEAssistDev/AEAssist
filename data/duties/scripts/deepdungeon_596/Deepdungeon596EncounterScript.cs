@@ -34,7 +34,7 @@ public sealed class Deepdungeon596EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD90TheGodmother.cs
-        // TODO(BMR-CUSTOM): HypothermalCombustion: PriorityForbidden on GiddyBomb (0x18EA) when boss is inside its 7.2y radius is unrepresentable in IMechanicSink/PriorityTargetKind (only FocusAdd/Interrupt/Dispel/BaitTarget exist).
+        ActivatePersistentComponent(new HypothermalCombustionForbiddenComponent(this));
         ActivatePersistentComponent(new ScaldingScoldingComponent(this));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7101u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7104u, HazardShape.Circle, 7.2f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -45,6 +45,53 @@ public sealed class Deepdungeon596EncounterScript : EncounterModule, IEncounterS
         ]));
         ActivatePersistentComponent(new SelfDestructComponent(this));
         ActivatePersistentComponent(new GiddyBombComponent(this));
+    }
+
+    /// <summary>Forbids attacking GiddyBomb (0x18EA) while boss (0x1817) is within 7.2y.</summary>
+    private sealed class HypothermalCombustionForbiddenComponent(EncounterModule module) : EncounterComponent(module)
+    {
+        private const uint BossDataId = 0x1817u;
+        private const uint GiddyBombDataId = 0x18EAu;
+        private const float RadiusSq = 7.2f * 7.2f;
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            var bossFound = false;
+            var bossPos = Vector2.Zero;
+            var actors = world.Actors;
+            for (var i = 0; i < actors.Length; i++)
+            {
+                ref readonly var actor = ref actors[i];
+                if (actor.DataId == BossDataId && !actor.IsDead)
+                {
+                    bossPos = actor.PosXZ;
+                    bossFound = true;
+                    break;
+                }
+            }
+
+            if (!bossFound)
+                return;
+
+            for (var i = 0; i < actors.Length; i++)
+            {
+                ref readonly var actor = ref actors[i];
+                if (actor.DataId != GiddyBombDataId || actor.IsDead)
+                    continue;
+
+                if (Vector2.DistanceSquared(bossPos, actor.PosXZ) <= RadiusSq)
+                {
+                    sink.SubmitPriorityTarget(new PriorityTargetSpec
+                    {
+                        EntityId = actor.EntityId,
+                        DataId = GiddyBombDataId,
+                        Kind = PriorityTargetKind.Forbidden,
+                        Priority = 100,
+                        ReasonCode = "giddy_bomb_near_boss"
+                    });
+                }
+            }
+        }
     }
 
     private sealed class ScaldingScoldingComponent(EncounterModule module) : EncounterComponent(module)

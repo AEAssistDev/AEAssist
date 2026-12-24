@@ -34,7 +34,7 @@ public sealed class Deepdungeon606EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD190TheGodfather.cs
-        // TODO(BMR-CUSTOM): Flashthoom: PriorityForbidden on LavaBomb (0x18F2) when boss is inside its 7.2y radius is unrepresentable in IMechanicSink/PriorityTargetKind (only FocusAdd/Interrupt/Dispel/BaitTarget exist).
+        ActivatePersistentComponent(new FlashthoomForbiddenComponent(this));
         ActivatePersistentComponent(new CleaveComponent(this, 7168u, HazardShape.Cone, 11.75f, 1.0471976f, activeOnlyDuringCast: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7169u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7170u, HazardShape.Circle, 7.2f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -44,6 +44,53 @@ public sealed class Deepdungeon606EncounterScript : EncounterModule, IEncounterS
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 7171u, StatusId = 0u, Severity = 5, HintCode = "remedy_bomb_enrage" },
         ]));
         ActivatePersistentComponent(new HypothermalMinionComponent(this));
+    }
+
+    /// <summary>Forbids attacking LavaBomb (0x18F2) while boss (0x1820) is within 7.2y.</summary>
+    private sealed class FlashthoomForbiddenComponent(EncounterModule module) : EncounterComponent(module)
+    {
+        private const uint BossDataId = 0x1820u;
+        private const uint LavaBombDataId = 0x18F2u;
+        private const float RadiusSq = 7.2f * 7.2f;
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            var bossFound = false;
+            var bossPos = Vector2.Zero;
+            var actors = world.Actors;
+            for (var i = 0; i < actors.Length; i++)
+            {
+                ref readonly var actor = ref actors[i];
+                if (actor.DataId == BossDataId && !actor.IsDead)
+                {
+                    bossPos = actor.PosXZ;
+                    bossFound = true;
+                    break;
+                }
+            }
+
+            if (!bossFound)
+                return;
+
+            for (var i = 0; i < actors.Length; i++)
+            {
+                ref readonly var actor = ref actors[i];
+                if (actor.DataId != LavaBombDataId || actor.IsDead)
+                    continue;
+
+                if (Vector2.DistanceSquared(bossPos, actor.PosXZ) <= RadiusSq)
+                {
+                    sink.SubmitPriorityTarget(new PriorityTargetSpec
+                    {
+                        EntityId = actor.EntityId,
+                        DataId = LavaBombDataId,
+                        Kind = PriorityTargetKind.Forbidden,
+                        Priority = 100,
+                        ReasonCode = "lava_bomb_near_boss"
+                    });
+                }
+            }
+        }
     }
 
     private sealed class HypothermalMinionComponent(EncounterModule module) : EncounterComponent(module)

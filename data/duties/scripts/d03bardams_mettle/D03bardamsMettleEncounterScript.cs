@@ -243,7 +243,7 @@ public sealed class D03bardamsMettleEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Stormblood/Dungeon/D03BardamsMettle/D032HunterOfBardam.cs
-            // TODO(BMR-CUSTOM): D032HunterOfBardam: PriorityForbidden on all targets is unrepresentable in IMechanicSink/PriorityTargetKind (only FocusAdd/Interrupt/Dispel/BaitTarget exist).
+            ActivatePersistentComponent(new HunterOfBardamForbiddenComponent(this));
             ActivatePersistentComponent(new MeteorImpactLoSComponent(this));
             ActivatePersistentComponent(new HeavyStrikeComponent(this));
             ActivatePersistentComponent(new TremblorComponent(this));
@@ -256,6 +256,22 @@ public sealed class D03bardamsMettleEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 9599u, HazardShape.Rect, 46.25f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 9597u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 9598u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        }
+
+        /// <summary>Forbids attacking all targets during the Hunter of Bardam trial.</summary>
+        private sealed class HunterOfBardamForbiddenComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                sink.SubmitPriorityTarget(new PriorityTargetSpec
+                {
+                    EntityId = 0UL,
+                    DataId = 0u,
+                    Kind = PriorityTargetKind.Forbidden,
+                    Priority = 100,
+                    ReasonCode = "hunter_of_bardam_forbidden"
+                });
+            }
         }
 
         /// <summary>MeteorImpact (9602): LoS behind StarShard (0x1F4A) only when exactly one shard survives.</summary>

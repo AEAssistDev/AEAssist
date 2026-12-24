@@ -3246,7 +3246,6 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Dawntrail/Variant/V1MerchantsTale/V16StonePuppet.cs
-            // TODO(BMR-CUSTOM): ForbiddenGolem: PriorityForbidden / invincible boss suppression on StonePuppet (0x4ABC) until MapEffect 0x29 (0x00020001) is unrepresentable in IMechanicSink/PriorityTargetKind (only FocusAdd/Interrupt/Dispel/BaitTarget exist).
             ActivatePersistentComponent(new ForbiddenGolemTrackerComponent(this));
             ActivatePersistentComponent(new RockHintsComponent(this));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 5f, 0f, actionId: 45721u, iconId: 315u, tetherId: 0u, isTankBuster: false));
@@ -3264,6 +3263,21 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
             {
                 if (mapEffect.Index == 0x29 && mapEffect.State == 0x00020001u)
                     _rocksCharged = true;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (_rocksCharged)
+                    return;
+
+                sink.SubmitPriorityTarget(new PriorityTargetSpec
+                {
+                    EntityId = 0UL,
+                    DataId = 0x4ABCu,
+                    Kind = PriorityTargetKind.Forbidden,
+                    Priority = 100,
+                    ReasonCode = "stone_puppet_invincible"
+                });
             }
 
             public bool RocksCharged => _rocksCharged;
@@ -3438,7 +3452,6 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         {
             // Source: Dawntrail/Variant/V1MerchantsTale/V17YawningMaw.cs
             // Note: Arena bounds are a static circle (299.77, 681.98), radius 15.
-            // TODO(BMR-CUSTOM): ForbiddenGoobue: PriorityForbidden / invincible boss suppression on YawningMaw (0x4AB2) while gems (0x4ACD) remain is unrepresentable in IMechanicSink/PriorityTargetKind (only FocusAdd/Interrupt/Dispel/BaitTarget exist).
             ActivatePersistentComponent(new GemHintsComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 45719u, HazardShape.Cone, 23f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         }
@@ -3555,6 +3568,18 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
                         closestDist = dist;
                         closestPos = a.PosXZ;
                     }
+                }
+
+                if (aliveCount > 0)
+                {
+                    sink.SubmitPriorityTarget(new PriorityTargetSpec
+                    {
+                        EntityId = 0UL,
+                        DataId = 0x4AB2u,
+                        Kind = PriorityTargetKind.Forbidden,
+                        Priority = 100,
+                        ReasonCode = "yawning_maw_invincible"
+                    });
                 }
 
                 if (aliveCount > 0 && !_succ && closestDist < float.MaxValue)

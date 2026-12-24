@@ -19,7 +19,7 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
     {
         RegisterBoss(new D121OtenguModule(), [0x21D6u]);
         RegisterBoss(new D122DaidarabotchiModule(), [0x21D8u]);
-        RegisterBoss(new D123QitianDashengModule(), [0x21D9u]);
+        RegisterBoss(new D123QitianDashengModule(), [0x21D9u, 0x21DAu]);
         RegisterBoss(new D120RiverHikagiriModule(), [0x222Au]);
     }
 
@@ -433,10 +433,40 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
 
     private sealed class D123QitianDashengModule : EncounterModule
     {
+        private bool _seenBossAlive;
+
         public D123QitianDashengModule()
             : base(ArenaBoundsSpec.Circle(new Vector2(15f, -245f), 19.5f))
         {
             RegisterComponents();
+        }
+
+        public override void ResetRun()
+        {
+            _seenBossAlive = false;
+            base.ResetRun();
+        }
+
+        public override bool IsEncounterComplete(in EncounterWorldView world)
+        {
+            var anyAlive = false;
+            for (var i = 0; i < world.Actors.Length; i++)
+            {
+                ref readonly var actor = ref world.Actors[i];
+                if ((actor.DataId == 0x21D9u || actor.DataId == 0x21DAu) && !actor.IsDead)
+                {
+                    anyAlive = true;
+                    break;
+                }
+            }
+
+            if (anyAlive)
+            {
+                _seenBossAlive = true;
+                return false;
+            }
+
+            return _seenBossAlive;
         }
 
         protected override void OnInitializeComponents() => RegisterComponents();
@@ -444,7 +474,6 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Stormblood/Dungeon/D12SwallowsCompass/D123QitianDasheng.cs
-            // TODO(BMR-CUSTOM): D123QitianDasheng: custom Raw.Update in 'D123QitianDashengStates' (dual-boss death termination has no signal in IMechanicSink; managed by host MultiBossEncounterScript)
             ActivatePersistentComponent(new BothEndsOutKnockbackComponent(this));
             ActivatePersistentComponent(new TheLongEndKnockbackComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 11188u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));

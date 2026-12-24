@@ -793,7 +793,6 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
                 if (!_active)
                     return;
 
-                // TODO(BMR-CUSTOM): WorrisomeWavePlayer: BMR ForbiddenDirections (avoid facing allies) has no direct IMechanicSink output
                 var selfId = world.Player.EntityId;
                 var startSec = MathF.Max(world.NowSec, _endSec - 0.35f);
                 for (var i = 0; i < world.Party.Length; i++)
@@ -806,6 +805,15 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
                         p.PosXZ, p.FacingRad, ConeRange, ConeHalfAngleRad,
                         startSec, _endSec, HazardCertainty.AllyOwnedDynamic, p.EntityId,
                         0x031400u ^ unchecked((uint)p.EntityId), dangerWeight: 2f));
+
+                    var angleToAlly = MathF.Atan2(p.PosXZ.X - world.Player.PosXZ.X, p.PosXZ.Y - world.Player.PosXZ.Y);
+                    sink.SubmitForbiddenFacingArc(new ForbiddenFacingArc
+                    {
+                        CenterAngleRad = angleToAlly,
+                        HalfAngleRad = ConeHalfAngleRad,
+                        ActivateAtSec = _endSec,
+                        ExpireAtSec = _endSec + 0.25f
+                    });
                 }
             }
         }

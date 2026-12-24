@@ -19,7 +19,7 @@ public sealed class D08templeOfTheFistEncounterScript : MultiBossEncounterScript
     {
         RegisterBoss(new D083IvonCoeurlfistModule(), [0x1B56u]);
         RegisterBoss(new D082ArbudaModule(), [0x1B55u]);
-        RegisterBoss(new D081CoeurlSrutiModule(), [0x1B53u]);
+        RegisterBoss(new D081CoeurlSrutiModule(), [0x1B53u, 0x1B54u]);
     }
 
     private sealed class D083IvonCoeurlfistModule : EncounterModule
@@ -204,10 +204,40 @@ public sealed class D08templeOfTheFistEncounterScript : MultiBossEncounterScript
         private static ArenaBoundsSpec BuildArena() =>
             ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, 19.5f, 0f, DoorwayCutouts);
 
+        private bool _seenBossAlive;
+
         public D081CoeurlSrutiModule()
             : base(BuildArena())
         {
             RegisterComponents();
+        }
+
+        public override void ResetRun()
+        {
+            _seenBossAlive = false;
+            base.ResetRun();
+        }
+
+        public override bool IsEncounterComplete(in EncounterWorldView world)
+        {
+            var anyAlive = false;
+            for (var i = 0; i < world.Actors.Length; i++)
+            {
+                ref readonly var actor = ref world.Actors[i];
+                if ((actor.DataId == 0x1B53u || actor.DataId == 0x1B54u) && !actor.IsDead)
+                {
+                    anyAlive = true;
+                    break;
+                }
+            }
+
+            if (anyAlive)
+            {
+                _seenBossAlive = true;
+                return false;
+            }
+
+            return _seenBossAlive;
         }
 
         protected override void OnInitializeComponents() => RegisterComponents();
@@ -215,7 +245,6 @@ public sealed class D08templeOfTheFistEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Stormblood/Dungeon/D08TempleOfTheFist/D081CoeurlSruti.cs
-            // TODO(BMR-CUSTOM): D081CoeurlSruti: custom Raw.Update in 'D081CoeurlSrutiStates' (dual-boss death termination has no signal in IMechanicSink; managed by host MultiBossEncounterScript)
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1B53u], priority: 1, reasonCode: "coeurl_sruti_focus"));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1B54u], priority: 0, reasonCode: "coeurl_smriti_secondary"));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 8152u, 5f));

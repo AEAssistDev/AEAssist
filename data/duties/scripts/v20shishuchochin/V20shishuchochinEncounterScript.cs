@@ -85,10 +85,40 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
         private const float CorridorHalfWidth = 29.005f;
         private const float CorridorHalfLength = 44.53f;
 
+        private bool _seenBossAlive;
+
         public V20ShishuChochinModule()
             : base(ArenaBoundsSpec.Rect(CorridorCenter, CorridorHalfWidth, CorridorHalfLength))
         {
             RegisterComponents();
+        }
+
+        public override void ResetRun()
+        {
+            _seenBossAlive = false;
+            base.ResetRun();
+        }
+
+        public override bool IsEncounterComplete(in EncounterWorldView world)
+        {
+            var anyAlive = false;
+            for (var i = 0; i < world.Actors.Length; i++)
+            {
+                ref readonly var actor = ref world.Actors[i];
+                if (actor.DataId == 0x3EFCu && !actor.IsDead)
+                {
+                    anyAlive = true;
+                    break;
+                }
+            }
+
+            if (anyAlive)
+            {
+                _seenBossAlive = true;
+                return false;
+            }
+
+            return _seenBossAlive;
         }
 
         protected override void OnInitializeComponents() => RegisterComponents();
@@ -96,7 +126,6 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Endwalker/Variant/V2MountRokkon/V20ShishuChochin/V20ShishuChochin.cs
-            // TODO(BMR-CUSTOM): V20ShishuChochin: custom Raw.Update in 'V20ShishuChochinStates' (all-adds-dead end check; managed by MultiBossEncounterScript since IMechanicSink has no encounter-end signal)
             ActivatePersistentComponent(new LanternsComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33618u, HazardShape.Cone, 6f, 45f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         }

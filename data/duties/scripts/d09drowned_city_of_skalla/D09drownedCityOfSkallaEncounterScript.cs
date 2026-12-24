@@ -323,8 +323,7 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
         private void RegisterComponents()
         {
             // Source: Stormblood/Dungeon/D09DrownedCityOfSkalla/D092TheOldOne.cs
-            // TODO(BMR-CUSTOM): Invincibility: untranslated component 'InvincibleStatus' (SID 325; no invincible-target suppression in IMechanicSink)
-            // TODO(BMR-CUSTOM): Shatterstone: duty action execution (ClassShared.AID.Shatterstone) cannot be triggered via IMechanicSink; positioning goal is implemented below.
+            ActivatePersistentComponent(new InvincibleStatusComponent(this, 325u));
             ActivatePersistentComponent(new ShatterstoneComponent(this));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1FADu], priority: 10));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 9817u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -394,6 +393,23 @@ public sealed class D09drownedCityOfSkallaEncounterScript : MultiBossEncounterSc
                     EndSec = world.NowSec + 1.0f,
                     IsMandatory = isTransformed
                 });
+
+                if (isTransformed && Vector2.Distance(world.Player.PosXZ, optimalPos) <= 3.0f)
+                {
+                    sink.SubmitAffordance(new AffordanceSpec
+                    {
+                        Id = 0x0921u,
+                        TriggerKind = AffordanceTriggerKind.DutyAction,
+                        ForceExecute = true,
+                        DutyActionSlot = 0,
+                        DutyActionId = 9823u,
+                        TriggerXZ = optimalPos,
+                        TriggerRadiusYalms = 3.5f,
+                        LandingXZ = closestSub.PosXZ,
+                        ValidFromSec = world.NowSec,
+                        ValidUntilSec = world.NowSec + 2.0f
+                    });
+                }
             }
         }
     }

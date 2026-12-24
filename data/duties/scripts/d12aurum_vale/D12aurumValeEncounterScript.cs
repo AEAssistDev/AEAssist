@@ -37,7 +37,6 @@ public sealed class D12aurumValeEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D12AurumVale/D121Locksmith.cs
-            // TODO(BMR-CUSTOM): MorbolFruit: InteractWithTarget (IMechanicSink exposes goal/hint only, no direct interact verb)
             ActivatePersistentComponent(new MorbolFruitComponent(this, 302u, FruitDataIds, "eat_morbol_fruit_goldlung"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 45741u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
@@ -86,7 +85,6 @@ public sealed class D12aurumValeEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D12AurumVale/D123MisersMistress.cs
-            // TODO(BMR-CUSTOM): MorbolFruit: InteractWithTarget (IMechanicSink exposes goal/hint only, no direct interact verb)
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x4B10u, 0x4B0Fu], priority: 1, reasonCode: "aurum_vale_adds"));
             ActivatePersistentComponent(new MorbolFruitComponent(this, 303u, FruitDataIds, "eat_morbol_fruit_burrs"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 45996u, HazardShape.Cone, 15.85f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -122,6 +120,7 @@ public sealed class D12aurumValeEncounterScript : MultiBossEncounterScript
 
             var closestFound = false;
             var closestId = 0UL;
+            var closestDataId = 0u;
             var closestPos = Vector2.Zero;
             var closestDistSq = float.MaxValue;
             var playerPos = world.Player.PosXZ;
@@ -148,6 +147,7 @@ public sealed class D12aurumValeEncounterScript : MultiBossEncounterScript
                 {
                     closestDistSq = distSq;
                     closestId = actor.EntityId;
+                    closestDataId = actor.DataId;
                     closestPos = actor.PosXZ;
                     closestFound = true;
                 }
@@ -166,6 +166,20 @@ public sealed class D12aurumValeEncounterScript : MultiBossEncounterScript
                 return;
 
             var endSec = world.NowSec + MathF.Max(1f, remainingSec);
+            sink.SubmitAffordance(new AffordanceSpec
+            {
+                Id = 0x12F0u ^ (uint)(closestId & 0xFFFFUL),
+                TriggerKind = AffordanceTriggerKind.InteractActor,
+                ForceExecute = true,
+                TargetEntityId = closestId,
+                TargetDataId = closestDataId,
+                TriggerXZ = closestPos,
+                TriggerRadiusYalms = 2.5f,
+                IsOneShotConsumable = true,
+                ValidFromSec = world.NowSec,
+                ValidUntilSec = endSec
+            });
+
             sink.SubmitGoal(new GoalHintSpec
             {
                 Kind = GoalHintKind.SoakDisk,

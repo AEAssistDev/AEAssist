@@ -17,17 +17,47 @@ public sealed class D08akadaemiaAnyderEncounterScript : MultiBossEncounterScript
 
     public D08akadaemiaAnyderEncounterScript()
     {
-        RegisterBoss(new D081CladoselacheModule(), [0x27ABu]);
+        RegisterBoss(new D081CladoselacheModule(), [0x27ABu, 0x27ACu]);
         RegisterBoss(new D082MorbolMarquisModule(), [0x249Eu]);
         RegisterBoss(new D083QuetzalcoatlModule(), [0x28DAu]);
     }
 
     private sealed class D081CladoselacheModule : EncounterModule
     {
+        private bool _seenBossAlive;
+
         public D081CladoselacheModule()
             : base(ArenaBoundsSpec.Circle(new Vector2(-305f, 211.5f), 19.47f))
         {
             RegisterComponents();
+        }
+
+        public override void ResetRun()
+        {
+            _seenBossAlive = false;
+            base.ResetRun();
+        }
+
+        public override bool IsEncounterComplete(in EncounterWorldView world)
+        {
+            var anyAlive = false;
+            for (var i = 0; i < world.Actors.Length; i++)
+            {
+                ref readonly var actor = ref world.Actors[i];
+                if ((actor.DataId == 0x27ABu || actor.DataId == 0x27ACu) && !actor.IsDead)
+                {
+                    anyAlive = true;
+                    break;
+                }
+            }
+
+            if (anyAlive)
+            {
+                _seenBossAlive = true;
+                return false;
+            }
+
+            return _seenBossAlive;
         }
 
         protected override void OnInitializeComponents() => RegisterComponents();
@@ -35,7 +65,6 @@ public sealed class D08akadaemiaAnyderEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Shadowbringers/Dungeon/D08AkadaemiaAnyder/D081Cladoselache.cs
-            // TODO(BMR-CUSTOM): D081Cladoselache: custom Raw.Update in 'D081CladoselacheStates' (dual-boss death termination has no signal in IMechanicSink; managed by host MultiBossEncounterScript)
             ActivatePersistentComponent(new VoidzoneComponent(this, 8f, entityDataId: 2003103u, dropActionId: 0u));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 15877u, 8f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 15880u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
