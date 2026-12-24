@@ -24,8 +24,17 @@ public sealed class D01holminsterEncounterScript : MultiBossEncounterScript
 
     private sealed class D011ForgivenDissonanceModule : EncounterModule
     {
+        private static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.CustomMultiDiff(
+            new Vector2(-15f, 240f),
+            19.5f,
+            0f,
+            [
+                ArenaCutout.Rect(new Vector2(-15f, 259.689f), 20f, 1.062f),
+                ArenaCutout.Rect(new Vector2(-15f, 220.127f), 20f, 1.062f),
+            ]);
+
         public D011ForgivenDissonanceModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(DefaultArena)
         {
             RegisterComponents();
         }

@@ -24,8 +24,14 @@ public sealed class DW1d41043EncounterScript : MultiBossEncounterScript
 
     private sealed class D131BlackEftModule : EncounterModule
     {
+        private static readonly Vector2[] ArenaVertices =
+        [
+            new(-10.46f, -65.92f), new(-5.86f, -72.30f), new(26.50f, -72.76f), new(32.19f, -67.16f),
+            new(41.47f, -13.70f), new(25.56f, -2.18f), new(6.62f, -0.76f), new(0.05f, -6.12f),
+        ];
+
         public D131BlackEftModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.ConvexPolygon(ArenaVertices))
         {
             RegisterComponents();
         }
@@ -35,11 +41,66 @@ public sealed class DW1d41043EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D13CastrumMeridianum/D131BlackEft.cs
+            ActivatePersistentComponent(new IncendiarySupportComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 28775u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 28773u, HazardShape.Rect, 50f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29268u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            ]));
+        }
+
+        private sealed class IncendiarySupportComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            private const uint VisualActionId = 29268u;
+            private const uint HitActionId = 29269u;
+
+            private float _hitAtSec;
+            private ulong _sourceEntityId;
+
+            public override void Reset()
+            {
+                _hitAtSec = 0f;
+                _sourceEntityId = 0UL;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(VisualActionId);
+                sink.RegisterOwnedActionId(HitActionId);
+            }
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != VisualActionId)
+                    return;
+                _sourceEntityId = caster.EntityId;
+                _hitAtSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 3f) + 1f;
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == HitActionId)
+                    Reset();
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_hitAtSec > 0f && world.NowSec > _hitAtSec + 2.5f)
+                    Reset();
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (_hitAtSec <= 0f)
+                    return;
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = CombatHintKind.Raidwide,
+                    SourceEntityId = _sourceEntityId,
+                    TargetPartyMask = PartyBitMask.All8,
+                    ActionOrStatusId = HitActionId,
+                    TriggerAtSec = _hitAtSec,
+                    Severity = 3,
+                    HintCode = "incendiary_support"
+                });
+            }
         }
     }
 

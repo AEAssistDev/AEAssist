@@ -47,8 +47,18 @@ public sealed class DW1d11038EncounterScript : MultiBossEncounterScript
 
     private sealed class D031KottosModule : EncounterModule
     {
+        private static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.CustomMultiDiff(
+            new Vector2(43f, -89.8f),
+            14.75f,
+            0f,
+            [
+                ArenaCutout.Rect(new Vector2(42.9f, -105.9f), 20f, 2f),
+                ArenaCutout.Circle(new Vector2(39.5f, -74.4f), 1.5f),
+                ArenaCutout.Circle(new Vector2(47.5f, -74.4f), 1.8f),
+            ]);
+
         public D031KottosModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(DefaultArena)
         {
             RegisterComponents();
         }
@@ -69,8 +79,17 @@ public sealed class DW1d11038EncounterScript : MultiBossEncounterScript
 
     private sealed class D032IchorousIreModule : EncounterModule
     {
+        private static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.CustomMultiDiff(
+            new Vector2(27f, 114f),
+            19.5f,
+            0f,
+            [
+                ArenaCutout.Rect(new Vector2(37.5f, 95f), 20f, 2.4f, -25f * (MathF.PI / 180f)),
+                ArenaCutout.Rect(new Vector2(6f, 112f), 20f, 1.75f, -270f * (MathF.PI / 180f)),
+            ]);
+
         public D032IchorousIreModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(DefaultArena)
         {
             RegisterComponents();
         }

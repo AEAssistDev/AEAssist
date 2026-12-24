@@ -25,8 +25,14 @@ public sealed class D01sastashaEncounterScript : MultiBossEncounterScript
 
     private sealed class D011ChopperModule : EncounterModule
     {
+        private static readonly Vector2[] ArenaVertices =
+        [
+            new(56.70f, -60.70f), new(64.20f, -64.10f), new(91.50f, -67.70f), new(101.70f, -54.50f),
+            new(95.70f, -35.90f), new(84.20f, -28.90f), new(69.10f, -29.00f), new(59.20f, -38.30f),
+        ];
+
         public D011ChopperModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.ConvexPolygon(ArenaVertices))
         {
             RegisterComponents();
         }
@@ -42,8 +48,14 @@ public sealed class D01sastashaEncounterScript : MultiBossEncounterScript
 
     private sealed class D013DennTheOrcatoothedModule : EncounterModule
     {
+        private static readonly Vector2[] ArenaVertices =
+        [
+            new(-360.06f, 279.52f), new(-280.86f, 279.22f), new(-280.39f, 335.85f), new(-284.98f, 357.52f),
+            new(-292.58f, 371.09f), new(-318.27f, 375.45f), new(-339.95f, 371.56f), new(-353.14f, 358.68f),
+        ];
+
         public D013DennTheOrcatoothedModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.ConvexPolygon(ArenaVertices))
         {
             RegisterComponents();
         }

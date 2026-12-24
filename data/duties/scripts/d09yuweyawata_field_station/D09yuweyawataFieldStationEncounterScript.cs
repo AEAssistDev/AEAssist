@@ -589,39 +589,61 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
         private sealed class LostHopeComponent : EncounterComponent
         {
             private const uint AidLostHope = 40645u;
-            private readonly MisdirectionComponent _inner;
+            private readonly MisdirectionComponent _misdir1;
+            private readonly MisdirectionComponent _misdir2;
+            private readonly MisdirectionComponent _misdir3;
+            private readonly MisdirectionComponent _misdir4;
             private readonly Vector2 _center;
             private bool _prepare;
 
             public LostHopeComponent(EncounterModule module, Vector2 center) : base(module)
             {
-                _inner = new MisdirectionComponent(module, AidLostHope);
+                _misdir1 = new MisdirectionComponent(module, 1422u);
+                _misdir2 = new MisdirectionComponent(module, 2936u);
+                _misdir3 = new MisdirectionComponent(module, 3694u);
+                _misdir4 = new MisdirectionComponent(module, 3909u);
                 _center = center;
             }
 
             public override void Reset()
             {
-                _inner.Reset();
+                _misdir1.Reset();
+                _misdir2.Reset();
+                _misdir3.Reset();
+                _misdir4.Reset();
                 _prepare = false;
             }
 
-            public override void RegisterOwnedIds(IMechanicSink sink) => _inner.RegisterOwnedIds(sink);
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(AidLostHope);
+                _misdir1.RegisterOwnedIds(sink);
+                _misdir2.RegisterOwnedIds(sink);
+                _misdir3.RegisterOwnedIds(sink);
+                _misdir4.RegisterOwnedIds(sink);
+            }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                _inner.OnCastStarted(in caster, in cast, nowSec);
                 if (cast.ActionId == AidLostHope)
                     _prepare = true;
             }
 
-            public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec) =>
-                _inner.OnCastFinished(in caster, in cast, nowSec);
+            public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                _misdir1.OnStatusGain(in actor, in status, nowSec);
+                _misdir2.OnStatusGain(in actor, in status, nowSec);
+                _misdir3.OnStatusGain(in actor, in status, nowSec);
+                _misdir4.OnStatusGain(in actor, in status, nowSec);
+            }
 
-            public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec) =>
-                _inner.OnStatusGain(in actor, in status, nowSec);
-
-            public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec) =>
-                _inner.OnStatusLose(in actor, in status, nowSec);
+            public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                _misdir1.OnStatusLose(in actor, in status, nowSec);
+                _misdir2.OnStatusLose(in actor, in status, nowSec);
+                _misdir3.OnStatusLose(in actor, in status, nowSec);
+                _misdir4.OnStatusLose(in actor, in status, nowSec);
+            }
 
             public override void OnMapEffect(in MapEffectEvent mapEffect)
             {
@@ -629,11 +651,12 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
                     _prepare = false;
             }
 
-            public override void Update(in EncounterWorldView world) => _inner.Update(in world);
-
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                _inner.Emit(in world, sink);
+                _misdir1.Emit(in world, sink);
+                _misdir2.Emit(in world, sink);
+                _misdir3.Emit(in world, sink);
+                _misdir4.Emit(in world, sink);
                 if (_prepare)
                 {
                     sink.SubmitGoal(new GoalHintSpec

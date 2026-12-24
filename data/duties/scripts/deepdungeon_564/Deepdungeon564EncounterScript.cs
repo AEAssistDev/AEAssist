@@ -15,8 +15,13 @@ public sealed class Deepdungeon564EncounterScript : EncounterModule, IEncounterS
     public string DutyKey => Key;
     public uint TerritoryId => MapTerritoryId;
 
+    private static readonly ArenaCutout[] DoorCutouts =
+    [
+        ArenaCutout.Rect(new Vector2(-300f, -250.954f), 20f, 1.25f),
+    ];
+
     public Deepdungeon564EncounterScript()
-        : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+        : base(ArenaBoundsSpec.CustomMultiDiff(new Vector2(-300f, -226f), 24.18f, 0f, DoorCutouts))
     {
         RegisterComponents();
     }

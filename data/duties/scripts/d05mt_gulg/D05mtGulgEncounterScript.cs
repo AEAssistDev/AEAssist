@@ -21,7 +21,7 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
         RegisterBoss(new D053ForgivenWhimsyModule(), [0x27CCu]);
         RegisterBoss(new D055ForgivenObscenityModule(), [0x27CEu]);
         RegisterBoss(new D052ForgivenApathyModule(), [0x28F0u]);
-        RegisterBoss(new D050ForgivenPrejudiceModule(), [0x28F2u]);
+        RegisterBoss(new D050ForgivenPrejudiceModule(), [0x28F2u, 0x28EEu, 0x28EFu, 0x28F1u]);
         RegisterBoss(new D054ForgivenRevelryModule(), [0x28F3u]);
     }
 
@@ -74,10 +74,8 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new ExegesisComponent(this));
             ActivatePersistentComponent(new JudgmentDayComponent(this));
             ActivatePersistentComponent(new PerfectContritionComponent(this));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 15627u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 15625u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
-            ]));
+            ActivatePersistentComponent(new DelayedCombatHintComponent(this, 15627u, 15628u, 0.5f, CombatHintKind.Raidwide, 3, "sacrament_of_penance"));
+            ActivatePersistentComponent(new DelayedCombatHintComponent(this, 15625u, 15626u, 0.5f, CombatHintKind.TankBuster, 4, "catechism"));
         }
 
         private sealed class PerfectContritionComponent(EncounterModule module) : EncounterComponent(module)
@@ -256,10 +254,8 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 15638u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 15640u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 15649u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 15636u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 15634u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
-            ]));
+            ActivatePersistentComponent(new DelayedCombatHintComponent(this, 15636u, 15637u, 0.8f, CombatHintKind.Raidwide, 3, "orison_fortissimo"));
+            ActivatePersistentComponent(new DelayedCombatHintComponent(this, 15634u, 15635u, 0.8f, CombatHintKind.TankBuster, 4, "sacrament_sforzando"));
         }
 
         private sealed class PenancePianissimoComponent(EncounterModule module) : EncounterComponent(module)
@@ -447,6 +443,71 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 16815u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
             ]));
+        }
+    }
+
+    private sealed class DelayedCombatHintComponent(
+        EncounterModule module,
+        uint castActionId,
+        uint hitActionId,
+        float delayAfterCastSec,
+        CombatHintKind kind,
+        byte severity,
+        string hintCode) : EncounterComponent(module)
+    {
+        private float _hitAtSec;
+        private ulong _sourceEntityId;
+        private ulong _targetEntityId;
+
+        public override void Reset()
+        {
+            _hitAtSec = 0f;
+            _sourceEntityId = 0UL;
+            _targetEntityId = 0UL;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(castActionId);
+            sink.RegisterOwnedActionId(hitActionId);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != castActionId)
+                return;
+            _sourceEntityId = caster.EntityId;
+            _targetEntityId = cast.TargetEntityId;
+            _hitAtSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f) + delayAfterCastSec;
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == hitActionId)
+                Reset();
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_hitAtSec > 0f && world.NowSec > _hitAtSec + 1.5f)
+                Reset();
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            if (_hitAtSec <= 0f)
+                return;
+            sink.SubmitCombatHint(new CombatHintSpec
+            {
+                Kind = kind,
+                SourceEntityId = _sourceEntityId,
+                TargetEntityId = _targetEntityId,
+                TargetPartyMask = PartyBitMask.All8,
+                ActionOrStatusId = hitActionId,
+                TriggerAtSec = _hitAtSec,
+                Severity = severity,
+                HintCode = hintCode
+            });
         }
     }
 

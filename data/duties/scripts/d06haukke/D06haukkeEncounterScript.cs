@@ -24,8 +24,14 @@ public sealed class D06haukkeEncounterScript : MultiBossEncounterScript
 
     private sealed class D063LadyAmandineModule : EncounterModule
     {
+        private static readonly Vector2[] ArenaVertices =
+        [
+            new(-22.30f, -10.50f), new(17.40f, -11.90f), new(20.50f, -3.40f), new(20.60f, 3.20f),
+            new(17.20f, 20.50f), new(8.10f, 23.40f), new(-13.10f, 23.40f), new(-20.80f, 19.20f),
+        ];
+
         public D063LadyAmandineModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.ConvexPolygon(ArenaVertices))
         {
             RegisterComponents();
         }
@@ -67,8 +73,16 @@ public sealed class D06haukkeEncounterScript : MultiBossEncounterScript
 
     private sealed class D062ManorStewardModule : EncounterModule
     {
+        private static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.CustomMultiDiff(
+            new Vector2(4.0f, 0f),
+            27.4f,
+            19.4f,
+            [
+                ArenaCutout.Rect(new Vector2(27.5f, -3.45f), 3.91f, 15.95f),
+            ]);
+
         public D062ManorStewardModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(DefaultArena)
         {
             RegisterComponents();
         }

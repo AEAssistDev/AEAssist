@@ -24,8 +24,14 @@ public sealed class DW1d21245EncounterScript : MultiBossEncounterScript
 
     private sealed class D041FiremaneModule : EncounterModule
     {
+        private static readonly Vector2[] ArenaVertices =
+        [
+            new(4.24f, 117.97f), new(8.04f, 108.80f), new(31.94f, 110.21f), new(51.14f, 127.53f),
+            new(55.04f, 140.77f), new(49.99f, 148.92f), new(33.76f, 155.83f), new(7.10f, 146.06f),
+        ];
+
         public D041FiremaneModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.ConvexPolygon(ArenaVertices))
         {
             RegisterComponents();
         }

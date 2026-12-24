@@ -25,7 +25,7 @@ public sealed class DD2d21065EncounterScript : MultiBossEncounterScript
     private sealed class D031RangdaModule : EncounterModule
     {
         public D031RangdaModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(334.75f, -202.76f), 25.69f))
         {
             RegisterComponents();
         }

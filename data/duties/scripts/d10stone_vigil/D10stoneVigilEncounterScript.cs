@@ -24,8 +24,25 @@ public sealed class D10stoneVigilEncounterScript : MultiBossEncounterScript
 
     private sealed class D101ChudoYudoModule : EncounterModule
     {
+        private const float Rad45 = MathF.PI * 0.25f;
+
+        private static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.CustomMultiDiff(
+            new Vector2(0f, 116f),
+            19.7f,
+            19.7f,
+            [
+                ArenaCutout.Rect(new Vector2(-20f, 136f), 3f, 3f, Rad45),
+                ArenaCutout.Rect(new Vector2(20f, 136f), 3f, 3f, Rad45),
+                ArenaCutout.Rect(new Vector2(-20f, 96f), 3f, 3f, Rad45),
+                ArenaCutout.Rect(new Vector2(20f, 96f), 3f, 3f, Rad45),
+                ArenaCutout.Rect(new Vector2(-4.1f, 99f), 0.5f, 4f),
+                ArenaCutout.Circle(new Vector2(-4.5f, 96f), 0.9f),
+                ArenaCutout.Rect(new Vector2(4.1f, 99f), 0.5f, 4f),
+                ArenaCutout.Circle(new Vector2(4.5f, 96f), 0.9f),
+            ]);
+
         public D101ChudoYudoModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(DefaultArena)
         {
             RegisterComponents();
         }

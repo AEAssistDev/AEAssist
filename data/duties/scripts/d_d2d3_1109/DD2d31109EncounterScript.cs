@@ -93,7 +93,7 @@ public sealed class DD2d31109EncounterScript : MultiBossEncounterScript
     private sealed class D052ByblosModule : EncounterModule
     {
         public D052ByblosModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(177.78f, 27.11f), 24.18f))
         {
             RegisterComponents();
         }

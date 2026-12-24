@@ -217,8 +217,18 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
 
     private sealed class D042SerGrinnauxModule : EncounterModule
     {
+        private static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.CustomMultiDiff(
+            new Vector2(0f, 72f),
+            19.7f,
+            0f,
+            [
+                ArenaCutout.Rect(new Vector2(19.5f, 72f), 1.75f, 7.75f),
+                ArenaCutout.Rect(new Vector2(0f, 51f), 7.75f, 2f),
+                ArenaCutout.Rect(new Vector2(-20.8f, 72f), 1.75f, 5f),
+            ]);
+
         public D042SerGrinnauxModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(DefaultArena)
         {
             RegisterComponents();
         }
