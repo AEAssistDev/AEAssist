@@ -18,6 +18,7 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
 
     private readonly HybridAvoidanceSolver _solver = new();
     private readonly SolverWorkspace _workspace = new();
+    private readonly MacroTransitionWorkspace _macroWorkspace = new();
     private readonly IComputeClock _clock;
     private readonly HazardPrimitive[] _lookaheadHazards = new HazardPrimitive[TacticalInputSlot.MaxHazards + TacticalInputSlot.MaxFutureHazards];
     private readonly HazardPrimitive[] _stageHazards = new HazardPrimitive[TacticalInputSlot.MaxHazards + TacticalInputSlot.MaxFutureHazards];
@@ -74,9 +75,51 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
 
         var player = input.ToSolverPlayerState(useExtrapolatedPosition: true);
         var hazards = input.Hazards.AsSpan(0, Math.Clamp(input.HazardCount, 0, TacticalInputSlot.MaxHazards));
-        var domain = input.ArenaSummary.HasCorridorPatch && input.CorridorPatch.HasAnchor
-            ? new WalkableDomain(input.ArenaSummary.Arena, input.CorridorPatch)
-            : WalkableDomain.FromArena(input.ArenaSummary.Arena);
+
+        // 严格 0 ns / 0 B 旁路：单岛、无交互物、无状态条件危险且目标无岛屿/状态约束时直接走原微层管线。
+        var hasStateConditionedHazards = false;
+        for (var i = 0; i < hazards.Length; i++)
+        {
+            if (hazards[i].StateCondition.HasAnyCondition)
+            {
+                hasStateConditionedHazards = true;
+                break;
+            }
+        }
+        var bypassMacro = input.PlatformIslandCount <= 1
+            && input.AffordanceCount == 0
+            && !hasStateConditionedHazards
+            && !input.Goal.HasIslandOrStateRequirement;
+
+        WalkableDomain domain;
+        var currentIslandId = input.TraversalState.CurrentIslandId;
+        var currentElevationY = input.TraversalState.ElevationY;
+        var hasMatchedIsland = false;
+        PlatformIslandSpec matchedIsland = default;
+
+        if (bypassMacro && input.PlatformIslandCount == 0)
+        {
+            domain = input.ArenaSummary.HasCorridorPatch && input.CorridorPatch.HasAnchor
+                ? new WalkableDomain(input.ArenaSummary.Arena, input.CorridorPatch)
+                : WalkableDomain.FromArena(input.ArenaSummary.Arena);
+        }
+        else
+        {
+            currentIslandId = TacticalTransitionPlanner.ResolveCurrentIsland(
+                input,
+                player.Position,
+                out domain,
+                out currentElevationY,
+                out hasMatchedIsland,
+                out matchedIsland);
+            if (currentIslandId != player.TraversalState.CurrentIslandId)
+            {
+                var updatedState = player.TraversalState;
+                updatedState.CurrentIslandId = currentIslandId;
+                updatedState.ElevationY = currentElevationY;
+                player = player with { TraversalState = updatedState };
+            }
+        }
 
         ReadOnlySpan<BranchSafeRegion> branches = input.BranchRegions;
         var res = _solver.Solve(
@@ -100,6 +143,51 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
             output.WasPreempted = true;
             output.IsValid = false;
             return;
+        }
+
+        output.HasActiveTransitionAction = false;
+        output.ActiveTransitionSegment = default;
+
+        if (!bypassMacro && input.AffordanceCount > 0)
+        {
+            var islandUnwalkableOrCollapsing = hasMatchedIsland
+                && (!matchedIsland.IsWalkableNow
+                    || !matchedIsland.IsWalkableAt(startSec + MathF.Max(input.SolverConfig.L0HorizonSafeSec, 2.0f)));
+            var goalViolatesNonPlanar = !input.Goal.IsStateAndIslandSatisfied(currentIslandId, player.TraversalState.ActiveMask);
+            var curTraversal = player.TraversalState;
+            var expiringImmunity = TacticalTransitionPlanner.HasExpiringImmunityThreat(
+                hazards,
+                currentIslandId,
+                in curTraversal,
+                startSec,
+                startSec + MathF.Max(input.SolverConfig.L0HorizonSafeSec, 6.0f));
+
+            if (res.Tier == SolveTier.Unavoidable
+                || goalViolatesNonPlanar
+                || islandUnwalkableOrCollapsing
+                || expiringImmunity)
+            {
+                output.StillnessWindow = input.StillnessWindow;
+                output.ForbiddenArcCount = Math.Clamp(input.ForbiddenArcCount, 0, CommittedTrajectoryPlan.MaxForbiddenArcs);
+                if (output.ForbiddenArcCount > 0)
+                    Array.Copy(input.ForbiddenArcs, output.ForbiddenArcs, output.ForbiddenArcCount);
+
+                if (TacticalTransitionPlanner.TryPlan(
+                    _macroWorkspace,
+                    _solver,
+                    _workspace,
+                    input,
+                    hazards,
+                    in player,
+                    currentIslandId,
+                    currentElevationY,
+                    startSec,
+                    output,
+                    ref cancel))
+                {
+                    return;
+                }
+            }
         }
 
         output.Tier = res.Tier;

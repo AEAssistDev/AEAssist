@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createGitHubClient, syncIssueStatusLabels } from './issue-status-labels.mjs'
 
-const GITHUB_API_VERSION = '2022-11-28'
-const USER_AGENT = 'aeassist-issue-assign'
+export { createGitHubClient }
 
 /**
  * 解析 Issue 评论里的自助认领命令。
@@ -26,57 +26,6 @@ export function parseIssueCommand(body) {
   return null
 }
 
-/**
- * 创建轻量 GitHub REST API 客户端（零第三方依赖）。
- */
-export function createGitHubClient({
-  token,
-  apiBaseUrl = 'https://api.github.com',
-  owner,
-  repo,
-  fetchImpl = fetch,
-}) {
-  if (!token) throw new Error('Missing GITHUB_TOKEN.')
-  if (!owner || !repo) throw new Error(`Invalid repository owner/repo: "${owner}/${repo}".`)
-
-  const base = apiBaseUrl.replace(/\/+$/, '')
-  const repoPrefix = `${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
-
-  async function request(method, url, body) {
-    const headers = {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token}`,
-      'X-GitHub-Api-Version': GITHUB_API_VERSION,
-      'User-Agent': USER_AGENT,
-    }
-    const init = { method, headers }
-    if (body !== undefined) {
-      headers['Content-Type'] = 'application/json'
-      init.body = JSON.stringify(body)
-    }
-
-    const res = await fetchImpl(url, init)
-    const text = await res.text()
-    if (!res.ok) {
-      const snippet = text.length > 300 ? `${text.slice(0, 300)}...` : text
-      throw new Error(`GitHub API ${method} ${url} failed with HTTP ${res.status}: ${snippet}`)
-    }
-    return text ? JSON.parse(text) : null
-  }
-
-  return {
-    getIssue: issueNumber => request('GET', `${repoPrefix}/issues/${issueNumber}`),
-    addAssignees: (issueNumber, assignees) =>
-      request('POST', `${repoPrefix}/issues/${issueNumber}/assignees`, { assignees }),
-    removeAssignees: (issueNumber, assignees) =>
-      request('DELETE', `${repoPrefix}/issues/${issueNumber}/assignees`, { assignees }),
-    createComment: (issueNumber, body) =>
-      request('POST', `${repoPrefix}/issues/${issueNumber}/comments`, { body }),
-    createCommentReaction: (commentId, content) =>
-      request('POST', `${repoPrefix}/issues/comments/${commentId}/reactions`, { content }),
-  }
-}
-
 function formatMentions(logins) {
   return logins.map(login => `@${login}`).join('、')
 }
@@ -85,7 +34,12 @@ function formatMentions(logins) {
  * 处理 GitHub `issue_comment.created` 事件 payload。
  * 为避免并发认领竞态，命中有效命令后一律实时调用 `getIssue` 读取最新负责人与开关状态。
  */
-export async function handleIssueCommentEvent(payload, client, logger = console) {
+export async function handleIssueCommentEvent(
+  payload,
+  client,
+  logger = console,
+  { repoFullName = '' } = {},
+) {
   const issuePayload = payload?.issue
   const commentPayload = payload?.comment
   if (!issuePayload || !commentPayload) {
@@ -120,6 +74,15 @@ export async function handleIssueCommentEvent(payload, client, logger = console)
       await client.createCommentReaction(commentPayload.id, content)
     } catch (err) {
       logger.warn?.(`Failed to add reaction "${content}" on comment ${commentPayload.id}: ${err?.message ?? err}`)
+    }
+  }
+
+  async function trySyncLabels() {
+    if (typeof client.addLabels !== 'function' || typeof client.removeLabel !== 'function') return
+    try {
+      await syncIssueStatusLabels(issueNumber, client, { repoFullName, logger })
+    } catch (err) {
+      logger.warn?.(`Failed to sync status labels on issue ${issueNumber}: ${err?.message ?? err}`)
     }
   }
 
@@ -169,6 +132,7 @@ export async function handleIssueCommentEvent(payload, client, logger = console)
       return { action: 'assign_failed', assignee: actor }
     }
 
+    await trySyncLabels()
     await tryReact('rocket')
     await client.createComment(
       issueNumber,
@@ -184,6 +148,7 @@ export async function handleIssueCommentEvent(payload, client, logger = console)
   }
   if (matchedSelf) {
     await client.removeAssignees(issueNumber, [matchedSelf])
+    await trySyncLabels()
     await tryReact('+1')
     await client.createComment(
       issueNumber,
@@ -218,7 +183,7 @@ export async function main(env = process.env, logger = console) {
 
   const payload = JSON.parse(fs.readFileSync(eventPath, 'utf8'))
   const client = createGitHubClient({ token, apiBaseUrl, owner, repo })
-  const result = await handleIssueCommentEvent(payload, client, logger)
+  const result = await handleIssueCommentEvent(payload, client, logger, { repoFullName: repository })
   logger.log?.(`issue-assign result: ${JSON.stringify(result)}`)
   return result
 }

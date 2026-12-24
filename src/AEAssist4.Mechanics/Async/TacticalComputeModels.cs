@@ -29,7 +29,17 @@ public enum TrajectoryMoveMode : byte
     /// <summary>强制移动锁向。</summary>
     ForcedMarch = 4,
     /// <summary>击退/吸引强制位移段。</summary>
-    Knockback = 5
+    Knockback = 5,
+    /// <summary>弹跳垫空中跃迁段。</summary>
+    JumpPad = 6,
+    /// <summary>传送门跨岛瞬移段。</summary>
+    Portal = 7,
+    /// <summary>场景物件/NPC 交互触发段。</summary>
+    Interact = 8,
+    /// <summary>副本特殊技能释放触发段。</summary>
+    DutyAction = 9,
+    /// <summary>走入状态区域（浮空/下沉/解除状态等）触发段。</summary>
+    StateZone = 10
 }
 
 /// <summary>轨迹段语义与可视化标志位。</summary>
@@ -45,7 +55,67 @@ public enum TrajectorySegmentFlags : byte
     /// <summary>无可行解时的应急逃生段。</summary>
     IsUnavoidableFallback = 1 << 2,
     /// <summary>本阶段终点段（绘制安全点圆环）。</summary>
-    IsTerminalOfStage = 1 << 3
+    IsTerminalOfStage = 1 << 3,
+    /// <summary>触发定向/径向弹跳垫前须锁定朝向。</summary>
+    RequiresFacingLockForTrigger = 1 << 4,
+    /// <summary>本段动作为主动解除/退出遍历状态（如落地取消浮空以规避对空技能）。</summary>
+    IsStateDropAction = 1 << 5
+}
+
+/// <summary>非平面过渡动作的语义提示标签（供执行器与 3D/2D 场景引导渲染共用）。</summary>
+public enum TraversalActionTag : byte
+{
+    /// <summary>无特殊过渡动作。</summary>
+    None = 0,
+    /// <summary>弹跳垫跃迁。</summary>
+    Jump = 1,
+    /// <summary>传送门跨岛。</summary>
+    Portal = 2,
+    /// <summary>交互场景物体或 NPC。</summary>
+    Interact = 3,
+    /// <summary>进入浮空状态。</summary>
+    EnterLevitate = 4,
+    /// <summary>退出/解除浮空状态。</summary>
+    ExitLevitate = 5,
+    /// <summary>进入潜伏/下沉状态。</summary>
+    EnterSubmerge = 6,
+    /// <summary>退出潜伏/下沉状态。</summary>
+    ExitSubmerge = 7,
+    /// <summary>通用副本特殊技能触发。</summary>
+    DutyAction = 8
+}
+
+/// <summary>轨迹段携带的非平面过渡动作元数据（零分配纯值类型）。</summary>
+public readonly struct TrajectoryActionMeta
+{
+    /// <summary>语义提示标签。</summary>
+    public TraversalActionTag Tag { get; init; }
+    /// <summary>对应交互物稳定 ID。</summary>
+    public uint AffordanceId { get; init; }
+    /// <summary>交互目标实体 ObjectId。</summary>
+    public ulong TargetEntityId { get; init; }
+    /// <summary>交互目标实体 DataId。</summary>
+    public uint TargetDataId { get; init; }
+    /// <summary>副本特殊技能 0-based 槽位（0 = 特殊技能 1，1 = 特殊技能 2）。</summary>
+    public byte DutyActionSlot { get; init; }
+    /// <summary>副本特殊技能 ActionId。</summary>
+    public uint DutyActionId { get; init; }
+    /// <summary>起点平台岛屿 ID。</summary>
+    public byte FromIslandId { get; init; }
+    /// <summary>终点平台岛屿 ID。</summary>
+    public byte ToIslandId { get; init; }
+    /// <summary>动作完成后的期望遍历状态位掩码。</summary>
+    public TraversalStateMask ExpectedStateAfter { get; init; }
+    /// <summary>动作对遍历状态执行的操作类型。</summary>
+    public AffordanceStateOp StateOp { get; init; }
+    /// <summary>触发有效半径（雅尔姆）。</summary>
+    public float TriggerRadiusYalms { get; init; }
+    /// <summary>最早允许触发的绝对时刻（秒）。</summary>
+    public float EarliestTriggerSec { get; init; }
+    /// <summary>空中飞行/传送耗时秒数。</summary>
+    public float FlightDurationSec { get; init; }
+    /// <summary>动作触发僵直/锁定秒数。</summary>
+    public float ActionLockoutSec { get; init; }
 }
 
 /// <summary>特殊机制即时护栏标记位。</summary>
@@ -79,6 +149,13 @@ public enum TacticalSpecialModeFlags : ushort
 /// <summary>单个时间参数化轨迹段。</summary>
 public readonly struct TrajectorySegment
 {
+    /// <summary>构造轨迹段并将起止高度默认置为 <see cref="float.NaN"/>（未显式提供高度时由渲染层回退至玩家当前 Y）。</summary>
+    public TrajectorySegment()
+    {
+        StartY = float.NaN;
+        EndY = float.NaN;
+    }
+
     /// <summary>起点 XZ。</summary>
     public Vector2 StartXZ { get; init; }
     /// <summary>终点 XZ。</summary>
@@ -103,6 +180,22 @@ public readonly struct TrajectorySegment
     public float SlackSec { get; init; }
     /// <summary>轨迹段语义与可视化标志位。</summary>
     public TrajectorySegmentFlags Flags { get; init; }
+    /// <summary>起点高度 Y（雅尔姆；<see cref="float.NaN"/> 表示回退至玩家当前高度）。</summary>
+    public float StartY { get; init; }
+    /// <summary>终点高度 Y（雅尔姆；<see cref="float.NaN"/> 表示回退至玩家当前高度）。</summary>
+    public float EndY { get; init; }
+    /// <summary>弹跳抛物线额外弧顶抬升高度（雅尔姆；0 表示自动估算）。</summary>
+    public float ArcApexLiftY { get; init; }
+    /// <summary>非平面过渡动作元数据（常规步行/等待段为默认空值）。</summary>
+    public TrajectoryActionMeta ActionMeta { get; init; }
+
+    /// <summary>判断本段是否为非平面过渡动作段（弹跳/传送/交互/特殊技能/状态区域）。</summary>
+    public bool IsTransitionAction =>
+        MoveMode is TrajectoryMoveMode.JumpPad
+            or TrajectoryMoveMode.Portal
+            or TrajectoryMoveMode.Interact
+            or TrajectoryMoveMode.DutyAction
+            or TrajectoryMoveMode.StateZone;
 }
 
 /// <summary>队友瞬时位姿与速度快照。</summary>
@@ -198,6 +291,8 @@ public readonly struct TrajectorySample
     public int ActiveSegmentIndex { get; init; }
     /// <summary>是否已完成。</summary>
     public bool IsCompleted { get; init; }
+    /// <summary>当前命中的非平面过渡动作元数据。</summary>
+    public TrajectoryActionMeta ActionMeta { get; init; }
 }
 
 /// <summary>随机多分支机制（S2）的单个分支安全区描述（零分配纯值类型）。</summary>
@@ -275,6 +370,10 @@ public sealed class TacticalInputSlot
     public const int MaxForbiddenArcs = 8;
     /// <summary>最大随机分支安全区数。</summary>
     public const int MaxBranches = 8;
+    /// <summary>最大离散平台岛屿数。</summary>
+    public const int MaxPlatformIslands = 12;
+    /// <summary>最大并发非平面交互物数。</summary>
+    public const int MaxAffordances = 16;
 
     /// <summary>战斗/阶段纪元号。</summary>
     public ulong Epoch;
@@ -380,9 +479,19 @@ public sealed class TacticalInputSlot
     public Vector2 CommittedEmergencyTargetXZ;
     /// <summary>外部权威已承诺应急逃生目标时间戳（秒）。</summary>
     public float CommittedEmergencyTimestampSec;
+    /// <summary>离散平台岛屿缓冲（多岛/多层拓扑）。</summary>
+    public readonly PlatformIslandSpec[] PlatformIslands = new PlatformIslandSpec[MaxPlatformIslands];
+    /// <summary>有效平台岛屿数。</summary>
+    public int PlatformIslandCount;
+    /// <summary>非平面遍历/状态切换交互物缓冲。</summary>
+    public readonly AffordanceSpec[] Affordances = new AffordanceSpec[MaxAffordances];
+    /// <summary>有效交互物数。</summary>
+    public int AffordanceCount;
+    /// <summary>玩家当前非平面遍历状态、所在岛屿、高度及特殊技能快照。</summary>
+    public TraversalStateSnapshot TraversalState;
 
     /// <summary>
-    /// 计算顺序无关的拓扑/危险/场地/目标/禁止弧/静止窗/队友存活边沿指纹（零堆分配）。
+    /// 计算顺序无关的拓扑/危险/场地/目标/禁止弧/静止窗/队友存活/多岛可通行性与交互物边沿指纹（零堆分配）。
     /// 不包含逐帧漂移的 <c>EndSec</c> 与未赋值前可能不同的 <c>Epoch</c>，
     /// 供 <see cref="AsyncTacticalComputeHost"/> 判断是否发生真实拓扑边沿变化。
     /// </summary>
@@ -478,6 +587,40 @@ public sealed class TacticalInputSlot
         h = (h ^ ActiveBranchMask) * prime;
         h = (h ^ ResolvedBranchId) * prime;
 
+        // 8. 多岛可通行性、当前遍历状态与非平面交互物（顺序无关归约）。
+        var islandCount = Math.Clamp(PlatformIslandCount, 0, MaxPlatformIslands);
+        var islandWalkableMask = 0UL;
+        var islandIdXor = 0UL;
+        for (var i = 0; i < islandCount; i++)
+        {
+            ref readonly var isl = ref PlatformIslands[i];
+            if (isl.IsWalkableNow)
+                islandWalkableMask |= 1UL << (isl.IslandId & 63);
+            islandIdXor ^= Mix64(isl.IslandId + 1UL);
+        }
+        h = (h ^ ((ulong)islandCount << 32 | islandWalkableMask)) * prime;
+        h = (h ^ islandIdXor) * prime;
+        h = (h ^ TraversalState.CurrentIslandIdPlusOne) * prime;
+        h = (h ^ (ulong)TraversalState.ActiveMask) * prime;
+
+        var affCount = Math.Clamp(AffordanceCount, 0, MaxAffordances);
+        h = (h ^ (ulong)affCount) * prime;
+        var affSum = 0UL;
+        var affXor = 0UL;
+        for (var i = 0; i < affCount; i++)
+        {
+            ref readonly var aff = ref Affordances[i];
+            var item = basis;
+            item = (item ^ aff.Id) * prime;
+            item = (item ^ (((ulong)aff.TriggerKind << 24) | ((ulong)aff.StateOp << 16) | ((ulong)aff.FromIslandId << 8) | aff.ToIslandId)) * prime;
+            item = (item ^ PackQuantized2(aff.TriggerXZ.X, aff.TriggerXZ.Y, 2f)) * prime;
+            var mixed = Mix64(item);
+            affSum = unchecked(affSum + mixed);
+            affXor ^= Mix64(mixed ^ 0x9E3779B97F4A7C15UL);
+        }
+        h = (h ^ affSum) * prime;
+        h = (h ^ affXor) * prime;
+
         return h == 0UL ? 1UL : h;
     }
 
@@ -516,6 +659,7 @@ public sealed class TacticalInputSlot
         BranchRegions = default; ActiveBranchMask = 0; ResolvedBranchId = 0;
         HasCommittedTarget = false; CommittedTargetXZ = Vector2.Zero; CommittedTargetTimestampSec = 0f;
         HasCommittedEmergencyTarget = false; CommittedEmergencyTargetXZ = Vector2.Zero; CommittedEmergencyTimestampSec = 0f;
+        PlatformIslandCount = 0; AffordanceCount = 0; TraversalState = default;
     }
 
     /// <summary>转换为单帧 <see cref="SolverPlayerState"/>。</summary>
@@ -531,7 +675,8 @@ public sealed class TacticalInputSlot
         ActiveLeyLinesCenterXZ = ActiveLeyLinesCenterXZ,
         CurrentCastTotalSec = CurrentCastTotalSec,
         NextCastDurationSec = NextCastDurationSec,
-        StopFlushMarginSec = StopFlushMarginSec
+        StopFlushMarginSec = StopFlushMarginSec,
+        TraversalState = TraversalState
     };
 }
 
@@ -645,6 +790,10 @@ public sealed class CommittedTrajectoryPlan
     public bool WasPreempted;
     /// <summary>是否有效。</summary>
     public bool IsValid;
+    /// <summary>当前可执行阶段是否包含活跃非平面过渡动作（弹跳/传送/交互/特殊技能/状态区域）。</summary>
+    public bool HasActiveTransitionAction;
+    /// <summary>当前可执行阶段的首个非平面过渡动作段（仅 <see cref="HasActiveTransitionAction"/> 为 true 时有效）。</summary>
+    public TrajectorySegment ActiveTransitionSegment;
 
     /// <summary>获取当前可执行阶段（Stage 0，排除后续虚线前瞻段）的轨迹段数量。</summary>
     public int GetStage0SegmentCount()
@@ -701,6 +850,7 @@ public sealed class CommittedTrajectoryPlan
         StillnessWindow = default; Tier = SolveTier.None; WantAntiKnockback = false; WantSprint = false;
         MustInterruptCast = false; SolvedAtSec = 0f; CommitAtSec = 0f; Epoch = 0; Generation = 0;
         InputSampledAtMs = 0; SolveDurationMicroseconds = 0; WasPreempted = false; IsValid = false;
+        HasActiveTransitionAction = false; ActiveTransitionSegment = default;
     }
 
     /// <summary>原地深拷贝。</summary>
@@ -742,6 +892,8 @@ public sealed class CommittedTrajectoryPlan
         MustInterruptCast = source.MustInterruptCast; SolvedAtSec = source.SolvedAtSec; CommitAtSec = source.CommitAtSec;
         Epoch = source.Epoch; Generation = source.Generation; InputSampledAtMs = source.InputSampledAtMs;
         SolveDurationMicroseconds = source.SolveDurationMicroseconds; WasPreempted = source.WasPreempted; IsValid = source.IsValid;
+        HasActiveTransitionAction = source.HasActiveTransitionAction;
+        ActiveTransitionSegment = source.ActiveTransitionSegment;
     }
 
     /// <summary>O(1) 插值采样（仅评估当前可执行阶段，不驱动预览段或后续虚线前瞻段）。</summary>
@@ -757,14 +909,17 @@ public sealed class CommittedTrajectoryPlan
                 IsValid = true, PositionXZ = first.StartXZ, SegmentEndXZ = first.StartXZ,
                 ActiveSegmentIndex = 0, MoveMode = TrajectoryMoveMode.Stop,
                 HasFacingLock = first.HasFacingLock, LockedFacingRad = first.LockedFacingRad,
-                StageIndex = first.StageIndex, IsCompleted = true
+                StageIndex = first.StageIndex, IsCompleted = true, ActionMeta = first.ActionMeta
             };
             return true;
         }
         if (nowSec <= CommitAtSec)
         {
             var dur = first.ArriveAtSec - CommitAtSec;
-            var stationaryMode = first.MoveMode is TrajectoryMoveMode.Wait or TrajectoryMoveMode.Stop;
+            var stationaryMode = first.MoveMode is TrajectoryMoveMode.Wait
+                or TrajectoryMoveMode.Stop
+                or TrajectoryMoveMode.DutyAction
+                or TrajectoryMoveMode.Interact;
             var vel = dur > 1e-5f && !stationaryMode ? (first.EndXZ - first.StartXZ) / dur : Vector2.Zero;
             sample = new TrajectorySample
             {
@@ -772,7 +927,8 @@ public sealed class CommittedTrajectoryPlan
                 ActiveSegmentIndex = 0, VelocityXZ = vel, MoveMode = first.MoveMode,
                 IsWaiting = first.MoveMode == TrajectoryMoveMode.Wait,
                 HasFacingLock = first.HasFacingLock, LockedFacingRad = first.LockedFacingRad,
-                StageIndex = first.StageIndex, RequiresSprint = first.RequiresSprint
+                StageIndex = first.StageIndex, RequiresSprint = first.RequiresSprint,
+                ActionMeta = first.ActionMeta
             };
             return true;
         }
@@ -791,12 +947,38 @@ public sealed class CommittedTrajectoryPlan
                 IsValid = true, PositionXZ = last.EndXZ, SegmentEndXZ = last.EndXZ,
                 ActiveSegmentIndex = count - 1, MoveMode = TrajectoryMoveMode.Stop,
                 HasFacingLock = last.HasFacingLock, LockedFacingRad = last.LockedFacingRad,
-                StageIndex = last.StageIndex, IsCompleted = true
+                StageIndex = last.StageIndex, IsCompleted = true, ActionMeta = last.ActionMeta
             };
             return true;
         }
         ref readonly var active = ref Segments[matched];
         var segStart = matched == 0 ? CommitAtSec : MathF.Max(Segments[matched - 1].ArriveAtSec, Segments[matched - 1].DepartAtSec);
+        if (active.MoveMode is TrajectoryMoveMode.DutyAction or TrajectoryMoveMode.Interact)
+        {
+            sample = new TrajectorySample
+            {
+                IsValid = true, PositionXZ = active.EndXZ, SegmentEndXZ = active.EndXZ,
+                ActiveSegmentIndex = matched, VelocityXZ = Vector2.Zero, MoveMode = active.MoveMode,
+                IsWaiting = false, HasFacingLock = active.HasFacingLock, LockedFacingRad = active.LockedFacingRad,
+                StageIndex = active.StageIndex, RequiresSprint = false, ActionMeta = active.ActionMeta
+            };
+            return true;
+        }
+        if (active.MoveMode is TrajectoryMoveMode.JumpPad or TrajectoryMoveMode.Portal)
+        {
+            var flightEnd = MathF.Max(active.ArriveAtSec, active.DepartAtSec);
+            var dur = flightEnd - segStart;
+            var alpha = dur > 1e-5f ? Math.Clamp((nowSec - segStart) / dur, 0f, 1f) : 1f;
+            sample = new TrajectorySample
+            {
+                IsValid = true, PositionXZ = Vector2.Lerp(active.StartXZ, active.EndXZ, alpha),
+                SegmentEndXZ = active.EndXZ, ActiveSegmentIndex = matched,
+                VelocityXZ = Vector2.Zero, MoveMode = active.MoveMode, IsWaiting = false,
+                HasFacingLock = active.HasFacingLock, LockedFacingRad = active.LockedFacingRad,
+                StageIndex = active.StageIndex, RequiresSprint = false, ActionMeta = active.ActionMeta
+            };
+            return true;
+        }
         if (nowSec < active.ArriveAtSec && active.MoveMode != TrajectoryMoveMode.Wait)
         {
             var dur = active.ArriveAtSec - segStart;
@@ -808,18 +990,19 @@ public sealed class CommittedTrajectoryPlan
                 VelocityXZ = dur > 1e-5f ? (active.EndXZ - active.StartXZ) / dur : Vector2.Zero,
                 MoveMode = active.MoveMode, HasFacingLock = active.HasFacingLock,
                 LockedFacingRad = active.LockedFacingRad, StageIndex = active.StageIndex,
-                RequiresSprint = active.RequiresSprint
+                RequiresSprint = active.RequiresSprint, ActionMeta = active.ActionMeta
             };
             return true;
         }
-        var wait = active.MoveMode == TrajectoryMoveMode.Wait || active.DepartAtSec > active.ArriveAtSec + 1e-4f;
+        var wait = active.MoveMode == TrajectoryMoveMode.Wait
+            || (active.DepartAtSec > active.ArriveAtSec + 1e-4f && active.MoveMode != TrajectoryMoveMode.StateZone);
         sample = new TrajectorySample
         {
             IsValid = true, PositionXZ = active.EndXZ, SegmentEndXZ = active.EndXZ,
             ActiveSegmentIndex = matched, MoveMode = wait ? TrajectoryMoveMode.Wait : active.MoveMode,
             IsWaiting = wait, HasFacingLock = active.HasFacingLock,
             LockedFacingRad = active.LockedFacingRad, StageIndex = active.StageIndex,
-            RequiresSprint = active.RequiresSprint
+            RequiresSprint = active.RequiresSprint, ActionMeta = active.ActionMeta
         };
         return true;
     }
@@ -886,7 +1069,8 @@ public sealed class CommittedTrajectoryPlan
             HasFacingLock = adv.HasFacingLock,
             LockedFacingRad = adv.LockedFacingRad,
             StageIndex = adv.StageIndex,
-            RequiresSprint = adv.RequiresSprint
+            RequiresSprint = adv.RequiresSprint,
+            ActionMeta = adv.ActionMeta
         };
         return true;
     }

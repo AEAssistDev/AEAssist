@@ -46,6 +46,13 @@ public readonly record struct SlotAnchorGuideItem(
     bool IsLocked,
     RebindGatePhase GatePhase);
 
+/// <summary>单个离散平台岛屿的 2D 雷达轮廓快照（零堆分配）。</summary>
+public readonly record struct RadarIslandFootprint(
+    byte IslandId,
+    ArenaBounds Bounds,
+    float ElevationY,
+    bool IsWalkableNow);
+
 /// <summary>Immutable double-buffered snapshot consumed by 2D radar and 3D scene guide renderers.</summary>
 public sealed class RadarRenderSnapshot
 {
@@ -70,6 +77,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>单帧最多保存的时间参数化轨迹段数（与 <see cref="CommittedTrajectoryPlan.MaxSegments"/> 一致）。</summary>
     public const int MaxTrajectorySegments = CommittedTrajectoryPlan.MaxSegments;
 
+    /// <summary>单帧 2D 雷达最多绘制的离散平台岛屿数量。</summary>
+    public const int MaxIslands = 8;
+
     /// <summary>Hazard buffer.</summary>
     public readonly RadarHazardItem[] Hazards = new RadarHazardItem[MaxHazards];
 
@@ -91,6 +101,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>预分配时间参数化轨迹段缓冲（含 Stage 0 当前路径、等待点与 Stage +1/+2 虚线前瞻）。</summary>
     public readonly TrajectorySegment[] TrajectorySegments = new TrajectorySegment[MaxTrajectorySegments];
 
+    /// <summary>预分配离散平台岛屿轮廓缓冲（供多岛 2D 雷达渲染使用）。</summary>
+    public readonly RadarIslandFootprint[] Islands = new RadarIslandFootprint[MaxIslands];
+
     /// <summary>Valid hazard count.</summary>
     public int HazardCount { get; set; }
 
@@ -111,6 +124,15 @@ public sealed class RadarRenderSnapshot
 
     /// <summary>有效轨迹段数量。</summary>
     public int TrajectorySegmentCount { get; set; }
+
+    /// <summary>有效离散平台岛屿数量。</summary>
+    public int IslandCount { get; set; }
+
+    /// <summary>当前可执行阶段是否包含活跃非平面过渡动作（供 3D 场景与 2D 雷达在原地特殊技能/交互时仍保持渲染）。</summary>
+    public bool HasActiveTransitionAction { get; set; }
+
+    /// <summary>当前可执行阶段的首个非平面过渡动作段。</summary>
+    public TrajectorySegment ActiveTransitionSegment { get; set; }
 
     /// <summary>Current monotonic time in seconds.</summary>
     public float NowSec { get; set; }
@@ -221,6 +243,9 @@ public sealed class RadarRenderSnapshot
         WaypointCount = 0;
         SippCorridorCount = 0;
         TrajectorySegmentCount = 0;
+        IslandCount = 0;
+        HasActiveTransitionAction = false;
+        ActiveTransitionSegment = default;
         NeedsMove = false;
         PlanNeedsMove = false;
         MovePermittedNow = false;

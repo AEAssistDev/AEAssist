@@ -172,7 +172,6 @@ public sealed class MovementArbiter
             MacroConsecutiveFailures: MacroConsecutiveFailures,
             WasMacroDrivingMovement: WasMacroDrivingMovement,
             ShouldHoldCastsForMovement: ShouldHoldCastsForMovement);
-
     /// <summary>Arrival deadband radius clamped to [0.25, 0.40] yalms.</summary>
     public float ArrivalDeadbandYalms
     {

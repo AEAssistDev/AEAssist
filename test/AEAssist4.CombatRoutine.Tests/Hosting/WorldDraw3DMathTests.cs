@@ -253,4 +253,182 @@ public sealed class WorldDraw3DMathTests
         Assert.Equal(0, WorldDraw3D.FormatCountdownSeconds(float.PositiveInfinity, buf));
         Assert.Equal(0, WorldDraw3D.FormatCountdownSeconds(1.2f, buf[..3]));
     }
+
+    [Fact]
+    public void ComputeDefaultArcApexLiftYScalesWithHorizontalDistanceAndClampsBounds()
+    {
+        // 短距水平 4y -> 4 * 0.28 = 1.12，钳制到下限 2.5。
+        Assert.Equal(2.5f, WorldDraw3D.ComputeDefaultArcApexLiftY(new Vector3(0f, 0f, 0f), new Vector3(4f, 10f, 0f)), precision: 4);
+
+        // 中距水平 15y（Y 轴差不干扰水平距离计算）-> 15 * 0.28 = 4.2。
+        Assert.Equal(4.2f, WorldDraw3D.ComputeDefaultArcApexLiftY(new Vector3(0f, -2f, 0f), new Vector3(9f, 6f, 12f)), precision: 4);
+
+        // 远距水平 40y -> 40 * 0.28 = 11.2，钳制到上限 7.5。
+        Assert.Equal(7.5f, WorldDraw3D.ComputeDefaultArcApexLiftY(new Vector3(0f, 0f, 0f), new Vector3(40f, 0f, 0f)), precision: 4);
+
+        // 非有限坐标回退下限 2.5。
+        Assert.Equal(2.5f, WorldDraw3D.ComputeDefaultArcApexLiftY(new Vector3(float.NaN, 0f, 0f), Vector3.Zero), precision: 4);
+    }
+
+    [Fact]
+    public void ComputeParabolicArcPointHitsStartApexAndEndWithElevationDelta()
+    {
+        var start = new Vector3(-5f, 1.0f, 2f);
+        var end = new Vector3(15f, 5.0f, 2f);
+        const float apex = 4.5f;
+
+        var pStart = WorldDraw3D.ComputeParabolicArcPoint(start, end, apex, 0f);
+        var pMid = WorldDraw3D.ComputeParabolicArcPoint(start, end, apex, 0.5f);
+        var pEnd = WorldDraw3D.ComputeParabolicArcPoint(start, end, apex, 1f);
+
+        Assert.Equal(start.X, pStart.X, precision: 4);
+        Assert.Equal(start.Y, pStart.Y, precision: 4);
+        Assert.Equal(start.Z, pStart.Z, precision: 4);
+
+        // 中点 u=0.5：线性中点 Y=3.0，叠加 4*0.5*0.5*4.5 = 4.5 -> 7.5。
+        Assert.Equal(5f, pMid.X, precision: 4);
+        Assert.Equal(7.5f, pMid.Y, precision: 4);
+        Assert.Equal(2f, pMid.Z, precision: 4);
+
+        Assert.Equal(end.X, pEnd.X, precision: 4);
+        Assert.Equal(end.Y, pEnd.Y, precision: 4);
+        Assert.Equal(end.Z, pEnd.Z, precision: 4);
+
+        // 对称采样验证：u=0.25 与 u=0.75 拥有相同的垂直拱起增量 0.75 * apex。
+        var pQuarter = WorldDraw3D.ComputeParabolicArcPoint(start, end, apex, 0.25f);
+        var pThreeQuarter = WorldDraw3D.ComputeParabolicArcPoint(start, end, apex, 0.75f);
+        Assert.Equal(2.0f + (0.75f * apex), pQuarter.Y, precision: 4);
+        Assert.Equal(4.0f + (0.75f * apex), pThreeQuarter.Y, precision: 4);
+
+        // 越界与非有限参数安全钳制。
+        Assert.Equal(start, WorldDraw3D.ComputeParabolicArcPoint(start, end, apex, -0.5f));
+        Assert.Equal(end, WorldDraw3D.ComputeParabolicArcPoint(start, end, apex, 1.5f));
+        Assert.Equal(start, WorldDraw3D.ComputeParabolicArcPoint(start, end, float.NaN, float.NaN));
+    }
+
+    [Fact]
+    public void ExtractCameraRightXZAlignsWithViewportHorizontalAxisAcrossCameraYaws()
+    {
+        var proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 3f, 16f / 9f, 0.1f, 200f);
+
+        // 相机看 +Z：世界右向应为 -X。
+        var viewPlusZ = Matrix4x4.CreateLookAt(new Vector3(0f, 5f, -10f), Vector3.Zero, Vector3.UnitY);
+        var vpPlusZ = viewPlusZ * proj;
+        var rightPlusZ = WorldDraw3D.ExtractCameraRightXZ(in vpPlusZ);
+        Assert.Equal(-1f, rightPlusZ.X, precision: 4);
+        Assert.Equal(0f, rightPlusZ.Y, precision: 4);
+
+        // 相机看 +X：世界右向应为 +Z。
+        var viewPlusX = Matrix4x4.CreateLookAt(new Vector3(-10f, 5f, 0f), Vector3.Zero, Vector3.UnitY);
+        var vpPlusX = viewPlusX * proj;
+        var rightPlusX = WorldDraw3D.ExtractCameraRightXZ(in vpPlusX);
+        Assert.Equal(0f, rightPlusX.X, precision: 4);
+        Assert.Equal(1f, rightPlusX.Y, precision: 4);
+
+        // 退化零矩阵安全回退到 UnitX。
+        var zero = default(Matrix4x4);
+        Assert.Equal(Vector2.UnitX, WorldDraw3D.ExtractCameraRightXZ(in zero));
+    }
+
+    [Fact]
+    public void ComputeVerticalChevronGeometryOrientsRisingAndDescendingTipsAndWaves()
+    {
+        var center = new Vector2(3f, -4f);
+        const float groundY = 2.0f;
+        var camRight = new Vector2(0f, 2f); // 未归一化，验证自动归一化
+
+        // Rising (^): 尖端高于左右翼，且随 index 增高；水平展开沿 camRight（+Z）。
+        var prevTipY = float.NegativeInfinity;
+        for (var i = 0; i < 3; i++)
+        {
+            WorldDraw3D.ComputeVerticalChevronGeometry(
+                center, groundY, camRight, i, count: 3, rising: true, nowSec: 0f,
+                halfWidthYalms: 0.32f, heightStepYalms: 0.36f, chevronHeightYalms: 0.22f, waveHz: 2.0f,
+                out var left, out var tip, out var right, out var wave);
+
+            Assert.True(tip.Y > left.Y && tip.Y > right.Y, "Rising chevron tip must be above its wings.");
+            Assert.Equal(left.Y, right.Y, precision: 4);
+            Assert.True(tip.Y > prevTipY, "Higher stacked chevron must have higher Y.");
+            Assert.Equal(center.X, tip.X, precision: 4);
+            Assert.Equal(center.Y, tip.Z, precision: 4);
+            Assert.Equal(0.64f, Vector2.Distance(new Vector2(left.X, left.Z), new Vector2(right.X, right.Z)), precision: 4);
+            Assert.InRange(wave, 0f, 1f);
+            prevTipY = tip.Y;
+        }
+
+        // Descending (v): 尖端低于左右翼；零向量 cameraRightXZ 回退至 X 轴。
+        WorldDraw3D.ComputeVerticalChevronGeometry(
+            center, groundY, Vector2.Zero, index: 1, count: 3, rising: false, nowSec: 0f,
+            halfWidthYalms: 0.32f, heightStepYalms: 0.36f, chevronHeightYalms: 0.22f, waveHz: 2.0f,
+            out var dLeft, out var dTip, out var dRight, out _);
+
+        Assert.True(dTip.Y < dLeft.Y && dTip.Y < dRight.Y, "Descending chevron tip must be below its wings.");
+        Assert.Equal(dLeft.Y, dRight.Y, precision: 4);
+        Assert.Equal(center.X - 0.32f, dLeft.X, precision: 4);
+        Assert.Equal(center.X + 0.32f, dRight.X, precision: 4);
+
+        // 验证波峰行进方向：rising 向上（0 -> 2），descending 向下（2 -> 0）。
+        int PeakIndex(bool rising, float t)
+        {
+            var bestIdx = 0;
+            var bestVal = -1f;
+            for (var i = 0; i < 3; i++)
+            {
+                WorldDraw3D.ComputeVerticalChevronGeometry(
+                    center, groundY, Vector2.UnitX, i, count: 3, rising, t,
+                    0.32f, 0.36f, 0.22f, waveHz: 2.0f,
+                    out _, out _, out _, out var wave);
+                if (wave > bestVal)
+                {
+                    bestVal = wave;
+                    bestIdx = i;
+                }
+            }
+
+            return bestIdx;
+        }
+
+        Assert.Equal(0, PeakIndex(rising: true, t: 0.00f));
+        Assert.Equal(1, PeakIndex(rising: true, t: 0.14f));
+        Assert.Equal(2, PeakIndex(rising: true, t: 0.28f));
+
+        Assert.Equal(2, PeakIndex(rising: false, t: 0.00f));
+        Assert.Equal(1, PeakIndex(rising: false, t: 0.14f));
+        Assert.Equal(0, PeakIndex(rising: false, t: 0.28f));
+    }
+
+    [Fact]
+    public void FormatActionBadgeTextHandlesCountdownBoundsEmptyTagAndSafeTruncation()
+    {
+        Span<char> buf = stackalloc char[40];
+
+        // 有效倒计时 (0, 9.9]：输出 "<tag> 1.4s"。
+        var lenWithSec = WorldDraw3D.FormatActionBadgeText("Jump".AsSpan(), 1.44f, buf);
+        Assert.Equal("Jump 1.4s", buf[..lenWithSec].ToString());
+
+        var lenAtUpperBound = WorldDraw3D.FormatActionBadgeText("Duty [1]".AsSpan(), 9.9f, buf);
+        Assert.Equal("Duty [1] 9.9s", buf[..lenAtUpperBound].ToString());
+
+        // 非有限、<=0 或 >9.9：仅输出 "<tag>"。
+        Assert.Equal("Portal", buf[..WorldDraw3D.FormatActionBadgeText("Portal".AsSpan(), 0f, buf)].ToString());
+        Assert.Equal("Portal", buf[..WorldDraw3D.FormatActionBadgeText("Portal".AsSpan(), -1.5f, buf)].ToString());
+        Assert.Equal("Portal", buf[..WorldDraw3D.FormatActionBadgeText("Portal".AsSpan(), 10.0f, buf)].ToString());
+        Assert.Equal("Portal", buf[..WorldDraw3D.FormatActionBadgeText("Portal".AsSpan(), float.NaN, buf)].ToString());
+        Assert.Equal("Portal", buf[..WorldDraw3D.FormatActionBadgeText("Portal".AsSpan(), float.PositiveInfinity, buf)].ToString());
+
+        // 空标签：有效倒计时输出纯倒计时，无效倒计时返回 0。
+        Assert.Equal("2.3s", buf[..WorldDraw3D.FormatActionBadgeText(ReadOnlySpan<char>.Empty, 2.3f, buf)].ToString());
+        Assert.Equal(0, WorldDraw3D.FormatActionBadgeText(ReadOnlySpan<char>.Empty, 0f, buf));
+
+        // 截断安全：缓冲区恰好可保留部分标签 + 完整倒计时时优先保留完整秒数，不越界。
+        var tightLen = WorldDraw3D.FormatActionBadgeText("LongActionTag".AsSpan(), 2.5f, buf[..10]);
+        Assert.Equal("LongA 2.5s", buf[..tightLen].ToString());
+
+        // 极短缓冲区：退化为安全截断标签本身，不输出半截数字。
+        var tinyLen = WorldDraw3D.FormatActionBadgeText("Interact".AsSpan(), 2.5f, buf[..4]);
+        Assert.Equal("Inte", buf[..tinyLen].ToString());
+
+        // 零长度目标缓冲区返回 0。
+        Assert.Equal(0, WorldDraw3D.FormatActionBadgeText("Jump".AsSpan(), 1.2f, Span<char>.Empty));
+    }
 }

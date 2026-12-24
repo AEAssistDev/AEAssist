@@ -104,6 +104,9 @@ public readonly struct HazardPrimitive
     /// <summary>危险权重。</summary>
     public float DangerWeight { get; init; }
 
+    /// <summary>危险原语的遍历状态免疫/易伤与岛屿作用域条件。</summary>
+    public HazardStateCondition StateCondition { get; init; }
+
     /// <summary>创建圆形危险原语。</summary>
     public static HazardPrimitive CreateCircle(
         Vector2 origin, float radiusYalms, float startSec, float endSec,

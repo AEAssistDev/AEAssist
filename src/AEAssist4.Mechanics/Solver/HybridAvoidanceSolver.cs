@@ -309,7 +309,8 @@ public sealed class HybridAvoidanceSolver
             return false;
 
         workspace.BeginFrame();
-        LoadActiveHazards(workspace, hazards, nowSec);
+        var traversalState = player.TraversalState;
+        LoadActiveHazards(workspace, hazards, nowSec, in traversalState);
         var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, hardCfg.L0HorizonSafeSec, in hardCfg, out _);
         return stayMinSdf >= 0f;
     }
@@ -331,7 +332,8 @@ public sealed class HybridAvoidanceSolver
         in LatencyBudgetModel latencyBudget)
     {
         workspace.BeginFrame();
-        var activeCount = LoadActiveHazards(workspace, hazards, nowSec);
+        var traversalState = player.TraversalState;
+        var activeCount = LoadActiveHazards(workspace, hazards, nowSec, in traversalState);
         var speed = player.MoveSpeedYalmsPerSec > 0.1f ? player.MoveSpeedYalmsPerSec : config.DefaultPlayerSpeedYalmsPerSec;
         var effectiveGcdSec = player.EffectiveGcdSec > 0.1f ? player.EffectiveGcdSec : 2.5f;
         var useSafeHysteresis = _hasLastSafeTarget
@@ -614,13 +616,111 @@ public sealed class HybridAvoidanceSolver
             evaluated: evaluated, expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in emergStoch);
     }
 
-    private static int LoadActiveHazards(SolverWorkspace ws, ReadOnlySpan<HazardPrimitive> hazards, float nowSec)
+    /// <summary>
+    /// 按玩家当前遍历状态、状态过期时刻与所在岛屿对单条危险原语执行 O(1) 条件过滤与窗口裁剪。
+    /// 返回 false 表示该危险在当前状态/岛屿下完全免疫或无作用；返回 true 时 <paramref name="filtered"/> 为有效危险窗口。
+    /// </summary>
+    internal static bool TryFilterHazardForState(
+        in HazardPrimitive hazard,
+        float nowSec,
+        in TraversalStateSnapshot traversalState,
+        out HazardPrimitive filtered)
+    {
+        if (hazard.DangerWeight <= 0f || hazard.EndSec <= nowSec)
+        {
+            filtered = default;
+            return false;
+        }
+
+        if (!hazard.StateCondition.HasAnyCondition)
+        {
+            filtered = hazard;
+            return true;
+        }
+
+        if (!hazard.StateCondition.MatchesIsland(traversalState.CurrentIslandId))
+        {
+            filtered = default;
+            return false;
+        }
+
+        var h = hazard;
+        var activeMask = traversalState.ActiveMask;
+
+        if (h.StateCondition.VulnerableOnlyWhenAny != TraversalStateMask.None)
+        {
+            var vulnMatch = (byte)(activeMask & h.StateCondition.VulnerableOnlyWhenAny);
+            if (vulnMatch == 0)
+            {
+                filtered = default;
+                return false;
+            }
+
+            if (TryComputeMaxActiveExpiry(vulnMatch, in traversalState, out var maxVulnExpiry))
+            {
+                if (maxVulnExpiry <= h.StartSec || maxVulnExpiry <= nowSec)
+                {
+                    filtered = default;
+                    return false;
+                }
+                if (maxVulnExpiry < h.EndSec)
+                    h = h with { EndSec = maxVulnExpiry };
+            }
+        }
+
+        if (h.StateCondition.ImmuneWhenAny != TraversalStateMask.None)
+        {
+            var immMatch = (byte)(activeMask & h.StateCondition.ImmuneWhenAny);
+            if (immMatch != 0)
+            {
+                if (!TryComputeMaxActiveExpiry(immMatch, in traversalState, out var maxImmExpiry)
+                    || maxImmExpiry >= h.EndSec)
+                {
+                    filtered = default;
+                    return false;
+                }
+                if (maxImmExpiry > h.StartSec)
+                    h = h with { StartSec = MathF.Max(h.StartSec, maxImmExpiry) };
+            }
+        }
+
+        if (h.EndSec <= MathF.Max(nowSec, h.StartSec - 1e-5f))
+        {
+            filtered = default;
+            return false;
+        }
+
+        filtered = h;
+        return true;
+    }
+
+    private static bool TryComputeMaxActiveExpiry(byte matchingBits, in TraversalStateSnapshot state, out float maxFiniteExpiry)
+    {
+        maxFiniteExpiry = 0f;
+        for (var bit = 0; bit < 8; bit++)
+        {
+            if ((matchingBits & (1 << bit)) == 0)
+                continue;
+            var exp = state.GetStateExpirySec(bit);
+            if (exp <= 0f || !float.IsFinite(exp))
+                return false;
+            if (exp > maxFiniteExpiry)
+                maxFiniteExpiry = exp;
+        }
+        return true;
+    }
+
+    private static int LoadActiveHazards(
+        SolverWorkspace ws,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        float nowSec,
+        in TraversalStateSnapshot traversalState)
     {
         var count = 0;
         for (var i = 0; i < hazards.Length && count < SolverWorkspace.MaxHazards; i++)
         {
-            if (hazards[i].DangerWeight > 0f && hazards[i].EndSec > nowSec)
-                ws.Hazards[count++] = hazards[i];
+            if (TryFilterHazardForState(in hazards[i], nowSec, in traversalState, out var filtered))
+                ws.Hazards[count++] = filtered;
         }
         ws.ActiveHazardCount = count;
         return count;

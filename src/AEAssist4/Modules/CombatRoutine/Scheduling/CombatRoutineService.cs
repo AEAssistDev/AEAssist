@@ -59,6 +59,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly ICasterMoveCommitmentChannel? _moveCommitment;
     private readonly AEAssist4.Movement.IMicroMovementSource? _microMovement;
     private readonly AEAssist4.Movement.MovementArbiter? _movementArbiter;
+    private readonly MechanicsActuationCoordinator? _mechanicsActuation;
     private bool _frameConsumersNotified;
     private readonly CombatRoutineIpcProvider _ipcProvider;
     private readonly OnlineDataCenter? _onlineData;
@@ -175,11 +176,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IncomingDamageForecastTracker? damageForecast = null,
         ICasterMoveCommitmentChannel? moveCommitment = null,
         AEAssist4.Movement.IMicroMovementSource? microMovement = null,
-        AEAssist4.Movement.MovementArbiter? movementArbiter = null)
+        AEAssist4.Movement.MovementArbiter? movementArbiter = null,
+        MechanicsActuationCoordinator? mechanicsActuation = null)
     {
         _moveCommitment = moveCommitment;
         _microMovement = microMovement;
         _movementArbiter = movementArbiter;
+        _mechanicsActuation = mechanicsActuation;
         _actions = actions;
         _faceAway = new TimelineFaceAwayController(combat, delegateFacingToArbiter: movementArbiter is not null);
         _data = data;
@@ -244,7 +247,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             isServerActionEffectAvailable: () => IsServerActionEffectAvailable,
             onActionCommitted: _onActionCommitted,
             damageForecast: damageForecast,
-            timelineMitigationCoverage: IsTimelineMitigationCovered)
+            timelineMitigationCoverage: IsTimelineMitigationCovered,
+            onMechanicActionSubmitted: _mechanicsActuation is not null ? _mechanicsActuation.ConfirmDutyActionSubmitted : null)
         {
             ActionEffectTargetSource = _eventCapture as IActionEffectTargetSource
         };
@@ -928,6 +932,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             consumer.OnCombatFrame(in frame, IsPaused, IsStopped);
         _frameConsumersNotified = true;
 
+        if (_mechanicsActuation is not null)
+        {
+            if (_mechanicsActuation.PendingDutyActionRequest is { } pendingMechAction)
+                _execution.RequestMechanicActionScheduled(in pendingMechAction);
+            else if (_mechanicsActuation.ShouldCancelPendingDutyAction)
+                _execution.CancelScheduledMechanicAction(MechanicsActuationCoordinator.ScheduleSource);
+        }
+
         WorldHintsFrameOutput worldHintsOutput = default;
         if (executionEnabled && !IsPaused && !IsStopped && _worldHintsProvider.IsActiveFor(in frame))
         {
@@ -987,8 +999,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var effectivePaused = IsPaused || actionsSuppressed;
         _execution.SetPaused(effectivePaused, frame.Header.SampledAtMs);
 
+        var gcdRemMsForPonr = _actions.GetRemainingGCDMs();
         var sprintHardPonrCancel = executionEnabled && !IsPaused && !IsStopped && !actionsSuppressed
-            && _execution.RequiresHardPonrCastCancel(in frame);
+            && _execution.RequiresHardPonrCastCancel(in frame, gcdRemMsForPonr);
+        if (_mechanicsActuation is not null
+            && (IsPaused || _rotation is null)
+            && !IsStopped
+            && _mechanicsActuation.PendingDutyActionRequest is { } pausedMechReq)
+        {
+            var specialBlocks = effectiveWorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing;
+            if (TryExecutePausedMechanicActionDirect(in pausedMechReq, actionsSuppressed, specialBlocks))
+                _mechanicsActuation.ConfirmDutyActionSubmitted(pausedMechReq.ActionId, frame.Header.SampledAtMs);
+        }
         var effectiveForceCancelCast = worldHintsOutput.ForceCancelCast || sprintHardPonrCancel;
         var (isAnyCasting, castSettleHold) = ObserveAndManageCast(
             in frame,

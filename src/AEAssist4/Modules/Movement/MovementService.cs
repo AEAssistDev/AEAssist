@@ -21,7 +21,7 @@ namespace AEAssist4.Movement;
 public sealed class MovementService : IFrameworkUpdate, IDisposable
 {
     private const long SlidecastWindowMaxMs = 450L;
-    private const float NonCombatVerticalTeleportThresholdYalms = 4.0f;
+    private const float VerticalTeleportThresholdYalms = 4.0f;
     private const float NonCombatHorizontalTeleportThresholdYalms = 12.0f;
     private const float LandingSettleDeltaYThresholdYalms = 0.05f;
     private const int LandingSettleRequiredFrames = 3;
@@ -365,27 +365,27 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
 
     private float UpdateTransitLockout(Vector3 playerPos3D, long nowMs, bool inCombat, PlayerLocomotionFlags flags)
     {
-        // 仅跳板/强制腾空（Jumping61）与跨区读图触发滞空安全锁；严禁将纯普通起跳（IsNormalJumping）或战斗突进/击退锁死。
+        // 仅跳板/强制腾空（Jumping61）与跨区读图触发滞空安全锁；严禁将纯普通起跳（IsNormalJumping）或战斗水平突进/击退锁死。
         var flagTransit = flags.HasSpecialJumping()
             || (flags & PlayerLocomotionFlags.IsBetweenAreas) != 0;
 
         var absDy = 0f;
-        var hasNonCombatTeleport = false;
+        var hasTeleportDiscontinuity = false;
         if (_hasLastPlayerPos)
         {
             var dtSec = (nowMs - _lastSampleMs) / 1000f;
             absDy = MathF.Abs(playerPos3D.Y - _lastPlayerPos3D.Y);
-            if (!inCombat && dtSec > 0f && dtSec <= 0.5f)
+            if (dtSec > 0f && dtSec <= 0.5f)
             {
                 var dx = playerPos3D.X - _lastPlayerPos3D.X;
                 var dz = playerPos3D.Z - _lastPlayerPos3D.Z;
                 var deltaXZ = MathF.Sqrt((dx * dx) + (dz * dz));
-                hasNonCombatTeleport = deltaXZ > NonCombatHorizontalTeleportThresholdYalms
-                    || absDy > NonCombatVerticalTeleportThresholdYalms;
+                hasTeleportDiscontinuity = absDy > VerticalTeleportThresholdYalms
+                    || (!inCombat && deltaXZ > NonCombatHorizontalTeleportThresholdYalms);
             }
         }
 
-        if (flagTransit || hasNonCombatTeleport)
+        if (flagTransit || hasTeleportDiscontinuity)
         {
             _transitAirborneActive = true;
             _landingSettleFrames = 0;

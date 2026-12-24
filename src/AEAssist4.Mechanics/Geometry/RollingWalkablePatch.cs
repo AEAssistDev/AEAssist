@@ -42,7 +42,8 @@ public sealed class RollingWalkablePatch : IWalkableDomain
     private readonly Vector2[] _footprints = new Vector2[FootprintCapacity];
     private readonly SoftBlockedDirection[] _softObstacles = new SoftBlockedDirection[SoftObstacleCapacity];
     private readonly Vector2[] _hullWork = new Vector2[HullBufferCapacity];
-    private readonly Vector2[] _hullVertices = new Vector2[HullBufferCapacity];
+    // 构建上链时下链仍在缓冲中，收尾前还会写入重复的起点。
+    private readonly Vector2[] _hullVertices = new Vector2[HullBufferCapacity * 2];
 
     private int _anchorCellX;
     private int _anchorCellZ;
@@ -78,7 +79,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
     /// <summary>清空全部位图、足迹、凸包与软障碍状态。</summary>
     public void Reset()
     {
-        Array.Fill(_cells, WalkableCellState.Unknown);
+        Array.Clear(_cells);
         _hasAnchor = false;
         _anchorElevationY = 0f;
         _hasAnchorElevation = false;
@@ -160,7 +161,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
             return invalidated;
 
         Span<WalkableCellState> scratch = stackalloc WalkableCellState[CellCount];
-        scratch.Fill(WalkableCellState.Unknown);
+        scratch.Clear();
         for (var gz = 0; gz < GridSide; gz++)
         {
             var srcZ = gz + shiftZ;
@@ -199,9 +200,8 @@ public sealed class RollingWalkablePatch : IWalkableDomain
         if (!_hasAnchor || maxProbes <= 0 || outCellCenters.Length == 0)
             return 0;
 
-        var limit = Math.Min(maxProbes, outCellCenters.Length);
+        var limit = Math.Min(CellCount, Math.Min(maxProbes, outCellCenters.Length));
         Span<float> bestDistSq = stackalloc float[limit];
-        bestDistSq.Fill(float.PositiveInfinity);
         var count = 0;
         for (var gz = 0; gz < GridSide; gz++)
         {
