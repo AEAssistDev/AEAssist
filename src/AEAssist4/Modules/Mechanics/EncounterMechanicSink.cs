@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.TargetSelector;
 
 namespace AEAssist4.Mechanics;
 
@@ -27,8 +28,12 @@ public readonly record struct TraversalStateBinding(TraversalStateMask State, ui
 /// hazards, arena bounds, goals, facing locks / special modes, combat hints (raidwide / tank buster / cleanse masks),
 /// priority target recommendations, sprint windows, and radar markers.
 /// </summary>
-public sealed class EncounterMechanicSink : IMechanicSink
+public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTargetSource
 {
+    /// <summary>单帧最多保留的优先目标数量（零堆分配固定容量）。</summary>
+    public const int MaxPriorityTargets = 16;
+    /// <summary>单帧最多保留的定向格挡/反击护盾提示数量。</summary>
+    public const int MaxDirectionalParries = 8;
     /// <summary>Maximum knockback specs retained per frame.</summary>
     public const int MaxKnockbacks = 8;
     /// <summary>Maximum gaze specs retained per frame.</summary>
@@ -78,7 +83,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private readonly PlatformIslandSpec[] _platformIslands = new PlatformIslandSpec[MaxPlatformIslands];
     private readonly AffordanceSpec[] _affordances = new AffordanceSpec[MaxAffordances];
     private readonly TraversalStateBinding[] _stateBindings = new TraversalStateBinding[MaxStateBindings];
+    private readonly PriorityTargetSpec[] _priorityTargets = new PriorityTargetSpec[MaxPriorityTargets];
     private readonly PriorityTargetSpec[] _forbiddenTargets = new PriorityTargetSpec[MaxForbiddenTargets];
+    private readonly CombatHintSpec[] _directionalParries = new CombatHintSpec[MaxDirectionalParries];
     private readonly ForbiddenFacingArc[] _forbiddenFacingArcs = new ForbiddenFacingArc[MaxForbiddenFacingArcs];
     private BranchSafeRegionBuffer8 _branchRegions;
     private int _hazardCount;
@@ -97,7 +104,11 @@ public sealed class EncounterMechanicSink : IMechanicSink
     private int _platformIslandCount;
     private int _affordanceCount;
     private int _stateBindingCount;
+    private int _priorityTargetCount;
+    private ulong _priorityTargetsFingerprint;
+    private ulong _priorityTargetsGeneration;
     private int _forbiddenTargetCount;
+    private int _directionalParryCount;
     private int _forbiddenFacingArcCount;
     private HazardSourceKind _activeSource = HazardSourceKind.Declarative;
 
@@ -251,14 +262,37 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <summary>Bitmask of party slots targeted by a heal check.</summary>
     public byte HealCheckPlayersMask { get; private set; }
 
-    /// <summary>Latest priority target recommendation emitted this frame.</summary>
-    public PriorityTargetSpec? PriorityTarget { get; private set; }
+    /// <summary>Latest priority target recommendation emitted this frame (highest-priority slot).</summary>
+    public PriorityTargetSpec? PriorityTarget => _priorityTargetCount > 0 ? _priorityTargets[0] : null;
+
+    /// <summary>当前帧激活的优先目标数量（0..16）。</summary>
+    public int PriorityTargetCount => _priorityTargetCount;
+
+    /// <summary>按优先级降序排列的只读优先目标集合（零堆分配）。</summary>
+    public ReadOnlySpan<PriorityTargetSpec> PriorityTargets => _priorityTargets.AsSpan(0, _priorityTargetCount);
+
+    /// <summary>按索引读取只读优先目标规约。</summary>
+    public PriorityTargetSpec GetPriorityTarget(int index)
+    {
+        if ((uint)index >= (uint)_priorityTargetCount)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        return _priorityTargets[index];
+    }
+
+    /// <summary>优先目标表内容指纹（空表为 0；同内容跨帧保持不变，新增/移除/改权即变化）。</summary>
+    public ulong PriorityTargetsFingerprint => _priorityTargetsFingerprint;
+
+    /// <summary>优先目标表结构变更代次（单调递增）。</summary>
+    public ulong PriorityTargetsGeneration => _priorityTargetsGeneration;
 
     /// <summary>本帧是否禁止攻击所有敌对目标。</summary>
     public bool ForbidAllTargets { get; private set; }
 
     /// <summary>本帧发射的禁止攻击目标规约集合（零堆分配）。</summary>
     public ReadOnlySpan<PriorityTargetSpec> ForbiddenTargets => _forbiddenTargets.AsSpan(0, _forbiddenTargetCount);
+
+    /// <summary>本帧发射的定向格挡/反击护盾提示集合（零堆分配）。</summary>
+    public ReadOnlySpan<CombatHintSpec> DirectionalParries => _directionalParries.AsSpan(0, _directionalParryCount);
 
     /// <summary>本帧发射的任意禁止朝向弧段集合（零堆分配）。</summary>
     public ReadOnlySpan<ForbiddenFacingArc> ForbiddenFacingArcs => _forbiddenFacingArcs.AsSpan(0, _forbiddenFacingArcCount);
@@ -474,7 +508,13 @@ public sealed class EncounterMechanicSink : IMechanicSink
         ShouldCleanseMask = 0;
         TankBusterPlayersMask = 0;
         HealCheckPlayersMask = 0;
-        PriorityTarget = null;
+        if (_priorityTargetCount > 0)
+        {
+            _priorityTargetCount = 0;
+            _priorityTargetsFingerprint = 0UL;
+            _priorityTargetsGeneration++;
+        }
+        _directionalParryCount = 0;
     }
 
     /// <inheritdoc />
@@ -914,8 +954,55 @@ public sealed class EncounterMechanicSink : IMechanicSink
             return;
         }
 
-        if (!PriorityTarget.HasValue || priorityTarget.Priority > PriorityTarget.Value.Priority)
-            PriorityTarget = priorityTarget;
+        // 同目标去重：EntityId 非零按 EntityId 去重，否则按 DataId 去重，保留更高优先级并维持降序排列。
+        for (var i = 0; i < _priorityTargetCount; i++)
+        {
+            var sameTarget = priorityTarget.EntityId != 0UL
+                ? _priorityTargets[i].EntityId == priorityTarget.EntityId
+                : _priorityTargets[i].EntityId == 0UL && _priorityTargets[i].DataId == priorityTarget.DataId;
+            if (!sameTarget)
+                continue;
+
+            if (priorityTarget.Priority <= _priorityTargets[i].Priority)
+                return;
+
+            _priorityTargets[i] = priorityTarget;
+            var pos = i;
+            while (pos > 0 && _priorityTargets[pos - 1].Priority < priorityTarget.Priority)
+            {
+                _priorityTargets[pos] = _priorityTargets[pos - 1];
+                pos--;
+            }
+
+            _priorityTargets[pos] = priorityTarget;
+            _priorityTargetsFingerprint = ComputePriorityTargetsFingerprint(_priorityTargets.AsSpan(0, _priorityTargetCount));
+            _priorityTargetsGeneration++;
+            return;
+        }
+
+        int insertLimit;
+        if (_priorityTargetCount < MaxPriorityTargets)
+        {
+            insertLimit = _priorityTargetCount;
+            _priorityTargetCount++;
+        }
+        else
+        {
+            if (priorityTarget.Priority <= _priorityTargets[MaxPriorityTargets - 1].Priority)
+                return;
+            insertLimit = MaxPriorityTargets - 1;
+        }
+
+        var insertPos = insertLimit;
+        while (insertPos > 0 && _priorityTargets[insertPos - 1].Priority < priorityTarget.Priority)
+        {
+            _priorityTargets[insertPos] = _priorityTargets[insertPos - 1];
+            insertPos--;
+        }
+
+        _priorityTargets[insertPos] = priorityTarget;
+        _priorityTargetsFingerprint = ComputePriorityTargetsFingerprint(_priorityTargets.AsSpan(0, _priorityTargetCount));
+        _priorityTargetsGeneration++;
     }
 
     /// <inheritdoc />
@@ -975,6 +1062,7 @@ public sealed class EncounterMechanicSink : IMechanicSink
                 break;
             case CombatHintKind.DirectionalParry:
                 NextDirectionalParryInSec = MinPositive(NextDirectionalParryInSec, triggerAtSec - _nowSec);
+                RecordDirectionalParry(in hint, triggerAtSec);
                 break;
             case CombatHintKind.HealCheck:
                 NextHealCheckInSec = MinPositive(NextHealCheckInSec, triggerAtSec - _nowSec);
@@ -1011,5 +1099,64 @@ public sealed class EncounterMechanicSink : IMechanicSink
             return current;
 
         return current.HasValue ? MathF.Min(current.Value, candidate) : candidate;
+    }
+
+    private void RecordDirectionalParry(in CombatHintSpec hint, float triggerAtSec)
+    {
+        if (float.IsFinite(triggerAtSec) && triggerAtSec < _nowSec)
+            return;
+
+        var shifted = _timeOffsetSec == 0f ? hint : hint with { TriggerAtSec = triggerAtSec };
+        for (var i = 0; i < _directionalParryCount; i++)
+        {
+            if (_directionalParries[i].SourceEntityId == shifted.SourceEntityId
+                && _directionalParries[i].ActionOrStatusId == shifted.ActionOrStatusId)
+            {
+                _directionalParries[i] = shifted;
+                return;
+            }
+        }
+
+        if (_directionalParryCount < _directionalParries.Length)
+            _directionalParries[_directionalParryCount++] = shifted;
+    }
+
+    internal static ulong ComputeSinglePriorityTargetFingerprint(in PriorityTargetSpec spec)
+    {
+        var entry = HashPriorityTargetEntry(in spec);
+        var combined = SplitMix64(entry ^ ((0x9E3779B97F4A7C15UL ^ 1UL ^ entry) * 0xBF58476D1CE4E5B9UL) ^ 1UL);
+        return combined == 0UL ? 1UL : combined;
+    }
+
+    private static ulong ComputePriorityTargetsFingerprint(ReadOnlySpan<PriorityTargetSpec> specs)
+    {
+        if (specs.IsEmpty)
+            return 0UL;
+
+        var sum = 0UL;
+        var xor = 0x9E3779B97F4A7C15UL ^ (ulong)specs.Length;
+        for (var i = 0; i < specs.Length; i++)
+        {
+            var entry = HashPriorityTargetEntry(in specs[i]);
+            sum = unchecked(sum + entry);
+            xor ^= entry;
+        }
+
+        var combined = SplitMix64(sum ^ (xor * 0xBF58476D1CE4E5B9UL) ^ (ulong)specs.Length);
+        return combined == 0UL ? 1UL : combined;
+    }
+
+    private static ulong HashPriorityTargetEntry(in PriorityTargetSpec spec)
+    {
+        var entry = SplitMix64(spec.EntityId ^ 0xA0761D6478BD642FUL);
+        return SplitMix64(entry ^ ((ulong)spec.DataId << 32) ^ ((ulong)spec.Kind << 16) ^ (uint)spec.Priority);
+    }
+
+    private static ulong SplitMix64(ulong x)
+    {
+        x = unchecked(x + 0x9E3779B97F4A7C15UL);
+        x = unchecked((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL);
+        x = unchecked((x ^ (x >> 27)) * 0x94D049BB133111EBUL);
+        return x ^ (x >> 31);
     }
 }
