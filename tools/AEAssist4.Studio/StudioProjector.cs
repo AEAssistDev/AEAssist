@@ -406,7 +406,7 @@ public sealed class StudioProjector
         return list;
     }
 
-    /// <summary>直接投影纯 JSON <c>DutyMechanicsDocument</c> 与多攻略目录（零反射）。</summary>
+    /// <summary>直接投影副本元数据、C# 机制脚本与多攻略目录（零反射）。</summary>
     public (EncounterProjectionResponse? Result, string? Error, string? ErrorCode) ProjectEncounter(string? moduleKey, uint territoryId)
     {
         if (!_workspace.TryFindDuty(moduleKey, territoryId, out var entry)
