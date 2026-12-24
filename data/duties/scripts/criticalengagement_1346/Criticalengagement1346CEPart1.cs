@@ -5,6 +5,63 @@ namespace AEAssist4.DutyScripts.Criticalengagement1346;
 
 public sealed partial class Criticalengagement1346EncounterScript
 {
+    /// <summary>Tracks a raidwide from visual cast start until its delayed hit event (mirrors BMR RaidwideCastDelay).</summary>
+    private sealed class DelayedRaidwideComponent(EncounterModule module, uint visualActionId, uint hitActionId, float delaySec) : EncounterComponent(module)
+    {
+        private bool _active;
+        private ulong _sourceEntityId;
+        private float _triggerAtSec;
+
+        public override void Reset()
+        {
+            _active = false;
+            _sourceEntityId = 0UL;
+            _triggerAtSec = 0f;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(visualActionId);
+            sink.RegisterOwnedActionId(hitActionId);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != visualActionId)
+                return;
+            _active = true;
+            _sourceEntityId = caster.EntityId;
+            _triggerAtSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f) + delaySec;
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == hitActionId)
+                _active = false;
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _triggerAtSec + 1f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            if (!_active)
+                return;
+            sink.SubmitCombatHint(new CombatHintSpec
+            {
+                Kind = CombatHintKind.Raidwide,
+                SourceEntityId = _sourceEntityId,
+                ActionOrStatusId = hitActionId,
+                TriggerAtSec = _triggerAtSec,
+                Severity = 3,
+                HintCode = "raidwide"
+            });
+        }
+    }
+
     private sealed class CE212ManyMouthstoFeedModule : EncounterModule
     {
         public CE212ManyMouthstoFeedModule()
@@ -189,9 +246,7 @@ public sealed partial class Criticalengagement1346EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 47070u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 47072u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 47078u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 47079u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            ]));
+            ActivatePersistentComponent(new DelayedRaidwideComponent(this, 47079u, 47080u, 0.8f));
         }
 
         private sealed class DualCutComponent : EncounterComponent
@@ -595,13 +650,80 @@ public sealed partial class Criticalengagement1346EncounterScript
             private const float Half180 = 1.5707964f;
             private const float Half120 = 1.0471976f;
             private const int MaxEntries = 8;
+            private const int MaxPlayers = 32;
+
+            private struct CorrectionEntry
+            {
+                public ulong EntityId;
+                public byte Level;
+            }
 
             private readonly TimedHazard[] _aoes = new TimedHazard[MaxEntries];
+            private readonly CorrectionEntry[] _corrections = new CorrectionEntry[MaxPlayers];
             private int _count;
+            private int _correctionCount;
 
             public KnowledgeLevelComponent(EncounterModule module) : base(module) { }
 
-            public override void Reset() => _count = 0;
+            public override void Reset()
+            {
+                _count = 0;
+                _correctionCount = 0;
+            }
+
+            public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                var level = status.StatusId switch
+                {
+                    5014u => (byte)1,
+                    5015u => (byte)2,
+                    5016u => (byte)3,
+                    5017u => (byte)4,
+                    5018u => (byte)5,
+                    _ => (byte)0
+                };
+                if (level == 0)
+                    return;
+                for (var i = 0; i < _correctionCount; i++)
+                {
+                    if (_corrections[i].EntityId == actor.EntityId)
+                    {
+                        _corrections[i].Level = level;
+                        return;
+                    }
+                }
+                if (_correctionCount < MaxPlayers)
+                    _corrections[_correctionCount++] = new CorrectionEntry { EntityId = actor.EntityId, Level = level };
+            }
+
+            public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                if (status.StatusId is not (5014u or 5015u or 5016u or 5017u or 5018u))
+                    return;
+                for (var i = _correctionCount - 1; i >= 0; i--)
+                {
+                    if (_corrections[i].EntityId == actor.EntityId)
+                    {
+                        _corrections[i] = _corrections[--_correctionCount];
+                        return;
+                    }
+                }
+            }
+
+            // Queried once EncounterActor exposes Occult Crescent ForayInfo.Level.
+            private bool TryGetCorrectionLevel(ulong entityId, out byte level)
+            {
+                for (var i = 0; i < _correctionCount; i++)
+                {
+                    if (_corrections[i].EntityId == entityId)
+                    {
+                        level = _corrections[i].Level;
+                        return true;
+                    }
+                }
+                level = 0;
+                return false;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -1516,8 +1638,8 @@ public sealed partial class Criticalengagement1346EncounterScript
             ActivatePersistentComponent(new TopazRayComponent(this, ruby));
             ActivatePersistentComponent(new TailToClawComponent(this, ruby));
             ActivatePersistentComponent(new SpinebreakingStampedeComponent(this));
+            ActivatePersistentComponent(new DelayedRaidwideComponent(this, 48284u, 50637u, 0.7f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 48284u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 48298u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }

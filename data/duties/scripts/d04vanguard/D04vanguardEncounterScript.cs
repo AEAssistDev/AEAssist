@@ -29,7 +29,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
     private sealed class D040VanguardLeptocyonModule : EncounterModule
     {
         public D040VanguardLeptocyonModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Rect(new Vector2(-4.985f, 409.665f), 12.965f, 51.665f))
         {
             RegisterComponents();
         }
@@ -47,7 +47,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
     private sealed class D040VanguardSentryR7Module : EncounterModule
     {
         public D040VanguardSentryR7Module()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Rect(new Vector2(-84.095f, 301.275f), 34.795f, 38.405f))
         {
             RegisterComponents();
         }
@@ -943,7 +943,11 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
     private sealed class D040VanguardAerostat2Module : EncounterModule
     {
         public D040VanguardAerostat2Module()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.CustomMultiDiff(
+                new Vector2(39.515f, -298.88f),
+                61.315f,
+                32.78f,
+                [ArenaCutout.Rect(new Vector2(53.415f, -288.05f), 47.415f, 21.95f)]))
         {
             RegisterComponents();
         }

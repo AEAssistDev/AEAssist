@@ -25,7 +25,7 @@ public sealed class DD2d11064EncounterScript : MultiBossEncounterScript
     private sealed class D021RaskovnikModule : EncounterModule
     {
         public D021RaskovnikModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(-126.73f, 169.6f), 24.47f))
         {
             RegisterComponents();
         }
@@ -50,7 +50,7 @@ public sealed class DD2d11064EncounterScript : MultiBossEncounterScript
     private sealed class D022MyathModule : EncounterModule
     {
         public D022MyathModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(158.44f, -94.26f), 32.06f))
         {
             RegisterComponents();
         }

@@ -30,7 +30,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
     private sealed class D120HaamOtodusModule : EncounterModule
     {
         public D120HaamOtodusModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Rect(new Vector2(-409.805f, 398.01f), 33.435f, 42.82f))
         {
             RegisterComponents();
         }
@@ -48,7 +48,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
     private sealed class D120HaamHalonidModule : EncounterModule
     {
         public D120HaamHalonidModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Rect(new Vector2(-360.86f, 265.405f), 53.29f, 37.215f))
         {
             RegisterComponents();
         }
@@ -208,7 +208,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
     private sealed class D120HaamTrollModule : EncounterModule
     {
         public D120HaamTrollModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Rect(new Vector2(223.685f, 5.97f), 56.715f, 34.15f))
         {
             RegisterComponents();
         }
@@ -225,7 +225,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
     private sealed class D120HaamCrystalModule : EncounterModule
     {
         public D120HaamCrystalModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Rect(new Vector2(382.715f, -112.505f), 32.095f, 46.815f))
         {
             RegisterComponents();
         }
@@ -498,7 +498,7 @@ public sealed class D12aetherfontEncounterScript : MultiBossEncounterScript
     private sealed class D120HaamForlornModule : EncounterModule
     {
         public D120HaamForlornModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Rect(new Vector2(-345.55f, -105.955f), 29.3f, 38.475f))
         {
             RegisterComponents();
         }

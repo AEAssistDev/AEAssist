@@ -26,7 +26,11 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
     private sealed class D074AiatarModule : EncounterModule
     {
         public D074AiatarModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.CustomMultiDiff(
+                new Vector2(-26f, -236f),
+                19.5f,
+                0f,
+                [ArenaCutout.Rect(new Vector2(-46.75f, -236f), 2f, 20f)]))
         {
             RegisterComponents();
         }
@@ -48,7 +52,7 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
     private sealed class D071GreatYellowPelicanModule : EncounterModule
     {
         public D071GreatYellowPelicanModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(113.89f, -14.455f), 17.44f))
         {
             RegisterComponents();
         }
@@ -69,7 +73,7 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
     private sealed class D072InfernoDrakeModule : EncounterModule
     {
         public D072InfernoDrakeModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(-7.15f, -86.065f), 20.82f))
         {
             RegisterComponents();
         }
@@ -88,7 +92,7 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
     private sealed class D120HellbenderModule : EncounterModule
     {
         public D120HellbenderModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(-111.88f, -33.945f), 22.37f))
         {
             RegisterComponents();
         }

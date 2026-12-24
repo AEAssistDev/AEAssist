@@ -25,7 +25,14 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
     private sealed class D291EinhanderModule : EncounterModule
     {
         public D291EinhanderModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.CustomMultiDiff(
+                new Vector2(18.75f, -16.95f),
+                19.5f,
+                0f,
+                [
+                    ArenaCutout.Rect(new Vector2(36.824f, -25.291f), 20f, 1.25f, -67.333f * MathF.PI / 180f),
+                    ArenaCutout.Rect(new Vector2(1f, -8.1f), 20f, 1.4f, -65f * MathF.PI / 180f)
+                ]))
         {
             RegisterComponents();
         }
@@ -48,7 +55,7 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
     private sealed class D292MagitekGunshipModule : EncounterModule
     {
         public D292MagitekGunshipModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(8.565f, -149.745f), 18.85f))
         {
             RegisterComponents();
         }
@@ -150,11 +157,71 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29278u, HazardShape.Circle, 22f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new MirageAdmonishmentComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29279u, HazardShape.DonutSector, 39f, 20.5f, 1.571f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new DisgustDelayedRaidwideComponent(this));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29891u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 29602u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29281u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
+        }
+
+        /// <summary>Tracks Disgust raidwide from visual cast 29891 until delayed hit 29892 (+0.5s).</summary>
+        private sealed class DisgustDelayedRaidwideComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            private const uint VisualActionId = 29891u;
+            private const uint HitActionId = 29892u;
+            private const float DelaySec = 0.5f;
+            private bool _active;
+            private ulong _sourceEntityId;
+            private float _triggerAtSec;
+
+            public override void Reset()
+            {
+                _active = false;
+                _sourceEntityId = 0UL;
+                _triggerAtSec = 0f;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(VisualActionId);
+                sink.RegisterOwnedActionId(HitActionId);
+            }
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != VisualActionId)
+                    return;
+                _active = true;
+                _sourceEntityId = caster.EntityId;
+                _triggerAtSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f) + DelaySec;
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == HitActionId)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _triggerAtSec + 1f)
+                    _active = false;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (!_active)
+                    return;
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = CombatHintKind.Raidwide,
+                    SourceEntityId = _sourceEntityId,
+                    ActionOrStatusId = HitActionId,
+                    TriggerAtSec = _triggerAtSec,
+                    Severity = 3,
+                    HintCode = "raidwide"
+                });
+            }
         }
 
         /// <summary>Tracks Mirage Dragon Admonishment rects (40x12) triggered by timeline 0x11D3.</summary>

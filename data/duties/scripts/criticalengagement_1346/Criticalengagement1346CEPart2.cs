@@ -1079,9 +1079,7 @@ public sealed partial class Criticalengagement1346EncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 47443u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 47449u, HazardShape.Donut, 60f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 47441u, HazardShape.Cone, 60f, 1.5707964f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 47436u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            ]));
+            ActivatePersistentComponent(new DelayedRaidwideComponent(this, 47436u, 48120u, 0.9f));
         }
 
         private sealed class BitingWindComponent : EncounterComponent

@@ -18,14 +18,18 @@ public sealed class D18copperbellMinesHardEncounterScript : MultiBossEncounterSc
     public D18copperbellMinesHardEncounterScript()
     {
         RegisterBoss(new D181HecatoncheirMastermindModule(), [0x947u]);
-        RegisterBoss(new D182GogmagolemModule(), [0x94Du]);
+        RegisterBoss(new D182GogmagolemModule(), [0x94Du, 0x94Eu]);
         RegisterBoss(new D183OuranosModule(), [0x952u]);
     }
 
     private sealed class D181HecatoncheirMastermindModule : EncounterModule
     {
         public D181HecatoncheirMastermindModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.CustomMultiDiff(
+                new Vector2(80.5f, -70.5f),
+                14.5f,
+                23.5f,
+                [ArenaCutout.Rect(new Vector2(70f, -70.5f), 4f, 16f)]))
         {
             RegisterComponents();
         }
@@ -45,7 +49,7 @@ public sealed class D18copperbellMinesHardEncounterScript : MultiBossEncounterSc
     private sealed class D182GogmagolemModule : EncounterModule
     {
         public D182GogmagolemModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Circle(new Vector2(27.5f, 110.25f), 23.5f))
         {
             RegisterComponents();
         }
