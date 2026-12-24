@@ -106,7 +106,8 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     private int _stateBindingCount;
     private int _priorityTargetCount;
     private ulong _priorityTargetsFingerprint;
-    private ulong _priorityTargetsGeneration;
+    private ulong _committedPriorityTargetsFingerprint;
+    private ulong _committedPriorityTargetsGeneration;
     private int _forbiddenTargetCount;
     private int _directionalParryCount;
     private int _forbiddenFacingArcCount;
@@ -282,8 +283,14 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     /// <summary>优先目标表内容指纹（空表为 0；同内容跨帧保持不变，新增/移除/改权即变化）。</summary>
     public ulong PriorityTargetsFingerprint => _priorityTargetsFingerprint;
 
-    /// <summary>优先目标表结构变更代次（单调递增）。</summary>
-    public ulong PriorityTargetsGeneration => _priorityTargetsGeneration;
+    /// <summary>
+    /// 优先目标表的跨帧状态代次（单调递增）：仅在当帧最终目标集与上一帧最终集合（<see cref="PriorityTargetsFingerprint"/>）
+    /// 不同时递增；跨帧重复提交相同目标集合时保持不变。帧内细分变更请直接比较 <see cref="PriorityTargetsFingerprint"/>。
+    /// </summary>
+    public ulong PriorityTargetsGeneration =>
+        _priorityTargetsFingerprint == _committedPriorityTargetsFingerprint
+            ? _committedPriorityTargetsGeneration
+            : _committedPriorityTargetsGeneration + 1UL;
 
     /// <summary>本帧是否禁止攻击所有敌对目标。</summary>
     public bool ForbidAllTargets { get; private set; }
@@ -508,12 +515,13 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         ShouldCleanseMask = 0;
         TankBusterPlayersMask = 0;
         HealCheckPlayersMask = 0;
-        if (_priorityTargetCount > 0)
+        if (_priorityTargetsFingerprint != _committedPriorityTargetsFingerprint)
         {
-            _priorityTargetCount = 0;
-            _priorityTargetsFingerprint = 0UL;
-            _priorityTargetsGeneration++;
+            _committedPriorityTargetsGeneration++;
+            _committedPriorityTargetsFingerprint = _priorityTargetsFingerprint;
         }
+        _priorityTargetCount = 0;
+        _priorityTargetsFingerprint = 0UL;
         _directionalParryCount = 0;
     }
 
@@ -976,7 +984,6 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 
             _priorityTargets[pos] = priorityTarget;
             _priorityTargetsFingerprint = ComputePriorityTargetsFingerprint(_priorityTargets.AsSpan(0, _priorityTargetCount));
-            _priorityTargetsGeneration++;
             return;
         }
 
@@ -1002,7 +1009,6 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 
         _priorityTargets[insertPos] = priorityTarget;
         _priorityTargetsFingerprint = ComputePriorityTargetsFingerprint(_priorityTargets.AsSpan(0, _priorityTargetCount));
-        _priorityTargetsGeneration++;
     }
 
     /// <inheritdoc />

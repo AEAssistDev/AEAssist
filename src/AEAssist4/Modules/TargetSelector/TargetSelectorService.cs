@@ -47,7 +47,9 @@ internal sealed class TargetSelectorService(
     private long _programmaticSwitchUntilMs;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
     private ulong _lastPriorityTargetsFingerprint;
-    private ulong _manualSelectionPriorityFingerprint;
+    private readonly PriorityTargetIdentity[] _manualHoldKnownPriorityTargets = new PriorityTargetIdentity[EncounterMechanicSink.MaxPriorityTargets];
+    private int _manualHoldKnownPriorityTargetCount;
+    private bool _hasManualHoldPrioritySnapshot;
     private (bool AutoSelectEnabled, bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
         ushort? ActiveFateId, bool InDeepDungeon, bool AllowUnengagedInDeepDungeon, bool WaitingForDuty,
         bool TimelineSuspended, bool ExternalSuspended, TimelineTargetPriority TimelinePriority,
@@ -192,7 +194,7 @@ internal sealed class TargetSelectorService(
             _blockedTargets.Clear();
             _parriedTargets.Clear();
             _lastPriorityTargetsFingerprint = 0UL;
-            _manualSelectionPriorityFingerprint = 0UL;
+            ClearManualHoldPrioritySnapshot();
             _aoeDecision = default;
             _aoeHostileCount = 0;
             return false;
@@ -203,6 +205,8 @@ internal sealed class TargetSelectorService(
         var current = frame.CurrentTarget.ObjectId;
 
         var activePrioritySource = priorityTargetSource ?? ((object?)mechanicsHints as IMechanicPriorityTargetSource);
+        if (activePrioritySource?.SuppressActions == true)
+            return false;
         PriorityTargetSpec singlePrioritySpec = default;
         ReadOnlySpan<PriorityTargetSpec> prioritySpecs = default;
         var priorityFingerprint = 0UL;
@@ -234,7 +238,7 @@ internal sealed class TargetSelectorService(
             _programmaticSwitchUntilMs = 0;
             _automaticTarget = null;
             _lastPriorityTargetsFingerprint = 0UL;
-            _manualSelectionPriorityFingerprint = 0UL;
+            ClearManualHoldPrioritySnapshot();
             _nextEvaluationAtMs = now;
             _preserveCurrentUntilMs = now;
             _aoeDecision = default;
@@ -255,8 +259,12 @@ internal sealed class TargetSelectorService(
                 _programmaticSwitchUntilMs = 0;
                 _automaticTarget = null;
                 _preserveCurrentUntilMs = current is > 0 ? now + ManualSelectionHoldMs : now;
-                // 记录手动选敌瞬间已存在的机制优先目标指纹：此后新刷出的小怪将打破手动锁定，已存在的目标在宽限期内尊重玩家手动意图。
-                _manualSelectionPriorityFingerprint = current is > 0 ? priorityFingerprint : 0UL;
+                // 记录手动选敌瞬间已存在的机制优先目标集合（零分配 16 槽）：
+                // 仅当此后新刷出当时尚未在表中的 priority > 0 目标时打破手动锁定，集合减员不误破。
+                if (current is > 0)
+                    CaptureManualHoldPrioritySnapshot(prioritySpecs);
+                else
+                    ClearManualHoldPrioritySnapshot();
                 _nextEvaluationAtMs = now;
                 _aoeDecision = default;
                 _aoeHostileCount = 0;
@@ -270,7 +278,7 @@ internal sealed class TargetSelectorService(
 
         var priorityTargetsChanged = priorityFingerprint != _lastPriorityTargetsFingerprint;
         _lastPriorityTargetsFingerprint = priorityFingerprint;
-        var isNewPriorityTargetSinceManual = priorityFingerprint != 0UL && priorityFingerprint != _manualSelectionPriorityFingerprint;
+        var isNewPriorityTargetSinceManual = HasNewPriorityTargetSinceManual(prioritySpecs);
 
         if (waitingForDuty && !SmartTargetContext.IsFieldTreasureHuntArea(frame))
         {
@@ -612,7 +620,7 @@ internal sealed class TargetSelectorService(
         RecordProgrammaticTargetChange(current, candidate.ObjectId, now);
         _automaticTarget = (candidate.ObjectId, candidate.DataId);
         _preserveCurrentUntilMs = now;
-        _manualSelectionPriorityFingerprint = 0UL;
+        ClearManualHoldPrioritySnapshot();
         _lastSwitchTriggeredByDutyRule = triggeredDutyRule is not null;
         _lastSwitchDutyRuleNameKey = triggeredDutyRule?.Info?.NameKey;
         if (CombatLog.IsActive)
@@ -657,7 +665,7 @@ internal sealed class TargetSelectorService(
         RecordProgrammaticTargetChange(current, entity.ObjectId, now);
         _automaticTarget = (entity.ObjectId, entity.DataId);
         _preserveCurrentUntilMs = now;
-        _manualSelectionPriorityFingerprint = 0UL;
+        ClearManualHoldPrioritySnapshot();
         if (CombatLog.IsActive)
         {
             CombatLog.Info(
@@ -840,7 +848,7 @@ internal sealed class TargetSelectorService(
         RecordProgrammaticTargetChange(current, entity.ObjectId, now);
         _automaticTarget = (entity.ObjectId, entity.DataId);
         _preserveCurrentUntilMs = now;
-        _manualSelectionPriorityFingerprint = 0UL;
+        ClearManualHoldPrioritySnapshot();
         if (CombatLog.IsActive)
         {
             CombatLog.Info(
@@ -1112,6 +1120,64 @@ internal sealed class TargetSelectorService(
         }
 
         return false;
+    }
+
+    private void ClearManualHoldPrioritySnapshot()
+    {
+        _manualHoldKnownPriorityTargetCount = 0;
+        _hasManualHoldPrioritySnapshot = false;
+    }
+
+    private void CaptureManualHoldPrioritySnapshot(ReadOnlySpan<PriorityTargetSpec> prioritySpecs)
+    {
+        _manualHoldKnownPriorityTargetCount = 0;
+        _hasManualHoldPrioritySnapshot = true;
+        for (var i = 0; i < prioritySpecs.Length && _manualHoldKnownPriorityTargetCount < _manualHoldKnownPriorityTargets.Length; i++)
+        {
+            ref readonly var spec = ref prioritySpecs[i];
+            if (spec.Kind == PriorityTargetKind.Forbidden || spec.Priority <= 0)
+                continue;
+            _manualHoldKnownPriorityTargets[_manualHoldKnownPriorityTargetCount++] = new PriorityTargetIdentity(spec.EntityId, spec.DataId);
+        }
+    }
+
+    private bool HasNewPriorityTargetSinceManual(ReadOnlySpan<PriorityTargetSpec> prioritySpecs)
+    {
+        if (!_hasManualHoldPrioritySnapshot || prioritySpecs.IsEmpty)
+            return false;
+
+        for (var i = 0; i < prioritySpecs.Length; i++)
+        {
+            ref readonly var spec = ref prioritySpecs[i];
+            if (spec.Kind == PriorityTargetKind.Forbidden || spec.Priority <= 0)
+                continue;
+
+            var known = false;
+            for (var k = 0; k < _manualHoldKnownPriorityTargetCount; k++)
+            {
+                if (_manualHoldKnownPriorityTargets[k].Matches(in spec))
+                {
+                    known = true;
+                    break;
+                }
+            }
+
+            if (!known)
+                return true;
+        }
+
+        return false;
+    }
+
+    private readonly struct PriorityTargetIdentity(ulong entityId, uint dataId)
+    {
+        private readonly ulong _entityId = entityId;
+        private readonly uint _dataId = dataId;
+
+        public bool Matches(in PriorityTargetSpec spec) =>
+            spec.EntityId != 0UL
+                ? _entityId == spec.EntityId
+                : _entityId == 0UL && _dataId == spec.DataId;
     }
 
     private static bool IsPartyMember(in CombatFrame frame, ulong objectId)

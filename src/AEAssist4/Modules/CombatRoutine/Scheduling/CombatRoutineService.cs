@@ -988,7 +988,35 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ? EvaluateNoCastingStatus(in frame, noCastingRules)
             : default;
         var externalCombatSuppressed = executionEnabled && !IsStopped && frame.Encounter.IsPvp != true && _externalCombatSuppressed;
-        var preActionsSuppressed = preNoCasting.SuppressingStatusId.HasValue || externalNoCasting || externalCombatSuppressed;
+
+        // 选敌前读取世界提示（保障 BMR / 外部提供方与内置机制的 SuppressActions 及 ForbiddenDirectionsActive 在选敌前生效，且 BMR 仅轮询一次）：
+        // - 非内置机制独占态（BMR / 外部提供方）：此处完成本帧唯一一次 Evaluate，选敌后若内置机制未接管则直接复用，零重复 IPC；
+        // - 内置机制独占态：此处只读内存快照供选敌门控，下游 ICombatFrameConsumer 解算后再读一次内存快照供调度器使用。
+        var worldHintsActivePre = executionEnabled && !IsPaused && !IsStopped && _worldHintsProvider.IsActiveFor(in frame);
+        var worldHintsOptions = worldHintsActivePre
+            ? new WorldHintsReadOptions(
+                RaidwideLeadMs: _configuration.CombatRoutine.EffectiveBossModRaidwideLeadMs,
+                TankBusterLeadMs: _configuration.CombatRoutine.EffectiveBossModTankbusterLeadMs,
+                KnockbackLeadMs: _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs,
+                SkipDashSafetyActionIds: _configuration.CombatRoutine.BossModSkipDashSafetyActionIds)
+            : default;
+        WorldHintsFrameOutput preWorldHintsOutput = default;
+        var preEvaluatedNonMechanicsHints = false;
+        if (worldHintsActivePre)
+        {
+            preWorldHintsOutput = _worldHintsProvider.Evaluate(in frame, in worldHintsOptions);
+            preEvaluatedNonMechanicsHints = _worldHintsProvider is not CompositeWorldHintsProvider { IsMechanicsSolverActive: true };
+        }
+        else if (_worldHintsProvider is not CompositeWorldHintsProvider)
+        {
+            _worldHintsProvider.Reset();
+            preEvaluatedNonMechanicsHints = true;
+        }
+
+        var preActionsSuppressed = preNoCasting.SuppressingStatusId.HasValue
+            || preWorldHintsOutput.SuppressActions
+            || externalNoCasting
+            || externalCombatSuppressed;
 
         var gcdRemMsForPonr = _actions.GetRemainingGCDMs();
         var gcdDurationMs = _actions.GetGCDDurationMs();
@@ -996,7 +1024,22 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         // 2. 自动选敌：严格晚于 IPreTargetFrameConsumer 且严格早于 ICombatFrameConsumer，消除空间规划与转火之间的 1 帧滞后。
         if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !preActionsSuppressed && _targetSelector is { } selector)
-            ApplyTargetSelection(selector, ref frame, gcdRemMsForPonr, gcdDurationMs, previousTargetId);
+        {
+            var preMaxCastTimeMs = MinNullable(preWorldHintsOutput.MaxCastTimeMs, preNoCasting.MaxCastTimeMs);
+            var preTargetHints = preNoCasting.MaxCastTimeMs.HasValue
+                && (!preWorldHintsOutput.WorldHints.IsAvailable || preMaxCastTimeMs != preWorldHintsOutput.WorldHints.MaxCastTimeMs)
+                ? preWorldHintsOutput.WorldHints with { IsAvailable = true, MaxCastTimeMs = preMaxCastTimeMs }
+                : preWorldHintsOutput.WorldHints;
+            if (!preTargetHints.NextDowntimeInMs.HasValue && frame.WorldHints.NextDowntimeInMs.HasValue)
+            {
+                preTargetHints = preTargetHints with
+                {
+                    NextDowntimeInMs = frame.WorldHints.NextDowntimeInMs,
+                    NextDowntimeEndInMs = frame.WorldHints.NextDowntimeEndInMs
+                };
+            }
+            ApplyTargetSelection(selector, ref frame, preTargetHints, preWorldHintsOutput.HoldCasts, gcdRemMsForPonr, gcdDurationMs, previousTargetId);
+        }
 
         // 在空间求解等下游消费者运行前发布基于已确认新目标的身位评估快照，供同帧直接复用。
         var preConsumerPositionalActive = executionEnabled && !IsPaused && !IsStopped && !preActionsSuppressed && _rotation is not null;
@@ -1018,19 +1061,37 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _execution.CancelScheduledMechanicAction(MechanicsActuationCoordinator.ScheduleSource);
         }
 
-        WorldHintsFrameOutput worldHintsOutput = default;
-        if (executionEnabled && !IsPaused && !IsStopped && _worldHintsProvider.IsActiveFor(in frame))
+        WorldHintsFrameOutput worldHintsOutput;
+        if (executionEnabled && !IsPaused && !IsStopped)
         {
-            var worldHintsOptions = new WorldHintsReadOptions(
-                RaidwideLeadMs: _configuration.CombatRoutine.EffectiveBossModRaidwideLeadMs,
-                TankBusterLeadMs: _configuration.CombatRoutine.EffectiveBossModTankbusterLeadMs,
-                KnockbackLeadMs: _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs,
-                SkipDashSafetyActionIds: _configuration.CombatRoutine.BossModSkipDashSafetyActionIds);
-            worldHintsOutput = _worldHintsProvider.Evaluate(in frame, in worldHintsOptions);
+            var compositeMechanicsActiveNow = _worldHintsProvider is CompositeWorldHintsProvider { IsMechanicsSolverActive: true };
+            if (preEvaluatedNonMechanicsHints && !compositeMechanicsActiveNow)
+            {
+                // 外部/BMR 世界提示已在选敌前完成本帧评估且内置机制未接管，直接复用，避免重复 IPC 轮询。
+                worldHintsOutput = preWorldHintsOutput;
+            }
+            else if (_worldHintsProvider.IsActiveFor(in frame))
+            {
+                var postOptions = worldHintsActivePre
+                    ? worldHintsOptions
+                    : new WorldHintsReadOptions(
+                        RaidwideLeadMs: _configuration.CombatRoutine.EffectiveBossModRaidwideLeadMs,
+                        TankBusterLeadMs: _configuration.CombatRoutine.EffectiveBossModTankbusterLeadMs,
+                        KnockbackLeadMs: _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs,
+                        SkipDashSafetyActionIds: _configuration.CombatRoutine.BossModSkipDashSafetyActionIds);
+                worldHintsOutput = _worldHintsProvider.Evaluate(in frame, in postOptions);
+            }
+            else
+            {
+                _worldHintsProvider.Reset();
+                worldHintsOutput = default;
+            }
         }
         else
         {
-            _worldHintsProvider.Reset();
+            if (!preEvaluatedNonMechanicsHints)
+                _worldHintsProvider.Reset();
+            worldHintsOutput = default;
         }
         var noCasting = executionEnabled && !IsStopped && frame.CurrentTarget.ObjectId != previousTargetId
             ? EvaluateNoCastingStatus(in frame, noCastingRules)
@@ -1890,7 +1951,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         return ids.ToFrozenSet();
     }
 
-    private void ApplyTargetSelection(ICombatFrameTargetSelector selector, ref CombatFrame frame, float gcdRemainingMs, float gcdDurationMs, ulong? previousTargetId)
+    private void ApplyTargetSelection(
+        ICombatFrameTargetSelector selector,
+        ref CombatFrame frame,
+        in WorldHints targetWorldHints,
+        bool holdCasts,
+        float gcdRemainingMs,
+        float gcdDurationMs,
+        ulong? previousTargetId)
     {
         try
         {
@@ -1898,6 +1966,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 ? _rotation?.Rotation : null;
             var targetingFrame = frame with
             {
+                WorldHints = targetWorldHints,
+                HoldCasts = holdCasts,
                 ExecutionHistory = _execution.TimelineHistory,
                 PriorityRequestHistory = _execution.PriorityRequestHistory,
                 ExecutionWindow = _execution.LastWindow with

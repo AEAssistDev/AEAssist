@@ -28,6 +28,9 @@ public interface IMechanicPriorityTargetSource
     /// <summary>当前帧禁止攻击目标切片（零堆分配）。</summary>
     ReadOnlySpan<PriorityTargetSpec> ForbiddenTargets => default;
 
+    /// <summary>当前帧是否禁止一切行动（如热病/停手期），为 true 时阻断自动切目标。</summary>
+    bool SuppressActions => false;
+
     /// <summary>当前帧是否存在面向/凝视禁区限制。</summary>
     bool ForbiddenDirectionsActive => false;
 

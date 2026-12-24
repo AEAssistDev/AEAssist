@@ -78,7 +78,7 @@ public sealed class TargetPipelineFastSwitchTests
         Assert.Equal(genBeforeDupLow, sink.PriorityTargetsGeneration);
         Assert.Equal(fpBeforeDupLow, sink.PriorityTargetsFingerprint);
 
-        // 同 ObjectId 写入更高优先级则原地升级并重排至槽位 0，指纹与代次同步变化。
+        // 同 ObjectId 写入更高优先级则原地升级并重排至槽位 0，指纹同步变化。
         sink.SubmitPriorityTarget(new PriorityTargetSpec
         {
             EntityId = 103UL,
@@ -91,24 +91,35 @@ public sealed class TargetPipelineFastSwitchTests
         Assert.Equal(103UL, sink.GetPriorityTarget(0).EntityId);
         Assert.Equal(500, sink.GetPriorityTarget(0).Priority);
         Assert.Equal(103UL, sink.PriorityTarget?.EntityId);
-        Assert.True(sink.PriorityTargetsGeneration > genBeforeDupLow);
         Assert.NotEqual(fpBeforeDupLow, sink.PriorityTargetsFingerprint);
 
-        // 跨帧重新提交相同集合（顺序互换）保持指纹一致；新增或清空立即改变指纹。
+        // 跨帧重新提交相同集合（顺序互换）保持指纹与跨帧代次均不变；新增或清空立即推进代次与指纹。
+        var genFrame1 = sink.PriorityTargetsGeneration;
         sink.BeginFrame(2f);
         Assert.Equal(0, sink.PriorityTargetCount);
         Assert.Equal(0UL, sink.PriorityTargetsFingerprint);
         Assert.Null(sink.PriorityTarget);
+        Assert.True(sink.PriorityTargetsGeneration > genFrame1);
 
         sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddEastId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "east" });
         sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddWestId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "west" });
         var fpTwoAdds = sink.PriorityTargetsFingerprint;
+        var genTwoAdds = sink.PriorityTargetsGeneration;
         Assert.NotEqual(0UL, fpTwoAdds);
 
         sink.BeginFrame(3f);
         sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddWestId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "west" });
         sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddEastId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "east" });
         Assert.Equal(fpTwoAdds, sink.PriorityTargetsFingerprint);
+        Assert.Equal(genTwoAdds, sink.PriorityTargetsGeneration);
+
+        // 下一帧新增第三只小怪，代次递增 1 且指纹变化。
+        sink.BeginFrame(4f);
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddEastId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "east" });
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddWestId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "west" });
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddSouthId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "south" });
+        Assert.Equal(genTwoAdds + 1UL, sink.PriorityTargetsGeneration);
+        Assert.NotEqual(fpTwoAdds, sink.PriorityTargetsFingerprint);
 
         // 兼容原有信号属性。
         sink.SubmitSprintWindow(new SprintWindowSpec { StartSec = 3f, EndSec = 5f, MinDistanceYalms = 10f, ReasonCode = "sprint" });
@@ -307,6 +318,84 @@ public sealed class TargetPipelineFastSwitchTests
             ]);
         Assert.True(selector.TrySelectTarget(in frame3, out var picked3));
         Assert.Equal(AddWestId, picked3);
+    }
+
+    [Fact]
+    public void PriorityTargetSetShrinkingToExistingAdd_DoesNotBreakManualHold_WhileNewlySpawnedAddDoes()
+    {
+        var sink = new EncounterMechanicSink();
+        var selectedIds = new List<ulong>();
+        var targets = CreateRecordingTargetApi(selectedIds);
+        var selector = CreateSelector(targets, sink);
+
+        // 第 0 帧：双小怪 [AddEastId, AddWestId] 同时存在，选敌器切到 AddEastId。
+        sink.BeginFrame(1f);
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddEastId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "east" });
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddWestId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "west" });
+        var frame0 = BuildFrame(
+            nowMs: 1_000,
+            currentTargetId: BossId,
+            entities:
+            [
+                MakeHostile(BossId, BossDataId, new Vector3(0, 0, 8), hp: 1_000_000),
+                MakeHostile(AddEastId, AddDataId, new Vector3(5, 0, 6), hp: 100_000),
+                MakeHostile(AddWestId, AddDataId, new Vector3(-5, 0, 6), hp: 100_000),
+            ]);
+        Assert.True(selector.TrySelectTarget(in frame0, out var picked0));
+        Assert.Equal(AddEastId, picked0);
+
+        // 第 1 帧（t=1200ms，客户端确认切到 AddEastId 后）：在双小怪并存期间，玩家主动手动点选 Boss（开启 1200ms 手动锁定至 t=2400ms）。
+        var frameConfirm = BuildFrame(
+            nowMs: 1_050,
+            currentTargetId: AddEastId,
+            entities:
+            [
+                MakeHostile(BossId, BossDataId, new Vector3(0, 0, 8), hp: 1_000_000),
+                MakeHostile(AddEastId, AddDataId, new Vector3(5, 0, 6), hp: 100_000),
+                MakeHostile(AddWestId, AddDataId, new Vector3(-5, 0, 6), hp: 100_000),
+            ]);
+        Assert.False(selector.TrySelectTarget(in frameConfirm, out _));
+
+        var frame1 = BuildFrame(
+            nowMs: 1_200,
+            currentTargetId: BossId,
+            entities:
+            [
+                MakeHostile(BossId, BossDataId, new Vector3(0, 0, 8), hp: 1_000_000),
+                MakeHostile(AddEastId, AddDataId, new Vector3(5, 0, 6), hp: 100_000),
+                MakeHostile(AddWestId, AddDataId, new Vector3(-5, 0, 6), hp: 100_000),
+            ]);
+        Assert.False(selector.TrySelectTarget(in frame1, out _));
+
+        // 第 2 帧（t=1400ms < 2400ms）：AddWestId 死亡退表，仅剩原本已在表中的 AddEastId。
+        // 集合缩小不得误判为“新刷小怪”，必须继续尊重玩家手动点选的 Boss！
+        sink.BeginFrame(1.4f);
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddEastId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "east" });
+        var frame2 = BuildFrame(
+            nowMs: 1_400,
+            currentTargetId: BossId,
+            entities:
+            [
+                MakeHostile(BossId, BossDataId, new Vector3(0, 0, 8), hp: 1_000_000),
+                MakeHostile(AddEastId, AddDataId, new Vector3(5, 0, 6), hp: 100_000),
+            ]);
+        Assert.False(selector.TrySelectTarget(in frame2, out _));
+
+        // 第 3 帧（t=1500ms < 2400ms）：新刷出 AddSouthId（手动点选时尚未在表中），立刻打破手动锁定转火。
+        sink.BeginFrame(1.5f);
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddEastId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 10, ReasonCode = "east" });
+        sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = AddSouthId, DataId = AddDataId, Kind = PriorityTargetKind.FocusAdd, Priority = 20, ReasonCode = "south_new" });
+        var frame3 = BuildFrame(
+            nowMs: 1_500,
+            currentTargetId: BossId,
+            entities:
+            [
+                MakeHostile(BossId, BossDataId, new Vector3(0, 0, 8), hp: 1_000_000),
+                MakeHostile(AddEastId, AddDataId, new Vector3(5, 0, 6), hp: 100_000),
+                MakeHostile(AddSouthId, AddDataId, new Vector3(0, 0, -6), hp: 100_000),
+            ]);
+        Assert.True(selector.TrySelectTarget(in frame3, out var picked3));
+        Assert.Equal(AddSouthId, picked3);
     }
 
     [Theory]
@@ -740,9 +829,185 @@ public sealed class TargetPipelineFastSwitchTests
         Assert.Equal(1, healthyPost.UnavailableCalls);
     }
 
+    [Fact]
+    public void CombatRoutineService_WorldHintsSuppressActionsAndForbiddenDirectionsGateTargetSelectionWithoutDuplicatePolling()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetHeader(1238, 1);
+        world.SetPlayer(world.Player with
+        {
+            Job = JobId.BlackMage,
+            Role = JobRole.MagicDps,
+            Level = 100,
+            PositionYalms = Vector3.Zero,
+            IsDead = false,
+        });
+        world.SetEncounter(new EncounterSnapshot(true, 1_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100));
+        world.SetEntities([
+            new SimEntity(MakeHostile(BossId, BossDataId, new Vector3(0, 0, 10), hp: 1_000_000), "Boss"),
+            new SimEntity(MakeHostile(AddEastId, AddDataId, new Vector3(4, 0, 8), hp: 200_000), "AddEast"),
+        ]);
+        world.SetEnemyList([BossId, AddEastId]);
+        world.SetCurrentTarget(BossId);
+
+        var sink = new EncounterMechanicSink();
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true },
+            TargetSelector = new TargetSelectorSettings { Enabled = true, Priority = TargetSelectorPriority.Nearest },
+        };
+
+        var targetSwitches = new List<ulong>();
+        var targetApi = DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name switch
+        {
+            nameof(IMemApiTarget.TrySetHostileTarget) or nameof(IMemApiTarget.TrySetMechanicTarget) =>
+                ApplyTrackedWorldSwitch(world, targetSwitches, (ulong)args![0]!),
+            nameof(IMemApiTarget.TryClearTarget) => true,
+            nameof(IMemApiTarget.CanAttackUnflaggedBattleNpc) => false,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var selector = new TargetSelectorService(config, targetApi, dutyRules: [], priorityTargetSource: sink);
+        selector.SetTimelineTargetSwitchPolicy(TimelineTargetSwitchPolicy.WaitCastEnd, maxRangeYalms: 25f, phaseBound: true);
+
+        var hintsProvider = new CountingWorldHintsProvider();
+        var preConsumer = new RecordingPreTargetConsumer(frame =>
+        {
+            sink.BeginFrame(frame.Header.SampledAtMs / 1000f);
+            sink.SubmitPriorityTarget(new PriorityTargetSpec
+            {
+                EntityId = AddEastId,
+                DataId = AddDataId,
+                Kind = PriorityTargetKind.FocusAdd,
+                Priority = 400,
+                ReasonCode = "focus_add",
+            });
+        });
+
+        var actions = CombatRoutineServiceStubs.Action();
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            actions,
+            auras,
+            CombatRoutineServiceStubs.Client(),
+            world,
+            config,
+            CombatRoutineServiceStubs.PluginInterface(),
+            new EncounterTimelineLoader(),
+            new CombatTimelineService(),
+            new WorldProbe(config, actions, auras),
+            targetSelector: selector,
+            worldHintsProvider: hintsProvider,
+            preTargetFrameConsumers: [preConsumer]);
+
+        var ui = new RotationUiService();
+        var dispatcher = new BindingDispatcher(service, ui);
+        var hotkeys = new CombatRoutineHotkeys(
+            ui,
+            dispatcher,
+            DispatchProxyStub.Create<ICombatHotkeyInput>((method, _) => DispatchProxyStub.Default(method.ReturnType)),
+            new HotkeyCapture());
+
+        // 1. WorldHints.SuppressActions = true（如热病/停手期）：必须阻断切目标，且每帧仅轮询一次 Evaluate。
+        hintsProvider.NextOutput = new WorldHintsFrameOutput(
+            WorldHints: new WorldHints { IsAvailable = true, IsPositionSafe = true },
+            SuppressActions: true);
+        service.ProcessFrame(hotkeys, new TimelineInterpreter(), dispatcher);
+        Assert.Equal(1, hintsProvider.EvaluateCalls);
+        Assert.Empty(targetSwitches);
+        Assert.Equal(BossId, world.CurrentTargetObjectId);
+
+        // 2. WorldHints.ForbiddenDirectionsActive = true（凝视禁区 + WaitCastEnd）：推迟切目标，且仍仅轮询一次 Evaluate。
+        world.Advance(16);
+        hintsProvider.NextOutput = new WorldHintsFrameOutput(
+            WorldHints: new WorldHints { IsAvailable = true, ForbiddenDirectionsActive = true, IsPositionSafe = true },
+            SuppressActions: false);
+        service.ProcessFrame(hotkeys, new TimelineInterpreter(), dispatcher);
+        Assert.Equal(2, hintsProvider.EvaluateCalls);
+        Assert.Empty(targetSwitches);
+        Assert.Equal(BossId, world.CurrentTargetObjectId);
+
+        // 3. 凝视解除：当帧立即切火至 AddEastId，且总计仅 3 次 Evaluate（3 帧 3 次，零重复轮询）。
+        world.Advance(16);
+        hintsProvider.NextOutput = new WorldHintsFrameOutput(
+            WorldHints: new WorldHints { IsAvailable = true, ForbiddenDirectionsActive = false, IsPositionSafe = true },
+            SuppressActions: false);
+        service.ProcessFrame(hotkeys, new TimelineInterpreter(), dispatcher);
+        Assert.Equal(3, hintsProvider.EvaluateCalls);
+        Assert.Equal([AddEastId], targetSwitches);
+        Assert.Equal(AddEastId, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void PreTargetConsumerSinkSuppressActions_BlocksTargetSwitchInSameFrame()
+    {
+        var sink = new EncounterMechanicSink();
+        var selectedIds = new List<ulong>();
+        var targets = CreateRecordingTargetApi(selectedIds);
+        var selector = CreateSelector(targets, sink);
+
+        sink.BeginFrame(1f);
+        sink.SubmitPriorityTarget(new PriorityTargetSpec
+        {
+            EntityId = AddEastId,
+            DataId = AddDataId,
+            Kind = PriorityTargetKind.FocusAdd,
+            Priority = 1_000,
+            ReasonCode = "wipe_add",
+        });
+        sink.SubmitKinematicsOverride(new KinematicsSpec
+        {
+            Kind = KinematicsKind.Pyretic,
+            StartSec = 1f,
+            EndSec = 3f,
+        });
+        Assert.True(sink.SuppressActions);
+
+        var frame = BuildFrame(
+            nowMs: 1_000,
+            currentTargetId: BossId,
+            entities:
+            [
+                MakeHostile(BossId, BossDataId, new Vector3(0, 0, 8), hp: 1_000_000),
+                MakeHostile(AddEastId, AddDataId, new Vector3(4, 0, 8), hp: 200_000),
+            ]);
+        Assert.False(selector.TrySelectTarget(in frame, out _));
+        Assert.Empty(selectedIds);
+
+        // 下一帧停手期解除后立即转火。
+        sink.BeginFrame(3.1f);
+        sink.SubmitPriorityTarget(new PriorityTargetSpec
+        {
+            EntityId = AddEastId,
+            DataId = AddDataId,
+            Kind = PriorityTargetKind.FocusAdd,
+            Priority = 1_000,
+            ReasonCode = "wipe_add",
+        });
+        Assert.False(sink.SuppressActions);
+
+        var frame2 = BuildFrame(
+            nowMs: 3_100,
+            currentTargetId: BossId,
+            entities:
+            [
+                MakeHostile(BossId, BossDataId, new Vector3(0, 0, 8), hp: 1_000_000),
+                MakeHostile(AddEastId, AddDataId, new Vector3(4, 0, 8), hp: 200_000),
+            ]);
+        Assert.True(selector.TrySelectTarget(in frame2, out var chosen));
+        Assert.Equal(AddEastId, chosen);
+    }
+
     private static bool ApplySimulatedSwitch(SimulatedCombatWorld world, List<string> order, ulong targetId)
     {
         order.Add("target-switch");
+        world.SetCurrentTarget(targetId);
+        return true;
+    }
+
+    private static bool ApplyTrackedWorldSwitch(SimulatedCombatWorld world, List<ulong> switched, ulong targetId)
+    {
+        switched.Add(targetId);
         world.SetCurrentTarget(targetId);
         return true;
     }
@@ -948,5 +1213,24 @@ public sealed class TargetPipelineFastSwitchTests
             UnavailableCalls++;
             throw new InvalidOperationException("Simulated pre-target consumer unavailable fault.");
         }
+    }
+
+    private sealed class CountingWorldHintsProvider : IWorldHintsProvider
+    {
+        public int Priority => 10;
+        public int EvaluateCalls { get; private set; }
+        public WorldHintsFrameOutput NextOutput { get; set; }
+
+        public bool IsActiveFor(in CombatFrame frame) => true;
+
+        public WorldHintsFrameOutput Evaluate(in CombatFrame frame, in WorldHintsReadOptions options)
+        {
+            EvaluateCalls++;
+            return NextOutput;
+        }
+
+        public bool IsPositionSafe(in CombatFrame frame, Vector3 destination) => true;
+        public bool IsDashSafe(in CombatFrame frame, Vector3 from, Vector3 to) => true;
+        public void Reset() { }
     }
 }
