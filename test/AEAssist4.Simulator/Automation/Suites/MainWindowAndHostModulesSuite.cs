@@ -805,6 +805,8 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var savedDutyEncounter = session.World.Encounter;
             var mockDutyControl = App.Resolve<IMemApiDutyControl>() as MockMemApiDutyControl;
             var savedAutoReady = mockDutyControl?.AutoReadyOnQueue ?? true;
+            var mockNav = App.Resolve<IMemApiNavigation>() as MockMemApiNavigation;
+            var savedNavexAvailable = mockNav?.IsAvailable ?? true;
             if (mockDutyControl is not null)
                 mockDutyControl.AutoReadyOnQueue = false;
             session.World.Declare(SimulatedActionSpec.Item(MockMemApiData.DefaultFoodItemId, recastMs: 5_000f, animationLockMs: 600f));
@@ -841,6 +843,8 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 Require(runPlan.FoodItemId == 0u, "DutyFlow food selection did not clear back to none");
 
                 var dutyFlowSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("dutyflow.enabled"));
+                session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("dutyflow.navex_missing")).ExpectNotVisible();
+                Require(dutyFlowSwitch.ResolveOne().Enabled, "DutyFlow start checkbox should be enabled when Navex is available");
                 dutyFlowSwitch.ExpectChecked(initialDutyFlowEnabled);
                 dutyFlowSwitch.Click();
                 Require(dutyFlow.Enabled == !initialDutyFlowEnabled, "DutyFlow.Enabled did not flip after checkbox click");
@@ -858,9 +862,25 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 session.Input.MoveMouse(new Vector2(1400f, 880f));
                 session.StepFrame(8);
                 session.CaptureWindow(MainWin, "05d_dutyflow.png");
+
+                if (mockNav is not null)
+                {
+                    mockNav.IsAvailable = false;
+                    session.StepFrame(6);
+                    session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("dutyflow.navex_missing")).ExpectVisible();
+                    Require(!dutyFlowSwitch.ResolveOne().Enabled, "DutyFlow start checkbox should be disabled when Navex is unavailable");
+                    session.CaptureWindow(MainWin, "05d_dutyflow_no_navex.png");
+
+                    mockNav.IsAvailable = true;
+                    session.StepFrame(6);
+                    session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("dutyflow.navex_missing")).ExpectNotVisible();
+                    Require(dutyFlowSwitch.ResolveOne().Enabled, "DutyFlow start checkbox should re-enable after Navex becomes available");
+                }
             }
             finally
             {
+                if (mockNav is not null)
+                    mockNav.IsAvailable = savedNavexAvailable;
                 if (mockDutyControl is not null)
                     mockDutyControl.AutoReadyOnQueue = savedAutoReady;
                 dutyFlow.CustomFlowsDirectory = savedFlowsDir;
