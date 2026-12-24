@@ -133,6 +133,9 @@ public sealed class EncounterHost : IDisposable
     /// <summary>Active encounter script stage/phase id (empty if none).</summary>
     public string ActiveStageId => GetActiveEncounterModule()?.CurrentPhaseId ?? string.Empty;
 
+    /// <summary>当前活跃的副本机制模块类型名（无活跃模块时为 null）。</summary>
+    public string? ActiveModuleName => _lastActiveModule?.GetType().Name;
+
     /// <summary>Effective strategy id applied to the active duty.</summary>
     public string ActiveStrategyId => _activeStrategyId;
 

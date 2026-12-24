@@ -145,6 +145,22 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private ArenaBounds _lastArenaBounds = ArenaBounds.CreateUnbounded();
     private WalkableDomain _lastDomain = WalkableDomain.FromArena(ArenaBounds.CreateUnbounded());
     private long _lastObservedTransitLandedAtMs;
+    private bool _hasLoggedContext;
+    private CombatLogSession? _lastLoggedContextSession;
+    private string? _lastLoggedContextFile;
+    private string _lastLoggedDutyKey = string.Empty;
+    private EncounterScriptState _lastLoggedScriptState;
+    private string _lastLoggedActiveModule = string.Empty;
+    private string _lastLoggedStageId = string.Empty;
+    private bool _lastLoggedControlMove;
+    private bool _lastLoggedBossEngaged;
+    private bool _lastLoggedArenaGateAllows;
+    private ArenaBoundsKind _lastLoggedArenaKind;
+    private Vector2 _lastLoggedArenaCenter;
+    private float _lastLoggedArenaP1;
+    private float _lastLoggedArenaP2;
+    private float _lastLoggedArenaRot;
+    private int _lastLoggedArenaHoleCount;
     private bool _disposed;
 
     /// <summary>Constructs the slim mechanics coordinator.</summary>
@@ -916,23 +932,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             ? (int)Math.Clamp(nowMs - _leyLinesDisplacedSinceMs, 0L, int.MaxValue)
             : 0;
 
-        // 6. Edge-log move plan & sprint decisions into CombatLog.
+        // 6. Edge-log sprint decisions into CombatLog. Move plan edge log runs after stillness/takeover evaluation below.
         var modeTag = controlMove ? "takeover" : "assist_only";
-        if (result.NeedsMove != _prevNeedsMove
-            || (result.NeedsMove && Vector2.Distance(result.TargetPoint, _prevTargetXZ) > MovePlanEdgeDistanceYalms))
-        {
-            _prevNeedsMove = result.NeedsMove;
-            _prevTargetXZ = result.TargetPoint;
-            CombatLog.TrustMovePlan(
-                result.Tier.ToString(),
-                result.TargetPoint.X,
-                result.TargetPoint.Y,
-                Vector2.Distance(playerXZ, result.TargetPoint),
-                urgency: float.IsFinite(result.TimeUntilMandatoryMoveSec) ? Math.Max(0.0, 10.0 - result.TimeUntilMandatoryMoveSec) : 0.0,
-                reason: modeTag,
-                src: nameof(MechanicsCoordinator));
-        }
-
         if (result.WantSprint != _prevWantSprint)
         {
             _prevWantSprint = result.WantSprint;
@@ -970,6 +971,46 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             out takeoverReason);
         LastTakeoverActive = takeoverActive;
         LastTakeoverReason = takeoverReason;
+
+        if (CombatLog.IsActive)
+        {
+            var encounterInfo = _encounterHost.GetDebugInfo();
+            var activeModuleName = _encounterHost.ActiveModuleName;
+            MaybeLogTrustContext(in encounterInfo, activeModuleName, curStageId, controlMove, in arena);
+
+            if (result.NeedsMove != _prevNeedsMove
+                || (result.NeedsMove && Vector2.Distance(result.TargetPoint, _prevTargetXZ) > MovePlanEdgeDistanceYalms))
+            {
+                _prevNeedsMove = result.NeedsMove;
+                _prevTargetXZ = result.TargetPoint;
+                var topHazardActionId = FindTopHazardActionId(activeHazards, _mergedHazardMeta.AsSpan(0, mergedCount), playerXZ, nowSec);
+                CombatLog.TrustMovePlan(
+                    result.Tier.ToString(),
+                    result.TargetPoint.X,
+                    result.TargetPoint.Y,
+                    Vector2.Distance(playerXZ, result.TargetPoint),
+                    urgency: float.IsFinite(result.TimeUntilMandatoryMoveSec) ? Math.Max(0.0, 10.0 - result.TimeUntilMandatoryMoveSec) : 0.0,
+                    reason: modeTag,
+                    src: nameof(MechanicsCoordinator),
+                    playerX: playerXZ.X,
+                    playerZ: playerXZ.Y,
+                    activeHazardCount: activeHazards.Length,
+                    topHazardActionId: topHazardActionId,
+                    takeoverReason: takeoverReason.ToString(),
+                    movementOwner: _movementArbiter?.Owner.ToString(),
+                    stillnessEnforced: stillnessEnforced);
+            }
+        }
+        else
+        {
+            ResetContextLogEdge();
+            if (result.NeedsMove != _prevNeedsMove
+                || (result.NeedsMove && Vector2.Distance(result.TargetPoint, _prevTargetXZ) > MovePlanEdgeDistanceYalms))
+            {
+                _prevNeedsMove = result.NeedsMove;
+                _prevTargetXZ = result.TargetPoint;
+            }
+        }
 
         // Hard safety invariant: EmergencyBreak (slackSec < 0) unconditionally vetoes CasterMoveCommitment.
         var emergencyVeto = result.Regime == CasterMovementRegime.EmergencyBreak
@@ -1243,7 +1284,33 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
         LastPlayerThoughtSafe = !result.NeedsMove && result.Tier != SolveTier.Unavoidable;
         var hitHint = $"tier={result.Tier},mode={modeTag}";
-        _unplannedHits.ObserveFrame(in frame, LastPlayerThoughtSafe, hitHint, isUnavoidable: result.Tier == SolveTier.Unavoidable);
+        var hitEncounterInfo = CombatLog.IsActive ? _encounterHost.GetDebugInfo() : default;
+        var hitCtx = new UnplannedHitContext
+        {
+            NowSec = nowSec,
+            PlayerThoughtSafe = LastPlayerThoughtSafe,
+            IsUnavoidable = result.Tier == SolveTier.Unavoidable,
+            NeedsMove = result.NeedsMove,
+            ControlMovement = controlMove,
+            MechanicHint = hitHint,
+            DutyKey = CombatLog.IsActive ? hitEncounterInfo.DutyKey : null,
+            ActiveModule = CombatLog.IsActive ? _encounterHost.ActiveModuleName : null,
+            ScriptState = CombatLog.IsActive ? hitEncounterInfo.ScriptState.ToString() : null,
+            StageId = CombatLog.IsActive ? curStageId : null,
+            SolverTier = result.Tier,
+            TargetPointXZ = result.TargetPoint,
+            SafetyMarginYalms = settings.Coop.SafetyMarginYalms,
+            TakeoverActive = takeoverActive,
+            TakeoverReason = CombatLog.IsActive ? takeoverReason.ToString() : null,
+            MovementOwner = CombatLog.IsActive ? _movementArbiter?.Owner.ToString() : null,
+            StillnessEnforced = stillnessEnforced,
+            HoldCasts = controlMove && _hintsChannel.LatestOutput.HoldCasts,
+            Arena = arena,
+            ActiveHazards = activeHazards,
+            ActiveHazardMeta = _mergedHazardMeta.AsSpan(0, mergedCount),
+            EngineOwnedActionIds = engineOwnedIds,
+        };
+        _unplannedHits.ObserveFrame(in frame, in hitCtx);
 
         // 8. Publish shared double-buffered snapshot for 2D radar and/or 3D scene guides.
         var needVisual = settings.Radar.Enabled || (settings.Enabled && settings.Radar.ShowWorld3DOverlay);
@@ -1281,6 +1348,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         _hasLastPlayerPos = false;
         _smoothedVelocityXZ = Vector2.Zero;
         _probesRegistered = false;
+        ResetContextLogEdge();
         _hintsChannel.Deactivate();
         // M-06: 瞬时跳帧不清空 AutoHazardSensor._lastSeqBySource（防重复摄入旧事件重置计时），同时复位异步护栏旧计划与非平面执行协调器。
         _actuationCoordinator?.Reset();
@@ -2662,5 +2730,111 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         }
 
         return false;
+    }
+
+    private void ResetContextLogEdge()
+    {
+        _hasLoggedContext = false;
+        _lastLoggedContextSession = null;
+        _lastLoggedContextFile = null;
+    }
+
+    private void MaybeLogTrustContext(
+        in EncounterDebugInfo encounterInfo,
+        string? activeModuleName,
+        string stageId,
+        bool controlMove,
+        in ArenaBounds arena)
+    {
+        var session = CombatLog.Current;
+        var activeFile = session?.ActiveFilePath;
+        var dutyKey = encounterInfo.DutyKey ?? string.Empty;
+        var scriptState = encounterInfo.ScriptState;
+        var modName = activeModuleName ?? string.Empty;
+        var curStage = stageId ?? string.Empty;
+        var bossEngaged = _arenaGate.IsBossEngaged;
+        var gateAllows = _arenaGate.LastAllows;
+        var holeCount = arena.Kind == ArenaBoundsKind.Composite && arena.Holes.Length > 1
+            ? arena.Holes.Length - 1
+            : 0;
+
+        var unchanged = _hasLoggedContext
+            && ReferenceEquals(session, _lastLoggedContextSession)
+            && string.Equals(activeFile, _lastLoggedContextFile, StringComparison.Ordinal)
+            && string.Equals(dutyKey, _lastLoggedDutyKey, StringComparison.Ordinal)
+            && scriptState == _lastLoggedScriptState
+            && string.Equals(modName, _lastLoggedActiveModule, StringComparison.Ordinal)
+            && string.Equals(curStage, _lastLoggedStageId, StringComparison.Ordinal)
+            && controlMove == _lastLoggedControlMove
+            && bossEngaged == _lastLoggedBossEngaged
+            && gateAllows == _lastLoggedArenaGateAllows
+            && arena.Kind == _lastLoggedArenaKind
+            && MathF.Abs(arena.Center.X - _lastLoggedArenaCenter.X) <= 0.05f
+            && MathF.Abs(arena.Center.Y - _lastLoggedArenaCenter.Y) <= 0.05f
+            && MathF.Abs(arena.Param1 - _lastLoggedArenaP1) <= 0.05f
+            && MathF.Abs(arena.Param2 - _lastLoggedArenaP2) <= 0.05f
+            && MathF.Abs(arena.RotationRadians - _lastLoggedArenaRot) <= 0.01f
+            && holeCount == _lastLoggedArenaHoleCount;
+
+        if (unchanged)
+            return;
+
+        _hasLoggedContext = true;
+        _lastLoggedContextSession = session;
+        _lastLoggedContextFile = activeFile;
+        _lastLoggedDutyKey = dutyKey;
+        _lastLoggedScriptState = scriptState;
+        _lastLoggedActiveModule = modName;
+        _lastLoggedStageId = curStage;
+        _lastLoggedControlMove = controlMove;
+        _lastLoggedBossEngaged = bossEngaged;
+        _lastLoggedArenaGateAllows = gateAllows;
+        _lastLoggedArenaKind = arena.Kind;
+        _lastLoggedArenaCenter = arena.Center;
+        _lastLoggedArenaP1 = arena.Param1;
+        _lastLoggedArenaP2 = arena.Param2;
+        _lastLoggedArenaRot = arena.RotationRadians;
+        _lastLoggedArenaHoleCount = holeCount;
+
+        var arenaFields = MechanicsUnplannedHitTracker.BuildArenaFields(in arena);
+        CombatLog.TrustContext(
+            dutyKey.Length == 0 ? null : dutyKey,
+            scriptState.ToString(),
+            modName.Length == 0 ? null : modName,
+            curStage.Length == 0 ? null : curStage,
+            controlMove,
+            bossEngaged,
+            gateAllows,
+            arenaFields,
+            src: nameof(MechanicsCoordinator));
+    }
+
+    private static uint? FindTopHazardActionId(
+        ReadOnlySpan<HazardPrimitive> hazards,
+        ReadOnlySpan<HazardMetadata> metas,
+        Vector2 playerXZ,
+        float nowSec)
+    {
+        var count = Math.Min(hazards.Length, metas.Length);
+        uint bestActionId = 0u;
+        var bestSdf = float.PositiveInfinity;
+        for (var i = 0; i < count; i++)
+        {
+            var aid = metas[i].ActionId;
+            if (aid == 0u)
+                continue;
+
+            var sdf = hazards[i].SignedDistanceAt(playerXZ, nowSec);
+            if (!float.IsFinite(sdf))
+                continue;
+
+            if (bestActionId == 0u || sdf < bestSdf)
+            {
+                bestActionId = aid;
+                bestSdf = sdf;
+            }
+        }
+
+        return bestActionId > 0u ? bestActionId : null;
     }
 }
