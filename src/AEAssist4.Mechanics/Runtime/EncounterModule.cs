@@ -202,9 +202,15 @@ public abstract class EncounterModule
         sink.SetArenaBounds(CurrentBounds);
 
         for (var i = 0; i < _persistentCount; i++)
+        {
+            _persistentComponents[i].RegisterOwnedIds(sink);
             _persistentComponents[i].Emit(in world, sink);
+        }
         for (var i = 0; i < _stageCount; i++)
+        {
+            _stageComponents[i].RegisterOwnedIds(sink);
             _stageComponents[i].Emit(in world, sink);
+        }
 
         var spatials = RunState.AllSpatials;
         for (var i = 0; i < spatials.Length; i++)

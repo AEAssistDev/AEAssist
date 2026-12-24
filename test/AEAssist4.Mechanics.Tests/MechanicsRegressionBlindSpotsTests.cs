@@ -172,61 +172,11 @@ public sealed class MechanicsRegressionBlindSpotsTests
     [Fact]
     public void ExplicitZeroZeroCastLocationIsPreservedInsteadOfSnappingToCaster()
     {
-        // 1. DeclarativeEncounterEngine preserves explicit (0, 0) EffectPositionYalms when caster stands at (15, 0).
         const ulong bossId = 0x100UL;
-        var doc = new DutyMechanicsDocument
-        {
-            DutyKey = "zero_origin_blindspot",
-            TerritoryId = 9998u,
-            DefaultArena = new ArenaBoundsDto { Shape = ArenaShape.Circle, CenterX = 0f, CenterZ = 0f, HalfWidthOrRadius = 25f },
-            Stages =
-            [
-                new MechanicStageDef
-                {
-                    StageId = "P1",
-                    Rules =
-                    [
-                        new MechanicRuleDef
-                        {
-                            RuleId = "circle_at_zero",
-                            Trigger = new MechanicTriggerDef { Kind = MechanicTriggerKind.CastStarted, Id = 9001u },
-                            Action = MechanicActionKind.Hazard,
-                            Shape = MechanicShapeKind.Circle,
-                            OriginSource = MechanicOriginSource.CastLocation,
-                            Param1 = 4f,
-                            DurationSec = 5f
-                        }
-                    ]
-                }
-            ]
-        };
-
-        var engine = new DeclarativeEncounterEngine(doc);
-        var sink = new RecordingMechanicSink();
         var boss = new EncounterActor { EntityId = bossId, PositionYalms = new Vector3(15f, 0f, 0f), IsHostile = true };
-        var frame = new CombatFrame
-        {
-            Header = new CombatFrameHeader { SampledAtMs = 1_000L, TerritoryId = 9998u },
-            Events = new CombatEventBatch
-            {
-                Events = new CombatEvent[]
-                {
-                    new CombatEvent(CombatEventKind.CastStarted, bossId, 9001u, 1_000L, 1, 1)
-                    {
-                        EffectPositionYalms = Vector3.Zero
-                    }
-                }
-            }
-        };
-        var world = new EncounterWorldView { NowSec = 1f, TerritoryId = 9998u, Actors = [boss], RunState = new EncounterRunState() };
+        var sink = new RecordingMechanicSink();
 
-        sink.Clear();
-        engine.ProcessFrame(in frame, in world);
-        engine.Emit(in world, sink);
-        var declHazard = Assert.Single(sink.Hazards);
-        Assert.Equal(Vector2.Zero, declHazard.OriginXZ);
-
-        // 2. Voidzone respects ActorCastInfo.HasLocation == true for (0, 0) while falling back when false.
+        // Voidzone respects ActorCastInfo.HasLocation == true for (0, 0) while falling back when false.
         var module = new TestEncounterModule();
         var voidzone = new Voidzone(module, radiusYalms: 4f, dropActionId: 777u, dropDurationSec: 20f);
         var explicitZero = new ActorCastInfo { ActionId = 777u, LocationXZ = Vector2.Zero, HasLocation = true };

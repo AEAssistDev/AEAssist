@@ -127,6 +127,13 @@ internal static class CoarseSippPlanner
                     {
                         var midSec = nowSec + (((startBit + endBit) * 0.5f) * dt);
                         var sdf = h.SignedDistanceAt(center, midSec) - cfg.SafetyMarginYalms;
+                        if (h.Kind == HazardKind.KnockbackPreImage && sdf >= 0f)
+                        {
+                            var landing = KnockbackPreImage.ComputeLandingPointFromPrimitive(in h, center);
+                            var landingSdf = EvaluateLandingHazardsMinSdf(ws, landing, h.StartSec, cfg);
+                            if (landingSdf < sdf)
+                                sdf = landingSdf;
+                        }
                         if (sdf < 0f)
                         {
                             var mask = BuildRangeMask(startBit, endBit);

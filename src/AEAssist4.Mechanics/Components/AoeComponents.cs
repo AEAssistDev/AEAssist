@@ -98,6 +98,13 @@ public sealed class Voidzone : EncounterComponent
     }
 
     /// <inheritdoc />
+    public override void RegisterOwnedIds(IMechanicSink sink)
+    {
+        if (DropActionId != 0u)
+            sink.RegisterOwnedActionId(DropActionId);
+    }
+
+    /// <inheritdoc />
     public override void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
         for (var i = 0; i < _count; i++)

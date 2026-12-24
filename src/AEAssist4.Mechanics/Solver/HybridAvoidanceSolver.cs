@@ -31,8 +31,11 @@ public sealed class HybridAvoidanceSolver
     private const int MaxL0Candidates = 80;
     private const int MaxBranchCandidates = 32;
     private const int LeyLinesRingPointCount = 12;
-    private const float EmergencyHysteresisMarginYalms = 0.75f;
-    private const float EmergencyHysteresisWindowSec = 1.0f;
+    private const float EmergencyHysteresisMarginYalms = 1.25f;
+    private const float EmergencyLargeJumpDistanceYalms = 6.0f;
+    private const float EmergencyLargeJumpMarginYalms = 2.50f;
+    private const float EmergencyMinCommitSec = 0.45f;
+    private const float EmergencyHysteresisWindowSec = 1.25f;
     private const float SafeTargetHysteresisBonusYalms = 0.35f;
     private const float SafeTargetHysteresisMatchRadiusYalms = 0.75f;
     private const float SafeTargetHysteresisWindowSec = 1.5f;
@@ -40,6 +43,7 @@ public sealed class HybridAvoidanceSolver
     private bool _hasLastEmergencyTarget;
     private Vector2 _lastEmergencyTarget;
     private float _lastEmergencySec;
+    private float _lastEmergencySwitchSec;
     private bool _hasLastSafeTarget;
     private Vector2 _lastSafeTarget;
     private float _lastSafeTargetSec;
@@ -62,6 +66,7 @@ public sealed class HybridAvoidanceSolver
         _hasLastEmergencyTarget = false;
         _lastEmergencyTarget = Vector2.Zero;
         _lastEmergencySec = 0f;
+        _lastEmergencySwitchSec = 0f;
     }
 
     /// <summary>注入外部权威承诺目标，供同步/异步双核共享唯一目标迟滞源。</summary>
@@ -275,9 +280,13 @@ public sealed class HybridAvoidanceSolver
         {
             if (finalResult.Tier == SolveTier.Unavoidable && finalResult.PlanNeedsMove)
             {
+                var targetChangedSignificantly = !_hasLastEmergencyTarget
+                    || Vector2.Distance(_lastEmergencyTarget, finalResult.TargetPoint) > 1.0f;
                 _hasLastEmergencyTarget = true;
                 _lastEmergencyTarget = finalResult.TargetPoint;
                 _lastEmergencySec = nowSec;
+                if (targetChangedSignificantly)
+                    _lastEmergencySwitchSec = nowSec;
             }
             else
             {
@@ -866,6 +875,36 @@ public sealed class HybridAvoidanceSolver
             return 0;
 
         var count = 0;
+        if (kbHazard.KnockbackMode == KnockbackPreImageMode.SplitLeftRight)
+        {
+            var dirPlus = MechanicsMath.DirectionFromFacing(kbHazard.FacingRadians + (MathF.PI * 0.5f));
+            Span<Vector2> proj = stackalloc Vector2[8];
+            for (var sign = -1; sign <= 1 && count < dest.Length; sign += 2)
+            {
+                var pushDir = sign > 0 ? dirPlus : -dirPlus;
+                var pushVec = pushDir * kbHazard.Param1;
+                // 采样分界线两侧安全起跳点，确保至少探索两侧方向。
+                var sideSeed = kbHazard.Origin + (pushDir * 1.0f);
+                dest[count++] = domain.ClampWalkable(sideSeed, kbHazard.StartSec);
+
+                var landing = selfPos + pushVec;
+                for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
+                {
+                    ref readonly var other = ref ws.Hazards[i];
+                    if (other.Kind == HazardKind.KnockbackPreImage || other.EndSec <= kbHazard.StartSec - 0.1f || other.StartSec > kbHazard.StartSec + 0.6f)
+                        continue;
+                    var atImpact = other.AtTime(kbHazard.StartSec);
+                    if (atImpact.SignedDistance(landing) < escapeMargin)
+                    {
+                        var n = atImpact.EmitEscapeProjections(landing, escapeMargin, proj);
+                        for (var k = 0; k < n && count < dest.Length; k++)
+                            dest[count++] = domain.ClampWalkable(proj[k] - pushVec, kbHazard.StartSec);
+                    }
+                }
+            }
+            return count;
+        }
+
         var isDirectional = kbHazard.KnockbackMode is KnockbackPreImageMode.DirectionalInCircle or KnockbackPreImageMode.DirectionalInRect;
         if (isDirectional)
         {
@@ -888,10 +927,11 @@ public sealed class HybridAvoidanceSolver
             return count;
         }
 
-        // 径向击退：围绕击退源点按 8 个方位角采样贴近源点的安全起跳环，避开落点侧的并发毒池。
+        // 径向击退：围绕击退源点按 8 个方位角采样安全起跳环（含贴近源点的内环），避开落点侧并发毒池。
         var origin = kbHazard.Origin;
         var toSelf = selfPos - origin;
         var baseDist = Math.Clamp(toSelf.Length(), 1.0f, MathF.Max(1.5f, kbHazard.Param2 - MathF.Abs(kbHazard.Param1) - escapeMargin));
+        var innerDist = MathF.Min(baseDist, 2.5f);
         var baseAngle = toSelf.LengthSquared() > 1e-5f ? MathF.Atan2(toSelf.X, toSelf.Y) : 0f;
         const int RingCount = 8;
         for (var k = 1; k < RingCount && count < dest.Length; k++)
@@ -899,6 +939,8 @@ public sealed class HybridAvoidanceSolver
             var ang = baseAngle + (k * (2f * MathF.PI / RingCount));
             var dir = HazardPrimitive.DirectionFromFacing(ang);
             dest[count++] = domain.ClampWalkable(origin + (dir * baseDist), kbHazard.StartSec);
+            if (innerDist + 0.75f < baseDist && count < dest.Length)
+                dest[count++] = domain.ClampWalkable(origin + (dir * innerDist), kbHazard.StartSec);
         }
         return count;
     }
@@ -1407,26 +1449,37 @@ public sealed class HybridAvoidanceSolver
             bestSdf = float.NegativeInfinity;
         var minMoveDist = MathF.Max(0.35f, cfg.ArrivalDeadbandYalms);
 
-        // 紧急回退承诺迟滞：上一帧应急目标仍有效且未抵达时优先保持，只有显著更优（+0.75y）的候选才切换，避免每帧 NE/SE 往复抖动。
+        // 紧急回退承诺迟滞 + 大跳防抖（根治 T1208 56 Hz / 24-yalm 对称平局来回翻转）：
+        // 1. 保持上一帧有效应急目标；
+        // 2. 最小承诺窗（0.45s）内除找到真正安全点（sdf >= 0）外拒绝切换；
+        // 3. 切换距离 > 6y 的远端候选需至少 +2.50y 显著 SDF 优势，近端需 +1.25y。
         var hasCommitted = _hasLastEmergencyTarget
             && MathF.Abs(nowSec - _lastEmergencySec) <= EmergencyHysteresisWindowSec;
+        var committedClamped = selfPos;
+        var committedSdf = float.NegativeInfinity;
+        var inMinCommitWindow = false;
         var switchThresholdSdf = bestSdf;
         if (hasCommitted)
         {
-            var prevClamped = domain.ClampWalkable(_lastEmergencyTarget, evalSec);
-            if (Vector2.Distance(selfPos, prevClamped) > minMoveDist)
+            committedClamped = domain.ClampWalkable(_lastEmergencyTarget, evalSec);
+            var prevSdf = AnalyticRefiner.EvaluateMinSdf(ws, committedClamped, evalSec, cfg);
+            if (!float.IsNaN(prevSdf) && prevSdf >= bestSdf - 0.15f)
             {
-                var prevSdf = AnalyticRefiner.EvaluateMinSdf(ws, prevClamped, evalSec, cfg);
-                if (!float.IsNaN(prevSdf) && prevSdf >= bestSdf - 0.15f)
-                {
-                    best = prevClamped;
-                    bestSdf = prevSdf;
-                    switchThresholdSdf = prevSdf + EmergencyHysteresisMarginYalms;
-                }
+                best = committedClamped;
+                bestSdf = prevSdf;
+                committedSdf = prevSdf;
+                inMinCommitWindow = (nowSec - _lastEmergencySwitchSec) >= 0f
+                    && (nowSec - _lastEmergencySwitchSec) < EmergencyMinCommitSec;
+                switchThresholdSdf = prevSdf + EmergencyHysteresisMarginYalms;
+            }
+            else
+            {
+                hasCommitted = false;
             }
         }
 
         var escapeMargin = ComputeEscapeMargin(in cfg) + 0.05f;
+        var bestDistSq = Vector2.DistanceSquared(selfPos, best);
         Span<Vector2> proj = stackalloc Vector2[8];
         for (var i = 0; i < ws.ActiveHazardCount; i++)
         {
@@ -1437,16 +1490,34 @@ public sealed class HybridAvoidanceSolver
                 var sdf = AnalyticRefiner.EvaluateMinSdf(ws, c, evalSec, cfg);
                 if (float.IsNaN(sdf))
                     continue;
+
                 // 绝不因迟滞锁死在不安全（bestSdf < 0）的旧应急目标上而拒绝真正安全（sdf >= 0）的候选点。
                 var isSafeUpgrade = sdf >= 0f && bestSdf < 0f;
-                if (isSafeUpgrade || (sdf > switchThresholdSdf && sdf > bestSdf))
+                if (!isSafeUpgrade && hasCommitted)
+                {
+                    if (inMinCommitWindow)
+                        continue;
+
+                    var jumpDist = Vector2.Distance(c, committedClamped);
+                    var requiredMargin = jumpDist > EmergencyLargeJumpDistanceYalms
+                        ? EmergencyLargeJumpMarginYalms
+                        : EmergencyHysteresisMarginYalms;
+                    if (sdf < committedSdf + requiredMargin)
+                        continue;
+                }
+
+                var dSq = Vector2.DistanceSquared(selfPos, c);
+                var isTieBreakCloser = MathF.Abs(sdf - bestSdf) <= 0.05f && dSq < bestDistSq - 0.01f;
+                if (isSafeUpgrade || isTieBreakCloser || (sdf > switchThresholdSdf && sdf > bestSdf))
                 {
                     bestSdf = sdf;
                     switchThresholdSdf = sdf;
                     best = c;
+                    bestDistSq = dSq;
                 }
             }
         }
+        _ = minMoveDist;
         return best;
     }
 

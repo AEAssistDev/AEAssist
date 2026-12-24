@@ -61,4 +61,13 @@ public interface IMechanicSink
 
     /// <summary>注册遍历状态位与游戏内 StatusId 的绑定映射。</summary>
     void RegisterStateBinding(TraversalStateMask state, uint statusId) { }
+
+    /// <summary>注册当前机制组件/脚本已接管的 ActionId（供宿主 AutoHazardSensor 按 ID 精确抑制）。</summary>
+    void RegisterOwnedActionId(uint actionId) { }
+
+    /// <summary>注册当前机制组件/脚本已接管的 HeadmarkerId（供宿主 AutoHazardSensor 按 ID 精确抑制）。</summary>
+    void RegisterOwnedHeadmarkerId(uint headmarkerId) { }
+
+    /// <summary>提交视线遮挡（LoS）掩体危险规约（单原语表达全范围危险与多遮挡体安全阴影）。</summary>
+    void SubmitLineOfSightShelter(in LineOfSightShelterSpec spec) { }
 }
