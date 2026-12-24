@@ -12,6 +12,14 @@ public sealed class DeclarativeEncounterEngine
     /// <summary>最大并发活跃声明式效果数。</summary>
     public const int MaxActiveEffects = 64;
 
+    /// <summary>单帧最大实时追踪地面/移动残留区域数。</summary>
+    public const int MaxLiveVoidzones = 32;
+
+    /// <summary>单帧最大实时追踪优先转火目标数。</summary>
+    public const int MaxLivePriorityTargets = 8;
+
+    private const float VoidzoneDedupDistSqYalms = 2.25f;
+
     private struct ActiveEffect
     {
         public int RuleIndex;
@@ -27,12 +35,38 @@ public sealed class DeclarativeEncounterEngine
         public bool IsActive;
     }
 
+    private struct LiveVoidzone
+    {
+        public int RuleIndex;
+        public uint DataId;
+        public uint NumericId;
+        public Vector2 OriginXZ;
+        public float RadiusYalms;
+        public float DangerWeight;
+        public PartyBitMask TargetPartyMask;
+    }
+
+    private readonly struct CompiledArenaChange
+    {
+        public required uint MapEffectId { get; init; }
+        public required uint? MapEffectSubId { get; init; }
+        public required ArenaBoundsSpec Arena { get; init; }
+    }
+
     private readonly DutyMechanicsDocument _document;
     private readonly CompiledRule[] _rules;
+    private readonly int[] _liveVoidzoneRuleIndices;
+    private readonly int[] _livePriorityTargetRuleIndices;
     private readonly ArenaBounds[] _stageArenas;
+    private readonly uint[][] _stageSuppressActionIds;
+    private readonly CompiledArenaChange[][] _stageArenaChanges;
     private readonly ActiveEffect[] _activeEffects = new ActiveEffect[MaxActiveEffects];
+    private readonly LiveVoidzone[] _liveVoidzones = new LiveVoidzone[MaxLiveVoidzones];
+    private readonly PriorityTargetSpec[] _livePriorityTargets = new PriorityTargetSpec[MaxLivePriorityTargets];
     private readonly bool[] _timeoutFired;
     private int _activeCount;
+    private int _liveVoidzoneCount;
+    private int _livePriorityTargetCount;
     private uint _effectInstanceSeq;
     private string _currentStageId;
     private int _currentStageIndex;
@@ -60,11 +94,39 @@ public sealed class DeclarativeEncounterEngine
         _currentStageIndex = document.Stages.Count > 0 ? 0 : -1;
         _currentArena = document.DefaultArena?.ToSpec() ?? ArenaBoundsSpec.Unbounded();
         _stageArenas = new ArenaBounds[document.Stages.Count];
+        _stageSuppressActionIds = new uint[document.Stages.Count][];
+        _stageArenaChanges = new CompiledArenaChange[document.Stages.Count][];
         for (var i = 0; i < document.Stages.Count; i++)
         {
-            _stageArenas[i] = document.Stages[i].Arena is { } a
+            var stage = document.Stages[i];
+            _stageArenas[i] = stage.Arena is { } a
                 ? a.ToSpec().ToArenaBounds()
                 : ArenaBounds.CreateUnbounded();
+            _stageSuppressActionIds[i] = stage.SuppressActionIds is { Count: > 0 } sids
+                ? sids.ToArray()
+                : [];
+            if (stage.ArenaChanges is { Count: > 0 } changes)
+            {
+                var compiledChanges = new List<CompiledArenaChange>(changes.Count);
+                for (var c = 0; c < changes.Count; c++)
+                {
+                    var ch = changes[c];
+                    if (ch.MapEffectId != 0u && ch.Arena is not null)
+                    {
+                        compiledChanges.Add(new CompiledArenaChange
+                        {
+                            MapEffectId = ch.MapEffectId,
+                            MapEffectSubId = ch.MapEffectSubId,
+                            Arena = ch.Arena.ToSpec()
+                        });
+                    }
+                }
+                _stageArenaChanges[i] = compiledChanges.ToArray();
+            }
+            else
+            {
+                _stageArenaChanges[i] = [];
+            }
         }
 
         var groupIds = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -78,6 +140,20 @@ public sealed class DeclarativeEncounterEngine
         }
 
         _rules = compiled.ToArray();
+        var liveVzIndices = new List<int>();
+        var livePrioIndices = new List<int>();
+        for (var i = 0; i < _rules.Length; i++)
+        {
+            var def = _rules[i].Def;
+            if (def.VoidzoneObjectDataId != 0u || def.VoidzoneActorDataId != 0u)
+                liveVzIndices.Add(i);
+            if (def.Trigger.Kind == MechanicTriggerKind.ActorCreated
+                && def.Action == MechanicActionKind.PriorityTarget
+                && def.Trigger.Id != 0u)
+                livePrioIndices.Add(i);
+        }
+        _liveVoidzoneRuleIndices = liveVzIndices.ToArray();
+        _livePriorityTargetRuleIndices = livePrioIndices.ToArray();
         _timeoutFired = new bool[_rules.Length];
         ApplyStageArena(_currentStageId);
     }
@@ -113,6 +189,14 @@ public sealed class DeclarativeEncounterEngine
             if (r.Def.ClearOnActionId != 0u)
                 AddUniqueId(destination, ref count, r.Def.ClearOnActionId);
         }
+
+        if ((uint)_currentStageIndex < (uint)_stageSuppressActionIds.Length)
+        {
+            var suppressed = _stageSuppressActionIds[_currentStageIndex];
+            for (var i = 0; i < suppressed.Length && count < destination.Length; i++)
+                AddUniqueId(destination, ref count, suppressed[i]);
+        }
+
         return count;
     }
 
@@ -147,15 +231,18 @@ public sealed class DeclarativeEncounterEngine
         Array.Clear(_activeEffects, 0, _activeEffects.Length);
         Array.Clear(_timeoutFired, 0, _timeoutFired.Length);
         _activeCount = 0;
+        _liveVoidzoneCount = 0;
+        _livePriorityTargetCount = 0;
         _effectInstanceSeq = 0;
         _stageEnterSec = 0f;
         if (!preserveStage)
         {
             _currentStageId = _document.Stages.Count > 0 ? _document.Stages[0].StageId : "P1";
             _currentStageIndex = _document.Stages.Count > 0 ? 0 : -1;
-            _currentArena = _document.DefaultArena?.ToSpec() ?? ArenaBoundsSpec.Unbounded();
-            ApplyStageArena(_currentStageId);
         }
+
+        _currentArena = _document.DefaultArena?.ToSpec() ?? ArenaBoundsSpec.Unbounded();
+        ApplyStageArena(_currentStageId);
     }
 
     /// <summary>显式切换至指定阶段。</summary>
@@ -167,6 +254,8 @@ public sealed class DeclarativeEncounterEngine
         _currentStageId = stageId;
         _currentStageIndex = FindStageIndex(stageId);
         _stageEnterSec = nowSec;
+        _liveVoidzoneCount = 0;
+        _livePriorityTargetCount = 0;
         ApplyStageArena(stageId);
 
         // 清理仅属于旧阶段的非全局活跃效果与超时标志。
@@ -232,6 +321,7 @@ public sealed class DeclarativeEncounterEngine
                 case CombatEventKind.MapEffect:
                 {
                     var mapSubId = ev.AuxiliaryValue & 0xFFu;
+                    TryApplyStageArenaChange(ev.ActionId, mapSubId);
                     ClearEffectsByMapEffect(ev.ActionId, mapSubId);
                     FireTrigger(MechanicTriggerKind.MapEffect, ev.ActionId, mapSubId, 0UL, 0UL, null, world.NowSec, in world);
                     break;
@@ -281,6 +371,9 @@ public sealed class DeclarativeEncounterEngine
             if (world.NowSec > eff.EndSec + 0.1f)
                 RemoveEffectAt(i);
         }
+
+        RefreshLiveVoidzones(in world);
+        RefreshLivePriorityTargets(in world);
     }
 
     /// <summary>向统一机制槽提交全部当前活跃声明式效果（零堆分配）。</summary>
@@ -305,11 +398,33 @@ public sealed class DeclarativeEncounterEngine
             switch (def.Action)
             {
                 case MechanicActionKind.Hazard:
+                    if ((def.VoidzoneObjectDataId != 0u || def.VoidzoneActorDataId != 0u)
+                        && HasLiveVoidzoneNear(eff.RuleIndex, def.VoidzoneObjectDataId, def.VoidzoneActorDataId, eff.OriginXZ))
+                    {
+                        break;
+                    }
                     sink.SubmitHazard(BuildHazardSpec(compiled, in eff, mask, def.DangerWeight));
                     break;
                 case MechanicActionKind.Stack:
                 {
                     var pos = ResolveLivePos(eff.TargetEntityId, eff.OriginXZ, in world);
+                    if (def.Shape == MechanicShapeKind.Donut && def.Param2 > 0f && def.Param1 > def.Param2)
+                    {
+                        if (eff.TargetEntityId != world.Player.EntityId)
+                        {
+                            sink.SubmitHazard(HazardSpec.Donut(pos, def.Param2, def.Param1, eff.StartSec, eff.EndSec,
+                                HazardCertainty.AllyOwnedDynamic, eff.TargetEntityId, eff.NumericId, def.DangerWeight,
+                                targetPartyMask: mask));
+                            sink.SubmitGoal(new GoalHintSpec
+                            {
+                                Kind = GoalHintKind.StackOnAlly, TargetXZ = pos,
+                                RadiusYalms = MathF.Max(1.0f, MathF.Min(def.Param2 - 0.5f, def.Param2 * 0.6f)),
+                                TargetEntityId = eff.TargetEntityId, TargetPartyMask = mask,
+                                Weight = 5f, StartSec = eff.StartSec, EndSec = eff.EndSec, IsMandatory = true
+                            });
+                        }
+                        break;
+                    }
                     sink.SubmitGoal(new GoalHintSpec
                     {
                         Kind = GoalHintKind.StackOnAlly, TargetXZ = pos, RadiusYalms = def.Param1,
@@ -340,11 +455,12 @@ public sealed class DeclarativeEncounterEngine
                 }
                 case MechanicActionKind.Knockback:
                 {
+                    var kbDist = def.IsPull ? -MathF.Abs(def.Param1) : def.Param1;
                     sink.SubmitKinematicsOverride(new KinematicsSpec
                     {
                         Kind = KinematicsKind.Knockback, OriginXZ = eff.OriginXZ,
                         DirectionRad = def.FixedDirectionRad ?? eff.FacingRad,
-                        DistanceYalms = def.Param1, StartSec = eff.StartSec, EndSec = eff.EndSec,
+                        DistanceYalms = kbDist, StartSec = eff.StartSec, EndSec = eff.EndSec,
                         IsRadial = def.IsRadial, ImmuneCanNegate = def.ImmuneCanNegate, TargetPartyMask = mask
                     });
                     break;
@@ -409,6 +525,17 @@ public sealed class DeclarativeEncounterEngine
                 }
             }
         }
+
+        for (var i = 0; i < _liveVoidzoneCount; i++)
+        {
+            ref readonly var lv = ref _liveVoidzones[i];
+            sink.SubmitHazard(HazardSpec.Circle(
+                lv.OriginXZ, lv.RadiusYalms, world.NowSec, world.NowSec + 1.0f,
+                id: lv.NumericId, dangerWeight: lv.DangerWeight, targetPartyMask: lv.TargetPartyMask));
+        }
+
+        for (var i = 0; i < _livePriorityTargetCount; i++)
+            sink.SubmitPriorityTarget(in _livePriorityTargets[i]);
     }
 
     private void FireTrigger(MechanicTriggerKind kind, uint id, uint subId, ulong sourceId, ulong targetId,
@@ -593,10 +720,248 @@ public sealed class DeclarativeEncounterEngine
             if (def.ClearOnMapEffectId == mapEffectId
                 && (def.ClearOnMapEffectSubId == 0u || def.ClearOnMapEffectSubId == subId))
             {
-                // 持续区域仅在转入残留态后才响应消失 MapEffect，避免误删仍在读条的新一轮落点。
-                if (def.PersistAfterCastSec > 0f && !eff.IsLingering)
+                // 持续区域仅在读条转入残留态后才响应消失 MapEffect，避免误删仍在读条的新一轮落点。
+                if (def.Trigger.Kind == MechanicTriggerKind.CastStarted && def.PersistAfterCastSec > 0f && !eff.IsLingering)
                     continue;
                 RemoveEffectAt(i);
+            }
+        }
+    }
+
+    private void TryApplyStageArenaChange(uint mapEffectId, uint mapSubId)
+    {
+        if (mapEffectId == 0u || (uint)_currentStageIndex >= (uint)_stageArenaChanges.Length)
+            return;
+
+        var changes = _stageArenaChanges[_currentStageIndex];
+        for (var i = 0; i < changes.Length; i++)
+        {
+            ref readonly var ch = ref changes[i];
+            if (ch.MapEffectId == mapEffectId && (!ch.MapEffectSubId.HasValue || ch.MapEffectSubId.Value == mapSubId))
+            {
+                _currentArena = ch.Arena;
+                return;
+            }
+        }
+    }
+
+    private void RefreshLiveVoidzones(in EncounterWorldView world)
+    {
+        _liveVoidzoneCount = 0;
+        if (_liveVoidzoneRuleIndices.Length == 0 || world.Actors.IsEmpty)
+            return;
+
+        var actors = world.Actors;
+        for (var rIdx = 0; rIdx < _liveVoidzoneRuleIndices.Length; rIdx++)
+        {
+            var ruleIndex = _liveVoidzoneRuleIndices[rIdx];
+            var r = _rules[ruleIndex];
+            if (!IsRuleEligible(r))
+                continue;
+
+            var def = r.Def;
+            if (def.Param1 <= 0f)
+                continue;
+
+            var objDataId = def.VoidzoneObjectDataId;
+            var actorDataId = def.VoidzoneActorDataId;
+            var despawnState = def.VoidzoneDespawnEventState;
+            var mask = def.TargetPartyMask == 0UL ? PartyBitMask.All8 : new PartyBitMask(def.TargetPartyMask);
+
+            for (var a = 0; a < actors.Length; a++)
+            {
+                ref readonly var actor = ref actors[a];
+                if (objDataId != 0u
+                    && actor.DataId == objDataId
+                    && (actor.ObjectKind == 0 || actor.ObjectKind == (byte)EntityObjectKind.EventObj))
+                {
+                    if (actor.EventState == despawnState)
+                    {
+                        ClearLingeringOrEventVoidzoneNear(ruleIndex, objDataId, actor.PosXZ);
+                        continue;
+                    }
+
+                    UpsertLiveVoidzone(
+                        ruleIndex,
+                        objDataId,
+                        ComputeLiveVoidzoneNumericId(r.NumericId, in actor),
+                        actor.PosXZ,
+                        def.Param1,
+                        def.DangerWeight,
+                        mask);
+                    continue;
+                }
+
+                if (actorDataId != 0u
+                    && actor.DataId == actorDataId
+                    && actor.IsAlive
+                    && !actor.IsPlayer
+                    && actor.ObjectKind != (byte)EntityObjectKind.EventObj
+                    && actor.EventState != despawnState)
+                {
+                    UpsertLiveVoidzone(
+                        ruleIndex,
+                        actorDataId,
+                        ComputeLiveVoidzoneNumericId(r.NumericId, in actor),
+                        actor.PosXZ,
+                        def.Param1,
+                        def.DangerWeight,
+                        mask);
+                }
+            }
+        }
+    }
+
+    private void UpsertLiveVoidzone(
+        int ruleIndex,
+        uint dataId,
+        uint numericId,
+        Vector2 originXZ,
+        float radiusYalms,
+        float dangerWeight,
+        PartyBitMask mask)
+    {
+        for (var i = 0; i < _liveVoidzoneCount; i++)
+        {
+            ref var existing = ref _liveVoidzones[i];
+            if (existing.DataId == dataId
+                && Vector2.DistanceSquared(existing.OriginXZ, originXZ) <= VoidzoneDedupDistSqYalms)
+            {
+                if (radiusYalms > existing.RadiusYalms)
+                    existing.RadiusYalms = radiusYalms;
+                if (dangerWeight > existing.DangerWeight)
+                    existing.DangerWeight = dangerWeight;
+                return;
+            }
+        }
+
+        if (_liveVoidzoneCount < MaxLiveVoidzones)
+        {
+            _liveVoidzones[_liveVoidzoneCount++] = new LiveVoidzone
+            {
+                RuleIndex = ruleIndex,
+                DataId = dataId,
+                NumericId = numericId,
+                OriginXZ = originXZ,
+                RadiusYalms = radiusYalms,
+                DangerWeight = dangerWeight,
+                TargetPartyMask = mask
+            };
+        }
+    }
+
+    private void ClearLingeringOrEventVoidzoneNear(int ruleIndex, uint dataId, Vector2 posXZ)
+    {
+        for (var i = _activeCount - 1; i >= 0; i--)
+        {
+            ref readonly var eff = ref _activeEffects[i];
+            var def = _rules[eff.RuleIndex].Def;
+            if (eff.RuleIndex != ruleIndex
+                && (dataId == 0u || (def.VoidzoneObjectDataId != dataId && def.VoidzoneActorDataId != dataId)))
+            {
+                continue;
+            }
+
+            if (!eff.IsLingering && def.Trigger.Kind != MechanicTriggerKind.EventCast)
+                continue;
+
+            if (Vector2.DistanceSquared(eff.OriginXZ, posXZ) <= VoidzoneDedupDistSqYalms)
+                RemoveEffectAt(i);
+        }
+    }
+
+    private bool HasLiveVoidzoneNear(int ruleIndex, uint objDataId, uint actorDataId, Vector2 posXZ)
+    {
+        for (var i = 0; i < _liveVoidzoneCount; i++)
+        {
+            ref readonly var lv = ref _liveVoidzones[i];
+            var matchesRuleOrDataId = lv.RuleIndex == ruleIndex
+                || (objDataId != 0u && lv.DataId == objDataId)
+                || (actorDataId != 0u && lv.DataId == actorDataId);
+            if (matchesRuleOrDataId
+                && Vector2.DistanceSquared(lv.OriginXZ, posXZ) <= VoidzoneDedupDistSqYalms)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static uint ComputeLiveVoidzoneNumericId(uint ruleNumericId, in EncounterActor actor)
+    {
+        uint id;
+        if (actor.EntityId != 0UL && actor.EntityId != 0xE0000000UL)
+        {
+            id = unchecked(ruleNumericId ^ (uint)actor.EntityId ^ (uint)(actor.EntityId >> 32));
+        }
+        else
+        {
+            var qx = unchecked((uint)(int)MathF.Round(actor.PosXZ.X * 10f));
+            var qz = unchecked((uint)(int)MathF.Round(actor.PosXZ.Y * 10f));
+            id = unchecked(ruleNumericId ^ (qx * 73856093u) ^ (qz * 19349663u));
+        }
+        return id != 0u ? id : (ruleNumericId != 0u ? ruleNumericId : 1u);
+    }
+
+    private void RefreshLivePriorityTargets(in EncounterWorldView world)
+    {
+        _livePriorityTargetCount = 0;
+        if (_livePriorityTargetRuleIndices.Length == 0 || world.Actors.IsEmpty)
+            return;
+
+        var actors = world.Actors;
+        for (var rIdx = 0; rIdx < _livePriorityTargetRuleIndices.Length && _livePriorityTargetCount < MaxLivePriorityTargets; rIdx++)
+        {
+            var ruleIndex = _livePriorityTargetRuleIndices[rIdx];
+            var r = _rules[ruleIndex];
+            if (!IsRuleEligible(r))
+                continue;
+
+            var def = r.Def;
+            var targetDataId = def.Trigger.Id;
+            for (var a = 0; a < actors.Length && _livePriorityTargetCount < MaxLivePriorityTargets; a++)
+            {
+                ref readonly var actor = ref actors[a];
+                if (actor.DataId != targetDataId
+                    || !actor.IsAlive
+                    || !actor.IsTargetable
+                    || !actor.IsHostile)
+                {
+                    continue;
+                }
+
+                var duplicate = false;
+                for (var j = 0; j < _livePriorityTargetCount; j++)
+                {
+                    if (_livePriorityTargets[j].EntityId == actor.EntityId)
+                    {
+                        if (def.Priority > _livePriorityTargets[j].Priority)
+                        {
+                            _livePriorityTargets[j] = new PriorityTargetSpec
+                            {
+                                EntityId = actor.EntityId,
+                                DataId = actor.DataId,
+                                Kind = PriorityTargetKind.FocusAdd,
+                                Priority = def.Priority,
+                                ReasonCode = def.HintCode ?? "priority_target"
+                            };
+                        }
+                        duplicate = true;
+                        break;
+                    }
+                }
+
+                if (!duplicate)
+                {
+                    _livePriorityTargets[_livePriorityTargetCount++] = new PriorityTargetSpec
+                    {
+                        EntityId = actor.EntityId,
+                        DataId = actor.DataId,
+                        Kind = PriorityTargetKind.FocusAdd,
+                        Priority = def.Priority,
+                        ReasonCode = def.HintCode ?? "priority_target"
+                    };
+                }
             }
         }
     }

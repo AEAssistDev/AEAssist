@@ -70,13 +70,20 @@ public readonly struct KnockbackPreImage
         CanBePreventedByAntiKnockback && hasObservedImmunityBuff &&
         observedImmunityRemainingSec >= MathF.Max(0f, ImpactSec - nowSec);
 
-    /// <summary>计算击退精确落点。</summary>
+    /// <summary>计算击退或径向吸引精确落点（负距离径向吸引最多拉至源点，不会反向穿出）。</summary>
     public Vector2 ComputeLandingPoint(Vector2 launchPoint)
     {
         if (Kind == KnockbackKind.Directional)
             return launchPoint + (OriginOrPushDirection * DistanceYalms);
         var delta = launchPoint - OriginOrPushDirection;
         var len = delta.Length();
+        if (DistanceYalms < 0f)
+        {
+            var pullDist = -DistanceYalms;
+            return len <= pullDist || len < 1e-6f
+                ? OriginOrPushDirection
+                : launchPoint - ((delta / len) * pullDist);
+        }
         return launchPoint + ((len > 1e-6f ? delta / len : new Vector2(0f, 1f)) * DistanceYalms);
     }
 
@@ -99,6 +106,13 @@ public readonly struct KnockbackPreImage
             var pushVec = OriginOrPushDirection * DistanceYalms;
             var safeLanding = arena.ClampInside(launchPoint + pushVec, applyPlayerInset: true, extraMargin: safetyMarginYalms);
             return arena.ClampInside(safeLanding - pushVec, applyPlayerInset: true, extraMargin: 0f);
+        }
+        if (DistanceYalms < 0f)
+        {
+            var landing = ComputeLandingPoint(launchPoint);
+            if (arena.SignedDistanceInside(landing, applyPlayerInset: true, extraMargin: safetyMarginYalms) >= 0f)
+                return arena.ClampInside(launchPoint, applyPlayerInset: true, extraMargin: 0f);
+            return arena.ClampInside(arena.Center, applyPlayerInset: true, extraMargin: safetyMarginYalms);
         }
         var delta = launchPoint - OriginOrPushDirection;
         var len = delta.Length();

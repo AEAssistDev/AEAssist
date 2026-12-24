@@ -7,6 +7,9 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.System.Input;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using NativeFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -58,6 +61,12 @@ internal sealed unsafe class MemApiMovement(
     private const float DirectionDeadbandCos = 0.99965f;
     private const float DirectionSnapCos = 0.70710678f;
     private const float DirectionBlendAlpha = 0.35f;
+
+    // 手柄移动摇杆检测常量：InputData.GetAxisInput(3/4) 返回 [-100, 100] 的标定移动轴（已适配摇杆互换设置）。
+    internal const float GamepadStickDeadzone = 0.18f;
+    private const float GamepadAxisScale = 100f;
+    private const int MovementStickAxisX = 3;
+    private const int MovementStickAxisY = 4;
 
     public bool IsOverrideActive => _overrideActive;
 
@@ -239,10 +248,69 @@ internal sealed unsafe class MemApiMovement(
                     return true;
                 }
             }
+
+            if (IsGamepadMovementActive())
+                return true;
         }
         catch (InvalidOperationException)
         {
             // 原生输入管理器不可用时零异常降级为 false，不再回退 IKeyState 键盘轮询。
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 判定手柄移动摇杆原始轴值（FFXIV <c>InputData.GetAxisInput(3/4)</c> 与 <c>GamepadInputData.LeftStickX/Y</c> 标定范围 [-100, 100]）
+    /// 的径向模长是否严格超过死区阈值。
+    /// </summary>
+    internal static bool IsGamepadStickActive(int rawAxisX, int rawAxisY, float deadzone = GamepadStickDeadzone) =>
+        IsNormalizedStickActive(rawAxisX / GamepadAxisScale, rawAxisY / GamepadAxisScale, deadzone);
+
+    /// <summary>
+    /// 判定归一化二维摇杆向量（各轴 [-1, 1]）的径向模长是否严格超过死区阈值；非有限值安全返回 false。
+    /// </summary>
+    internal static bool IsNormalizedStickActive(float normalizedX, float normalizedY, float deadzone = GamepadStickDeadzone)
+    {
+        if (!float.IsFinite(normalizedX) || !float.IsFinite(normalizedY))
+            return false;
+
+        var threshold = float.IsFinite(deadzone) ? Math.Clamp(deadzone, 0f, 1f) : GamepadStickDeadzone;
+        var magSq = (normalizedX * normalizedX) + (normalizedY * normalizedY);
+        return float.IsFinite(magSq) && magSq > threshold * threshold;
+    }
+
+    private static bool IsGamepadMovementActive()
+    {
+        if (NativeFramework.StaticAddressPointers.ppInstance != null
+            && NativeFramework.MemberFunctionPointers.GetUIModule != null)
+        {
+            var uiInput = UIInputData.Instance();
+            if (uiInput != null)
+            {
+                if (InputData.MemberFunctionPointers.GetAxisInput != null)
+                {
+                    return IsGamepadStickActive(
+                        uiInput->GetAxisInput(MovementStickAxisX),
+                        uiInput->GetAxisInput(MovementStickAxisY));
+                }
+
+                return IsGamepadStickActive(
+                    uiInput->GamepadInputs.LeftStickX,
+                    uiInput->GamepadInputs.LeftStickY);
+            }
+        }
+
+        if (InputDeviceManager.StaticAddressPointers.ppInstance != null)
+        {
+            var deviceManager = InputDeviceManager.Instance();
+            var pad = deviceManager != null ? deviceManager->PadDevice : null;
+            if (pad != null && pad->Settings.PadAvailable)
+            {
+                return IsGamepadStickActive(
+                    pad->GamepadInputData.LeftStickX,
+                    pad->GamepadInputData.LeftStickY);
+            }
         }
 
         return false;

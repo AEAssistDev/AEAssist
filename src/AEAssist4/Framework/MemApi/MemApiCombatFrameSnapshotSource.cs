@@ -717,9 +717,10 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         {
             if (!_previousStatuses.TryGetValue(key, out var prevStacks) || stacks > prevStacks)
             {
-                var actor = key.SourceId != 0 ? key.SourceId : key.ActorId;
+                // 保留无施法者/环境状态（SourceId == 0）的 0 语义，不再改写为宿主目标 ActorId，
+                // 避免本地玩家踩场地毒池等环境 DoT 在遥测中被误判为友方自施加而丢弃。
                 EnqueueDiffEvent(new CombatEvent(
-                    CombatEventKind.StatusApplied, actor, key.StatusId, nowMs,
+                    CombatEventKind.StatusApplied, key.SourceId, key.StatusId, nowMs,
                     DiffEventOrdinal, _nextDiffSequence++, TargetObjectId: key.ActorId, AuxiliaryValue: stacks));
             }
         }
@@ -728,9 +729,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         {
             if (!_currentStatuses.ContainsKey(key))
             {
-                var actor = key.SourceId != 0 ? key.SourceId : key.ActorId;
                 EnqueueDiffEvent(new CombatEvent(
-                    CombatEventKind.StatusRemoved, actor, key.StatusId, nowMs,
+                    CombatEventKind.StatusRemoved, key.SourceId, key.StatusId, nowMs,
                     DiffEventOrdinal, _nextDiffSequence++, TargetObjectId: key.ActorId));
             }
         }
@@ -1052,6 +1052,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                 out animState1,
                 out animState2);
         }
+        else if (gameObject.ObjectKind == ObjectKind.EventObj)
+        {
+            // 实时 EventObj 毒池/机关即使未开启 Trust 采样也需读取单字节 EventState，
+            // 否则池化退场的 EventObj（EventState == 7）会始终退化为 0 导致地面毒区永不清退。
+            eventState = ReadEventState(gameObject.Address);
+        }
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
             IsMoving: null, IsCasting: cast?.IsCasting, CastActionId: CastingActionId(cast),
@@ -1125,6 +1131,20 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private static unsafe bool? ReadTreasureHuntMarker(nint address) =>
         address == 0 ? null : ((NativeGameObject*)address)->NamePlateIconId == TreasureHuntEnemyIconId;
 
+    // 读取原生 GameObject.EventState；经进程内有界复制防止离线模拟或无效指针触发硬件异常。
+    private static unsafe byte? ReadEventState(nint address)
+    {
+        if (address == 0)
+            return null;
+
+        byte rawEventState = 0;
+        return NativeCaptureMemory.TryCopy(
+            (byte*)address + NativeTrustOffsets.EventState,
+            MemoryMarshal.CreateSpan(ref rawEventState, 1))
+            ? rawEventState
+            : null;
+    }
+
     // 仅在 Trust 活跃采样期间读取原生对象状态/模型姿态/动画与渲染标志，全部经进程内有界复制防止野指针崩溃。
     // 字段偏移在类型加载期基于 FFXIVClientStructs 真实字段布局一次计算，避免运行时解引用无效基址触发硬件异常。
     private static unsafe void ReadTrustNativeFields(
@@ -1146,9 +1166,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             return;
 
         var basePtr = (byte*)address;
-        byte rawEventState = 0;
-        if (NativeCaptureMemory.TryCopy(basePtr + NativeTrustOffsets.EventState, MemoryMarshal.CreateSpan(ref rawEventState, 1)))
-            eventState = rawEventState;
+        eventState = ReadEventState(address);
 
         VisibilityFlags rawRenderFlags = default;
         if (NativeCaptureMemory.TryCopy((VisibilityFlags*)(basePtr + NativeTrustOffsets.RenderFlags), MemoryMarshal.CreateSpan(ref rawRenderFlags, 1)))

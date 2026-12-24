@@ -31,7 +31,7 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <summary>Maximum gaze specs retained per frame.</summary>
     public const int MaxGazes = 8;
     /// <summary>Maximum engine-owned action IDs tracked for per-ID Layer A suppression.</summary>
-    public const int MaxEngineOwnedActionIds = 32;
+    public const int MaxEngineOwnedActionIds = 128;
     /// <summary>Maximum coupled bands retained per frame.</summary>
     public const int MaxCoupledBands = 8;
     /// <summary>Maximum clone projections retained per frame.</summary>

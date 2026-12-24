@@ -112,9 +112,14 @@ public sealed class DutyFlowEngine
     private const float DeathSameSectionMaxDistanceYalms = 60f;
     // 复活点附近实景捷径探测与交互参数（排除副本通关出口 2000139）。
     private const float RecoveryShortcutSearchRadiusYalms = 25f;
+    // 少数副本起点与入口捷径 2000700 相距较远或隔阶梯（如 978 45.2y、1267 29.1y 且 ΔY=12y），仅作为同层 25y 无命中时的入口捷径兜底。
+    private const float EntranceShortcutRecoverySearchRadiusYalms = 55f;
+    private const float EntranceShortcutRecoveryMaxHeightDeltaYalms = 15f;
     private const float RecoveryShortcutInteractDistYalms = 3.5f;
     private const float RecoveryShortcutTimeoutSec = 15f;
+    private const float RecoveryShortcutApproachTimeoutSec = 30f;
     private const uint DungeonExitPointDataId = 2000139u;
+    private const uint DungeonEntranceShortcutDataId = 2000700u;
     // 缺失或已开启宝箱在到点后等待刷出的最大秒数，超时自动跳过不中止副本。
     private const float MissingChestSkipTimeoutSec = 5f;
     // 小队/NPC 开怪感知半径。
@@ -1831,7 +1836,12 @@ public sealed class DutyFlowEngine
             return false;
         }
 
-        if ((ctx.NowSec - _recoveryShortcutStartSec) >= RecoveryShortcutTimeoutSec)
+        var hasLiveActor = TryFindActor(in ctx, _recoveryShortcutObjectId, out var actor) && actor.IsInteractable;
+        var isApproachingFarShortcut = !_recoveryShortcutSubmitted
+            && hasLiveActor
+            && (_recoveryShortcutApproached || !IsWithin(ctx.PlayerPosition, actor.Position, RecoveryShortcutInteractDistYalms));
+        var effectiveTimeout = isApproachingFarShortcut ? RecoveryShortcutApproachTimeoutSec : RecoveryShortcutTimeoutSec;
+        if ((ctx.NowSec - _recoveryShortcutStartSec) >= effectiveTimeout)
         {
             ResetRecoveryShortcutState();
             ReanchorAfterDeath(ctx.PlayerPosition, ctx.NowSec);
@@ -1860,7 +1870,7 @@ public sealed class DutyFlowEngine
             return true;
         }
 
-        if (!TryFindActor(in ctx, _recoveryShortcutObjectId, out var actor) || !actor.IsInteractable)
+        if (!hasLiveActor)
         {
             if (!_recoveryShortcutSubmitted)
             {
@@ -1891,6 +1901,9 @@ public sealed class DutyFlowEngine
         {
             _recoveryShortcutApproached = false;
             _recoveryShortcutSettleUntilSec = ctx.NowSec + InteractStopSettleSec;
+            // 仅在首次提交交互前重置交互等待计时，防止提交后因位置抖动离开又回到 3.5y 内而无限续命。
+            if (!_recoveryShortcutSubmitted)
+                _recoveryShortcutStartSec = ctx.NowSec;
             SetState(DutyFlowState.Interacting);
             result = BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
             return true;
@@ -1950,8 +1963,12 @@ public sealed class DutyFlowEngine
     {
         var span = ctx.NearbyActors.Span;
         var maxDistSq = RecoveryShortcutSearchRadiusYalms * RecoveryShortcutSearchRadiusYalms;
+        var entranceMaxDistSq = EntranceShortcutRecoverySearchRadiusYalms * EntranceShortcutRecoverySearchRadiusYalms;
         var bestDistSq = float.MaxValue;
         var hasFound = false;
+        var bestEntranceDistSq = float.MaxValue;
+        var hasEntranceFallback = false;
+        DutyFlowActor entranceFallback = default;
         found = default;
 
         for (var i = 0; i < span.Length; i++)
@@ -1965,19 +1982,37 @@ public sealed class DutyFlowEngine
                 continue;
             }
 
-            if (MathF.Abs(ctx.PlayerPosition.Y - actor.Position.Y) > MaxArrivalHeightDeltaYalms)
-                continue;
-
+            var deltaY = MathF.Abs(ctx.PlayerPosition.Y - actor.Position.Y);
             var dSq = HorizontalDistanceSquared(ctx.PlayerPosition, actor.Position);
-            if (dSq <= maxDistSq && dSq < bestDistSq)
+            if (deltaY <= MaxArrivalHeightDeltaYalms && dSq <= maxDistSq && dSq < bestDistSq)
             {
                 bestDistSq = dSq;
                 found = actor;
                 hasFound = true;
+                continue;
+            }
+
+            if (actor.DataId == DungeonEntranceShortcutDataId
+                && deltaY <= EntranceShortcutRecoveryMaxHeightDeltaYalms
+                && dSq <= entranceMaxDistSq
+                && dSq < bestEntranceDistSq)
+            {
+                bestEntranceDistSq = dSq;
+                entranceFallback = actor;
+                hasEntranceFallback = true;
             }
         }
 
-        return hasFound;
+        if (hasFound)
+            return true;
+
+        if (hasEntranceFallback)
+        {
+            found = entranceFallback;
+            return true;
+        }
+
+        return false;
     }
 
     private DutyFlowStepResult IssueMoveWithWatchdog(in DutyFlowContext ctx, Vector3 target, float stopDist, bool requestSprint)
