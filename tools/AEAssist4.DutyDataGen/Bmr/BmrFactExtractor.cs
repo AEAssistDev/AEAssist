@@ -653,10 +653,10 @@ internal static class BmrFactExtractor
                 var aids = Aids(1, "aid", "aids");
                 if (aids.Length == 0 || !TryFlt(2, out var dist, "distance"))
                     return;
-                var kindTxt = Arg(5, "kind")?.ToString() ?? string.Empty;
-                var isDrawIn = kindTxt.Contains("TowardsOrigin", StringComparison.Ordinal);
+                var kindTxt = Arg(6, "kind")?.ToString() ?? string.Empty;
+                var isDrawIn = kindTxt.Contains("TowardsOrigin", StringComparison.Ordinal) || kindTxt.Contains("DirBackward", StringComparison.Ordinal);
                 var isDir = kindTxt.Contains("Dir", StringComparison.Ordinal);
-                var ignoreImm = Arg(7, "ignoreImmunes")?.ToString().Contains("true", StringComparison.OrdinalIgnoreCase) == true;
+                var ignoreImm = Arg(3, "ignoreImmunes")?.ToString().Contains("true", StringComparison.OrdinalIgnoreCase) == true;
                 foreach (var aid in aids)
                     fact.KnockbackFacts.Add(new FactKnockback(aid, dist, IsRadial: !isDir, isDrawIn, ignoreImm, compName));
                 break;
