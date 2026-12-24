@@ -246,6 +246,37 @@ test('formatMarkdown groups categories for Discord and --markdown exports cleanl
     cwd: repo, encoding: 'utf8', stdio: 'pipe',
   })
   assert.equal(stdoutMd, fileContent)
+
+  const enStdout = execFileSync(process.execPath, [script, versionPath, '--version', '1.3.0', '--lang', 'en', '--markdown', '-'], {
+    cwd: repo, encoding: 'utf8', stdio: 'pipe',
+  })
+  assert.match(enStdout, /^## AEAssist4 v1\.3\.0 Release Notes\n/)
+})
+
+test('formatMarkdown supports English output with fallback and safe URL handling', () => {
+  const md = formatMarkdown('1.4.0', [
+    { category: 'feature', zh: '界面：新增开关。', en: 'UI: Added toggle.' },
+    { category: 'fix', zh: '自动选敌：修复延迟。', en: '自动选敌：修复延迟。' },
+    { category: 'improvement', zh: '详情见 https://example.com/a', en: 'See https://example.com/a for details.' },
+  ], 'en')
+  assert.equal(md, [
+    '## AEAssist4 v1.4.0 Release Notes',
+    '',
+    '### ✨ New Features',
+    '- **UI**: Added toggle.',
+    '',
+    '### ⚡ Improvements',
+    '- See https://example.com/a for details.',
+    '',
+    '### 🐛 Bug Fixes',
+    '- **自动选敌**：修复延迟。',
+    '',
+  ].join('\n'))
+  assert.equal(
+    formatMarkdown('1.4.1', [], 'en'),
+    '## AEAssist4 v1.4.1 Release Notes\n\nRoutine maintenance and internal improvements.\n',
+  )
+  assert.throws(() => formatMarkdown('1.4.1', [], 'jp'), /Unsupported release notes language/)
 })
 
 test('keepRecentReleases retains only the 3 newest numeric versions', () => {

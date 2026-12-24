@@ -84,3 +84,12 @@ Dalamud 每次升级插件都会切换到新的 `<AssemblyVersion>/` 安装目�
 - **草稿与 `latest` 保护**：跳过草稿（draft）不计入也不删除；始终保护当前 `latest` 正式版 Release，避免后续发布 prerelease 时导致 `releases/latest/download/pluginmaster.json` 失效。
 - **保留 Git Tag**：仅删除 GitHub Release 对象，不删除对应的 Git Tag。
 - **手动触发**：可在 Actions 页面通过 `workflow_dispatch` 手动执行，支持 `keep_count`（默认 `3`）与 `dry_run`（仅预览待删除列表，不实际删除）。
+
+### 自动推送更新日志到 Discord
+
+仓库配置了 `.github/workflows/notify-discord-release.yml` 与脚本 `tools/notify-discord-release.mjs`：每次新 Release 发布（`release` 的 `published` 事件）后自动向已配置的 Discord 频道推送更新日志：
+
+- **GitHub Secrets 配置**：在仓库 Settings → Secrets and variables → Actions 中按需添加 `DISCORD_WEBHOOK_ZH`（中文频道）与 `DISCORD_WEBHOOK_EN`（英文频道）；两者均为可选，未配置时自动跳过且不报错，支持带 `?thread_id=` 的论坛/子区 Webhook URL。
+- **双语内容来源**：中文频道优先发送 GitHub Release 正文（为空时回退至本地 `generate-release-notes.mjs` 输出）；英文频道直接读取本地 `generate-release-notes.mjs` 的英文结果（仅提交了 `Release-Note-en` 的条目显示英文，其余保留中文，不调用外部翻译 API）。
+- **超长自动分段与安全**：单条消息严格控制在 2000 字符以内，自动在换行处分段、避免标题孤立在段尾、保持代码块闭合，并设置 `allowed_mentions.parse: []` 禁用 `@everyone` / `@here` 提及。
+- **手动触发与本地预览**：可在 Actions 页面通过 `workflow_dispatch` 指定 `tag`（留空取最新 Release）、`channels`（`both` / `zh` / `en`）与 `dry_run`；本地预览可执行 `node tools/notify-discord-release.mjs --tag v<ver> --dry-run`。
