@@ -20,6 +20,12 @@ public interface IMemApiMovement
     /// <summary>启用移动控制并向指定世界目标点直线移动，到达容差内清除接管状态。</summary>
     void MoveTowards(Vector3 worldDestination, float arrivalToleranceYalms = 0.3f);
 
+    /// <summary>
+    /// 让角色面向指定世界水平方向：仅在 Standard（角色朝向基准）操作模式下原地转向，Legacy（相机基准）模式无操作。
+    /// 默认实现为空，供离线替身在不实现该行为时保持兼容。
+    /// </summary>
+    void FaceMovementDirection(Vector3 worldDirection) { }
+
     /// <summary>原地设置角色面向弧度（归一化至 [0, 2π)），不干扰移动输入。</summary>
     void SetFacing(float radians);
 

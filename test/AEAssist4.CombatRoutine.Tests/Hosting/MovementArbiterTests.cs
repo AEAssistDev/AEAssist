@@ -287,6 +287,40 @@ public sealed class MovementArbiterTests
     }
 
     [Fact]
+    public void FarDestinationWithoutNavexWaitsForNavigationInsteadOfBlindStraightLine()
+    {
+        var world = new SimulatedCombatWorld();
+        var movement = new MockMemApiMovement(world);
+        var navigation = new MockMemApiNavigation(world) { IsAvailable = false };
+        var ctrl = new MacroNavexController(navigation);
+        var arbiter = new MovementArbiter(movement, navigation, ctrl);
+        var macro = new MacroMovementRequest(IsActive: true, Destination3D: new Vector3(40f, 0f, 0f), StopDistanceYalms: 2f);
+
+        var decision = arbiter.Update(Vector3.Zero, MicroMovementRequest.None, in macro, nowSec: 1f);
+        Assert.Equal(MacroNavigationStatus.WaitingForNavigation, ctrl.Status);
+        Assert.False(ctrl.IsDegradedMode);
+        Assert.False(decision.LocalMovementActive);
+        Assert.False(movement.IsOverrideActive);
+        Assert.True(MovementService.IsMacroMovementBlockedBy(arbiter, ctrl));
+        Assert.Equal(0, navigation.PlanCreateCount);
+
+        // Navex 进程恢复但导航网格尚未就绪：继续等待，不提前直线移动。
+        navigation.IsAvailable = true;
+        navigation.IsGroundReady = false;
+        var stillWaiting = arbiter.Update(Vector3.Zero, MicroMovementRequest.None, in macro, nowSec: 2f);
+        Assert.Equal(MacroNavigationStatus.WaitingForNavigation, ctrl.Status);
+        Assert.False(stillWaiting.LocalMovementActive);
+        Assert.Equal(0, navigation.PlanCreateCount);
+
+        // 网格就绪后重新算路并开始本地跟随。
+        navigation.IsGroundReady = true;
+        var resumed = arbiter.Update(Vector3.Zero, MicroMovementRequest.None, in macro, nowSec: 3f);
+        Assert.Equal(MacroNavigationStatus.Moving, ctrl.Status);
+        Assert.Equal(1, navigation.PlanCreateCount);
+        Assert.True(resumed.LocalMovementActive);
+    }
+
+    [Fact]
     public void AsyncPlanningPollsUntilReadyReleasesPlanAndFollowsMultiSegmentWaypointsLocally()
     {
         var world = new SimulatedCombatWorld();

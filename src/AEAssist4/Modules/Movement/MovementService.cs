@@ -122,7 +122,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
     /// <summary>最近一次跳板/转场落地稳定完成时的单调时间戳（毫秒；未发生时为 0）。</summary>
     public long LastTransitLandedAtMs => _lastTransitLandedAtMs;
 
-    /// <summary>宏观寻路当前是否被手动输入、微观避险、战斗走位、读条保护或 Navex 异步规划阻塞/抢占。</summary>
+    /// <summary>宏观寻路当前是否被手动输入、微观避险、战斗走位、读条保护、Navex 异步规划或等待导航就绪阻塞/抢占。</summary>
     public bool IsMacroMovementBlocked => IsMacroMovementBlockedBy(_arbiter, _macroController);
 
     /// <summary>按仲裁器与 Navex 控制器状态判定宏观寻路是否正被外部阻塞或抢占（供统一运动与副本流程共用）。</summary>
@@ -157,7 +157,7 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             }
         }
 
-        return macroController is { Status: MacroNavigationStatus.Planning };
+        return macroController is { Status: MacroNavigationStatus.Planning or MacroNavigationStatus.WaitingForNavigation };
     }
 
     /// <inheritdoc />

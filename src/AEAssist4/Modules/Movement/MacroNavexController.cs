@@ -31,7 +31,10 @@ public enum MacroNavigationStatus : byte
     UserCanceled = 7,
 
     /// <summary>Aborted due to being stuck.</summary>
-    StuckAborted = 8
+    StuckAborted = 8,
+
+    /// <summary>Waiting for Navex to become available/ready; far destinations never fall back to blind straight lines.</summary>
+    WaitingForNavigation = 9
 }
 
 /// <summary>Single-frame macro navigation snapshot.</summary>
@@ -85,6 +88,9 @@ public sealed class MacroNavexController
 
     /// <summary>Maximum horizontal offset allowed when snapping an off-mesh same-floor target onto the navmesh.</summary>
     public const float SameFloorSnapMaxHorizontalYalms = 3.0f;
+
+    /// <summary>Maximum horizontal distance that may still use straight-line fallback when Navex is unavailable.</summary>
+    public const float MaxDegradedStraightLineYalms = 15.0f;
 
     private static readonly Vector3 SameFloorSnapHalfExtents = new(3.0f, 4.0f, 3.0f);
     private static readonly float[] DisconnectedPullbackDistancesYalms = [2.0f, 4.0f, 6.0f, 10.0f, 15.0f];
@@ -167,7 +173,8 @@ public sealed class MacroNavexController
         && _status is MacroNavigationStatus.Planning
             or MacroNavigationStatus.Moving
             or MacroNavigationStatus.Paused
-            or MacroNavigationStatus.DegradedStraightLine;
+            or MacroNavigationStatus.DegradedStraightLine
+            or MacroNavigationStatus.WaitingForNavigation;
 
     /// <summary>
     /// Notifies this controller that <see cref="MovementArbiter"/> preempted macro navigation
@@ -205,6 +212,7 @@ public sealed class MacroNavexController
         var needsRestart = _status switch
         {
             MacroNavigationStatus.Idle or MacroNavigationStatus.UserCanceled => true,
+            MacroNavigationStatus.WaitingForNavigation => _navigation.IsAvailable && _navigation.IsGroundReady,
             MacroNavigationStatus.Failed or MacroNavigationStatus.StuckAborted => nowSec >= _nextRetrySec,
             MacroNavigationStatus.Arrived => nowSec >= _nextRetrySec
                 && !IsWithinArrival(currentPos, destination, _arrivalToleranceYalms),
@@ -272,7 +280,9 @@ public sealed class MacroNavexController
         if (!_navigation.IsAvailable || !_navigation.IsGroundReady)
         {
             ClearWaypoints();
-            _status = MacroNavigationStatus.DegradedStraightLine;
+            _status = CanUseDegradedStraightLine(currentPos, destination)
+                ? MacroNavigationStatus.DegradedStraightLine
+                : MacroNavigationStatus.WaitingForNavigation;
             return true;
         }
 
@@ -355,9 +365,16 @@ public sealed class MacroNavexController
             return;
         }
 
-        _status = _navigation.IsAvailable && _navigation.IsGroundReady
-            ? MacroNavigationStatus.UserCanceled
-            : MacroNavigationStatus.DegradedStraightLine;
+        if (_navigation.IsAvailable && _navigation.IsGroundReady)
+        {
+            _status = MacroNavigationStatus.UserCanceled;
+            return;
+        }
+
+        var lastPos = _hasLastPlayerPos ? _lastPlayerPos : Vector3.Zero;
+        _status = _destination is { } dest && CanUseDegradedStraightLine(lastPos, dest)
+            ? MacroNavigationStatus.DegradedStraightLine
+            : MacroNavigationStatus.WaitingForNavigation;
     }
 
     /// <summary>Stops macro navigation, releases any pending plan, and clears all retained target state.</summary>
@@ -407,11 +424,14 @@ public sealed class MacroNavexController
         {
             ReleasePendingPlan();
             ClearWaypoints();
-            _status = MacroNavigationStatus.DegradedStraightLine;
-            var fallbackDir = _isPaused ? Vector3.Zero : ComputeHorizontalUnitDirection(currentPos, dest);
+            var canDegrade = CanUseDegradedStraightLine(currentPos, dest);
+            _status = canDegrade
+                ? MacroNavigationStatus.DegradedStraightLine
+                : MacroNavigationStatus.WaitingForNavigation;
+            var fallbackDir = canDegrade && !_isPaused ? ComputeHorizontalUnitDirection(currentPos, dest) : Vector3.Zero;
             _lastPlayerPos = currentPos;
             _hasLastPlayerPos = true;
-            return new MacroNavigationStep(_status, true, dest, 0UL, 0, fallbackDir, epochChanged);
+            return new MacroNavigationStep(_status, canDegrade, dest, 0UL, 0, fallbackDir, epochChanged);
         }
 
         if (epochChanged)
@@ -838,6 +858,9 @@ public sealed class MacroNavexController
         _waypoints.Clear();
         _waypointIndex = 0;
     }
+
+    private static bool CanUseDegradedStraightLine(Vector3 from, Vector3 to) =>
+        HorizontalDistance(from, to) <= MaxDegradedStraightLineYalms;
 
     /// <summary>Whether <paramref name="position"/> is close enough to <paramref name="destination"/> on the same floor.</summary>
     internal static bool IsWithinArrival(Vector3 position, Vector3 destination, float toleranceYalms) =>

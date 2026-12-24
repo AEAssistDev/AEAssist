@@ -9,13 +9,15 @@ using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.System.Input;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using FFXIVClientStructs.FFXIV.Common.Configuration;
 using NativeFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 
 namespace AEAssist4.Framework.MemApi;
 
 /// <summary>
 /// 角色原生 <c>RMIWalk</c> 移动结算 Hook 适配器（严禁 SetPos 瞬移、无 WASD 轮询、无 <c>/automove</c> 兜底；
-/// 默认不激活、不启用 Hook，显式启用后经相机投影写入 <c>sumLeft/sumForward</c> 并清零 <c>haveBackwardOrStrafe</c>，
+/// 默认不激活、不启用 Hook，显式启用后按游戏操作模式（传统=相机基准，标准=角色朝向基准）换算并写入 <c>sumLeft/sumForward</c> 并清零 <c>haveBackwardOrStrafe</c>，
 /// 外部 <see cref="Stop"/> 时禁用 Hook，不在 Detour 栈内自禁）。
 /// </summary>
 [Service(typeof(IMemApiMovement))]
@@ -57,6 +59,11 @@ internal sealed unsafe class MemApiMovement(
     private float _arrivalToleranceYalms = 0.3f;
     private bool _disposed;
 
+    // 操作模式（UiControl.MoveMode）：1 = Legacy（相机基准），0 = Standard（角色朝向基准）。
+    private const uint LegacyMoveModeValue = 1;
+    private const float FacingSnapThresholdRad = 0.05f;
+    private bool _legacyMode;
+
     // 水平方向平滑阈值：小于 ~1.5° 视为墙体微抖直接忽略，大于 45° 立即吸附以保证闪避与急转响应。
     private const float DirectionDeadbandCos = 0.99965f;
     private const float DirectionSnapCos = 0.70710678f;
@@ -79,6 +86,7 @@ internal sealed unsafe class MemApiMovement(
         if (_disposed)
             return;
 
+        RefreshLegacyMode();
         var flat = new Vector3(worldDirection.X, 0f, worldDirection.Z);
         if (!float.IsFinite(flat.X) || !float.IsFinite(flat.Z) || flat.LengthSquared() < 1e-6f)
         {
@@ -96,6 +104,7 @@ internal sealed unsafe class MemApiMovement(
         if (_disposed)
             return;
 
+        RefreshLegacyMode();
         if (!float.IsFinite(worldDestination.X) || !float.IsFinite(worldDestination.Y) || !float.IsFinite(worldDestination.Z))
         {
             Stop();
@@ -122,6 +131,31 @@ internal sealed unsafe class MemApiMovement(
         _desiredDestination = worldDestination;
         _arrivalToleranceYalms = tol;
         ActivateMovementControl();
+    }
+
+    public void FaceMovementDirection(Vector3 worldDirection)
+    {
+        if (_disposed)
+            return;
+
+        RefreshLegacyMode();
+        if (_legacyMode)
+            return;
+
+        var flat = new Vector3(worldDirection.X, 0f, worldDirection.Z);
+        if (!float.IsFinite(flat.X) || !float.IsFinite(flat.Z) || flat.LengthSquared() < 1e-6f)
+            return;
+
+        var player = objectTable.LocalPlayer;
+        if (player is null || player.Address == 0)
+            return;
+
+        var target = MathF.Atan2(flat.X, flat.Z);
+        var delta = NormalizeRadians(target - player.Rotation);
+        if (MathF.Abs(delta) <= FacingSnapThresholdRad)
+            return;
+
+        SetFacing(target);
     }
 
     public void SetFacing(float radians)
@@ -402,10 +436,10 @@ internal sealed unsafe class MemApiMovement(
         if (userInput)
             return;
 
+        var player = objectTable.LocalPlayer;
         Vector3? dir = _desiredDirection;
         if (_desiredDestination is { } dest)
         {
-            var player = objectTable.LocalPlayer;
             if (player is null)
             {
                 // Detour 内仅清状态，不在回调栈内调用 Stop() / Disable() 卸载自身 Hook。
@@ -438,10 +472,23 @@ internal sealed unsafe class MemApiMovement(
         _smoothedWorldDir = smoothedXZ;
         _hasSmoothedWorldDir = true;
 
-        if (!TryComputeCameraRelativeInput(new Vector3(smoothedXZ.X, 0f, smoothedXZ.Y), out var left, out var forward))
+        Vector2 referenceForwardXZ;
+        if (_legacyMode)
+        {
+            if (!TryReadCameraForwardXZ(out referenceForwardXZ))
+                return;
+        }
+        else
+        {
+            if (player is null || !float.IsFinite(player.Rotation))
+                return;
+            referenceForwardXZ = new Vector2(MathF.Sin(player.Rotation), MathF.Cos(player.Rotation));
+        }
+
+        if (!TryComputeRelativeInput(new Vector3(smoothedXZ.X, 0f, smoothedXZ.Y), referenceForwardXZ, out var left, out var forward))
             return;
 
-        // 无论 Standard/Legacy 模式均按相机水平前/左轴精确投影世界方向，避免盲目 SetRotation + forward=1；
+        // 按当前操作模式的基准方向精确换算本地输入：Legacy 以相机水平前/左轴为准，Standard 以角色朝向为准；
         // 清零 haveBackwardOrStrafe 防止 Standard 模式将侧移/后退钳制为 2.4y/s 降速。
         *sumLeft = left;
         *sumForward = forward;
@@ -482,11 +529,35 @@ internal sealed unsafe class MemApiMovement(
         return lenSq > 1e-6f ? blended / MathF.Sqrt(lenSq) : targetUnitDir;
     }
 
-    private bool TryComputeCameraRelativeInput(Vector3 worldDir, out float sumLeft, out float sumForward)
+    /// <summary>
+    /// 把世界水平方向按给定基准前方（XZ 单位向量）换算为游戏本地移动输入（左/前）。
+    /// </summary>
+    internal static bool TryComputeRelativeInput(Vector3 worldDir, Vector2 referenceForwardXZ, out float sumLeft, out float sumForward)
     {
         sumLeft = 0f;
         sumForward = 0f;
 
+        var forwardLenSq = referenceForwardXZ.LengthSquared();
+        if (!float.IsFinite(forwardLenSq) || forwardLenSq < 1e-6f)
+            return false;
+        var forwardAxis = referenceForwardXZ / MathF.Sqrt(forwardLenSq);
+
+        var target = new Vector2(worldDir.X, worldDir.Z);
+        var targetLenSq = target.LengthSquared();
+        if (!float.IsFinite(targetLenSq) || targetLenSq < 1e-6f)
+            return false;
+        target /= MathF.Sqrt(targetLenSq);
+
+        // 面向 forwardAxis 时的水平左向量（左手坐标系，与相机投影约定一致）。
+        var leftAxis = new Vector2(forwardAxis.Y, -forwardAxis.X);
+        sumForward = Math.Clamp(Vector2.Dot(target, forwardAxis), -1f, 1f);
+        sumLeft = Math.Clamp(Vector2.Dot(target, leftAxis), -1f, 1f);
+        return true;
+    }
+
+    private bool TryReadCameraForwardXZ(out Vector2 forward)
+    {
+        forward = default;
         try
         {
             if (Control.StaticAddressPointers.pInstance == null)
@@ -501,23 +572,54 @@ internal sealed unsafe class MemApiMovement(
             var camForward = new Vector2(-view.M13, -view.M33);
             if (camForward.LengthSquared() < 1e-6f)
                 return false;
-            camForward = Vector2.Normalize(camForward);
-            // 水平左向量（面向 camForward 时向左旋转 90 度）。
-            var camLeft = new Vector2(camForward.Y, -camForward.X);
-
-            var target = new Vector2(worldDir.X, worldDir.Z);
-            var len = target.Length();
-            if (len < 1e-6f)
-                return false;
-            target /= len;
-
-            sumForward = Math.Clamp(Vector2.Dot(target, camForward), -1f, 1f);
-            sumLeft = Math.Clamp(Vector2.Dot(target, camLeft), -1f, 1f);
+            forward = Vector2.Normalize(camForward);
             return true;
         }
         catch (InvalidOperationException)
         {
             return false;
         }
+    }
+
+    private void RefreshLegacyMode()
+    {
+        _legacyMode = TryReadLegacyMode();
+    }
+
+    private static bool TryReadLegacyMode()
+    {
+        try
+        {
+            if (NativeFramework.StaticAddressPointers.ppInstance == null
+                || ConfigBase.MemberFunctionPointers.GetConfigOption == null)
+            {
+                return false;
+            }
+
+            var framework = NativeFramework.Instance();
+            if (framework == null)
+                return false;
+
+            var entry = framework->SystemConfig.GetConfigOption(ConfigOption.MoveMode);
+            if (entry == null || entry->Type != (int)ConfigType.UInt)
+                return false;
+
+            return entry->Value.UInt == LegacyMoveModeValue;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static float NormalizeRadians(float radians)
+    {
+        var twoPi = 2f * MathF.PI;
+        var normalized = radians % twoPi;
+        if (normalized > MathF.PI)
+            normalized -= twoPi;
+        else if (normalized < -MathF.PI)
+            normalized += twoPi;
+        return normalized;
     }
 }

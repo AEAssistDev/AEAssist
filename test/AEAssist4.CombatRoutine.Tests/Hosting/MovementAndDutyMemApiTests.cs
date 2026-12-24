@@ -8,6 +8,8 @@ using AEAssist4.Framework.Services;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -239,6 +241,31 @@ public sealed class MovementAndDutyMemApiTests
 
         var epochBefore = mockNav.SessionEpoch;
         Assert.Equal(epochBefore + 1, mockNav.BumpSessionEpoch());
+    }
+
+    [Fact]
+    public void MemApiNavigationTreatsLoadedNavexWithMissingChannelsAsUnavailable()
+    {
+        var navex = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "Navex",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var pluginInterface = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
+        {
+            "get_InstalledPlugins" => new[] { navex },
+            "GetIpcSubscriber" => null,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+        using var nav = new MemApiNavigation(pluginInterface);
+
+        // 插件已加载但所需 IPC 通道缺失（旧版/未完成注册）：不能当作可用，避免退化成副本内直线硬走。
+        Assert.False(nav.IsAvailable);
+        Assert.Contains("Navex IPC unavailable", nav.LastIpcError);
+        Assert.Contains("Navex.Nav.SessionEpoch", nav.LastIpcError);
+        Assert.Contains("Navex.Plan.Create", nav.LastIpcError);
     }
 
     [Fact]

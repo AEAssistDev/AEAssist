@@ -168,6 +168,32 @@ public sealed class MovementSmoothAndRecoveryTests
         Assert.Equal(sharpTarget, sharp);
     }
 
+    [Fact]
+    public void RelativeMovementInputUsesReferenceForwardAndLeftAxes()
+    {
+        // 面向 +Z（rotation=0）：正前方输入 forward=1；+X 为面向左手侧，left=1。
+        Assert.True(MemApiMovement.TryComputeRelativeInput(new Vector3(0f, 0f, 1f), new Vector2(0f, 1f), out var left, out var forward));
+        Assert.Equal(0f, left, 3);
+        Assert.Equal(1f, forward, 3);
+        Assert.True(MemApiMovement.TryComputeRelativeInput(new Vector3(1f, 0f, 0f), new Vector2(0f, 1f), out left, out forward));
+        Assert.Equal(1f, left, 3);
+        Assert.Equal(0f, forward, 3);
+
+        // 面向 -Z（rotation=π）：+X 位于右侧，left=-1。
+        Assert.True(MemApiMovement.TryComputeRelativeInput(new Vector3(1f, 0f, 0f), new Vector2(0f, -1f), out left, out forward));
+        Assert.Equal(-1f, left, 3);
+        Assert.Equal(0f, forward, 3);
+
+        // 任意斜向基准仍按单位向量换算。
+        Assert.True(MemApiMovement.TryComputeRelativeInput(new Vector3(1f, 0f, 1f), Vector2.Normalize(new Vector2(1f, 1f)), out left, out forward));
+        Assert.Equal(0f, left, 3);
+        Assert.Equal(1f, forward, 3);
+
+        // 零方向或零基准安全失败，不产生 NaN。
+        Assert.False(MemApiMovement.TryComputeRelativeInput(Vector3.Zero, new Vector2(0f, 1f), out _, out _));
+        Assert.False(MemApiMovement.TryComputeRelativeInput(new Vector3(1f, 0f, 0f), Vector2.Zero, out _, out _));
+    }
+
     [Theory]
     [InlineData(0, 0, false)]
     [InlineData(10, 0, false)]

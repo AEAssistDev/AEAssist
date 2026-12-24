@@ -208,6 +208,9 @@ public sealed class DutyFlowHostTests : IDisposable
         // 更近的普通 NPC 不能被当成修理 NPC。
         _world.AddInteractable(77UL, 1u, SimObjectKind.EventNpc, new Vector3(-6f, 1f, 0f), "Npc");
         _world.AddInteractable(78UL, 2u, SimObjectKind.EventNpc, new Vector3(20f, 1f, 0f), "Mender");
+        // 20y 的修理 NPC 超过无导航直线兜底上限，使用模拟 Navex 直线规划。
+        _navigation.IsAvailable = true;
+        _navigation.CustomPathPlanner = (from, to) => [from, to];
         _duty.StartCycle();
         RunUntil(DutyCycleState.EnteringDuty);
 
@@ -357,6 +360,9 @@ public sealed class DutyFlowHostTests : IDisposable
             """);
         var returning = (MockMemApiReturn)_provider.GetRequiredService<IMemApiReturn>();
         returning.OnConfirmed = () => _world.SetPlayer(_world.Player with { PositionYalms = new Vector3(0f, 1f, 0f) });
+        // 首个节点在 30y 外，使用模拟 Navex 直线规划而不是无导航等待。
+        _navigation.IsAvailable = true;
+        _navigation.CustomPathPlanner = (from, to) => [from, to];
         _duty.StartCycle();
         RunUntil(DutyCycleState.EnteringDuty);
         Inside(started: true);

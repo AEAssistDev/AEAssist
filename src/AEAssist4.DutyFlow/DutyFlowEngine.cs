@@ -2422,6 +2422,16 @@ public sealed class DutyFlowEngine
 
     private void SkipPassedWaypoints(Vector3 playerPos, DutyFlowNode node)
     {
+        if (node.Waypoints.Count == 0)
+            return;
+
+        // 续接/重载到节点坐标上时，入口路点已全部走完，不能折返回去。
+        if (IsWithin(playerPos, node.Position.ToVector3(), node.ToleranceYalms))
+        {
+            _waypointIndex = node.Waypoints.Count;
+            return;
+        }
+
         while (_waypointIndex < node.Waypoints.Count)
         {
             var wp = node.Waypoints[_waypointIndex].ToVector3();

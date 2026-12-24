@@ -17,10 +17,28 @@ internal sealed class MemApiNavigation : IMemApiNavigation, IDisposable
     private const int StateNotLoaded = 1;
     private const int StateLoaded = 2;
 
+    // 位序与 ProbeRequiredIpcChannels 的 missingMask 位一一对应。
+    private static readonly string[] RequiredIpcChannelNames =
+    [
+        "Navex.Nav.SessionEpoch",
+        "Navex.Nav.IsGroundReady",
+        "Navex.Query.Ground.Contains",
+        "Navex.Query.Ground.NearestPoint",
+        "Navex.Query.Ground.IsConnected",
+        "Navex.Query.Ground.HasLineOfSight",
+        "Navex.Plan.Create",
+        "Navex.Plan.Cancel",
+        "Navex.Plan.GetInfo",
+        "Navex.Plan.Release"
+    ];
+
     private readonly IDalamudPluginInterface _plugins;
     private readonly HashSet<string> _loggedErrorChannels = new(StringComparer.Ordinal);
     private string _lastIpcError = string.Empty;
     private int _loadedState;
+    private bool _ipcCapabilitySupported;
+    private bool _ipcCapabilityWarningLogged;
+    private int _lastMissingChannelMask;
     private bool _subscribed;
     private bool _disposed;
 
@@ -54,7 +72,35 @@ internal sealed class MemApiNavigation : IMemApiNavigation, IDisposable
         }
     }
 
-    public bool IsAvailable => !_disposed && IsNavexLoaded();
+    public bool IsAvailable
+    {
+        get
+        {
+            if (_disposed || !IsNavexLoaded())
+                return false;
+
+            if (_ipcCapabilitySupported)
+                return true;
+
+            _ipcCapabilitySupported = ProbeRequiredIpcChannels(out var missingMask);
+            if (_ipcCapabilitySupported)
+            {
+                _lastIpcError = string.Empty;
+                _lastMissingChannelMask = 0;
+                return true;
+            }
+
+            if (!_ipcCapabilityWarningLogged || missingMask != _lastMissingChannelMask)
+            {
+                _ipcCapabilityWarningLogged = true;
+                _lastMissingChannelMask = missingMask;
+                _lastIpcError = $"Navex IPC unavailable (outdated or not fully loaded): {DescribeMissingChannels(missingMask)}";
+                CoreLogger.Warning($"[NavexIPC] {_lastIpcError}");
+            }
+
+            return false;
+        }
+    }
 
     public string LastIpcError => _lastIpcError;
 
@@ -159,6 +205,9 @@ internal sealed class MemApiNavigation : IMemApiNavigation, IDisposable
             }
         }
         Volatile.Write(ref _loadedState, StateUnknown);
+        _ipcCapabilitySupported = false;
+        _ipcCapabilityWarningLogged = false;
+        _lastMissingChannelMask = 0;
     }
 
     private void OnActivePluginsChanged(IActivePluginsChangedEventArgs _)
@@ -166,6 +215,69 @@ internal sealed class MemApiNavigation : IMemApiNavigation, IDisposable
         Volatile.Write(ref _loadedState, StateUnknown);
         _lastIpcError = string.Empty;
         _loggedErrorChannels.Clear();
+        _ipcCapabilitySupported = false;
+        _ipcCapabilityWarningLogged = false;
+        _lastMissingChannelMask = 0;
+    }
+
+    private bool ProbeRequiredIpcChannels(out int missingMask)
+    {
+        missingMask = 0;
+        try
+        {
+            _sessionEpoch ??= _plugins.GetIpcSubscriber<long>("Navex.Nav.SessionEpoch");
+            _isGroundReady ??= _plugins.GetIpcSubscriber<bool>("Navex.Nav.IsGroundReady");
+            _groundContains ??= _plugins.GetIpcSubscriber<Vector3, float, bool>("Navex.Query.Ground.Contains");
+            _groundNearestPoint ??= _plugins.GetIpcSubscriber<Vector3, Vector3, Vector3?>("Navex.Query.Ground.NearestPoint");
+            _groundIsConnected ??= _plugins.GetIpcSubscriber<Vector3, Vector3, bool>("Navex.Query.Ground.IsConnected");
+            _groundHasLineOfSight ??= _plugins.GetIpcSubscriber<Vector3, Vector3, bool>("Navex.Query.Ground.HasLineOfSight");
+            _planCreate ??= _plugins.GetIpcSubscriber<Vector3, Vector3, int, float, ulong>("Navex.Plan.Create");
+            _planCancel ??= _plugins.GetIpcSubscriber<ulong, bool>("Navex.Plan.Cancel");
+            _planGetInfo ??= _plugins.GetIpcSubscriber<ulong, (int State, int PathStatus, int CurrentStep, int TotalSteps, int CurrentAction, Vector3? Destination, List<Vector3> Waypoints)>("Navex.Plan.GetInfo");
+            _planRelease ??= _plugins.GetIpcSubscriber<ulong, object>("Navex.Plan.Release");
+        }
+        catch (Exception)
+        {
+            missingMask = -1;
+            return false;
+        }
+
+        if (_sessionEpoch is not { HasFunction: true })
+            missingMask |= 1 << 0;
+        if (_isGroundReady is not { HasFunction: true })
+            missingMask |= 1 << 1;
+        if (_groundContains is not { HasFunction: true })
+            missingMask |= 1 << 2;
+        if (_groundNearestPoint is not { HasFunction: true })
+            missingMask |= 1 << 3;
+        if (_groundIsConnected is not { HasFunction: true })
+            missingMask |= 1 << 4;
+        if (_groundHasLineOfSight is not { HasFunction: true })
+            missingMask |= 1 << 5;
+        if (_planCreate is not { HasFunction: true })
+            missingMask |= 1 << 6;
+        if (_planCancel is not { HasFunction: true })
+            missingMask |= 1 << 7;
+        if (_planGetInfo is not { HasFunction: true })
+            missingMask |= 1 << 8;
+        if (_planRelease is not { HasAction: true })
+            missingMask |= 1 << 9;
+        return missingMask == 0;
+    }
+
+    private static string DescribeMissingChannels(int missingMask)
+    {
+        if (missingMask < 0)
+            return "probe failed";
+
+        var missing = new List<string>(4);
+        for (var i = 0; i < RequiredIpcChannelNames.Length; i++)
+        {
+            if ((missingMask & (1 << i)) != 0)
+                missing.Add(RequiredIpcChannelNames[i]);
+        }
+
+        return missing.Count == 0 ? "none" : string.Join(", ", missing);
     }
 
     private void NoteIpcIssue(string channel, string detail)

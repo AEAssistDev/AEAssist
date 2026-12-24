@@ -81,6 +81,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     private string _lastReloadFeedback = string.Empty;
     private ulong _lastRecordedInteractObjId;
     private float _nextNavFailLogSec = float.NegativeInfinity;
+    private float _nextNavWaitLogSec = float.NegativeInfinity;
     private float _lastSprintAttemptSec = float.NegativeInfinity;
     private int _lastObservedNavNode = -1;
     private StuckRecoveryStage _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
@@ -354,6 +355,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _repairCloseDeadlineSec = float.NegativeInfinity;
         _lastReloadFeedback = string.Empty;
         _nextNavFailLogSec = float.NegativeInfinity;
+        _nextNavWaitLogSec = float.NegativeInfinity;
         _lastSprintAttemptSec = float.NegativeInfinity;
         _lastObservedNavNode = -1;
         _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
@@ -414,6 +416,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _missedFrameCount = 0;
         _lastObservedCycleState = _cycle.State;
         _nextNavFailLogSec = float.NegativeInfinity;
+        _nextNavWaitLogSec = float.NegativeInfinity;
         _lastSprintAttemptSec = float.NegativeInfinity;
         _lastObservedNavNode = -1;
         _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
@@ -444,6 +447,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _missedFrameCount = 0;
         _lastObservedCycleState = _cycle.State;
         _nextNavFailLogSec = float.NegativeInfinity;
+        _nextNavWaitLogSec = float.NegativeInfinity;
         _lastSprintAttemptSec = float.NegativeInfinity;
         _lastObservedNavNode = -1;
         _lastLoggedWatchdogStage = StuckRecoveryStage.Normal;
@@ -484,6 +488,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         feedback = $"Jumped to [{nodeIndex}] {doc.Nodes[nodeIndex].Id}.";
         _lastReloadFeedback = feedback;
         _nextNavFailLogSec = float.NegativeInfinity;
+        _nextNavWaitLogSec = float.NegativeInfinity;
         PushTrace(DutyFlowTraceEventKind.Jump, feedback);
         CoreLogger.Info($"[DutyFlow] {feedback}");
         return true;
@@ -674,6 +679,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
 
         _lastObservedCycleState = _cycle.State;
         _nextNavFailLogSec = float.NegativeInfinity;
+        _nextNavWaitLogSec = float.NegativeInfinity;
         feedback = $"Reloaded & resumed at [{targetIndex}] {targetDoc.Nodes[targetIndex].Id} ({mode}).";
         _lastReloadFeedback = feedback;
         PushTrace(DutyFlowTraceEventKind.Reload, feedback);
@@ -901,6 +907,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         LatestMacroRequest = ToMacroRequest(step.MoveRequest);
         TryTriggerMacroSprint(in world, nowSec, inCutscene, betweenAreas);
         ObserveNavexFailure(in world, nowSec);
+        ObserveNavigationWait(in world, nowSec);
     }
 
     private void TryTriggerMacroSprint(in DutyFlowWorldState world, float nowSec, bool inCutscene, bool betweenAreas)
@@ -959,6 +966,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         {
             _lastObservedNavNode = curNode;
             _nextNavFailLogSec = float.NegativeInfinity;
+        _nextNavWaitLogSec = float.NegativeInfinity;
         }
 
         if (_navex is null)
@@ -967,6 +975,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         if (_navex.ConsecutiveFailures == 0)
         {
             _nextNavFailLogSec = float.NegativeInfinity;
+        _nextNavWaitLogSec = float.NegativeInfinity;
             return;
         }
 
@@ -986,6 +995,26 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         var connected = startOnMesh && targetOnMesh && (_navigation?.QueryGroundIsConnected(world.PlayerPosition, target) ?? false);
         var detail = $"Navex path failed (x{_navex.ConsecutiveFailures}, status={_navex.LastPathStatus}, epoch={_navex.LastKnownSessionEpoch}): start=({world.PlayerPosition.X:F1},{world.PlayerPosition.Y:F1},{world.PlayerPosition.Z:F1}) -> target=({target.X:F1},{target.Y:F1},{target.Z:F1}), ready={groundReady}, startOnMesh={startOnMesh}, targetOnMesh={targetOnMesh}, connected={connected}, ipcErr='{_navigation?.LastIpcError ?? string.Empty}'";
         PushTrace(DutyFlowTraceEventKind.Error, detail);
+        CoreLogger.Warning($"[DutyFlow] {detail}");
+    }
+
+    private void ObserveNavigationWait(in DutyFlowWorldState world, float nowSec)
+    {
+        if (_navex is not { Status: MacroNavigationStatus.WaitingForNavigation })
+        {
+            _nextNavWaitLogSec = float.NegativeInfinity;
+            return;
+        }
+
+        if (nowSec < _nextNavWaitLogSec)
+            return;
+
+        _nextNavWaitLogSec = nowSec + NavFailLogThrottleSec;
+        var available = _navigation?.IsAvailable ?? false;
+        var groundReady = _navigation is { IsAvailable: true, IsGroundReady: true };
+        var target = LatestMacroRequest.Destination3D;
+        var detail = $"Waiting for Navex navigation (available={available}, groundReady={groundReady}, ipc='{_navigation?.LastIpcError ?? string.Empty}'): player=({world.PlayerPosition.X:F1},{world.PlayerPosition.Y:F1},{world.PlayerPosition.Z:F1}) -> target=({target.X:F1},{target.Y:F1},{target.Z:F1})";
+        PushTrace(DutyFlowTraceEventKind.State, detail);
         CoreLogger.Warning($"[DutyFlow] {detail}");
     }
 

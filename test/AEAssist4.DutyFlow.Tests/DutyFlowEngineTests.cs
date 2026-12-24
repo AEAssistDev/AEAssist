@@ -471,4 +471,42 @@ public sealed class DutyFlowEngineTests
         else
             Assert.Equal(DutyFlowFailureReason.TransitionTimeout, engine.FailureReason);
     }
+
+    [Fact]
+    public void ResumingAtANodeWithApproachWaypointsSkipsThemInsteadOfWalkingBack()
+    {
+        var engine = new DutyFlowEngine(new FakeDutyFlowPort());
+        var doc = new DutyFlowDocument
+        {
+            TerritoryId = 1040u,
+            DutyKey = "waypoint_resume",
+            Nodes =
+            [
+                new DutyFlowNode
+                {
+                    Id = "pull_1",
+                    Kind = DutyFlowNodeKind.PullAnchor,
+                    Position = new DutyFlowVector3(0f, 1f, 0f)
+                },
+                new DutyFlowNode
+                {
+                    Id = "pull_2",
+                    Kind = DutyFlowNodeKind.PullAnchor,
+                    Position = new DutyFlowVector3(30f, 1f, 0f),
+                    Waypoints =
+                    [
+                        new DutyFlowVector3(10f, 1f, 0f),
+                        new DutyFlowVector3(20f, 1f, 0f)
+                    ]
+                }
+            ]
+        };
+        var ctx = With(At(1f), position: new Vector3(30f, 1f, 0f));
+
+        Assert.True(engine.ResumeWithDocument(doc, DutyFlowRoleCategory.Melee, nodeIndex: 1, in ctx).IsValid);
+        var step = Tick(engine, ctx);
+
+        Assert.Equal(DutyFlowState.Completed, step.State);
+        Assert.False(step.MoveRequest.IsActive);
+    }
 }

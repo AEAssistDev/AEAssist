@@ -142,7 +142,7 @@ internal sealed class DutyFlowModule : IModule
 
         if (!IsNavexAvailable())
         {
-            UiBanner.Warning(App.Loc("dutyflow.navex_missing")); // 未检测到导航插件 Navex，副本流程无法启动。请先安装并启用 Navex。
+            UiBanner.Warning(App.Loc("dutyflow.navex_missing")); // 导航插件 Navex 未安装、未启用或版本过旧，副本流程无法启动。请安装并启用最新版 Navex。
             UiLayout.Spacer();
         }
 
@@ -336,6 +336,12 @@ internal sealed class DutyFlowModule : IModule
         {
             UiLayout.Spacer();
             UiBanner.Warning(App.Loc("dutyflow.warn_navex_failed", _navex.ConsecutiveFailures, _navex.LastPathStatus)); // 寻路失败：当前目标节点不可达，已连续重试 {0} 次（状态码 {1}）
+        }
+
+        if (enabled && _service.CycleState == DutyCycleState.RunningDuty && _navex is { Status: MacroNavigationStatus.WaitingForNavigation })
+        {
+            UiLayout.Spacer();
+            UiBanner.Warning(App.Loc("dutyflow.warn_navex_unavailable", _navigation?.LastIpcError ?? string.Empty)); // 导航未就绪：Navex 未加载、版本过旧或导航网格仍在构建，流程已停止移动。{0}
         }
 
         if (_service.ErrorDetail.Length > 0)

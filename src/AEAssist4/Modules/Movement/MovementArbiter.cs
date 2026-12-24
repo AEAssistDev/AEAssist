@@ -374,12 +374,14 @@ public sealed class MovementArbiter
                 && step.Status is MacroNavigationStatus.Moving or MacroNavigationStatus.DegradedStraightLine or MacroNavigationStatus.Failed)
             {
                 var deflectDir = ResolveMacroDeflectDirection(playerPos3D, macro.DeflectDirection3D, in step);
+                _movement.FaceMovementDirection(deflectDir);
                 _movement.MoveInDirection(deflectDir);
             }
             else if (step.Status == MacroNavigationStatus.Moving && step.NextWaypoint is { } nextWaypoint)
             {
                 if (!step.IsFinalWaypoint)
                 {
+                    FaceTowards(playerPos3D, nextWaypoint);
                     _movement.MoveTowards(nextWaypoint, MacroNavexController.IntermediateWaypointMoveTowardsToleranceYalms);
                 }
                 else
@@ -387,11 +389,13 @@ public sealed class MovementArbiter
                     var finalTol = MacroNavexController.HorizontalDistance(nextWaypoint, macro.Destination3D) > 0.1f
                         ? MathF.Min(stopDistance, MacroNavexController.FinalWaypointTightToleranceYalms)
                         : stopDistance;
+                    FaceTowards(playerPos3D, nextWaypoint);
                     _movement.MoveTowards(nextWaypoint, finalTol);
                 }
             }
             else if (step.IsDegraded)
             {
+                FaceTowards(playerPos3D, macro.Destination3D);
                 _movement.MoveTowards(macro.Destination3D, stopDistance);
             }
             else
@@ -653,6 +657,14 @@ public sealed class MovementArbiter
     {
         if (_macroController.CurrentDestination is not null)
             _macroController.Stop();
+    }
+
+    private void FaceTowards(Vector3 playerPos3D, Vector3 target)
+    {
+        var dx = target.X - playerPos3D.X;
+        var dz = target.Z - playerPos3D.Z;
+        if ((dx * dx) + (dz * dz) > 1e-6f)
+            _movement.FaceMovementDirection(new Vector3(dx, 0f, dz));
     }
 
     private static float HorizontalDistance(Vector3 a, Vector3 b)
