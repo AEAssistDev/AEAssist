@@ -17,14 +17,30 @@ public sealed class HazardSensingRegressionTests
 
     private sealed class CastLocationConeModule : EncounterModule
     {
-        public SimpleAoeComponent Cone { get; }
+        private readonly uint _actionId;
 
         public CastLocationConeModule(uint actionId)
             : base(ArenaBoundsSpec.Unbounded())
         {
+            _actionId = actionId;
             Cone = ActivatePersistentComponent(new SimpleAoeComponent(
                 this,
                 actionId,
+                HazardShape.Cone,
+                param1: 6f,
+                param2: 0.785f,
+                originSource: AoeOriginSource.CastLocation,
+                defaultDurationSec: 5f,
+                dangerWeight: 2f));
+        }
+
+        public SimpleAoeComponent Cone { get; private set; }
+
+        protected override void OnInitializeComponents()
+        {
+            Cone = ActivatePersistentComponent(new SimpleAoeComponent(
+                this,
+                _actionId,
                 HazardShape.Cone,
                 param1: 6f,
                 param2: 0.785f,
@@ -183,7 +199,7 @@ public sealed class HazardSensingRegressionTests
             Party = new[] { ally }
         };
 
-        Span<HazardPrimitive> sensed = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> sensed = new HazardPrimitive[8];
         var count = sensor.SenseHazards(in frame, sensed, nowSec: 50.935f);
 
         Assert.Equal(1, count);
@@ -192,7 +208,7 @@ public sealed class HazardSensingRegressionTests
         // CooperativeHazardResolver must emit DeterministicStatic immediately (never swallow under SRD TrustOwner).
         var resolver = new CooperativeHazardResolver();
         var kinematics = new AllyKinematicsTracker();
-        Span<HazardPrimitive> resolved = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> resolved = new HazardPrimitive[8];
         Span<CooperativeHazardVisual> visuals = stackalloc CooperativeHazardVisual[8];
         var output = resolver.Resolve(
             sensed[..count],

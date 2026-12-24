@@ -500,6 +500,13 @@ public sealed class MechanicsActuationAndTransitTests
 
                     public AssistOnlyScript() : base(ArenaBoundsSpec.Circle(Vector2.Zero, 15f))
                     {
+                        RegisterComponents();
+                    }
+
+                    protected override void OnInitializeComponents() => RegisterComponents();
+
+                    private void RegisterComponents()
+                    {
                         ActivatePersistentComponent(new AssistOnlyComponent(this));
                     }
 
@@ -549,9 +556,9 @@ public sealed class MechanicsActuationAndTransitTests
                                 TriggerRadiusYalms = 20f,
                                 DutyActionSlot = 0,
                                 DutyActionId = {{LevitateActionId}}u,
-                                StateDelta = TraversalStateMask.Levitating,
-                                GrantedDurationSec = 15f,
-                                LockoutSec = 0.2f
+                                StateDeltaMask = TraversalStateMask.Levitating,
+                                GrantedStateDurationSec = 15f,
+                                ActionLockoutSec = 0.2f
                             });
                             if (_active && world.NowSec <= _endSec)
                             {

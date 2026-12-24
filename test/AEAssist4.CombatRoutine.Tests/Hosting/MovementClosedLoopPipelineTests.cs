@@ -832,7 +832,14 @@ public sealed class MovementClosedLoopPipelineTests : IDisposable
 
                 public M3GazeScript() : base(ArenaBoundsSpec.Circle(Vector2.Zero, 20f))
                 {
-                    ActivatePersistentComponent(new Gaze(this, {{gazeActionId}}u, {{durationSec.ToString(System.Globalization.CultureInfo.InvariantCulture)}}f));
+                    RegisterComponents();
+                }
+
+                protected override void OnInitializeComponents() => RegisterComponents();
+
+                private void RegisterComponents()
+                {
+                    ActivatePersistentComponent(new Gaze(this, {{gazeActionId}}u));
                 }
 
                 protected override EncounterStateMachine BuildStateMachine()

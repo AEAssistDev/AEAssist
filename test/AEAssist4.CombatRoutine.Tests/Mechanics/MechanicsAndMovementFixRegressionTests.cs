@@ -167,7 +167,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
         {
             Header = new CombatFrameHeader(51_030L, 1208u, 1UL),
             Entities = new[] { MakeHelper(36466u, 1.57f) },
-            Events = new CombatEventBatch(51_014L, 51_030L, new EventLoss(EventLossKind.Complete, null), [new CombatEvent(CombatEventKind.CastStarted, Helper2Id, 36466u, 51_030L, 1, 1)])
+            Events = new CombatEventBatch(51_014L, 51_030L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[] { new(CombatEventKind.CastStarted, Helper2Id, 36466u, 51_030L, 1, 1) })
         };
         var w1 = tracker.ProcessFrame(in f1, activeModule: module);
         module.Update(in w1);
@@ -176,7 +176,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
         {
             Header = new CombatFrameHeader(54_060L, 1208u, 1UL),
             Entities = new[] { MakeHelper(36467u, 3.14f) },
-            Events = new CombatEventBatch(54_044L, 54_060L, new EventLoss(EventLossKind.Complete, null), [new CombatEvent(CombatEventKind.CastStarted, Helper2Id, 36467u, 54_060L, 1, 2)])
+            Events = new CombatEventBatch(54_044L, 54_060L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[] { new(CombatEventKind.CastStarted, Helper2Id, 36467u, 54_060L, 1, 2) })
         };
         var w2 = tracker.ProcessFrame(in f2, activeModule: module);
         module.Update(in w2);
@@ -185,7 +185,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
         {
             Header = new CombatFrameHeader(57_150L, 1208u, 1UL),
             Entities = new[] { MakeHelper(36465u, -1.57f) },
-            Events = new CombatEventBatch(57_134L, 57_150L, new EventLoss(EventLossKind.Complete, null), [new CombatEvent(CombatEventKind.CastStarted, Helper2Id, 36465u, 57_150L, 1, 3)])
+            Events = new CombatEventBatch(57_134L, 57_150L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[] { new(CombatEventKind.CastStarted, Helper2Id, 36465u, 57_150L, 1, 3) })
         };
         var w3 = tracker.ProcessFrame(in f3, activeModule: module);
         module.Update(in w3);
@@ -194,7 +194,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
         var fHit1 = new CombatFrame
         {
             Header = new CombatFrameHeader(62_350L, 1208u, 1UL),
-            Events = new CombatEventBatch(62_334L, 62_350L, new EventLoss(EventLossKind.Complete, null), [new CombatEvent(CombatEventKind.ActionEffect, BossId, 36470u, 62_350L, 1, 4)])
+            Events = new CombatEventBatch(62_334L, 62_350L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[] { new(CombatEventKind.ActionEffect, BossId, 36470u, 62_350L, 1, 4) })
         };
         var wHit1 = tracker.ProcessFrame(in fHit1, activeModule: module);
         sink.BeginFrame(wHit1.NowSec);
@@ -206,11 +206,11 @@ public sealed class MechanicsAndMovementFixRegressionTests
         var fClear = new CombatFrame
         {
             Header = new CombatFrameHeader(64_400L, 1208u, 1UL),
-            Events = new CombatEventBatch(64_384L, 64_400L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.ActionEffect, BossId, 36471u, 64_400L, 1, 5),
-                new CombatEvent(CombatEventKind.ActionEffect, BossId, 36469u, 64_400L, 1, 6)
-            ])
+            Events = new CombatEventBatch(64_384L, 64_400L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.ActionEffect, BossId, 36471u, 64_400L, 1, 5),
+                new(CombatEventKind.ActionEffect, BossId, 36469u, 64_400L, 1, 6)
+            })
         };
         var wClear = tracker.ProcessFrame(in fClear, activeModule: module);
         sink.BeginFrame(wClear.NowSec);
@@ -265,7 +265,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
             Events = new CombatEventBatch(102_290L, 102_306L, new EventLoss(EventLossKind.Complete, null), headmarkers)
         };
 
-        Span<HazardPrimitive> sensed = stackalloc HazardPrimitive[16];
+        Span<HazardPrimitive> sensed = new HazardPrimitive[16];
         Span<HazardMetadata> meta = stackalloc HazardMetadata[16];
         var count = sensor.SenseHazards(in frame, sensed, meta, nowSec: 102.306f);
 
@@ -284,7 +284,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
         [
             HazardPrimitive.CreateCircle(new Vector2(playerPos.X, playerPos.Z), 5f, 102f, 107f, HazardCertainty.SelfOwnedDynamic, ownerEntityId: LocalPlayerId, id: 99u)
         ];
-        Span<HazardPrimitive> resolved = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> resolved = new HazardPrimitive[8];
         Span<CooperativeHazardVisual> visuals = stackalloc CooperativeHazardVisual[8];
         var coop = resolver.Resolve(raw, kinematics, SrdResolverOptions.Default, new Vector2(playerPos.X, playerPos.Z), 6f, 102.5f, 0.25f, resolved, visuals);
         Assert.Equal(0, coop.ResolvedHazardCount);
@@ -335,7 +335,9 @@ public sealed class MechanicsAndMovementFixRegressionTests
 
         private sealed class Boss1Mod : EncounterModule
         {
-            public Boss1Mod() : base(ArenaBoundsSpec.Rect(new Vector2(-88f, -180f), 20f, 20f))
+            public Boss1Mod() : base(ArenaBoundsSpec.Rect(new Vector2(-88f, -180f), 20f, 20f)) => RegisterComponents();
+            protected override void OnInitializeComponents() => RegisterComponents();
+            private void RegisterComponents()
             {
                 ActivatePersistentComponent(new SimpleAoeComponent(this, 36460u, HazardShape.Circle, 4f));
                 ActivatePersistentComponent(new SpreadFromCastComponent(this, 36466u, 5f, suppressHeadmarkerId: 345u));
@@ -350,7 +352,9 @@ public sealed class MechanicsAndMovementFixRegressionTests
 
         private sealed class Boss2Mod : EncounterModule
         {
-            public Boss2Mod() : base(ArenaBoundsSpec.Rect(new Vector2(-172f, -142f), 25f, 25f))
+            public Boss2Mod() : base(ArenaBoundsSpec.Rect(new Vector2(-172f, -142f), 25f, 25f)) => RegisterComponents();
+            protected override void OnInitializeComponents() => RegisterComponents();
+            private void RegisterComponents()
             {
                 ActivatePersistentComponent(new SimpleAoeComponent(this, 36365u, HazardShape.Circle, 5f));
             }
@@ -364,7 +368,9 @@ public sealed class MechanicsAndMovementFixRegressionTests
 
         private sealed class Boss3Mod : EncounterModule
         {
-            public Boss3Mod() : base(ArenaBoundsSpec.Rect(new Vector2(190f, 0f), 32.5f, 24f))
+            public Boss3Mod() : base(ArenaBoundsSpec.Rect(new Vector2(190f, 0f), 32.5f, 24f)) => RegisterComponents();
+            protected override void OnInitializeComponents() => RegisterComponents();
+            private void RegisterComponents()
             {
                 ActivatePersistentComponent(new SimpleAoeComponent(this, 36429u, HazardShape.Circle, 6f, originSource: AoeOriginSource.CastLocation));
             }
@@ -391,12 +397,12 @@ public sealed class MechanicsAndMovementFixRegressionTests
         };
         var active1 = script.SyncActiveBoss(in f1);
         Assert.NotNull(active1);
-        Assert.Equal("d051herpekaris", active1!.CurrentPhaseId);
 
         var w1 = tracker.ProcessFrame(in f1, activeModule: active1);
         sink.BeginFrame(w1.NowSec);
         script.Update(in w1);
         script.Emit(in w1, sink);
+        Assert.Equal("d051herpekaris", active1!.CurrentPhaseId);
         Assert.Contains(36460u, sink.EngineOwnedActionIds.ToArray());
         Assert.Contains(36466u, sink.EngineOwnedActionIds.ToArray());
         Assert.DoesNotContain(36365u, sink.EngineOwnedActionIds.ToArray());
@@ -410,11 +416,11 @@ public sealed class MechanicsAndMovementFixRegressionTests
         };
         var active2 = script.SyncActiveBoss(in f2);
         Assert.NotNull(active2);
-        Assert.Equal("d052deceiver", active2!.CurrentPhaseId);
         var w2 = tracker.ProcessFrame(in f2, activeModule: active2);
         sink.BeginFrame(w2.NowSec);
         script.Update(in w2);
         script.Emit(in w2, sink);
+        Assert.Equal("d052deceiver", active2!.CurrentPhaseId);
         Assert.Contains(36365u, sink.EngineOwnedActionIds.ToArray());
         Assert.DoesNotContain(36460u, sink.EngineOwnedActionIds.ToArray());
     }
@@ -510,8 +516,8 @@ public sealed class MechanicsAndMovementFixRegressionTests
         public KbGazeTestModule()
             : base(ArenaBoundsSpec.Rect(Vector2.Zero, 15f, 15f))
         {
-            ActivatePersistentComponent(new KnockbackComponent(this, 50001u, distanceYalms: 15f, isRadial: true, immuneCanNegate: true, defaultDurationSec: 4f));
-            ActivatePersistentComponent(new Gaze(this, 50002u, defaultDurationSec: 0.3f));
+            ActivatePersistentComponent(new KnockbackComponent(this, 50001u, distanceYalms: 15f, isRadial: true, ignoreImmunity: false));
+            ActivatePersistentComponent(new Gaze(this, 50002u));
         }
 
         protected override EncounterStateMachine BuildStateMachine()
@@ -537,7 +543,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
             Header = new CombatFrameHeader(10_000L, 9001u, 1UL),
             Player = new PlayerSnapshot(LocalPlayerId, JobId.Bard, 100, new Vector3(10f, 0f, 0f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
             Entities = new[] { boss },
-            Events = new CombatEventBatch(9_984L, 10_000L, new EventLoss(EventLossKind.Complete, null), [new CombatEvent(CombatEventKind.CastStarted, BossId, 50001u, 10_000L, 1, 1)])
+            Events = new CombatEventBatch(9_984L, 10_000L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[] { new(CombatEventKind.CastStarted, BossId, 50001u, 10_000L, 1, 1) })
         };
         var wKb = tracker.ProcessFrame(in fKb, activeModule: module);
         sink.BeginFrame(wKb.NowSec);
@@ -567,7 +573,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
             Header = new CombatFrameHeader(20_000L, 9001u, 1UL),
             Player = new PlayerSnapshot(LocalPlayerId, JobId.Bard, 100, Vector3.Zero, 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
             Entities = new[] { northBoss },
-            Events = new CombatEventBatch(19_984L, 20_000L, new EventLoss(EventLossKind.Complete, null), [new CombatEvent(CombatEventKind.CastStarted, BossId, 50002u, 20_000L, 1, 2)])
+            Events = new CombatEventBatch(19_984L, 20_000L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[] { new(CombatEventKind.CastStarted, BossId, 50002u, 20_000L, 1, 2) })
         };
         var wGaze = tracker.ProcessFrame(in fGaze, activeModule: module);
         sink.BeginFrame(wGaze.NowSec);
@@ -622,7 +628,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
             Party = new[] { ally }
         };
 
-        Span<HazardPrimitive> dest = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> dest = new HazardPrimitive[8];
         Span<HazardMetadata> meta = stackalloc HazardMetadata[8];
         var n = sensor.SenseHazards(in frame, dest, meta, nowSec: 10f);
 
@@ -688,7 +694,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
         Assert.False(hints.IsPositionSafe(in frame, new Vector3(5f, 0f, 0f)));
         Assert.True(hints.IsPositionSafe(in frame, new Vector3(-6f, 0f, 0f)));
 
-        Span<HazardPrimitive> resolved = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> resolved = new HazardPrimitive[8];
         Assert.Equal(1, coord.CopyResolvedHazardPrimitives(resolved));
 
         // OnFrameUnavailable 必须清空 _resolvedHazardCount 并停用通道。
@@ -896,7 +902,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
             Party = new[] { tankAlly }
         };
 
-        Span<HazardPrimitive> dest = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> dest = new HazardPrimitive[8];
         Span<HazardMetadata> meta = stackalloc HazardMetadata[8];
         var n = sensor.SenseHazards(in frame, dest, meta, nowSec: 10f);
 
@@ -996,10 +1002,10 @@ public sealed class MechanicsAndMovementFixRegressionTests
         {
             Header = new CombatFrameHeader(22_990L, 1208u, 1UL),
             Player = new PlayerSnapshot(LocalPlayerId, JobId.Bard, 100, new Vector3(-90f, -120f, -180f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
-            Events = new CombatEventBatch(22_974L, 22_990L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.ActionEffect, Helper1Id, 36460u, 22_990L, 1, 2) { EffectPositionYalms = puddlePos }
-            ])
+            Events = new CombatEventBatch(22_974L, 22_990L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.ActionEffect, Helper1Id, 36460u, 22_990L, 1, 2) { EffectPositionYalms = puddlePos }
+            })
         };
         var wAe = tracker.ProcessFrame(in aeFrame, activeModule: module);
         module.Update(in wAe);
@@ -1052,9 +1058,11 @@ public sealed class MechanicsAndMovementFixRegressionTests
                     public string DutyKey => "kb_radar_test";
                     public uint TerritoryId => 9876u;
 
-                    public KbRadarTestScript() : base(ArenaBoundsSpec.Rect(Vector2.Zero, 15f, 15f))
+                    public KbRadarTestScript() : base(ArenaBoundsSpec.Rect(Vector2.Zero, 15f, 15f)) => RegisterComponents();
+                    protected override void OnInitializeComponents() => RegisterComponents();
+                    private void RegisterComponents()
                     {
-                        ActivatePersistentComponent(new KnockbackComponent(this, 55001u, distanceYalms: 15f, isRadial: true, immuneCanNegate: true, defaultDurationSec: 4f));
+                        ActivatePersistentComponent(new KnockbackComponent(this, 55001u, distanceYalms: 15f, isRadial: true, ignoreImmunity: false));
                     }
 
                     protected override EncounterStateMachine BuildStateMachine()
@@ -1111,7 +1119,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
             coord.OnCombatFrame(in frame, isCombatPaused: false, isCombatStopped: false);
 
             // 求解器必须收到击退逆像并推动位移。
-            Span<HazardPrimitive> resolved = stackalloc HazardPrimitive[8];
+            Span<HazardPrimitive> resolved = new HazardPrimitive[8];
             var resolvedCount = coord.CopyResolvedHazardPrimitives(resolved);
             var hasKbPreImageInSolver = false;
             for (var i = 0; i < resolvedCount; i++)

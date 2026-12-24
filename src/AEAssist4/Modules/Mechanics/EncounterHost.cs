@@ -342,7 +342,7 @@ public sealed class EncounterHost : IDisposable
     {
         _runState.ResetRun();
         _worldTracker.Reset();
-        if (!preserveStage || _activeScriptResult?.Script is not MultiBossEncounterScript)
+        if (!preserveStage)
             _activeScriptResult?.Script?.ResetRun();
         _lastActiveModule = null;
     }

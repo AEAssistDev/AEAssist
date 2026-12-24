@@ -38,21 +38,9 @@ public sealed class HostMechanicsWiringTests
             macro = string.Empty;
             return false;
         }
-        public uint? GetActionIcon(uint id) => null;
-        public bool IsActionOffGcd(uint id) => false;
-        public bool TryGetActionGeometry(uint id, out ActionGeometryInfo info) => _map.TryGetValue(id, out info);
-        public string? GetStatusName(uint id) => null;
-        public uint? GetStatusIcon(uint id) => null;
         public string? GetItemName(uint id) => null;
-        public uint? GetItemIcon(uint id) => null;
-        public string? GetClassJobAbbreviation(uint classJobId) => null;
-        public string? GetTerritoryPlaceName(uint territoryId) => null;
-        public string? GetContentFinderConditionName(uint cfcId) => null;
-        public string? GetTerritoryDutyName(uint territoryId) => null;
-        public byte? GetTerritoryExVersion(uint territoryId) => null;
-        public string? GetExVersionName(byte exVersion) => null;
-        public IReadOnlyList<DawnDutyInfo> GetDawnSupportedDuties() => [];
-        public bool IsHuntMark(uint baseId, uint nameId) => false;
+        public IReadOnlyList<PotionItemInfo> GetPotionItems() => [];
+        public bool TryGetActionGeometry(uint id, out ActionGeometryInfo info) => _map.TryGetValue(id, out info);
     }
 
     [Fact]
@@ -96,6 +84,11 @@ public sealed class HostMechanicsWiringTests
                     private sealed class Boss1Mod : EncounterModule
                     {
                         public Boss1Mod() : base(ArenaBoundsSpec.Rect(new Vector2(84f, 370f), 19.5f, 19.5f))
+                        {
+                            ActivatePersistentComponent(new SpyComp(this));
+                        }
+
+                        protected override void OnInitializeComponents()
                         {
                             ActivatePersistentComponent(new SpyComp(this));
                         }
@@ -176,11 +169,11 @@ public sealed class HostMechanicsWiringTests
                 Encounter = new EncounterSnapshot { TerritoryId = territoryId },
                 Player = new PlayerSnapshot(LocalPlayerId, JobId.BlackMage, 100, new Vector3(84f, 0f, 379f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
                 Entities = new[] { boss, rock },
-                Events = new CombatEventBatch(984L, 1_000L, new EventLoss(EventLossKind.Complete, null),
-                [
-                    new CombatEvent(CombatEventKind.CastStarted, BossId, 43330u, 1_000L, 1, 1),
-                    new CombatEvent(CombatEventKind.MapEffect, 0UL, 0x00020001u, 1_000L, 1, 2, AuxiliaryValue: 0x11u)
-                ])
+                Events = new CombatEventBatch(984L, 1_000L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+                {
+                    new(CombatEventKind.CastStarted, BossId, 43330u, 1_000L, 1, 1),
+                    new(CombatEventKind.MapEffect, 0UL, 0x00020001u, 1_000L, 1, 2, AuxiliaryValue: 0x11u)
+                })
             };
             sink.BeginFrame(1f);
             Assert.True(host.EvaluateFrame(in f1, 1f, 1L, sink));
@@ -235,14 +228,14 @@ public sealed class HostMechanicsWiringTests
             Player = new PlayerSnapshot(LocalPlayerId, JobId.BlackMage, 100, new Vector3(0f, 0f, 5f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
             Entities = new[] { bossOwned, addUnhandled },
             Party = new[] { ally },
-            Events = new CombatEventBatch(9_984L, 10_000L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.Headmarker, BossId, 641u, 10_000L, 1, 1, TargetObjectId: AllyId),
-                new CombatEvent(CombatEventKind.Headmarker, BossId, 777u, 10_000L, 1, 2, TargetObjectId: AllyId)
-            ])
+            Events = new CombatEventBatch(9_984L, 10_000L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.Headmarker, BossId, 641u, 10_000L, 1, 1, TargetObjectId: AllyId),
+                new(CombatEventKind.Headmarker, BossId, 777u, 10_000L, 1, 2, TargetObjectId: AllyId)
+            })
         };
 
-        Span<HazardPrimitive> sensed = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> sensed = new HazardPrimitive[8];
         Span<HazardMetadata> meta = stackalloc HazardMetadata[8];
         var count = sensor.SenseHazards(
             in frame, sensed, meta, nowSec: 10f,
@@ -347,11 +340,11 @@ public sealed class HostMechanicsWiringTests
             Header = new CombatFrameHeader(17_453L, 1314u, 1UL),
             Player = new PlayerSnapshot(LocalPlayerId, JobId.BlackMage, 100, new Vector3(89.1f, 0f, 381.9f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
             Entities = new[] { boss, rock11, rock13 },
-            Events = new CombatEventBatch(17_437L, 17_453L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.CastStarted, 1073748276UL, 43333u, 17_453L, 1, 1, TargetObjectId: LocalPlayerId),
-                new CombatEvent(CombatEventKind.Headmarker, BossId, 641u, 17_453L, 1, 2, TargetObjectId: AllyId)
-            ])
+            Events = new CombatEventBatch(17_437L, 17_453L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.CastStarted, 1073748276UL, 43333u, 17_453L, 1, 1, TargetObjectId: LocalPlayerId),
+                new(CombatEventKind.Headmarker, BossId, 641u, 17_453L, 1, 2, TargetObjectId: AllyId)
+            })
         };
         var wSpread = tracker.ProcessFrame(in fSpread, activeModule: module);
         sink.BeginFrame(wSpread.NowSec);
@@ -364,7 +357,7 @@ public sealed class HostMechanicsWiringTests
         Assert.Equal(2, sink.Hazards.Length);
 
         var sensor = new AutoHazardSensor(new MockMemApiData());
-        Span<HazardPrimitive> sensed = stackalloc HazardPrimitive[8];
+        Span<HazardPrimitive> sensed = new HazardPrimitive[8];
         Assert.Equal(0, sensor.SenseHazards(
             in fSpread, sensed, Span<HazardMetadata>.Empty, wSpread.NowSec,
             suppressGenericEventHazards: false,
@@ -377,12 +370,12 @@ public sealed class HostMechanicsWiringTests
             Header = new CombatFrameHeader(27_169L, 1314u, 1UL),
             Player = new PlayerSnapshot(LocalPlayerId, JobId.BlackMage, 100, new Vector3(91.5f, 0f, 382.0f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
             Entities = new[] { boss with { IsCasting = true, CastActionId = 43330u, CastRemainingMs = 7000L }, rock13 },
-            Events = new CombatEventBatch(27_153L, 27_169L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.CastFinished, 1073748276UL, 43333u, 22_453L, 1, 3),
-                new CombatEvent(CombatEventKind.MapEffect, 0UL, 0x00020001u, 22_821L, 1, 4, AuxiliaryValue: 0x11u),
-                new CombatEvent(CombatEventKind.CastStarted, BossId, 43330u, 27_169L, 1, 5)
-            ])
+            Events = new CombatEventBatch(27_153L, 27_169L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.CastFinished, 1073748276UL, 43333u, 22_453L, 1, 3),
+                new(CombatEventKind.MapEffect, 0UL, 0x00020001u, 22_821L, 1, 4, AuxiliaryValue: 0x11u),
+                new(CombatEventKind.CastStarted, BossId, 43330u, 27_169L, 1, 5)
+            })
         };
         var wLoS = tracker.ProcessFrame(in fLoS, activeModule: module);
         sink.BeginFrame(wLoS.NowSec);
@@ -398,7 +391,7 @@ public sealed class HostMechanicsWiringTests
         var ws = new SolverWorkspace();
         var domain = WalkableDomain.FromArena(sink.ArenaBounds);
         var playerState = SolverPlayerState.Standing(new Vector2(91.5f, 382.0f), 6f);
-        var result = solver.Solve(ws, in domain, sink.Hazards, GoalSpec.None(), in playerState, wLoS.NowSec, SolverConfig.Default);
+        var result = solver.Solve(ws, in domain, sink.Hazards, GoalSpec.None(), in playerState, wLoS.NowSec + 1.05f, SolverConfig.Default);
 
         Assert.NotEqual(SolveTier.Unavoidable, result.Tier);
         Assert.True(result.NeedsMove);
@@ -424,11 +417,11 @@ public sealed class HostMechanicsWiringTests
         {
             Header = new CombatFrameHeader(1_000L, 1314u, 1UL),
             Player = player,
-            Events = new CombatEventBatch(984L, 1_000L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.ActionEffect, BossId, 43328u, 1_000L, 1, 1, TargetObjectId: LocalPlayerId, AuxiliaryValue: 38_069u),
-                new CombatEvent(CombatEventKind.ActionEffect, BossId, 870u, 1_000L, 1, 2, TargetObjectId: LocalPlayerId, AuxiliaryValue: 12_000u)
-            ])
+            Events = new CombatEventBatch(984L, 1_000L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.ActionEffect, BossId, 43328u, 1_000L, 1, 1, TargetObjectId: LocalPlayerId, AuxiliaryValue: 38_069u),
+                new(CombatEventKind.ActionEffect, BossId, 870u, 1_000L, 1, 2, TargetObjectId: LocalPlayerId, AuxiliaryValue: 12_000u)
+            })
         };
         tracker.ObserveFrame(in fAuto, playerThoughtSafe: true, "tier=L0Stay");
         Assert.Equal(0, tracker.TotalHitCount);
@@ -438,11 +431,11 @@ public sealed class HostMechanicsWiringTests
         {
             Header = new CombatFrameHeader(22_407L, 1314u, 1UL),
             Player = player,
-            Events = new CombatEventBatch(22_391L, 22_407L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.CastStarted, 1073748269UL, 43332u, 17_453L, 1, 3),
-                new CombatEvent(CombatEventKind.ActionEffect, 1073748269UL, 43332u, 22_407L, 1, 4, TargetObjectId: LocalPlayerId, AuxiliaryValue: 11_403u)
-            ])
+            Events = new CombatEventBatch(22_391L, 22_407L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.CastStarted, 1073748269UL, 43332u, 17_453L, 1, 3),
+                new(CombatEventKind.ActionEffect, 1073748269UL, 43332u, 22_407L, 1, 4, TargetObjectId: LocalPlayerId, AuxiliaryValue: 11_403u)
+            })
         };
         tracker.ObserveFrame(in fUnavoidable, playerThoughtSafe: false, "tier=Unavoidable", isUnavoidable: true);
         Assert.Equal(1, tracker.TotalHitCount);
@@ -452,12 +445,12 @@ public sealed class HostMechanicsWiringTests
         {
             Header = new CombatFrameHeader(34_114L, 1314u, 1UL),
             Player = player,
-            Events = new CombatEventBatch(34_098L, 34_114L, new EventLoss(EventLossKind.Complete, null),
-            [
-                new CombatEvent(CombatEventKind.CastStarted, BossId, 43330u, 27_169L, 1, 5),
-                new CombatEvent(CombatEventKind.ActionEffect, BossId, 43330u, 34_114L, 1, 6, TargetObjectId: LocalPlayerId, AuxiliaryValue: 0u),
-                new CombatEvent(CombatEventKind.StatusApplied, BossId, 5058u, 34_638L, 1, 7, TargetObjectId: LocalPlayerId, AuxiliaryValue: 1u)
-            ])
+            Events = new CombatEventBatch(34_098L, 34_114L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.CastStarted, BossId, 43330u, 27_169L, 1, 5),
+                new(CombatEventKind.ActionEffect, BossId, 43330u, 34_114L, 1, 6, TargetObjectId: LocalPlayerId, AuxiliaryValue: 0u),
+                new(CombatEventKind.StatusApplied, BossId, 5058u, 34_638L, 1, 7, TargetObjectId: LocalPlayerId, AuxiliaryValue: 1u)
+            })
         };
         tracker.ObserveFrame(in fStatusOnly, playerThoughtSafe: false, "tier=Unavoidable", isUnavoidable: true);
         Assert.Equal(3, tracker.TotalHitCount);

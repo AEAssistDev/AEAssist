@@ -568,7 +568,8 @@ public sealed class MechanicsHostWave2BFixesTests
             Assert.True(host.PrewarmTerritoryForReplay(9913u, TimeSpan.FromSeconds(30)));
 
             // t = 10.0s（凝视持续 4s -> EndSec = 14.0s，远离预锁向窗）：不得提前抑制面向技能或锁向。
-            var fEarly = MakeFrame(10_000L, Vector3.Zero, inCombat: true, territoryId: 9913u, entities: [northBoss], events: [gazeStart], facingRad: MathF.PI);
+            var northBossCasting = northBoss with { IsCasting = true, CastActionId = GazeActionId, CastRemainingMs = 4_000L, CastTotalMs = 4_000L };
+            var fEarly = MakeFrame(10_000L, Vector3.Zero, inCombat: true, territoryId: 9913u, entities: [northBossCasting], events: [gazeStart], facingRad: MathF.PI);
             coordinator.OnCombatFrame(in fEarly, false, false);
             Assert.False(hints.LatestOutput.SuppressTargetFacingActions);
             Assert.Null(coordinator.LatestMicroRequest.LockedFacingRad);
@@ -911,7 +912,7 @@ public sealed class MechanicsHostWave2BFixesTests
         File.WriteAllText(Path.Combine(dir, "manifest.json"), JsonSerializer.Serialize(manifest));
 
         var gazeInit = gazeActionId != 0u
-            ? $"ActivatePersistentComponent(new Gaze(this, {gazeActionId}u, 4.0f));"
+            ? $"ActivatePersistentComponent(new Gaze(this, {gazeActionId}u));"
             : string.Empty;
         File.WriteAllText(Path.Combine(scriptDir, "TwoStageScript.cs"), $$"""
             using AEAssist4.Mechanics;
@@ -924,6 +925,13 @@ public sealed class MechanicsHostWave2BFixesTests
                 public uint TerritoryId => {{territoryId}}u;
 
                 public TwoStageScript() : base(ArenaBoundsSpec.Circle(Vector2.Zero, 15f))
+                {
+                    RegisterComponents();
+                }
+
+                protected override void OnInitializeComponents() => RegisterComponents();
+
+                private void RegisterComponents()
                 {
                     {{gazeInit}}
                     ActivatePersistentComponent(new TransitionWatcher(this));
@@ -945,8 +953,8 @@ public sealed class MechanicsHostWave2BFixesTests
                     {
                         if (cast.ActionId == 61001u)
                         {
-                            Module.StateMachine.TransitionTo("P2", nowSec);
-                            Module.SetArenaBounds(ArenaBoundsSpec.Circle(Vector2.Zero, 10f));
+                            Module.StateMachine.ForcePhase("P2", Module, nowSec);
+                            Module.SetCurrentBounds(ArenaBoundsSpec.Circle(Vector2.Zero, 10f));
                         }
                     }
                 }

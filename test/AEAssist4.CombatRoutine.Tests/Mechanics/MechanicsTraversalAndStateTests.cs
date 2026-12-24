@@ -758,7 +758,7 @@ public sealed class MechanicsTraversalAndStateTests
         private float _quakeEnd;
 
         public TraversalParityModule()
-            : base(ArenaBoundsSpec.CustomDiff(ArenaShape.Circle, new Vector2(100f, 100f), 20f, 0f, new Vector2(100f, 100f), 5f))
+            : base(ArenaBoundsSpec.CustomDiff(new Vector2(100f, 100f), 20f, 0f, new Vector2(100f, 100f), 5f))
         {
             ActivatePersistentComponent(new TraversalComp(this));
         }
@@ -813,9 +813,9 @@ public sealed class MechanicsTraversalAndStateTests
                     ToIslandId = 255,
                     DutyActionSlot = 0,
                     DutyActionId = 9001u,
-                    StateDelta = TraversalStateMask.Levitating,
-                    GrantedDurationSec = 15f,
-                    LockoutSec = 0.5f
+                    StateDeltaMask = TraversalStateMask.Levitating,
+                    GrantedStateDurationSec = 15f,
+                    ActionLockoutSec = 0.5f
                 });
                 for (var i = 0; i < world.Actors.Length; i++)
                 {
@@ -832,7 +832,7 @@ public sealed class MechanicsTraversalAndStateTests
                             TriggerXZ = a.PosXZ,
                             TriggerRadiusYalms = 2.5f,
                             TargetEntityId = a.EntityId,
-                            StateDelta = TraversalStateMask.Transformed,
+                            StateDeltaMask = TraversalStateMask.Transformed,
                             IsOneShotConsumable = true
                         });
                         break;
@@ -852,7 +852,7 @@ public sealed class MechanicsTraversalAndStateTests
     [Fact]
     public void EncounterModuleTraversalParitySupportsCustomDiffIslandsAffordancesAndMapEffectToggle()
     {
-        var customDiffSpec = ArenaBoundsSpec.CustomDiff(ArenaShape.Circle, new Vector2(100f, 100f), 20f, 0f, new Vector2(100f, 100f), 5f);
+        var customDiffSpec = ArenaBoundsSpec.CustomDiff(new Vector2(100f, 100f), 20f, 0f, new Vector2(100f, 100f), 5f);
         Assert.Equal(ArenaShape.CustomDiff, customDiffSpec.Shape);
         Assert.Equal(5.0f, customDiffSpec.CutoutRadiusOrHalfWidth);
         var customBounds = customDiffSpec.ToArenaBounds();

@@ -392,7 +392,8 @@ public sealed class MechanicsSceneGuideSolverTests
         sink.BeginFrame(world.NowSec);
         module.Update(in world);
         module.Emit(in world, sink);
-        Assert.Equal(0, sink.Hazards.Length);
+        Assert.Equal(2, sink.Hazards.Length);
+        Assert.True(sink.Hazards[0].StartSec < sink.Hazards[1].StartSec, "Expected staggered delayed wave StartSec ordering.");
 
         var wLater = world with { NowSec = 4.5f };
         sink.BeginFrame(wLater.NowSec);

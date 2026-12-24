@@ -308,7 +308,7 @@ public sealed class MechanicsAuditFixRegressionTests
             new CombatEvent(CombatEventKind.Headmarker, AllyId, 62u, 5_000L, 1, 1, TargetObjectId: AllyId));
 
         var sensor = new AutoHazardSensor(new MockMemApiData());
-        Span<HazardPrimitive> sensed = stackalloc HazardPrimitive[16];
+        Span<HazardPrimitive> sensed = new HazardPrimitive[16];
         var sensedCount = sensor.SenseHazards(
             in frame, sensed, Span<HazardMetadata>.Empty, nowSec: 5f,
             suppressGenericEventHazards: false,
