@@ -69,8 +69,13 @@ public sealed class DW1d41043EncounterScript : MultiBossEncounterScript
 
     private sealed class D133LiviaModule : EncounterModule
     {
+        private static readonly ArenaCutout[] DoorCutouts =
+        [
+            ArenaCutout.Rect(new Vector2(-78.187f, -36.886f), 20f, 1.25f, -79f * (MathF.PI / 180f)),
+        ];
+
         public D133LiviaModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.CustomMultiDiff(new Vector2(-98f, -33f), 19.426f, 0f, DoorCutouts))
         {
             RegisterComponents();
         }
@@ -80,12 +85,12 @@ public sealed class DW1d41043EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D13CastrumMeridianum/D133Livia.cs
-            // TODO(BMR-CUSTOM): ArtificialPlasmaBoostRest: untranslated component 'RaidwideInstant'
+            ActivatePersistentComponent(new ArtificialPlasmaBoostRestComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 28793u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28787u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28787u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, gateWhileCastingActionIds: [29163u]));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29163u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 28794u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29356u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29356u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, gateWhileCastingActionIds: [28790u]));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 28790u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29164u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 28797u, HazardShape.Cross, 20f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -94,6 +99,68 @@ public sealed class DW1d41043EncounterScript : MultiBossEncounterScript
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29352u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28798u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
+        }
+
+        private sealed class ArtificialPlasmaBoostRestComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            private const uint FirstActionId = 29352u;
+            private const uint RestActionId = 29353u;
+
+            private int _remaining;
+            private float _nextAtSec;
+            private ulong _sourceEntityId;
+
+            public override void Reset()
+            {
+                _remaining = 0;
+                _nextAtSec = 0f;
+                _sourceEntityId = 0UL;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(RestActionId);
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == FirstActionId)
+                {
+                    _remaining = 3;
+                    _sourceEntityId = caster.EntityId;
+                    _nextAtSec = nowSec + 1.85f;
+                }
+                else if (cast.ActionId == RestActionId && _remaining > 0)
+                {
+                    _remaining--;
+                    _nextAtSec = _remaining > 0 ? nowSec + 1.8f : 0f;
+                    if (_remaining <= 0)
+                        _sourceEntityId = 0UL;
+                }
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_remaining > 0 && world.NowSec > _nextAtSec + 3f)
+                    Reset();
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (_remaining <= 0 || _nextAtSec <= 0f)
+                    return;
+
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = CombatHintKind.Raidwide,
+                    SourceEntityId = _sourceEntityId,
+                    TargetPartyMask = PartyBitMask.All8,
+                    ActionOrStatusId = RestActionId,
+                    TriggerAtSec = _nextAtSec,
+                    Severity = 3,
+                    HintCode = "artificial_plasma_boost_rest"
+                });
+            }
         }
     }
 }
