@@ -28,15 +28,146 @@ public sealed class Eurekaorthos1105EncounterScript : EncounterModule, IEncounte
     private void RegisterComponents()
     {
         // Source: Endwalker/DeepDungeon/EurekaOrthos/DD70Aeturna.cs
-        // TODO(BMR-CUSTOM): Shatter: untranslated component 'GenericAOEs'
+        ActivatePersistentComponent(new ShatterComponent(this));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31438u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31441u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31437u, HazardShape.Donut, 30f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31436u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new TetherComponent(this, 15u, TetherMechanicKind.StretchTether, distanceYalms: 5.7f));
+        ActivatePersistentComponent(new TetherComponent(this, 57u, TetherMechanicKind.StretchTether, distanceYalms: 5.7f));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 31435u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 31445u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
         ]));
+    }
+
+    private sealed class ShatterComponent : EncounterComponent
+    {
+        private const uint OidAllaganCrystal = 0x3D1Cu;
+        private const uint AidFerocity = 31442u;
+        private const uint AidPreternaturalTurnCircle = 31436u;
+        private const uint AidPreternaturalTurnDonut = 31437u;
+        private const uint AidShatterCircle = 31439u;
+        private const uint AidShatterCone = 31440u;
+        private const float ConeRadius = 23.95f;
+        private const float ConeHalfAngleRad = 75f * MathF.PI / 180f;
+        private const float CircleRadius = 8f;
+        private const int MaxEntries = 8;
+
+        private struct CrystalAoe
+        {
+            public uint HazardId;
+            public bool IsCone;
+            public Vector2 OriginXZ;
+            public float FacingRad;
+            public float StartSec;
+            public float EndSec;
+        }
+
+        private readonly CrystalAoe[] _entries = new CrystalAoe[MaxEntries];
+        private int _count;
+        private bool _ferocityCasted;
+        private bool _pendingSnapshot;
+        private bool _pendingIsCone;
+        private float _pendingStartSec;
+        private float _pendingEndSec;
+
+        public ShatterComponent(EncounterModule module) : base(module) { }
+
+        public override void Reset()
+        {
+            Array.Clear(_entries, 0, _count);
+            _count = 0;
+            _ferocityCasted = false;
+            _pendingSnapshot = false;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidShatterCircle);
+            sink.RegisterOwnedActionId(AidShatterCone);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            switch (cast.ActionId)
+            {
+                case AidFerocity:
+                    _ferocityCasted = true;
+                    break;
+                case AidPreternaturalTurnCircle when !_ferocityCasted:
+                    _pendingSnapshot = true;
+                    _pendingIsCone = true;
+                    _pendingStartSec = nowSec;
+                    _pendingEndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 6f) + 0.5f;
+                    break;
+                case AidPreternaturalTurnDonut when !_ferocityCasted:
+                    _pendingSnapshot = true;
+                    _pendingIsCone = false;
+                    _pendingStartSec = nowSec;
+                    _pendingEndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 6f) + 0.5f;
+                    break;
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is AidShatterCircle or AidShatterCone)
+            {
+                Array.Clear(_entries, 0, _count);
+                _count = 0;
+                _pendingSnapshot = false;
+            }
+            else if (cast.ActionId is AidPreternaturalTurnCircle or AidPreternaturalTurnDonut)
+            {
+                _ferocityCasted = false;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_pendingSnapshot)
+            {
+                _pendingSnapshot = false;
+                for (var i = 0; i < world.Actors.Length && _count < MaxEntries; i++)
+                {
+                    ref readonly var actor = ref world.Actors[i];
+                    if (actor.DataId != OidAllaganCrystal)
+                        continue;
+
+                    _entries[_count++] = new CrystalAoe
+                    {
+                        HazardId = (_pendingIsCone ? AidShatterCone : AidShatterCircle) ^ unchecked((uint)actor.EntityId),
+                        IsCone = _pendingIsCone,
+                        OriginXZ = actor.PosXZ,
+                        FacingRad = actor.FacingRad,
+                        StartSec = _pendingStartSec,
+                        EndSec = _pendingEndSec
+                    };
+                }
+            }
+
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (world.NowSec > _entries[i].EndSec + 0.5f)
+                {
+                    var remaining = _count - i - 1;
+                    if (remaining > 0)
+                        Array.Copy(_entries, i + 1, _entries, i, remaining);
+                    _entries[--_count] = default;
+                }
+            }
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                ref readonly var e = ref _entries[i];
+                var spec = e.IsCone
+                    ? HazardSpec.Cone(e.OriginXZ, e.FacingRad, ConeRadius, ConeHalfAngleRad, e.StartSec, e.EndSec, id: e.HazardId)
+                    : HazardSpec.Circle(e.OriginXZ, CircleRadius, e.StartSec, e.EndSec, id: e.HazardId);
+                sink.SubmitHazard(in spec);
+            }
+        }
     }
 }

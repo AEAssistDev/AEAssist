@@ -28,10 +28,10 @@ public sealed class Eurekaorthos1101EncounterScript : EncounterModule, IEncounte
     private void RegisterComponents()
     {
         // Source: Endwalker/DeepDungeon/EurekaOrthos/DD30TiamatsClone.cs
-        // TODO(BMR-CUSTOM): WheiMorn: untranslated component 'StandardChasingAOEs'
-        // TODO(BMR-CUSTOM): DarkWyrmtail: untranslated component 'DarkWyrm'
-        // TODO(BMR-CUSTOM): DarkWyrmwing: untranslated component 'DarkWyrm'
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31844u, HazardShape.Rect, 40f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31846u, HazardShape.Rect, 40f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new ChasingAoeComponent(this, firstActionId: 31847u, repeatActionId: 31848u, radiusYalms: 6f, intervalSec: 2f, numHits: 5, iconId: 197u));
         ActivatePersistentComponent(new VoidzoneComponent(this, 2f, entityDataId: 15771u, dropActionId: 0u));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31850u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31850u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 }

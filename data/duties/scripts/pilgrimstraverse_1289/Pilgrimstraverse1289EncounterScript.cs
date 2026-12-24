@@ -16,7 +16,7 @@ public sealed class Pilgrimstraverse1289EncounterScript : EncounterModule, IEnco
     public uint TerritoryId => MapTerritoryId;
 
     public Pilgrimstraverse1289EncounterScript()
-        : base(ArenaBoundsSpec.Rect(new Vector2(-300f, -300f), 20f, 20f))
+        : base(ArenaBoundsSpec.Rect(new Vector2(-300f, -300f), 20f, 20f, MathF.PI * 0.25f))
     {
         RegisterComponents();
     }
@@ -28,13 +28,95 @@ public sealed class Pilgrimstraverse1289EncounterScript : EncounterModule, IEnco
     private void RegisterComponents()
     {
         // Source: Dawntrail/DeepDungeon/PilgrimsTraverse/DD90Malacoda.cs
-        // TODO(BMR-CUSTOM): Skinflayer: custom AddAIHints()
-        ActivatePersistentComponent(new KnockbackComponent(this, 44266u, 30f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
+        ActivatePersistentComponent(new SkinflayerKnockbackComponent(this));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 44257u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 43796u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44262u, HazardShape.Cone, 35f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44250u, HazardShape.Cone, 30f, 2.356f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44251u, HazardShape.Cone, 30f, 2.356f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44268u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44262u, HazardShape.Cone, 35f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44250u, HazardShape.Cone, 30f, 2.3561945f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44251u, HazardShape.Cone, 30f, 2.3561945f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44268u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+    }
+
+    private sealed class SkinflayerKnockbackComponent : EncounterComponent
+    {
+        private const uint AidSkinflayer = 44266u;
+        private const float KnockbackDistance = 30f;
+        private static readonly Vector2 ArenaCenter = new(-300f, -300f);
+
+        private bool _active;
+        private Vector2 _originXZ;
+        private float _directionRad;
+        private float _startSec;
+        private float _endSec;
+
+        public SkinflayerKnockbackComponent(EncounterModule module) : base(module) { }
+
+        public override void Reset() => _active = false;
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidSkinflayer);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId != AidSkinflayer)
+                return;
+
+            _active = true;
+            _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            _directionRad = cast.RotationRad;
+            _startSec = nowSec;
+            _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidSkinflayer)
+                _active = false;
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_active && world.NowSec > _endSec + 0.1f)
+                _active = false;
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            if (!_active)
+                return;
+
+            sink.SubmitKinematicsOverride(new KinematicsSpec
+            {
+                Kind = KinematicsKind.Knockback,
+                OriginXZ = _originXZ,
+                DirectionRad = _directionRad,
+                DistanceYalms = KnockbackDistance,
+                StartSec = _startSec,
+                EndSec = _endSec,
+                IsRadial = false,
+                ImmuneCanNegate = true,
+                TargetPartyMask = PartyBitMask.All8
+            });
+
+            if (!world.HasKnockbackImmunity(world.Player.EntityId))
+            {
+                // Keep player positioned near the upwind corner of the 19y rotated square.
+                var kbDir = MechanicsMath.DirectionFromFacing(_directionRad);
+                var safeTarget = ArenaCenter - (kbDir * 16f);
+                sink.SubmitGoal(new GoalHintSpec
+                {
+                    Kind = GoalHintKind.PointAnchor,
+                    TargetXZ = safeTarget,
+                    RadiusYalms = 3f,
+                    Weight = 7f,
+                    StartSec = _startSec,
+                    EndSec = _endSec,
+                    DeadbandYalms = 1f,
+                    IsMandatory = true
+                });
+            }
+        }
     }
 }
