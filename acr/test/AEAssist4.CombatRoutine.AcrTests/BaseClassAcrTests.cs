@@ -126,6 +126,37 @@ public sealed class BaseClassAcrTests
     }
 
     [Fact]
+    public void BaseClassCatalogsKeepLevel30ActionsAndDropHigherLevelActions()
+    {
+        var (context, package) = LoadBaseClassPackage();
+        try
+        {
+            var gladiator = package.CreateRotation(new RotationId("ai.gla")).Freeze();
+            Assert.Contains(gladiator.ActionCatalog.Entries, entry => entry.Key.Value == "rage-of-halone");
+            Assert.DoesNotContain(gladiator.ActionCatalog.Entries, entry => entry.Key.Value == "confiteor");
+
+            var pugilist = package.CreateRotation(new RotationId("ai.pgl")).Freeze();
+            Assert.Contains(pugilist.ActionCatalog.Entries, entry => entry.Key.Value == "demolish");
+            Assert.DoesNotContain(pugilist.ActionCatalog.Entries, entry => entry.Key.Value == "masterful-blitz");
+
+            var arcanist = package.CreateRotation(new RotationId("ai.acn")).Freeze();
+            Assert.Contains(arcanist.ActionCatalog.Entries, entry => entry.Key.Value == "summon-carbuncle");
+            Assert.Contains(arcanist.ActionCatalog.Entries, entry => entry.Key.Value == "outburst");
+            Assert.DoesNotContain(arcanist.ActionCatalog.Entries, entry => entry.Key.Value == "summon-bahamut");
+
+            var thaumaturge = package.CreateRotation(new RotationId("ai.thm")).Freeze();
+            Assert.Contains(thaumaturge.ActionCatalog.Entries, entry => entry.Key.Value == "blizzard");
+            Assert.Contains(thaumaturge.ActionCatalog.Entries, entry => entry.Key.Value == "fire");
+            Assert.Contains(thaumaturge.ActionCatalog.Entries, entry => entry.Key.Value == "transpose");
+            Assert.DoesNotContain(thaumaturge.ActionCatalog.Entries, entry => entry.Key.Value == "fire-iv");
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    [Fact]
     public void ArcanistUsesPetGaugeWithoutRepeatedSummon()
     {
         var (context, package) = LoadBaseClassPackage();

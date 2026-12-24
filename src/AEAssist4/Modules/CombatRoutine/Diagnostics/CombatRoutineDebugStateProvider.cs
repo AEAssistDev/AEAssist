@@ -379,10 +379,10 @@ internal sealed class CombatRoutineDebugStateProvider(
         var preferenceJob = job is { } currentJob
             ? rotationManager?.GetPreferenceJob(currentJob) ?? JobBaseClassFacts.Resolve(currentJob)
             : (JobId?)null;
-        var selectedRotationKey = job is { } actualJob ? settings.GetSelectedRotationKey(actualJob) : null;
-        if (string.IsNullOrWhiteSpace(selectedRotationKey))
-            selectedRotationKey = settings.GetPreferredRotationKey(preferenceJob);
-        target["selectedRotationKey"] = selectedRotationKey;
+        var selectedRotationKey = preferenceJob is { } pref ? settings.GetJobRotationKey(pref) : null;
+        if (string.IsNullOrWhiteSpace(selectedRotationKey) && job is { } actualJob && actualJob != preferenceJob)
+            selectedRotationKey = settings.GetJobRotationKey(actualJob);
+        target["selectedRotationKey"] = selectedRotationKey ?? settings.SelectedRotationKey;
         target["verboseLog"] = settings.VerboseLog;
         target["allowTripleWeave"] = settings.AllowTripleWeave;
         target["simulateHotbarPress"] = settings.SimulateHotbarPress;

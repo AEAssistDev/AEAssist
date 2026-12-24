@@ -834,8 +834,9 @@ public sealed class ProductionAcceptanceTests
 
         AssertMitigationSupport(initial, job);
         var initialAssembly = fixture.GetCallbackAssembly(initial.SessionKey);
-        Assert.Same(typeof(IRoutinePackage).Assembly, initialAssembly.GetReferencedAssemblies()
-            .Select(Assembly.Load).Single(assembly => assembly.GetName().Name == typeof(IRoutinePackage).Assembly.GetName().Name));
+        var contractsName = typeof(IRoutinePackage).Assembly.GetName().Name;
+        Assert.Same(typeof(IRoutinePackage).Assembly, Assembly.Load(
+            initialAssembly.GetReferencedAssemblies().Single(assembly => assembly.Name == contractsName)));
         var initialContext = new WeakReference(AssemblyLoadContext.GetLoadContext(initialAssembly)!);
         var initialSessionKey = initial.SessionKey;
 

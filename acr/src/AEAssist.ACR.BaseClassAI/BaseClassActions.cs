@@ -17,10 +17,9 @@ internal static class BaseClassActions
             return source;
 
         var allowed = new HashSet<uint>();
-        foreach (var action in definition.World.Actions)
+        // 用 30 级动作表裁剪：满级表会把 Rage of Halone 等低级形态升级成 52 级形态而误删。
+        foreach (var action in definition.World.ActionsForLevel(30))
         {
-            if (action.Level > 30)
-                continue;
             allowed.Add(action.ActionId);
             if (action.CanonicalId != 0)
                 allowed.Add(action.CanonicalId);
