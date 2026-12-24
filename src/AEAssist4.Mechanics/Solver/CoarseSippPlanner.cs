@@ -23,16 +23,21 @@ internal static class CoarseSippPlanner
         in SolverConfig cfg)
     {
         var res = MathF.Max(1.0f, cfg.CoarseResolutionYalms);
-        domain.GetSearchAabb(selfPos, 18f, out var min, out var max);
+        domain.GetSearchAabb(selfPos, 18f, out var rawMin, out var rawMax);
         var pad = res * 1.5f;
-        min -= new Vector2(pad, pad);
-        max += new Vector2(pad, pad);
+        var paddedMin = rawMin - new Vector2(pad, pad);
+        var max = rawMax + new Vector2(pad, pad);
+        var min = domain.Arena.IsUnbounded
+            ? new Vector2(MathF.Floor(paddedMin.X / res) * res, MathF.Floor(paddedMin.Y / res) * res)
+            : paddedMin;
 
         var cols = Math.Clamp((int)MathF.Ceiling((max.X - min.X) / res), 4, 48);
         var rows = Math.Clamp((int)MathF.Ceiling((max.Y - min.Y) / res), 4, 48);
         while (cols * rows > SolverWorkspace.MaxCells)
         {
             res += 0.25f;
+            if (domain.Arena.IsUnbounded)
+                min = new Vector2(MathF.Floor(paddedMin.X / res) * res, MathF.Floor(paddedMin.Y / res) * res);
             cols = Math.Clamp((int)MathF.Ceiling((max.X - min.X) / res), 4, 48);
             rows = Math.Clamp((int)MathF.Ceiling((max.Y - min.Y) / res), 4, 48);
         }
@@ -196,7 +201,8 @@ internal static class CoarseSippPlanner
             if (float.IsFinite(earliestThreatSec) && earliestThreatSec > arrivalAbsSec)
                 requiredDwellSec = MathF.Max(requiredDwellSec, (earliestThreatSec - arrivalAbsSec) + 0.1f);
             var dwellOk = cur.IntervalId != 255 && (curEnd - cur.ArrivalTimeSec) >= requiredDwellSec && minSdf >= 0f;
-            var hysteresisBonus = hasPrevTarget && Vector2.Distance(curCenter, prevTarget) <= 0.75f ? 0.35f : 0f;
+            var hysteresisRadius = MathF.Max(0.75f, ws.GridResolution * 0.8f);
+            var hysteresisBonus = hasPrevTarget && Vector2.Distance(curCenter, prevTarget) <= hysteresisRadius ? 0.35f : 0f;
             if (dwellOk && (goal.Kind == GoalKind.None || goal.IsSatisfiedAt(curCenter)))
             {
                 var score = cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf) - hysteresisBonus;

@@ -154,6 +154,12 @@ public readonly struct StillnessWindowSpec
     public float ScheduledEndSec { get; init; }
     /// <summary>是否已真实观测到解除。</summary>
     public bool StatusRemovedOrResolved { get; init; }
+
+    /// <summary>判定给定时刻是否处于禁止移动的静止保护窗内。</summary>
+    public bool IsEnforcedAt(float nowSec, in LatencyBudgetModel budget) =>
+        IsActive
+        && nowSec >= StartSec - budget.ComputeStillnessPreCutSec()
+        && !budget.ShouldReleaseStillness(StatusRemovedOrResolved, nowSec, ScheduledEndSec);
 }
 
 /// <summary>场地摘要。</summary>
@@ -362,40 +368,133 @@ public sealed class TacticalInputSlot
     public byte ActiveBranchMask;
     /// <summary>已坍缩锁定的分支 ID（无锁定时为 0）。</summary>
     public byte ResolvedBranchId;
+    /// <summary>是否存在外部权威已承诺安全目标（用于同步与异步核共享唯一迟滞承诺源）。</summary>
+    public bool HasCommittedTarget;
+    /// <summary>外部权威已承诺安全目标坐标 XZ。</summary>
+    public Vector2 CommittedTargetXZ;
+    /// <summary>外部权威已承诺安全目标时间戳（秒）。</summary>
+    public float CommittedTargetTimestampSec;
+    /// <summary>是否存在外部权威已承诺应急逃生目标。</summary>
+    public bool HasCommittedEmergencyTarget;
+    /// <summary>外部权威已承诺应急逃生目标坐标 XZ。</summary>
+    public Vector2 CommittedEmergencyTargetXZ;
+    /// <summary>外部权威已承诺应急逃生目标时间戳（秒）。</summary>
+    public float CommittedEmergencyTimestampSec;
 
     /// <summary>
-    /// 计算拓扑/危险增删/纪元/队友存活状态边沿指纹（FNV-1a 64 位，零堆分配）。
-    /// 供 <see cref="AsyncTacticalComputeHost"/> 判断是否发生真实边沿变化，根除在途 P0 期间每帧重复抢占取消活锁！
+    /// 计算顺序无关的拓扑/危险/场地/目标/禁止弧/静止窗/队友存活边沿指纹（零堆分配）。
+    /// 不包含逐帧漂移的 <c>EndSec</c> 与未赋值前可能不同的 <c>Epoch</c>，
+    /// 供 <see cref="AsyncTacticalComputeHost"/> 判断是否发生真实拓扑边沿变化。
     /// </summary>
     public ulong ComputePreemptionEdgeHash()
     {
         const ulong basis = 14695981039346656037UL;
         const ulong prime = 1099511628211UL;
         var h = basis;
-        h = (h ^ Epoch) * prime;
-        h = (h ^ (ulong)ArenaSummary.Arena.Kind) * prime;
-        h = (h ^ (ulong)HazardCount) * prime;
-        for (var i = 0; i < HazardCount; i++)
+
+        // 1. 完整场地几何摘要（含中心、尺寸、旋转、洞数与走廊补丁标志）。
+        var arena = ArenaSummary.Arena;
+        h = (h ^ (ulong)arena.Kind) * prime;
+        h = (h ^ (ArenaSummary.HasCorridorPatch ? 1UL : 0UL)) * prime;
+        if (!arena.IsUnbounded)
+        {
+            h = (h ^ PackQuantized2(arena.Center.X, arena.Center.Y, 2f)) * prime;
+            h = (h ^ PackQuantized2(arena.Param1, arena.Param2, 2f)) * prime;
+            h = (h ^ Quantize(arena.RotationRadians, 5f)) * prime;
+            h = (h ^ (ulong)arena.Holes.Length) * prime;
+        }
+
+        // 2. 目标规约核心参数（分摊/踩塔/槽位/近战环变更均应触发边沿）。
+        h = (h ^ (ulong)Goal.Kind) * prime;
+        if (Goal.Kind != GoalKind.None)
+        {
+            h = (h ^ PackQuantized2(Goal.TargetPosition.X, Goal.TargetPosition.Y, 2f)) * prime;
+            h = (h ^ PackQuantized2(Goal.MinRangeYalms, Goal.MaxRangeYalms, 2f)) * prime;
+            h = (h ^ Quantize(Goal.DeadbandYalms, 4f)) * prime;
+            var goalFlags = (Goal.RequiresExactOccupancy ? 1UL : 0UL)
+                | ((ulong)Goal.DesiredPositional << 1);
+            h = (h ^ goalFlags) * prime;
+        }
+
+        // 3. 静止/热病/冻结保护窗状态。
+        var stillnessBits = (StillnessWindow.IsActive ? 1UL : 0UL)
+            | ((ulong)StillnessWindow.Mode << 1)
+            | (StillnessWindow.StatusRemovedOrResolved ? (1UL << 8) : 0UL);
+        h = (h ^ stillnessBits) * prime;
+
+        // 4. 活跃危险原语：顺序无关的双累加（sum + xor）归约，移除逐帧漂移的 EndSec。
+        var hc = Math.Clamp(HazardCount, 0, MaxHazards);
+        h = (h ^ (ulong)hc) * prime;
+        var hzSum = 0UL;
+        var hzXor = 0UL;
+        for (var i = 0; i < hc; i++)
         {
             ref readonly var hz = ref Hazards[i];
-            h = (h ^ hz.Id) * prime;
-            h = (h ^ (ulong)hz.Kind) * prime;
-            var qx = unchecked((uint)(int)MathF.Floor(hz.Origin.X * 2f));
-            var qz = unchecked((uint)(int)MathF.Floor(hz.Origin.Y * 2f));
-            var qf = unchecked((uint)(int)MathF.Floor(hz.FacingRadians * 5f));
-            var qe = unchecked((uint)(int)MathF.Floor(hz.EndSec * 2f));
-            h = (h ^ (((ulong)qx << 32) | qz)) * prime;
-            h = (h ^ (((ulong)qf << 32) | qe)) * prime;
+            var item = basis;
+            item = (item ^ hz.Id) * prime;
+            item = (item ^ (((ulong)hz.Kind) | ((ulong)hz.Certainty << 8) | ((ulong)hz.KnockbackMode << 16))) * prime;
+            item = (item ^ PackQuantized2(hz.Origin.X, hz.Origin.Y, 2f)) * prime;
+            item = (item ^ PackQuantized2(hz.Param1, hz.Param2, 2f)) * prime;
+            item = (item ^ PackQuantized2(hz.FacingRadians, hz.Param3, 5f)) * prime;
+            var mixed = Mix64(item);
+            hzSum = unchecked(hzSum + mixed);
+            hzXor ^= Mix64(mixed ^ 0x9E3779B97F4A7C15UL);
         }
-        var aliveMask = 0UL;
-        for (var i = 0; i < AllyCount && i < 64; i++)
+        h = (h ^ hzSum) * prime;
+        h = (h ^ hzXor) * prime;
+
+        // 5. 凝视禁止弧（顺序无关归约）。
+        var fc = Math.Clamp(ForbiddenArcCount, 0, MaxForbiddenArcs);
+        h = (h ^ (ulong)fc) * prime;
+        var arcSum = 0UL;
+        var arcXor = 0UL;
+        for (var i = 0; i < fc; i++)
         {
-            if (Allies[i].IsAlive) aliveMask |= 1UL << i;
+            ref readonly var arc = ref ForbiddenArcs[i];
+            var item = basis;
+            item = (item ^ PackQuantized2(arc.CenterAngleRad, arc.HalfAngleRad, 5f)) * prime;
+            item = (item ^ (arc.IsReturnStun ? 1UL : 0UL)) * prime;
+            var mixed = Mix64(item);
+            arcSum = unchecked(arcSum + mixed);
+            arcXor ^= Mix64(mixed ^ 0x9E3779B97F4A7C15UL);
         }
-        h = (h ^ aliveMask) * prime;
+        h = (h ^ arcSum) * prime;
+        h = (h ^ arcXor) * prime;
+
+        // 6. 队友存活掩码（按实体 ID 归约，避免顺序波动）。
+        var aliveCount = 0UL;
+        var aliveXor = 0UL;
+        var ac = Math.Clamp(AllyCount, 0, MaxAllies);
+        for (var i = 0; i < ac; i++)
+        {
+            if (!Allies[i].IsAlive) continue;
+            aliveCount++;
+            var key = Allies[i].EntityId != 0UL ? Allies[i].EntityId : (ulong)(i + 1);
+            aliveXor ^= Mix64(key);
+        }
+        h = (h ^ ((aliveCount << 32) ^ aliveXor)) * prime;
+
+        // 7. 随机分支状态。
         h = (h ^ ActiveBranchMask) * prime;
         h = (h ^ ResolvedBranchId) * prime;
+
         return h == 0UL ? 1UL : h;
+    }
+
+    private static ulong Quantize(float value, float scale) =>
+        float.IsFinite(value) ? unchecked((uint)(int)MathF.Floor(value * scale)) : 0x7FFF_FFFFu;
+
+    private static ulong PackQuantized2(float a, float b, float scale) =>
+        (Quantize(a, scale) << 32) | Quantize(b, scale);
+
+    private static ulong Mix64(ulong z)
+    {
+        unchecked
+        {
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+            return z ^ (z >> 31);
+        }
     }
 
     /// <summary>清空本槽字段与计数（不释放预分配数组）。</summary>
@@ -415,6 +514,8 @@ public sealed class TacticalInputSlot
         StillnessWindow = default;
         AllyCount = 0; HazardCount = 0; FutureHazardCount = 0; NextStageSlotCount = 0; ForbiddenArcCount = 0;
         BranchRegions = default; ActiveBranchMask = 0; ResolvedBranchId = 0;
+        HasCommittedTarget = false; CommittedTargetXZ = Vector2.Zero; CommittedTargetTimestampSec = 0f;
+        HasCommittedEmergencyTarget = false; CommittedEmergencyTargetXZ = Vector2.Zero; CommittedEmergencyTimestampSec = 0f;
     }
 
     /// <summary>转换为单帧 <see cref="SolverPlayerState"/>。</summary>
@@ -663,8 +764,16 @@ public sealed class CommittedTrajectoryPlan
         if (nowSec <= CommitAtSec)
         {
             var dur = first.ArriveAtSec - CommitAtSec;
-            var vel = dur > 1e-5f && first.MoveMode is not (TrajectoryMoveMode.Wait or TrajectoryMoveMode.Stop) ? (first.EndXZ - first.StartXZ) / dur : Vector2.Zero;
-            sample = new TrajectorySample { IsValid = true, PositionXZ = first.StartXZ, SegmentEndXZ = first.EndXZ, ActiveSegmentIndex = 0, VelocityXZ = vel, MoveMode = first.MoveMode, IsWaiting = first.MoveMode == TrajectoryMoveMode.Wait, HasFacingLock = first.HasFacingLock, LockedFacingRad = first.LockedFacingRad, StageIndex = first.StageIndex, RequiresSprint = first.RequiresSprint };
+            var stationaryMode = first.MoveMode is TrajectoryMoveMode.Wait or TrajectoryMoveMode.Stop;
+            var vel = dur > 1e-5f && !stationaryMode ? (first.EndXZ - first.StartXZ) / dur : Vector2.Zero;
+            sample = new TrajectorySample
+            {
+                IsValid = true, PositionXZ = first.StartXZ, SegmentEndXZ = first.EndXZ,
+                ActiveSegmentIndex = 0, VelocityXZ = vel, MoveMode = first.MoveMode,
+                IsWaiting = first.MoveMode == TrajectoryMoveMode.Wait,
+                HasFacingLock = first.HasFacingLock, LockedFacingRad = first.LockedFacingRad,
+                StageIndex = first.StageIndex, RequiresSprint = first.RequiresSprint
+            };
             return true;
         }
         int lo = 0, hi = count - 1, matched = count;
@@ -677,7 +786,13 @@ public sealed class CommittedTrajectoryPlan
         if (matched >= count)
         {
             ref readonly var last = ref Segments[count - 1];
-            sample = new TrajectorySample { IsValid = true, PositionXZ = last.EndXZ, SegmentEndXZ = last.EndXZ, ActiveSegmentIndex = count - 1, MoveMode = TrajectoryMoveMode.Stop, HasFacingLock = last.HasFacingLock, LockedFacingRad = last.LockedFacingRad, StageIndex = last.StageIndex, IsCompleted = true };
+            sample = new TrajectorySample
+            {
+                IsValid = true, PositionXZ = last.EndXZ, SegmentEndXZ = last.EndXZ,
+                ActiveSegmentIndex = count - 1, MoveMode = TrajectoryMoveMode.Stop,
+                HasFacingLock = last.HasFacingLock, LockedFacingRad = last.LockedFacingRad,
+                StageIndex = last.StageIndex, IsCompleted = true
+            };
             return true;
         }
         ref readonly var active = ref Segments[matched];
@@ -686,11 +801,105 @@ public sealed class CommittedTrajectoryPlan
         {
             var dur = active.ArriveAtSec - segStart;
             var alpha = dur > 1e-5f ? Math.Clamp((nowSec - segStart) / dur, 0f, 1f) : 1f;
-            sample = new TrajectorySample { IsValid = true, PositionXZ = Vector2.Lerp(active.StartXZ, active.EndXZ, alpha), SegmentEndXZ = active.EndXZ, ActiveSegmentIndex = matched, VelocityXZ = dur > 1e-5f ? (active.EndXZ - active.StartXZ) / dur : Vector2.Zero, MoveMode = active.MoveMode, HasFacingLock = active.HasFacingLock, LockedFacingRad = active.LockedFacingRad, StageIndex = active.StageIndex, RequiresSprint = active.RequiresSprint };
+            sample = new TrajectorySample
+            {
+                IsValid = true, PositionXZ = Vector2.Lerp(active.StartXZ, active.EndXZ, alpha),
+                SegmentEndXZ = active.EndXZ, ActiveSegmentIndex = matched,
+                VelocityXZ = dur > 1e-5f ? (active.EndXZ - active.StartXZ) / dur : Vector2.Zero,
+                MoveMode = active.MoveMode, HasFacingLock = active.HasFacingLock,
+                LockedFacingRad = active.LockedFacingRad, StageIndex = active.StageIndex,
+                RequiresSprint = active.RequiresSprint
+            };
             return true;
         }
         var wait = active.MoveMode == TrajectoryMoveMode.Wait || active.DepartAtSec > active.ArriveAtSec + 1e-4f;
-        sample = new TrajectorySample { IsValid = true, PositionXZ = active.EndXZ, SegmentEndXZ = active.EndXZ, ActiveSegmentIndex = matched, MoveMode = wait ? TrajectoryMoveMode.Wait : active.MoveMode, IsWaiting = wait, HasFacingLock = active.HasFacingLock, LockedFacingRad = active.LockedFacingRad, StageIndex = active.StageIndex, RequiresSprint = active.RequiresSprint };
+        sample = new TrajectorySample
+        {
+            IsValid = true, PositionXZ = active.EndXZ, SegmentEndXZ = active.EndXZ,
+            ActiveSegmentIndex = matched, MoveMode = wait ? TrajectoryMoveMode.Wait : active.MoveMode,
+            IsWaiting = wait, HasFacingLock = active.HasFacingLock,
+            LockedFacingRad = active.LockedFacingRad, StageIndex = active.StageIndex,
+            RequiresSprint = active.RequiresSprint
+        };
         return true;
+    }
+
+    /// <summary>
+    /// 结合当前玩家坐标的 O(1) 轨迹采样：在常规跑动/滑步段上沿折线执行单调空间投影推进，
+    /// 跳过已落在玩家身后的短段终点，避免异步延迟期间玩家已前进却被拉回首航点折返抽搐。
+    /// 遇等待或急停段绝不跨越。
+    /// </summary>
+    public bool EvaluateAt(float nowSec, Vector2 currentSelfXZ, out TrajectorySample sample, float maxProjectionCorridorYalms = 0.75f)
+    {
+        if (!EvaluateAt(nowSec, out sample))
+            return false;
+
+        if (sample.IsCompleted
+            || sample.IsWaiting
+            || sample.MoveMode is not (TrajectoryMoveMode.Run or TrajectoryMoveMode.Slidecast or TrajectoryMoveMode.ForcedMarch))
+        {
+            return true;
+        }
+
+        var count = GetStage0SegmentCount();
+        var idx = sample.ActiveSegmentIndex;
+        if ((uint)idx >= (uint)count)
+            return true;
+
+        const float WaypointPassRadiusSq = 0.30f * 0.30f;
+        var corridorSq = maxProjectionCorridorYalms * maxProjectionCorridorYalms;
+        while (idx + 1 < count)
+        {
+            ref readonly var cur = ref Segments[idx];
+            ref readonly var next = ref Segments[idx + 1];
+            if (next.MoveMode is not (TrajectoryMoveMode.Run or TrajectoryMoveMode.Slidecast or TrajectoryMoveMode.ForcedMarch)
+                || (next.Flags & (TrajectorySegmentFlags.IsFutureLookahead | TrajectorySegmentFlags.IsPreviewOnly)) != 0)
+            {
+                break;
+            }
+
+            var segVec = cur.EndXZ - cur.StartXZ;
+            var segLenSq = segVec.LengthSquared();
+            var nearEnd = Vector2.DistanceSquared(currentSelfXZ, cur.EndXZ) <= WaypointPassRadiusSq;
+            var passedEnd = segLenSq <= 1e-6f
+                || (Vector2.Dot(currentSelfXZ - cur.EndXZ, segVec) >= 0f
+                    && DistanceSquaredPointToSegment(currentSelfXZ, next.StartXZ, next.EndXZ) <= corridorSq);
+            if (!nearEnd && !passedEnd)
+                break;
+
+            idx++;
+        }
+
+        if (idx == sample.ActiveSegmentIndex)
+            return true;
+
+        ref readonly var adv = ref Segments[idx];
+        var segStart = idx == 0 ? CommitAtSec : MathF.Max(Segments[idx - 1].ArriveAtSec, Segments[idx - 1].DepartAtSec);
+        var dur = adv.ArriveAtSec - segStart;
+        var vel = dur > 1e-5f ? (adv.EndXZ - adv.StartXZ) / dur : Vector2.Zero;
+        sample = sample with
+        {
+            ActiveSegmentIndex = idx,
+            SegmentEndXZ = adv.EndXZ,
+            VelocityXZ = vel,
+            MoveMode = adv.MoveMode,
+            HasFacingLock = adv.HasFacingLock,
+            LockedFacingRad = adv.LockedFacingRad,
+            StageIndex = adv.StageIndex,
+            RequiresSprint = adv.RequiresSprint
+        };
+        return true;
+    }
+
+    /// <summary>计算点到二维线段的最短距离平方（零分配）。</summary>
+    internal static float DistanceSquaredPointToSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        var ab = b - a;
+        var lenSq = ab.LengthSquared();
+        if (lenSq <= 1e-8f)
+            return Vector2.DistanceSquared(p, a);
+        var t = Math.Clamp(Vector2.Dot(p - a, ab) / lenSq, 0f, 1f);
+        var proj = a + (ab * t);
+        return Vector2.DistanceSquared(p, proj);
     }
 }
