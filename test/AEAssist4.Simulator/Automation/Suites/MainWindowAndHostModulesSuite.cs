@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
@@ -27,21 +28,61 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 
     public void Run(UiTestSession session)
     {
-        session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
+        session.ArrangeWindow(MainWin, 40f, 40f, 920f, 760f);
         session.StepFrame(2);
 
         session.RecordStep("Upgrade shows only new releases once; manual history includes older versions", () =>
         {
+            var latest = session.ReleaseNotesLatestVersion;
+            var middle = session.ReleaseNotesMiddleVersion;
+            var oldest = session.ReleaseNotesOldestVersion;
+
             session.StepFrame(18);
-            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_since", "1.0.1", "1.0.3")).ExpectVisible(); // 升级范围
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.3").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.2").ExpectCount(1);
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.1").ExpectCount(0);
-            Require(session.Configuration.LastSeenReleaseVersion == "1.0.3", "Displayed notes must be acknowledged");
-            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_feature")).ExpectVisible(); // 新增功能
-            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_job")).At(0).ExpectVisible(); // 职业调整
-            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_fix")).At(0).ExpectVisible(); // 问题修复
-            session.Locate(MainWin, UiWidgetRole.Badge).At(0).ExpectVisible(); // 合并后的前缀分组徽章
+            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_since", oldest, latest)).ExpectVisible(); // 升级范围
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: $"release-notes-{latest}").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: $"release-notes-{middle}").ExpectCount(1);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: $"release-notes-{oldest}").ExpectCount(0);
+            Require(session.Configuration.LastSeenReleaseVersion == latest, "Displayed notes must be acknowledged");
+
+            var unreadReleases = session.EmbeddedReleases.Take(2).ToArray();
+            var presentCategories = new HashSet<string>(StringComparer.Ordinal);
+            var hasMergedBadge = false;
+            foreach (var rel in unreadReleases)
+            {
+                var sections = ReleaseNotes.GroupByCategoryAndPrefix(rel.Items, chinese: true);
+                foreach (var section in sections)
+                {
+                    if (!string.IsNullOrEmpty(section.Category))
+                        presentCategories.Add(section.Category);
+                    if (section.Groups.Any(static g => g.Prefix is not null && g.Entries.Length >= 2))
+                        hasMergedBadge = true;
+                }
+            }
+
+            var checkedCategoryCount = 0;
+            if (presentCategories.Contains("feature"))
+            {
+                session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_feature")).At(0).ExpectVisible(); // 新增功能
+                checkedCategoryCount++;
+            }
+            if (presentCategories.Contains("improvement"))
+            {
+                session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_improvement")).At(0).ExpectVisible(); // 功能优化
+                checkedCategoryCount++;
+            }
+            if (presentCategories.Contains("job"))
+            {
+                session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_job")).At(0).ExpectVisible(); // 职业调整
+                checkedCategoryCount++;
+            }
+            if (presentCategories.Contains("fix"))
+            {
+                session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_fix")).At(0).ExpectVisible(); // 问题修复
+                checkedCategoryCount++;
+            }
+            Require(checkedCategoryCount > 0, "Expected at least one release note category heading in unread releases");
+            if (hasMergedBadge)
+                session.Locate(MainWin, UiWidgetRole.Badge).At(0).ExpectVisible(); // 合并后的前缀分组徽章
             session.CaptureWindow(MainWin, "00_release_notes.png");
 
             session.MainWindow.IsOpen = false;
@@ -52,7 +93,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("main.release_notes")).Click(); // 更新日志
             session.StepFrame(3);
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.1").ExpectCount(1);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: $"release-notes-{oldest}").ExpectCount(1);
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.home")).Click(); // 首页
             session.StepFrame(18);
         });
@@ -1115,7 +1156,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(!session.Configuration.DebugRpc.Enabled, "DebugRpc should be disabled after second click");
 
             session.MainWindow.ToggleSettings();
-            session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
+            session.ArrangeWindow(MainWin, 40f, 40f, 920f, 760f);
             session.StepFrame(2);
         });
 
