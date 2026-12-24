@@ -17,6 +17,19 @@ internal sealed class BmrAstParser
     private static readonly CSharpParseOptions ParseOptions =
         CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
 
+    private static readonly HashSet<string> ForayGroupTypes = new(StringComparer.Ordinal)
+    {
+        "BaldesionArsenal",
+        "EurekaNM",
+        "CastrumLacusLitore",
+        "TheDalriada",
+        "CriticalEngagement",
+        "BozjaDuel",
+        "ForayFATE",
+        "TheForkedTowerBlood",
+        "TheForkedTowerMagicNormal"
+    };
+
     private sealed class NamespaceIndex
     {
         public Dictionary<string, Dictionary<string, uint>> Enums { get; } = new(StringComparer.Ordinal);
@@ -26,7 +39,15 @@ internal sealed class BmrAstParser
     }
 
     /// <summary>Parses all CFC BossModule classes under <paramref name="modulesRoot"/>.</summary>
-    public List<BmrParsedModule> ParseAllCfcModules(string modulesRoot)
+    public List<BmrParsedModule> ParseAllCfcModules(string modulesRoot) =>
+        ParseCfcAndForayModules(modulesRoot).Cfc;
+
+    /// <summary>Parses all Foray/CE/Duel/BA/CLL/Dalriada/Forked Tower BossModule classes under <paramref name="modulesRoot"/>.</summary>
+    public List<BmrParsedModule> ParseForayModules(string modulesRoot) =>
+        ParseCfcAndForayModules(modulesRoot).Foray;
+
+    /// <summary>Parses both CFC and Foray BossModule classes under <paramref name="modulesRoot"/> in a single pass.</summary>
+    public (List<BmrParsedModule> Cfc, List<BmrParsedModule> Foray) ParseCfcAndForayModules(string modulesRoot)
     {
         if (!Directory.Exists(modulesRoot))
             throw new DirectoryNotFoundException($"BMR modules directory not found: {modulesRoot}");
@@ -105,23 +126,27 @@ internal sealed class BmrAstParser
             }
         }
 
-        // Pass 2: build IR strictly for GroupType == CFC modules.
-        var results = new List<BmrParsedModule>();
+        // Pass 2: build IR separately for strict CFC and Foray buckets.
+        var cfcResults = new List<BmrParsedModule>();
+        var forayResults = new List<BmrParsedModule>();
         foreach (var (file, ns, cls, attr) in moduleDecls)
         {
             var index = nsIndexes[ns];
             var parsed = ParseModule(modulesRoot, file, ns, cls, attr, index);
-            if (parsed is null)
-                continue;
-            if (!string.Equals(parsed.GroupType, "CFC", StringComparison.Ordinal))
-                continue;
-            if (parsed.GroupId == 0u)
+            if (parsed is null || parsed.GroupId == 0u)
                 continue;
 
-            results.Add(parsed);
+            if (IsForayModule(parsed))
+            {
+                forayResults.Add(parsed);
+            }
+            else if (string.Equals(parsed.GroupType, "CFC", StringComparison.Ordinal))
+            {
+                cfcResults.Add(parsed);
+            }
         }
 
-        results.Sort(static (a, b) =>
+        Comparison<BmrParsedModule> moduleComparison = static (a, b) =>
         {
             var cmp = a.GroupId.CompareTo(b.GroupId);
             if (cmp != 0) return cmp;
@@ -129,9 +154,21 @@ internal sealed class BmrAstParser
             if (cmp != 0) return cmp;
             cmp = a.NameId.CompareTo(b.NameId);
             return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.ClassName, b.ClassName);
-        });
+        };
+        cfcResults.Sort(moduleComparison);
+        forayResults.Sort(moduleComparison);
 
-        return results;
+        return (cfcResults, forayResults);
+    }
+
+    private static bool IsForayModule(BmrParsedModule parsed)
+    {
+        if (ForayGroupTypes.Contains(parsed.GroupType))
+            return true;
+
+        return string.Equals(parsed.GroupType, "CFC", StringComparison.Ordinal)
+               && parsed.GroupId == 639u
+               && parsed.RelativePath.Contains("Hydatos", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string GetNamespace(CompilationUnitSyntax root)

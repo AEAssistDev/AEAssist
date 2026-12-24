@@ -450,7 +450,7 @@
       "contentFinderConditionId": 639,
       "strategiesFile": null,
       "waymarksFile": null,
-      "hasCustomScript": false,
+      "hasCustomScript": true,
       "scriptDirectory": null
     },
     {
@@ -522,7 +522,7 @@
       "contentFinderConditionId": 735,
       "strategiesFile": null,
       "waymarksFile": null,
-      "hasCustomScript": false,
+      "hasCustomScript": true,
       "scriptDirectory": null
     },
     {
@@ -594,7 +594,7 @@
       "contentFinderConditionId": 778,
       "strategiesFile": null,
       "waymarksFile": null,
-      "hasCustomScript": false,
+      "hasCustomScript": true,
       "scriptDirectory": null
     },
     {
@@ -1170,7 +1170,7 @@
       "contentFinderConditionId": 1018,
       "strategiesFile": null,
       "waymarksFile": null,
-      "hasCustomScript": false,
+      "hasCustomScript": true,
       "scriptDirectory": null
     },
     {
@@ -1377,7 +1377,7 @@
       "contentFinderConditionId": 1093,
       "strategiesFile": null,
       "waymarksFile": null,
-      "hasCustomScript": false,
+      "hasCustomScript": true,
       "scriptDirectory": null
     },
     {

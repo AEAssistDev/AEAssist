@@ -6,7 +6,8 @@ namespace AEAssist4.DutyDataGen.Bmr;
 
 /// <summary>
 /// CLI subcommand <c>import-bmr</c>: parses BossModReborn C# modules using Roslyn,
-/// joins strictly on <c>GroupType == CFC</c> against <c>data/duties/metadata/duties.json</c>,
+/// joins <c>GroupType == CFC</c> (or Foray buckets for <see cref="DutyContentType.Special"/>)
+/// against <c>data/duties/metadata/duties.json</c>,
 /// emits clean <c>IEncounterScript</c> files, updates <c>manifest.json</c>, and writes a wave-grouped report.
 /// </summary>
 internal static class BmrTranspilerCommand
@@ -18,12 +19,12 @@ internal static class BmrTranspilerCommand
 
     internal static void PrintUsage()
     {
-        Console.WriteLine("  import-bmr --bmr-dir <path-to-BossmodReborn> --data <data/duties> [--report <report.md>] [--preserve <k1,k2>] [--update-manifest]");
+        Console.WriteLine("  import-bmr --bmr-dir <path-to-BossmodReborn> --data <data/duties> [--report <report.md>] [--preserve <k1,k2>] [--only <k1,k2>] [--update-manifest]");
     }
 
     internal static int Run(string[] args)
     {
-        var opts = Program.ParseStrictOptions(args, ["bmr-dir", "data", "report", "preserve"], ["update-manifest"]);
+        var opts = Program.ParseStrictOptions(args, ["bmr-dir", "data", "report", "preserve", "only"], ["update-manifest"]);
         var bmrDir = opts.GetValueOrDefault("bmr-dir");
         var dataDir = opts.GetValueOrDefault("data");
         var reportPath = opts.GetValueOrDefault("report");
@@ -53,10 +54,24 @@ internal static class BmrTranspilerCommand
                 preserved.Add(part);
         }
 
+        HashSet<string>? onlyKeys = null;
+        if (opts.TryGetValue("only", out var onlyRaw))
+        {
+            onlyKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in onlyRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                onlyKeys.Add(part);
+            if (onlyKeys.Count == 0)
+            {
+                Console.Error.WriteLine("[import-bmr] --only was provided without any valid duty keys.");
+                return 1;
+            }
+        }
+
         var dutiesDoc = JsonSerializer.Deserialize(File.ReadAllText(dutiesPath), MechanicsJsonContext.Default.DutiesMetadataDocument)
                         ?? throw new InvalidDataException($"Failed to parse {dutiesPath}");
         var manifestDoc = JsonSerializer.Deserialize(File.ReadAllText(manifestPath), MechanicsJsonContext.Default.DutyManifest)
                           ?? throw new InvalidDataException($"Failed to parse {manifestPath}");
+        var manifestByKey = manifestDoc.Entries.ToDictionary(e => e.DutyKey, StringComparer.OrdinalIgnoreCase);
 
         var flowTerrIds = new HashSet<uint>();
         if (Directory.Exists(flowsRoot))
@@ -69,21 +84,13 @@ internal static class BmrTranspilerCommand
             }
         }
 
-        Console.WriteLine($"[import-bmr] Parsing BMR CFC modules from {modulesRoot} ...");
+        Console.WriteLine($"[import-bmr] Parsing BMR CFC and Foray modules from {modulesRoot} ...");
         var parser = new BmrAstParser();
-        var allModules = parser.ParseAllCfcModules(modulesRoot);
-        var byCfc = new Dictionary<uint, List<BmrParsedModule>>();
-        foreach (var m in allModules)
-        {
-            if (!byCfc.TryGetValue(m.GroupId, out var list))
-            {
-                list = [];
-                byCfc[m.GroupId] = list;
-            }
-            list.Add(m);
-        }
+        var (cfcModules, forayModules) = parser.ParseCfcAndForayModules(modulesRoot);
+        var byCfc = GroupByGroupId(cfcModules);
+        var byForay = GroupByGroupId(forayModules);
 
-        Console.WriteLine($"[import-bmr] Parsed {allModules.Count} CFC boss modules across {byCfc.Count} unique CFC IDs.");
+        Console.WriteLine($"[import-bmr] Parsed {cfcModules.Count} CFC boss modules across {byCfc.Count} unique CFC IDs; {forayModules.Count} Foray modules across {byForay.Count} unique CFC IDs.");
 
         var outcomes = new List<BmrDutyOutcome>();
         var generatedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -93,9 +100,17 @@ internal static class BmrTranspilerCommand
 
         foreach (var duty in dutiesDoc.Duties)
         {
+            if (onlyKeys is not null && !onlyKeys.Contains(duty.DutyKey))
+            {
+                if (manifestByKey.TryGetValue(duty.DutyKey, out var existingEntry) && existingEntry.HasCustomScript)
+                    generatedKeys.Add(duty.DutyKey);
+                continue;
+            }
+
             var hasFlow = flowTerrIds.Contains(duty.TerritoryId);
             var isDawn = !duty.IsHighEnd && duty.ContentType is DutyContentType.Dungeon or DutyContentType.Trial && duty.PartySize is 4 or 8
                          && (hasFlow || !IsLegacyNonDawn(duty.DutyKey));
+            var lookup = duty.ContentType == DutyContentType.Special ? byForay : byCfc;
 
             if (preserved.Contains(duty.DutyKey))
             {
@@ -115,13 +130,13 @@ internal static class BmrTranspilerCommand
                     HasFlow = hasFlow,
                     IsDawnContent = isDawn,
                     Preserved = true,
-                    BossCount = byCfc.TryGetValue(duty.ContentFinderConditionId, out var pm) ? pm.Count : 0,
+                    BossCount = lookup.TryGetValue(duty.ContentFinderConditionId, out var pm) ? pm.Count : 0,
                     ScriptPath = $"scripts/{duty.DutyKey}/"
                 });
                 continue;
             }
 
-            if (!byCfc.TryGetValue(duty.ContentFinderConditionId, out var bosses) || bosses.Count == 0)
+            if (!lookup.TryGetValue(duty.ContentFinderConditionId, out var bosses) || bosses.Count == 0)
             {
                 unmatchedCount++;
                 continue;
@@ -173,12 +188,28 @@ internal static class BmrTranspilerCommand
 
         if (!string.IsNullOrWhiteSpace(reportPath))
         {
-            WriteMarkdownReport(reportPath, outcomes, allModules.Count, unmatchedCount);
+            var totalParsed = onlyKeys is not null ? outcomes.Sum(o => o.BossCount) : cfcModules.Count + forayModules.Count;
+            WriteMarkdownReport(reportPath, outcomes, totalParsed, unmatchedCount);
             Console.WriteLine($"[import-bmr] Wrote report to {reportPath}");
         }
 
         Console.WriteLine($"[import-bmr] Done: generated={generatedCount}, preserved={preservedCount}, unmatched={unmatchedCount}, totalScriptedDuties={generatedKeys.Count}.");
         return 0;
+    }
+
+    private static Dictionary<uint, List<BmrParsedModule>> GroupByGroupId(List<BmrParsedModule> modules)
+    {
+        var map = new Dictionary<uint, List<BmrParsedModule>>();
+        foreach (var m in modules)
+        {
+            if (!map.TryGetValue(m.GroupId, out var list))
+            {
+                list = [];
+                map[m.GroupId] = list;
+            }
+            list.Add(m);
+        }
+        return map;
     }
 
     private static bool IsLegacyNonDawn(string dutyKey) =>
