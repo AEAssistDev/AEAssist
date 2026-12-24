@@ -17,7 +17,7 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !policy.TryState(frame, out var level, out _))
+            || !DragoonPolicy.TryState(frame, out var level, out _))
             return default;
 
         var actions = DragoonActionTable.ForLevel(level);

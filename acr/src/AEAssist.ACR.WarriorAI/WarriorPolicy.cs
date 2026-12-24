@@ -41,36 +41,6 @@ internal sealed class WarriorPolicy
         CircleRadius,
         static (entry, id) => Accepts(in entry, id));
 
-    internal static readonly TankEnmitySpec MarauderEnmitySpec = new(
-        JobId.Marauder,
-        MinLevel: 1,
-        MaxLevel: 30,
-        MarauderSettings.AutoPull,
-        HeavySwing,
-        Tomahawk,
-        TomahawkLevel,
-        Overpower,
-        Overpower,
-        Provoke,
-        MeleeRange,
-        RangedReach,
-        ProvokeRange,
-        CircleRadius,
-        static (entry, id) => Accepts(in entry, id));
-
-    private readonly JobId _expectedJob;
-    private readonly byte _maxRuleLevel;
-    private readonly TankEnmitySpec _enmitySpec;
-
-    internal WarriorPolicy(JobId expectedJob = JobId.Warrior, byte maxRuleLevel = 100)
-    {
-        _expectedJob = expectedJob;
-        _maxRuleLevel = maxRuleLevel;
-        _enmitySpec = expectedJob == JobId.Marauder ? MarauderEnmitySpec : EnmitySpec;
-    }
-
-    internal TankEnmitySpec EnmitySpecForRotation => _enmitySpec;
-
     private FrameSliceMemo<EntitySnapshot, (int Hits, bool PreferAreaSpenders)> _nearbyMemo;
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
@@ -162,7 +132,7 @@ internal sealed class WarriorPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in _enmitySpec);
+        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var ctx = new WarriorGcdContext(
             this,
             frame,
@@ -196,7 +166,7 @@ internal sealed class WarriorPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in _enmitySpec);
+        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var ctx = new WarriorOgcdContext(
             this,
             frame,
@@ -246,8 +216,8 @@ internal sealed class WarriorPolicy
         bool withinMeleeRange, int hits, bool preferAreaSpenders)
     {
         var singleReady = ReadyOnTarget(frame, SingleSpender, target, withinMeleeRange);
-        var singleInRange = withinMeleeRange || singleReady;
-        if (hits > 0 && (preferAreaSpenders || !singleInRange
+        var areaFallback = AreaFallbackPastMelee(hits, withinMeleeRange, singleReady);
+        if (hits > 0 && (preferAreaSpenders || areaFallback
             || hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
             && Ready(frame, AreaSpender))
             return AreaSpender;
@@ -258,13 +228,17 @@ internal sealed class WarriorPolicy
         bool withinMeleeRange, int hits, bool preferAreaSpenders)
     {
         var singleReady = ReadyOnTarget(frame, InnerChaos, target, withinMeleeRange);
-        var singleInRange = withinMeleeRange || singleReady;
-        if (hits > 0 && (preferAreaSpenders || !singleInRange || level < InnerChaosLevel
+        var areaFallback = AreaFallbackPastMelee(hits, withinMeleeRange, singleReady);
+        if (hits > 0 && (preferAreaSpenders || areaFallback || level < InnerChaosLevel
             || hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
             && Ready(frame, ChaoticCyclone))
             return ChaoticCyclone;
         return singleReady ? InnerChaos : null;
     }
+
+    // 单体战技够不到时，只有附近至少两只目标才值得改打自身中心群攻；单体目标刚出近战距离应改飞斧或等待进近战。
+    private static bool AreaFallbackPastMelee(int hits, bool withinMeleeRange, bool singleReady) =>
+        hits >= 2 && !withinMeleeRange && !singleReady;
 
     internal static bool NeedsInfuriateRoom(ICombatFrame frame, byte? beast, long horizon) =>
         beast is > BeastCap - BeastCost && !HasStatus(frame, NascentChaosStatus)
@@ -305,16 +279,8 @@ internal sealed class WarriorPolicy
     internal static ResolverResult WeaponSkill(in ActionCatalogEntry action, ActionTarget hostile) =>
         IntentBuild.Gcd(action.Key, action.TargetCompatibility == ActionTargetCompatibility.Self ? ActionTarget.Self : hostile);
 
-    internal bool TryLevel(ICombatFrame frame, out byte level) =>
-        TryLevel(frame, _expectedJob, _maxRuleLevel, out level);
-
-    internal static bool TryLevel(ICombatFrame frame, JobId expectedJob, byte maxRuleLevel, out byte level)
-    {
-        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, 1, 100, out level))
-            return false;
-        level = Math.Min(level, maxRuleLevel);
-        return true;
-    }
+    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.Warrior, 1, 100, out level);
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
         ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)

@@ -114,10 +114,5 @@
   "ai.bard.debug.hold_apex": "Hold Apex",
   "ai.bard.debug.state_on": "On",
   "ai.bard.debug.state_off": "Off",
-  "ai.bard.debug.switch_trace": "Trace Capture",
-  "ai.arc.overlay.controls_title": "AI Controls",
-  "ai.arc.overlay.hotkeys_title": "AI Hotkeys",
-  "ai.arc.hotkey.interrupt": "Interrupt",
-  "ai.arc.changelog.1_0_0.title": "Archer rotation",
-  "ai.arc.changelog.1_0_0.body": "Added a level 1-30 Archer rotation using the low-level fallback chain without song gauge."
+  "ai.bard.debug.switch_trace": "Trace Capture"
 }

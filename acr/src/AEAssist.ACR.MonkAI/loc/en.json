@@ -1,9 +1,4 @@
 {
-  "ai.pgl.overlay.controls_title": "Combat Controls",
-  "ai.pgl.overlay.hotkeys_title": "Hotkeys",
-  "ai.pgl.hotkey.feint": "Feint",
-  "ai.pgl.changelog.1_0_0.title": "Pugilist ACR",
-  "ai.pgl.changelog.1_0_0.body": "Adds a standalone Pugilist rotation for levels 1–30.",
   "ai.mnk.section.combat": "Combat Controls",
   "ai.mnk.overlay.controls_title": "AI Controls",
   "ai.mnk.overlay.hotkeys_title": "AI Hotkeys",

@@ -13,25 +13,16 @@ internal static class SummonerOpener
     private const int CarbuncleLeadMs = 4500;
     private const int PullLeadMs = 1750;
 
-    public static PlanDefinition Build() => Build(JobId.Summoner, allowMissingGauge: false, maxRuleLevel: MaxLevel);
-
-    /// <summary>按目标职业与规则等级上限构建倒计时起手；基础职业不需要挂载该起手。</summary>
-    public static PlanDefinition Build(JobId expectedJob, bool allowMissingGauge, byte maxRuleLevel) =>
-        PlanDefinition.Create(
+    public static PlanDefinition Build() => PlanDefinition.Create(
             "summoner-countdown", PlanKind.Opener, PlanActivationPolicy.Countdown)
         .WithSteps([
             new(EnsureCarbuncle, CountdownOffsetMs: CarbuncleLeadMs),
             new(PullWithRuin, CountdownOffsetMs: PullLeadMs)
-        ]).WithCallback((frame, context) => Advance(frame, context, expectedJob, allowMissingGauge, maxRuleLevel));
+        ]).WithCallback(Advance);
 
-    private static PlanStepResult Advance(
-        ICombatFrame frame,
-        IPlanContext context,
-        JobId expectedJob,
-        bool allowMissingGauge,
-        byte maxRuleLevel)
+    private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
     {
-        if (!SummonerPolicy.TryState(frame, expectedJob, allowMissingGauge, maxRuleLevel, out _, out var gauge)
+        if (!SummonerPolicy.TryState(frame, out _, out var gauge)
             || frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
             return PlanStepResult.Complete;
 

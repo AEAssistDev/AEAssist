@@ -17,27 +17,14 @@ internal static class SummonerCommands
     public static readonly CommandSpec SpecSurecast = AcrCommonCommands.UtilitySpec(
         "Activate Surecast for knockback immunity and uninterruptible spellcasting.", "util.anti_kb");
 
-    public static NamedCommandResult MitPartyAddle(
-        ICombatFrame frame,
-        INamedCommandContext context,
-        JobId expectedJob = JobId.Summoner,
-        byte maxRuleLevel = MaxLevel) =>
-        RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out var level)
-            && Math.Min(level, maxRuleLevel) >= AddleLevel
+    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.Summoner, MinLevel, MaxLevel, out _)
             ? CasterMitigationQuery.TryExecuteAddleCommand(frame, in Addle, AttackRange)
             : NamedCommandResult.Rejected;
 
-    public static NamedCommandResult MitSelfRadiantAegis(
-        ICombatFrame frame,
-        INamedCommandContext context,
-        JobId expectedJob = JobId.Summoner,
-        byte maxRuleLevel = MaxLevel) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, RadiantAegis, expectedJob, MinLevel, maxRuleLevel);
+    public static NamedCommandResult MitSelfRadiantAegis(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, RadiantAegis, JobId.Summoner, MinLevel, MaxLevel);
 
-    public static NamedCommandResult UtilAntiKb(
-        ICombatFrame frame,
-        INamedCommandContext context,
-        JobId expectedJob = JobId.Summoner,
-        byte maxRuleLevel = MaxLevel) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, expectedJob, MinLevel, maxRuleLevel);
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.Summoner, MinLevel, MaxLevel);
 }

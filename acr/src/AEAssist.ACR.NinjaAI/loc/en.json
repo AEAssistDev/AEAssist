@@ -32,10 +32,5 @@
   "ai.nin.debug.ready": "Ready",
   "ai.nin.debug.cd_sec": "CD ({0:F1}s)",
   "ai.nin.debug.charges_fmt": "{0}/2",
-  "ai.nin.debug.switch_trace": "Trace Capture",
-  "ai.rog.overlay.controls_title": "Combat Controls",
-  "ai.rog.overlay.hotkeys_title": "Hotkeys",
-  "ai.rog.hotkey.feint": "Feint",
-  "ai.rog.changelog.1_0_0.title": "Rogue ACR",
-  "ai.rog.changelog.1_0_0.body": "Adds a standalone Rogue rotation for levels 1–30."
+  "ai.nin.debug.switch_trace": "Trace Capture"
 }

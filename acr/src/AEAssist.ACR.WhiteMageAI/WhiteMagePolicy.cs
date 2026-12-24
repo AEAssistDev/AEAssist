@@ -8,25 +8,16 @@ namespace AEAssist.ACR.WhiteMageAI;
 /// <summary>先裁决治疗与驱散，再把空余 GCD 和插槽交给输出策略，并零分配维护时间轴视图。</summary>
 internal sealed class WhiteMagePolicy
 {
-    internal const byte MinLevel = 1;
-    internal const byte MaxLevel = 100;
-
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
     private readonly HealerPartySnapshot _party = new(HealRange);
     private readonly WhiteMageTracker _tracker = new();
-    private readonly JobId _expectedJob;
-    private readonly byte _maxRuleLevel;
 
-    public WhiteMageHealing Healing { get; }
+    public WhiteMageHealing Healing { get; } = new();
 
-    public WhiteMagePolicy(ICombatTimeline? timelineSource = null, JobId expectedJob = JobId.WhiteMage,
-        byte maxRuleLevel = MaxLevel)
+    public WhiteMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timelineSource = timelineSource;
-        _expectedJob = expectedJob;
-        _maxRuleLevel = maxRuleLevel;
-        Healing = new WhiteMageHealing(expectedJob, maxRuleLevel);
         _timeline.Refresh(_timelineSource);
     }
 
@@ -170,15 +161,6 @@ internal sealed class WhiteMagePolicy
             || FrameQuery.Action(frame, entry.Key) is { CastTimeMs: 0 }
             || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus));
 
-    internal bool TryLevel(ICombatFrame frame, out byte level) =>
-        TryLevel(frame, _expectedJob, _maxRuleLevel, out level);
-
-    internal static bool TryLevel(ICombatFrame frame, JobId expectedJob, byte maxRuleLevel, out byte level)
-    {
-        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out level))
-            return false;
-        if (level > maxRuleLevel)
-            level = maxRuleLevel;
-        return true;
-    }
+    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.WhiteMage, 1, 100, out level);
 }

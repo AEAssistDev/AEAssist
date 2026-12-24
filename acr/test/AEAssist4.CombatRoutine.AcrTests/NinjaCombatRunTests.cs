@@ -521,7 +521,7 @@ public sealed class NinjaCombatRunTests
             var packageType = assembly.GetTypes()
                 .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = RotationTestPackage.JobRotation(package, JobId.Ninja);
+            var info = Assert.Single(package.GetRotations());
             var rotation = package.CreateRotation(info.RotationId);
             var frozen = rotation.Freeze();
             var manifest = AcrCapabilityExporter.FromRotation(info, rotation, JobCatalog.For(JobId.Ninja));
@@ -1962,7 +1962,7 @@ public sealed class NinjaCombatRunTests
         var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
         ((ICombatRoutinePackageHost)package).Start(new ProbeHostAbilities(new StaticTimeline(schedule)));
-        var info = RotationTestPackage.JobRotation(package, JobId.Ninja);
+        var info = Assert.Single(package.GetRotations());
         return package.CreateRotation(info.RotationId).Freeze();
     }
 
@@ -2028,7 +2028,7 @@ public sealed class NinjaCombatRunTests
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
         var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = RotationTestPackage.JobRotation(package, JobId.Ninja);
+        var info = Assert.Single(package.GetRotations());
         return package.CreateRotation(info.RotationId).Freeze();
     }
 

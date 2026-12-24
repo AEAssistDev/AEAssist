@@ -36,10 +36,5 @@
   "ai.drg.debug.ready": "就绪",
   "ai.drg.debug.cd_sec": "冷却 ({0:F1}s)",
   "ai.drg.debug.inactive": "未激活",
-  "ai.drg.debug.switch_trace": "轨迹采样",
-  "ai.lnc.overlay.controls_title": "战斗控制",
-  "ai.lnc.overlay.hotkeys_title": "热键",
-  "ai.lnc.hotkey.feint": "牵制",
-  "ai.lnc.changelog.1_0_0.title": "枪术师 ACR",
-  "ai.lnc.changelog.1_0_0.body": "新增独立的枪术师循环，使用 1–30 级技能。"
+  "ai.drg.debug.switch_trace": "轨迹采样"
 }

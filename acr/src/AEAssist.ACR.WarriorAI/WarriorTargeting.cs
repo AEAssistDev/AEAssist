@@ -15,7 +15,7 @@ internal sealed class WarriorTargeting(WarriorPolicy policy, AcrTimelineView? ti
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !policy.TryLevel(frame, out var level)
+            || !WarriorPolicy.TryLevel(frame, out var level)
             || (!WarriorPolicy.HasStatus(frame, RendReadyStatus) && !WarriorPolicy.HasStatus(frame, RuinationReadyStatus)))
         {
             return default;

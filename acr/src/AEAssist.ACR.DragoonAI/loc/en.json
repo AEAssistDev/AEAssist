@@ -36,10 +36,5 @@
   "ai.drg.debug.ready": "Ready",
   "ai.drg.debug.cd_sec": "CD ({0:F1}s)",
   "ai.drg.debug.inactive": "Inactive",
-  "ai.drg.debug.switch_trace": "Trace Capture",
-  "ai.lnc.overlay.controls_title": "Combat Controls",
-  "ai.lnc.overlay.hotkeys_title": "Hotkeys",
-  "ai.lnc.hotkey.feint": "Feint",
-  "ai.lnc.changelog.1_0_0.title": "Lancer ACR",
-  "ai.lnc.changelog.1_0_0.body": "Adds a standalone Lancer rotation for levels 1–30."
+  "ai.drg.debug.switch_trace": "Trace Capture"
 }

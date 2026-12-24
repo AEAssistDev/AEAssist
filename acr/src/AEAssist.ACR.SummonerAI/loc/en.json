@@ -46,10 +46,5 @@
   "ai.smn.debug.cd_sec": "CD ({0:F1}s)",
   "ai.smn.debug.state_on": "Active",
   "ai.smn.debug.state_off": "Missing",
-  "ai.smn.debug.switch_trace": "Trace Capture",
-  "ai.acn.overlay.controls_title": "AI Controls",
-  "ai.acn.overlay.hotkeys_title": "AI Hotkeys",
-  "ai.acn.hotkey.addle": "Addle",
-  "ai.acn.changelog.1_0_0.title": "Arcanist rotation",
-  "ai.acn.changelog.1_0_0.body": "Added a level 1-30 Arcanist rotation; without a Summoner gauge it uses basic filler and skips primal/gem rules that require the job gauge."
+  "ai.smn.debug.switch_trace": "Trace Capture"
 }

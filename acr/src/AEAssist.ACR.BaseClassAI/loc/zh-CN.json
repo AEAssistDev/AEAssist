@@ -1,0 +1,7 @@
+{
+  "ai.bc.overlay.controls_title": "基础职业控制",
+  "ai.bc.overlay.hotkeys_title": "基础职业热键",
+  "ai.bc.debug.title": "基础职业调试",
+  "ai.bc.changelog.1_0_0.title": "1.0.0",
+  "ai.bc.changelog.1_0_0.body": "新增九个基础职业的独立循环。"
+}

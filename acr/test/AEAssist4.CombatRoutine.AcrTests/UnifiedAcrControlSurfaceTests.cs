@@ -205,7 +205,7 @@ public sealed class UnifiedAcrControlSurfaceTests
             var packageType = assembly.GetTypes()
                 .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = Assert.Single(package.GetRotations(), rotation => rotation.SupportedJobs.Contains(job));
+            var info = Assert.Single(package.GetRotations());
             var rotation = package.CreateRotation(info.RotationId);
             var pack = JobCatalog.For(job);
             var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);

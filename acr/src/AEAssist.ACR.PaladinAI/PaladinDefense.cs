@@ -121,15 +121,10 @@ internal static class PaladinDefense
         return target is { } ally ? IntentBuild.Ogcd(Intervention.Key, target: ActionTarget.ForObjectId(ally.ObjectId)) : null;
     }
 
-    public static MitigationAction? Mitigation(
-        ICombatFrame frame,
-        ICallbackContext context,
-        MitigationRequest request,
-        JobId expectedJob = JobId.Paladin,
-        byte maxRuleLevel = 100) =>
+    public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request) =>
         ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.PaladinPassageOfArmsStatus, PassageOfArms.Key)
             ? null
-            : PaladinPolicy.TryLevel(frame, expectedJob, maxRuleLevel, out _)
+            : TryLevel(frame, out _)
             ? TankMitigationPlanner.SelectPartyMitigation(
                 frame,
                 request,
@@ -145,12 +140,10 @@ internal static class PaladinDefense
         ICombatFrame frame,
         ICallbackContext context,
         MitigationRequest request,
-        AcrTimelineView? timeline = null,
-        JobId expectedJob = JobId.Paladin,
-        byte maxRuleLevel = 100)
+        AcrTimelineView? timeline = null)
     {
         if (ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.PaladinPassageOfArmsStatus, PassageOfArms.Key)
-            || !PaladinPolicy.TryLevel(frame, expectedJob, maxRuleLevel, out var level))
+            || !TryLevel(frame, out var level))
             return null;
 
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;

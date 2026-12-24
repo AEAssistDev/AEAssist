@@ -6,43 +6,38 @@ using AEAssist4.Jobs.WhiteMage;
 
 namespace AEAssist.ACR.WhiteMageAI;
 
-/// <summary>注册白魔法师与幻术家纯优先级循环。</summary>
+/// <summary>注册同一个适用于等级同步的白魔法师 PvE 循环。</summary>
 public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.whm");
-    private static readonly RotationId ConjurerRotationId = new("ai.cnj");
-    private const byte ConjurerMaxLevel = 30;
-    private static readonly ActionCatalog ConjurerCatalog = BuildConjurerCatalog();
     private static readonly Func<ICombatFrame, WhiteMageDebugMetrics> SampleMetrics = WhiteMageDebugPanel.Sample;
     private ICombatRoutineHostAbilities? _host;
 
     public PackageId PackageId => new("AEAssist.ACR.WhiteMageAI");
 
     public IReadOnlyList<RotationInfo> GetRotations() =>
-    [
-        new(RotationId, "White Mage", "AEAssist4", [JobId.WhiteMage],
-            MinLevel: WhiteMagePolicy.MinLevel, MaxLevel: WhiteMagePolicy.MaxLevel),
-        new(ConjurerRotationId, "Conjurer", "AEAssist4", [JobId.Conjurer],
-            MinLevel: WhiteMagePolicy.MinLevel, MaxLevel: ConjurerMaxLevel)
-    ];
+        [new(RotationId, "White Mage", "AEAssist4", [JobId.WhiteMage], MinLevel: 1, MaxLevel: 100)];
 
     public Rotation CreateRotation(RotationId rotationId)
     {
-        var isConjurer = rotationId == ConjurerRotationId;
-        if (!isConjurer && rotationId != RotationId)
+        if (rotationId != RotationId)
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
-        var expectedJob = isConjurer ? JobId.Conjurer : JobId.WhiteMage;
-        var maxRuleLevel = isConjurer ? ConjurerMaxLevel : WhiteMagePolicy.MaxLevel;
-        var policy = new WhiteMagePolicy(_host?.Services.Get<ICombatTimeline>(), expectedJob, maxRuleLevel);
+        var policy = new WhiteMagePolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new WhiteMageTargeting(policy);
         var monitor = new AcrDebugMonitor<WhiteMageDebugMetrics>(traceCapacity: 24);
         var debugPanel = new WhiteMageDebugPanel(monitor);
-        var rotation = Rotation.Create()
-            .ActionCatalog(isConjurer ? ConjurerCatalog : WhiteMageActions.Catalog)
-            .Ui(isConjurer ? ConjurerSettings.Ui : WhiteMageSettings.Ui)
+        return Rotation.Create()
+            .ActionCatalog(WhiteMageActions.Catalog)
+            .Ui(WhiteMageSettings.Ui)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
+            .Command("mit.party.temperance", WhiteMageCommands.MitPartyTemperance, WhiteMageCommands.SpecTemperance)
+            .Command("mit.party.liturgy", WhiteMageCommands.MitPartyLiturgy, WhiteMageCommands.SpecLiturgy)
+            .Command("mit.party.plenary", WhiteMageCommands.MitPartyPlenary, WhiteMageCommands.SpecPlenary)
+            .Command("mit.ally.benison", WhiteMageCommands.MitAllyBenison, WhiteMageCommands.SpecBenison)
+            .Command("mit.ally.aquaveil", WhiteMageCommands.MitAllyAquaveil, WhiteMageCommands.SpecAquaveil)
+            .Command("util.anti_kb", WhiteMageCommands.UtilAntiKb, WhiteMageCommands.SpecAntiKb)
             .Mitigation(policy.Healing.Mitigation)
             .OnEnter(_ =>
             {
@@ -54,8 +49,7 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
                 policy.ObserveFrame(frame);
                 monitor.Observe(frame, SampleMetrics);
             })
-            .Resolver(ResolverLane.Always, "white-mage-caress",
-                (frame, context) => WhiteMageHealing.FollowTemperance(frame, context, expectedJob, maxRuleLevel))
+            .Resolver(ResolverLane.Always, "white-mage-caress", WhiteMageHealing.FollowTemperance)
             .Resolver(ResolverLane.Gcd, "white-mage-gcd", (frame, context) =>
             {
                 var result = policy.Gcd(frame, context, out var ruleId);
@@ -68,44 +62,9 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
                 monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "whm-ogcd", in result);
                 return result;
             });
-
-        if (!isConjurer)
-        {
-            rotation
-                .Command("mit.party.temperance",
-                    (frame, context) => WhiteMageCommands.MitPartyTemperance(frame, context, expectedJob, maxRuleLevel),
-                    WhiteMageCommands.SpecTemperance)
-                .Command("mit.party.liturgy",
-                    (frame, context) => WhiteMageCommands.MitPartyLiturgy(frame, context, expectedJob, maxRuleLevel),
-                    WhiteMageCommands.SpecLiturgy)
-                .Command("mit.party.plenary",
-                    (frame, context) => WhiteMageCommands.MitPartyPlenary(frame, context, expectedJob, maxRuleLevel),
-                    WhiteMageCommands.SpecPlenary)
-                .Command("mit.ally.benison",
-                    (frame, context) => WhiteMageCommands.MitAllyBenison(frame, context, expectedJob, maxRuleLevel),
-                    WhiteMageCommands.SpecBenison)
-                .Command("mit.ally.aquaveil",
-                    (frame, context) => WhiteMageCommands.MitAllyAquaveil(frame, context, expectedJob, maxRuleLevel),
-                    WhiteMageCommands.SpecAquaveil)
-                .Command("util.anti_kb",
-                    (frame, context) => WhiteMageCommands.UtilAntiKb(frame, context, expectedJob, maxRuleLevel),
-                    WhiteMageCommands.SpecAntiKb);
-        }
-
-        return rotation;
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;
 
     public void Stop() => _host = null;
-
-    private static ActionCatalog BuildConjurerCatalog()
-    {
-        var allowed = WhiteMageActionTable.ForLevel(ConjurerMaxLevel)
-            .Select(static action => action.ActionId)
-            .ToHashSet();
-        return new(WhiteMageActions.Catalog.Entries
-            .Where(entry => entry.CanonicalId == 0 || allowed.Contains(entry.CanonicalId))
-            .ToArray());
-    }
 }

@@ -24,27 +24,22 @@ internal static class DragoonCommands
         "Cast Arm's Length to gain knockback immunity for 6s.",
         CommandUtilAntiKb);
 
-    public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Dragoon, byte maxRuleLevel = MaxLevel, bool allowMissingGauge = false)
+    public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!DragoonPolicy.TryState(frame, expectedJob, maxRuleLevel, allowMissingGauge, out var level, out _)
-            || level < FeintLevel)
+        if (!DragoonPolicy.TryState(frame, out var level, out _) || level < FeintLevel)
             return NamedCommandResult.Rejected;
 
         return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
     }
 
-    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Dragoon, byte maxRuleLevel = MaxLevel, bool allowMissingGauge = false)
+    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!DragoonPolicy.TryState(frame, expectedJob, maxRuleLevel, allowMissingGauge, out var level, out _)
-            || level < TrueNorthLevel)
+        if (!DragoonPolicy.TryState(frame, out var level, out _) || level < TrueNorthLevel)
             return NamedCommandResult.Rejected;
 
         return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
     }
 
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Dragoon, byte maxRuleLevel = MaxLevel) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, expectedJob, ArmsLengthLevel, maxRuleLevel);
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, JobId.Dragoon, ArmsLengthLevel, MaxLevel);
 }

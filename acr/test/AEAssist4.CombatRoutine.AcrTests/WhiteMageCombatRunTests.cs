@@ -1592,7 +1592,7 @@ public sealed class WhiteMageCombatRunTests
             var assembly = alc.ResolveManagedAssembly(new AssemblyName("WhiteMageAI"))!;
             var packageType = assembly.GetTypes().Single(t => !t.IsAbstract && typeof(IRoutinePackage).IsAssignableFrom(t));
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = RotationTestPackage.JobRotation(package, JobId.WhiteMage);
+            var info = Assert.Single(package.GetRotations());
             var frozen = package.CreateRotation(info.RotationId).Freeze();
             try
             {

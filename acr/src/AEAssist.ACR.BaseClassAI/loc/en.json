@@ -1,0 +1,7 @@
+{
+  "ai.bc.overlay.controls_title": "Base Class Controls",
+  "ai.bc.overlay.hotkeys_title": "Base Class Hotkeys",
+  "ai.bc.debug.title": "Base Class Debug",
+  "ai.bc.changelog.1_0_0.title": "1.0.0",
+  "ai.bc.changelog.1_0_0.body": "Added dedicated rotations for all nine base classes."
+}

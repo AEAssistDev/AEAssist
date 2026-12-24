@@ -64,10 +64,7 @@ internal sealed class BlackMagePolicy
     private readonly ICombatTimeline? _timelineSource;
     private readonly ICasterMoveCommitmentChannel? _commitmentChannel;
     private readonly AcrTimelineView _timeline = new();
-    private readonly BlackMageTracker _tracker;
-    private readonly JobId _expectedJob;
-    private readonly bool _allowMissingGauge;
-    private readonly byte _maxRuleLevel;
+    private readonly BlackMageTracker _tracker = new();
     private bool _hasObservedCircleOfPowerStatus;
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
@@ -83,19 +80,9 @@ internal sealed class BlackMagePolicy
     }
 
     public BlackMagePolicy(ICombatTimeline? timelineSource, ICasterMoveCommitmentChannel? commitmentChannel)
-        : this(timelineSource, commitmentChannel, JobId.BlackMage, allowMissingGauge: false, maxRuleLevel: MaxLevel)
-    {
-    }
-
-    public BlackMagePolicy(ICombatTimeline? timelineSource, ICasterMoveCommitmentChannel? commitmentChannel,
-        JobId expectedJob, bool allowMissingGauge = false, byte maxRuleLevel = MaxLevel)
     {
         _timelineSource = timelineSource;
         _commitmentChannel = commitmentChannel;
-        _expectedJob = expectedJob;
-        _allowMissingGauge = allowMissingGauge;
-        _maxRuleLevel = maxRuleLevel;
-        _tracker = new BlackMageTracker(maxRuleLevel);
     }
 
     /// <summary>暴露黑魔法师跨帧追踪器供命名命令写入零分配脚本租约。</summary>
@@ -133,7 +120,7 @@ internal sealed class BlackMagePolicy
         var inHighBuff = false;
         if (hasAttackTarget)
         {
-            var level = Math.Min(frame.Player.Level ?? 0, _maxRuleLevel);
+            var level = frame.Player.Level ?? 0;
             var timelineNowMs = _tracker.TimelineNowMs(frame);
             var inOwnBurst = (buffs & BuffLeyLines) != 0 || FrameQuery.RecentlyUsedAction(frame, Amplifier.Key, 20_000);
             long? ampCd = level >= AmplifierLevel
@@ -671,18 +658,11 @@ internal sealed class BlackMagePolicy
         SettingQuery.ReadBoolOrDefault(context, key, fallback);
 
     /// <summary>校验当前帧职业、等级与黑魔法师量谱是否可用。</summary>
-    internal bool TryState(ICombatFrame frame, out byte level, out BlackMageGauge gauge) =>
-        TryState(frame, _expectedJob, _allowMissingGauge, _maxRuleLevel, out level, out gauge);
-
-    internal static bool TryState(ICombatFrame frame, JobId expectedJob, bool allowMissingGauge, byte maxRuleLevel,
-        out byte level, out BlackMageGauge gauge)
+    internal static bool TryState(ICombatFrame frame, out byte level, out BlackMageGauge gauge)
     {
         gauge = frame.JobGauge?.BlackMage ?? default;
-        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out level))
-            return false;
-        if (level > maxRuleLevel)
-            level = maxRuleLevel;
-        return allowMissingGauge || frame.JobGauge?.BlackMage is not null;
+        return RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out level)
+            && frame.JobGauge?.BlackMage is not null;
     }
 
     /// <summary>统一检查技能就绪、AoE 禁用与原生目标准入（可选前瞻 GCD 窗）。</summary>

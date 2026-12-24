@@ -35,7 +35,7 @@ public sealed class VerifyAcrCommandTests
             Assert.Equal(0, exitCode);
             Assert.NotNull(report);
             Assert.True(report!.Passed, report.Summary);
-            var entry = Assert.Single(report.Results, result => result.RotationId == "ai.bard");
+            var entry = Assert.Single(report.Results);
             Assert.Equal("BardAI", entry.FolderName);
             Assert.Equal("ai.bard", entry.RotationId);
             Assert.True(entry.Passed);
@@ -46,7 +46,7 @@ public sealed class VerifyAcrCommandTests
             Assert.True(entry.MutationCount > 0);
             Assert.Empty(entry.Errors);
 
-            var exportedFile = Assert.IsType<string>(entry.CapabilitiesExportPath);
+            var exportedFile = Path.Combine(exportDir, "BardAI.capabilities.json");
             Assert.True(File.Exists(exportedFile));
             var manifest = CapabilitiesCommand.DeserializeManifest(File.ReadAllText(exportedFile));
             Assert.Equal("ai.bard", manifest.AcrId);

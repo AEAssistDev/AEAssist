@@ -5,8 +5,8 @@ using static AEAssist4.Jobs.Summoner.SummonerJobFacts;
 
 namespace AEAssist.ACR.SummonerAI;
 
-/// <summary>召唤师/秘术家跨帧战斗计时追踪器：维护进战状态、回退战斗起算时刻与以太超流消耗防抖序列。</summary>
-internal sealed class SummonerTracker(JobId expectedJob = JobId.Summoner, byte maxRuleLevel = MaxLevel)
+/// <summary>召唤师跨帧战斗计时追踪器：维护进战状态、回退战斗起算时刻与以太超流消耗防抖序列。</summary>
+internal sealed class SummonerTracker
 {
     private const long AetherflowPendingGraceMs = 1_500;
     private static readonly ActionCatalogKey[] AetherflowKeys = [Painflare.Key, Fester.Key];
@@ -16,8 +16,6 @@ internal sealed class SummonerTracker(JobId expectedJob = JobId.Summoner, byte m
     private int _lastAetherflowStacks;
     private long _confirmedAetherflowSequence;
     private SelfBurstCadenceTracker _burstCadence;
-    private readonly JobId _expectedJob = expectedJob;
-    private readonly byte _maxRuleLevel = maxRuleLevel;
 
     /// <summary>重置跨帧战斗计时状态。</summary>
     public void Reset()
@@ -32,10 +30,6 @@ internal sealed class SummonerTracker(JobId expectedJob = JobId.Summoner, byte m
     /// <summary>观测当前帧的进战状态、相对爆发锚点、以太超流层数变化并更新本地战斗起算时刻。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
-        if (frame.Player.JobId != _expectedJob
-            || (frame.Player.Level is { } level && level > _maxRuleLevel))
-            return;
-
         var inCombat = frame.Encounter.InCombat == true;
         if (inCombat && !_inCombat)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;

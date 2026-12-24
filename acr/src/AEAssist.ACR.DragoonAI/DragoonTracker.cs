@@ -24,8 +24,8 @@ internal readonly record struct DragoonTrackerSnapshot(
     }
 }
 
-/// <summary>龙骑士/枪术师跨帧战斗计时与自身爆发节拍追踪器：维护进战起算时刻及自身核心爆发节拍。</summary>
-internal sealed class DragoonTracker(JobId expectedJob = JobId.Dragoon, byte maxRuleLevel = MaxLevel)
+/// <summary>龙骑士跨帧战斗计时与自身爆发节拍追踪器：维护进战起算时刻及自身核心爆发节拍。</summary>
+internal sealed class DragoonTracker
 {
     private bool _hasObservedSession;
     private uint _territoryId;
@@ -75,8 +75,8 @@ internal sealed class DragoonTracker(JobId expectedJob = JobId.Dragoon, byte max
 
         if (inCombat)
         {
-            var hasLitany = RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out var level)
-                && Math.Min(level, maxRuleLevel) >= BattleLitanyLevel;
+            var hasLitany = RoutineGuard.TryActiveLevel(frame, JobId.Dragoon, MinLevel, MaxLevel, out var level)
+                && level >= BattleLitanyLevel;
             var ownBurstActive = hasLitany
                 ? DragoonPolicy.HasStatus(frame, BattleLitanyStatus)
                 : DragoonPolicy.HasStatus(frame, LanceChargeStatus);

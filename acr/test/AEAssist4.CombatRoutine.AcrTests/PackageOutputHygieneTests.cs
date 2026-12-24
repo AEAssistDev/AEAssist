@@ -36,6 +36,7 @@ public sealed class PackageOutputHygieneTests
     [InlineData("SamuraiAI")]
     [InlineData("ReaperAI")]
     [InlineData("ViperAI")]
+    [InlineData("BaseClassAI")]
     public void BuiltPackageDirectoryContainsOnlySelfContainedArtifactsAndNoForbiddenHostFiles(string folder)
     {
         var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);

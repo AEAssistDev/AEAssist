@@ -16,7 +16,7 @@ internal sealed class MonkTargeting(MonkPolicy policy)
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !policy.TryState(frame, out var level, out var gauge))
+            || !MonkPolicy.TryState(frame, out var level, out var gauge))
         {
             return default;
         }
@@ -102,9 +102,9 @@ internal sealed class MonkTargeting(MonkPolicy policy)
         return MaxHostileAoeRange;
     }
 
-    internal static bool CanAim(MonkPolicy policy, ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key)
+    internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key)
     {
-        if (!policy.TryState(frame, out var level, out _)
+        if (!MonkPolicy.TryState(frame, out var level, out _)
             || FrameQuery.Action(frame, key)?.ResolvedId is not { } id)
         {
             return false;

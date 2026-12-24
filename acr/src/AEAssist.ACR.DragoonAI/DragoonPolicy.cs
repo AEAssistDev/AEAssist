@@ -6,8 +6,8 @@ using static AEAssist4.Jobs.Dragoon.DragoonJobFacts;
 
 namespace AEAssist.ACR.DragoonAI;
 
-/// <summary>按 7.58 龙骑士/枪术师 5 段双循环、天龙眼、苍天龙血与时间轴/团辅对齐装配零分配求值上下文。</summary>
-internal sealed class DragoonPolicy
+/// <summary>按 7.58 龙骑士 5 段双循环、天龙眼、苍天龙血与时间轴/团辅对齐装配零分配求值上下文。</summary>
+internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
 {
     private const long CountdownPullLeadMs = 500;
     internal const long FightEndDumpMs = 12_000;
@@ -51,25 +51,11 @@ internal sealed class DragoonPolicy
     private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim = CanAimAdviceCandidate;
     private static readonly GcdForecastEvaluator<ForecastEvalState> ForecastEvaluator = EvaluateGcdForecast;
 
-    private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
-    private readonly DragoonTracker _tracker;
-    private readonly JobId _expectedJob;
-    private readonly bool _allowMissingGauge;
-    private readonly byte _maxRuleLevel;
+    private readonly DragoonTracker _tracker = new();
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _trashMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private GcdForecastMemo _gcdForecastMemo;
-
-    internal DragoonPolicy(ICombatTimeline? timelineSource = null, JobId expectedJob = JobId.Dragoon,
-        bool allowMissingGauge = false, byte maxRuleLevel = MaxLevel)
-    {
-        _timelineSource = timelineSource;
-        _expectedJob = expectedJob;
-        _allowMissingGauge = allowMissingGauge;
-        _maxRuleLevel = maxRuleLevel;
-        _tracker = new DragoonTracker(expectedJob, maxRuleLevel);
-    }
 
     /// <summary>重置跨帧时间轴、入战时间戳与单帧切片缓存。</summary>
     public void Reset()
@@ -84,7 +70,7 @@ internal sealed class DragoonPolicy
     /// <summary>按帧刷新时间轴并追踪入战时刻与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(_timelineSource);
+        _timeline.Refresh(timelineSource);
         _tracker.Observe(frame);
     }
 
@@ -265,7 +251,7 @@ internal sealed class DragoonPolicy
         if (TargetQuery.TryAttackTarget(frame, out var preTarget, out var preNative, RangedReach)
             && preTarget.InCombat == true)
         {
-            _timeline.Refresh(_timelineSource);
+            _timeline.Refresh(timelineSource);
             var preDist = FrameQuery.HitboxDistanceYalms(frame.Player, preTarget);
             var preHits = LineHits(frame, in preTarget, lineHits);
             var preAoe = !frame.AoeDisabled && level >= DoomSpikeLevel && preHits >= 3;
@@ -295,7 +281,7 @@ internal sealed class DragoonPolicy
 
     internal AcrTimelineView RefreshTimeline()
     {
-        _timeline.Refresh(_timelineSource);
+        _timeline.Refresh(timelineSource);
         return _timeline;
     }
 
@@ -416,7 +402,7 @@ internal sealed class DragoonPolicy
 
     internal bool IsTargetUntargetableSoon(uint dataId, long nowMs, long windowMs)
     {
-        if (_timelineSource?.Current?.Targets is not { Count: > 0 } targets)
+        if (timelineSource?.Current?.Targets is not { Count: > 0 } targets)
             return false;
 
         var checkAt = nowMs + windowMs;
@@ -442,7 +428,7 @@ internal sealed class DragoonPolicy
 
     internal bool AllTargetsUntargetableSoon(long nowMs, long windowMs)
     {
-        if (_timelineSource?.Current?.Targets is not { Count: > 0 } targets)
+        if (timelineSource?.Current?.Targets is not { Count: > 0 } targets)
             return false;
 
         var checkAt = nowMs + windowMs;
@@ -472,17 +458,11 @@ internal sealed class DragoonPolicy
         return nextIn <= maxHoldMs && (fightRemainingMs == long.MaxValue || fightRemainingMs > nextIn + 10_000);
     }
 
-    internal bool TryState(ICombatFrame frame, out byte level, out DragoonGauge gauge)
-        => TryState(frame, _expectedJob, _maxRuleLevel, _allowMissingGauge, out level, out gauge);
-
-    internal static bool TryState(ICombatFrame frame, JobId expectedJob, byte maxRuleLevel, bool allowMissingGauge,
-        out byte level, out DragoonGauge gauge)
+    internal static bool TryState(ICombatFrame frame, out byte level, out DragoonGauge gauge)
     {
         gauge = frame.JobGauge?.Dragoon ?? default;
-        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out level))
-            return false;
-        level = Math.Min(level, maxRuleLevel);
-        return allowMissingGauge || frame.JobGauge?.Dragoon is not null;
+        return RoutineGuard.TryActiveLevel(frame, JobId.Dragoon, MinLevel, MaxLevel, out level)
+            && frame.JobGauge?.Dragoon is not null;
     }
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, ulong? native = null, bool forecast = false)

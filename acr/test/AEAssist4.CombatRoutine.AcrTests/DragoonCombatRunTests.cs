@@ -350,7 +350,7 @@ public sealed class DragoonCombatRunTests
         var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(packageDir, "DragoonAI.dll"));
         var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = RotationTestPackage.JobRotation(package, JobId.Dragoon);
+        var info = Assert.Single(package.GetRotations());
         var rotation = package.CreateRotation(info.RotationId);
         var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
         var frozen = rotation.Freeze();
@@ -1844,7 +1844,7 @@ public sealed class DragoonCombatRunTests
         var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
         var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = RotationTestPackage.JobRotation(package, JobId.Dragoon);
+        var info = Assert.Single(package.GetRotations());
         return package.CreateRotation(info.RotationId).Freeze();
     }
 

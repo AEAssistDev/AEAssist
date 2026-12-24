@@ -64,9 +64,8 @@ internal static class PaladinCommands
     public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteShirkCoTank(frame, Shirk, ShirkRange, JobId.Paladin);
 
-    public static NamedCommandResult MitPartyReprisal(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Paladin, byte maxRuleLevel = 100) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Reprisal, expectedJob, maxLevel: maxRuleLevel);
+    public static NamedCommandResult MitPartyReprisal(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Reprisal, JobId.Paladin);
 
     public static NamedCommandResult MitPartyDivineVeil(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, DivineVeil, JobId.Paladin);
@@ -74,9 +73,8 @@ internal static class PaladinCommands
     public static NamedCommandResult MitPartyPassageOfArms(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, PassageOfArms, JobId.Paladin);
 
-    public static NamedCommandResult MitSelfRampart(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Paladin, byte maxRuleLevel = 100) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Rampart, expectedJob, maxLevel: maxRuleLevel);
+    public static NamedCommandResult MitSelfRampart(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Rampart, JobId.Paladin);
 
     public static NamedCommandResult MitSelfSentinel(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, Sentinel, JobId.Paladin);
@@ -99,7 +97,6 @@ internal static class PaladinCommands
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, ArmsLength, JobId.Paladin);
 
-    public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Paladin, byte maxRuleLevel = 100) =>
-        AcrCommonCommands.ExecuteInterrupt(frame, Interject, MeleeRange, expectedJob, maxLevel: maxRuleLevel);
+    public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteInterrupt(frame, Interject, MeleeRange, JobId.Paladin);
 }

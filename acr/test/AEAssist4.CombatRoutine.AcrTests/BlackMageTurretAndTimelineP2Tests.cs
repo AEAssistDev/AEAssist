@@ -768,7 +768,7 @@ public sealed class BlackMageTurretAndTimelineP2Tests
         {
             var entryType = _asm.GetType("AEAssist.ACR.BlackMageAI.BlackMagePackageEntry", throwOnError: true)!;
             var pkg = (IRoutinePackage)Activator.CreateInstance(entryType)!;
-            var info = RotationTestPackage.JobRotation(pkg, JobId.BlackMage);
+            var info = Assert.Single(pkg.GetRotations());
             return pkg.CreateRotation(info.RotationId).Freeze();
         }
 

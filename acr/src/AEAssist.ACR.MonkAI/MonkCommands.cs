@@ -28,10 +28,10 @@ internal static class MonkCommands
         "Request Arm's Length knockback immunity.",
         "util.anti_kb");
 
-    public static NamedCommandResult MitPartyFeint(ICombatFrame frame, JobId expectedJob = JobId.Monk, byte maxRuleLevel = MaxLevel)
+    public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!RoutineGuard.TryActiveLevel(frame, expectedJob, MinLevel, MaxLevel, out var level)
-            || Math.Min(level, maxRuleLevel) < FeintLevel)
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
+            || level < FeintLevel)
         {
             return NamedCommandResult.Rejected;
         }

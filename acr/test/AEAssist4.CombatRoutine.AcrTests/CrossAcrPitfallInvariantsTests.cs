@@ -69,7 +69,7 @@ public sealed class CrossAcrPitfallInvariantsTests
     {
         var acrRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR");
         var folders = Directory.GetDirectories(acrRoot);
-        Assert.Equal(23, folders.Length);
+        Assert.Equal(24, folders.Length);
 
         foreach (var folderPath in folders)
         {
@@ -526,7 +526,7 @@ public sealed class CrossAcrPitfallInvariantsTests
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
         var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-        var info = RotationTestPackage.JobRotation(package, folder);
+        var info = package.GetRotations()[0];
         var frozen = package.CreateRotation(info.RotationId).Freeze();
         factStore = new RotationFactStore(frozen.Facts, new TimelineInterpreter());
         return frozen;

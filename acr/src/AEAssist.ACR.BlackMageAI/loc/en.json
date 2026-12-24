@@ -40,10 +40,5 @@
   "ai.blm.debug.cd_sec": "CD ({0:F1}s)",
   "ai.blm.debug.state_on": "On",
   "ai.blm.debug.state_off": "Off",
-  "ai.blm.debug.switch_trace": "Trace Capture",
-  "ai.thm.overlay.controls_title": "AI Controls",
-  "ai.thm.overlay.hotkeys_title": "AI Hotkeys",
-  "ai.thm.hotkey.addle": "Addle",
-  "ai.thm.changelog.1_0_0.title": "Thaumaturge Level 1-30 Rotation",
-  "ai.thm.changelog.1_0_0.body": "Added a dedicated Thaumaturge rotation reusing the Black Mage low-level rules with level-capped actions and no job gauge; only the Addle command and hotkey available below level 30 are registered."
+  "ai.blm.debug.switch_trace": "Trace Capture"
 }

@@ -44,15 +44,11 @@ public sealed class ProductionAcceptanceTests
     // 全职业生产包（诗人/机工/白魔/战士）可回收 ALC 装载、运行、热重载与卸载回收防泄漏门禁。
     [Theory]
     [InlineData("BardAI", "AEAssist.ACR.BardAI", "ai.bard", JobId.Bard)]
-    [InlineData("BardAI", "AEAssist.ACR.BardAI", "ai.arc", JobId.Archer)]
     [InlineData("PictomancerAI", "AEAssist.ACR.PictomancerAI", "ai.pct", JobId.Pictomancer)]
     [InlineData("MachinistAI", "AEAssist.ACR.MachinistAI", "ai.mch", JobId.Machinist)]
     [InlineData("WhiteMageAI", "AEAssist.ACR.WhiteMageAI", "ai.whm", JobId.WhiteMage)]
-    [InlineData("WhiteMageAI", "AEAssist.ACR.WhiteMageAI", "ai.cnj", JobId.Conjurer)]
     [InlineData("WarriorAI", "AEAssist.ACR.WarriorAI", "ai.war", JobId.Warrior)]
-    [InlineData("WarriorAI", "AEAssist.ACR.WarriorAI", "ai.mrd", JobId.Marauder)]
     [InlineData("PaladinAI", "AEAssist.ACR.PaladinAI", "ai.pld", JobId.Paladin)]
-    [InlineData("PaladinAI", "AEAssist.ACR.PaladinAI", "ai.gla", JobId.Gladiator)]
     [InlineData("DarkKnightAI", "AEAssist.ACR.DarkKnightAI", "ai.drk", JobId.DarkKnight)]
     [InlineData("GunbreakerAI", "AEAssist.ACR.GunbreakerAI", "ai.gnb", JobId.Gunbreaker)]
     [InlineData("ScholarAI", "AEAssist.ACR.ScholarAI", "ai.sch", JobId.Scholar)]
@@ -60,21 +56,25 @@ public sealed class ProductionAcceptanceTests
     [InlineData("SageAI", "AEAssist.ACR.SageAI", "ai.sge", JobId.Sage)]
     [InlineData("DancerAI", "AEAssist.ACR.DancerAI", "ai.dnc", JobId.Dancer)]
     [InlineData("BlackMageAI", "AEAssist.ACR.BlackMageAI", "ai.blm", JobId.BlackMage)]
-    [InlineData("BlackMageAI", "AEAssist.ACR.BlackMageAI", "ai.thm", JobId.Thaumaturge)]
     [InlineData("SummonerAI", "AEAssist.ACR.SummonerAI", "ai.smn", JobId.Summoner)]
-    [InlineData("SummonerAI", "AEAssist.ACR.SummonerAI", "ai.acn", JobId.Arcanist)]
     [InlineData("RedMageAI", "AEAssist.ACR.RedMageAI", "ai.rdm", JobId.RedMage)]
     [InlineData("BlueMageAI", "AEAssist.ACR.BlueMageAI", "ai.blu", JobId.BlueMage)]
     [InlineData("BeastmasterAI", "AEAssist.ACR.BeastmasterAI", "ai.bst", JobId.Beastmaster)]
     [InlineData("MonkAI", "AEAssist.ACR.MonkAI", "ai.mnk", JobId.Monk)]
-    [InlineData("MonkAI", "AEAssist.ACR.MonkAI", "ai.pgl", JobId.Pugilist)]
     [InlineData("DragoonAI", "AEAssist.ACR.DragoonAI", "ai.drg", JobId.Dragoon)]
-    [InlineData("DragoonAI", "AEAssist.ACR.DragoonAI", "ai.lnc", JobId.Lancer)]
     [InlineData("NinjaAI", "AEAssist.ACR.NinjaAI", "ai.nin", JobId.Ninja)]
-    [InlineData("NinjaAI", "AEAssist.ACR.NinjaAI", "ai.rog", JobId.Rogue)]
     [InlineData("SamuraiAI", "AEAssist.ACR.SamuraiAI", "ai.sam", JobId.Samurai)]
     [InlineData("ReaperAI", "AEAssist.ACR.ReaperAI", "ai.rpr", JobId.Reaper)]
     [InlineData("ViperAI", "AEAssist.ACR.ViperAI", "ai.vpr", JobId.Viper)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.gla", JobId.Gladiator)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.pgl", JobId.Pugilist)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.mrd", JobId.Marauder)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.lnc", JobId.Lancer)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.arc", JobId.Archer)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.cnj", JobId.Conjurer)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.thm", JobId.Thaumaturge)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.acn", JobId.Arcanist)]
+    [InlineData("BaseClassAI", "AEAssist.ACR.BaseClassAI", "ai.rog", JobId.Rogue)]
     public void EveryProductionPackageRunsThroughCoordinatorReloadsAndCollectsAfterClose(
         string folder,
         string expectedPackageId,
@@ -167,8 +167,7 @@ public sealed class ProductionAcceptanceTests
         using var fixture = new RotationManagerFixture { IsLoggedIn = loggedIn, CurrentJob = null };
         fixture.InstallPackage("first");
         fixture.Manager.ReloadAll();
-        var key = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            rotation => rotation.SupportedJobs.Contains(JobId.Bard)).Key;
+        var key = Assert.Single(fixture.Manager.Snapshot.LoadedRotations).Key;
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
         Assert.Null(fixture.Ui.Current);
         Assert.False(fixture.Manager.SelectRotationByKey(key));
@@ -182,8 +181,7 @@ public sealed class ProductionAcceptanceTests
         fixture.IsLoggedIn = true;
         fixture.CurrentJob = JobId.Bard;
         fixture.Manager.ProcessFrameRequests();
-        var rotation = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            item => item.SupportedJobs.Contains(JobId.Bard));
+        var rotation = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
         Assert.Same(rotation, fixture.Manager.Snapshot.CurrentRotation);
         Assert.NotNull(fixture.Ui.Current);
         Assert.Same(rotation.Ui, fixture.Ui.Current);
@@ -210,19 +208,17 @@ public sealed class ProductionAcceptanceTests
         fixture.Manager.ReloadAll();
         // 恢复/回退只在支持当前职业的候选里挑：WAR 与 BRD 包不匹配 → 不激活任何 rotation（包照常加载）。
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
-        Assert.Equal(2, fixture.Manager.Snapshot.LoadedRotations.Count);
+        Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
 
         fixture.CurrentJob = JobId.Bard;
-        var bardRotation = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            rotation => rotation.SupportedJobs.Contains(JobId.Bard));
-        Assert.True(fixture.Manager.SelectRotationByKey(bardRotation.Key));
+        Assert.True(fixture.Manager.SelectRotationByKey(fixture.Manager.Snapshot.LoadedRotations[0].Key));
         Assert.NotNull(fixture.Manager.Snapshot.CurrentRotation);
 
         // 职业已知且不匹配时：tick 观察先退出当前 rotation，随后的显式选择被拒绝。
         fixture.CurrentJob = JobId.Warrior;
         fixture.Manager.ProcessFrameRequests();
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
-        Assert.False(fixture.Manager.SelectRotationByKey(bardRotation.Key));
+        Assert.False(fixture.Manager.SelectRotationByKey(fixture.Manager.Snapshot.LoadedRotations[0].Key));
     }
 
     [Theory]
@@ -603,8 +599,7 @@ public sealed class ProductionAcceptanceTests
         fixture.InstallPackage("ai");
         fixture.Manager.ReloadAll();
 
-        var rotation = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            item => item.FolderName == "ai" && item.Identity.RotationId.Value == "ai.bard");
+        var rotation = Assert.Single(fixture.Manager.Snapshot.LoadedRotations, item => item.FolderName == "ai");
         var assembly = Assert.Single(fixture.CaptureLoadContext(rotation.SessionKey).Assemblies, item => item.GetName().Name == "BardAI");
 
         // 包入口对未知 rotationId 直接 throw；借它取一个来自包程序集的栈帧。
@@ -657,10 +652,8 @@ public sealed class ProductionAcceptanceTests
         fixture.InstallPackage("replace");
         fixture.InstallPackage("delete");
         fixture.Manager.ReloadAll();
-        var replace = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            item => item.FolderName == "replace" && item.Identity.RotationId.Value == "ai.bard");
-        var delete = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            item => item.FolderName == "delete" && item.Identity.RotationId.Value == "ai.bard");
+        var replace = Assert.Single(fixture.Manager.Snapshot.LoadedRotations, item => item.FolderName == "replace");
+        var delete = Assert.Single(fixture.Manager.Snapshot.LoadedRotations, item => item.FolderName == "delete");
         var replacedContext = fixture.CaptureContext(replace.SessionKey);
         var deletedContext = fixture.CaptureContext(delete.SessionKey);
         replace = null!;
@@ -741,8 +734,7 @@ public sealed class ProductionAcceptanceTests
         localization.RegisterTranslations(OtherBrokenPackage, typeof(ProductionAcceptanceTests).Assembly);
         fixture.InstallPackage("ai");
         fixture.Manager.ReloadAll();
-        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            rotation => rotation.SupportedJobs.Contains(JobId.Bard));
+        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
         var context = fixture.CaptureLoadContext(loaded.SessionKey);
         var unloading = false;
         context.Unloading += _ => unloading = true;
@@ -762,8 +754,7 @@ public sealed class ProductionAcceptanceTests
         using var fixture = new RotationManagerFixture(localization);
         fixture.InstallPackage("ai");
         fixture.Manager.ReloadAll();
-        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            rotation => rotation.SupportedJobs.Contains(JobId.Bard));
+        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
         var context = fixture.CaptureLoadContext(loaded.SessionKey);
         var unloading = false;
         context.Unloading += _ => unloading = true;
@@ -834,7 +825,8 @@ public sealed class ProductionAcceptanceTests
         fixture.InstallPackage(PackageFor(folder), folder);
         fixture.Manager.ReloadAll();
 
-        var initial = Assert.Single(fixture.Manager.Snapshot.LoadedRotations, rotation => rotation.SupportedJobs.Contains(job));
+        var initial = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
+            rotation => rotation.Identity.RotationId == new RotationId(expectedRotationId));
         Assert.Equal(new PackageId(expectedPackageId), initial.Identity.PackageId);
         Assert.Equal(new RotationId(expectedRotationId), initial.Identity.RotationId);
         Assert.Equal(initial.Rotation.Name, initial.DisplayName);
@@ -888,6 +880,7 @@ public sealed class ProductionAcceptanceTests
     private static PackageSessionTests.TestPackage PackageFor(string folder) => folder switch
     {
         "BardAI" => PackageSessionTests.TestPackage.FromAi(),
+        "BaseClassAI" => PackageSessionTests.TestPackage.FromBaseClass(),
         "PictomancerAI" => PackageSessionTests.TestPackage.FromPictomancer(),
         "MachinistAI" => PackageSessionTests.TestPackage.FromMachinist(),
         "WhiteMageAI" => PackageSessionTests.TestPackage.FromWhiteMage(),
@@ -919,8 +912,7 @@ public sealed class ProductionAcceptanceTests
         using var fixture = new ProductionPackageFixture();
         fixture.InstallPackage();
         fixture.Manager.ReloadAll();
-        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            rotation => rotation.SupportedJobs.Contains(JobId.Bard));
+        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
         Assert.Equal(new PackageId("AEAssist.ACR.BardAI"), loaded.Identity.PackageId);
         Assert.Equal(new RotationId("ai.bard"), loaded.Identity.RotationId);
         Assert.True(fixture.Manager.SelectRotationByKey(loaded.Key));
@@ -1047,8 +1039,7 @@ public sealed class ProductionAcceptanceTests
     private static void SelectPackage(ProductionPackageFixture fixture)
     {
         fixture.Manager.ReloadAll();
-        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            rotation => rotation.SupportedJobs.Contains(JobId.Bard));
+        var loaded = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
         Assert.True(fixture.Manager.SelectRotationByKey(loaded.Key));
     }
 
@@ -1376,8 +1367,7 @@ public sealed class ProductionAcceptanceTests
         Assert.Empty(settings.SelectedRotationKeysByJob);
         Assert.Equal(0, fixture.Plugin.SaveCount);
 
-        var official = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            r => r.FolderName == "BardAI" && r.Identity.RotationId.Value == "ai.bard");
+        var official = Assert.Single(fixture.Manager.Snapshot.LoadedRotations, r => r.FolderName == "BardAI");
         Assert.True(fixture.Manager.SelectRotationByKey(official.Key));
         fixture.Manager.ReloadAll();
         Assert.Equal(official.Key, fixture.Manager.Snapshot.CurrentRotation?.Key);
@@ -1396,8 +1386,7 @@ public sealed class ProductionAcceptanceTests
         fixture.InstallLifecycleFaultPackage("Lifecycle");
         fixture.Manager.ReloadAll();
         var fallback = Assert.IsType<LoadedRotation>(fixture.Manager.Snapshot.CurrentRotation);
-        var preferred = Assert.Single(fixture.Manager.Snapshot.LoadedRotations,
-            rotation => rotation.FolderName == "Lifecycle");
+        var preferred = Assert.Single(fixture.Manager.Snapshot.LoadedRotations, rotation => rotation.Key != fallback.Key);
         Assert.True(fixture.Manager.SelectRotationByKey(preferred.Key));
         var saveCount = fixture.Plugin.SaveCount;
 

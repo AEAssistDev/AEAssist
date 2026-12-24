@@ -6,36 +6,18 @@ using AEAssist4.Jobs.Ninja;
 
 namespace AEAssist.ACR.NinjaAI;
 
-/// <summary>注册覆盖 1–100 级国服 PvE 的忍者循环包，并提供 1–30 级双剑士 rotation。</summary>
+/// <summary>注册覆盖 1–100 级国服 PvE 的忍者循环包。</summary>
 public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.nin");
-    private static readonly RotationId RogueRotationId = new("ai.rog");
-    private const byte RogueMaxLevel = 30;
-    private static readonly ActionCatalog RogueCatalog = BuildRogueCatalog();
     private readonly AcrTimelineView _timeline = new();
     private ICombatRoutineHostAbilities? _host;
     private ICombatTimeline? _timelineSource;
 
-    private static ActionCatalog BuildRogueCatalog()
-    {
-        var allowed = NinjaActionTable.ForLevel(RogueMaxLevel)
-            .Select(static action => action.ActionId)
-            .ToHashSet();
-        return new(NinjaActions.Catalog.Entries
-            .Where(entry => allowed.Contains(entry.CanonicalId))
-            .ToArray());
-    }
-
     public PackageId PackageId => new("AEAssist.ACR.NinjaAI");
 
     public IReadOnlyList<RotationInfo> GetRotations() =>
-    [
-        new(RotationId, "Ninja", "AEAssist4", [JobId.Ninja],
-            MinLevel: NinjaJobFacts.MinLevel, MaxLevel: NinjaJobFacts.MaxLevel),
-        new(RogueRotationId, "Rogue", "AEAssist4", [JobId.Rogue],
-            MinLevel: NinjaJobFacts.MinLevel, MaxLevel: RogueMaxLevel)
-    ];
+        [new(RotationId, "Ninja", "AEAssist4", [JobId.Ninja], MinLevel: NinjaJobFacts.MinLevel, MaxLevel: NinjaJobFacts.MaxLevel)];
 
     public void Start(ICombatRoutineHostAbilities host)
     {
@@ -53,16 +35,13 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
 
     public Rotation CreateRotation(RotationId rotationId)
     {
-        var isRogue = rotationId == RogueRotationId;
-        if (!isRogue && rotationId != RotationId)
+        if (rotationId != RotationId)
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
-        var expectedJob = isRogue ? JobId.Rogue : JobId.Ninja;
-        var maxRuleLevel = isRogue ? RogueMaxLevel : NinjaJobFacts.MaxLevel;
-        var policy = new NinjaPolicy(expectedJob, maxRuleLevel);
-        var commands = new NinjaCommands(expectedJob, maxRuleLevel);
+        var policy = new NinjaPolicy();
+        var commands = new NinjaCommands();
         policy.AttachCommands(commands);
         var debugMonitor = new AcrDebugMonitor<NinjaDebugMetrics>();
         var debugPanel = new NinjaDebugPanel(debugMonitor);
@@ -70,15 +49,18 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
         var motionObserved = false;
         var targeting = new NinjaTargeting(policy, _timeline, () => motionObserved ? motion : null);
 
-        var rotation = Rotation.Create()
-            .ActionCatalog(isRogue ? RogueCatalog : NinjaActions.Catalog)
-            .Ui(isRogue ? RogueSettings.Ui : NinjaSettings.Ui)
+        return Rotation.Create()
+            .ActionCatalog(NinjaActions.Catalog)
+            .Ui(NinjaSettings.Ui)
             .StandalonePanels(debugPanel)
             .AoeTargeting(targeting.Select)
+            .ManagesAutoTrueNorth()
             .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))
             .Command(NinjaCommands.CommandFeint, commands.MitPartyFeint, NinjaCommands.SpecFeint)
-            .Mitigation((frame, context, request) =>
-                NinjaMitigation.Select(frame, context, request, expectedJob, maxRuleLevel))
+            .Command(NinjaCommands.CommandShadeShift, commands.MitSelfShadeShift, NinjaCommands.SpecShadeShift)
+            .Command(NinjaCommands.CommandTrueNorth, commands.UtilTrueNorth, NinjaCommands.SpecTrueNorth)
+            .Command(NinjaCommands.CommandAntiKb, commands.UtilAntiKb, NinjaCommands.SpecAntiKb)
+            .Mitigation(NinjaMitigation.Select)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
@@ -117,11 +99,5 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
                 debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "nin-ogcd", in result);
                 return result;
             });
-
-        return isRogue ? rotation : rotation
-            .ManagesAutoTrueNorth()
-            .Command(NinjaCommands.CommandShadeShift, commands.MitSelfShadeShift, NinjaCommands.SpecShadeShift)
-            .Command(NinjaCommands.CommandTrueNorth, commands.UtilTrueNorth, NinjaCommands.SpecTrueNorth)
-            .Command(NinjaCommands.CommandAntiKb, commands.UtilAntiKb, NinjaCommands.SpecAntiKb);
     }
 }

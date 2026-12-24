@@ -15,7 +15,7 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !policy.TryState(frame, out var level, out _))
+            || !SummonerPolicy.TryState(frame, out var level, out _))
             return default;
 
         var actions = SummonerActionTable.ForLevel(level);

@@ -56,16 +56,14 @@ internal static class WarriorCommands
     public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteShirkCoTank(frame, Shirk, ShirkRange, JobId.Warrior);
 
-    public static NamedCommandResult MitPartyReprisal(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Warrior, byte maxRuleLevel = 100) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Reprisal, expectedJob, maxLevel: maxRuleLevel);
+    public static NamedCommandResult MitPartyReprisal(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Reprisal, JobId.Warrior);
 
     public static NamedCommandResult MitPartyShakeItOff(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, Shake, JobId.Warrior);
 
-    public static NamedCommandResult MitSelfRampart(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Warrior, byte maxRuleLevel = 100) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, Rampart, expectedJob, maxLevel: maxRuleLevel);
+    public static NamedCommandResult MitSelfRampart(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Rampart, JobId.Warrior);
 
     public static NamedCommandResult MitSelfVengeance(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, Vengeance, JobId.Warrior);
@@ -85,7 +83,6 @@ internal static class WarriorCommands
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, ArmsLength, JobId.Warrior);
 
-    public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context,
-        JobId expectedJob = JobId.Warrior, byte maxRuleLevel = 100) =>
-        AcrCommonCommands.ExecuteInterrupt(frame, Interject, MeleeRange, expectedJob, maxLevel: maxRuleLevel);
+    public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteInterrupt(frame, Interject, MeleeRange, JobId.Warrior);
 }

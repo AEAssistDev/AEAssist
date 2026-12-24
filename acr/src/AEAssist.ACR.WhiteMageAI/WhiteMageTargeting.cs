@@ -14,7 +14,7 @@ internal sealed class WhiteMageTargeting(WhiteMagePolicy policy)
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
-            || !policy.TryLevel(frame, out var level)
+            || !WhiteMagePolicy.TryLevel(frame, out var level)
             || !((level >= BloodLilyLevel && frame.JobGauge?.WhiteMage?.BloodLily >= LilyCap)
                 || (level >= SacredSightLevel && WhiteMagePolicy.HasStatus(frame, frame.Player.ObjectId, SacredSightStatus))))
         {

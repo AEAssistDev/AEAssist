@@ -114,10 +114,5 @@
   "ai.bard.debug.hold_apex": "留绝峰",
   "ai.bard.debug.state_on": "开",
   "ai.bard.debug.state_off": "关",
-  "ai.bard.debug.switch_trace": "轨迹采样",
-  "ai.arc.overlay.controls_title": "AI 控制",
-  "ai.arc.overlay.hotkeys_title": "AI 热键",
-  "ai.arc.hotkey.interrupt": "打断",
-  "ai.arc.changelog.1_0_0.title": "新增弓箭手循环",
-  "ai.arc.changelog.1_0_0.body": "新增 1–30 级弓箭手循环；无量谱、无战歌时使用低等级回退链。"
+  "ai.bard.debug.switch_trace": "轨迹采样"
 }

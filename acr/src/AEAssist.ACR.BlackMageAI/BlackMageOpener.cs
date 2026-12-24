@@ -11,15 +11,14 @@ internal static class BlackMageOpener
     private const string PrecastPull = "01.fire-iii";
     private const int PullLeadMs = 3600;
 
-    public static PlanDefinition Build(JobId expectedJob = JobId.BlackMage, byte maxRuleLevel = MaxLevel) =>
-        PlanDefinition.Create(
+    public static PlanDefinition Build() => PlanDefinition.Create(
             "blackmage-countdown", PlanKind.Opener, PlanActivationPolicy.Countdown)
         .WithSteps([new(PrecastPull, CountdownOffsetMs: PullLeadMs)])
-        .WithCallback((frame, context) => Advance(frame, context, expectedJob, maxRuleLevel));
+        .WithCallback(Advance);
 
-    private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context, JobId expectedJob, byte maxRuleLevel)
+    private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
     {
-        if (!BlackMagePolicy.TryState(frame, expectedJob, false, maxRuleLevel, out var level, out _)
+        if (!BlackMagePolicy.TryState(frame, out var level, out _)
             || frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
             return PlanStepResult.Complete;
 

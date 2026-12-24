@@ -46,10 +46,5 @@
   "ai.smn.debug.cd_sec": "冷却 ({0:F1}s)",
   "ai.smn.debug.state_on": "同行",
   "ai.smn.debug.state_off": "未召唤",
-  "ai.smn.debug.switch_trace": "轨迹采样",
-  "ai.acn.overlay.controls_title": "AI 控制",
-  "ai.acn.overlay.hotkeys_title": "AI 热键",
-  "ai.acn.hotkey.addle": "昏乱",
-  "ai.acn.changelog.1_0_0.title": "新增秘术家循环",
-  "ai.acn.changelog.1_0_0.body": "新增 1–30 级秘术家循环；无量谱时使用基础填充并跳过需要召唤师量谱的蛮神与宝石规则。"
+  "ai.smn.debug.switch_trace": "轨迹采样"
 }

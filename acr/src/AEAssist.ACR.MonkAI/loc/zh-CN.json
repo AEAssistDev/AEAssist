@@ -1,9 +1,4 @@
 {
-  "ai.pgl.overlay.controls_title": "战斗控制",
-  "ai.pgl.overlay.hotkeys_title": "热键",
-  "ai.pgl.hotkey.feint": "牵制",
-  "ai.pgl.changelog.1_0_0.title": "格斗家 ACR",
-  "ai.pgl.changelog.1_0_0.body": "新增独立的格斗家循环，使用 1–30 级技能。",
   "ai.mnk.section.combat": "战斗控制",
   "ai.mnk.overlay.controls_title": "AI 控制",
   "ai.mnk.overlay.hotkeys_title": "AI 热键",
