@@ -283,3 +283,109 @@ test('createGitHubClient sends expected REST requests and throws on non-2xx resp
   })
   await assert.rejects(() => failingClient.addAssignees(180, ['alice']), /HTTP 422/)
 })
+
+test('handleIssueCommentEvent syncs in-progress label on assign and unassign', async () => {
+  function makeLabelAwareClient({ initialAssignees = [], initialLabels = [], timeline = [] } = {}) {
+    let currentAssignees = [...initialAssignees]
+    let currentLabels = [...initialLabels]
+    const labelStore = new Set(['in-progress'])
+    const calls = []
+    return {
+      calls,
+      getLabels: () => currentLabels,
+      async getIssue(issueNumber) {
+        calls.push({ op: 'getIssue', issueNumber })
+        return {
+          number: issueNumber,
+          state: 'open',
+          assignees: currentAssignees.map(login => ({ login })),
+          labels: currentLabels.map(name => ({ name })),
+        }
+      },
+      async addAssignees(issueNumber, assignees) {
+        calls.push({ op: 'addAssignees', issueNumber, assignees })
+        currentAssignees = [...new Set([...currentAssignees, ...assignees])]
+        return { assignees: currentAssignees.map(login => ({ login })) }
+      },
+      async removeAssignees(issueNumber, assignees) {
+        calls.push({ op: 'removeAssignees', issueNumber, assignees })
+        const drop = new Set(assignees.map(a => a.toLowerCase()))
+        currentAssignees = currentAssignees.filter(l => !drop.has(l.toLowerCase()))
+        return { assignees: currentAssignees.map(login => ({ login })) }
+      },
+      async listIssueTimeline() {
+        calls.push({ op: 'listIssueTimeline' })
+        return timeline
+      },
+      async getLabel(name) {
+        return labelStore.has(name.toLowerCase()) ? { name } : null
+      },
+      async createLabel(def) {
+        labelStore.add(def.name.toLowerCase())
+        return def
+      },
+      async addLabels(issueNumber, labels) {
+        calls.push({ op: 'addLabels', issueNumber, labels })
+        currentLabels = [...new Set([...currentLabels, ...labels])]
+        return currentLabels.map(name => ({ name }))
+      },
+      async removeLabel(issueNumber, labelName) {
+        calls.push({ op: 'removeLabel', issueNumber, labelName })
+        currentLabels = currentLabels.filter(n => n !== labelName)
+        return currentLabels.map(name => ({ name }))
+      },
+      async createComment() { return { id: 1 } },
+      async createCommentReaction() { return { id: 2 } },
+    }
+  }
+
+  // /assign adds in-progress
+  const assignClient = makeLabelAwareClient()
+  await handleIssueCommentEvent(
+    makePayload({ actor: 'alice', body: '/assign' }),
+    assignClient,
+    makeLogger(),
+    { repoFullName: 'AEAssistDev/AEAssist' },
+  )
+  assert.deepEqual(assignClient.getLabels(), ['in-progress'])
+
+  // /unassign with no open PR removes in-progress
+  const unassignEmptyClient = makeLabelAwareClient({
+    initialAssignees: ['alice'],
+    initialLabels: ['in-progress'],
+    timeline: [],
+  })
+  await handleIssueCommentEvent(
+    makePayload({ actor: 'alice', body: '/unassign' }),
+    unassignEmptyClient,
+    makeLogger(),
+    { repoFullName: 'AEAssistDev/AEAssist' },
+  )
+  assert.deepEqual(unassignEmptyClient.getLabels(), [])
+
+  // /unassign with an open linked PR keeps in-progress and adds pr-open
+  const unassignWithPrClient = makeLabelAwareClient({
+    initialAssignees: ['alice'],
+    initialLabels: ['in-progress'],
+    timeline: [{
+      event: 'cross-referenced',
+      source: {
+        issue: {
+          number: 99,
+          state: 'open',
+          draft: false,
+          body: 'Closes #42',
+          pull_request: { url: 'https://api.github.com/repos/AEAssistDev/AEAssist/pulls/99' },
+          repository: { full_name: 'AEAssistDev/AEAssist' },
+        },
+      },
+    }],
+  })
+  await handleIssueCommentEvent(
+    makePayload({ actor: 'alice', body: '/unassign' }),
+    unassignWithPrClient,
+    makeLogger(),
+    { repoFullName: 'AEAssistDev/AEAssist' },
+  )
+  assert.deepEqual(unassignWithPrClient.getLabels(), ['in-progress', 'pr-open'])
+})
