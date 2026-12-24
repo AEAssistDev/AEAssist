@@ -879,6 +879,102 @@ public sealed class RedMageCombatRunTests
     }
 
     [Fact]
+    public void HoldComboOutOfRangeRespectsAoeDisabledAndForecastWindow()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var holdCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["hold-combo-out-of-range"] = SettingValue.FromBool(true)
+        });
+        var gcd = frozen.ResolverHandlers["Gcd:redmage-gcd"];
+
+        // 1. 禁用 AoE 时魔划圆斩下一段本就不能释放，不得超距空转等待。
+        var aoeOffFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(30, 30, 1),
+            inCombat: true, targetDistance: 12f, combo: new ComboSnapshot(EnchantedMoulinetId, 20_000)) with
+        {
+            AoeDisabled = true
+        };
+        frozen.Update?.Invoke(aoeOffFrame, lifecycleCtx);
+        var aoeOffDecision = gcd(aoeOffFrame, holdCtx);
+        Assert.Equal(ResolverOutcome.Execute, aoeOffDecision.Outcome);
+        Assert.Equal("jolt-iii", aoeOffDecision.Intent.ActionKey.Value);
+
+        // 2. GCD 冷却中（IsUsable/IsOffCooldown 均为 false）的受限前瞻同样保持超距等待，不会预测出被禁止的 AoE 魔法。
+        var enemies = new EntitySnapshot[]
+        {
+            new(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 12f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null),
+            new(Dummy + 1, 2, CombatEntityCategory.Hostile, new Vector3(1f, 0, 12.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null),
+            new(Dummy + 2, 3, CombatEntityCategory.Hostile, new Vector3(-1f, 0, 12.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null)
+        };
+        var forecastFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(40, 40, 1),
+            inCombat: true, targetDistance: 12f, combo: new ComboSnapshot(EnchantedRiposteId, 20_000),
+            canSubmitGcd: false, entities: enemies,
+            actionOverride: s => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_200 });
+        frozen.Update?.Invoke(forecastFrame, lifecycleCtx);
+        var candidates = new AoeTargetCandidate[]
+        {
+            new(enemies[0], 10),
+            new(enemies[1], 9),
+            new(enemies[2], 8)
+        };
+        var targetCtx = new AoeTargetingContext(
+            candidates,
+            enemies,
+            ReadOnlyMemory<EntitySnapshot>.Empty,
+            Dummy);
+        var selector = Assert.IsType<AoeTargetingCallback>(frozen.AoeTargeting);
+        Assert.False(selector(forecastFrame, holdCtx, targetCtx).IsValid);
+
+        // 3. 关闭开关时同一帧仍会给出 AoE 建议，确认上面确实由等待逻辑拦截。
+        Assert.True(selector(forecastFrame, new ResolverContext(1, default), targetCtx).IsValid);
+    }
+
+    [Fact]
+    public void HoldComboOutOfRangeDoesNotBurnAccelerationWhileMoving()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var holdCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["hold-combo-out-of-range"] = SettingValue.FromBool(true)
+        });
+
+        static ActionStateSnapshot DisableCompetingOgcds(ActionStateSnapshot s) => s.ActionKey.Value switch
+        {
+            "fleche" or "contre-sixte" or "embolden" or "manafication" or "engagement" or "displacement" or "corps-a-corps"
+                => s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 },
+            "acceleration" => s with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 30_000 },
+            _ => s
+        };
+
+        // 1. GCD 冷却中的 oGCD 插槽：移动靠近目标且超距等待时不交促进。
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(40, 40, 1),
+            inCombat: true, targetDistance: 12f, moving: true, combo: new ComboSnapshot(EnchantedRiposteId, 20_000),
+            canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => s.ActionKey.Value == "enchanted-zwerchhau"
+                ? DisableCompetingOgcds(s) with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_200 }
+                : DisableCompetingOgcds(s));
+        frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:redmage-ogcd"](ogcdFrame, holdCtx), "acceleration");
+
+        // 2. 空闲能力技通道同样不交促进。
+        var idleFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(40, 40, 1),
+            inCombat: true, targetDistance: 12f, moving: true, combo: new ComboSnapshot(EnchantedRiposteId, 20_000),
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, actionOverride: DisableCompetingOgcds);
+        frozen.Update?.Invoke(idleFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Always:redmage-idle-ogcd"](idleFrame, holdCtx), "acceleration");
+
+        // 3. 默认关闭时同一移动帧仍会交出促进。
+        var defaultDecision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](ogcdFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, defaultDecision.Outcome);
+        Assert.Equal("acceleration", defaultDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void DungeonTrashDyingPackHoldsEmboldenManaficationMeleeAndAccelerationWithEmptyContext()
     {
         var frozen = LoadFrozenRotation();

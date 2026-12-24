@@ -403,17 +403,37 @@ internal readonly ref struct RedMageContext
         }
     }
 
-    // 下一步动作除射程外应已可用（解锁、冷却/资源与解析结果正常），避免被禁用或联动别的技能时白等。
+    // 下一步动作除射程外应已可用（解锁、解析、AoE 禁用、原生目标与前瞻冷却均通过），避免被禁用或联动别的技能时白等。
     private bool ComboStepReady(ActionCatalogEntry next)
     {
+        if (CanUse(next))
+            return true;
+
         if (FrameQuery.Action(Frame, next.Key) is not { } state
             || state.Availability != Availability.Available
             || state.IsUnlocked != true
-            || (!next.RequiresReplacementResolution && state.ResolvedId != next.CanonicalId))
+            || (!next.RequiresReplacementResolution && state.ResolvedId != next.CanonicalId)
+            || (Frame.AoeDisabled && next.HasOffensiveAoe(state.ResolvedId))
+            || !ActionReadyQuery.AcceptsNativeTarget(state, NativeTarget))
             return false;
 
-        return state.IsUsable == true
-            || (state.IsOffCooldown == true && state.IsResourceSufficient != false);
+        // 前瞻模态已由 CanUse 按下一发 GCD 窗口校验冷却；实际提交模态再兼容目标超距导致 IsUsable 为 false 的情况。
+        if (Forecast)
+            return false;
+
+        if (state.IsUsable == true
+            || (state.IsOffCooldown == true && state.IsResourceSufficient != false))
+            return true;
+
+        // oGCD 插槽或 GCD 冷却中的评估按下一发 GCD 窗口判断冷却与资源，与前瞻路径保持一致。
+        return ActionReadyQuery.TryReadyByResolved(
+                state,
+                next,
+                Math.Max(0L, Frame.ExecutionWindow.GcdRemainingMs ?? 0L),
+                Frame.AoeDisabled,
+                out var resolved,
+                nativeTargetObjectId: NativeTarget)
+            && (next.RequiresReplacementResolution || resolved == next.CanonicalId);
     }
 
     public bool AutoHeal => SettingQuery.ReadBoolOrDefault(CallbackContext, RedMageSettings.Heal, false);
