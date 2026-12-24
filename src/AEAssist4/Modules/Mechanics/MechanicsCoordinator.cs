@@ -1,10 +1,12 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.Jobs;
 using AEAssist4.Movement;
 
 namespace AEAssist4.Mechanics;
@@ -71,6 +73,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private const float TeleportMovingAwaySpeedThresholdYps = 2.0f;
     private const float TeleportMovingAwayPenaltyYalms = 3.0f;
     private const float TeleportPreferredTieBreakBonus = 1.0f;
+    private const string HazardSprintSource = "mechanics.hazard_sprint";
+    private const long HazardSprintRefreshMs = 250L;
 
     private readonly Configuration _configuration;
     private readonly EncounterHost _encounterHost;
@@ -108,6 +112,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private readonly RadarRenderSnapshot[] _radarBuffers = [new(), new()];
     private readonly Func<Vector3, bool> _positionSafeProbe;
     private readonly Func<Vector3, Vector3, bool> _dashSafeProbe;
+    /// <summary>延迟解析战斗循环服务（避开其反向消费 ICombatFrameConsumer 造成的构造环）。</summary>
+    private readonly IServiceProvider? _serviceProvider;
+    private ICombatRoutineService? _combatRoutine;
     private int _mergedHazardCount;
     private int _resolvedHazardCount;
     private int _slotDebugCount;
@@ -132,6 +139,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private WalkableDomain _lastDomain = WalkableDomain.FromArena(ArenaBounds.CreateUnbounded());
     private long _lastObservedTransitLandedAtMs;
     private bool _disposed;
+    private long _lastHazardSprintRequestMs = long.MinValue / 2;
+    private bool _hazardSprintRequested;
 
     /// <summary>Constructs the slim mechanics coordinator.</summary>
     public MechanicsCoordinator(
@@ -148,7 +157,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         IMemApiAura? auras = null,
         IMemApiAction? actions = null,
         MovementArbiter? movementArbiter = null,
-        MechanicsActuationCoordinator? actuationCoordinator = null)
+        MechanicsActuationCoordinator? actuationCoordinator = null,
+        IServiceProvider? serviceProvider = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
@@ -164,6 +174,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         _actions = actions;
         _movementArbiter = movementArbiter;
         _actuationCoordinator = actuationCoordinator;
+        _serviceProvider = serviceProvider;
         _positionSafeProbe = ProbeIsPositionSafe;
         _dashSafeProbe = ProbeIsDashSafe;
     }
@@ -760,7 +771,10 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
                 result.WantSprint ? "request" : "clear",
                 Vector2.Distance(playerXZ, result.TargetPoint),
                 float.IsFinite(result.TimeUntilMandatoryMoveSec) ? result.TimeUntilMandatoryMoveSec : -1.0,
-                hasSprintReady: settings.AutoSprintEnabled,
+                hasSprintReady: settings.AutoSprintEnabled
+                    && (_actions is null
+                        || (_actions.IsActionOffCooldown(SharedCombatFacts.SprintActionId)
+                            && _actions.GetCooldownMs(SharedCombatFacts.SprintActionId) <= 0f)),
                 reason: modeTag,
                 src: nameof(MechanicsCoordinator));
         }
@@ -819,6 +833,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             }
 
             var movementProhibited = _sink.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing;
+            TryRequestHazardSprint(in frame, settings, in result, takeoverActive, movementProhibited, nowMs);
             var wouldMissSprintDeadline = float.IsFinite(result.TimeUntilMandatoryMoveSec)
                 && result.TimeUntilMandatoryMoveSec >= 0f
                 && (result.RequiredMoveDistanceYalms / SprintMoveSpeedYalmsPerSec) > result.TimeUntilMandatoryMoveSec;
@@ -1050,6 +1065,104 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
         reason = MechanicsTakeoverReason.None;
         return false;
+    }
+
+    /// <summary>
+    /// 在危险窗口按求解器请求预约疾跑（设置 <see cref="MechanicsSettings.AutoSprintEnabled"/> 开启时）。
+    /// 常规运行经 <see cref="ICombatRoutineService.RequestSprintScheduled"/> 进入既有调度器（遵循 oGCD 窗与 PONR），
+    /// 循环暂停/停机时改走直通抢救入口；不再需要冲刺时撤销本模块挂起的预约。
+    /// </summary>
+    private void TryRequestHazardSprint(
+        in CombatFrame frame,
+        MechanicsSettings settings,
+        in SolverResult result,
+        bool takeoverActive,
+        bool movementProhibited,
+        long nowMs)
+    {
+        var wantsSprint = settings.AutoSprintEnabled
+            && frame.Player.IsDead != true
+            && takeoverActive
+            && !movementProhibited
+            && result.NeedsMove
+            && result.WantSprint;
+        if (!wantsSprint)
+        {
+            if (!_hazardSprintRequested)
+                return;
+            if (ResolveCombatRoutine()?.PendingScheduledSprint is { } pending
+                && string.Equals(pending.Source, HazardSprintSource, StringComparison.Ordinal))
+            {
+                _combatRoutine?.CancelScheduledSprint(HazardSprintSource);
+            }
+            _hazardSprintRequested = false;
+            return;
+        }
+
+        var combat = ResolveCombatRoutine();
+        if (combat is null)
+            return;
+
+        var deadlineMs = float.IsFinite(result.EarliestThreatSec)
+            ? (long)MathF.Ceiling(result.EarliestThreatSec * 1000f)
+            : nowMs + 1_500L;
+        if (deadlineMs <= nowMs)
+            deadlineMs = nowMs + 1_000L;
+
+        var mandatoryMs = float.IsFinite(result.TimeUntilMandatoryMoveSec)
+            ? (long)(Math.Clamp(result.TimeUntilMandatoryMoveSec, 0f, 10f) * 1000f)
+            : 0L;
+        var ponrMs = Math.Min(nowMs + mandatoryMs, deadlineMs);
+        var priority = result.Tier == SolveTier.Unavoidable || result.UrgencyTier == GuideUrgencyTier.SprintRequired
+            ? SprintSchedulePriority.MandatoryHard
+            : SprintSchedulePriority.ContingencySafety;
+
+        if (combat.PendingScheduledSprint is { } existing && existing.DeadlineMs > nowMs)
+        {
+            if (string.Equals(existing.Source, HazardSprintSource, StringComparison.Ordinal))
+            {
+                // 同来源仅在新的死线/PONR 更早时覆盖，避免重复刷同一预约，也允许更紧迫的危险立即升级。
+                if (ponrMs >= existing.PonrMs && deadlineMs >= existing.DeadlineMs)
+                    return;
+            }
+            else
+            {
+                if (existing.Priority > priority)
+                    return;
+                // 其他来源（如时间轴）已有同级/更高优先级预约且已进入硬窗时让它先执行，避免覆盖原本要触发的冲刺。
+                if (existing.Priority == priority && existing.PonrMs <= nowMs)
+                    return;
+            }
+        }
+        else if (nowMs - _lastHazardSprintRequestMs < HazardSprintRefreshMs)
+        {
+            return;
+        }
+
+        var request = new SprintScheduleRequest(
+            EarliestMs: nowMs,
+            PonrMs: ponrMs,
+            DeadlineMs: deadlineMs,
+            Priority: priority,
+            Source: HazardSprintSource);
+
+        _lastHazardSprintRequestMs = nowMs;
+        _hazardSprintRequested = true;
+        if (combat.IsPaused || combat.IsStopped)
+            combat.TryExecutePausedSprintDirect(in request, actionsSuppressed: false, imminentSpecialBlocksAction: movementProhibited);
+        else
+            combat.RequestSprintScheduled(in request);
+    }
+
+    private ICombatRoutineService? ResolveCombatRoutine()
+    {
+        var combat = _combatRoutine;
+        if (combat is not null || _serviceProvider is null)
+            return combat;
+        combat = _serviceProvider.GetService(typeof(ICombatRoutineService)) as ICombatRoutineService;
+        if (combat is not null)
+            _combatRoutine = combat;
+        return combat;
     }
 
     internal static bool HasImminentUnexemptKnockback(
@@ -1681,6 +1794,13 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
     private void DeactivateAndRelease()
     {
+        if (_combatRoutine?.PendingScheduledSprint is { } pending
+            && string.Equals(pending.Source, HazardSprintSource, StringComparison.Ordinal))
+        {
+            _combatRoutine.CancelScheduledSprint(HazardSprintSource);
+        }
+        _lastHazardSprintRequestMs = long.MinValue / 2;
+        _hazardSprintRequested = false;
         _wasActive = false;
         _wasControllingMovement = false;
         _wasInCombat = false;
