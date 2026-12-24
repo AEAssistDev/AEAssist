@@ -185,6 +185,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     /// <summary>当前流程节点下标。</summary>
     public int CurrentNodeIndex => _flowEngine.CurrentNodeIndex;
 
+    /// <summary>当前 Navex 导航是否可用；未安装、未启用或必需 IPC 通道缺失时返回 false。</summary>
+    public bool IsNavigationAvailable => _navigation?.IsAvailable == true;
+
     /// <summary>当前循环是否处于原地暂停状态。</summary>
     public bool IsPaused => _cycle.IsPaused;
 
@@ -862,7 +865,20 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         }
 
         if (!_running)
+        {
+            if (!IsNavigationAvailable)
+            {
+                _configuration.DutyFlow.Enabled = false;
+                LatestMacroRequest = MacroMovementRequest.None;
+                LatestCombatAnchor = DutyFlowCombatAnchor.None;
+                LatestRequestSprint = false;
+                PushTrace(DutyFlowTraceEventKind.Error, "Duty Flow start blocked: Navex navigation is unavailable.");
+                CoreLogger.Warning("[DutyFlow] Start blocked: Navex navigation is unavailable; disabling Duty Flow.");
+                return;
+            }
+
             StartCycle();
+        }
 
         if (_cycle.IsPaused)
         {

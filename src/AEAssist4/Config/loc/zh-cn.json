@@ -757,6 +757,8 @@
   "command.trust_strat_global_switched": "已将全局攻略切换为：{0}",
   "command.trust_strat_global_reset": "已将全局攻略恢复默认：{0}",
   "command.trust_enabled": "亲信战友与自动避险：已开启",
+  "command.trust_navex_required": "副本流程需要 Navex 导航插件，请先安装并启用最新版 Navex。",
+  "command.trust_navex_start_blocked": "自动避险已开启；副本流程未启动：需要安装并启用最新版 Navex 导航插件。",
   "command.trust_disabled": "亲信战友与自动避险：已关闭",
   "command.trust_radar_enabled": "2D 战术雷达：已开启",
   "command.trust_radar_disabled": "2D 战术雷达：已关闭",

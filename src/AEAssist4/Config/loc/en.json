@@ -757,6 +757,8 @@
   "command.trust_strat_global_switched": "Switched global strategy to: {0}",
   "command.trust_strat_global_reset": "Reset global strategy to default: {0}",
   "command.trust_enabled": "Trust & avoidance: ON",
+  "command.trust_navex_required": "Duty Flow requires the Navex navigation plugin. Install and enable the latest Navex first.",
+  "command.trust_navex_start_blocked": "Avoidance is ON; Duty Flow was not started because the latest Navex navigation plugin is required.",
   "command.trust_disabled": "Trust & avoidance: OFF",
   "command.trust_radar_enabled": "2D tactical radar: ON",
   "command.trust_radar_disabled": "2D tactical radar: OFF",

@@ -10,6 +10,7 @@ using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.Services;
 using AEAssist4.Jobs;
 using AEAssist4.Movement;
 using AEAssist4.Simulation;
@@ -81,6 +82,35 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.False(_configuration.DutyFlow.Enabled);
         Assert.Null(_control.LastQueuedDutySupportConditionId);
         Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
+    }
+
+    [Fact]
+    public void TrustCommandDoesNotStartDutyFlowWhenNavexIsUnavailable()
+    {
+        _navigation.IsAvailable = false;
+        _configuration.Mechanics.Enabled = false;
+        _configuration.DutyFlow.Enabled = false;
+        var commands = _provider.GetRequiredService<HostCommandService>();
+
+        commands.Dispatch("trust on");
+
+        Assert.True(_configuration.Mechanics.Enabled);
+        Assert.False(_configuration.DutyFlow.Enabled);
+        Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
+    }
+
+    [Fact]
+    public void EnabledSwitchCannotStartDutyFlowWhenNavexIsUnavailable()
+    {
+        _navigation.IsAvailable = false;
+        _configuration.DutyFlow.Enabled = true;
+
+        Frame();
+
+        Assert.False(_configuration.DutyFlow.Enabled);
+        Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
     }
 
     [Fact]

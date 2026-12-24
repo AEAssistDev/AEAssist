@@ -7,6 +7,7 @@ using AEAssist4.DutyFlow;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Mechanics;
 using AEAssist4.Movement;
@@ -47,6 +48,7 @@ internal sealed class HostCommandService : IDisposable
     private readonly DutyFlowEngine? _flowEngine;
     private readonly MovementArbiter? _movementArbiter;
     private readonly EncounterHost? _encounterHost;
+    private readonly IMemApiNavigation? _navigation;
     private bool _registered;
     private bool _disposed;
 
@@ -66,7 +68,8 @@ internal sealed class HostCommandService : IDisposable
         DutyCycleOrchestrator? dutyCycle = null,
         DutyFlowEngine? flowEngine = null,
         MovementArbiter? movementArbiter = null,
-        EncounterHost? encounterHost = null)
+        EncounterHost? encounterHost = null,
+        IMemApiNavigation? navigation = null)
     {
         _commandManager = commandManager;
         _chatGui = chatGui;
@@ -84,6 +87,7 @@ internal sealed class HostCommandService : IDisposable
         _flowEngine = flowEngine;
         _movementArbiter = movementArbiter;
         _encounterHost = encounterHost;
+        _navigation = navigation;
     }
 
     /// <summary>向 Dalamud 命令管理器注册宿主命令。</summary>
@@ -253,6 +257,18 @@ internal sealed class HostCommandService : IDisposable
     private void PrintLogUsage() =>
         HostChatFormatter.Print(_chatGui, _localization.Translate("command.log_usage")); // 战斗日志打包命令用法提示
 
+    private bool IsNavigationAvailable() =>
+        _navigation?.IsAvailable ?? _dutyFlowService?.IsNavigationAvailable ?? false;
+
+    private bool RequireNavigationForDutyFlow()
+    {
+        if (IsNavigationAvailable())
+            return true;
+
+        HostChatFormatter.PrintError(_chatGui, _localization.Translate("command.trust_navex_required"));
+        return false;
+    }
+
     private void HandleTrustCommand(ReadOnlySpan<string> args)
     {
         var mechSettings = _configuration.Mechanics ??= new MechanicsSettings();
@@ -272,6 +288,13 @@ internal sealed class HostCommandService : IDisposable
             || string.Equals(action, "1", StringComparison.Ordinal)))
         {
             mechSettings.Enabled = true;
+            if (!IsNavigationAvailable())
+            {
+                _configuration.Save(_pluginInterface);
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate("command.trust_navex_start_blocked"));
+                return;
+            }
+
             if (_dutyFlowService is not null)
                 _dutyFlowService.StartCycle();
             else
@@ -341,6 +364,9 @@ internal sealed class HostCommandService : IDisposable
         {
             if (_dutyFlowService is not null)
             {
+                if (!RequireNavigationForDutyFlow())
+                    return;
+
                 _dutyFlowService.ResumeCycle();
                 HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_resumed")); // 副本流程已恢复
             }
@@ -351,6 +377,9 @@ internal sealed class HostCommandService : IDisposable
         {
             if (_dutyFlowService is not null)
             {
+                if (!RequireNavigationForDutyFlow())
+                    return;
+
                 if (_dutyFlowService.ReloadAndResume(DutyFlowResumeMode.ByOriginalNodeId, -1, out var reloadMsg))
                     HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_reloaded", reloadMsg)); // 已重载并恢复：{0}
                 else
@@ -362,10 +391,16 @@ internal sealed class HostCommandService : IDisposable
         if (args.Length == 2 && string.Equals(action, "step", StringComparison.OrdinalIgnoreCase)
             && int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var stepIndex))
         {
-            if (_dutyFlowService is not null && _dutyFlowService.JumpToNode(stepIndex, out var stepMsg))
+            if (_dutyFlowService is not null)
             {
-                HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_step_ok", stepMsg)); // 已跳转节点：{0}
-                return;
+                if (!RequireNavigationForDutyFlow())
+                    return;
+
+                if (_dutyFlowService.JumpToNode(stepIndex, out var stepMsg))
+                {
+                    HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_step_ok", stepMsg)); // 已跳转节点：{0}
+                    return;
+                }
             }
 
             var total = _flowEngine?.TotalNodes ?? 0;
