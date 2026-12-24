@@ -33,7 +33,17 @@ git config --local commit.template .gitmessage
 
 ## 覆盖展示文案
 
-通常只需标题。一次提交有多个用户可感知的变化时，空一行后写多条 `Release-Note:`，替代标题。每条说明独占一行，模块名或职业名由生成器添加。可按顺序逐条补齐英文，也可以全部省略英文，英文界面会保留中文原文。不会调用大模型或翻译服务。
+面向用户的公开提交（`feat`、`improve`、`perf`、`balance`、`fix` 且非内部范围）**必须**提供纯英文 `Release-Note-en:`，确保 Discord 英文频道与插件英文界面不含任何中文（不会调用大模型或翻译服务，英文缺失时不会回退显示中文）。
+
+- **单条变更**：通常只需写中文标题 + 一行 `Release-Note-en:`（模块名或职业名由生成器自动添加）：
+
+```text
+fix(mch): 避免整备被低威力技能提前消耗
+
+Release-Note-en: Prevent Reassemble from being consumed early by low-potency weaponskills.
+```
+
+- **多条变更**：一次提交有多个用户可感知的变化时，空一行后逐条成对写 `Release-Note:` 与 `Release-Note-en:`（替代标题）：
 
 ```text
 feat(ui): 支持自定义主窗口悬浮图标大小
@@ -44,7 +54,7 @@ Release-Note: 可一键恢复默认大小。
 Release-Note-en: Reset the icon to its default size with one click.
 ```
 
-显式说明也可以让内部改动进入日志，未指定公开类型时归入「功能优化」（职业优先）。不希望展示某次公开提交时，正文单独写 `Release-Note: skip`，不与其他说明并用。不要把内部路径、调试输出等放入展示文案。
+显式说明也可以让内部改动进入日志，未指定公开类型时归入「功能优化」（职业优先）。不希望展示某次公开提交时，正文单独写 `Release-Note: skip`，不与其他说明并用。不要把内部路径、调试输出等放入展示文案。若历史版本有已合入但缺少英文的提交，可在 `tools/release-notes.seed.json` 的 `enOverrides` 中按完整中文条目补齐英文。
 
 ## 验证和发布
 
