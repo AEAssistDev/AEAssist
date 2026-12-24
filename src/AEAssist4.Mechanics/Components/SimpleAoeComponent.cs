@@ -203,13 +203,34 @@ public sealed class SimpleAoeComponent : EncounterComponent
         for (var i = _count - 1; i >= 0; i--)
         {
             ref var c = ref _casts[i];
-            if (world.NowSec > c.EndSec + 0.15f && (!c.IsDelayedQueueItem || _clearOnEventCastActionId == 0u))
+            EncounterActor actor = default;
+            var hasLiveCaster = c.CasterId != 0UL && world.TryFindActor(c.CasterId, out actor);
+            var stillCastingSame = hasLiveCaster && actor.IsCasting && actor.CastActionId == ActionId;
+
+            if (!c.IsDelayedQueueItem && stillCastingSame)
+            {
+                if (actor.CastRemainingSec > 0.05f)
+                {
+                    var liveEnd = world.NowSec + actor.CastRemainingSec;
+                    if (liveEnd > c.EndSec)
+                    {
+                        c.EndSec = liveEnd;
+                        c.StartSec = MathF.Max(world.NowSec, liveEnd - 0.35f);
+                    }
+                }
+                else if (world.NowSec >= c.EndSec)
+                {
+                    c.EndSec = world.NowSec + 0.25f;
+                }
+            }
+
+            if (world.NowSec > c.EndSec + 0.15f && (!c.IsDelayedQueueItem || _clearOnEventCastActionId == 0u) && !stillCastingSame)
             {
                 RemoveAt(i);
                 continue;
             }
 
-            if (FollowSourceActor && c.CasterId != 0UL && world.TryFindActor(c.CasterId, out var actor))
+            if (FollowSourceActor && hasLiveCaster)
             {
                 if (OriginSource == AoeOriginSource.SourceActor)
                 {

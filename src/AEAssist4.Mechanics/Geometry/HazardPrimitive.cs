@@ -462,11 +462,20 @@ public readonly struct HazardPrimitive
                 var outerR = Param1;
                 ToLocal(Origin, FacingRadians, p, out var fwd, out var side);
                 var (edgeSin, edgeCos) = MathF.SinCos(halfAngle);
-                for (var sign = -1; sign <= 1; sign += 2)
+                var isWideCone = halfAngle > MathF.PI * 0.5f && halfAngle < MathF.PI - 1e-3f;
+                var sinSafe = MathF.Max(0.15f, edgeSin);
+                // 宽扇形（半角 > 90°，edgeCos < 0）在 t 过小时沿边法线外推会跨越对称轴落入另一侧扇形内，
+                // 须将 t 下界钳位至两外推边界交点 t_min = m * (-cos α) / sin α；
+                // 当 t_min > outerR（小半径极宽扇形或大余量）时跳过侧边投影，避免 Math.Clamp(min > max) 抛异常，改由外弧与背面安全楔逃逸。
+                var minT = isWideCone ? MathF.Max(innerR, m * (-edgeCos) / sinSafe) : innerR;
+                if (minT <= outerR)
                 {
-                    var s = side * sign;
-                    var t = Math.Clamp((s * edgeSin) + (fwd * edgeCos), innerR, outerR);
-                    AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, (t * edgeCos) - (edgeSin * m), ((t * edgeSin) + (edgeCos * m)) * sign));
+                    for (var sign = -1; sign <= 1; sign += 2)
+                    {
+                        var s = side * sign;
+                        var t = Math.Clamp((s * edgeSin) + (fwd * edgeCos), minT, outerR);
+                        AddIfRoom(dest, ref count, FromLocal(Origin, FacingRadians, (t * edgeCos) - (edgeSin * m), ((t * edgeSin) + (edgeCos * m)) * sign));
+                    }
                 }
                 var delta = p - Origin;
                 var len = delta.Length();
@@ -475,7 +484,14 @@ public readonly struct HazardPrimitive
                 if (innerR > m + 0.05f)
                     AddIfRoom(dest, ref count, Origin + (radialDir * MathF.Max(0f, innerR - m)));
                 else if (Kind == HazardKind.Cone)
-                    AddIfRoom(dest, ref count, Origin - (DirectionFromFacing(FacingRadians) * (m + 0.1f)));
+                {
+                    var backDir = -DirectionFromFacing(FacingRadians);
+                    // 宽扇形背面安全楔垂直距两边的距离为 d * sin(π - α) = d * sin(α)，须除以 sin(α) 且不超出外弧安全距离。
+                    var backDist = isWideCone ? MathF.Min((m / sinSafe) + 0.15f, outerR + m + 0.15f) : (m + 0.1f);
+                    AddIfRoom(dest, ref count, Origin + (backDir * backDist));
+                    if (isWideCone && backDist + 0.5f < outerR)
+                        AddIfRoom(dest, ref count, Origin + (backDir * MathF.Min(outerR, backDist + 1.5f)));
+                }
                 break;
             }
             case HazardKind.Rect:
@@ -571,6 +587,16 @@ public readonly struct HazardPrimitive
                     AddIfRoom(dest, ref count, Origin + (perp * probeR));
                     AddIfRoom(dest, ref count, Origin - (perp * probeR));
                 }
+                break;
+            }
+            case HazardKind.Cone when Param2 > MathF.PI * 0.5f && Param2 < MathF.PI - 0.05f:
+            {
+                var sinSafe = MathF.Max(0.15f, MathF.Sin(Param2));
+                var backDir = -DirectionFromFacing(FacingRadians);
+                var apexSafeDist = MathF.Min((safetyMargin / sinSafe) + 0.25f, Param1 + safetyMargin + 0.15f);
+                AddIfRoom(dest, ref count, Origin + (backDir * apexSafeDist));
+                if (apexSafeDist + 0.5f < Param1)
+                    AddIfRoom(dest, ref count, Origin + (backDir * MathF.Min(Param1, apexSafeDist + 2.0f)));
                 break;
             }
             case HazardKind.DonutSector when Param2 > safetyMargin:

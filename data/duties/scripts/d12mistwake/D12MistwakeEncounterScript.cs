@@ -153,18 +153,18 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
 
         private void RegisterComponents()
         {
-            // ThunderclapConcerto1/2 (45337 / 45342): range 40 300-degree cone (half-angle 150 deg)
+            // ThunderclapConcerto1/2 (45337 / 45342): range 40 300-degree cone (half-angle 150 deg), Helper cast location
             ActivatePersistentComponent(new SimpleAoeComponent(
-                this, 45337u, HazardShape.Cone, 40f, 150f * (MathF.PI / 180f), originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5.5f));
+                this, 45337u, HazardShape.Cone, 40f, 150f * (MathF.PI / 180f), originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5.5f));
             ActivatePersistentComponent(new SimpleAoeComponent(
-                this, 45342u, HazardShape.Cone, 40f, 150f * (MathF.PI / 180f), originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5.5f));
+                this, 45342u, HazardShape.Cone, 40f, 150f * (MathF.PI / 180f), originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5.5f));
 
-            // Thunder (45343): range 5 spread
-            ActivatePersistentComponent(new SpreadFromCastComponent(this, 45343u, 5f, defaultDurationSec: 5f));
+            // Thunder (45343): range 5 spread, suppress headmarker 376
+            ActivatePersistentComponent(new SpreadFromCastComponent(this, 45343u, 5f, suppressHeadmarkerId: 376u, defaultDurationSec: 5f));
 
-            // ThunderIII (45353 first + 2x 45354 repeat): 3-hit stack
+            // ThunderIII (45353 first + 2x 45354 repeat): 3-hit stack, suppress headmarker 305 so AutoHazardSensor does not forbid the stack target
             ActivatePersistentComponent(new StackWithCastComponent(
-                this, 45353u, 6f, repeatActionId: 45354u, repeatCount: 3, defaultDurationSec: 5f));
+                this, 45353u, 6f, repeatActionId: 45354u, repeatCount: 3, suppressHeadmarkerId: 305u, defaultDurationSec: 5f));
 
             // GallopingThunder (45348 telegraph -> FIFO pop on 45347 EventCast)
             ActivatePersistentComponent(new SimpleAoeComponent(
@@ -182,6 +182,12 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
 
             // PoisonCloud (0x4A78, SID 2536) early telegraph -> Burst (45349) R9 circle
             ActivatePersistentComponent(new PoisonCloudBurstComponent(this));
+
+            // Suppress boss visual casts and single-target tankbuster headmarker 218 from generic auto-hazard sensing
+            ActivatePersistentComponent(new OwnedIdsSuppressionComponent(
+                this,
+                actionIds: [45336u, 45341u, 45344u, 45346u, 45350u, 45352u, 45355u],
+                headmarkerIds: [218u]));
 
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 45351u, Severity = 3, HintCode = "d122_thunder_iv" },
@@ -310,25 +316,31 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
             // ArenaChange: Thunderspark (45291) donut warning (20..30) -> MapEffect 0x17=0x00020001 shrink to R20
             ActivatePersistentComponent(new ThundergustArenaChangeComponent(this));
 
-            // LightningBoltAOE (45293) & LightningBoltSpread (46856)
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45293u, HazardShape.Circle, 5f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5f));
-            ActivatePersistentComponent(new SpreadFromCastComponent(this, 46856u, 5f, defaultDurationSec: 5f));
+            // LightningBoltAOE (45293) & LightningBoltSpread (46856, suppress headmarker 558)
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45293u, HazardShape.Circle, 5f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SpreadFromCastComponent(this, 46856u, 5f, suppressHeadmarkerId: 558u, defaultDurationSec: 5f));
 
-            // Thunderbolt1/2/3 (45296/45297/45298): 92x6 rect
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45296u, HazardShape.Rect, 92f, 3f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5.5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45297u, HazardShape.Rect, 92f, 3f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5.5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45298u, HazardShape.Rect, 92f, 3f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5.5f));
+            // Thunderbolt1/2/3 (45296/45297/45298): 92x6 rect from Helper cast location
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45296u, HazardShape.Rect, 92f, 3f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45297u, HazardShape.Rect, 92f, 3f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45298u, HazardShape.Rect, 92f, 3f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5.5f));
 
-            // Rush (45302): 40x10 rect; ElectrogeneticForce (45304): 40x18 rect gated while Rush is active
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45302u, HazardShape.Rect, 40f, 5f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 6f));
+            // Rush (45302): 40x10 rect; ElectrogeneticForce (45304): 40x18 rect gated while Rush is active (both from Helper cast location)
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45302u, HazardShape.Rect, 40f, 5f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 6f));
             ActivatePersistentComponent(new SimpleAoeComponent(
-                this, 45304u, HazardShape.Rect, 40f, 9f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 9.6f, gateWhileCastingActionIds: [45302u]));
+                this, 45304u, HazardShape.Rect, 40f, 9f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 9.6f, gateWhileCastingActionIds: [45302u]));
 
-            // ElectrifyingFlight (47022): split left/right 12y knockback (rot+90 / rot-90)
-            ActivatePersistentComponent(new KnockbackComponent(this, 47022u, 12f, isRadial: false, isSplitLeftRight: true));
+            // ElectrifyingFlight (47022): split left/right 12y knockback anchored at arena center (rot+90 / rot-90)
+            ActivatePersistentComponent(new KnockbackComponent(this, 47022u, 12f, isRadial: false, isSplitLeftRight: true, fixedOriginXZ: ArenaCenterXZ));
 
             // ShockStorm (0x4A67) early preview -> StormSurge (45299) 50x10 rect
             ActivatePersistentComponent(new ShockStormSurgeComponent(this));
+
+            // Suppress visual-only casts (ThunderboltVisual1/2/3 = 46944/46943/46945, HighVolts, ThunderingRoar, FulgurousFall, Teleport) and TB headmarker 218
+            ActivatePersistentComponent(new OwnedIdsSuppressionComponent(
+                this,
+                actionIds: [45292u, 45295u, 46943u, 46944u, 46945u, 45300u, 45301u],
+                headmarkerIds: [218u]));
 
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 45291u, Severity = 3, HintCode = "d123_thunderspark" },
@@ -443,6 +455,28 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
                     _posXZ, _facingRad, 50f, 5f, 0f, _startSec, _endSec,
                     HazardCertainty.DeterministicStatic, _actorId, 0x123100u, dangerWeight: 2f));
             }
+        }
+    }
+
+    /// <summary>Registers visual-only action IDs and handled headmarker IDs so AutoHazardSensor does not emit spurious hazards.</summary>
+    private sealed class OwnedIdsSuppressionComponent : EncounterComponent
+    {
+        private readonly uint[] _actionIds;
+        private readonly uint[] _headmarkerIds;
+
+        public OwnedIdsSuppressionComponent(EncounterModule module, uint[]? actionIds = null, uint[]? headmarkerIds = null)
+            : base(module)
+        {
+            _actionIds = actionIds ?? [];
+            _headmarkerIds = headmarkerIds ?? [];
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            for (var i = 0; i < _actionIds.Length; i++)
+                sink.RegisterOwnedActionId(_actionIds[i]);
+            for (var i = 0; i < _headmarkerIds.Length; i++)
+                sink.RegisterOwnedHeadmarkerId(_headmarkerIds[i]);
         }
     }
 }

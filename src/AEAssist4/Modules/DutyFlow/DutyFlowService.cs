@@ -78,6 +78,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     private bool _disposed;
     private DutyFlowWorldState _lastWorldState;
     private bool _hasWorldState;
+    private bool _sawBetweenAreasSinceLastTick;
     private int _missedFrameCount;
     private uint _sessionTerritoryId;
     private string _lastNodeId = string.Empty;
@@ -442,6 +443,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _world.TrackedPrimaryBossDataId = 0u;
         _scriptHost?.UnloadAll();
         _hasWorldState = false;
+        _sawBetweenAreasSinceLastTick = false;
         _missedFrameCount = 0;
         _lastObservedCycleState = _cycle.State;
         _nextNavFailLogSec = float.NegativeInfinity;
@@ -841,7 +843,10 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         var inCutscene = _dutyControl.IsInCutscene();
         var betweenAreas = _auras.IsBetweenAreas();
         if (betweenAreas)
+        {
+            _sawBetweenAreasSinceLastTick = true;
             ClearPublishedOutputs();
+        }
 
         if (enabled && inCutscene && _skipCutscenes && nowSec >= _nextCutsceneSkipSec)
         {
@@ -903,6 +908,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         }
 
         var flowCtx = BuildFlowContext(nowSec, inCutscene, includeActors: true);
+        _sawBetweenAreasSinceLastTick = false;
         var step = _cycle.Tick(new DutyCycleContext
         {
             PlayerLevel = world.PlayerLevel,
@@ -1104,6 +1110,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         }
         _wasRepairWindowInUse = false;
         _hasWorldState = false;
+        _sawBetweenAreasSinceLastTick = false;
         _missedFrameCount = 0;
         _flowEngine.Stop();
         ReleaseExternalCombatControls();
@@ -1210,6 +1217,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             InCombat = useCached ? world.InCombat : _auras.IsInCombat(),
             IsDead = useCached ? world.IsDead : (livePlayer?.IsDead == true),
             IsBetweenAreas = _auras.IsBetweenAreas(),
+            SawBetweenAreas = _sawBetweenAreasSinceLastTick || _auras.IsBetweenAreas(),
             IsCutscene = inCutscene,
             IsDutyStarted = isDutyStarted,
             IsDutyOver = isDutyOver,

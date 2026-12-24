@@ -256,11 +256,16 @@ public sealed class HybridAvoidanceSolver
                     var hardAbandonedSoak = goal.Kind == GoalKind.SoakDisk && !goal.IsSatisfiedAt(hardRes.TargetPoint, player.HasActiveLeyLines);
                     var hardAbandonedLl = selfInLeyLines && !hardRes.StayedInLeyLines;
                     var hardRescuesDeadline = tightDeadline && hardRes.Tier != SolveTier.Unavoidable && !hardRes.MustInterruptCast && hardRes.SlackToDeadlineSec >= 0f;
+                    // 保魔纹回退到硬边距时，须保留足够停步容差余量，避免在宽扇形/AoE 边缘贴死 0.05y 停步吃招。
+                    var minLeyLinesRescueSlack = MathF.Min(0.25f, MathF.Max(0.15f, config.ArrivalDeadbandYalms * 0.75f));
+                    var hardRescuesLeyLinesSafely = abandonedLeyLines
+                        && !hardAbandonedLl
+                        && hardRes.TargetMinHazardSdf >= minLeyLinesRescueSlack;
 
                     if (res.Tier == SolveTier.Unavoidable
                         || (hardRes.Tier != SolveTier.Unavoidable
                             && ((abandonedSoak && !hardAbandonedSoak)
-                                || (abandonedLeyLines && !hardAbandonedLl)
+                                || hardRescuesLeyLinesSafely
                                 || hardRescuesDeadline)))
                     {
                         res = hardRes;
@@ -814,7 +819,7 @@ public sealed class HybridAvoidanceSolver
     {
         var selfPos = player.Position;
         var count = goal.EmitGoalCandidates(selfPos, dest);
-        var leyLinesSafeMargin = cfg.SafetyMarginYalms + 0.05f;
+        var leyLinesSafeMargin = cfg.SafetyMarginYalms + MathF.Max(0.15f, cfg.ArrivalDeadbandYalms * 0.75f);
         var escapeMargin = ComputeEscapeMargin(in cfg);
 
         if (hasPrevSafeTarget && count < dest.Length)
@@ -878,22 +883,38 @@ public sealed class HybridAvoidanceSolver
         if (kbHazard.KnockbackMode == KnockbackPreImageMode.SplitLeftRight)
         {
             var dirPlus = MechanicsMath.DirectionFromFacing(kbHazard.FacingRadians + (MathF.PI * 0.5f));
+            var safeHalfSpan = kbHazard.Param2 > kbHazard.Param1 + 1.0f
+                ? MathF.Max(1.0f, kbHazard.Param2 - kbHazard.Param1 - escapeMargin)
+                : 1.0f;
             Span<Vector2> proj = stackalloc Vector2[8];
             for (var sign = -1; sign <= 1 && count < dest.Length; sign += 2)
             {
                 var pushDir = sign > 0 ? dirPlus : -dirPlus;
                 var pushVec = pushDir * kbHazard.Param1;
-                // 采样分界线两侧安全起跳点，确保至少探索两侧方向。
+                // 采样分界线两侧起跳点及中心弦外侧安全带，兼顾中心直线（如 Rush）与圆形边界击退逆像。
                 var sideSeed = kbHazard.Origin + (pushDir * 1.0f);
                 dest[count++] = domain.ClampWalkable(sideSeed, kbHazard.StartSec);
+                if (count < dest.Length && safeHalfSpan > 1.5f)
+                {
+                    var bandSeed = kbHazard.SecondaryPoint + (pushDir * safeHalfSpan);
+                    dest[count++] = domain.ClampWalkable(bandSeed, kbHazard.StartSec);
+                }
 
-                var landing = selfPos + pushVec;
+                // 针对同时存在的非击退危险（如中心 Rush 矩形），以场地中心为参考点生成落入击退逆像内的两侧起跳候选。
                 for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
                 {
                     ref readonly var other = ref ws.Hazards[i];
                     if (other.Kind == HazardKind.KnockbackPreImage || other.EndSec <= kbHazard.StartSec - 0.1f || other.StartSec > kbHazard.StartSec + 0.6f)
                         continue;
                     var atImpact = other.AtTime(kbHazard.StartSec);
+                    var centerSeed = kbHazard.SecondaryPoint + (pushDir * 0.5f);
+                    if (atImpact.SignedDistance(centerSeed) < escapeMargin)
+                    {
+                        var cn = atImpact.EmitEscapeProjections(centerSeed, escapeMargin, proj);
+                        for (var k = 0; k < cn && count < dest.Length; k++)
+                            dest[count++] = domain.ClampWalkable(proj[k], kbHazard.StartSec);
+                    }
+                    var landing = selfPos + pushVec;
                     if (atImpact.SignedDistance(landing) < escapeMargin)
                     {
                         var n = atImpact.EmitEscapeProjections(landing, escapeMargin, proj);

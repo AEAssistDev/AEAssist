@@ -14,7 +14,7 @@ public sealed class Knockback : EncounterComponent
     /// <summary>构造击退/吸引组件。</summary>
     public Knockback(EncounterModule module, uint actionId, float distanceYalms,
         bool isRadial = true, bool ignoreImmunity = false, bool isDrawIn = false,
-        float? fixedDirectionRad = null, bool isSplitLeftRight = false)
+        float? fixedDirectionRad = null, bool isSplitLeftRight = false, Vector2? fixedOriginXZ = null)
         : base(module)
     {
         ActionId = actionId;
@@ -24,6 +24,7 @@ public sealed class Knockback : EncounterComponent
         IgnoreImmunity = ignoreImmunity;
         IsDrawIn = isDrawIn;
         FixedDirectionRad = fixedDirectionRad;
+        FixedOriginXZ = fixedOriginXZ;
     }
 
     /// <summary>击退动作 ID。</summary>
@@ -40,6 +41,8 @@ public sealed class Knockback : EncounterComponent
     public bool IsDrawIn { get; }
     /// <summary>可选固定定向击退方向弧度（优先于施法旋转角）。</summary>
     public float? FixedDirectionRad { get; }
+    /// <summary>可选固定击退原点/分界线锚点（优先于施法者与地面坐标，如场地正中左右分裂击退）。</summary>
+    public Vector2? FixedOriginXZ { get; }
 
     /// <inheritdoc />
     public override void Reset() => _active = false;
@@ -49,7 +52,7 @@ public sealed class Knockback : EncounterComponent
     {
         if (cast.ActionId != ActionId) return;
         _active = true;
-        _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+        _originXZ = FixedOriginXZ ?? (cast.HasLocation ? cast.LocationXZ : caster.PosXZ);
         _directionRad = FixedDirectionRad ?? cast.RotationRad;
         _startSec = nowSec;
         _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f;

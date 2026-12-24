@@ -29,6 +29,22 @@ public readonly record struct CombatPositioningRangeFeedback(
     public static CombatPositioningRangeFeedback None => default;
 }
 
+/// <summary>战斗走位专用 Navex 控制器的只读执行回执（零分配值类型）。</summary>
+public readonly record struct CombatPositioningNavexFeedback(
+    MacroNavigationStatus Status,
+    int ConsecutiveFailures,
+    Vector3? CurrentDestination)
+{
+    /// <summary>空回执。</summary>
+    public static CombatPositioningNavexFeedback None => default;
+
+    /// <summary>当前是否处于寻路失败、卡死中止或仅到达吸附短停点的不可达态。</summary>
+    public bool HasPathFailure => ConsecutiveFailures > 0
+        && Status is MacroNavigationStatus.Failed
+            or MacroNavigationStatus.PartialArrived
+            or MacroNavigationStatus.StuckAborted;
+}
+
 /// <summary>战斗内走位与接敌请求（仲裁优先级严格位于微观避险与宏观寻路之间）。</summary>
 public readonly record struct CombatPositioningRequest(
     bool IsActive,

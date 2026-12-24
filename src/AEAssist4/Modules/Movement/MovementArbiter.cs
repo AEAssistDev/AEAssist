@@ -502,9 +502,16 @@ public sealed class MovementArbiter
                 var withinDeadband = false;
                 var hasDirectDir = IsFiniteVector3(macro.DirectMoveDirection3D)
                     && macro.DirectMoveDirection3D.LengthSquared() > 1e-6f;
+                var hasDeflectDir = !hasDirectDir
+                    && IsFiniteVector3(macro.DeflectDirection3D)
+                    && macro.DeflectDirection3D.LengthSquared() > 1e-6f;
                 if (hasDirectDir)
                 {
                     _movement.MoveInDirection(macro.DirectMoveDirection3D);
+                }
+                else if (hasDeflectDir)
+                {
+                    _movement.MoveInDirection(macro.DeflectDirection3D);
                 }
                 else if (!IsFiniteVector3(playerPos3D) || !IsFiniteVector3(macro.Destination3D))
                 {

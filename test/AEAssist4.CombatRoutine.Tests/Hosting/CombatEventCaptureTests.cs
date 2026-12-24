@@ -730,6 +730,144 @@ public sealed unsafe class CombatEventCaptureTests
         Assert.Equal(144_417u, damage);
     }
 
+    [Fact]
+    public void TryDecodeActorCastDecodesCoordinatesAndAngleAndIgnoresAllZeroCoords()
+    {
+        var packet = new MemApiCombatEventCapture.ActorCastPacket
+        {
+            SpellId = 45302,
+            ActionType = 1,
+            ActionId = 45302,
+            CastTime = 6.0f,
+            // East (+pi/2): (rot / 65535) * 2pi - pi = pi/2 => rot = 0.75 * 65535 = 49151
+            Rotation = 49151,
+            // (281, 0, -640) mapped from [-1000, +1000] to [0, 65535]
+            PosX = (ushort)MathF.Round((281f + 1000f) * 65535f / 2000f),
+            PosY = (ushort)MathF.Round((0f + 1000f) * 65535f / 2000f),
+            PosZ = (ushort)MathF.Round((-640f + 1000f) * 65535f / 2000f),
+        };
+
+        Assert.True(MemApiCombatEventCapture.TryDecodeActorCast(
+            (nint)(&packet), out var actionId, out var spellId, out var loc, out var hasLoc, out var rotRad));
+        Assert.Equal(45302u, actionId);
+        Assert.Equal((ushort)45302, spellId);
+        Assert.True(hasLoc);
+        Assert.InRange(loc.X, 280.95f, 281.05f);
+        Assert.InRange(loc.Y, -0.05f, 0.05f);
+        Assert.InRange(loc.Z, -640.05f, -639.95f);
+        Assert.InRange(rotRad, (MathF.PI / 2f) - 0.002f, (MathF.PI / 2f) + 0.002f);
+
+        // All-zero raw coordinates must not decode to (-1000, -1000, -1000).
+        packet.PosX = 0;
+        packet.PosY = 0;
+        packet.PosZ = 0;
+        Assert.True(MemApiCombatEventCapture.TryDecodeActorCast(
+            (nint)(&packet), out _, out _, out _, out hasLoc, out _));
+        Assert.False(hasLoc);
+    }
+
+    [Fact]
+    public void SnapshotSourceReadsCharacterCastRotationAndActorCastPacketLocationForNpcAndClearsOnFinish()
+    {
+        var clock = new FakeClock { ElapsedMs = 1000 };
+        var capture = CreateCapture(out _);
+        var castVtable = new NativeCharacter.CharacterVirtualTable { GetCastInfo = &PresentCastInfo };
+        var helperNative = new CharacterWithCast
+        {
+            Character = new()
+            {
+                VirtualTable = &castVtable,
+                CastRotation = MathF.PI / 2f,
+            },
+            Cast = new()
+            {
+                IsCasting = true,
+                ActionId = 45297,
+                TargetId = new() { Id = 20UL },
+                CurrentCastTime = 0.2f,
+                TotalCastTime = 5.5f,
+                // Mirrors FFXIV NPC/Helper memory: CastInfo.Rotation and TargetLocation remain 0 for self-targeted AoEs.
+                Rotation = 0f,
+                TargetLocation = default,
+            }
+        };
+
+        var packetCastLoc = new Vector3(235f, 0f, -617f);
+        capture.RememberActorCast(20UL, 45297u, packetCastLoc, hasLocation: true, rotationRad: MathF.PI / 2f, observedAtMs: 1000L, spellId: 45297);
+
+        var helper = BattleNpc(20, 19046, StatusFlags.None, (nint)(&helperNative));
+        var entitiesBuffer = new EntitySnapshot[8];
+        var source = CreateSnapshotSource(clock, [helper], capture: capture);
+
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out var count));
+        Assert.Equal(1, count);
+        Assert.NotNull(entitiesBuffer[0].CastRotation);
+        Assert.InRange(entitiesBuffer[0].CastRotation!.Value, (MathF.PI / 2f) - 0.001f, (MathF.PI / 2f) + 0.001f);
+        Assert.NotNull(entitiesBuffer[0].CastLocation);
+        Assert.Equal(packetCastLoc, entitiesBuffer[0].CastLocation!.Value);
+
+        // Once the cast finishes, cached ActorCast packet data for this actor must be cleared.
+        clock.ElapsedMs = 6500;
+        helperNative.Cast.IsCasting = false;
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out count));
+        Assert.Equal(1, count);
+        Assert.Null(entitiesBuffer[0].CastLocation);
+        Assert.Null(entitiesBuffer[0].CastRotation);
+        Assert.False(capture.TryGetLastCastLocation(20UL, 45297u, out _));
+    }
+
+    [Fact]
+    public void SnapshotSourceDoesNotReuseCachedActorCastLocationOrRotationAcrossDifferentActionIds()
+    {
+        var clock = new FakeClock { ElapsedMs = 1000 };
+        var capture = CreateCapture(out _);
+        var castVtable = new NativeCharacter.CharacterVirtualTable { GetCastInfo = &PresentCastInfo };
+        var newTargetLoc = new Vector3(271f, 0f, -640f);
+        var helperNative = new CharacterWithCast
+        {
+            Character = new()
+            {
+                VirtualTable = &castVtable,
+                CastRotation = 0f,
+            },
+            Cast = new()
+            {
+                IsCasting = true,
+                ActionId = 45302,
+                TargetId = new() { Id = 20UL },
+                CurrentCastTime = 0.1f,
+                TotalCastTime = 6.0f,
+                Rotation = 0f,
+                TargetLocation = default,
+            }
+        };
+
+        var oldPacketLoc = new Vector3(281f, 0f, -640f);
+        capture.RememberActorCast(20UL, 45302u, oldPacketLoc, hasLocation: true, rotationRad: MathF.PI / 2f, observedAtMs: 1000L, spellId: 45302);
+
+        var helper = BattleNpc(20, 19046, StatusFlags.None, (nint)(&helperNative));
+        var entitiesBuffer = new EntitySnapshot[8];
+        var source = CreateSnapshotSource(clock, [helper], capture: capture);
+
+        // First cast (45302) matches cached packet location and fallback rotation.
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out var count));
+        Assert.Equal(1, count);
+        Assert.Equal(oldPacketLoc, entitiesBuffer[0].CastLocation);
+        Assert.InRange(entitiesBuffer[0].CastRotation!.Value, (MathF.PI / 2f) - 0.001f, (MathF.PI / 2f) + 0.001f);
+
+        // Actor immediately switches to a different ActionId (45304) without an intervening IsCasting=false frame
+        // and without a fresh ActorCast packet: stale 45302 location/rotation must NOT bleed into 45304.
+        clock.ElapsedMs = 7000;
+        helperNative.Cast.ActionId = 45304;
+        helperNative.Cast.TargetLocation = newTargetLoc;
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out count));
+        Assert.Equal(1, count);
+        Assert.Equal(newTargetLoc, entitiesBuffer[0].CastLocation);
+        Assert.Equal(0f, entitiesBuffer[0].CastRotation);
+        Assert.False(capture.TryGetLastCastLocation(20UL, 45304u, out _));
+        Assert.False(capture.TryGetLastCastRotation(20UL, 45304u, out _));
+    }
+
     private static void AssertNoActionEffectTargets(MemApiCombatEventCapture capture, in CombatEvent effect)
     {
         Assert.True(capture.GetActionEffectTargets(effect, out var animationTargetId).IsEmpty);

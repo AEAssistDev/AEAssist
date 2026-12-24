@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace AEAssist4.Mechanics;
 
 /// <summary>
@@ -21,10 +23,11 @@ public sealed class KnockbackComponent : EncounterComponent
         float? fixedDirectionRad = null,
         bool isSplitLeftRight = false,
         bool hasSafeWall = false,
-        float safeWallDirectionRad = 0f)
+        float safeWallDirectionRad = 0f,
+        Vector2? fixedOriginXZ = null)
         : base(module)
     {
-        _inner = new Knockback(module, actionId, distanceYalms, isRadial, ignoreImmunity, isDrawIn, fixedDirectionRad, isSplitLeftRight);
+        _inner = new Knockback(module, actionId, distanceYalms, isRadial, ignoreImmunity, isDrawIn, fixedDirectionRad, isSplitLeftRight, fixedOriginXZ);
         _hasSafeWall = hasSafeWall;
         _safeWallDirectionRad = safeWallDirectionRad;
     }
