@@ -714,13 +714,15 @@ public sealed class MovementClosedLoopPipelineTests : IDisposable
         world.SetCurrentTarget(BossObjectId);
         world.Declare(SimulatedActionSpec.Gcd(InstantGcdId, rangeYalms: 25f));
 
-        // 先触发一次帧更新以启动 EncounterHost 后台预热 Pyretic 脚本，待脚本激活后再挂 ACR 验收。
+        // 先触发一次帧更新以启动 EncounterHost 后台预热 Pyretic 脚本；休眠礼让 CPU 避免 8 分片并发饿死后台 Roslyn 编译。
         StepCombatFrame(provider, world, routine, advanceMs: 50);
-        Assert.True(SpinWait.SpinUntil(() =>
+        var scriptLoadSw = System.Diagnostics.Stopwatch.StartNew();
+        while (!encounterHost.IsCustomScriptActive && scriptLoadSw.ElapsedMilliseconds < 30_000)
         {
+            Thread.Sleep(25);
             StepCombatFrame(provider, world, routine, advanceMs: 20);
-            return encounterHost.IsCustomScriptActive;
-        }, millisecondsTimeout: 10_000), $"Custom Pyretic script did not load: {encounterHost.GetDebugInfo().ScriptErrorSummary}");
+        }
+        Assert.True(encounterHost.IsCustomScriptActive, $"Custom Pyretic script did not load: {encounterHost.GetDebugInfo().ScriptErrorSummary}");
 
         var key = new ActionCatalogKey("m10.attack");
         InstallHostileRotation(routine, key, InstantGcdId, ContractActionKind.Gcd, JobId.Machinist);

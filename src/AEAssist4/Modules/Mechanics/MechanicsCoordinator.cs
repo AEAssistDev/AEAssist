@@ -965,11 +965,16 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
                     arrivalToleranceYalms: emergencyTol,
                     preferFacingOverMove: preferFacingOverMove);
             }
-            else if (hasActiveHazardOrBranch
-                || result.PlanNeedsMove
-                || (goalIsMandatory && !goal.IsSatisfiedAt(playerXZ, playerState.HasActiveLeyLines)))
+            else if (result.PlanNeedsMove
+                || (goalIsMandatory && !goal.IsSatisfiedAt(playerXZ, playerState.HasActiveLeyLines))
+                || _sink.ActiveBranchMask != 0
+                || IsPointInsideAnyHazard(
+                    activeHazards,
+                    playerXZ,
+                    nowSec,
+                    settings.Coop.SafetyMarginYalms + settings.Coop.ExtraSafetyClearanceYalms + 1.5f))
             {
-                // M-02: 解耦 HasActiveHazard 与 takeoverActive，在活跃危险/炮台待机期保持 Micro 保锁而不释放乒乓。
+                // M-02: 仅当玩家临近活跃 AoE 边缘、炮台计划待机、必踩目标未满足或处于随机分支时保持 Micro 保锁防乒乓，避免冻结远距安全的战斗走位与拉怪跑图。
                 LatestMicroRequest = new MicroMovementRequest(
                     IsActive: false,
                     HasActiveHazard: true,

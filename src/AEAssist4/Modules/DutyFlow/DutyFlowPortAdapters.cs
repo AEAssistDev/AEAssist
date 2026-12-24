@@ -31,7 +31,6 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
     private bool _dialogAnswered;
     private ulong _dialogIgnoredForObjectId;
     private int _lastObservedNodeIndex = -1;
-    private bool _engineStoppedOrTerminal;
 
     /// <summary>Constructs the host duty-flow port.</summary>
     public HostDutyFlowPort(
@@ -67,7 +66,6 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
     {
         _dialogIgnoredForObjectId = 0UL;
         _dialogAnswered = false;
-        _engineStoppedOrTerminal = true;
         _onSuspendAutoTargetChanged?.Invoke(false);
         _onCombatSuppressedChanged?.Invoke(false);
     }
@@ -144,7 +142,7 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
     /// <inheritdoc />
     public void SetCombatActive(bool active, bool suspendAutoTarget)
     {
-        var suppressCombat = !active && (suspendAutoTarget || !_engineStoppedOrTerminal);
+        var suppressCombat = !active && suspendAutoTarget;
         _onSuspendAutoTargetChanged?.Invoke(suspendAutoTarget);
         _onCombatSuppressedChanged?.Invoke(suppressCombat);
         CoreLogger.Info($"[DutyFlow] CombatState: active={active}, suspendAutoTarget={suspendAutoTarget}, suppressCombat={suppressCombat}");
@@ -160,7 +158,6 @@ internal sealed class HostDutyFlowPort : IDutyFlowPort
     public void OnNodeChanged(int nodeIndex, string nodeId, DutyFlowNodeKind kind, DutyFlowState state)
     {
         var isTerminal = state is DutyFlowState.Idle or DutyFlowState.Completed or DutyFlowState.Failed;
-        _engineStoppedOrTerminal = isTerminal;
         if (nodeIndex != _lastObservedNodeIndex || isTerminal)
         {
             _lastObservedNodeIndex = nodeIndex;

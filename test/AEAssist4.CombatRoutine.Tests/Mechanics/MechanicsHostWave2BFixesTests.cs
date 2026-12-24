@@ -195,6 +195,51 @@ public sealed class MechanicsHostWave2BFixesTests
         Assert.Equal(MovementOwner.MacroNavex, resumed.Owner);
     }
 
+    [Fact]
+    public void CoordinatorDoesNotEmitHoldPositionForDistantSafeAoeAndAllowsCombatAndMacroMovement()
+    {
+        var config = CreateEnabledConfig(asyncSolver: false);
+        var data = new MockMemApiData();
+        data.SetActionGeometry(CircleAoeActionId, new ActionGeometryInfo(CastType: 7, EffectRange: 5, XAxisModifier: 0, Range: 30, TargetArea: true));
+        var clock = new ZeroClock();
+        using var host = new EncounterHost(config, computeClock: clock);
+        using var dispatcher = new MechanicsSolveDispatcher(config, clock);
+        var hints = new MechanicsWorldHintsChannel();
+        using var coordinator = new MechanicsCoordinator(
+            config,
+            host,
+            new AutoHazardSensor(data),
+            dispatcher,
+            hints,
+            new MechanicsUnplannedHitTracker());
+
+        // 15y 外 5y 圆 AoE：玩家位于原点 (0,0)，距 AoE 边缘 10y（远大于安全保护带），不得下发 HoldPosition 冻结战斗走位与跑图。
+        var distantCaster = MakeAoeCaster(BossId, CircleAoeActionId, new Vector3(15f, 0f, 0f), remainingMs: 2_500L);
+        var frame = MakeFrame(1_000L, Vector3.Zero, inCombat: true, entities: [distantCaster]);
+        coordinator.OnCombatFrame(in frame, isCombatPaused: false, isCombatStopped: false);
+
+        Assert.Equal(MicroMovementRequest.None, coordinator.LatestMicroRequest);
+        Assert.False(coordinator.LatestMicroRequest.HoldPosition);
+
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { PositionYalms = Vector3.Zero });
+        var movement = new MockMemApiMovement(world);
+        var nav = new MockMemApiNavigation(world) { IsAvailable = false };
+        var arbiter = new MovementArbiter(movement, nav);
+
+        // 1. 远距 AoE 下不阻断 CombatPositioning 走位。
+        var combatPos = new CombatPositioningRequest(true, new Vector3(0f, 0f, 6f), 0.5f, PreferNavex: false, RequireCastProtection: false, "melee_engage");
+        var combatDecision = arbiter.Update(Vector3.Zero, coordinator.LatestMicroRequest, in combatPos, MacroMovementRequest.None, nowSec: 1.0f);
+        Assert.Equal(MovementOwner.CombatPositioning, combatDecision.Owner);
+        Assert.True(combatDecision.LocalMovementActive);
+
+        // 2. 远距 AoE 下不阻断 WallToWall 宏观跑图。
+        var macro = new MacroMovementRequest(true, new Vector3(0f, 0f, 20f), StopDistanceYalms: 0.5f);
+        var macroDecision = arbiter.Update(Vector3.Zero, coordinator.LatestMicroRequest, CombatPositioningRequest.None, in macro, nowSec: 1.1f);
+        Assert.Equal(MovementOwner.MacroNavex, macroDecision.Owner);
+        Assert.True(macroDecision.LocalMovementActive);
+    }
+
     // ─────────────────────────── M-03 & M-04 ───────────────────────────
 
     [Fact]

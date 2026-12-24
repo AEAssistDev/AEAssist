@@ -140,13 +140,26 @@ public sealed class Wave2BHostIntegrationFixesTests : IDisposable
         StepCombatFrame(provider, world, routine);
         Assert.Empty(routine.Snapshot.Attempts);
 
-        // 2. SetCombatActive(true, false) 立即恢复输出。
-        port.SetCombatActive(active: true, suspendAutoTarget: false);
+        // 2. 非终态下 SetCombatActive(false, false)（如 Wait 节点或 AdvanceToNextNode）必须立即解除外部抑制，允许受击还手。
+        port.OnNodeChanged(0, "wait_1", DutyFlowNodeKind.Wait, DutyFlowState.RunningNode);
+        port.SetCombatActive(active: false, suspendAutoTarget: false);
         Assert.False(routine.IsExternalCombatSuppressed);
         Assert.False(targetSelector.IsExternalAutoTargetSuspended);
 
         StepCombatFrame(provider, world, routine);
         Assert.NotEmpty(routine.Snapshot.Attempts);
+
+        // 2b. SetCombatActive(true, false) 同样保持恢复输出。
+        port.SetCombatActive(active: false, suspendAutoTarget: true);
+        Assert.True(routine.IsExternalCombatSuppressed);
+        port.SetCombatActive(active: true, suspendAutoTarget: false);
+        Assert.False(routine.IsExternalCombatSuppressed);
+        Assert.False(targetSelector.IsExternalAutoTargetSuspended);
+
+        var attemptsBeforeResume = routine.Snapshot.Attempts.Count;
+        world.Advance(3_000);
+        StepCombatFrame(provider, world, routine);
+        Assert.True(routine.Snapshot.Attempts.Count > attemptsBeforeResume);
 
         // 3. 离开战斗边沿自动清理外部抑制，防止异常残留锁死。
         port.SetCombatActive(active: false, suspendAutoTarget: true);

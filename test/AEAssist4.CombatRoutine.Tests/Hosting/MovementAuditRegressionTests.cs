@@ -386,13 +386,26 @@ public sealed class MovementAuditRegressionTests
         Assert.False(dOor.StopFlushActive);
         Assert.True(dOor.LocalMovementActive);
 
-        // A-03b: caster_engage 在 gcd==0 时若 150ms 未能起读，自动超时破锁放行移动。
+        // A-03b: caster_engage 在 gcd==0 时若 150ms 未能起读，自动超时破锁放行移动，且 0.60s 冷却期内持续放行不被首帧移动清毁。
         var engageReq = oorReq with { Reason = "caster_engage" };
         var dWait1 = arbiter.Update(Vector3.Zero, MicroMovementRequest.None, in engageReq, MacroMovementRequest.None, nowSec: 2.0f, gcdRemainingMs: 0f, needStopBeforeNextCast: true, stopFlushMarginMs: 60, plannedNextCastMs: 2500);
         Assert.True(dWait1.StopFlushActive);
         var dReleased = arbiter.Update(Vector3.Zero, MicroMovementRequest.None, in engageReq, MacroMovementRequest.None, nowSec: 2.20f, gcdRemainingMs: 0f, needStopBeforeNextCast: true, stopFlushMarginMs: 60, plannedNextCastMs: 2500);
         Assert.False(dReleased.StopFlushActive);
         Assert.True(dReleased.LocalMovementActive);
+
+        // 冷却期内（2.25s、2.50s）仍保持放行移动，不得每走 1 帧又刹停 150ms。
+        var dCooldown1 = arbiter.Update(new Vector3(0.3f, 0f, 0f), MicroMovementRequest.None, in engageReq, MacroMovementRequest.None, nowSec: 2.25f, gcdRemainingMs: 0f, needStopBeforeNextCast: true, stopFlushMarginMs: 60, plannedNextCastMs: 2500);
+        Assert.False(dCooldown1.StopFlushActive);
+        Assert.True(dCooldown1.LocalMovementActive);
+        var dCooldown2 = arbiter.Update(new Vector3(1.5f, 0f, 0f), MicroMovementRequest.None, in engageReq, MacroMovementRequest.None, nowSec: 2.50f, gcdRemainingMs: 0f, needStopBeforeNextCast: true, stopFlushMarginMs: 60, plannedNextCastMs: 2500);
+        Assert.False(dCooldown2.StopFlushActive);
+        Assert.True(dCooldown2.LocalMovementActive);
+
+        // 冷却期满后（2.85s > 2.20 + 0.60）恢复正常 StopFlush 刹停保护。
+        var dRearmed = arbiter.Update(new Vector3(2.0f, 0f, 0f), MicroMovementRequest.None, in engageReq, MacroMovementRequest.None, nowSec: 2.85f, gcdRemainingMs: 0f, needStopBeforeNextCast: true, stopFlushMarginMs: 60, plannedNextCastMs: 2500);
+        Assert.True(dRearmed.StopFlushActive);
+        Assert.False(dRearmed.LocalMovementActive);
 
         // A-16: MacroCastHold 期间仍轮询消费已就绪 Navex 计划并释放句柄，同时累计 CastHold 饥饿信号。
         var macro = new MacroMovementRequest(true, new Vector3(20f, 0f, 0f), StopDistanceYalms: 0.5f);

@@ -654,6 +654,7 @@ public sealed class MovementArbiter
                 _combatNavexController.PollPendingPlanOnly(playerPos3D, nowSec);
                 _movement.Stop();
                 _stopFlushStartedSec = float.NegativeInfinity;
+                _stopFlushTimedOutUntilSec = float.NegativeInfinity;
                 RecordCastHoldFrame(nowSec);
                 return Record(new MovementArbiterDecision(
                     MovementOwner.CombatPositioning,
@@ -711,7 +712,7 @@ public sealed class MovementArbiter
 
             var navMoving = _movement.IsOverrideActive;
             if (navMoving)
-                ResetStopFlushAndCastHoldState();
+                ResetStopFlushAndCastHoldState(clearTimeoutCooldown: false);
 
             return Record(new MovementArbiterDecision(
                 MovementOwner.CombatPositioning,
@@ -743,7 +744,7 @@ public sealed class MovementArbiter
         _movement.MoveTowards(request.Destination3D, stopDistance);
         var directMoving = _movement.IsOverrideActive;
         if (directMoving)
-            ResetStopFlushAndCastHoldState();
+            ResetStopFlushAndCastHoldState(clearTimeoutCooldown: false);
         return Record(new MovementArbiterDecision(
             MovementOwner.CombatPositioning,
             LocalMovementActive: directMoving,
@@ -942,10 +943,11 @@ public sealed class MovementArbiter
         _lastCastHoldTickSec = float.NegativeInfinity;
     }
 
-    private void ResetStopFlushAndCastHoldState()
+    private void ResetStopFlushAndCastHoldState(bool clearTimeoutCooldown = true)
     {
         _stopFlushStartedSec = float.NegativeInfinity;
-        _stopFlushTimedOutUntilSec = float.NegativeInfinity;
+        if (clearTimeoutCooldown)
+            _stopFlushTimedOutUntilSec = float.NegativeInfinity;
         _inCastHoldLastFrame = false;
         _lastCastHoldTickSec = float.NegativeInfinity;
         _castHoldAccumulatedSec = 0f;
