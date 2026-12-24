@@ -37,7 +37,7 @@ public sealed class Deepdungeon596EncounterScript : EncounterModule, IEncounterS
         ActivatePersistentComponent(new HypothermalCombustionForbiddenComponent(this));
         ActivatePersistentComponent(new ScaldingScoldingComponent(this));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7101u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7104u, HazardShape.Circle, 7.2f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7104u, HazardShape.Circle, 7.2f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x18E8u], priority: 5));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 7102u, StatusId = 0u, Severity = 5, HintCode = "massive_burst" },

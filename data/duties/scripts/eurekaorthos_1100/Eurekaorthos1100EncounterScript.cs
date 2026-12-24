@@ -29,7 +29,7 @@ public sealed class Eurekaorthos1100EncounterScript : EncounterModule, IEncounte
     {
         // Source: Endwalker/DeepDungeon/EurekaOrthos/DD20CloningNode.cs
         ActivatePersistentComponent(new FlameBreathComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32547u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32547u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class FlameBreathComponent : EncounterComponent

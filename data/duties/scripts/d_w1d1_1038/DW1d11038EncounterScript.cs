@@ -35,10 +35,10 @@ public sealed class DW1d11038EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D03Copperbell/D033Gyges.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28763u, HazardShape.Cone, 40f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28761u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28760u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28762u, HazardShape.Donut, 40f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28763u, HazardShape.Cone, 40f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28761u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28760u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28762u, HazardShape.Donut, 40f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28764u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
@@ -58,8 +58,8 @@ public sealed class DW1d11038EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D03Copperbell/D031Kottos.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28546u, HazardShape.Cone, 30f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28544u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28546u, HazardShape.Cone, 30f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28544u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28547u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28545u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -80,8 +80,8 @@ public sealed class DW1d11038EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D03Copperbell/D032IchorousIre.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28465u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28462u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28465u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28462u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28461u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));

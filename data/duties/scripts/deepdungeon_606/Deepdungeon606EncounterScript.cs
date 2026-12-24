@@ -37,7 +37,7 @@ public sealed class Deepdungeon606EncounterScript : EncounterModule, IEncounterS
         ActivatePersistentComponent(new FlashthoomForbiddenComponent(this));
         ActivatePersistentComponent(new CleaveComponent(this, 7168u, HazardShape.Cone, 11.75f, 1.0471976f, activeOnlyDuringCast: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7169u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7170u, HazardShape.Circle, 7.2f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7170u, HazardShape.Circle, 7.2f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x18F2u, 0x18F1u], priority: 10));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 7103u, StatusId = 0u, Severity = 5, HintCode = "massive_burst_enrage" },

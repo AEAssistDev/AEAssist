@@ -53,7 +53,7 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3288u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3284u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3285u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3295u, HazardShape.Cone, 30f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3295u, HazardShape.Cone, 30f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 3282u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 3294u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -543,7 +543,7 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new BellyGatedCleaveComponent(this, 3245u, HazardShape.Cone, 19.8f, 0.785f));
             ActivatePersistentComponent(new BellyGatedRaidwideComponent(this, 3254u, severity: 3));
             ActivatePersistentComponent(new MiniComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1914u, HazardShape.Circle, 4.8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1914u, HazardShape.Circle, 4.8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BellyGatedSimpleAoeComponent(this, 3247u, HazardShape.Rect, 20f, 7f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
             ActivatePersistentComponent(new BellyGatedSimpleAoeComponent(this, 3253u, HazardShape.Rect, 20f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
             ActivatePersistentComponent(new BellyGatedSimpleAoeComponent(this, 3251u, HazardShape.Rect, 40.5f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -935,7 +935,7 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xE1Cu, 0xE1Du], priority: 10));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xCFBu], priority: 10));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3298u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3297u, HazardShape.Rect, 74f, 12f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3297u, HazardShape.Rect, 74f, 12f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 3302u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -1381,14 +1381,14 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xD9Du, 0xD9Fu, 0xD9Eu], priority: 10));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3348u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3347u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3346u, HazardShape.Cone, 13f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3345u, HazardShape.Cone, 10f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3346u, HazardShape.Cone, 13f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3345u, HazardShape.Cone, 10f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new VoidzoneComponent(this, 14f, entityDataId: 2004737u, dropActionId: 3410u, despawnEventState: 7));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3343u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3344u, HazardShape.Donut, 30f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3340u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3341u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3342u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3343u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3344u, HazardShape.Donut, 30f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3340u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3341u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3342u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 3343u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 3344u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
@@ -1415,7 +1415,7 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xDA1u, 0xDA2u], priority: 10));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xE73u, 0xE74u], priority: 10));
             ActivatePersistentComponent(new CleaveComponent(this, 2329u, HazardShape.Cone, 8.25f, 0.785f, activeOnlyDuringCast: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 2358u, HazardShape.Rect, 63f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 2358u, HazardShape.Rect, 63f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 2381u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 2368u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [

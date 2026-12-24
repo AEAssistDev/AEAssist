@@ -37,7 +37,7 @@ public sealed class Deepdungeon774EncounterScript : EncounterModule, IEncounterS
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 20f, 7f, actionId: 12206u, iconId: 0u, tetherId: 0u, isTankBuster: false));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, 12207u, 3f));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 12203u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 12205u, HazardShape.Cone, 15f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 12205u, HazardShape.Cone, 15f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 12208u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
         ]));

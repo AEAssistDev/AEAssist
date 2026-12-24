@@ -66,17 +66,17 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
 
     private static void RegisterMandragoraAoes(EncounterModule module)
     {
-        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidPluckAndPrune, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidTearyTwirl, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidHeirloomScream, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidPungentPirouette, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidPollen, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidPluckAndPrune, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidTearyTwirl, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidHeirloomScream, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidPungentPirouette, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidPollen, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private static void RegisterVaultkeeperAoes(EncounterModule module)
     {
-        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidLanceSwing, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidThunderlance, HazardShape.Rect, 20f, 1.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidLanceSwing, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        module.ActivatePersistentComponent(new SimpleAoeComponent(module, AidThunderlance, HazardShape.Rect, 20f, 1.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private static bool AnyRoomActorAlive(in EncounterWorldView world, uint[] roomOids)
@@ -585,11 +585,11 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new VaultPriorityComponent(this, StandardBonusPriorities));
             RegisterMandragoraAoes(this);
             RegisterVaultkeeperAoes(this);
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43618u, HazardShape.Cone, 15f, MathF.PI / 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43619u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43618u, HazardShape.Cone, 15f, MathF.PI / 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43619u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43614u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43612u, HazardShape.Cone, 9f, 3f * MathF.PI / 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43613u, HazardShape.Cone, 9f, 3f * MathF.PI / 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43612u, HazardShape.Cone, 9f, 3f * MathF.PI / 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43613u, HazardShape.Cone, 9f, 3f * MathF.PI / 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43616u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 43615u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -757,10 +757,10 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new VaultPriorityComponent(this, StandardBonusPriorities));
             RegisterMandragoraAoes(this);
             RegisterVaultkeeperAoes(this);
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43641u, HazardShape.Cone, 40f, MathF.PI / 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43641u, HazardShape.Cone, 40f, MathF.PI / 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 20f, 4f, actionId: 43640u, iconId: 0u, tetherId: 0u, isTankBuster: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43637u, HazardShape.Donut, 12f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43636u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43637u, HazardShape.Donut, 12f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43636u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43635u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43639u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -893,12 +893,12 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             RegisterMandragoraAoes(this);
             ActivatePersistentComponent(new HundredStoneComboComponent(this));
             ActivatePersistentComponent(new KnockbackComponent(this, 43684u, 50f, isRadial: true, ignoreImmunity: false, isDrawIn: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43685u, HazardShape.Rect, 19f, 3.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43681u, HazardShape.Rect, 20f, 3.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43685u, HazardShape.Rect, 19f, 3.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43681u, HazardShape.Rect, 20f, 3.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 65f, 4f, actionId: 43682u, iconId: 0u, tetherId: 0u, isTankBuster: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43678u, HazardShape.Cone, 40f, MathF.PI / 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43678u, HazardShape.Cone, 40f, MathF.PI / 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43683u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43675u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43675u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43677u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 43677u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
@@ -1025,11 +1025,11 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             RegisterVaultkeeperAoes(this);
             RegisterMandragoraAoes(this);
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 40f, 4f, actionId: 43623u, iconId: 0u, tetherId: 0u, isTankBuster: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43625u, HazardShape.Rect, 60f, 20f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43622u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43625u, HazardShape.Rect, 60f, 20f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43622u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43624u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43621u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43620u, HazardShape.Rect, 14f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43620u, HazardShape.Rect, 14f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43626u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -1226,10 +1226,10 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new VaultPriorityComponent(this, Priorities));
             RegisterMandragoraAoes(this);
             RegisterVaultkeeperAoes(this);
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43629u, HazardShape.Rect, 40f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43628u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43629u, HazardShape.Rect, 40f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43628u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43631u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43632u, HazardShape.Cone, 40f, MathF.PI / 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43632u, HazardShape.Cone, 40f, MathF.PI / 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43627u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 60f, 4f, actionId: 43630u, iconId: 0u, tetherId: 0u, isTankBuster: true));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
@@ -1255,8 +1255,8 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             // Source: Dawntrail/TreasureHunt/VaultOneiron/GildedSentry.cs
             ActivatePersistentComponent(new VaultPriorityComponent(this, Priorities));
             RegisterVaultkeeperAoes(this);
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43728u, HazardShape.Rect, 75f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43719u, HazardShape.Cross, 50f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43728u, HazardShape.Rect, 75f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43719u, HazardShape.Cross, 50f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43721u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43723u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -1280,7 +1280,7 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new ShockElectrifyComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43652u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 5f, 0f, actionId: 43650u, iconId: 0u, tetherId: 0u, isTankBuster: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43645u, HazardShape.Cone, 70f, MathF.PI / 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43645u, HazardShape.Cone, 70f, MathF.PI / 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43648u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43654u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -1419,7 +1419,7 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new PowerLineComponent(this));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 43784u, iconId: 0u, tetherId: 0u, isTankBuster: true));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 43782u, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43776u, HazardShape.Cone, 30f, MathF.PI / 12f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43776u, HazardShape.Cone, 30f, MathF.PI / 12f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new GroupedSimpleAoeComponent(
                 this,
                 [43778u, 43779u, 43780u, 43781u],
@@ -1566,12 +1566,12 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new VaultPriorityComponent(this, StandardBonusPriorities));
             RegisterVaultkeeperAoes(this);
             RegisterMandragoraAoes(this);
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43609u, HazardShape.Cone, 39f, MathF.PI / 12f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43609u, HazardShape.Cone, 39f, MathF.PI / 12f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43606u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43605u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43605u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43610u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43603u, HazardShape.Donut, 40f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43602u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43603u, HazardShape.Donut, 40f, 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43602u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 13f, MathF.PI / 4f, actionId: 43607u, iconId: 0u, tetherId: 0u, isTankBuster: true));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43608u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -1597,9 +1597,9 @@ public sealed class VaultoneironEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AccelerationBombComponent(this));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 5f, 0f, actionId: 43768u, iconId: 0u, tetherId: 0u, isTankBuster: true));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 43759u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43769u, HazardShape.Cone, 30f, MathF.PI / 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43756u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43755u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43769u, HazardShape.Cone, 30f, MathF.PI / 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43756u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43755u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43770u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));

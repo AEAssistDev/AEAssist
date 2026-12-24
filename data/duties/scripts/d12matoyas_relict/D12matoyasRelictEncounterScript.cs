@@ -442,8 +442,8 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(kb2);
             ActivatePersistentComponent(new BarbequeComponent(this));
             ActivatePersistentComponent(new MediumRearNeerDoneWellComponent(this, kb1, kb2));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 22822u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 22807u, HazardShape.Rect, 50f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 22822u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 22807u, HazardShape.Rect, 50f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 22808u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 22806u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 169u, 5f, durationSec: 6.7f, clearActionId: 22819u));

@@ -31,8 +31,8 @@ public sealed class Eurekaorthos1104EncounterScript : EncounterModule, IEncounte
         ActivatePersistentComponent(new OctupleSwipeComponent(this));
         ActivatePersistentComponent(new DisorientingGroanComponent(this));
         ActivatePersistentComponent(new ShockComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31875u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32795u, HazardShape.Cone, 40f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31875u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32795u, HazardShape.Cone, 40f, MathF.PI * 0.25f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class OctupleSwipeComponent : EncounterComponent

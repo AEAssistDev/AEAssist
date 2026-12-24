@@ -31,16 +31,16 @@ public sealed class Eurekaorthos1108EncounterScript : EncounterModule, IEncounte
         ActivatePersistentComponent(new ThermalDivideSidesComponent(this));
         ActivatePersistentComponent(new SteelstrikeComponent(this));
         ActivatePersistentComponent(new IceBloomCrossComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31327u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31328u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31327u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31328u, HazardShape.Donut, 40f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31344u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31346u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31347u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32701u, HazardShape.Rect, 40f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31342u, HazardShape.Cone, 80f, 0.3926991f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31341u, HazardShape.DonutSector, 22f, MathF.PI * 0.5f, 17f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31340u, HazardShape.DonutSector, 12f, MathF.PI * 0.5f, 7f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 31339u, HazardShape.DonutSector, 7f, MathF.PI * 0.5f, 2f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32701u, HazardShape.Rect, 40f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31342u, HazardShape.Cone, 80f, 0.3926991f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31341u, HazardShape.DonutSector, 22f, 17f, MathF.PI * 0.5f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31340u, HazardShape.DonutSector, 12f, 7f, MathF.PI * 0.5f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 31339u, HazardShape.DonutSector, 7f, 2f, MathF.PI * 0.5f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class IceBloomCrossComponent : EncounterComponent

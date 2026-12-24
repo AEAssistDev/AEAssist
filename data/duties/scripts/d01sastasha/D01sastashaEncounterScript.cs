@@ -36,7 +36,7 @@ public sealed class D01sastashaEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D01Sastasha/D011Chopper.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 351u, HazardShape.Circle, 6.15f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 351u, HazardShape.Circle, 6.15f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -55,7 +55,7 @@ public sealed class D01sastashaEncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Dungeon/D01Sastasha/D013DennTheOrcatoothed.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1A2u], priority: 20, reasonCode: "baleen_guard"));
             ActivatePersistentComponent(new RippleSpawnHintComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 556u, HazardShape.Cone, 8f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 556u, HazardShape.Cone, 8f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
 
         /// <summary>Tracks Unnatural Ripples EAnim to hint upcoming Baleen Guard spawns.</summary>

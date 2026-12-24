@@ -36,9 +36,9 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D07Brayflox/D074Aiatar.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28660u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28658u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28657u, HazardShape.Circle, 2f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28660u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28658u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28657u, HazardShape.Circle, 2f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28659u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));
@@ -60,9 +60,9 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Dungeon/D07Brayflox/D071GreatYellowPelican.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1A9u], priority: 30, reasonCode: "violet_back"));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1AAu], priority: 20, reasonCode: "sable_back"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 505u, HazardShape.Cone, 7.2f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 508u, HazardShape.Cone, 7.2f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 506u, HazardShape.Cone, 9.2f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 505u, HazardShape.Cone, 7.2f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 508u, HazardShape.Cone, 7.2f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 506u, HazardShape.Cone, 9.2f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -80,7 +80,7 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
         {
             // Source: RealmReborn/Dungeon/D07Brayflox/D072InfernoDrake.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x3DFu], priority: 20, reasonCode: "templest_biast"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 985u, HazardShape.Cone, 8.2f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 985u, HazardShape.Cone, 8.2f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 984u, HazardShape.Cone, 8.6f, 1.047f));
         }
     }
@@ -101,9 +101,9 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x428u], priority: 20, reasonCode: "queer_bubble"));
             ActivatePersistentComponent(new PlayerBoundHintComponent(this));
             ActivatePersistentComponent(new AiatarTouchdownComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29618u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 448u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 982u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29618u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 448u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 982u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 980u, HazardShape.Circle, 6f, 0f));
         }
 

@@ -180,7 +180,7 @@ public sealed class D02shisuiOfTheVioletTidesEncounterScript : MultiBossEncounte
             ActivatePersistentComponent(chasers);
             ActivatePersistentComponent(geoEdge);
             ActivatePersistentComponent(new TornadogenesisCleaveComponent(this, seduceKick, geoEdge));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 8060u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 8060u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
 
         /// <summary>Tracks 13y circle from Seduce (8058) and Coriolis Kick (8059).</summary>

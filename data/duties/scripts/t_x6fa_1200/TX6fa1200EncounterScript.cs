@@ -42,7 +42,7 @@ public sealed class TX6fa1200EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new DoubleEdgedSwordsComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 38184u, HazardShape.Rect, 20f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 37712u, HazardShape.Rect, 20f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 37709u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 37709u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 37715u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 37707u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

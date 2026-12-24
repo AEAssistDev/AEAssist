@@ -127,7 +127,7 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
         {
             // Source: Endwalker/Variant/V2MountRokkon/V20ShishuChochin/V20ShishuChochin.cs
             ActivatePersistentComponent(new LanternsComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33618u, HazardShape.Cone, 6f, 45f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33618u, HazardShape.Cone, 6f, 45f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
 
         private sealed class LanternsComponent : EncounterComponent
@@ -300,14 +300,14 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new ChasingAoeComponent(this, 33701u, 33702u, 4f, intervalSec: 1f, numHits: 4, iconId: IconRootArrangement));
             ActivatePersistentComponent(new RootArrangementHintComponent(this));
 
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33641u, HazardShape.Donut, 60f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33640u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33686u, HazardShape.Rect, 40f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33641u, HazardShape.Donut, 60f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33640u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33686u, HazardShape.Rect, 40f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new Gaze(this, 33693u, invertLookAt: false));
             ActivatePersistentComponent(new Gaze(this, 33694u, invertLookAt: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33696u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33678u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33664u, HazardShape.Rect, 10f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33678u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33664u, HazardShape.Rect, 10f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33676u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new KnockbackComponent(this, AidDriftingPetals, 15f, isRadial: true, ignoreImmunity: true, isDrawIn: false));
             ActivatePersistentComponent(new VoidzoneComponent(this, 5f, entityDataId: OidMudVoidzone, dropActionId: AidMudrain));
@@ -1479,8 +1479,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
 
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 34047u, iconId: 344u, tetherId: 0u, isTankBuster: true));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 34021u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 34023u, HazardShape.Cone, 60f, 22.5f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 34024u, HazardShape.Cone, 60f, 22.5f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 34023u, HazardShape.Cone, 60f, 22.5f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 34024u, HazardShape.Cone, 60f, 22.5f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 34039u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 34048u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -1945,21 +1945,21 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33765u, HazardShape.Rect, 100f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
 
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 60f, 7f, actionId: 33782u, iconId: 471u, tetherId: 0u, isTankBuster: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33757u, HazardShape.Rect, 60f, 7f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 34725u, HazardShape.Rect, 60f, 7f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 34732u, HazardShape.Rect, 60f, 7f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33757u, HazardShape.Rect, 60f, 7f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 34725u, HazardShape.Rect, 60f, 7f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 34732u, HazardShape.Rect, 60f, 7f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33766u, HazardShape.Rect, 20f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33773u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33771u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33773u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33771u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33762u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 34809u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 34811u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 34604u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33776u, HazardShape.Cone, 40f, 90f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33777u, HazardShape.Cone, 40f, 90f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 34604u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33776u, HazardShape.Cone, 40f, 90f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33777u, HazardShape.Cone, 40f, 90f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33775u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 33774u, HazardShape.Rect, 20f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33780u, HazardShape.Donut, 30f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33780u, HazardShape.Donut, 30f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 33781u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -2445,8 +2445,8 @@ public sealed class V20shishuchochinEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new IntoTheFireComponent(this));
 
             ActivatePersistentComponent(new KnockbackComponent(this, 32850u, 16f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 32851u, HazardShape.Circle, 16f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 32848u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 32851u, HazardShape.Circle, 16f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 32848u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 32854u, iconId: 0u, tetherId: 0u, isTankBuster: true));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 32855u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 60f, 5f, actionId: 0u, iconId: 0u, tetherId: 17u, isTankBuster: false));

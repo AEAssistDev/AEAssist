@@ -69,7 +69,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [];
 
         public OfBeastsAndBraggadocioModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -80,11 +80,11 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/OfBeastsAndBraggadocio.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "of_beasts_focus"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24933u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24932u, HazardShape.Cone, 12f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24931u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24930u, HazardShape.Cone, 9f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24928u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24933u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24932u, HazardShape.Cone, 12f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24931u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24930u, HazardShape.Cone, 9f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24928u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -94,7 +94,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [0x3397u];
 
         public DeadlyDivinationModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -105,7 +105,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/DeadlyDivination.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "deadly_divination_adds"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24950u, HazardShape.Cross, 15f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24950u, HazardShape.Cross, 15f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -115,7 +115,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [0x3332u];
 
         public BreakingTheIceModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -126,10 +126,10 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/BreakingTheIce.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "breaking_the_ice_adds"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25320u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24762u, HazardShape.Cone, 10f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24761u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25318u, HazardShape.Cone, 40f, 0.393f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25320u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24762u, HazardShape.Cone, 10f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24761u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25318u, HazardShape.Cone, 40f, 0.393f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 40f, 0.393f, actionId: 25317u, iconId: 0u, tetherId: 0u, isTankBuster: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 25319u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
@@ -143,7 +143,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [];
 
         public ChallengeAcceptedModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -154,17 +154,17 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/ChallengeAccepted.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "challenge_accepted_focus"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24807u, HazardShape.Cone, 8f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24806u, HazardShape.Rect, 45f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24805u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24801u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24807u, HazardShape.Cone, 8f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24806u, HazardShape.Rect, 45f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24805u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24801u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
     private sealed class ThubanTheTerribleModule : EncounterModule
     {
         public ThubanTheTerribleModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -174,9 +174,9 @@ public sealed partial class CriticalengagementEncounterScript
         private void RegisterComponents()
         {
             // Source: Shadowbringers/Foray/Skirmish/ThubanTheTerrible.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24727u, HazardShape.Rect, 45f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24726u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24724u, HazardShape.Cone, 29f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24727u, HazardShape.Rect, 45f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24726u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24724u, HazardShape.Cone, 29f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 24725u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -189,7 +189,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [];
 
         public AJustPursuitModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -200,7 +200,7 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/AJustPursuit.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "a_just_pursuit_focus"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25026u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25026u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25024u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25025u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -215,7 +215,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [];
 
         public DementedMentorModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -226,8 +226,8 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/DementedMentor.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "demented_mentor_focus"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24941u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24943u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24941u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24943u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -237,7 +237,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [0x3374u];
 
         public SeverTheStringsModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -249,8 +249,8 @@ public sealed partial class CriticalengagementEncounterScript
             // Source: Shadowbringers/Foray/Skirmish/SeverTheStrings.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "sever_the_strings_adds"));
             ActivatePersistentComponent(new InvincibleStatusComponent(this, 775u, "sever_the_strings_invincible"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25056u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25055u, HazardShape.Cone, 30f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25056u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25055u, HazardShape.Cone, 30f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -260,7 +260,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [0x33CAu];
 
         public StillOnlyCountsAsOneModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -272,9 +272,9 @@ public sealed partial class CriticalengagementEncounterScript
             // Source: Shadowbringers/Foray/Skirmish/StillOnlyCountsAsOne.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "still_only_counts_adds"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25027u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25012u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24855u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24834u, HazardShape.Cone, 60f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25012u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24855u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24834u, HazardShape.Cone, 60f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 25029u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
             ]));
@@ -287,7 +287,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [0x3338u, 0x33DDu];
 
         public SeeqAndYouWillFindModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -298,10 +298,10 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/SeeqAndYouWillFind.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "seeq_focus"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24769u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24768u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24770u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24765u, HazardShape.Rect, 4f, 1.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24769u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24768u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24770u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24765u, HazardShape.Rect, 4f, 1.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -311,7 +311,7 @@ public sealed partial class CriticalengagementEncounterScript
         private static readonly uint[] NormalOids = [0x32FFu];
 
         public MeanSpiritedModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -322,9 +322,9 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Skirmish/MeanSpirited.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "mean_spirited_adds"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24682u, HazardShape.Cone, 5f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24678u, HazardShape.Cone, 40f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24677u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24682u, HazardShape.Cone, 5f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24678u, HazardShape.Cone, 40f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24677u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -456,7 +456,7 @@ public sealed partial class CriticalengagementEncounterScript
         }
 
         public ARelicUnleashedModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -470,10 +470,10 @@ public sealed partial class CriticalengagementEncounterScript
             ActivatePersistentComponent(new TsunamiComponent(this));
             ActivatePersistentComponent(new TsunamiConeComponent(this));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 24839u, iconId: 0u, tetherId: 0u, isTankBuster: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24830u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24936u, HazardShape.Cone, 30f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24837u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24836u, HazardShape.Cone, 40f, 0.262f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24830u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24936u, HazardShape.Cone, 30f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24837u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24836u, HazardShape.Cone, 40f, 0.262f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 24841u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -531,7 +531,7 @@ public sealed partial class CriticalengagementEncounterScript
         }
 
         public WhenMagesRageModule()
-            : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+            : base(ArenaBoundsSpec.Unbounded())
         {
             RegisterComponents();
         }
@@ -543,9 +543,9 @@ public sealed partial class CriticalengagementEncounterScript
             // Source: Shadowbringers/Foray/Skirmish/WhenMagesRage.cs
             ActivatePersistentComponent(new SkirmishPriorityComponent(this, HighOids, NormalOids, "when_mages_rage_adds"));
             ActivatePersistentComponent(new PlainPoundComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24764u, HazardShape.Cone, 7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 21171u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 21169u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24764u, HazardShape.Cone, 7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 21171u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 21169u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 21173u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 21168u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },

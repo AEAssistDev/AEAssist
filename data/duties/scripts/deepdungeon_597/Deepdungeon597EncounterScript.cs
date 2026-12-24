@@ -28,8 +28,8 @@ public sealed class Deepdungeon597EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD100NybethObdilord.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6874u, HazardShape.Rect, 52.4f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6875u, HazardShape.Cone, 47.4f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6874u, HazardShape.Rect, 52.4f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6875u, HazardShape.Cone, 47.4f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x180Au, 0x1809u, 0x180Bu], priority: 10));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 6878u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 6872u, iconId: 0u, tetherId: 0u, isTankBuster: false));

@@ -31,7 +31,7 @@ public sealed class Deepdungeon782EncounterScript : EncounterModule, IEncounterS
         ActivatePersistentComponent(new VoidzoneComponent(this, 6f, entityDataId: 9187u, dropActionId: 0u));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, 11902u, 6f));
         ActivatePersistentComponent(new KnockbackComponent(this, 11904u, 30f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11903u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11905u, HazardShape.Rect, 52.4f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11903u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11905u, HazardShape.Rect, 52.4f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 }

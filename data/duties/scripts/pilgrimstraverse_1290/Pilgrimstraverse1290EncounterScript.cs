@@ -37,10 +37,10 @@ public sealed class Pilgrimstraverse1290EncounterScript : EncounterModule, IEnco
         ActivatePersistentComponent(new BallOfFireBaitComponent(this));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 45115u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 44062u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45118u, HazardShape.Rect, 60f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44083u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44073u, HazardShape.Rect, 30f, 7.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44067u, HazardShape.Rect, 30f, 7.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45118u, HazardShape.Rect, 60f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44083u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44073u, HazardShape.Rect, 30f, 7.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44067u, HazardShape.Rect, 30f, 7.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class ChainsOfCondemnationComponent : EncounterComponent

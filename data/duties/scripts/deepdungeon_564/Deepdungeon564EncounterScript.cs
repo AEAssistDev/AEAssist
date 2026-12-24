@@ -28,10 +28,10 @@ public sealed class Deepdungeon564EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD40Ixtab.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6431u, HazardShape.Rect, 53.8f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6431u, HazardShape.Rect, 53.8f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new VoidzoneComponent(this, 4f, entityDataId: 2002601u, dropActionId: 0u));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6430u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6434u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6430u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6434u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1764u], priority: 10));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 6432u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

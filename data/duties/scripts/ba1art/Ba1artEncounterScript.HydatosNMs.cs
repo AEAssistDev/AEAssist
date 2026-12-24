@@ -245,12 +245,12 @@ public sealed partial class Ba1artEncounterScript
         private void RegisterComponents()
         {
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidBoss], priority: 10, reasonCode: "focus_boss"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTrunkTawse, HazardShape.Cone, 10f, 60f * DegToRad));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTrunkTawse, HazardShape.Cone, 10f, 60f * DegToRad, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidTuskCharge1, HazardShape.Rect, 0f, 5f, isChargeRect: true));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidTuskCharge2, HazardShape.Rect, 0f, 5f, isChargeRect: true));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidTuskCharge3, HazardShape.Rect, 0f, 5f, isChargeRect: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSiphon, HazardShape.Cone, 40f, 30f * DegToRad));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidRear, HazardShape.Circle, 14f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSiphon, HazardShape.Cone, 40f, 30f * DegToRad, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidRear, HazardShape.Circle, 14f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidRockOfAges, HazardShape.Circle, 5f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new TuskButtComponent(this));
         }
@@ -345,10 +345,10 @@ public sealed partial class Ba1artEncounterScript
         {
             ActivatePersistentComponent(new ForbiddenDataIdsComponent(this, [OidAdulator], "pointless_adulator"));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidBoss], priority: 10, reasonCode: "focus_boss"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW11TonzeSwipe, HazardShape.Cone, 9f, 60f * DegToRad));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW111TonzeSwing, HazardShape.Circle, 13f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW111TonzeSwingAdds, HazardShape.Circle, 13f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW111TonzeSwingBig, HazardShape.Circle, 20f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW11TonzeSwipe, HazardShape.Cone, 9f, 60f * DegToRad, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW111TonzeSwing, HazardShape.Circle, 13f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW111TonzeSwingAdds, HazardShape.Circle, 13f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidW111TonzeSwingBig, HazardShape.Circle, 20f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidZoomIn, HazardShape.Rect, 0f, 4f, isChargeRect: true));
         }
     }
@@ -376,8 +376,8 @@ public sealed partial class Ba1artEncounterScript
         private void RegisterComponents()
         {
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidBoss], priority: 10, reasonCode: "focus_boss"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidFeathercut, HazardShape.Rect, 10f, 2f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidWingbeat, HazardShape.Cone, 12f, 30f * DegToRad));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidFeathercut, HazardShape.Rect, 10f, 2f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidWingbeat, HazardShape.Cone, 12f, 30f * DegToRad, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new ThermalTumultComponent(this));
         }
 
@@ -514,12 +514,12 @@ public sealed partial class Ba1artEncounterScript
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSpellwindCast, Severity = 3, HintCode = "raidwide" }
             ]));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidUpburst, HazardShape.Circle, 8f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidRoilingReach, HazardShape.Cross, 32f, 3.5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidWallop, HazardShape.Rect, 50f, 3.5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidUpburst, HazardShape.Circle, 8f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidRoilingReach, HazardShape.Cross, 32f, 3.5f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidWallop, HazardShape.Rect, 50f, 3.5f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new MultiCastGazeComponent(this, [AidChillingGlare], rangeYalms: 40f));
             ActivatePersistentComponent(new StackWithIconComponent(this, IconStackmarker, AidNetherwater, 6f, durationSec: 4.9f, repeatCount: 1));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSpiritus, HazardShape.Cone, 5f, 30f * DegToRad));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSpiritus, HazardShape.Cone, 5f, 30f * DegToRad, originSource: AoeOriginSource.CastLocation));
         }
     }
 
@@ -561,13 +561,13 @@ public sealed partial class Ba1artEncounterScript
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidSickleStrike, Severity = 3, HintCode = "tankbuster" }
             ]));
             ActivatePersistentComponent(new MultiCastGazeComponent(this, [AidPetrifactionBoss, AidPetrifactionAdds], rangeYalms: 50f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidAbyssalReaper, HazardShape.Circle, 18f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidAbyssalReaper, HazardShape.Circle, 18f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidCircleOfFlames, HazardShape.Circle, 5f, originSource: AoeOriginSource.CastLocation));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTailSlap, HazardShape.Cone, 12f, 60f * DegToRad));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidGrimFate, HazardShape.Cone, 8f, 60f * DegToRad));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidDesolation, HazardShape.Rect, 12f, 4f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidCircleBlade1, HazardShape.Circle, 7f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidCircleBlade2, HazardShape.Circle, 7f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTailSlap, HazardShape.Cone, 12f, 60f * DegToRad, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidGrimFate, HazardShape.Cone, 8f, 60f * DegToRad, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidDesolation, HazardShape.Rect, 12f, 4f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidCircleBlade1, HazardShape.Circle, 7f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidCircleBlade2, HazardShape.Circle, 7f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidFireToss, HazardShape.Circle, 5f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new PetrattractionComponent(this));
         }
@@ -719,15 +719,15 @@ public sealed partial class Ba1artEncounterScript
         {
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidBoss], priority: 10, reasonCode: "focus_boss"));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 3f, actionId: AidTheScarletPrice, isTankBuster: false, defaultDurationSec: 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTheScarletWhisper, HazardShape.Cone, 22f, 60f * DegToRad));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidEuhedralSwat, HazardShape.Rect, 100f, 13f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTheScarletWhisper, HazardShape.Cone, 22f, 60f * DegToRad, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidEuhedralSwat, HazardShape.Rect, 100f, 13f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new TouchdownRaidwideComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidPillarImpact, HazardShape.Circle, 6.5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidPillarPierce, HazardShape.Rect, 52.5f, 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidPillarImpact, HazardShape.Circle, 6.5f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidPillarPierce, HazardShape.Rect, 52.5f, 5f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidThunderstorm, HazardShape.Circle, 5f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new IceAndLevinComponent(this));
             ActivatePersistentComponent(new CharybdisComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidHotTailFirst, HazardShape.Rect, 77f, 8f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidHotTailFirst, HazardShape.Rect, 77f, 8f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new HotTailSecondComponent(this));
             ActivatePersistentComponent(new AkhMornComponent(this));
         }
@@ -1104,16 +1104,16 @@ public sealed partial class Ba1artEncounterScript
         {
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidBoss], priority: 10, reasonCode: "focus_boss"));
             ActivatePersistentComponent(new PullOfTheVoidComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidMegastorm, HazardShape.Donut, 40f, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidConcussiveOscillation, HazardShape.Circle, 24f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidMegastorm, HazardShape.Donut, 40f, 5f, originSource: AoeOriginSource.CastLocation));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidConcussiveOscillation, HazardShape.Circle, 24f, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidVitriolicBarrage, Severity = 3, HintCode = "raidwide" }
             ]));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidRockHard, HazardShape.Circle, 8f, originSource: AoeOriginSource.CastLocation));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTorrentialTorment, HazardShape.Cone, 56f, 22.5f * DegToRad));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidTorrentialTorment, HazardShape.Cone, 56f, 22.5f * DegToRad, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new DispelStatusComponent(this, SidDamageUp, "dispel_damage_up"));
             ActivatePersistentComponent(new IonShowerComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidPlainPound, HazardShape.Circle, 6f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidPlainPound, HazardShape.Circle, 6f, originSource: AoeOriginSource.CastLocation));
         }
 
         /// <summary>30y radial pull toward Ovni (minDistanceBetweenHitboxes=true).</summary>
@@ -1360,7 +1360,7 @@ public sealed partial class Ba1artEncounterScript
         private void RegisterComponents()
         {
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidPhuabo, OidTristitia], priority: 10, reasonCode: "focus_support_fate"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSpineLash1, HazardShape.Cone, 9f, 45f * DegToRad));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSpineLash1, HazardShape.Cone, 9f, 45f * DegToRad, originSource: AoeOriginSource.CastLocation));
         }
 
         public override bool IsEncounterComplete(in EncounterWorldView world)
@@ -1413,7 +1413,7 @@ public sealed partial class Ba1artEncounterScript
             ActivatePersistentComponent(new DispelStatusComponent(this, SidShockSpikes, "dispel_shock_spikes"));
             ActivatePersistentComponent(new DispelStatusComponent(this, SidCriticalStrikes, "dispel_critical_strikes"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidWatergaIII, HazardShape.Circle, 8f, originSource: AoeOriginSource.CastLocation));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSpineLash2, HazardShape.Cone, 11f, 45f * DegToRad));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidSpineLash2, HazardShape.Cone, 11f, 45f * DegToRad, originSource: AoeOriginSource.CastLocation));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMeteor, Severity = 3, HintCode = "raidwide" }
             ]));

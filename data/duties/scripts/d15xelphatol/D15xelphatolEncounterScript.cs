@@ -39,10 +39,10 @@ public sealed class D15xelphatolEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Heavensward/Dungeon/D15Xelphatol/D150ChasmHarpeia.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1006u, HazardShape.Circle, 10.32f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1006u, HazardShape.Circle, 10.32f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 2478u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 6852u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1656u, HazardShape.Cone, 8.16f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1656u, HazardShape.Cone, 8.16f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -64,7 +64,7 @@ public sealed class D15xelphatolEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Heavensward/Dungeon/D15Xelphatol/D151NuzalHueloc.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 6599u, HazardShape.Rect, 61.5f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 6599u, HazardShape.Rect, 61.5f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new HotBlastComponent(this));
             ActivatePersistentComponent(new NuzalPriorityComponent(this));
         }
@@ -213,8 +213,8 @@ public sealed class D15xelphatolEncounterScript : MultiBossEncounterScript
         {
             // Source: Heavensward/Dungeon/D15Xelphatol/D150SiegeGobbue.cs
             ActivatePersistentComponent(new SiegeGobbueArenaChangeComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 720u, HazardShape.Cone, 7.08f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 6625u, HazardShape.Cone, 20.85f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 720u, HazardShape.Cone, 7.08f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 6625u, HazardShape.Cone, 20.85f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 6625u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
             ]));
@@ -289,7 +289,7 @@ public sealed class D15xelphatolEncounterScript : MultiBossEncounterScript
             // Source: Heavensward/Dungeon/D15Xelphatol/D150XelphatolSwiftbeak.cs
             // Note: BMR state machine is TrivialPhase with Overpower/Gust plus trash/key completion check.
             ActivatePersistentComponent(new SimpleAoeComponent(this, 6627u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 720u, HazardShape.Cone, 7.08f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 720u, HazardShape.Cone, 7.08f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -308,7 +308,7 @@ public sealed class D15xelphatolEncounterScript : MultiBossEncounterScript
             // Source: Heavensward/Dungeon/D15Xelphatol/D150XelphatolSkycaller.cs
             // Note: BMR CalculateModuleAIHints sets all target priorities to 0 (default).
             ActivatePersistentComponent(new SimpleAoeComponent(this, 6627u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 6628u, HazardShape.Rect, 41.8f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 6628u, HazardShape.Rect, 41.8f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 6413u, 6f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 6629u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
@@ -343,7 +343,7 @@ public sealed class D15xelphatolEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new DotoliArenaChangeComponent(this));
             ActivatePersistentComponent(new OnLowHasteComponent(this));
             ActivatePersistentComponent(new OnHighSafeWallComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidOnLow, HazardShape.Cone, 10.98f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidOnLow, HazardShape.Cone, 10.98f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 32557u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new VoidzoneComponent(this, 6f, entityDataId: OidWhirlwind, dropActionId: 0u));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 139u, 6f, durationSec: 5.1f, clearActionId: 32556u));
@@ -566,12 +566,12 @@ public sealed class D15xelphatolEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Heavensward/Dungeon/D15Xelphatol/D153TozolHuatotl.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 6620u, HazardShape.Cone, 32.89f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 6621u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 6619u, HazardShape.Donut, 20f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 6620u, HazardShape.Cone, 32.89f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 6621u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 6619u, HazardShape.Donut, 20f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new StackWithIconComponent(this, 62u, 6617u, 5f, durationSec: 5.5f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 6618u, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 6612u, HazardShape.Rect, 43f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 6612u, HazardShape.Rect, 43f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 6613u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 6622u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

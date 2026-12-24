@@ -35,8 +35,8 @@ public sealed class Deepdungeon775EncounterScript : EncounterModule, IEncounterS
     {
         // Source: Stormblood/DeepDungeon/DD90Onra.cs
         ActivatePersistentComponent(new SubductionComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 12215u, HazardShape.Rect, 63f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 12216u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 12215u, HazardShape.Rect, 63f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 12216u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 12212u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 12213u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [

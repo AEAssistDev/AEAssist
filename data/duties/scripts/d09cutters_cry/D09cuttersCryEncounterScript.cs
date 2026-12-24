@@ -37,7 +37,7 @@ public sealed class D09cuttersCryEncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Dungeon/D09CuttersCry/D091MyrmidonPrincess.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x48FCu], priority: 2, reasonCode: "myrmidon_marshal"));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x48FBu], priority: 1, reasonCode: "myrmidon_princess"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 44229u, HazardShape.Cone, 9f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 44229u, HazardShape.Cone, 9f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 44227u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 44228u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
@@ -210,10 +210,10 @@ public sealed class D09cuttersCryEncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Dungeon/D09CuttersCry/D093Chimera.cs
             ActivatePersistentComponent(new CacophonyComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 44245u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 44238u, HazardShape.Donut, 30f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 44237u, HazardShape.Circle, 9.7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 44242u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 44243u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 44238u, HazardShape.Donut, 30f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 44237u, HazardShape.Circle, 9.7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 44242u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 44243u, HazardShape.Cone, 9.7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 44241u, HazardShape.Cone, 9.7f, 1.047f));
         }
 

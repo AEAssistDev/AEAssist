@@ -32,7 +32,7 @@ public sealed class Pilgrimstraverse1285EncounterScript : EncounterModule, IEnco
         ActivatePersistentComponent(new QuicksandComponent(this));
         ActivatePersistentComponent(new PitAmbushComponent(this));
         ActivatePersistentComponent(new BitingWindKnockbackComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43532u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43532u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class WindraiserArenaComponent : EncounterComponent

@@ -20,9 +20,9 @@ public sealed partial class CriticalengagementEncounterScript
         {
             // Source: Shadowbringers/Foray/Duel/Duel4Dabog/Duel4Dabog.cs
             // All mechanics are cast/icon/event driven and run without the BMR state machine.
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24267u, HazardShape.Cone, 10f, 1.571f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // LeftArmSlash
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24267u, HazardShape.Cone, 10f, 1.571f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // LeftArmSlash
             ActivatePersistentComponent(new SimpleAoeComponent(this, 24269u, HazardShape.Circle, 24f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // LeftArmWaveAOE (ground-targeted)
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 24271u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // RightArmRayNormalAOE
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 24271u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // RightArmRayNormalAOE
             ActivatePersistentComponent(new SimpleAoeComponent(this, 24265u, HazardShape.Rect, 100f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // RightArmBlasterFragment
             ActivatePersistentComponent(new SimpleAoeComponent(this, 24266u, HazardShape.Rect, 100f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // RightArmBlasterBoss
             ActivatePersistentComponent(new VoidzoneComponent(this, 5f, entityDataId: 0x1EB1A4u, dropActionId: 24275u, dropDurationSec: 30f, dangerWeight: 1.5f, despawnEventState: 7)); // AtomicSphereVoidzone
@@ -539,7 +539,7 @@ public sealed partial class CriticalengagementEncounterScript
             ActivatePersistentComponent(new ForcedMarchComponent(this, forwardStatusId: 1293u, backwardStatusId: 1294u, leftStatusId: 1295u, rightStatusId: 1296u, marchDistanceYalms: 18f));
             // SID.AccelerationBomb = 1072 -> Requirement.Stay (NoMovement stillness window).
             ActivatePersistentComponent(new StayMoveComponent(this, noMovementStatusId: 1072u));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 23880u, HazardShape.Cross, 40f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // Ruination
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 23880u, HazardShape.Cross, 40f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // Ruination
             ActivatePersistentComponent(new ExaflareComponent(this, 23881u, 23882u, radiusYalms: 4f, stepDistanceYalms: 4f, intervalSec: 1.1f, totalExplosions: 6)); // RuinationExaflare
             ActivatePersistentComponent(new Duel5RedHiddenMinesComponent(this));
             ActivatePersistentComponent(new Duel5BlueHiddenMinesComponent(this));
@@ -1225,10 +1225,10 @@ public sealed partial class CriticalengagementEncounterScript
         private void RegisterComponents()
         {
             // Source: Shadowbringers/Foray/Duel/Duel6Lyon/Duel6Lyon.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 23861u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // MoveMountains3
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 23850u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // WindsPeak1
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 23854u, HazardShape.Cross, 40f, 7f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // FlamesMeet
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 23837u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // CagedHeartOfNature (BMR active radius 6f)
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 23861u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // MoveMountains3
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 23850u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // WindsPeak1
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 23854u, HazardShape.Cross, 40f, 7f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // FlamesMeet
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 23837u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // CagedHeartOfNature (BMR active radius 6f)
             // TemporaryMisdirection statuses (1422/2936/3694/3909) applied by SplittingRage (23863u).
             ActivatePersistentComponent(new MisdirectionComponent(this, 1422u));
             ActivatePersistentComponent(new MisdirectionComponent(this, 2936u));

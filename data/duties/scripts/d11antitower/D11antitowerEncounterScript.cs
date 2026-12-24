@@ -301,9 +301,9 @@ public sealed class D11antitowerEncounterScript : MultiBossEncounterScript
         {
             // Source: Heavensward/Dungeon/D11Antitower/D112Ziggy.cs
             ActivatePersistentComponent(new JitteringJounceComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 31832u, HazardShape.Cone, 40f, 0.262f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 31839u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 31838u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 31832u, HazardShape.Cone, 40f, 0.262f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 31839u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 31838u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 31837u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 31835u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -482,8 +482,8 @@ public sealed class D11antitowerEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SlapstickComponent(this));
             ActivatePersistentComponent(new BraceParryComponent(this));
             ActivatePersistentComponent(new TerrifyingGlanceComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5551u, HazardShape.Cone, 19.9f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5552u, HazardShape.Donut, 10f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5551u, HazardShape.Cone, 19.9f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5552u, HazardShape.Donut, 10f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 5556u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));

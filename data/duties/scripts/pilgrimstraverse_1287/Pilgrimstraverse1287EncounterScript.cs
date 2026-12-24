@@ -32,23 +32,23 @@ public sealed class Pilgrimstraverse1287EncounterScript : EncounterModule, IEnco
         var brutalHalo = ActivatePersistentComponent(new BrutalHaloComponent(this));
         ActivatePersistentComponent(new OctupleSwipeComponent(this));
         ActivatePersistentComponent(new DisorientingGroanComponent(this, brutalHalo));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43419u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43420u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43421u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43422u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43424u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43425u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43426u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43427u, HazardShape.DonutSector, 10f, MathF.PI * 0.25f, 5f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43412u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43413u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43414u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43415u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43407u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43408u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43409u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43410u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43429u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43419u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43420u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43421u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43422u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43424u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43425u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43426u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43427u, HazardShape.DonutSector, 10f, 5f, MathF.PI * 0.25f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43412u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43413u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43414u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43415u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43407u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43408u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43409u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43410u, HazardShape.Rect, 5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43429u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class BrutalHaloComponent : EncounterComponent

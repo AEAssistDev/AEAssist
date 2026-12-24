@@ -35,7 +35,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Shadowbringers/Dungeon/D11HeroesGauntlet/D111SpectralThief.cs
-            var cowardsCunning = ActivatePersistentComponent(new SimpleAoeComponent(this, 20439u, HazardShape.Rect, 60f, 1f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            var cowardsCunning = ActivatePersistentComponent(new SimpleAoeComponent(this, 20439u, HazardShape.Rect, 60f, 1f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new VacuumBladePapercutterComponent(this, cowardsCunning));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 21455u, 5f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
@@ -183,7 +183,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new BurstComponent(this));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 9.25f, 0f, actionId: 20323u, iconId: 23u, tetherId: 0u, isTankBuster: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 20317u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20321u, HazardShape.Cone, 40f, 60f * DegToRad, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20321u, HazardShape.Cone, 40f, 60f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Cleanse, ActionId = 0u, StatusId = 910u, Severity = 4, HintCode = "cleanse" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 20320u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -495,8 +495,8 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new WildAnguishRubbleComponent(this));
             ActivatePersistentComponent(new CratersWildRampageComponent(this));
             ActivatePersistentComponent(new WildRageKnockbackComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 21002u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 21003u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 21002u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 21003u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 20995u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 20996u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

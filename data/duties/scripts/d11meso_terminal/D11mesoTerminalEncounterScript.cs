@@ -41,7 +41,7 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new D111ArenaChangeComponent(this));
             ActivatePersistentComponent(sterileSpheres);
             ActivatePersistentComponent(new KnockbackComponent(this, 43807u, 24f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43802u, HazardShape.Rect, 40f, 32.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43802u, HazardShape.Rect, 40f, 32.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Cleanse, ActionId = 0u, StatusId = 2104u, Severity = 4, HintCode = "cleanse" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 43799u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -961,10 +961,10 @@ public sealed class D11mesoTerminalEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new BombardmentComponent(this));
             ActivatePersistentComponent(new TurmoilComponent(this));
             ActivatePersistentComponent(new KeraunographyComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43818u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43818u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new KnockbackComponent(this, 43818u, 11f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
             ActivatePersistentComponent(new LineStackComponent(this, 525u, 43822u, lengthYalms: 60f, halfWidthYalms: 3f, durationSec: 5.2f, castActionId: 0u));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 43810u, HazardShape.Rect, 45f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 43810u, HazardShape.Rect, 45f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 43824u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43825u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

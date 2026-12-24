@@ -206,7 +206,7 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new RahuCometKnockbackComponent(this, ArenaCenter, 8328u, 5f));
             ActivatePersistentComponent(new RahuCometKnockbackComponent(this, ArenaCenter, 8329u, 10f));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 74u, 10f, durationSec: 4.1f, clearActionId: 7978u));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 7975u, HazardShape.Cone, 20.5f, 0.175f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 7975u, HazardShape.Cone, 20.5f, 0.175f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 7977u, HazardShape.Rect, 44.5f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8334u, HazardShape.Rect, 44.5f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8335u, HazardShape.Rect, 44.5f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
@@ -309,8 +309,8 @@ public sealed class DG3d11145EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SparkingCurrentBaitComponent(this));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 33461u, 5f));
             ActivatePersistentComponent(new StackWithCastComponent(this, 33462u, 5f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33463u, HazardShape.Cone, 60f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 33460u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33463u, HazardShape.Cone, 60f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 33460u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new TowerComponent(this, 33464u, defaultRadiusYalms: 5f, defaultMinSoakers: 1, defaultMaxSoakers: 1));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 33450u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

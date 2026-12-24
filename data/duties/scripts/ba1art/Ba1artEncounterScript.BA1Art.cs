@@ -59,7 +59,7 @@ public sealed partial class Ba1artEncounterScript
             ActivatePersistentComponent(new SpreadFromCastComponent(this, AidPiercingDark, 6f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidLegendaryGeas, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidPitfall, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidDefilersDeserts, HazardShape.Rect, 35.5f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidDefilersDeserts, HazardShape.Rect, 35.5f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new DefilersDesertsPredictComponent(this));
             ActivatePersistentComponent(new LegendaryGeasStayComponent(this));
             ActivatePersistentComponent(new LegendMythSpinnerCarverComponent(this));

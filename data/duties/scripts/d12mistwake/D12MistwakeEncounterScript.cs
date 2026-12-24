@@ -120,7 +120,7 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
                 shape: HazardShape.Cone,
                 param1: 30f,
                 param2: 60f * (MathF.PI / 180f),
-                originSource: AoeOriginSource.SourceActor,
+                originSource: AoeOriginSource.CastLocation,
                 defaultDurationSec: 5f));
 
             ActivatePersistentComponent(new CombatHintsComponent(this, [

@@ -28,10 +28,10 @@ public sealed class TR1fa1047EncounterScript : EncounterModule, IEncounterScript
     private void RegisterComponents()
     {
         // Source: RealmReborn/Trial/T03GarudaN/T03GarudaN.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 661u, HazardShape.Circle, 24.7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 660u, HazardShape.Cone, 31.7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 661u, HazardShape.Circle, 24.7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 660u, HazardShape.Cone, 31.7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new LineOfSightAoeComponent(this, 667u, 31.7f, [0xEDu], mode: LineOfSightMode.Radial, safeInsideHitbox: true));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 659u, HazardShape.Cone, 11.7f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 659u, HazardShape.Cone, 11.7f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CleaveComponent(this, 657u, HazardShape.Cone, 11.7f, 1.047f));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0xEEu, 0x2B0u], priority: 20, reasonCode: "razor_plume"));
         ActivatePersistentComponent(new FrictionMonolithProtectionComponent(this));

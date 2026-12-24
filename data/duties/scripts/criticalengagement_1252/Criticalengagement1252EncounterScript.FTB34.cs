@@ -346,11 +346,11 @@ public sealed partial class Criticalengagement1252EncounterScript
             ActivatePersistentComponent(new InvincibleStatusComponent(this, 4410u, "invincible_status"));
             ActivatePersistentComponent(new Ftb3PhaseTrackerComponent(this, _bait, _blizzard, _towers));
 
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30694u, HazardShape.Cone, 60f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30693u, HazardShape.Cone, 60f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30180u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30694u, HazardShape.Cone, 60f, MathF.PI * 0.25f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30693u, HazardShape.Cone, 60f, MathF.PI * 0.25f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30180u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x398Au], priority: 10));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 37819u, HazardShape.Rect, 60f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 37819u, HazardShape.Rect, 60f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x39D9u], priority: 10));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 30705u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

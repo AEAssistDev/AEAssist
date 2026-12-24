@@ -52,8 +52,8 @@ public sealed class T02bismarckEncounterScript : EncounterModule, IEncounterScri
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0xEFCu, 0xEFDu, SoSanuwaOid, UlSanuwaOid, 0xEFAu, ChitinCarapaceOid, CoronaOid], priority: 10));
         ActivatePersistentComponent(new VoidzoneComponent(this, 4.5f, entityDataId: 3839u, dropActionId: 0u));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 4929u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 4928u, HazardShape.Rect, 30f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 4924u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 4928u, HazardShape.Rect, 30f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 4924u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 4935u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 4936u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 4932u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));

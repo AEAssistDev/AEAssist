@@ -35,7 +35,7 @@ public sealed class DF1d11037EncounterScript : MultiBossEncounterScript
         {
             // Source: RealmReborn/Dungeon/D02TamTaraDeepcroft/D022GalvanthTheDominator.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x7Du], priority: 20, reasonCode: "inconspicuous_imp"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 987u, HazardShape.Circle, 9.95f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 987u, HazardShape.Circle, 9.95f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -52,7 +52,7 @@ public sealed class DF1d11037EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D02TamTaraDeepcroft/D021VoidSoulcounter.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 912u, HazardShape.Cone, 7f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 912u, HazardShape.Cone, 7f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 }

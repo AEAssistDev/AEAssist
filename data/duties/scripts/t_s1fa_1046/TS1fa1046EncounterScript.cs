@@ -32,8 +32,8 @@ public sealed class TS1fa1046EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x5E3u], priority: 20, reasonCode: "titans_heart"));
         ActivatePersistentComponent(new HeartEnrageHintComponent(this));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 973u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 650u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 651u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 650u, HazardShape.Rect, 40f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 651u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CleaveComponent(this, 641u, HazardShape.Cone, 11.25f, 1.047f));
     }
 

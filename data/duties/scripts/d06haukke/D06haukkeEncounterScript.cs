@@ -37,7 +37,7 @@ public sealed class D06haukkeEncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Dungeon/D06Haukke/D063LadyAmandine.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x38AAu], priority: 20, reasonCode: "handmaiden"));
             ActivatePersistentComponent(new Gaze(this, 28648u, invertLookAt: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28646u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28646u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 28645u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28645u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -59,8 +59,8 @@ public sealed class D06haukkeEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D06Haukke/D061ManorClaviger.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 705u, HazardShape.Circle, 9.4f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 855u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 705u, HazardShape.Circle, 9.4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 855u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 489u, HazardShape.Cone, 7.4f, 1.047f));
         }
     }
@@ -79,7 +79,7 @@ public sealed class D06haukkeEncounterScript : MultiBossEncounterScript
         {
             // Source: RealmReborn/Dungeon/D06Haukke/D062ManorSteward.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x111u], priority: 20, reasonCode: "manor_jester"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 860u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 860u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 }

@@ -31,9 +31,9 @@ public sealed class Pilgrimstraverse1284EncounterScript : EncounterModule, IEnco
         // Arena is a 64-gon circle approximation of radius 16.777 centered at (-600, -300).
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x460Cu], priority: 10, reasonCode: "focus_adulation"));
         ActivatePersistentComponent(new SaltwaterShotComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 42129u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45170u, HazardShape.Donut, 60f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 45169u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 42129u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45170u, HazardShape.Donut, 60f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 45169u, HazardShape.Circle, 13f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 42131u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 44047u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }

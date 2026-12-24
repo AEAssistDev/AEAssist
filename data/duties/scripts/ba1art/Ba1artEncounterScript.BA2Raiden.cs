@@ -58,14 +58,14 @@ public sealed partial class Ba1artEncounterScript
             // Source: Stormblood/Foray/BaldesionArsenal/BA2Raiden/BA2Raiden.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidStreakLightning], priority: 10, reasonCode: "streak_lightning"));
             ActivatePersistentComponent(new ArenaChangeComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidWhirlingZantetsuken, HazardShape.Donut, 60f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidAmeNoSakahoko, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidForHonor, HazardShape.Circle, 11.4f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidWhirlingZantetsuken, HazardShape.Donut, 60f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidAmeNoSakahoko, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidForHonor, HazardShape.Circle, 11.4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidSilentLevin, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidBoomingLament, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidLateralZantetsuken1, HazardShape.Rect, 75.4f, 19.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidLateralZantetsuken2, HazardShape.Rect, 75.4f, 19.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidShock, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidLateralZantetsuken1, HazardShape.Rect, 75.4f, 19.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidLateralZantetsuken2, HazardShape.Rect, 75.4f, 19.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidShock, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new TetherComponent(this, TetherChains, TetherMechanicKind.Chains, distanceYalms: 20f));
             ActivatePersistentComponent(new LancingBlowComponent(this));
             ActivatePersistentComponent(new CloudToGroundComponent(this));

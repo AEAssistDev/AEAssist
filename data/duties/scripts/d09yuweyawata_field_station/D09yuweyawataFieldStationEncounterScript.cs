@@ -41,8 +41,8 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D09YuweyawataFieldStation/D90ForestBat.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40665u, HazardShape.Rect, 14f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40668u, HazardShape.Cone, 9f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40665u, HazardShape.Rect, 14f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40668u, HazardShape.Cone, 9f, MathF.PI * 0.25f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -59,8 +59,8 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D09YuweyawataFieldStation/D90ForestWoolback.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40668u, HazardShape.Cone, 9f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40666u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40668u, HazardShape.Cone, 9f, MathF.PI * 0.25f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40666u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -333,8 +333,8 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D09YuweyawataFieldStation/D90StationSpecter.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40672u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40671u, HazardShape.Cone, 7f, MathF.PI / 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40672u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40671u, HazardShape.Cone, 7f, MathF.PI / 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -364,11 +364,11 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
             ActivatePersistentComponent(new KanilokkaArenaChangesComponent(this, ArenaCenterXZ));
             ActivatePersistentComponent(new SoulweaveComponent(this));
             ActivatePersistentComponent(new LostHopeComponent(this, ArenaCenterXZ));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40646u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40646u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new StackWithCastComponent(this, 40651u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 40649u, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40656u, HazardShape.Cone, 35f, MathF.PI / 12f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40657u, HazardShape.Cone, 35f, MathF.PI / 12f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40656u, HazardShape.Cone, 35f, MathF.PI / 12f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40657u, HazardShape.Cone, 35f, MathF.PI / 12f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 40647u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 40658u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -665,8 +665,8 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D09YuweyawataFieldStation/D90SprightlyPhoebad.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40676u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 41118u, HazardShape.Cone, 12f, MathF.PI / 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40676u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 41118u, HazardShape.Cone, 12f, MathF.PI / 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -683,8 +683,8 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D09YuweyawataFieldStation/D90SprightlyClayGolem.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40676u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40675u, HazardShape.Cone, 15f, MathF.PI / 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40676u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40675u, HazardShape.Cone, 15f, MathF.PI / 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -709,7 +709,7 @@ public sealed class D09yuweyawataFieldStationEncounterScript : MultiBossEncounte
             ActivatePersistentComponent(new BoulderDanceComponent(this));
             ActivatePersistentComponent(new LeapingEarthComponent(this, ArenaCenterXZ));
             ActivatePersistentComponent(new RockBlastComponent(this, ArenaCenterXZ));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 40610u, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 40610u, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new StackWithCastComponent(this, 40616u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 40605u, HazardShape.Circle, 11f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [

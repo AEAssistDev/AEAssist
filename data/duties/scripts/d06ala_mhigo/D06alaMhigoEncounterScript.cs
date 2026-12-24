@@ -197,8 +197,8 @@ public sealed class D06alaMhigoEncounterScript : MultiBossEncounterScript
             // Source: Stormblood/Dungeon/D06AlaMhigo/D062AulusMalAsina.cs
             ActivatePersistentComponent(new MindJackComponent(this));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 8286u, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 8276u, HazardShape.Rect, 45.6f, 1f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 8283u, HazardShape.Donut, 15.6f, 11.4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 8276u, HazardShape.Rect, 45.6f, 1f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 8283u, HazardShape.Donut, 15.6f, 11.4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8282u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8271u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -372,7 +372,7 @@ public sealed class D06alaMhigoEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidArtOfTheStorm2, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidVeinSplitter1, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, AidVeinSplitter2, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidLightlessSpark, HazardShape.Cone, 40.96f, 0.7853982f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidLightlessSpark, HazardShape.Cone, 40.96f, 0.7853982f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8301u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8304u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

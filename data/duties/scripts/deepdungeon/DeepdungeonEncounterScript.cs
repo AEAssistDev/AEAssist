@@ -28,9 +28,9 @@ public sealed class DeepdungeonEncounterScript : EncounterModule, IEncounterScri
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD10PalaceDeathgaze.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6417u, HazardShape.Cone, 18f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6419u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6418u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6417u, HazardShape.Cone, 18f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6419u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6418u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 6420u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
         ]));

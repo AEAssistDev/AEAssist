@@ -37,9 +37,9 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
         {
             // Source: Stormblood/Dungeon/D12SwallowsCompass/D121Otengu.cs
             ActivatePersistentComponent(new TenguBiComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11160u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11160u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new Gaze(this, 11159u, invertLookAt: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11158u, HazardShape.Rect, 62.7f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11158u, HazardShape.Rect, 62.7f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 11157u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 11156u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -145,10 +145,10 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new MudPitComponent(this));
             ActivatePersistentComponent(new MythmakerComponent(this));
             ActivatePersistentComponent(new MirageChasingAoeComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11165u, HazardShape.Rect, 40.5f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11166u, HazardShape.Rect, 40.5f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11165u, HazardShape.Rect, 40.5f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11166u, HazardShape.Rect, 40.5f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 11173u, 8f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11168u, HazardShape.Cone, 40.5f, 0.262f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11168u, HazardShape.Cone, 40.5f, 0.262f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
 
         /// <summary>Growing mud pit voidzone (large 14y, medium 11y, small 8y); largest active tier wins.</summary>
@@ -476,13 +476,13 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
             // Source: Stormblood/Dungeon/D12SwallowsCompass/D123QitianDasheng.cs
             ActivatePersistentComponent(new BothEndsOutKnockbackComponent(this));
             ActivatePersistentComponent(new TheLongEndKnockbackComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11188u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11188u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new StackWithCastComponent(this, 11184u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
             ActivatePersistentComponent(new StackWithCastComponent(this, 11179u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11177u, HazardShape.Donut, 40f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11183u, HazardShape.Donut, 40f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11176u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11182u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11177u, HazardShape.Donut, 40f, 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11183u, HazardShape.Donut, 40f, 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11176u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11182u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 62.4f, 3f, actionId: 0u, iconId: 0u, tetherId: 41u, isTankBuster: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 11185u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -698,9 +698,9 @@ public sealed class D12swallowsCompassEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new HallwayBoundsComponent(this));
             ActivatePersistentComponent(new UpwellComponent(this));
             ActivatePersistentComponent(new AddsPriorityComponent(this, TrashOids, priority: 0, reasonCode: "hallway_trash"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11381u, HazardShape.Donut, 60f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11380u, HazardShape.Circle, 6.45f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 11378u, HazardShape.Cone, 16.55f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11381u, HazardShape.Donut, 60f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11380u, HazardShape.Circle, 6.45f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 11378u, HazardShape.Cone, 16.55f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 11270u, StatusId = 0u, Severity = 3, HintCode = "upwell_wave_knockback" },
             ]));

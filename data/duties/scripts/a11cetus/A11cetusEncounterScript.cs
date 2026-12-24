@@ -42,10 +42,10 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CleaveComponent(this, 5155u, HazardShape.Rect, 30f, 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 5166u, HazardShape.Rect, 20f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
             ActivatePersistentComponent(new KnockbackComponent(this, 5160u, 18f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5160u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5161u, HazardShape.Donut, 60f, 7f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5158u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5156u, HazardShape.Cone, 25f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5160u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5161u, HazardShape.Donut, 60f, 7f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5158u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5156u, HazardShape.Cone, 25f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new HydrobombBaitComponent(this));
             ActivatePersistentComponent(new HydrobombAoeComponent(this));
             ActivatePersistentComponent(new HydrosphereTetherComponent(this));
@@ -344,11 +344,11 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x13F2u], priority: 20, reasonCode: "focus_ark_ked"));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 60u, 12f, durationSec: 3.7f, clearActionId: 5205u));
             ActivatePersistentComponent(new LineOfSightAoeComponent(this, 5213u, 70f, [0x13F1u], mode: LineOfSightMode.Radial));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5172u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5172u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 5207u, HazardShape.Cone, 12f, 1.047f));
             ActivatePersistentComponent(new KnockbackComponent(this, 5209u, 10f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5209u, HazardShape.Cone, 12f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5208u, HazardShape.Cone, 28f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5209u, HazardShape.Cone, 12f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5208u, HazardShape.Cone, 28f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new MucusSprayComponent(this));
             ActivatePersistentComponent(new MucusBombTetherComponent(this));
             ActivatePersistentComponent(new ResistanceAndDualBossComponent(this));
@@ -579,8 +579,8 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
             // Source: Heavensward/Alliance/A13Cuchulainn/A13Cuchulainn.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1414u, 0x1416u, 0x1417u], priority: 10, reasonCode: "focus_add"));
             ActivatePersistentComponent(new VoidzoneComponent(this, 8f, entityDataId: 2006604u, dropActionId: 5177u));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5184u, HazardShape.Cone, 36.875f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5179u, HazardShape.Rect, 32.5f, 3.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5184u, HazardShape.Cone, 36.875f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5179u, HazardShape.Rect, 32.5f, 3.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CorrosiveBileComponent(this));
             ActivatePersistentComponent(new DevourComponent(this));
             ActivatePersistentComponent(new BileBelowComponent(this));
@@ -879,14 +879,14 @@ public sealed class A11cetusEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new DemonicDescentStackComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 5143u, HazardShape.Rect, 18.5f, 30f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 5341u, HazardShape.Rect, 18.5f, 30f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5150u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5149u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5195u, HazardShape.Rect, 62f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5147u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5150u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5149u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5195u, HazardShape.Rect, 62f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5147u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new Gaze(this, 5374u, invertLookAt: false));
             ActivatePersistentComponent(new Gaze(this, 5154u, invertLookAt: false));
             ActivatePersistentComponent(new KnockbackComponent(this, 5144u, 5f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5144u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5144u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new GehennaRaidwideComponent(this));
             ActivatePersistentComponent(new SplitTetherComponent(this));
             ActivatePersistentComponent(new CombatHintsComponent(this, [

@@ -36,11 +36,11 @@ public sealed class DD2d11064EncounterScript : MultiBossEncounterScript
         {
             // Source: Heavensward/Dungeon/D02SohmAl/D021Raskovnik.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x13C2u], priority: 20, reasonCode: "dravanian_hornet"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 5010u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 5010u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 48.68f, 0.393f, actionId: 5009u, iconId: 46u, tetherId: 0u, isTankBuster: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3799u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 3793u, HazardShape.Cone, 11.68f, 1.047f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3797u, HazardShape.Rect, 48.68f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3797u, HazardShape.Rect, 48.68f, 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 3798u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -61,7 +61,7 @@ public sealed class DD2d11064EncounterScript : MultiBossEncounterScript
         {
             // Source: Heavensward/Dungeon/D02SohmAl/D022Myath.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xE92u], priority: 20, reasonCode: "chyme_of_the_mountain"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3804u, HazardShape.Cone, 64.9f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3804u, HazardShape.Cone, 64.9f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             var stack = new StackWithCastComponent(this, 3809u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f);
             ActivatePersistentComponent(new ThirdLegForwardCleaveComponent(this, stack));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 3808u, 6f));
@@ -106,7 +106,7 @@ public sealed class DD2d11064EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new BaitToEdgeComponent(this, ArenaCenter, 10u, 3817u, 0u, 27f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3818u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3816u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3819u, HazardShape.Rect, 50.5f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3819u, HazardShape.Rect, 50.5f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3813u, HazardShape.Circle, 2f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 3811u, HazardShape.Cone, 31.84f, 0.785f));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 20f, 0f, actionId: 4999u, iconId: 7u, tetherId: 0u, isTankBuster: false));

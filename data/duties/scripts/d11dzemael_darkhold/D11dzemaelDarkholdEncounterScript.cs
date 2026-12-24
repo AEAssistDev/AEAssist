@@ -41,7 +41,7 @@ public sealed class D11dzemaelDarkholdEncounterScript : MultiBossEncounterScript
         {
             // Source: RealmReborn/Dungeon/D11DzemaelDarkhold/D111AllSeeingEye.cs
             ActivatePersistentComponent(new SimpleAoeComponent(this, 45568u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45570u, HazardShape.Rect, 55f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45570u, HazardShape.Rect, 55f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 45569u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -61,9 +61,9 @@ public sealed class D11dzemaelDarkholdEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D11DzemaelDarkhold/D112Taulurd.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45575u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45572u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45571u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45575u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45572u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45571u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -82,9 +82,9 @@ public sealed class D11dzemaelDarkholdEncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Dungeon/D11DzemaelDarkhold/D113Batraal.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x4A8Eu], priority: 1, reasonCode: "corrupted_crystal"));
             ActivatePersistentComponent(new BatraalInvincibilityComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45583u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45582u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 45579u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45583u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45582u, HazardShape.Rect, 60f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 45579u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
 
         private sealed class BatraalInvincibilityComponent(EncounterModule module) : EncounterComponent(module)

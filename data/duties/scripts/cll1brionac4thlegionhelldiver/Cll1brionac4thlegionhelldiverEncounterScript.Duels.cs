@@ -905,16 +905,16 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
         {
             ActivatePersistentComponent(new Duel2ArenaChangeComponent(this, ArenaCenter, InitialArenaRadius, ShrunkArenaRadius));
             ActivatePersistentComponent(new Duel2HeartOfNatureComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20815u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // TasteOfBlood
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20815u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // TasteOfBlood
             ActivatePersistentComponent(new Duel2CastHintComponent(this, ArenaCenter));
             ActivatePersistentComponent(new Duel2RavenousGaleComponent(this));
             ActivatePersistentComponent(new Duel2WindsPeakKbComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20811u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // WindsPeak1
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20811u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // WindsPeak1
             ActivatePersistentComponent(new Duel2SplittingRageComponent(this));
             ActivatePersistentComponent(new Gaze(this, 20810u, invertLookAt: false)); // TheKingsNotice
             ActivatePersistentComponent(new ExaflareComponent(this, 20795u, 20796u, 4f, 6f, 1.1f, totalExplosions: 7)); // NaturesBlood
             ActivatePersistentComponent(new Duel2SpitefulFlameCircleVoidzoneComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20809u, HazardShape.Rect, 80f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // SpitefulFlame2
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20809u, HazardShape.Rect, 80f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // SpitefulFlame2
             ActivatePersistentComponent(new Duel2DynasticFlameComponent(this, ArenaCenter));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 20816u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -1716,12 +1716,12 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         private void RegisterComponents()
         {
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20644u, HazardShape.Circle, 19f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // Flashover
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20644u, HazardShape.Circle, 19f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // Flashover
             ActivatePersistentComponent(new SimpleAoeComponent(this, 20648u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // FlamingRain
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20642u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // TimeEruption1
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20636u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // TimeEruption2
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20642u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // TimeEruption1
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20636u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // TimeEruption2
             ActivatePersistentComponent(new Duel3BackdraftComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 20656u, HazardShape.Rect, 44f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false)); // ThermalGust
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 20656u, HazardShape.Rect, 44f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false)); // ThermalGust
             ActivatePersistentComponent(new Duel3FlamediveComponent(this));
             ActivatePersistentComponent(new Duel3MeltdownComponent(this));
             ActivatePersistentComponent(new VoidzoneComponent(this, 3f, entityDataId: 11887u, dropActionId: 0u)); // SearingWind (Peri 0x2E6F)

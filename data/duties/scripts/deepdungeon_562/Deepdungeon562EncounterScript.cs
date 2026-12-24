@@ -34,10 +34,10 @@ public sealed class Deepdungeon562EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD20Spurge.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6425u, HazardShape.Rect, 48.6f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6425u, HazardShape.Rect, 48.6f, 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 6423u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CleaveComponent(this, 6421u, HazardShape.Cone, 11.6f, 1.0471976f, activeOnlyDuringCast: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6422u, HazardShape.Circle, 9.6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6422u, HazardShape.Circle, 9.6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1763u], priority: 2));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x169Fu], priority: 1, reasonCode: "boss"));
         ActivatePersistentComponent(new CombatHintsComponent(this, [

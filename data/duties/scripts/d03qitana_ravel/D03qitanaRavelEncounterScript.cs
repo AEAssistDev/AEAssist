@@ -48,8 +48,8 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
             // Source: Shadowbringers/Dungeon/D03QitanaRavel/D031Lozatl.cs
             ActivatePersistentComponent(new RonkanLightComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 15498u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 15504u, HazardShape.Rect, 60f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 15503u, HazardShape.Rect, 60f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 15504u, HazardShape.Rect, 60f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 15503u, HazardShape.Rect, 60f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 15499u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 15497u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -119,9 +119,9 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
         {
             // Source: Shadowbringers/Dungeon/D03QitanaRavel/D032Batsquatch.cs
             ActivatePersistentComponent(new TowerfallComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 15509u, HazardShape.Circle, 2f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 15510u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 15511u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 15509u, HazardShape.Circle, 2f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 15510u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 15511u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 15505u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 15507u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -291,7 +291,7 @@ public sealed class D03qitanaRavelEncounterScript : MultiBossEncounterScript
         {
             // Source: Shadowbringers/Dungeon/D03QitanaRavel/D030RonkanDreamer.cs
             ActivatePersistentComponent(new WrathOfTheRonkaComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 15923u, HazardShape.Rect, 15f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 15923u, HazardShape.Rect, 15f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 17387u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 17433u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },

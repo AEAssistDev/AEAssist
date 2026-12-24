@@ -281,7 +281,7 @@ public sealed class D02dohnMhegEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new FlailingTentaclesComponent(this));
             ActivatePersistentComponent(new CorrosiveBileComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 13550u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 13551u, HazardShape.Cone, 19.5f, 1.309f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 13551u, HazardShape.Cone, 19.5f, 1.309f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new Gaze(this, 13552u, invertLookAt: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 13732u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },

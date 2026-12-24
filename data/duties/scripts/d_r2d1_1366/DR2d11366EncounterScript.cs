@@ -37,8 +37,8 @@ public sealed class DR2d11366EncounterScript : MultiBossEncounterScript
         {
             // Source: Heavensward/Dungeon/D01DuskVigil/D011ToweringOliphant.cs
             ActivatePersistentComponent(new TuskButtComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3672u, HazardShape.Cone, 68f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3675u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3672u, HazardShape.Cone, 68f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3675u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 20f, 5f, actionId: 3674u, iconId: 0u, tetherId: 0u, isTankBuster: false));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 1u, 5f, durationSec: 3.4f, clearActionId: 3671u));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
@@ -113,14 +113,14 @@ public sealed class DR2d11366EncounterScript : MultiBossEncounterScript
             // Source: Heavensward/Dungeon/D01DuskVigil/D012SerYuhelmeric.cs
             ActivatePersistentComponent(new BuffCirclesComponent(this));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xE8Bu, 0xE8Cu], priority: 10));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 4833u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3688u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3685u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3682u, HazardShape.Cone, 20.9f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3681u, HazardShape.Cone, 6.7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3680u, HazardShape.Donut, 30f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3679u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3678u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 4833u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3688u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3685u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3682u, HazardShape.Cone, 20.9f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3681u, HazardShape.Cone, 6.7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3680u, HazardShape.Donut, 30f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3679u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3678u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 3691u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 3677u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -239,7 +239,7 @@ public sealed class DR2d11366EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new LineOfSightAoeComponent(this, 3696u, 60f, RubbleDataIds, mode: LineOfSightMode.Radial, defaultDurationSec: 6f));
             ActivatePersistentComponent(new WhirlingGaolAndImprisonComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3700u, HazardShape.Circle, 4.5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 3694u, HazardShape.Rect, 64.6f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 3694u, HazardShape.Rect, 64.6f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             // Freefall spread (3693, icon 499) keeps rubble safe (radius 8 + rubble hitbox 2.5 = 10.5y).
             ActivatePersistentComponent(new SpreadFromCastComponent(
                 this,

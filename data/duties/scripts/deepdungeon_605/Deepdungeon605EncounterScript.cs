@@ -40,10 +40,10 @@ public sealed class Deepdungeon605EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD180Dendainsonne.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7165u, HazardShape.Cone, 51.6f, 0.5235988f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7165u, HazardShape.Cone, 51.6f, 0.5235988f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new VoidzoneComponent(this, 10f, entityDataId: 6384u, dropActionId: 0u));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7163u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7162u, HazardShape.Cone, 16.6f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7162u, HazardShape.Cone, 16.6f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 7166u, StatusId = 0u, Severity = 5, HintCode = "ecliptic_meteor" },
         ]));

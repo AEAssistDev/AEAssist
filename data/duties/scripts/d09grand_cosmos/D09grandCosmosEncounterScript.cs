@@ -36,7 +36,7 @@ public sealed class D09grandCosmosEncounterScript : MultiBossEncounterScript
         {
             // Source: Shadowbringers/Dungeon/D09GrandCosmos/D091SeekerOfSolitude.cs
             ActivatePersistentComponent(new VoidzoneComponent(this, 3.125f, entityDataId: 11291u, dropActionId: 0u));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 18287u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 18287u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 18285u, 5f));
             ActivatePersistentComponent(new StackWithCastComponent(this, 18282u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
             ActivatePersistentComponent(new VoidzoneComponent(this, 6f, entityDataId: 2010798u, dropActionId: 18852u));
@@ -65,7 +65,7 @@ public sealed class D09grandCosmosEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x2C05u], priority: 10, reasonCode: "focus_lovers_ring"));
             ActivatePersistentComponent(new GreenTilesComponent(this, ArenaCenter));
             ActivatePersistentComponent(new KnockbackComponent(this, 18209u, 10f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 18768u, HazardShape.Donut, 60f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 18768u, HazardShape.Donut, 60f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 18211u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 18212u, 5f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
@@ -286,11 +286,11 @@ public sealed class D09grandCosmosEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new MortalFlameComponent(this));
             ActivatePersistentComponent(new BlackFlameComponent(this));
             ActivatePersistentComponent(new FiresDomainComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 18279u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 18268u, HazardShape.Cross, 10f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 18275u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 18274u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 18273u, HazardShape.Cone, 20f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 18279u, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 18268u, HazardShape.Cross, 10f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 18275u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 18274u, HazardShape.Cone, 40f, 1.571f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 18273u, HazardShape.Cone, 20f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 18277u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 18276u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },

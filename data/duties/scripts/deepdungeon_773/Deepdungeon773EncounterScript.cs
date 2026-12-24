@@ -28,10 +28,10 @@ public sealed class Deepdungeon773EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Stormblood/DeepDungeon/DD50Gozu.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11920u, HazardShape.Rect, 48.45f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11920u, HazardShape.Rect, 48.45f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new VoidzoneComponent(this, 8f, entityDataId: 9194u, dropActionId: 0u));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11921u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11919u, HazardShape.Cone, 11.45f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11921u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11919u, HazardShape.Cone, 11.45f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new Gaze(this, 11922u, invertLookAt: false));
     }
 }

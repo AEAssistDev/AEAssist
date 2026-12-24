@@ -35,7 +35,7 @@ public sealed class Deepdungeon603EncounterScript : EncounterModule, IEncounterS
     {
         // Source: Heavensward/DeepDungeon/DD160Todesritter.cs
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 20f, 3f, actionId: 7156u, iconId: 0u, tetherId: 0u, isTankBuster: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7090u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7090u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new VoidzoneComponent(this, 9f, entityDataId: 2000270u, dropActionId: 7155u, dropDurationSec: 3.0f, despawnEventState: 7));
         ActivatePersistentComponent(new CleaveComponent(this, 7179u, HazardShape.Cone, 11.92f, 0.7853982f, activeOnlyDuringCast: false));
         ActivatePersistentComponent(new ValfodrKbComponent(this));

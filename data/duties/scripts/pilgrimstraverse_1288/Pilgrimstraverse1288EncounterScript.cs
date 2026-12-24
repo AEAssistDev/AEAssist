@@ -32,8 +32,8 @@ public sealed class Pilgrimstraverse1288EncounterScript : EncounterModule, IEnco
         ActivatePersistentComponent(new NowhereToRunComponent(this));
         ActivatePersistentComponent(new StalkingStaticShockComponent(this));
         ActivatePersistentComponent(new ProfaneWaulShadowOfDeathComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43472u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43468u, HazardShape.Donut, 40f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43472u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43468u, HazardShape.Donut, 40f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class StalkingStaticShockComponent : EncounterComponent

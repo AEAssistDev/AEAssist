@@ -29,11 +29,11 @@ public sealed class Pilgrimstraverse1289EncounterScript : EncounterModule, IEnco
     {
         // Source: Dawntrail/DeepDungeon/PilgrimsTraverse/DD90Malacoda.cs
         ActivatePersistentComponent(new SkinflayerKnockbackComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44257u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 43796u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44262u, HazardShape.Cone, 35f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44250u, HazardShape.Cone, 30f, 2.3561945f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44251u, HazardShape.Cone, 30f, 2.3561945f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44257u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 43796u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44262u, HazardShape.Cone, 35f, MathF.PI * 0.25f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44250u, HazardShape.Cone, 30f, 2.3561945f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44251u, HazardShape.Cone, 30f, 2.3561945f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 44268u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 

@@ -334,9 +334,9 @@ public sealed class D06deadEndsEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new DecimationArenaChangeComponent(this));
             ActivatePersistentComponent(new EclipsingExhaustKnockbackComponent(this));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 46f, 5f, actionId: 25935u, iconId: 0u, tetherId: 0u, isTankBuster: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28352u, HazardShape.Rect, 20f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25934u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25927u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28352u, HazardShape.Rect, 20f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25934u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25927u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 25928u, 6f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 28359u, 6f));
             ActivatePersistentComponent(new VoidzoneComponent(this, 9f, entityDataId: 2012663u, dropActionId: 28360u));
@@ -471,9 +471,9 @@ public sealed class D06deadEndsEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25944u, HazardShape.Cone, 45f, MathF.PI * 0.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new StackWithCastComponent(this, 25946u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 25948u, 6f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25940u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25951u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 25939u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25940u, HazardShape.Rect, 50f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25951u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 25939u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.HealCheck, ActionId = 0u, StatusId = 1769u, Severity = 5, HintCode = "doom_heal_full" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 25950u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

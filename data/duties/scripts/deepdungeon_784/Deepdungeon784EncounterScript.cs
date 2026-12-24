@@ -35,9 +35,9 @@ public sealed class Deepdungeon784EncounterScript : EncounterModule, IEncounterS
     {
         // Source: Stormblood/DeepDungeon/DD80Kajigakaka.cs
         ActivatePersistentComponent(new SphereShatterComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11989u, HazardShape.Rect, 82f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11990u, HazardShape.Circle, 6.5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11985u, HazardShape.Cone, 12.5f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11989u, HazardShape.Rect, 82f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11990u, HazardShape.Circle, 6.5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11985u, HazardShape.Cone, 12.5f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 11987u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
         ]));

@@ -28,9 +28,9 @@ public sealed class Deepdungeon772EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Stormblood/DeepDungeon/DD30Hiruko.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11294u, HazardShape.Donut, 8f, 1f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11292u, HazardShape.Rect, 55.25f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11291u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11293u, HazardShape.Rect, 55.25f, 50f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11294u, HazardShape.Donut, 8f, 1f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11292u, HazardShape.Rect, 55.25f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11291u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11293u, HazardShape.Rect, 55.25f, 50f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 }

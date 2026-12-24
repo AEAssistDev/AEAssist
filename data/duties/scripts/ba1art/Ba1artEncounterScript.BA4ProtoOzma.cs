@@ -67,7 +67,7 @@ public sealed partial class Ba1artEncounterScript
             ActivatePersistentComponent(new OzmaShootingStarComponent(this, transitions));
             ActivatePersistentComponent(new OzmaMeteorStackComponent(this));
             ActivatePersistentComponent(new OzmaMeteorBaitComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidMeteorImpact, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidMeteorImpact, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new OzmaSpheresComponent(this));
             ActivatePersistentComponent(new OzmaAccelerationBombComponent(this));
             ActivatePersistentComponent(new OzmaHolyComponent(this));

@@ -37,7 +37,7 @@ public sealed class D05OrigenicsEncounterScript : MultiBossEncounterScript
 
         private void RegisterComponents()
         {
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 38328u, HazardShape.Donut, 12f, 3f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 4f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 38328u, HazardShape.Donut, 12f, 3f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 4f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 35428u, HazardShape.Circle, 5f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 3f));
         }
     }
@@ -346,10 +346,10 @@ public sealed class D05OrigenicsEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             ActivatePersistentComponent(new DeceiverArenaComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36370u, HazardShape.Cone, 30f, 45f * (MathF.PI / 180f), originSource: AoeOriginSource.SourceActor, defaultDurationSec: 8f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36372u, HazardShape.Rect, 40f, 2f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36365u, HazardShape.Rect, 4f, 5f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 4.7f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36366u, HazardShape.Rect, 40f, 5f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36370u, HazardShape.Cone, 30f, 45f * (MathF.PI / 180f), originSource: AoeOriginSource.CastLocation, defaultDurationSec: 8f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36372u, HazardShape.Rect, 40f, 2f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36365u, HazardShape.Rect, 4f, 5f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 4.7f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36366u, HazardShape.Rect, 40f, 5f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 5f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 38320u, 5f, suppressHeadmarkerId: 345u, defaultDurationSec: 8f));
             ActivatePersistentComponent(new KnockbackComponent(this, 36367u, 30f, isRadial: false, isSplitLeftRight: true));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x4172u, 0x4171u], priority: 10));
@@ -414,7 +414,7 @@ public sealed class D05OrigenicsEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             ActivatePersistentComponent(new AmbroseArenaComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36428u, HazardShape.Rect, 70f, 6.5f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 10f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36428u, HazardShape.Rect, 70f, 6.5f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 10f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 36429u, HazardShape.Circle, 22f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 6f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 39233u, HazardShape.Cone, 26f, 90f * (MathF.PI / 180f), originSource: AoeOriginSource.SourceActor, defaultDurationSec: 5f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 39072u, HazardShape.Cone, 26f, 90f * (MathF.PI / 180f), originSource: AoeOriginSource.SourceActor, defaultDurationSec: 9.8f));

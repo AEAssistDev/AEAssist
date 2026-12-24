@@ -30,7 +30,7 @@ public sealed class Deepdungeon600EncounterScript : EncounterModule, IEncounterS
         // Source: Heavensward/DeepDungeon/DD130Alfard.cs
         ActivatePersistentComponent(new VoidzoneAtCastTargetComponent(this, 7139u, 0x1E8D9Bu, 6f, 2.1f));
         ActivatePersistentComponent(new VoidzoneAtCastTargetComponent(this, 7140u, 0x1E8D9Cu, 6f, 2.1f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7141u, HazardShape.Donut, 50f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7141u, HazardShape.Donut, 50f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CleaveComponent(this, 7138u, HazardShape.Cone, 10.8f, 0.7853982f, activeOnlyDuringCast: false));
         ActivatePersistentComponent(new HintsComponent(this));
     }

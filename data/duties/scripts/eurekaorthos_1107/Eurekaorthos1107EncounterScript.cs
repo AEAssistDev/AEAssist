@@ -31,8 +31,8 @@ public sealed class Eurekaorthos1107EncounterScript : EncounterModule, IEncounte
         var combo = ActivatePersistentComponent(new AetheroChemicalLaserComboComponent(this));
         ActivatePersistentComponent(new GatedLaserLineComponent(this, combo));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 31461u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32832u, HazardShape.Cone, 50f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32833u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32832u, HazardShape.Cone, 50f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32833u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 31456u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
         ]));
@@ -236,7 +236,7 @@ public sealed class Eurekaorthos1107EncounterScript : EncounterModule, IEncounte
         public GatedLaserLineComponent(EncounterModule module, AetheroChemicalLaserComboComponent combo) : base(module)
         {
             _combo = combo;
-            _inner = new SimpleAoeComponent(module, 31452u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false);
+            _inner = new SimpleAoeComponent(module, 31452u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false);
         }
 
         public override void Reset() => _inner.Reset();

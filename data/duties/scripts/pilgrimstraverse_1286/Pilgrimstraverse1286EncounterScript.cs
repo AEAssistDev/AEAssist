@@ -31,8 +31,8 @@ public sealed class Pilgrimstraverse1286EncounterScript : EncounterModule, IEnco
         var stoneMarch = ActivatePersistentComponent(new OneTwoStoneMarchComponent(this));
         ActivatePersistentComponent(new SpinningNeedlesComponent(this, stoneMarch));
         ActivatePersistentComponent(new SpineshotComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44859u, HazardShape.Rect, 30f, 15f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44858u, HazardShape.Rect, 10f, 5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44859u, HazardShape.Rect, 30f, 15f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44858u, HazardShape.Rect, 10f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class SpineshotComponent : EncounterComponent

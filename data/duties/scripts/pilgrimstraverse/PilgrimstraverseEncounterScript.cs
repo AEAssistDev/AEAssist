@@ -32,8 +32,8 @@ public sealed class PilgrimstraverseEncounterScript : EncounterModule, IEncounte
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x460Eu], priority: 10, reasonCode: "focus_shrublet"));
         ActivatePersistentComponent(new LeafmashComponent(this));
         ActivatePersistentComponent(new LittleLeafmashComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44855u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 44854u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44855u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 44854u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 
     private sealed class LeafmashComponent : EncounterComponent

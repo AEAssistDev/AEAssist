@@ -32,9 +32,9 @@ public sealed class Eurekaorthos1106EncounterScript : EncounterModule, IEncounte
         var ringAndCannons = ActivatePersistentComponent(new NerveGasRingAndAutoCannonsComponent(this));
         ActivatePersistentComponent(new MagnetismComponent(this, ringAndCannons));
         ActivatePersistentComponent(new AutoAttackCleaveComponent(this, barofield));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32933u, HazardShape.Cone, 25.5f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32934u, HazardShape.Cone, 25.5f, MathF.PI * 0.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 32935u, HazardShape.Cone, 25.5f, MathF.PI * 0.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32933u, HazardShape.Cone, 25.5f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32934u, HazardShape.Cone, 25.5f, MathF.PI * 0.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 32935u, HazardShape.Cone, 25.5f, MathF.PI * 0.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 12f, MathF.PI * 0.25f, actionId: 31422u, iconId: 0u, tetherId: 0u, isTankBuster: true));
     }
 

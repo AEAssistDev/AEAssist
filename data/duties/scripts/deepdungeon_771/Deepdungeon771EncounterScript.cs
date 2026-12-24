@@ -28,8 +28,8 @@ public sealed class Deepdungeon771EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Stormblood/DeepDungeon/DD20Beccho.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11901u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11901u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new Gaze(this, 11900u, invertLookAt: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11899u, HazardShape.Cone, 53f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11899u, HazardShape.Cone, 53f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 }

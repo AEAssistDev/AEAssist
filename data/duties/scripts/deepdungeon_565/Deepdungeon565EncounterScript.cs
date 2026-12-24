@@ -35,9 +35,9 @@ public sealed class Deepdungeon565EncounterScript : EncounterModule, IEncounterS
     {
         // Source: Heavensward/DeepDungeon/DD50EddaBlackbosom.cs
         ActivatePersistentComponent(new SimpleAoeComponent(this, 6405u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6399u, HazardShape.Donut, 51.5f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6398u, HazardShape.Circle, 16f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 6404u, HazardShape.Rect, 57.3f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6399u, HazardShape.Donut, 51.5f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6398u, HazardShape.Circle, 16f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 6404u, HazardShape.Rect, 57.3f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new Gaze(this, 6403u, invertLookAt: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 6400u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },

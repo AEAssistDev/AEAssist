@@ -39,7 +39,7 @@ public sealed class D04domaCastleEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8352u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new VoidzoneComponent(this, 0.9f, entityDataId: 7118u, dropActionId: 0u));
             ActivatePersistentComponent(new CleaveComponent(this, 8349u, HazardShape.Rect, 43.5f, 3f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 8353u, HazardShape.Rect, 45.9f, 1f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 8353u, HazardShape.Rect, 45.9f, 1f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 
@@ -59,7 +59,7 @@ public sealed class D04domaCastleEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new ChainMineComponent(this, gateActionId: 0u));
             ActivatePersistentComponent(new TowerComponent(this, 8357u, defaultRadiusYalms: 6f, defaultMinSoakers: 1, defaultMaxSoakers: 1));
             ActivatePersistentComponent(new StackWithIconComponent(this, 62u, 8355u, 6f, durationSec: 5.1f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 8354u, HazardShape.Circle, 8.24f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 8354u, HazardShape.Circle, 8.24f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
     }
 

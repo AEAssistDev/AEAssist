@@ -28,8 +28,8 @@ public sealed class Deepdungeon770EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Stormblood/DeepDungeon/DD10Mojabune.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11876u, HazardShape.Cone, 27.4f, 1.571f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11876u, HazardShape.Cone, 27.4f, 1.571f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new KnockbackComponent(this, 11877u, 30f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11878u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11878u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
     }
 }

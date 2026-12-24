@@ -59,10 +59,10 @@ public sealed partial class Ba1artEncounterScript
         {
             // Source: Stormblood/Foray/BaldesionArsenal/BA3AbsoluteVirtue/BA3AbsoluteVirtue.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [OidAernsWynav], priority: 10, reasonCode: "aerns_wynav"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidExplosiveImpulse1, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidExplosiveImpulse2, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidExplosiveImpulse1, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidExplosiveImpulse2, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 5f, 0f, actionId: AidAuroralWind, iconId: 0u, tetherId: 0u, isTankBuster: true));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidMedusaJavelin, HazardShape.Cone, 65.4f, MathF.PI * 0.25f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, AidMedusaJavelin, HazardShape.Cone, 65.4f, MathF.PI * 0.25f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BrightDarkAuroraComponent(this));
             ActivatePersistentComponent(new AstralUmbralRaysComponent(this));
             ActivatePersistentComponent(new AuroraTethersAndTowersComponent(this));

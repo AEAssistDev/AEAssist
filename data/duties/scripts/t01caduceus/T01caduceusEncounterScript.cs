@@ -35,9 +35,9 @@ public sealed class T01caduceusEncounterScript : MultiBossEncounterScript
         {
             // Source: RealmReborn/Raid/T01Caduceus/T01ADS.cs
             ActivatePersistentComponent(new VoidzoneComponent(this, 6f, entityDataId: 2000680u, dropActionId: 1220u));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1378u, HazardShape.Circle, 5.15f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1450u, HazardShape.Rect, 32.3f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1448u, HazardShape.Circle, 8.3f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1378u, HazardShape.Circle, 5.15f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1450u, HazardShape.Rect, 32.3f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1448u, HazardShape.Circle, 8.3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x888u, 0x889u, 0x88Au], priority: 5, reasonCode: "ot_add_node"));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 1447u, StatusId = 0u, Severity = 4, HintCode = "interrupt_high_voltage" },
@@ -87,7 +87,7 @@ public sealed class T01caduceusEncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Raid/T01Caduceus/T01Caduceus.cs
             ActivatePersistentComponent(new VoidzoneComponent(this, 4f, entityDataId: 2001137u, dropActionId: 1214u));
             ActivatePersistentComponent(new VoidzoneComponent(this, 4f, entityDataId: 2001696u, dropActionId: 1210u));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1209u, HazardShape.Cone, 9f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1209u, HazardShape.Cone, 9f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new HoodSwingCleaveComponent(this));
             ActivatePersistentComponent(new CaduceusPlatformsAndAiComponent(this));
         }

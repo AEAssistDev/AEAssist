@@ -37,7 +37,7 @@ public sealed class DO3d11142EncounterScript : MultiBossEncounterScript
             // Source: Stormblood/Dungeon/D01SirensongSea/D011Lugat.cs
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8026u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8027u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 8022u, HazardShape.Cone, 24.5f, 1.571f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 8022u, HazardShape.Cone, 24.5f, 1.571f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new StackWithIconComponent(this, 62u, 8023u, 5f, durationSec: 5f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8024u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },

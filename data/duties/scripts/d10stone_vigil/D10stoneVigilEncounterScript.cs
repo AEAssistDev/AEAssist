@@ -35,7 +35,7 @@ public sealed class D10stoneVigilEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D10StoneVigil/D101ChudoYudo.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 903u, HazardShape.Cone, 44.24f, 0.524f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 903u, HazardShape.Cone, 44.24f, 0.524f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 902u, HazardShape.Cone, 10.24f, 1.047f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 902u, HazardShape.Cone, 10.24f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         }
@@ -176,7 +176,7 @@ public sealed class D10stoneVigilEncounterScript : MultiBossEncounterScript
         {
             // Source: RealmReborn/Dungeon/D10StoneVigil/D103Isgebind.cs
             ActivatePersistentComponent(new TouchdownComponent(this, ArenaCenter));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1026u, HazardShape.Rect, 48f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1026u, HazardShape.Rect, 48f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 1024u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 1023u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 1022u, HazardShape.Cone, 27f, 1.047f));

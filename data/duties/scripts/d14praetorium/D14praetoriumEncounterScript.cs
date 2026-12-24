@@ -35,10 +35,10 @@ public sealed class D14praetoriumEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D14Praetorium/D141Colossus.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28473u, HazardShape.Cone, 25f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28473u, HazardShape.Cone, 25f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 28472u, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28470u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28469u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28470u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28469u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 28474u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -65,10 +65,10 @@ public sealed class D14praetoriumEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new NeroArenaChangeComponent(this));
             ActivatePersistentComponent(new AugmentedSufferingComponent(this));
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x3874u], priority: 1, reasonCode: "magitek_death_claw"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28481u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28478u, HazardShape.Cone, 45f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28481u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28478u, HazardShape.Cone, 45f, 0.785f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new StackWithCastComponent(this, 28477u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 28482u, HazardShape.Cone, 7f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 28482u, HazardShape.Cone, 7f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28483u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
             ]));

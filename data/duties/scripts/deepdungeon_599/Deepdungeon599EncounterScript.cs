@@ -28,12 +28,12 @@ public sealed class Deepdungeon599EncounterScript : EncounterModule, IEncounterS
     private void RegisterComponents()
     {
         // Source: Heavensward/DeepDungeon/DD120Kirtimukha.cs
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7137u, HazardShape.Rect, 48.6f, 6f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7137u, HazardShape.Rect, 48.6f, 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 7135u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CleaveComponent(this, 7133u, HazardShape.Cone, 11.6f, 1.0471976f, activeOnlyDuringCast: false));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1905u], priority: 2));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1819u], priority: 1, reasonCode: "boss"));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7134u, HazardShape.Circle, 9.6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7134u, HazardShape.Circle, 9.6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 7136u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 919u, StatusId = 0u, Severity = 5, HintCode = "final_sting" },

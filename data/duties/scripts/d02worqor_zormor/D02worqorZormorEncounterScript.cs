@@ -49,7 +49,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new ArenaChangeComponent(this));
             ActivatePersistentComponent(new IceScreamFrozenSwirlComponent(this));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 36281u, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36278u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36278u, HazardShape.Rect, 50f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36280u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
@@ -297,11 +297,11 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x415Eu], priority: 1, reasonCode: "d022_debris"));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 36298u, 6f));
             ActivatePersistentComponent(new Gaze(this, 36297u, invertLookAt: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36294u, HazardShape.Donut, 40f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36293u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36294u, HazardShape.Donut, 40f, 8f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36293u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 36295u, 6f));
             ActivatePersistentComponent(new TowerComponent(this, 36153u, defaultRadiusYalms: 6f, defaultMinSoakers: 4, defaultMaxSoakers: 4));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 36290u, HazardShape.Rect, 50f, 1f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 36290u, HazardShape.Rect, 50f, 1f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36282u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));

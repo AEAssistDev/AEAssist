@@ -37,7 +37,7 @@ public sealed class Deepdungeon593EncounterScript : EncounterModule, IEncounterS
         ActivatePersistentComponent(new CleaveComponent(this, 0u, HazardShape.Cone, 11.92f, 0.7853982f, activeOnlyDuringCast: false));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 20f, 3f, actionId: 7089u, iconId: 0u, tetherId: 0u, isTankBuster: false));
         ActivatePersistentComponent(new VoidzoneComponent(this, 9f, entityDataId: 2000270u, dropActionId: 7088u, dropDurationSec: 3.0f, despawnEventState: 7));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 7157u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 7157u, HazardShape.Circle, 7f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new ValfodrKbComponent(this));
     }
 

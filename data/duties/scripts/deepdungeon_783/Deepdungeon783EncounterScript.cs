@@ -35,10 +35,10 @@ public sealed class Deepdungeon783EncounterScript : EncounterModule, IEncounterS
     {
         // Source: Stormblood/DeepDungeon/DD60Suikazura.cs
         ActivatePersistentComponent(new InfiniteAnguishComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11929u, HazardShape.Rect, 61f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11926u, HazardShape.Circle, 5.5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11929u, HazardShape.Rect, 61f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11926u, HazardShape.Circle, 5.5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SimpleAoeComponent(this, 11927u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 11925u, HazardShape.Cone, 10f, 0.7853982f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(this, 11925u, HazardShape.Cone, 10f, 0.7853982f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 11928u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
         ]));

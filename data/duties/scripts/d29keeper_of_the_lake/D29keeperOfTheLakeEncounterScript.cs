@@ -35,9 +35,9 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D29KeeperOfTheLake/D291Einhander.cs
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29275u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29272u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29271u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29275u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29272u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29271u, HazardShape.Rect, 40f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 29620u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29273u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
@@ -60,8 +60,8 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Dungeon/D29KeeperOfTheLake/D292MagitekGunship.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0xE6Fu, 0xE70u, 0xE71u, 0xE72u, 0xE69u], priority: 20, reasonCode: "cohort_add"));
             ActivatePersistentComponent(new FlamethrowerComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1435u, HazardShape.Cone, 10.8f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 1433u, HazardShape.Rect, 32.8f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1435u, HazardShape.Cone, 10.8f, 1.047f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 1433u, HazardShape.Rect, 32.8f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new VoidzoneComponent(this, 8f, entityDataId: 2005194u, dropActionId: 3411u));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 3392u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         }
@@ -149,7 +149,7 @@ public sealed class D29keeperOfTheLakeEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29888u, HazardShape.Circle, 22f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29278u, HazardShape.Circle, 22f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new MirageAdmonishmentComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29279u, HazardShape.DonutSector, 39f, 1.571f, 20.5f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29279u, HazardShape.DonutSector, 39f, 20.5f, 1.571f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29891u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 29602u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },

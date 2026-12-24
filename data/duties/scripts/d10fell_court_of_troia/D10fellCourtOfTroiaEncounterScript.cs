@@ -45,7 +45,7 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
             ActivatePersistentComponent(new AddsPriorityComponent(this, TrashIds, priority: 0, PriorityTargetKind.FocusAdd, "trash_pack"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30213u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30214u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30212u, HazardShape.Cone, 6f, 45f * (MathF.PI / 180f), 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30212u, HazardShape.Cone, 6f, 45f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
         }
     }
 
@@ -74,10 +74,10 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
             // Source: Endwalker/Dungeon/D10FellCourtOfTroia/D101EvilDreamers.cs
             ActivatePersistentComponent(new UniteMare3Component(this));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 29626u, 6f, defaultDurationSec: 6f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29627u, HazardShape.Rect, 41f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 15f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29624u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 8f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29622u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 11f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29621u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 11f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29627u, HazardShape.Rect, 41f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 15f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29624u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 8f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29622u, HazardShape.Circle, 18f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 11f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29621u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 11f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29630u, StatusId = 0u, Severity = 5, HintCode = "enrage" },
             ]));
@@ -209,9 +209,9 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
             // Source: Endwalker/Dungeon/D10FellCourtOfTroia/D100TroianFootman.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, TrashIds, priority: 0, PriorityTargetKind.FocusAdd, "trash_pack"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30218u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29712u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29713u, HazardShape.Cone, 12f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30215u, HazardShape.Cone, 6f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29712u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29713u, HazardShape.Cone, 12f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30215u, HazardShape.Cone, 6f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
         }
     }
 
@@ -231,7 +231,7 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
         {
             // Source: Endwalker/Dungeon/D10FellCourtOfTroia/D100TroianBishop.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, TrashIds, priority: 0, PriorityTargetKind.FocusAdd, "trash_pack"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30217u, HazardShape.Cone, 12f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30217u, HazardShape.Cone, 12f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30216u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4f));
         }
     }
@@ -260,12 +260,12 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
         {
             // Source: Endwalker/Dungeon/D10FellCourtOfTroia/D102Beatrice.cs
             ActivatePersistentComponent(new StackWithCastComponent(this, 31208u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f, defaultDurationSec: 7f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 31207u, HazardShape.Donut, 20f, 10f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 31207u, HazardShape.Donut, 20f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 29823u, 6f, defaultDurationSec: 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29822u, HazardShape.Cone, 20f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29822u, HazardShape.Cone, 20f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5f));
             ActivatePersistentComponent(new Gaze(this, 29828u, invertLookAt: false));
             ActivatePersistentComponent(new Gaze(this, 29821u, invertLookAt: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 29817u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 10f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 29817u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 10f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 29818u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 29824u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
@@ -290,11 +290,11 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
         {
             // Source: Endwalker/Dungeon/D10FellCourtOfTroia/D100TroianButler.cs
             ActivatePersistentComponent(new AddsPriorityComponent(this, TrashIds, priority: 0, PriorityTargetKind.FocusAdd, "trash_pack"));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30220u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30221u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30220u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30221u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30223u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30222u, HazardShape.Cone, 6f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 3f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30219u, HazardShape.Cone, 30f, 45f * (MathF.PI / 180f), 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30222u, HazardShape.Cone, 6f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30219u, HazardShape.Cone, 30f, 45f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5f));
         }
     }
 
@@ -369,11 +369,11 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
             ActivatePersistentComponent(new RottenRampageSpreadComponent(this));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 30242u, 6f, defaultDurationSec: 5f));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 5f, 0f, actionId: 30263u, iconId: 0u, tetherId: 0u, isTankBuster: true, defaultDurationSec: 5.4f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30261u, HazardShape.Cone, 40f, MathF.PI * 0.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 7f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30261u, HazardShape.Cone, 40f, MathF.PI * 0.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 7f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 30232u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 10f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30241u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30260u, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 11f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 30235u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false, defaultDurationSec: 4.9f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30241u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30260u, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 11f));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 30235u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 4.9f));
             ActivatePersistentComponent(new StackWithCastComponent(this, 30254u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f, defaultDurationSec: 5f));
             ActivatePersistentComponent(new StackWithCastComponent(this, 30243u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f, defaultDurationSec: 5f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
