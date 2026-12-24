@@ -3,6 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
+using AEAssist4.Mechanics;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
 namespace AEAssist4.Actions;
@@ -23,11 +24,6 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint PelotonStatusId = 1199;
     private const uint ArmsLengthId = 7548;
     private const uint SurecastId = 7559;
-    private const uint ArmsLengthStatusId = 1209;
-    private const uint SurecastStatusId = 160;
-    private const uint InnerStrengthStatusId = 2663;
-    private const uint DiamondbackStatusId = 1722;
-    private const uint LostManawallStatusId = 2345;
     private const long AntiKnockbackApplicationMarginMs = 650;
     private const long EsunaEffectGraceMs = 1_000;
     private const long RetryDelayMs = 250;
@@ -326,8 +322,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         foreach (ref readonly var status in frame.Statuses.Span)
         {
             if (status.TargetObjectId == playerId
-                && status.StatusId is ArmsLengthStatusId or SurecastStatusId or InnerStrengthStatusId
-                    or DiamondbackStatusId or LostManawallStatusId
+                && KnockbackPreImage.IsAntiKnockbackImmunityStatus(status.StatusId)
                 && (status.RemainingMs is null || status.RemainingMs.Value > remainingMs))
                 return true;
         }

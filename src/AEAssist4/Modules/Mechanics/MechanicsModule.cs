@@ -136,7 +136,26 @@ internal sealed class MechanicsModule : IModule
                     settings.Radar.ShowWorld3DOverlay = sceneEnabled;
                     changed = true;
                 }
-                UiTooltip.ForLast(_localization.Translate("mechanics.scene_guide_enabled_hint")); // 在 3D 场景中仅绘制自身到安全点的引导线与目标圆环。
+                UiTooltip.ForLast(_localization.Translate("mechanics.scene_guide_enabled_hint")); // 在 3D 场景中绘制安全点引导路径、后续预告虚线与击退落点提示。
+
+                if (settings.Radar.ShowWorld3DOverlay)
+                {
+                    var showFuture = settings.Radar.ShowFuturePathSegments;
+                    if (ConfigCheckbox.Draw(_localization.Translate("mechanics.scene_guide_future_segments"), ref showFuture)) // 预告后续多段虚线路径
+                    {
+                        settings.Radar.ShowFuturePathSegments = showFuture;
+                        changed = true;
+                    }
+                    UiTooltip.ForLast(_localization.Translate("mechanics.scene_guide_future_segments_hint")); // 提前以虚线标出下一阶段的连段走位路径与次级安全点。
+
+                    var showKbChevrons = settings.Radar.ShowKnockbackChevrons;
+                    if (ConfigCheckbox.Draw(_localization.Translate("mechanics.scene_guide_knockback_chevrons"), ref showKbChevrons)) // 显示 3D 击退落点箭头
+                    {
+                        settings.Radar.ShowKnockbackChevrons = showKbChevrons;
+                        changed = true;
+                    }
+                    UiTooltip.ForLast(_localization.Translate("mechanics.scene_guide_knockback_chevrons_hint")); // 未覆盖防击退或遭遇无法免疫的击退时，标出实时位移方向与落点安全状态。
+                }
 
                 var cameraUp = settings.Radar.Orientation == RadarOrientationMode.CameraUp;
                 if (ConfigCheckbox.Draw(_localization.Translate("mechanics.radar_camera_up"), ref cameraUp)) // 镜头朝上

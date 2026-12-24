@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.ImGuiEx.Controls;
 
 namespace AEAssist4.Mechanics;
@@ -21,14 +22,20 @@ public readonly record struct RadarEntityItem(
     bool IsSelf,
     bool IsParty);
 
-/// <summary>Single knockback prediction guide copied for 2D radar and 3D scene rendering.</summary>
+/// <summary>单个击退/吸引引导项快照（供 2D 战术雷达与 3D 场景引导共享，零堆分配）。</summary>
 public readonly record struct KnockbackGuideItem(
     Vector2 OriginXZ,
     float DirectionRad,
     float DistanceYalms,
     bool IsRadial,
     float RemainingSec,
-    bool ImmuneCanNegate);
+    bool ImmuneCanNegate,
+    Vector2 PredictedLandingXZ = default,
+    Vector2 ClampedLandingXZ = default,
+    KnockbackLandingSafety LandingSafety = KnockbackLandingSafety.Safe,
+    KnockbackImmunityState ImmunityState = KnockbackImmunityState.NotImmune,
+    bool HasTargetLanding = false,
+    Vector2 TargetLandingXZ = default);
 
 /// <summary>Single slot anchor guide copied for debug overlays.</summary>
 public readonly record struct SlotAnchorGuideItem(
@@ -60,6 +67,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>Maximum SIPP corridor cell centers stored per visual frame.</summary>
     public const int MaxCorridorCenters = 64;
 
+    /// <summary>单帧最多保存的时间参数化轨迹段数（与 <see cref="CommittedTrajectoryPlan.MaxSegments"/> 一致）。</summary>
+    public const int MaxTrajectorySegments = CommittedTrajectoryPlan.MaxSegments;
+
     /// <summary>Hazard buffer.</summary>
     public readonly RadarHazardItem[] Hazards = new RadarHazardItem[MaxHazards];
 
@@ -78,6 +88,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>L1 SIPP corridor cell center buffer (XZ).</summary>
     public readonly Vector2[] SippCorridorCenters = new Vector2[MaxCorridorCenters];
 
+    /// <summary>预分配时间参数化轨迹段缓冲（含 Stage 0 当前路径、等待点与 Stage +1/+2 虚线前瞻）。</summary>
+    public readonly TrajectorySegment[] TrajectorySegments = new TrajectorySegment[MaxTrajectorySegments];
+
     /// <summary>Valid hazard count.</summary>
     public int HazardCount { get; set; }
 
@@ -95,6 +108,9 @@ public sealed class RadarRenderSnapshot
 
     /// <summary>Valid SIPP corridor center count.</summary>
     public int SippCorridorCount { get; set; }
+
+    /// <summary>有效轨迹段数量。</summary>
+    public int TrajectorySegmentCount { get; set; }
 
     /// <summary>Current monotonic time in seconds.</summary>
     public float NowSec { get; set; }
@@ -116,6 +132,54 @@ public sealed class RadarRenderSnapshot
 
     /// <summary>Whether the solver wants to move this frame.</summary>
     public bool NeedsMove { get; set; }
+
+    /// <summary>几何规划层是否需要位移（不受读条门控抑制，用于读条职业稳定预告路径）。</summary>
+    public bool PlanNeedsMove { get; set; }
+
+    /// <summary>当前帧是否允许立即开始物理移动。</summary>
+    public bool MovePermittedNow { get; set; }
+
+    /// <summary>读条职业机动控制档位。</summary>
+    public CasterMovementRegime Regime { get; set; }
+
+    /// <summary>距快照死线的宽裕秒数（无威胁为正无穷）。</summary>
+    public float SlackToDeadlineSec { get; set; } = float.PositiveInfinity;
+
+    /// <summary>距必须开始移动的宽裕秒数（无威胁为正无穷）。</summary>
+    public float TimeUntilMandatoryMoveSec { get; set; } = float.PositiveInfinity;
+
+    /// <summary>最早威胁或强制目标的绝对死线时刻（秒；无威胁为正无穷）。</summary>
+    public float EarliestThreatSec { get; set; } = float.PositiveInfinity;
+
+    /// <summary>规划折线总路径长度（雅尔姆）。</summary>
+    public float PathLengthYalms { get; set; }
+
+    /// <summary>预计按当前移速完成路径的耗时（秒）。</summary>
+    public float EstimatedTravelSec { get; set; }
+
+    /// <summary>3D 场景引导路径紧迫度分级。</summary>
+    public GuideUrgencyTier UrgencyTier { get; set; }
+
+    /// <summary>归一化紧迫度 [0..1]。</summary>
+    public float Urgency01 { get; set; }
+
+    /// <summary>是否建议开启冲刺。</summary>
+    public bool WantSprint { get; set; }
+
+    /// <summary>是否建议开启防击退。</summary>
+    public bool WantAntiKnockback { get; set; }
+
+    /// <summary>是否必须打断当前读条。</summary>
+    public bool MustInterruptCast { get; set; }
+
+    /// <summary>玩家当前是否已持有防击退免疫状态。</summary>
+    public bool HasAntiKnockbackImmunity { get; set; }
+
+    /// <summary>防击退免疫状态剩余秒数（无时长上限时为正无穷）。</summary>
+    public float AntiKnockbackImmunityRemainingSec { get; set; }
+
+    /// <summary>玩家当前估算移速（雅尔姆/秒）。</summary>
+    public float MoveSpeedYalmsPerSec { get; set; } = 6.0f;
 
     /// <summary>Latest solver tier.</summary>
     public SolveTier LastTier { get; set; }
@@ -156,7 +220,24 @@ public sealed class RadarRenderSnapshot
         SlotAnchorCount = 0;
         WaypointCount = 0;
         SippCorridorCount = 0;
+        TrajectorySegmentCount = 0;
         NeedsMove = false;
+        PlanNeedsMove = false;
+        MovePermittedNow = false;
+        Regime = CasterMovementRegime.TurretHold;
+        SlackToDeadlineSec = float.PositiveInfinity;
+        TimeUntilMandatoryMoveSec = float.PositiveInfinity;
+        EarliestThreatSec = float.PositiveInfinity;
+        PathLengthYalms = 0f;
+        EstimatedTravelSec = 0f;
+        UrgencyTier = GuideUrgencyTier.None;
+        Urgency01 = 0f;
+        WantSprint = false;
+        WantAntiKnockback = false;
+        MustInterruptCast = false;
+        HasAntiKnockbackImmunity = false;
+        AntiKnockbackImmunityRemainingSec = 0f;
+        MoveSpeedYalmsPerSec = 6.0f;
         LastTier = SolveTier.None;
         IsUnavoidable = false;
         HasSippWait = false;

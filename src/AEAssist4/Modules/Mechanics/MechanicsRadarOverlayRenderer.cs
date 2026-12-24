@@ -222,33 +222,34 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             DrawHazardShape(drawList, in transform, in prim, fillCol, strokeCol);
         }
 
-        // Layer 2: target waypoint path, knockback vectors, and optional slot anchors.
+        // Layer 2: target waypoint path, future lookahead preview, knockback vectors, and optional slot anchors.
         channels.SetCurrentChannel(2);
-        var kbCol = ImGui.ColorConvertFloat4ToU32(UiColors.Warning);
-        for (var i = 0; i < snapshot.KnockbackCount; i++)
-        {
-            ref readonly var kb = ref snapshot.Knockbacks[i];
-            var dir = kb.IsRadial
-                ? NormalizeOrDefault(snapshot.SelfPosition - kb.OriginXZ, new Vector2(0f, 1f))
-                : HazardPrimitive.DirectionFromFacing(kb.DirectionRad);
-            var endXZ = snapshot.SelfPosition + (dir * MathF.Abs(kb.DistanceYalms));
-            var from = transform.WorldToScreen(snapshot.SelfPosition);
-            var to = transform.WorldToScreen(endXZ);
-            drawList.AddLine(from, to, kbCol, 2.0f * transform.DpiScale);
-            drawList.AddCircle(to, 4.0f * transform.DpiScale, kbCol, 12, 1.4f);
-        }
+        DrawRadarKnockbacks(drawList, in transform, snapshot);
+        DrawRadarFutureSegments(drawList, in transform, snapshot);
 
-        if (snapshot.NeedsMove || (debug?.ShowSippPath == true && snapshot.WaypointCount > 0))
+        if (snapshot.PlanNeedsMove || snapshot.NeedsMove || (debug?.ShowSippPath == true && snapshot.WaypointCount > 0))
         {
-            var guideVec = snapshot.IsUnavoidable ? UiColors.Error : UiColors.Success;
-            var lineCol = ImGui.ColorConvertFloat4ToU32(guideVec);
+            var tierCode = (byte)snapshot.UrgencyTier;
+            if (tierCode == WorldDraw3D.UrgencyNone)
+            {
+                tierCode = snapshot.IsUnavoidable
+                    ? WorldDraw3D.UrgencyUnavoidable
+                    : (snapshot.PlanNeedsMove && !snapshot.NeedsMove
+                        ? WorldDraw3D.UrgencyPreviewHold
+                        : WorldDraw3D.UrgencyComfortable);
+            }
+            WorldDraw3D.ComputeUrgencyVisual(tierCode, snapshot.Urgency01, snapshot.NowSec, out var lineCol, out _, out var widthMult);
+            if ((lineCol >> 24) == 0u)
+                lineCol = ImGui.ColorConvertFloat4ToU32(snapshot.IsUnavoidable ? UiColors.Error : UiColors.Success);
+
+            var lineThick = 2.0f * widthMult;
             var prev = transform.WorldToScreen(snapshot.SelfPosition);
             if (snapshot.WaypointCount > 0)
             {
                 for (var i = 0; i < snapshot.WaypointCount; i++)
                 {
                     var wp = transform.WorldToScreen(snapshot.Waypoints[i]);
-                    drawList.AddLine(prev, wp, lineCol, 2.0f);
+                    drawList.AddLine(prev, wp, lineCol, lineThick);
                     if (debug?.ShowSippPath == true)
                         drawList.AddCircleFilled(wp, 2.6f * transform.DpiScale, lineCol, 8);
                     prev = wp;
@@ -257,7 +258,7 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             else
             {
                 var to = transform.WorldToScreen(snapshot.TargetPointXZ);
-                drawList.AddLine(prev, to, lineCol, 2.0f);
+                drawList.AddLine(prev, to, lineCol, lineThick);
                 prev = to;
             }
 
@@ -475,10 +476,117 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
         drawList.AddQuad(p0, p1, p2, p3, strokeCol, 1.2f);
     }
 
-    private static Vector2 NormalizeOrDefault(Vector2 v, Vector2 fallback)
+    private static void DrawRadarKnockbacks(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot)
     {
-        var lenSq = v.LengthSquared();
-        return lenSq > 1e-6f ? v / MathF.Sqrt(lenSq) : fallback;
+        var count = Math.Clamp(snapshot.KnockbackCount, 0, RadarRenderSnapshot.MaxKnockbacks);
+        if (count <= 0)
+            return;
+
+        var safeCol = WorldDraw3D.PackColor(UiColors.Warning with { W = 0.92f });
+        var unblockableCol = WorldDraw3D.PackColor(new Vector4(0xEA / 255f, 0x58 / 255f, 0x0C / 255f, 0.95f));
+        var dangerCol = WorldDraw3D.PackColor(new Vector4(0xFB / 255f, 0x71 / 255f, 0x85 / 255f, 0.95f));
+        var refCol = WorldDraw3D.PackColor(UiColors.Warning with { W = 0.42f });
+        var from = transform.WorldToScreen(snapshot.SelfPosition);
+
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var kb = ref snapshot.Knockbacks[i];
+            if (kb.ImmunityState == KnockbackImmunityState.ImmuneCovered)
+                continue;
+
+            if (kb.LandingSafety == KnockbackLandingSafety.AmbiguousOrigin)
+            {
+                var orig = transform.WorldToScreen(kb.OriginXZ);
+                drawList.AddCircle(orig, 5.5f * transform.DpiScale, dangerCol, 12, 1.6f * transform.DpiScale);
+                continue;
+            }
+
+            var isUnsafe = kb.LandingSafety is KnockbackLandingSafety.OutOfBounds or KnockbackLandingSafety.LandsInHazard;
+            var endXZ = isUnsafe && Vector2.DistanceSquared(snapshot.SelfPosition, kb.ClampedLandingXZ) >= 0.04f
+                ? kb.ClampedLandingXZ
+                : kb.PredictedLandingXZ;
+            var to = transform.WorldToScreen(endXZ);
+            var col = isUnsafe
+                ? dangerCol
+                : (kb.ImmunityState == KnockbackImmunityState.Unblockable ? unblockableCol : safeCol);
+
+            drawList.AddLine(from, to, col, 2.0f * transform.DpiScale);
+            drawList.AddCircle(to, 4.0f * transform.DpiScale, col, 12, 1.5f * transform.DpiScale);
+            if (kb.ImmunityState == KnockbackImmunityState.Unblockable)
+                drawList.AddCircle(to, 6.8f * transform.DpiScale, col, 12, 1.2f * transform.DpiScale);
+
+            if (isUnsafe)
+            {
+                var xRad = 3.8f * transform.DpiScale;
+                drawList.AddLine(to - new Vector2(xRad, xRad), to + new Vector2(xRad, xRad), dangerCol, 1.8f * transform.DpiScale);
+                drawList.AddLine(to + new Vector2(-xRad, xRad), to + new Vector2(xRad, -xRad), dangerCol, 1.8f * transform.DpiScale);
+                if (kb.HasTargetLanding)
+                {
+                    var refPt = transform.WorldToScreen(kb.TargetLandingXZ);
+                    drawList.AddCircle(refPt, 3.6f * transform.DpiScale, refCol, 12, 1.2f * transform.DpiScale);
+                }
+            }
+        }
+    }
+
+    private static void DrawRadarFutureSegments(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot)
+    {
+        var segCount = Math.Clamp(snapshot.TrajectorySegmentCount, 0, RadarRenderSnapshot.MaxTrajectorySegments);
+        if (segCount <= 0)
+            return;
+
+        var dashCol = WorldDraw3D.PackColor(new Vector4(0x7D / 255f, 0xD3 / 255f, 0xFC / 255f, 0.65f));
+        var dashStepPx = 9.0f * transform.DpiScale;
+        var thick = 1.6f * transform.DpiScale;
+
+        for (var i = 0; i < segCount; i++)
+        {
+            ref readonly var seg = ref snapshot.TrajectorySegments[i];
+            if ((seg.Flags & TrajectorySegmentFlags.IsFutureLookahead) == 0)
+                continue;
+            if (seg.MoveMode is TrajectoryMoveMode.Knockback or TrajectoryMoveMode.Stop)
+                continue;
+
+            var p0 = transform.WorldToScreen(seg.StartXZ);
+            var p1 = transform.WorldToScreen(seg.EndXZ);
+            if (seg.MoveMode == TrajectoryMoveMode.Wait)
+            {
+                drawList.AddCircle(p1, 3.5f * transform.DpiScale, dashCol, 4, 1.4f * transform.DpiScale);
+                continue;
+            }
+
+            DrawScreenDashedLine(drawList, p0, p1, dashCol, thick, dashStepPx);
+            if ((seg.Flags & TrajectorySegmentFlags.IsTerminalOfStage) != 0)
+                drawList.AddCircle(p1, 3.4f * transform.DpiScale, dashCol, 12, 1.3f * transform.DpiScale);
+        }
+    }
+
+    private static void DrawScreenDashedLine(
+        ImDrawListPtr drawList,
+        Vector2 start,
+        Vector2 end,
+        uint color,
+        float thickness,
+        float stepPx)
+    {
+        var len = Vector2.Distance(start, end);
+        if (!float.IsFinite(len) || len < 1f)
+            return;
+
+        var count = Math.Clamp((int)MathF.Ceiling(len / MathF.Max(2f, stepPx)), 1, 32);
+        var inv = 1f / count;
+        for (var i = 0; i < count; i++)
+        {
+            var t0 = i * inv;
+            var t1 = MathF.Min(1f, t0 + (inv * 0.58f));
+            drawList.AddLine(Vector2.Lerp(start, end, t0), Vector2.Lerp(start, end, t1), color, thickness);
+        }
     }
 
     internal static int FormatHazardTag(in RadarHazardItem item, Span<char> dest)

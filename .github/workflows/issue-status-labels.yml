@@ -1,0 +1,50 @@
+# 自动流转 Issue 的状态标签：`in-progress` 与 `pr-open`。
+#
+# - 触发：
+#   - `issues`（assigned / unassigned / closed / reopened）：覆盖网页手动指派、取消、关单与重开。
+#   - `pull_request_target`（opened / edited / closed / reopened / ready_for_review / converted_to_draft）：
+#     覆盖外部 fork PR（含 Draft 切换、正文修改关联关系与合并/关闭）。
+# - 标签语义：
+#   - `in-progress`：Issue 开放且存在负责人，或存在关联的开放 PR（含 Draft）。
+#   - `pr-open`：Issue 开放且存在关联的开放非 Draft PR。
+#   - Issue 关闭时自动清理两个状态标签。
+# - 安全边界：`pull_request_target` 仅检出默认分支、不执行任何 PR 代码、不将 PR 正文拼接进 shell。
+# - 注：`/assign` 与 `/unassign` 命令触发的指派变更不会再触发本工作流的 `issues` 事件，由 tools/issue-assign.mjs 直接复用同一同步函数处理。
+
+name: Issue status labels
+
+on:
+  issues:
+    types: [assigned, unassigned, closed, reopened]
+  pull_request_target:
+    types: [opened, edited, closed, reopened, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: issue-status-labels-${{ github.event.issue.number || format('pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: false
+
+jobs:
+  sync-labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Sync issue status labels
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node tools/issue-status-labels.mjs

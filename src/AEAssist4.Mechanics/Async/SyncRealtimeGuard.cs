@@ -216,12 +216,14 @@ public sealed class SyncRealtimeGuard
 
         var activeSegMove = !sample.IsWaiting && sample.MoveMode != TrajectoryMoveMode.Stop;
         var lookaheadTargetXZ = sample.SegmentEndXZ;
+        var stage0Count = _activePlan.GetStage0SegmentCount();
         if (activeSegMove
-            && sample.ActiveSegmentIndex + 1 < _activePlan.SegmentCount
+            && sample.ActiveSegmentIndex + 1 < stage0Count
             && Vector2.Distance(input.SelfPositionXZ, lookaheadTargetXZ) <= 0.25f)
         {
             ref readonly var nextSeg = ref _activePlan.Segments[sample.ActiveSegmentIndex + 1];
-            if (nextSeg.MoveMode is not (TrajectoryMoveMode.Wait or TrajectoryMoveMode.Stop))
+            if (nextSeg.MoveMode is not (TrajectoryMoveMode.Wait or TrajectoryMoveMode.Stop or TrajectoryMoveMode.Knockback)
+                && (nextSeg.Flags & (TrajectorySegmentFlags.IsFutureLookahead | TrajectorySegmentFlags.IsPreviewOnly)) == 0)
                 lookaheadTargetXZ = nextSeg.EndXZ;
         }
 

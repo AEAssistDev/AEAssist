@@ -130,6 +130,9 @@ public sealed class EncounterMechanicSink : IMechanicSink
     /// <summary>Latest goal specification emitted this frame.</summary>
     public GoalSpec Goal { get; private set; } = GoalSpec.None();
 
+    /// <summary>显式目标规约的绝对截止时刻（秒；无截止时为正无穷）。</summary>
+    public float GoalDeadlineSec { get; private set; } = float.PositiveInfinity;
+
     /// <summary>Whether the submitted goal is mandatory (stack/spread/tower/move-to).</summary>
     public bool GoalIsMandatory { get; private set; }
 
@@ -262,6 +265,7 @@ public sealed class EncounterMechanicSink : IMechanicSink
         ArenaBounds = ArenaBounds.CreateUnbounded();
         HasGoal = false;
         Goal = GoalSpec.None();
+        GoalDeadlineSec = float.PositiveInfinity;
         GoalIsMandatory = false;
         GoalRequiresExactOccupancy = true;
         LastGoalHintKind = GoalHintKind.PointAnchor;
@@ -341,7 +345,11 @@ public sealed class EncounterMechanicSink : IMechanicSink
         GoalIsMandatory = goal.IsMandatory;
         GoalRequiresExactOccupancy = goal.RequiresExactOccupancy ?? true;
         LastGoalHintKind = goal.Kind;
-        Goal = goal.Kind switch
+        GoalDeadlineSec = goal.EndSec > 0f && float.IsFinite(goal.EndSec)
+            ? goal.EndSec
+            : float.PositiveInfinity;
+        var deadline = float.IsFinite(GoalDeadlineSec) ? GoalDeadlineSec : 0f;
+        Goal = (goal.Kind switch
         {
             GoalHintKind.SoakDisk => GoalSpec.CreateSoakDisk(goal.TargetXZ, MathF.Max(0.5f, goal.RadiusYalms), goal.Weight > 0f ? goal.Weight : 12f),
             GoalHintKind.StackOnAlly => GoalSpec.CreateSoakDisk(goal.TargetXZ, MathF.Max(1.0f, goal.RadiusYalms), goal.Weight > 0f ? goal.Weight : 8f),
@@ -350,7 +358,7 @@ public sealed class EncounterMechanicSink : IMechanicSink
                 goal.DeadbandYalms > 0f ? goal.DeadbandYalms : 0.35f,
                 goal.Weight > 0f ? goal.Weight : 2.5f,
                 requiresExactOccupancy: GoalRequiresExactOccupancy)
-        };
+        }) with { DeadlineSec = deadline };
     }
 
     /// <inheritdoc />
