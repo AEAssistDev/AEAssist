@@ -7,6 +7,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
+using AEAssist4.Jobs;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -143,12 +144,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         if (player is null)
             return null;
         var cast = NativeBattleCast.Read(player.Address);
-        return new PlayerSnapshot(player.EntityId, ToJobId(player.ClassJob.RowId), player.Level, player.Position, player.Rotation,
+        var jobId = ToJobId(player.ClassJob.RowId);
+        return new PlayerSnapshot(player.EntityId, jobId, player.Level, player.Position, player.Rotation,
             player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, combat.IsMoving(), cast?.IsCasting,
             CastingActionId(cast), CastRemainingMs(cast, local: true),
             player.CurrentHp == 0, condition[ConditionFlag.InCombat], player.TargetObject?.EntityId)
         {
-            Role = ToJobRole(MemApiCombat.ReadClassJobRole(player.ClassJob)),
+            Role = ToJobRole(jobId, MemApiCombat.ReadClassJobRole(player.ClassJob)),
             HitboxRadiusYalms = player.HitboxRadius,
             Combo = actions.ReadCombo(),
             ShieldPercent = player.ShieldPercentage
@@ -374,10 +376,11 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         var cast = character is IBattleChara battle ? NativeBattleCast.Read(battle.Address) : null;
         var classJob = character?.ClassJob;
         var currentHp = character?.CurrentHp;
-        return new PartyMemberSnapshot(slot, id, classJob is { } job ? ToJobId(job.RowId) : null,
+        var jobId = classJob is { } job ? ToJobId(job.RowId) : null;
+        return new PartyMemberSnapshot(slot, id, jobId,
             character?.Level, currentHp, character?.MaxHp, character?.CurrentMp, character?.MaxMp, currentHp == 0)
         {
-            Role = classJob is { } row ? ToJobRole(MemApiCombat.ReadClassJobRole(row)) : null,
+            Role = classJob is { } row ? ToJobRole(jobId, MemApiCombat.ReadClassJobRole(row)) : null,
             PositionYalms = character?.Position,
             FacingRadians = character?.Rotation,
             HitboxRadiusYalms = character?.HitboxRadius,
@@ -1028,6 +1031,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     {
         var battleChara = gameObject as IBattleChara;
         var player = gameObject as IPlayerCharacter;
+        var playerJobId = player is null ? null : ToJobId(player.ClassJob.RowId);
         var cast = battleChara is not null ? NativeBattleCast.Read(gameObject.Address) : null;
         var flags = battleChara?.StatusFlags ?? StatusFlags.None;
         var isDummy = IsDummy(battleChara);
@@ -1073,7 +1077,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsPlayerCharacter = player is not null,
             BattleNpcNameId = gameObject.ObjectKind == ObjectKind.BattleNpc ? battleChara?.NameId : null,
             IsAllianceMember = player is not null && (flags & StatusFlags.AllianceMember) != 0,
-            Role = player is null ? null : ToJobRole(MemApiCombat.ReadClassJobRole(player.ClassJob)),
+            Role = player is null ? null : ToJobRole(playerJobId, MemApiCombat.ReadClassJobRole(player.ClassJob)),
             IsCastInterruptible = cast is { IsCasting: true } currentCast ? currentCast.Interruptible : null,
             CastTargetObjectId = ResolveCastTarget(cast, useFrameMap),
             CastLocation = ReadCastLocation(cast),
@@ -1278,11 +1282,16 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     // ClassJob RowId → JobId；未知 RowId 归一为 null。
     private static JobId? ToJobId(uint rowId) => Enum.IsDefined((JobId)rowId) ? (JobId)rowId : null;
 
-    // ClassJob.Role → JobRole。0 是"非战斗职业"（能工巧匠/采集），是真实事实所以报 None 而不是 null；
+    // 职业身份 → JobRole，优先于表值：游戏的 ClassJob.Role 把远程物理与法系都记为 3，单看表值分不出两者。
+    // 职业未知时回退到表值：0 是"非战斗职业"（能工巧匠/采集），是真实事实所以报 None 而不是 null；
     // 表外（游戏新增的档位）报 null 表示未知，不猜成某一档。
-    private static JobRole? ToJobRole(byte role) => role <= (byte)JobRole.MagicDps ? (JobRole)role : null;
-
-    private static JobRole? ToJobRole(byte? role) => role is { } value ? ToJobRole(value) : null;
+    internal static JobRole? ToJobRole(JobId? jobId, byte? classJobRole)
+    {
+        var fromJob = JobRoleFacts.RoleOf(jobId);
+        if (fromJob != JobRole.None)
+            return fromJob;
+        return classJobRole is { } role && role <= (byte)JobRole.MagicDps ? (JobRole)role : null;
+    }
 
     private CombatEntityCategory GetCategory(IGameObject gameObject, bool isDummy, ReadOnlySpan<ulong> partyIds, bool isPvp)
     {
