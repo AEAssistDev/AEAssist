@@ -42,7 +42,10 @@ public enum DutyFlowWaitPhase : byte
     WaitNode = 11,
 
     /// <summary>死亡复活与回跑中。</summary>
-    DeathRecovery = 12
+    DeathRecovery = 12,
+
+    /// <summary>自定义脚本步骤执行中。</summary>
+    ScriptExecution = 13
 }
 
 /// <summary>单局副本流程只读调试快照（零墙钟依赖）。</summary>
@@ -144,6 +147,8 @@ public sealed class DutyFlowEngine
 
     private readonly IDutyFlowPort _port;
     private readonly StuckWatchdog _watchdog;
+    private readonly IDutyFlowScriptResolver? _scriptResolver;
+    private readonly Dictionary<string, IDutyFlowScript> _activeScripts = new(StringComparer.OrdinalIgnoreCase);
 
     private DutyFlowDocument? _document;
     private Dictionary<string, int>? _nodeIndexById;
@@ -210,6 +215,8 @@ public sealed class DutyFlowEngine
     private bool _hasNodeEntryPos;
     private Vector3 _nodeEntryPos;
     private uint _nodeEntryTerritoryId;
+    private bool _hasDirectMoveApproachOrigin;
+    private Vector3 _directMoveApproachOriginPos;
     private bool _hasLastNodePlayerPos;
     private Vector3 _lastNodePlayerPos;
     private bool _sawBetweenAreasOnNode;
@@ -217,6 +224,12 @@ public sealed class DutyFlowEngine
 
     private float _waitStartSec = float.NegativeInfinity;
     private uint _waitStartTerritoryId;
+
+    private float _scriptStartSec = float.NegativeInfinity;
+    private float _scriptCombatHoldSinceSec = float.NegativeInfinity;
+    private uint _scriptLastCompletedInteractDataId;
+    private int _scriptCompletedInteractCount;
+    private uint _scriptActiveTargetDataId;
 
     private bool _lastCombatActive;
     private bool _lastSuspendAutoTarget;
@@ -228,10 +241,17 @@ public sealed class DutyFlowEngine
     private readonly HashSet<string> _completedNodeIds = new(StringComparer.Ordinal);
 
     /// <summary>构造副本流程状态机。</summary>
-    public DutyFlowEngine(IDutyFlowPort port, StuckWatchdog? watchdog = null)
+    /// <param name="port">宿主解耦端口。</param>
+    /// <param name="watchdog">可选防卡死看门狗。</param>
+    /// <param name="scriptResolver">可选自定义脚本解析器。</param>
+    public DutyFlowEngine(
+        IDutyFlowPort port,
+        StuckWatchdog? watchdog = null,
+        IDutyFlowScriptResolver? scriptResolver = null)
     {
         _port = port ?? throw new ArgumentNullException(nameof(port));
         _watchdog = watchdog ?? new StuckWatchdog();
+        _scriptResolver = scriptResolver;
     }
 
     /// <summary>当前装载的流程文档（停止或重置后必为 <c>null</c>）。</summary>
@@ -311,6 +331,31 @@ public sealed class DutyFlowEngine
                 (missing ??= []).Add(new DutyFlowValidationIssue(
                     DutyFlowValidationSeverity.Error, "DF_CAPABILITY_RETURN", node.Id,
                     $"Node '{node.Id}' needs the Return action, which this host does not support."));
+            }
+
+            if (node.Kind == DutyFlowNodeKind.Script)
+            {
+                if (!capabilities.HasFlag(DutyFlowCapabilities.RunScripts))
+                {
+                    (missing ??= []).Add(new DutyFlowValidationIssue(
+                        DutyFlowValidationSeverity.Error, "DF_CAPABILITY_SCRIPT", node.Id,
+                        $"Node '{node.Id}' needs script execution, which this host does not support."));
+                }
+
+                if (_scriptResolver is null)
+                {
+                    (missing ??= []).Add(new DutyFlowValidationIssue(
+                        DutyFlowValidationSeverity.Error, "DF_SCRIPT_LOAD_FAILED", node.Id,
+                        $"Node '{node.Id}' requires script '{node.ScriptKey}', but no script resolver is configured."));
+                }
+                else if (!_scriptResolver.TryResolve(node.ScriptKey!, out _, out var err))
+                {
+                    var detail = string.IsNullOrWhiteSpace(err)
+                        ? $"Script '{node.ScriptKey}' failed to load."
+                        : err;
+                    (missing ??= []).Add(new DutyFlowValidationIssue(
+                        DutyFlowValidationSeverity.Error, "DF_SCRIPT_LOAD_FAILED", node.Id, detail));
+                }
             }
         }
 
@@ -684,6 +729,7 @@ public sealed class DutyFlowEngine
                 DutyFlowNodeKind.Shortcut => ExecuteShortcut(in ctx, node),
                 DutyFlowNodeKind.Transition => ExecuteTransition(in ctx, node),
                 DutyFlowNodeKind.Wait => ExecuteWait(in ctx, node),
+                DutyFlowNodeKind.Script => ExecuteScript(in ctx, node),
                 _ => Fail(DutyFlowFailureReason.ValidationFailed, $"Unsupported node kind '{node.Kind}'.", abortDuty: false)
             };
 
@@ -795,12 +841,13 @@ public sealed class DutyFlowEngine
                 return HoldForCombat(in ctx);
             }
 
-            // 脱战短防抖：吸收亲信队友慢半拍脱战引起的 CombatHold <-> RunningNode 高频翻转。
+            // 脱战短防抖：吸收亲信队友慢半拍脱战或节点多波次宽限引起的 CombatHold <-> RunningNode 翻转。
+            var combatExitDebounce = MathF.Max(CombatHoldExitDebounceSec, node.PostCombatWaveGraceSec);
             if (!inCombatNow && _wasPullCombatActive && _state == DutyFlowState.CombatHold)
             {
                 if (float.IsNegativeInfinity(_combatClearSinceSec))
                     _combatClearSinceSec = ctx.NowSec;
-                if ((ctx.NowSec - _combatClearSinceSec) < CombatHoldExitDebounceSec)
+                if ((ctx.NowSec - _combatClearSinceSec) < combatExitDebounce)
                     return HoldForCombat(in ctx);
 
                 _wasPullCombatActive = false;
@@ -874,7 +921,8 @@ public sealed class DutyFlowEngine
                 in ctx,
                 target,
                 stopDist,
-                requestSprint: profile.UseSprintBetweenPulls && distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+                requestSprint: profile.UseSprintBetweenPulls && distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                bypassNavmesh: node.BypassNavmesh);
         }
 
         return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
@@ -1024,7 +1072,12 @@ public sealed class DutyFlowEngine
             _interactSettleUntilSec = float.NegativeInfinity;
             SetState(DutyFlowState.RunningNode);
             var stopDist = Math.Clamp(interactDist * 0.75f, 0.45f, 3.8f);
-            return IssueMoveWithWatchdog(in ctx, targetPos, stopDist, requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+            return IssueMoveWithWatchdog(
+                in ctx,
+                targetPos,
+                stopDist,
+                requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                bypassNavmesh: node.BypassNavmesh);
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
@@ -1055,13 +1108,15 @@ public sealed class DutyFlowEngine
                 _interactStartSec = ctx.NowSec;
 
             SetState(DutyFlowState.Interacting);
-            var missingTimeout = node.InteractableKind == DutyInteractableKind.Chest
-                ? MathF.Min(node.InteractTimeoutSec, MissingChestSkipTimeoutSec)
+            var missingTimeout = IsOptionalInteractable(node)
+                ? (node.Optional
+                    ? MathF.Min(node.InteractTimeoutSec, MathF.Max(0.5f, node.MissingSkipTimeoutSec))
+                    : MathF.Min(node.InteractTimeoutSec, MissingChestSkipTimeoutSec))
                 : node.InteractTimeoutSec;
             if ((ctx.NowSec - _interactStartSec) >= missingTimeout)
             {
-                if (node.InteractableKind == DutyInteractableKind.Chest)
-                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Chest DataId={node.DataId} not found within {missingTimeout:F1}s");
+                if (IsOptionalInteractable(node))
+                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) not found within {missingTimeout:F1}s");
 
                 return Fail(DutyFlowFailureReason.InteractTargetMissing, $"Interact target DataId={node.DataId} not found before timeout.", abortDuty: false);
             }
@@ -1084,8 +1139,8 @@ public sealed class DutyFlowEngine
             var res = _port.TryInteract(targetActor.GameObjectId, targetActor.DataId, node.InteractableKind);
             if (res.IsFailed)
             {
-                if (node.InteractableKind == DutyInteractableKind.Chest)
-                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Chest interaction failed: {res.Reason}");
+                if (IsOptionalInteractable(node))
+                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) failed: {res.Reason}");
 
                 return Fail(DutyFlowFailureReason.InteractTimeout, res.Reason, abortDuty: false);
             }
@@ -1117,8 +1172,8 @@ public sealed class DutyFlowEngine
 
         if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
         {
-            if (node.InteractableKind == DutyInteractableKind.Chest)
-                return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Chest interaction timed out after {node.InteractTimeoutSec:F1}s");
+            if (IsOptionalInteractable(node))
+                return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) timed out after {node.InteractTimeoutSec:F1}s");
 
             return Fail(DutyFlowFailureReason.InteractTimeout, $"Interaction with GameObjectId={targetActor.GameObjectId} timed out.", abortDuty: false);
         }
@@ -1196,8 +1251,8 @@ public sealed class DutyFlowEngine
 
             _lastInteractAttemptSec = ctx.NowSec;
             return (ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec
-                ? (node.InteractableKind == DutyInteractableKind.Chest
-                    ? SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, "Chest SelectYesno dialog timed out")
+                ? (IsOptionalInteractable(node)
+                    ? SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) SelectYesno dialog timed out")
                     : Fail(DutyFlowFailureReason.InteractTimeout, "SelectYesno dialog did not close before timeout.", abortDuty: false))
                 : BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
@@ -1239,8 +1294,8 @@ public sealed class DutyFlowEngine
 
         if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
         {
-            if (node.InteractableKind == DutyInteractableKind.Chest)
-                return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Chest GameObjectId={target.GameObjectId} stayed interactable until timeout");
+            if (IsOptionalInteractable(node))
+                return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}, GameObjectId={target.GameObjectId}) stayed interactable until timeout");
 
             return Fail(DutyFlowFailureReason.InteractTimeout, $"Interaction with GameObjectId={target.GameObjectId} had no effect before timeout.", abortDuty: false);
         }
@@ -1252,8 +1307,8 @@ public sealed class DutyFlowEngine
             var retry = _port.TryInteract(target.GameObjectId, target.DataId, node.InteractableKind);
             if (retry.IsFailed)
             {
-                if (node.InteractableKind == DutyInteractableKind.Chest)
-                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Chest retry failed: {retry.Reason}");
+                if (IsOptionalInteractable(node))
+                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) retry failed: {retry.Reason}");
 
                 return Fail(DutyFlowFailureReason.InteractTimeout, retry.Reason, abortDuty: false);
             }
@@ -1329,8 +1384,8 @@ public sealed class DutyFlowEngine
             var retry = _port.TryInteract(actor.GameObjectId, actor.DataId, retryKind);
             if (retry.IsFailed)
             {
-                if (!beginTransitionOnConfirm && node.InteractableKind == DutyInteractableKind.Chest)
-                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Chest retry failed: {retry.Reason}");
+                if (!beginTransitionOnConfirm && IsOptionalInteractable(node))
+                    return SkipOptionalNode(node, ctx.PlayerPosition, ctx.NowSec, $"Optional interactable '{node.Id}' (DataId={node.DataId}) retry failed: {retry.Reason}");
 
                 return Fail(
                     beginTransitionOnConfirm ? DutyFlowFailureReason.TransitionTimeout : DutyFlowFailureReason.InteractTimeout,
@@ -1363,6 +1418,409 @@ public sealed class DutyFlowEngine
         }
 
         return true;
+    }
+
+    private DutyFlowStepResult ExecuteScript(in DutyFlowContext ctx, DutyFlowNode node)
+    {
+        // 战斗保持：重置当前交互重试计时，但保留脚本实例与已累计的进度并暂停脚本超时计时。
+        if (!node.AllowInCombat && ctx.InCombat)
+        {
+            if (float.IsNegativeInfinity(_scriptCombatHoldSinceSec) && !float.IsNegativeInfinity(_scriptStartSec))
+                _scriptCombatHoldSinceSec = ctx.NowSec;
+            ResetScriptInteractState();
+            ApplyCombatState(active: true, suspendAutoTarget: false);
+            _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+            SetState(DutyFlowState.CombatHold);
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false, in ctx);
+        }
+
+        if (!float.IsNegativeInfinity(_scriptCombatHoldSinceSec))
+        {
+            var holdDelta = ctx.NowSec - _scriptCombatHoldSinceSec;
+            if (holdDelta > 0f && float.IsFinite(holdDelta))
+                Shift(ref _scriptStartSec, holdDelta);
+            _scriptCombatHoldSinceSec = float.NegativeInfinity;
+        }
+
+        // 除非显式跳过，否则先步行到达节点锚点坐标后再启动脚本步骤。
+        if (!node.SkipArrivalBeforeScript && !_arrivedAtNode)
+        {
+            var anchorPos = node.Position.ToVector3();
+            if (!IsWithin(ctx.PlayerPosition, anchorPos, node.ToleranceYalms))
+            {
+                var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, anchorPos);
+                SetState(DutyFlowState.RunningNode);
+                return IssueMoveWithWatchdog(
+                    in ctx,
+                    anchorPos,
+                    node.ToleranceYalms * StopDistanceFactor,
+                    requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+            }
+
+            _arrivedAtNode = true;
+            _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+        }
+
+        var scriptKey = node.ScriptKey ?? string.Empty;
+        if (!_activeScripts.TryGetValue(scriptKey, out var script))
+        {
+            if (_scriptResolver is null)
+                return Fail(DutyFlowFailureReason.ScriptUnavailable, $"No script resolver configured for '{scriptKey}'.", abortDuty: false);
+
+            if (!_scriptResolver.TryResolve(scriptKey, out var resolved, out var resolveError) || resolved is null)
+            {
+                var detail = string.IsNullOrWhiteSpace(resolveError)
+                    ? $"Script '{scriptKey}' could not be resolved."
+                    : resolveError;
+                return Fail(DutyFlowFailureReason.ScriptUnavailable, detail, abortDuty: false);
+            }
+
+            resolved.Reset();
+            _activeScripts[scriptKey] = resolved;
+            script = resolved;
+        }
+
+        if (float.IsNegativeInfinity(_scriptStartSec))
+            _scriptStartSec = ctx.NowSec;
+
+        var elapsedSec = Elapsed(_scriptStartSec, ctx.NowSec);
+        if (elapsedSec >= node.ScriptTimeoutSec)
+            return Fail(DutyFlowFailureReason.ScriptFailed, "Script step timed out.", abortDuty: false);
+
+        var scriptCtx = new DutyFlowScriptContext
+        {
+            Flow = ctx,
+            NodeId = node.Id,
+            StepKey = node.ScriptStep ?? string.Empty,
+            NodePosition = node.Position.ToVector3(),
+            ElapsedSec = elapsedSec,
+            LastCompletedInteractDataId = _scriptLastCompletedInteractDataId,
+            CompletedInteractCount = _scriptCompletedInteractCount
+        };
+
+        DutyFlowScriptResult res;
+        try
+        {
+            res = script.TickStep(in scriptCtx);
+        }
+        catch (Exception ex)
+        {
+            return Fail(DutyFlowFailureReason.ScriptFailed, ex.Message, abortDuty: false);
+        }
+
+        switch (res.Command)
+        {
+            case DutyFlowScriptCommandKind.Wait:
+                ApplyCombatState(active: res.AllowCombat, suspendAutoTarget: !res.AllowCombat);
+                _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                SetState(DutyFlowState.RunningNode);
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false, in ctx);
+
+            case DutyFlowScriptCommandKind.MoveTo:
+            {
+                ApplyCombatState(active: res.AllowCombat, suspendAutoTarget: !res.AllowCombat);
+                SetState(DutyFlowState.RunningNode);
+                var stopDist = float.IsFinite(res.StopDistanceYalms)
+                    ? Math.Clamp(res.StopDistanceYalms, 0.35f, 5f)
+                    : 1.5f;
+                return IssueMoveWithWatchdog(in ctx, res.TargetPosition, stopDist, res.RequestSprint, res.ShouldJump, bypassNavmesh: res.BypassNavmesh);
+            }
+
+            case DutyFlowScriptCommandKind.Interact:
+                return ExecuteScriptInteract(in ctx, node, in res);
+
+            case DutyFlowScriptCommandKind.Complete:
+                _completedNodeIds.Add(node.Id);
+                AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+
+            case DutyFlowScriptCommandKind.SkipTo:
+            {
+                if (string.IsNullOrWhiteSpace(res.SkipToNodeId)
+                    || _nodeIndexById is null
+                    || !_nodeIndexById.TryGetValue(res.SkipToNodeId, out var targetIndex))
+                {
+                    return Fail(
+                        DutyFlowFailureReason.ScriptFailed,
+                        $"Script SkipTo target node '{res.SkipToNodeId}' was not found.",
+                        abortDuty: false);
+                }
+
+                _completedNodeIds.Add(node.Id);
+                ResetPerNodeState();
+                if (_lastSuspendAutoTarget)
+                    ApplyCombatState(active: _lastCombatActive, suspendAutoTarget: false);
+                _nodeIndex = targetIndex;
+                _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                SetState(DutyFlowState.RunningNode);
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+            }
+
+            case DutyFlowScriptCommandKind.Fail:
+                return Fail(DutyFlowFailureReason.ScriptFailed, res.FailureReason ?? "Script reported failure.", abortDuty: false);
+
+            default:
+                return Fail(DutyFlowFailureReason.ScriptFailed, $"Unsupported script command '{res.Command}'.", abortDuty: false);
+        }
+    }
+
+    private DutyFlowStepResult ExecuteScriptInteract(
+        in DutyFlowContext ctx,
+        DutyFlowNode node,
+        in DutyFlowScriptResult res)
+    {
+        if (_scriptActiveTargetDataId != res.TargetDataId)
+        {
+            ResetScriptInteractState();
+            _scriptActiveTargetDataId = res.TargetDataId;
+        }
+
+        ApplyCombatState(active: res.AllowCombat, suspendAutoTarget: !res.AllowCombat);
+
+        var maxInteractDist = MathF.Max(
+            1.0f,
+            float.IsFinite(res.MaxInteractDistanceYalms) && res.MaxInteractDistanceYalms > 0f
+                ? res.MaxInteractDistanceYalms
+                : node.MaxInteractDistanceYalms);
+
+        if (_awaitingYesNoConfirm)
+            return PollScriptYesNoConfirmation(in ctx, node, in res);
+
+        if (_interactSubmitted)
+        {
+            if (ctx.IsPlayerBusy
+                || !TryFindActor(in ctx, _activeInteractGameObjectId, out var pending)
+                || !pending.IsInteractable
+                || IsWithin(ctx.PlayerPosition, pending.Position, maxInteractDist))
+            {
+                return PollScriptInteractCompletion(in ctx, node, in res);
+            }
+
+            _interactSubmitted = false;
+            _interactStartSec = float.NegativeInfinity;
+        }
+
+        var fallbackPos = res.FallbackPosition ?? node.Position.ToVector3();
+        var searchRadius = float.IsFinite(res.SearchRadiusYalms) && res.SearchRadiusYalms > 0f
+            ? res.SearchRadiusYalms
+            : node.SearchRadiusYalms;
+
+        DutyFlowActor targetActor;
+        bool hasActor;
+        if (res.TargetGameObjectId != 0UL)
+            hasActor = TryFindActor(in ctx, res.TargetGameObjectId, out targetActor) && targetActor.IsInteractable;
+        else
+            hasActor = TryFindInteractTarget(in ctx, res.TargetDataId, res.InteractableKind, fallbackPos, searchRadius, out targetActor);
+
+        var targetPos = hasActor ? targetActor.Position : fallbackPos;
+        var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, targetPos);
+
+        if (!IsWithin(ctx.PlayerPosition, targetPos, maxInteractDist))
+        {
+            _interactApproached = true;
+            _interactSettleUntilSec = float.NegativeInfinity;
+            SetState(DutyFlowState.RunningNode);
+            return IssueMoveWithWatchdog(
+                in ctx,
+                targetPos,
+                maxInteractDist * 0.75f,
+                requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+        }
+
+        _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+
+        // 走入交互距离后的首帧先停步静置 0.25s，防止残余惯性打断短读条交互。
+        if (_interactApproached)
+        {
+            _interactApproached = false;
+            _interactSettleUntilSec = ctx.NowSec + InteractStopSettleSec;
+            SetState(DutyFlowState.Interacting);
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        if (!float.IsNegativeInfinity(_interactSettleUntilSec) && ctx.NowSec < _interactSettleUntilSec)
+        {
+            SetState(DutyFlowState.Interacting);
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+        _interactSettleUntilSec = float.NegativeInfinity;
+
+        if (!hasActor || targetActor.GameObjectId == 0UL)
+        {
+            if (float.IsNegativeInfinity(_interactStartSec))
+                _interactStartSec = ctx.NowSec;
+
+            SetState(DutyFlowState.Interacting);
+            if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
+                return Fail(DutyFlowFailureReason.InteractTargetMissing, $"Script interact target DataId={res.TargetDataId} not found before timeout.", abortDuty: false);
+
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        _activeInteractGameObjectId = targetActor.GameObjectId;
+        _activeInteractDataId = targetActor.DataId;
+        if (float.IsNegativeInfinity(_interactStartSec))
+            _interactStartSec = ctx.NowSec;
+
+        SetState(DutyFlowState.Interacting);
+
+        if ((ctx.NowSec - _lastInteractAttemptSec) >= DefaultInteractRetryIntervalSec)
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+            var portRes = _port.TryInteract(targetActor.GameObjectId, targetActor.DataId, res.InteractableKind);
+            if (portRes.IsFailed)
+                return Fail(DutyFlowFailureReason.InteractTimeout, portRes.Reason, abortDuty: false);
+
+            if (portRes.IsSucceeded)
+            {
+                _interactSubmitted = true;
+                if (res.RequiresYesNo || ctx.IsYesNoOpen)
+                {
+                    _awaitingYesNoConfirm = true;
+                    return PollScriptYesNoConfirmation(in ctx, node, in res);
+                }
+
+                // NPC 对话无物件消失信号，以接受交互为准；其余物件等消失或不可交互后上报完成。
+                if (res.InteractableKind == DutyInteractableKind.Npc)
+                    CompleteScriptInteract(_activeInteractDataId != 0u ? _activeInteractDataId : res.TargetDataId);
+
+                return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+            }
+        }
+
+        if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
+            return Fail(DutyFlowFailureReason.InteractTimeout, $"Script interaction with GameObjectId={targetActor.GameObjectId} timed out.", abortDuty: false);
+
+        return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+    }
+
+    private DutyFlowStepResult PollScriptInteractCompletion(
+        in DutyFlowContext ctx,
+        DutyFlowNode node,
+        in DutyFlowScriptResult res)
+    {
+        SetState(DutyFlowState.Interacting);
+        _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+        if (float.IsNegativeInfinity(_interactStartSec))
+            _interactStartSec = ctx.NowSec;
+
+        if (AnswerOpenDialog(in ctx, out var dialogFailure))
+        {
+            if (dialogFailure.HasValue)
+                return dialogFailure.Value;
+
+            _lastInteractAttemptSec = ctx.NowSec;
+            return (ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec
+                ? Fail(DutyFlowFailureReason.InteractTimeout, "SelectYesno dialog did not close before timeout.", abortDuty: false)
+                : BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        if (ctx.IsPlayerBusy)
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+            _interactStartSec = ctx.NowSec;
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        if (!TryFindActor(in ctx, _activeInteractGameObjectId, out var target) || !target.IsInteractable)
+        {
+            CompleteScriptInteract(_activeInteractDataId != 0u ? _activeInteractDataId : res.TargetDataId);
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
+            return Fail(DutyFlowFailureReason.InteractTimeout, $"Script interaction with GameObjectId={target.GameObjectId} had no effect before timeout.", abortDuty: false);
+
+        if ((ctx.NowSec - _lastInteractAttemptSec) >= SubmittedInteractRetryIntervalSec)
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+            var retry = _port.TryInteract(target.GameObjectId, target.DataId, res.InteractableKind);
+            if (retry.IsFailed)
+                return Fail(DutyFlowFailureReason.InteractTimeout, retry.Reason, abortDuty: false);
+        }
+
+        return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+    }
+
+    private DutyFlowStepResult PollScriptYesNoConfirmation(
+        in DutyFlowContext ctx,
+        DutyFlowNode node,
+        in DutyFlowScriptResult res)
+    {
+        if (float.IsNegativeInfinity(_interactStartSec))
+            _interactStartSec = ctx.NowSec;
+
+        SetState(DutyFlowState.Interacting);
+        var confirmRes = DutyFlowPortResult.Waiting();
+        if (ctx.NowSec >= _nextDialogStepSec)
+        {
+            _nextDialogStepSec = ctx.NowSec + DialogStepIntervalSec;
+            confirmRes = _port.TryConfirmSelectYesNo(accept: true);
+        }
+
+        if (confirmRes.IsSucceeded)
+        {
+            _awaitingYesNoConfirm = false;
+            _interactStartSec = ctx.NowSec;
+            _lastInteractAttemptSec = ctx.NowSec;
+            if (res.InteractableKind == DutyInteractableKind.Npc
+                || !_interactSubmitted
+                || !TryFindActor(in ctx, _activeInteractGameObjectId, out var target)
+                || !target.IsInteractable)
+            {
+                CompleteScriptInteract(_activeInteractDataId != 0u ? _activeInteractDataId : res.TargetDataId);
+            }
+
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        if (confirmRes.IsFailed)
+        {
+            var reason = confirmRes.Reason.Contains("unavailable", StringComparison.OrdinalIgnoreCase)
+                ? DutyFlowFailureReason.YesNoHandlerUnavailable
+                : DutyFlowFailureReason.YesNoConfirmFailed;
+            return Fail(reason, confirmRes.Reason, abortDuty: false);
+        }
+
+        if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
+            return Fail(DutyFlowFailureReason.InteractTimeout, "Timed out waiting for SelectYesno confirmation.", abortDuty: false);
+
+        if (ctx.IsPlayerBusy || ctx.IsYesNoOpen)
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+        }
+        else if ((ctx.NowSec - _lastInteractAttemptSec) >= SubmittedInteractRetryIntervalSec
+            && TryFindActor(in ctx, _activeInteractGameObjectId, out var actor)
+            && actor.IsInteractable)
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+            var retry = _port.TryInteract(actor.GameObjectId, actor.DataId, res.InteractableKind);
+            if (retry.IsFailed)
+                return Fail(DutyFlowFailureReason.InteractTimeout, retry.Reason, abortDuty: false);
+        }
+
+        return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+    }
+
+    private void CompleteScriptInteract(uint completedDataId)
+    {
+        _scriptCompletedInteractCount++;
+        _scriptLastCompletedInteractDataId = completedDataId;
+        ResetScriptInteractState();
+    }
+
+    private void ResetScriptInteractState()
+    {
+        _activeInteractGameObjectId = 0UL;
+        _activeInteractDataId = 0u;
+        _interactSubmitted = false;
+        _interactApproached = false;
+        _interactSettleUntilSec = float.NegativeInfinity;
+        _awaitingYesNoConfirm = false;
+        _nextDialogStepSec = float.NegativeInfinity;
+        _interactStartSec = float.NegativeInfinity;
+        _lastInteractAttemptSec = float.NegativeInfinity;
+        _scriptActiveTargetDataId = 0u;
     }
 
     private DutyFlowStepResult ExecuteBossArena(in DutyFlowContext ctx, DutyFlowNode node)
@@ -1546,7 +2004,12 @@ public sealed class DutyFlowEngine
             ApplyCombatState(active: false, suspendAutoTarget: true);
             SetState(DutyFlowState.RunningNode);
             var stopDist = Math.Clamp(interactDist * 0.75f, 0.45f, 3.8f);
-            return IssueMoveWithWatchdog(in ctx, targetPos, stopDist, requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+            return IssueMoveWithWatchdog(
+                in ctx,
+                targetPos,
+                stopDist,
+                requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                bypassNavmesh: node.BypassNavmesh);
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
@@ -1691,6 +2154,11 @@ public sealed class DutyFlowEngine
             : ResolveInteractApproachDistance(node.MaxInteractDistanceYalms, in actor, hasActor);
         if (!IsWithin(ctx.PlayerPosition, targetPos, arrivalTolerance))
         {
+            if (!_hasDirectMoveApproachOrigin)
+            {
+                _hasDirectMoveApproachOrigin = true;
+                _directMoveApproachOriginPos = ctx.PlayerPosition;
+            }
             _interactApproached = true;
             _interactSettled = false;
             _interactSettleUntilSec = float.NegativeInfinity;
@@ -1700,7 +2168,12 @@ public sealed class DutyFlowEngine
             var stopDist = node.DataId == 0u
                 ? arrivalTolerance * StopDistanceFactor
                 : Math.Clamp(arrivalTolerance * 0.75f, 0.45f, 3.8f);
-            return IssueMoveWithWatchdog(in ctx, targetPos, stopDist, requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms);
+            return IssueMoveWithWatchdog(
+                in ctx,
+                targetPos,
+                stopDist,
+                requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                bypassNavmesh: node.BypassNavmesh);
         }
 
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
@@ -1913,6 +2386,38 @@ public sealed class DutyFlowEngine
             return Fail(DutyFlowFailureReason.TransitionTimeout, $"Transition node '{node.Id}' timed out.", abortDuty: false);
         }
 
+        // 启用绕过导航网格与定时直走的步行踩点转场：沿接近方向持续直走穿过传送触发面。
+        if (node.DataId == 0u
+            && !node.UseReturnSpell
+            && node.BypassNavmesh
+            && node.DirectMoveDurationSec > 0f
+            && elapsed < node.DirectMoveDurationSec)
+        {
+            var origin = node.Waypoints.Count > 0
+                ? node.Waypoints[^1].ToVector3()
+                : (_hasDirectMoveApproachOrigin
+                    ? _directMoveApproachOriginPos
+                    : (_hasNodeEntryPos ? _nodeEntryPos : _transitionStartPos));
+            var targetPos = node.Position.ToVector3();
+            var dirXZ = new Vector2(targetPos.X - origin.X, targetPos.Z - origin.Z);
+            if (dirXZ.LengthSquared() > 1e-4f)
+            {
+                var heading = Vector2.Normalize(dirXZ);
+                _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+                var directMove = new DutyFlowMoveRequest(
+                    IsActive: true,
+                    TargetPosition: targetPos + new Vector3(heading.X * 10f, 0f, heading.Y * 10f),
+                    StopDistanceYalms: 0.35f,
+                    RequestSprint: false,
+                    ShouldJump: false,
+                    DeflectDirectionXZ: Vector2.Zero,
+                    ShouldReplan: false,
+                    BypassNavmesh: true,
+                    DirectMoveDirectionXZ: heading);
+                return BuildResult(directMove, default, shouldAbort: false);
+            }
+        }
+
         // 无 DataId 步行踩点转场若到位后超过 3 秒仍未进入过图读条，不再静止干等超时，重新贴近节点坐标并交替微步轻推。
         if (node.DataId == 0u && !node.UseReturnSpell && elapsed >= WalkThroughTransitionNudgeDelaySec)
         {
@@ -2011,7 +2516,10 @@ public sealed class DutyFlowEngine
 
     private DutyFlowStepResult ExecuteWait(in DutyFlowContext ctx, DutyFlowNode node)
     {
-        ApplyCombatState(active: node.WaitCondition == DutyFlowWaitCondition.OutOfCombat && ctx.InCombat, suspendAutoTarget: false);
+        ApplyCombatState(
+            active: node.WaitCondition == DutyFlowWaitCondition.InCombat
+                || (node.WaitCondition == DutyFlowWaitCondition.OutOfCombat && ctx.InCombat),
+            suspendAutoTarget: false);
 
         var pos = node.Position.ToVector3();
         if (!_arrivedAtNode && !IsWithin(ctx.PlayerPosition, pos, node.ToleranceYalms))
@@ -2041,6 +2549,7 @@ public sealed class DutyFlowEngine
             DutyFlowWaitCondition.HealerMp => !TryGetHealer(in ctx, out var h) || h.MpRatio >= node.WaitThreshold,
             DutyFlowWaitCondition.DutyStarted => ctx.IsDutyStarted,
             DutyFlowWaitCondition.ManualSignal => ctx.ManualWaitSignal,
+            DutyFlowWaitCondition.InCombat => ctx.InCombat,
             _ => false
         };
 
@@ -2351,7 +2860,14 @@ public sealed class DutyFlowEngine
         return false;
     }
 
-    private DutyFlowStepResult IssueMoveWithWatchdog(in DutyFlowContext ctx, Vector3 target, float stopDist, bool requestSprint)
+    private DutyFlowStepResult IssueMoveWithWatchdog(
+        in DutyFlowContext ctx,
+        Vector3 target,
+        float stopDist,
+        bool requestSprint,
+        bool forceJump = false,
+        bool bypassNavmesh = false,
+        Vector2 directMoveDirectionXZ = default)
     {
         if (ctx.IsPlayerBusy)
         {
@@ -2388,9 +2904,11 @@ public sealed class DutyFlowEngine
             TargetPosition: target,
             StopDistanceYalms: stopDist,
             RequestSprint: requestSprint,
-            ShouldJump: stuck.ShouldJump,
+            ShouldJump: stuck.ShouldJump || forceJump,
             DeflectDirectionXZ: stuck.ShouldDeflect ? stuck.DeflectDirectionXZ : Vector2.Zero,
-            ShouldReplan: stuck.ShouldReplan);
+            ShouldReplan: stuck.ShouldReplan,
+            BypassNavmesh: bypassNavmesh,
+            DirectMoveDirectionXZ: directMoveDirectionXZ);
 
         return BuildResult(move, stuck, shouldAbort: false, in ctx);
     }
@@ -2501,6 +3019,9 @@ public sealed class DutyFlowEngine
         _emittedMoveRequestLastTick = false;
         _defeatedBossDataIds.Clear();
         _completedNodeIds.Clear();
+        foreach (var script in _activeScripts.Values)
+            script.Reset();
+        _activeScripts.Clear();
         ResetRecoveryShortcutState();
         ResetPerNodeState();
         _watchdog.Clear();
@@ -2577,11 +3098,18 @@ public sealed class DutyFlowEngine
         _hasNodeEntryPos = false;
         _nodeEntryPos = Vector3.Zero;
         _nodeEntryTerritoryId = 0u;
+        _hasDirectMoveApproachOrigin = false;
+        _directMoveApproachOriginPos = Vector3.Zero;
         _hasLastNodePlayerPos = false;
         _lastNodePlayerPos = Vector3.Zero;
         _sawBetweenAreasOnNode = false;
         _waitStartSec = float.NegativeInfinity;
         _waitStartTerritoryId = 0u;
+        _scriptStartSec = float.NegativeInfinity;
+        _scriptCombatHoldSinceSec = float.NegativeInfinity;
+        _scriptLastCompletedInteractDataId = 0u;
+        _scriptCompletedInteractCount = 0;
+        _scriptActiveTargetDataId = 0u;
     }
 
     private void SetState(DutyFlowState next)
@@ -2618,6 +3146,8 @@ public sealed class DutyFlowEngine
         Shift(ref _transitionStartSec, delta);
         Shift(ref _lastTransitionTickSec, delta);
         Shift(ref _waitStartSec, delta);
+        Shift(ref _scriptStartSec, delta);
+        Shift(ref _scriptCombatHoldSinceSec, delta);
         Shift(ref _recoveryShortcutStartSec, delta);
         Shift(ref _recoveryShortcutLastTickSec, delta);
         Shift(ref _recoveryShortcutSettleUntilSec, delta);
@@ -2638,6 +3168,11 @@ public sealed class DutyFlowEngine
         var node = _document.Nodes[_nodeIndex];
         if (_recoveringFromDeath)
             return (DutyFlowWaitPhase.DeathRecovery, 0f, 0f);
+        if (node.Kind == DutyFlowNodeKind.Script && !float.IsNegativeInfinity(_scriptStartSec))
+        {
+            var evalScriptNow = !float.IsNegativeInfinity(_scriptCombatHoldSinceSec) ? _scriptCombatHoldSinceSec : nowSec;
+            return (DutyFlowWaitPhase.ScriptExecution, Elapsed(_scriptStartSec, evalScriptNow), node.ScriptTimeoutSec);
+        }
         if (_awaitingYesNoConfirm)
             return (DutyFlowWaitPhase.YesNoConfirm, Elapsed(_interactStartSec, nowSec), node.InteractTimeoutSec);
         if (_interactSubmitted && node.Kind == DutyFlowNodeKind.Interactable)
@@ -2845,6 +3380,9 @@ public sealed class DutyFlowEngine
         // 大型门/机关/装置的碰撞半径可能导致角色无法进入中心点 3.5y 内，叠加受限碰撞半径以便合法触达。
         return baseDist + Math.Clamp(actor.HitboxRadiusYalms, 0f, 4.0f);
     }
+
+    private static bool IsOptionalInteractable(DutyFlowNode node) =>
+        node.Optional || node.InteractableKind == DutyInteractableKind.Chest;
 
     private static bool IsTransportInteractable(DutyFlowNode node) =>
         node.InteractableKind is DutyInteractableKind.Lift or DutyInteractableKind.Portal

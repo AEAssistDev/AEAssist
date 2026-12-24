@@ -59,6 +59,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     private readonly MovementArbiter? _movementArbiter;
     private readonly IMemApiAction? _actions;
     private readonly IObjectTable? _objectTable;
+    private readonly DutyFlowScriptHost? _scriptHost;
 
     private readonly DutyFlowActor[] _nearbyBuffer = new DutyFlowActor[MaxNearbyBuffer];
     private readonly WorldInteractableSnapshot[] _interactScratch = new WorldInteractableSnapshot[MaxInteractables];
@@ -113,7 +114,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         IMemApiNavigation? navigation = null,
         MovementArbiter? movementArbiter = null,
         IMemApiAction? actions = null,
-        IObjectTable? objectTable = null)
+        IObjectTable? objectTable = null,
+        DutyFlowScriptHost? scriptHost = null)
     {
         _configuration = configuration;
         _catalog = catalog;
@@ -138,6 +140,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _movementArbiter = movementArbiter;
         _actions = actions;
         _objectTable = objectTable;
+        _scriptHost = scriptHost;
 
         // 自动排本只能由用户当次开启：上次退出时仍在运行的状态不跨重启恢复。
         _configuration.DutyFlow.Enabled = false;
@@ -427,6 +430,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _cycle.Stop();
         ReleaseExternalCombatControls();
         _world.TrackedPrimaryBossDataId = 0u;
+        _scriptHost?.UnloadAll();
         _hasWorldState = false;
         _missedFrameCount = 0;
         _lastObservedCycleState = _cycle.State;
@@ -461,6 +465,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _cycle.Stop();
         ReleaseExternalCombatControls();
         _world.TrackedPrimaryBossDataId = 0u;
+        _scriptHost?.UnloadAll();
         _hasWorldState = false;
         _missedFrameCount = 0;
         _lastObservedCycleState = _cycle.State;
@@ -617,6 +622,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             }
         }
 
+        _scriptHost?.ClearNegativeCache();
+        _scriptHost?.UnloadAll();
         var runnable = _flowEngine.CheckRunnable(targetDoc);
         if (!runnable.IsValid)
         {
@@ -1066,6 +1073,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         _disposed = true;
         if (_running)
             StopCycle();
+        _scriptHost?.UnloadAll();
     }
 
     private void CloseRepairWindowAfterStop()
@@ -1508,7 +1516,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
                 StopDistanceYalms: move.StopDistanceYalms,
                 ForceReplan: move.ShouldReplan,
                 ShouldJump: move.ShouldJump,
-                DeflectDirection3D: new Vector3(move.DeflectDirectionXZ.X, 0f, move.DeflectDirectionXZ.Y))
+                DeflectDirection3D: new Vector3(move.DeflectDirectionXZ.X, 0f, move.DeflectDirectionXZ.Y),
+                BypassNavmesh: move.BypassNavmesh,
+                DirectMoveDirection3D: new Vector3(move.DirectMoveDirectionXZ.X, 0f, move.DirectMoveDirectionXZ.Y))
             : MacroMovementRequest.None;
 
     private static DutyCyclePlan BuildCyclePlan(DutyRunPlan runPlan)

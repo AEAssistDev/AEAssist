@@ -137,8 +137,9 @@ public static class DutyDataValidator
                 ValidateWaymarksFile(rootDir, entry, meta, stratIds, report);
         }
 
-        ValidateFlows(Path.Combine(rootDir, "flows"), report);
+        ValidateFlows(rootDir, Path.Combine(rootDir, "flows"), report);
         ValidateScripts(Path.Combine(rootDir, "scripts"), report);
+        ValidateScripts(Path.Combine(rootDir, "flow-scripts"), report);
 
         return report;
     }
@@ -308,7 +309,7 @@ public static class DutyDataValidator
         }
     }
 
-    private static void ValidateFlows(string flowsDir, DutyDataValidationReport report)
+    private static void ValidateFlows(string rootDir, string flowsDir, DutyDataValidationReport report)
     {
         if (!Directory.Exists(flowsDir))
             return;
@@ -318,12 +319,28 @@ public static class DutyDataValidator
             report.FlowFileCount++;
             var doc = JsonSerializer.Deserialize(File.ReadAllText(file), DutyFlowJsonContext.Default.DutyFlowDocument);
             var res = DutyFlowValidator.Validate(doc);
+            var fileName = Path.GetFileName(file);
             if (!res.IsValid)
             {
                 foreach (var issue in res.Issues)
                 {
                     if (issue.Severity == DutyFlowValidationSeverity.Error)
-                        report.Errors.Add($"[flow:{Path.GetFileName(file)}] {issue.Code} ({issue.NodeId}): {issue.Message}");
+                        report.Errors.Add($"[flow:{fileName}] {issue.Code} ({issue.NodeId}): {issue.Message}");
+                }
+            }
+
+            if (doc is null)
+                continue;
+
+            foreach (var node in doc.Nodes)
+            {
+                if (node is null || node.Kind != DutyFlowNodeKind.Script)
+                    continue;
+
+                if (string.IsNullOrWhiteSpace(node.ScriptKey)
+                    || !File.Exists(Path.Combine(rootDir, "flow-scripts", $"{node.ScriptKey}.cs")))
+                {
+                    report.Errors.Add($"[flow:{fileName}] Missing flow script 'flow-scripts/{node.ScriptKey}.cs' for node '{node.Id}'.");
                 }
             }
         }

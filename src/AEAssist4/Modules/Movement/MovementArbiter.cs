@@ -35,7 +35,9 @@ public enum MovementLockReason : byte
     /// <summary>战斗走位原地持锁并抑制穿透至下层宏观寻路（已到位/停稳锁/接敌环被 AoE 覆盖）。</summary>
     CombatPositioningHold = 14,
     /// <summary>外部朝向锁定（如时间轴背对租约）生效中。</summary>
-    ExternalFacing = 15
+    ExternalFacing = 15,
+    /// <summary>宏观移动跳过寻路网格，直接执行本地直行或方向脱离。</summary>
+    MacroDirect = 16
 }
 
 /// <summary>
@@ -494,6 +496,46 @@ public sealed class MovementArbiter
 
             ClearCastHoldFrame();
             var stopDistance = MacroNavexController.ClampTolerance(MathF.Max(_arrivalDeadbandYalms, macro.StopDistanceYalms));
+            if (macro.BypassNavmesh)
+            {
+                ReleaseMacroTarget();
+                var withinDeadband = false;
+                if (macro.DirectMoveDirection3D.LengthSquared() > 1e-6f)
+                {
+                    _movement.MoveInDirection(macro.DirectMoveDirection3D);
+                }
+                else if (HorizontalDistance(playerPos3D, macro.Destination3D) <= stopDistance)
+                {
+                    _movement.Stop();
+                    withinDeadband = true;
+                }
+                else
+                {
+                    _movement.MoveTowards(macro.Destination3D, stopDistance);
+                }
+
+                if (macro.ShouldJump)
+                    _movement.TryJump();
+
+                var directLocalMoving = _movement.IsOverrideActive;
+                WasMacroDrivingMovement = directLocalMoving;
+                if (directLocalMoving)
+                    ResetStopFlushAndCastHoldState();
+
+                var directExtFaceApplied = false;
+                if (!directLocalMoving && hasValidExternalFacing)
+                {
+                    _movement.SetFacing(externalFacing.FacingRadians);
+                    directExtFaceApplied = true;
+                }
+
+                return Record(new MovementArbiterDecision(
+                    MovementOwner.MacroNavex,
+                    LocalMovementActive: directLocalMoving,
+                    WithinArrivalDeadband: withinDeadband,
+                    RemainingHysteresisSec: 0f,
+                    FacingApplied: directExtFaceApplied), MovementLockReason.MacroDirect);
+            }
             var step = _macroController.Follow(playerPos3D, macro.Destination3D, stopDistance, macro.ForceReplan, nowSec);
 
             if (step.Status == MacroNavigationStatus.Arrived)

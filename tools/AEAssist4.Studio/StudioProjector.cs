@@ -201,6 +201,7 @@ public sealed class StudioProjector
                 DutyFlowNodeKind.Interactable => node.InteractTimeoutSec,
                 DutyFlowNodeKind.Shortcut or DutyFlowNodeKind.Transition => node.TransitionTimeoutSec,
                 DutyFlowNodeKind.Wait => node.WaitTimeoutSec,
+                DutyFlowNodeKind.Script => node.ScriptTimeoutSec,
                 _ => (float?)null,
             };
 

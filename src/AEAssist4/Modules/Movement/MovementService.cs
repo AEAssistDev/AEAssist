@@ -163,6 +163,8 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             return true;
         }
 
+        // MacroDirect 表示宏观移动正在无阻塞直行/脱离，不视为外部阻塞。
+
         return arbiter.LastLockReason is MovementLockReason.ManualOverride
             or MovementLockReason.ManualHysteresis
             or MovementLockReason.AirborneOrTransit
