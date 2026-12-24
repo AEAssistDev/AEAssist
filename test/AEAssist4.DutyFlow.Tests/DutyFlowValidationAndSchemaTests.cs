@@ -377,4 +377,59 @@ public sealed class DutyFlowValidationAndSchemaTests
         Assert.False(res.IsValid);
         Assert.Contains(res.Issues, i => i.Code == "DF_DISCONTINUOUS_NODES" && i.NodeId == "too_far");
     }
+
+    [Fact]
+    public void CatalogLoadFromDirectoriesMergesAndOverridesWithoutDuplicates()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "ae4-df-dual-" + Guid.NewGuid().ToString("N"));
+        var bundledDir = Path.Combine(tempRoot, "bundled");
+        var userDir = Path.Combine(tempRoot, "user");
+        Directory.CreateDirectory(bundledDir);
+        Directory.CreateDirectory(userDir);
+        try
+        {
+            var baseDoc = CreateMinimalValidDocument();
+            baseDoc.DisplayName = "Bundled";
+            File.WriteAllText(
+                Path.Combine(bundledDir, "1040.flow.json"),
+                JsonSerializer.Serialize(baseDoc, DutyFlowJsonContext.Default.DutyFlowDocument));
+
+            var userOverride = CreateMinimalValidDocument();
+            userOverride.DisplayName = "UserOverride";
+            File.WriteAllText(
+                Path.Combine(userDir, "1040.flow.json"),
+                JsonSerializer.Serialize(userOverride, DutyFlowJsonContext.Default.DutyFlowDocument));
+
+            var extraDoc = new DutyFlowDocument
+            {
+                TerritoryId = 1041u,
+                ContentFinderConditionId = 7u,
+                DutyKey = "user_extra",
+                DisplayName = "UserExtra",
+                MinLevel = 30,
+                PartySize = 4,
+                Nodes =
+                [
+                    new DutyFlowNode { Id = "a1", Kind = DutyFlowNodeKind.PullAnchor, Position = new DutyFlowVector3(0f, 1f, 0f) },
+                    new DutyFlowNode { Id = "a2", Kind = DutyFlowNodeKind.BossArena, Position = new DutyFlowVector3(10f, 2f, 0f) },
+                ]
+            };
+            File.WriteAllText(
+                Path.Combine(userDir, "1041.flow.json"),
+                JsonSerializer.Serialize(extraDoc, DutyFlowJsonContext.Default.DutyFlowDocument));
+
+            var catalog = new DutyFlowCatalog();
+            var count = catalog.LoadFromDirectories(bundledDir, userDir);
+            Assert.Equal(2, count);
+            Assert.Equal(2, catalog.Documents.Count);
+            Assert.True(catalog.TryGetByTerritory(1040u, out var loaded1040));
+            Assert.Equal("UserOverride", loaded1040.DisplayName);
+            Assert.True(catalog.TryGetByTerritory(1041u, out var loaded1041));
+            Assert.Equal("UserExtra", loaded1041.DisplayName);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

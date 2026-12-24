@@ -305,4 +305,61 @@ public sealed class DutyDataAndDeclarativeEngineTests
         Assert.False(entry.TryGetLocalizedName("ko", out _));
         Assert.False(entry.TryGetLocalizedName(null, out _));
     }
+
+    [Fact]
+    public void LoadFromDirectoriesAppliesUserFileOverrideWithoutDuplicatingManifest()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "ae4-mech-dual-" + Guid.NewGuid().ToString("N"));
+        var bundledDir = Path.Combine(tempRoot, "bundled");
+        var userDir = Path.Combine(tempRoot, "user");
+        Directory.CreateDirectory(Path.Combine(bundledDir, "metadata"));
+        Directory.CreateDirectory(Path.Combine(bundledDir, "strategies"));
+        Directory.CreateDirectory(Path.Combine(userDir, "strategies"));
+        try
+        {
+            File.WriteAllText(Path.Combine(bundledDir, "manifest.json"), """
+                {
+                  "schemaVersion": 1,
+                  "dutiesFile": "metadata/duties.json",
+                  "entries": [
+                    { "dutyKey": "demo", "territoryId": 999, "strategiesFile": "strategies/demo.json" }
+                  ]
+                }
+                """);
+            File.WriteAllText(Path.Combine(bundledDir, "metadata", "duties.json"), """
+                {
+                  "schemaVersion": 1,
+                  "duties": [
+                    { "dutyKey": "demo", "territoryId": 999, "name": "Demo" }
+                  ]
+                }
+                """);
+            File.WriteAllText(Path.Combine(bundledDir, "strategies", "demo.json"), """
+                {
+                  "schemaVersion": 1,
+                  "strategies": [
+                    { "strategyId": "bundled_strat", "dutyKey": "demo", "name": "Bundled" }
+                  ]
+                }
+                """);
+            File.WriteAllText(Path.Combine(userDir, "strategies", "demo.json"), """
+                {
+                  "schemaVersion": 1,
+                  "strategies": [
+                    { "strategyId": "user_strat", "dutyKey": "demo", "name": "User" }
+                  ]
+                }
+                """);
+
+            var catalog = new DutyDataCatalog();
+            var report = catalog.LoadFromDirectories(bundledDir, userDir);
+            Assert.True(report.IsSuccess, string.Join("; ", report.Errors));
+            Assert.True(catalog.TryGetByTerritoryId(999u, out var bundle));
+            Assert.Equal("user_strat", bundle.Strategies.Profiles[0].StrategyId);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

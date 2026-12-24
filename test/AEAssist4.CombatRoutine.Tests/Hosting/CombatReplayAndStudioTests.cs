@@ -558,4 +558,134 @@ public sealed class CombatReplayAndStudioTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task StudioDualDirectoryReadsBaselineAndSavesFlowToUserDirectoryOnly()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"ae4_studio_dual_{Guid.NewGuid():N}");
+        var baselineDir = Path.Combine(tempRoot, "baseline");
+        var userDir = Path.Combine(tempRoot, "user");
+        var logsDir = Path.Combine(tempRoot, "logs");
+        var cacheDir = Path.Combine(tempRoot, "cache");
+        Directory.CreateDirectory(Path.Combine(baselineDir, "flows"));
+        Directory.CreateDirectory(Path.Combine(baselineDir, "metadata"));
+        Directory.CreateDirectory(userDir);
+        Directory.CreateDirectory(logsDir);
+        Directory.CreateDirectory(cacheDir);
+
+        try
+        {
+            File.WriteAllText(Path.Combine(baselineDir, "manifest.json"), """
+                {
+                  "schemaVersion": 1,
+                  "dutiesFile": "metadata/duties.json",
+                  "entries": []
+                }
+                """);
+            File.WriteAllText(Path.Combine(baselineDir, "metadata", "duties.json"), """
+                {
+                  "schemaVersion": 1,
+                  "duties": []
+                }
+                """);
+
+            const string baselineFlowJson = """
+                {
+                  "schemaVersion": 1,
+                  "territoryId": 1040,
+                  "contentFinderConditionId": 6,
+                  "dutyKey": "d06haukke",
+                  "displayName": "BaselineFlow",
+                  "minLevel": 28,
+                  "partySize": 4,
+                  "nodes": [
+                    { "id": "n1", "kind": "PullAnchor", "position": { "x": 0, "y": 1, "z": 0 } },
+                    { "id": "n2", "kind": "BossArena", "position": { "x": 10, "y": 2, "z": 0 } }
+                  ]
+                }
+                """;
+            var baselineFlowPath = Path.Combine(baselineDir, "flows", "1040.flow.json");
+            File.WriteAllText(baselineFlowPath, baselineFlowJson);
+
+            var options = new StudioOptions
+            {
+                Port = 0,
+                ScriptsDirectory = baselineDir,
+                UserDutiesDirectory = userDir,
+                CombatLogsDirectory = logsDir,
+                CacheDirectory = cacheDir,
+                OpenBrowser = false
+            };
+
+            await using var server = new StudioServer(options);
+            server.Start();
+            using var client = new HttpClient();
+            var ct = TestContext.Current.CancellationToken;
+
+            // 1) Reads baseline flow when user dir has none.
+            var initialBody = await client.GetStringAsync(new Uri(server.BaseUri, "/api/flow?territoryId=1040"), ct);
+            Assert.Contains("BaselineFlow", initialBody);
+
+            // 2) Saving writes ONLY into userDir/flows/1040.flow.json, leaving baseline untouched.
+            var updatedFlowJson = baselineFlowJson.Replace("BaselineFlow", "UserSavedFlow");
+            var saveReq = JsonSerializer.Serialize(new { territoryId = 1040u, sourceText = updatedFlowJson });
+            using var saveResp = await PostJsonAsync(client, server, "/api/flow/save", saveReq);
+            var saveBody = await saveResp.Content.ReadAsStringAsync(ct);
+            Assert.Equal(HttpStatusCode.OK, saveResp.StatusCode);
+
+            var userFlowPath = Path.Combine(userDir, "flows", "1040.flow.json");
+            Assert.True(File.Exists(userFlowPath));
+            Assert.Contains("UserSavedFlow", File.ReadAllText(userFlowPath));
+            Assert.Contains("BaselineFlow", File.ReadAllText(baselineFlowPath));
+            Assert.DoesNotContain("UserSavedFlow", File.ReadAllText(baselineFlowPath));
+            Assert.Contains(userFlowPath.Replace("\\", "\\\\"), saveBody, StringComparison.OrdinalIgnoreCase);
+
+            // 3) Reloaded catalog serves user override without duplicates.
+            var afterBody = await client.GetStringAsync(new Uri(server.BaseUri, "/api/flow?territoryId=1040"), ct);
+            Assert.Contains("UserSavedFlow", afterBody);
+            Assert.Single(server.Workspace.FlowCatalog.Documents);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void StudioProgramReadsRuntimePathsPointerFromToolsRoot()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"ae4_studio_ptr_{Guid.NewGuid():N}");
+        var toolsDir = Path.Combine(tempRoot, "Tools");
+        var studioBinDir = Path.Combine(toolsDir, "Studio");
+        Directory.CreateDirectory(studioBinDir);
+        try
+        {
+            var pointerPath = Path.Combine(toolsDir, "runtime-paths.json");
+            File.WriteAllText(pointerPath, """
+                {
+                  "schemaVersion": 1,
+                  "installDir": "C:\\Install\\AEAssist4",
+                  "bundledDutiesDir": "C:\\Install\\AEAssist4\\Duties",
+                  "bundledAcrDir": "C:\\Install\\AEAssist4\\ACR",
+                  "dutiesDir": "C:\\Data\\Duties",
+                  "acrDir": "C:\\Data\\ACR",
+                  "logDir": "C:\\Data\\Log"
+                }
+                """);
+
+            var parsed = AEAssist4.Studio.Program.TryLoadRuntimePathsPointer(studioBinDir);
+            Assert.NotNull(parsed);
+            Assert.Equal(@"C:\Install\AEAssist4\Duties", parsed!.BundledDutiesDir);
+            Assert.Equal(@"C:\Install\AEAssist4\ACR", parsed.BundledAcrDir);
+            Assert.Equal(@"C:\Data\Duties", parsed.DutiesDir);
+            Assert.Equal(@"C:\Data\ACR", parsed.AcrDir);
+            Assert.Equal(@"C:\Data\Log", parsed.LogDir);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }
