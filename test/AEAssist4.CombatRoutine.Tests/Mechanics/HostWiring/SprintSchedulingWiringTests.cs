@@ -14,7 +14,7 @@ using ContractActionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionRe
 namespace AEAssist4.CombatRoutine.Tests.Mechanics.HostWiring;
 
 /// <summary>
-/// 宿主疾跑调度接线行为测试：验证三档诉求（生存救命 / 脚本与多波预开 / 保输出）、
+/// 宿主冲刺调度接线行为测试：验证三档诉求（生存救命 / 脚本与多波预开 / 保输出）、
 /// 63s 时间轴预留、职业护栏、AutoSprint 开关门控与零循环 DI 解析。
 /// </summary>
 public sealed class SprintSchedulingWiringTests
@@ -247,7 +247,7 @@ public sealed class SprintSchedulingWiringTests
             Assert.Null(coord.LastSprintRequest);
             Assert.Contains(MechanicsCoordinator.MechanicsSprintSource, stubCombat.CancelledSources);
 
-            // 重新开启但玩家已持有疾跑状态（Status 50）时，不得重复提交预约。
+            // 重新开启但玩家已持有冲刺状态（Status 50）时，不得重复提交预约。
             config.Mechanics.AutoSprintEnabled = true;
             var frameWithSprint = frame2 with
             {
@@ -310,7 +310,7 @@ public sealed class SprintSchedulingWiringTests
                 TerritoryId = 100u,
                 InCombat = true,
                 IsPvp = false,
-                CombatElapsedMs = 10_000L // 距 45s 疾跑预留点 35s（位于 63s 预留窗内）
+                CombatElapsedMs = 10_000L // 距 45s 冲刺预留点 35s（位于 63s 预留窗内）
             }
         };
         var openOgcdState = new ExecutionHostState(
@@ -322,7 +322,7 @@ public sealed class SprintSchedulingWiringTests
             IsCasting: false,
             GcdCycle: 1);
 
-        // 1. UptimeOptimization 必须遵守 63s 时间轴预留，不抢占疾跑。
+        // 1. UptimeOptimization 必须遵守 63s 时间轴预留，不抢占冲刺。
         Assert.True(scheduler.RequestSprintScheduled(new SprintScheduleRequest(
             EarliestMs: 10_000L,
             PonrMs: 12_000L,
@@ -332,7 +332,7 @@ public sealed class SprintSchedulingWiringTests
         scheduler.ExecuteFrame(in frameAt10s, openOgcdState, host, rotation: null, enabled: true, paused: false);
         Assert.Empty(host.SubmittedActionIds);
 
-        // 2. ContingencySafety 在距未来时间轴疾跑点 35s（> 8s）时同样保护预留。
+        // 2. ContingencySafety 在距未来时间轴冲刺点 35s（> 8s）时同样保护预留。
         Assert.True(scheduler.RequestSprintScheduled(new SprintScheduleRequest(
             EarliestMs: 10_000L,
             PonrMs: 12_000L,
@@ -362,7 +362,7 @@ public sealed class SprintSchedulingWiringTests
         noReserveScheduler.ExecuteFrame(in dualcastFrame, openOgcdState with { NowMs = 10_200L }, host, rotation: null, enabled: true, paused: false);
         Assert.Empty(host.SubmittedActionIds);
 
-        // 4. MandatoryHard 进入 Hard PONR 窗后允许破除 63s 时间轴预留并无视连咏强交疾跑。
+        // 4. MandatoryHard 进入 Hard PONR 窗后允许破除 63s 时间轴预留并无视连咏强交冲刺。
         Assert.True(scheduler.RequestSprintScheduled(new SprintScheduleRequest(
             EarliestMs: 10_000L,
             PonrMs: 10_300L, // nowMs=10_200 >= 10_300 - 350 -> Hard PONR 窗
@@ -454,7 +454,7 @@ public sealed class SprintSchedulingWiringTests
                         public override void Reset() { }
                         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
                         {
-                            // 玩家位于原点，半径 12y 圆形 AoE 在 2.35s 后判定（常速 6y/s 需 >2.04s + 0.45s 缓冲，仅靠疾跑 7.8y/s 可逃脱）。
+                            // 玩家位于原点，半径 12y 圆形 AoE 在 2.35s 后判定（常速 6y/s 需 >2.04s + 0.45s 缓冲，仅靠冲刺 7.8y/s 可逃脱）。
                             var hazard = HazardSpec.Circle(Vector2.Zero, 12.0f, world.NowSec, world.NowSec + 2.35f, id: 1u);
                             sink.SubmitHazard(in hazard);
                         }

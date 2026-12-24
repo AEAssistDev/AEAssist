@@ -54,7 +54,7 @@ public readonly record struct SlotDebugEntry(
 /// </summary>
 public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementSource, IMechanicsRadarStateSource, IDisposable
 {
-    /// <summary>机制协调器提交非阻塞疾跑预约时使用的稳定来源标识。</summary>
+    /// <summary>机制协调器提交非阻塞冲刺预约时使用的稳定来源标识。</summary>
     internal const string MechanicsSprintSource = "mechanics.sprint";
 
     private const float KnockbackTakeoverLeadSec = 2.5f;
@@ -230,7 +230,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         _combatRoutine = combatRoutine;
     }
 
-    /// <summary>最近一帧由机制协调器向调度器提交的疾跑预约请求（无预约时为 null）。</summary>
+    /// <summary>最近一帧由机制协调器向调度器提交的冲刺预约请求（无预约时为 null）。</summary>
     public SprintScheduleRequest? LastSprintRequest { get; private set; }
 
     /// <summary>最近一帧求得的有效目标规约（无副本硬目标时包含全副本默认攻击环/身位目标）。</summary>
@@ -1101,7 +1101,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             ? (int)Math.Clamp(nowMs - _leyLinesDisplacedSinceMs, 0L, int.MaxValue)
             : 0;
 
-        // 6. 静止窗与疾跑非阻塞预约接线（三档：生存救命 / 脚本与多波预开 / 保近战或读条输出），同时遵守时间轴 63s 预留与职业护栏。
+        // 6. 静止窗与冲刺非阻塞预约接线（三档：生存救命 / 脚本与多波预开 / 保近战或读条输出），同时遵守时间轴 63s 预留与职业护栏。
         var stillnessEnforced = effectiveStillness.IsEnforcedAt(nowSec, in latencyBudget)
             || _solveDispatcher.LastGuardReason == RealtimeGuardReason.StillnessEmergencyStop;
         var effectiveSpecialMode = stillnessEnforced && effectiveStillness.Mode != WorldSpecialMode.None
@@ -3107,7 +3107,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
     private bool HasUpcomingSprintReservation(in CombatFrame frame, string curStageId)
     {
-        // 1. 核对时间轴中未来 63s 内的疾跑预留事件（标签含 sprint）。
+        // 1. 核对时间轴中未来 63s 内的冲刺预留事件（标签含 sprint）。
         var schedule = _timelineSnapshot?.Current;
         if (schedule is not null)
         {
@@ -3135,7 +3135,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             }
         }
 
-        // 2. 核对当前副本攻略预设的必交疾跑窗口（StrategySprintWindowEntry，未来 63s 内预留）。
+        // 2. 核对当前副本攻略预设的必交冲刺窗口（StrategySprintWindowEntry，未来 63s 内预留）。
         var catalog = _encounterHost.ActiveStrategies;
         if (catalog.HasStrategies
             && (catalog.TryGetProfile(_encounterHost.ActiveStrategyId, out var profile)
@@ -3208,9 +3208,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     }
 
     /// <summary>
-    /// 按三档诉求构建非阻塞疾跑预约请求（零堆分配）：
+    /// 按三档诉求构建非阻塞冲刺预约请求（零堆分配）：
     /// 1) 生存救命（<see cref="SprintSchedulePriority.MandatoryHard"/>）；
-    /// 2) 副本脚本疾跑窗 / 多波轨迹前瞻预开（<see cref="SprintSchedulePriority.ContingencySafety"/>）；
+    /// 2) 副本脚本冲刺窗 / 多波轨迹前瞻预开（<see cref="SprintSchedulePriority.ContingencySafety"/>）；
     /// 3) 保近战攻击环或法系读条输出（<see cref="SprintSchedulePriority.UptimeOptimization"/>，遵守时间轴 63s 预留）。
     /// </summary>
     internal static bool TryBuildSprintScheduleRequest(
@@ -3281,7 +3281,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             return true;
         }
 
-        // 第二档：副本脚本显式窗口（_sink.WantSprint）/ 求解器应急疾跑 / 多波轨迹前瞻预开（ContingencySafety）。
+        // 第二档：副本脚本显式窗口（_sink.WantSprint）/ 求解器应急冲刺 / 多波轨迹前瞻预开（ContingencySafety）。
         var multiWaveRequiresSprint = false;
         var multiWaveCount = 0;
         var multiWaveTotalDist = 0f;

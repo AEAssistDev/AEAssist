@@ -367,7 +367,7 @@ public static class MechanicsSolverHintsAdapter
             NextMitigationInMs = nextMitigationInMs,
             HealCheckPlayersMask = context.HealCheckPlayersMask,
             ImminentSpecialMode = context.ImminentSpecialMode,
-            ForbiddenDirectionsActive = context.ForbiddenDirectionsActive || directionalParryActive,
+            ForbiddenDirectionsActive = context.ForbiddenDirectionsActive,
             ShouldCleansePlayers = context.ShouldCleanseMask != 0,
             IsPositionSafe = isPositionSafe,
             IsDashSafe = noMoveMode ? false : context.IsDashSafe,

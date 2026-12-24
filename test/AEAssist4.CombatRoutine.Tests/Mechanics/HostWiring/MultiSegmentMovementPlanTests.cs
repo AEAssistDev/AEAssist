@@ -66,7 +66,7 @@ public sealed class MultiSegmentMovementPlanTests
         };
 
         // Stage 0 含两段连续折线（应折叠为第 0 波，不挤占后续波次槽位）；
-        // Stage 1 (+Z 方向，需疾跑)、Stage 2 (-X 方向，与上天窗口重叠)、Stage 3 (-Z 方向)、Stage 4 (超上限截断)。
+        // Stage 1 (+Z 方向，需冲刺)、Stage 2 (-X 方向，与上天窗口重叠)、Stage 3 (-Z 方向)、Stage 4 (超上限截断)。
         ReadOnlySpan<TrajectorySegment> trajectory =
         [
             new TrajectorySegment
@@ -160,7 +160,7 @@ public sealed class MultiSegmentMovementPlanTests
         Assert.InRange(dx0, 0.99f, 1.01f);
         Assert.InRange(dz0, -0.01f, 0.01f);
 
-        // Wave 1: Stage +1 距离 9y (+Z -> sin=0, cos=+1), 标记前瞻与疾跑
+        // Wave 1: Stage +1 距离 9y (+Z -> sin=0, cos=+1), 标记前瞻与冲刺
         var s1 = plan.GetSegment(1);
         Assert.Equal(4_000, s1.StartEarliestMs);
         Assert.Equal(6_000, s1.DeadlineMs);

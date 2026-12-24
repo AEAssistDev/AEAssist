@@ -19,7 +19,7 @@ public enum MovementSegmentFlags : ushort
     IsStochastic = 1 << 3,
     /// <summary>后续波次前瞻位移段（Stage +1/+2 预测移动）。</summary>
     IsFutureLookahead = 1 << 4,
-    /// <summary>该段位移建议或需要疾跑覆盖。</summary>
+    /// <summary>该段位移建议或需要冲刺覆盖。</summary>
     RequiresSprint = 1 << 5,
 }
 

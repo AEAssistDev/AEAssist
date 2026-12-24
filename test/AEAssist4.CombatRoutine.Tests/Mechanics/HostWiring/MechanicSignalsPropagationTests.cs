@@ -89,7 +89,8 @@ public sealed class MechanicSignalsPropagationTests
             Assert.True(hints.DirectionalParryActive);
             Assert.True(hints.HasPendingHealCheck);
             Assert.True(hints.ShouldCleansePlayers);
-            Assert.True(hints.ForbiddenDirectionsActive);
+            // 定向格挡不得污染凝视/背对专用的 ForbiddenDirectionsActive。
+            Assert.False(hints.ForbiddenDirectionsActive);
             Assert.True(channel.LatestOutput.SuppressTargetFacingActions);
             // 通用减伤信号应兜底注入 RaidwideAtMs 供宿主自动减伤消费。
             Assert.Equal(13_000L, channel.LatestOutput.RaidwideAtMs);
@@ -107,11 +108,11 @@ public sealed class MechanicSignalsPropagationTests
             Assert.Equal(GoalKind.PositionalSector, coord.LastEffectiveGoal.Kind);
             Assert.Equal(PositionalSide.Rear, coord.LastEffectiveGoal.DesiredPositional);
 
-            // 2. 玩家绕至 Boss 背后 (0, -4)：定向格挡提示仍保留，但不再抑制对目标攻击。
+            // 2. 玩家绕至 Boss 背后 (0, -4)：定向格挡提示仍保留，但不再抑制对目标攻击，且不污染凝视禁向标志。
             var rearFrame = MakeFrame(10_100L, territoryId, playerPos: new Vector3(0f, 0f, -4f), bossFacingRad: 0f);
             coord.OnCombatFrame(in rearFrame, isCombatPaused: false, isCombatStopped: false);
             Assert.True(channel.LatestOutput.WorldHints.DirectionalParryActive);
-            Assert.True(channel.LatestOutput.WorldHints.ForbiddenDirectionsActive);
+            Assert.False(channel.LatestOutput.WorldHints.ForbiddenDirectionsActive);
             Assert.False(channel.LatestOutput.SuppressTargetFacingActions);
 
             // 3. 停用通道后所有信号安全归零/清空。
@@ -129,6 +130,37 @@ public sealed class MechanicSignalsPropagationTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void DirectionalParryAndGazeForbiddenDirectionsRemainIndependent()
+    {
+        var result = new SolverResult { NeedsMove = false, PlanNeedsMove = false };
+
+        // 仅定向格挡（无凝视）：DirectionalParryActive 为真，ForbiddenDirectionsActive 必须保持为假；
+        // 正面弧段抑制朝目标动作，背面不抑制。
+        var parryFrontCtx = MechanicsSolverHintsContext.Create(sampledAtMs: 20_000L, isMovingToSafety: false) with
+        {
+            NextDirectionalParryInSec = 3.0f,
+            IsPlayerInDirectionalParryArc = true,
+            ForbiddenDirectionsActive = false
+        };
+        var parryFrontOut = MechanicsSolverHintsAdapter.Convert(in result, in parryFrontCtx, ReadOnlySpan<TrajectorySegment>.Empty);
+        Assert.True(parryFrontOut.WorldHints.DirectionalParryActive);
+        Assert.False(parryFrontOut.WorldHints.ForbiddenDirectionsActive);
+        Assert.True(parryFrontOut.SuppressTargetFacingActions);
+
+        var parryRearCtx = parryFrontCtx with { IsPlayerInDirectionalParryArc = false };
+        var parryRearOut = MechanicsSolverHintsAdapter.Convert(in result, in parryRearCtx, ReadOnlySpan<TrajectorySegment>.Empty);
+        Assert.True(parryRearOut.WorldHints.DirectionalParryActive);
+        Assert.False(parryRearOut.WorldHints.ForbiddenDirectionsActive);
+        Assert.False(parryRearOut.SuppressTargetFacingActions);
+
+        // 凝视与定向格挡同时生效时：二者各自独立为真。
+        var gazeAndParryCtx = parryRearCtx with { ForbiddenDirectionsActive = true };
+        var gazeAndParryOut = MechanicsSolverHintsAdapter.Convert(in result, in gazeAndParryCtx, ReadOnlySpan<TrajectorySegment>.Empty);
+        Assert.True(gazeAndParryOut.WorldHints.DirectionalParryActive);
+        Assert.True(gazeAndParryOut.WorldHints.ForbiddenDirectionsActive);
     }
 
     private static CombatFrame MakeFrame(long nowMs, uint territoryId, Vector3 playerPos, float bossFacingRad)

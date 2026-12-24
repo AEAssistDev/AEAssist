@@ -39,9 +39,9 @@ public sealed class CombatScheduler
     private readonly PriorityRequestFacade _priority = new();
     private readonly ManualActionQueue _manualActions = new();
     private readonly PullWindowTracker _pullWindow = new();
-    // 疾跑冷却 60s + 3s 裕量：非必死级疾跑请求须遵守时间轴 63s 预留。
+    // 冲刺冷却 60s + 3s 裕量：非必死级冲刺请求须遵守时间轴 63s 预留。
     internal const long TimelineSprintReservationWindowMs = 63_000L;
-    // 疾跑战中持续 10s，保留 2s 提前量：8s 内即将到达的时间轴疾跑点允许 ContingencySafety 提前开启覆盖。
+    // 冲刺战中持续 10s，保留 2s 提前量：8s 内即将到达的时间轴冲刺点允许 ContingencySafety 提前开启覆盖。
     internal const long TimelineSprintActiveOverlapMs = 8_000L;
     private readonly Func<IReadOnlyList<TimelineEncounterEvent>?>? _timelineEvents;
     private readonly Func<(TimelineSchedule? Schedule, TimelinePhaseState PhaseState)>? _timelineContext;
@@ -1196,7 +1196,7 @@ public sealed class CombatScheduler
             return true;
         }
 
-        // Soft 预约窗：遵守时间轴 63s 疾跑预留，保护 RDM 连咏、NIN 结印/天地人、引导技与活跃读条；未开自然 oGCD 窗时绝不阻塞下游动作。
+        // Soft 预约窗：遵守时间轴 63s 冲刺预留，保护 RDM 连咏、NIN 结印/天地人、引导技与活跃读条；未开自然 oGCD 窗时绝不阻塞下游动作。
         if (HasUpcomingTimelineSprintReservation(in frame, sprint.Priority))
             return false;
 
