@@ -871,14 +871,14 @@
       const distXZ = Math.hypot(pTo.x - pFrom.x, pTo.z - pFrom.z);
       const absDY = Math.abs((pTo.y || 0) - (pFrom.y || 0));
 
-      // (d) Any Interactable followed by large post-interaction move
-      if (kind === 'Interactable' && (distXZ >= 35 || absDY >= 12)) {
+      // (d) Non-chest Interactable followed by a real scene/floor shift (large jump >=120y or floor delta >=12y)
+      if (kind === 'Interactable' && prevNode.interactableKind !== 'Chest' && (distXZ >= 120 || absDY >= 12)) {
         return 'interactMove';
       }
 
-      // (f) Adjacent step long horizontal jump (>100y) or steep non-walkable vertical displacement
+      // (f) Adjacent step long horizontal jump (>150y) or steep non-walkable vertical displacement
       if (absDY > 20 && absDY > distXZ * 1.2) return 'verticalJump';
-      if (distXZ > 100) return 'longJump';
+      if (distXZ > 150) return 'longJump';
     }
 
     return null;
