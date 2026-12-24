@@ -6,12 +6,31 @@ public enum PlayerLocomotionFlags : byte
 {
     /// <summary>无特殊位移或占用状态。</summary>
     None = 0,
-    /// <summary>玩家处于跳跃或跳板腾空态（ConditionFlag.Jumping / Jumping61）。</summary>
-    IsJumping = 1 << 0,
+    /// <summary>玩家处于跳板或特殊强制腾空态（ConditionFlag.Jumping61）；为兼容既有调用方，普通跳跃也会同步置位 <see cref="IsJumping"/>。</summary>
+    IsSpecialJumping = 1 << 0,
+    /// <summary>向后兼容综合跳跃位（普通跳跃或跳板特殊腾空均置位）。</summary>
+    IsJumping = IsSpecialJumping,
     /// <summary>玩家处于区域切换/读图态（ConditionFlag.BetweenAreas / BetweenAreas51）。</summary>
     IsBetweenAreas = 1 << 1,
     /// <summary>玩家被游戏事件、过场、骑乘等状态占用（对应 <see cref="IMemApiAura.IsPlayerOccupied"/>）。</summary>
-    IsOccupied = 1 << 2
+    IsOccupied = 1 << 2,
+    /// <summary>玩家处于普通起跳态（ConditionFlag.Jumping），单独置位时不触发跳板滞空锁。</summary>
+    IsNormalJumping = 1 << 3,
+    /// <summary>普通跳跃与跳板特殊腾空同时置位时的消歧位，保证 <see cref="PlayerLocomotionFlagsExtensions.HasSpecialJumping"/> 四态完全可逆。</summary>
+    IsForcedAirborne = 1 << 4
+}
+
+/// <summary><see cref="PlayerLocomotionFlags"/> 位标志便捷判定扩展。</summary>
+public static class PlayerLocomotionFlagsExtensions
+{
+    /// <summary>是否处于跳板或特殊强制腾空态（<c>ConditionFlag.Jumping61</c>，严格排除纯普通起跳）。</summary>
+    public static bool HasSpecialJumping(this PlayerLocomotionFlags flags) =>
+        (flags & PlayerLocomotionFlags.IsForcedAirborne) != 0
+        || ((flags & PlayerLocomotionFlags.IsSpecialJumping) != 0 && (flags & PlayerLocomotionFlags.IsNormalJumping) == 0);
+
+    /// <summary>是否处于任意跳跃态（普通跳跃或跳板特殊腾空）。</summary>
+    public static bool IsAnyJumping(this PlayerLocomotionFlags flags) =>
+        (flags & (PlayerLocomotionFlags.IsJumping | PlayerLocomotionFlags.IsNormalJumping | PlayerLocomotionFlags.IsForcedAirborne)) != 0;
 }
 
 // 战斗/区域状态 MemApi 接口。

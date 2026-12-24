@@ -90,10 +90,16 @@ internal sealed unsafe class MemApiWorldInteraction(
             ? maxDistanceYalms * maxDistanceYalms
             : float.PositiveInfinity;
 
+        // 零堆分配距离优先截断：当对象表交互体超过缓冲容量（如人多主城 > 128）时，优先保留最近交互体，避免近处修理 NPC 被远处实体挤掉。
+        var capacity = destination.Length;
+        Span<float> distSqBuf = capacity <= 256 ? stackalloc float[capacity] : new float[capacity];
         var written = 0;
+        var worstIdx = 0;
+        var worstDistSq = -1f;
+
         foreach (var obj in objectTable)
         {
-            if (obj is null || written >= destination.Length)
+            if (obj is null)
                 continue;
 
             var kind = MapObjectKind(obj.ObjectKind, includeBattleNpcs);
@@ -107,7 +113,32 @@ internal sealed unsafe class MemApiWorldInteraction(
             if (distSq > maxDistSq)
                 continue;
 
-            destination[written++] = BuildSnapshot(obj, kind);
+            if (written < capacity)
+            {
+                destination[written] = BuildSnapshot(obj, kind);
+                distSqBuf[written] = distSq;
+                if (distSq > worstDistSq)
+                {
+                    worstDistSq = distSq;
+                    worstIdx = written;
+                }
+                written++;
+            }
+            else if (distSq < worstDistSq)
+            {
+                destination[worstIdx] = BuildSnapshot(obj, kind);
+                distSqBuf[worstIdx] = distSq;
+                worstDistSq = distSqBuf[0];
+                worstIdx = 0;
+                for (var i = 1; i < capacity; i++)
+                {
+                    if (distSqBuf[i] > worstDistSq)
+                    {
+                        worstDistSq = distSqBuf[i];
+                        worstIdx = i;
+                    }
+                }
+            }
         }
 
         return written;
