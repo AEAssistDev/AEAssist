@@ -35,16 +35,98 @@ public sealed class D13theClyteumEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D13TheClyteum/D131EyeoftheScorpion.cs
-            // TODO(BMR-CUSTOM): MotionTracker: custom Update()
+            ActivatePersistentComponent(new MotionTrackerComponent(this));
             ActivatePersistentComponent(new StayMoveComponent(this, pyreticStatusId: 5191u));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 48899u, 5f));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 48898u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 48898u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new StackWithCastComponent(this, 48901u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 50177u, HazardShape.Cone, 70f, 0.873f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 50178u, HazardShape.Cone, 70f, 0.873f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 48896u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
+        }
+
+        private sealed class MotionTrackerComponent : EncounterComponent
+        {
+            private const uint OidMotionScanner = 0x4C2Du;
+            private ulong _beamEntityId;
+            private Vector2 _beamPosXZ;
+            private bool _playerInBeam;
+
+            public MotionTrackerComponent(EncounterModule module) : base(module) { }
+
+            public override void Reset()
+            {
+                _beamEntityId = 0UL;
+                _playerInBeam = false;
+            }
+
+            public override void OnActorRenderFlagsChanged(in EncounterActor actor, uint oldFlags, uint newFlags, float nowSec)
+            {
+                if (actor.DataId != OidMotionScanner)
+                    return;
+
+                if (newFlags == 0u)
+                {
+                    _beamEntityId = actor.EntityId;
+                }
+                else if (newFlags == 16384u && _beamEntityId == actor.EntityId)
+                {
+                    _beamEntityId = 0UL;
+                    _playerInBeam = false;
+                }
+            }
+
+            public override void OnActorDestroyed(in EncounterActor actor, float nowSec)
+            {
+                if (actor.EntityId == _beamEntityId)
+                {
+                    _beamEntityId = 0UL;
+                    _playerInBeam = false;
+                }
+            }
+
+            public override void OnActorDeath(in EncounterActor actor, float nowSec)
+            {
+                if (actor.EntityId == _beamEntityId)
+                {
+                    _beamEntityId = 0UL;
+                    _playerInBeam = false;
+                }
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                _playerInBeam = false;
+                if (_beamEntityId == 0UL || !world.TryFindActor(_beamEntityId, out var beam))
+                    return;
+
+                _beamPosXZ = beam.PosXZ;
+                var dir = MechanicsMath.DirectionFromFacing(beam.FacingRad);
+                var side = new Vector2(-dir.Y, dir.X);
+                var rel = world.Player.PosXZ - beam.PosXZ;
+                var forward = Vector2.Dot(rel, dir);
+                var lateral = MathF.Abs(Vector2.Dot(rel, side));
+                // Matches BMR InRect(pos, rot, front=10f, back=10f, halfWidth=20f).
+                _playerInBeam = forward >= -10f && forward <= 10f && lateral <= 20f;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (!_playerInBeam)
+                    return;
+
+                var selfMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8;
+                sink.SubmitKinematicsOverride(new KinematicsSpec
+                {
+                    Kind = KinematicsKind.Pyretic,
+                    OriginXZ = _beamPosXZ,
+                    StartSec = world.NowSec,
+                    EndSec = world.NowSec + 0.5f,
+                    TargetPartyMask = selfMask
+                });
+            }
         }
     }
 
@@ -61,10 +143,10 @@ public sealed class D13theClyteumEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D13TheClyteum/D132Chort.cs
-            // TODO(BMR-CUSTOM): BodyWeightExorcism1: custom AddAIHints()
+            ActivatePersistentComponent(new BodyWeightExorcismGoalComponent(this));
+            ActivatePersistentComponent(new BodyweightTowerComponent(this));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 558u, 5f, durationSec: 5f, clearActionId: 48885u));
             ActivatePersistentComponent(new StackWithCastComponent(this, 48887u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-            ActivatePersistentComponent(new TowerComponent(this, 48882u, defaultRadiusYalms: 4f, defaultMinSoakers: 4, defaultMaxSoakers: 4));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 50361u, HazardShape.Cone, 50f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new KnockbackComponent(this, 48878u, 8f, isRadial: true, ignoreImmunity: false, isDrawIn: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 50400u, HazardShape.Rect, 40f, 8f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -73,6 +155,150 @@ public sealed class D13theClyteumEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 50408u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
+        }
+
+        private sealed class BodyWeightExorcismGoalComponent : EncounterComponent
+        {
+            private const uint AidBodyweightExorcism1 = 48878u;
+            private bool _active;
+            private Vector2 _originXZ;
+            private float _endSec;
+
+            public BodyWeightExorcismGoalComponent(EncounterModule module) : base(module) { }
+
+            public override void Reset() => _active = false;
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != AidBodyweightExorcism1)
+                    return;
+                _active = true;
+                _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 2.8f;
+            }
+
+            public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == AidBodyweightExorcism1)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _endSec + 0.15f)
+                    _active = false;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (!_active)
+                    return;
+                sink.SubmitGoal(new GoalHintSpec
+                {
+                    Kind = GoalHintKind.PointAnchor,
+                    TargetXZ = _originXZ,
+                    RadiusYalms = 7f,
+                    TargetPartyMask = PartyBitMask.All8,
+                    Weight = 6f,
+                    StartSec = world.NowSec,
+                    EndSec = _endSec,
+                    DeadbandYalms = 6f,
+                    IsMandatory = false,
+                    RequiresExactOccupancy = false
+                });
+            }
+        }
+
+        private sealed class BodyweightTowerComponent : EncounterComponent
+        {
+            private const uint AidTower = 48882u;
+            private const int MaxTowers = 8;
+
+            private struct TowerEntry
+            {
+                public ulong CasterId;
+                public Vector2 PosXZ;
+                public float EndSec;
+            }
+
+            private readonly TowerEntry[] _entries = new TowerEntry[MaxTowers];
+            private int _count;
+
+            public BodyweightTowerComponent(EncounterModule module) : base(module) { }
+
+            public override void Reset() => _count = 0;
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(AidTower);
+            }
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != AidTower || _count >= MaxTowers)
+                    return;
+                _entries[_count++] = new TowerEntry
+                {
+                    CasterId = caster.EntityId,
+                    PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                    EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6f
+                };
+            }
+
+            public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != AidTower)
+                    return;
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_entries[i].CasterId != caster.EntityId)
+                        continue;
+                    for (var j = i + 1; j < _count; j++)
+                        _entries[j - 1] = _entries[j];
+                    _entries[--_count] = default;
+                    return;
+                }
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _entries[i].EndSec + 0.15f)
+                    {
+                        for (var j = i + 1; j < _count; j++)
+                            _entries[j - 1] = _entries[j];
+                        _entries[--_count] = default;
+                    }
+                }
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (_count == 0)
+                    return;
+
+                // Expose only the earliest-activating tower so AI soaks in sequence.
+                var nextIdx = 0;
+                for (var i = 1; i < _count; i++)
+                {
+                    if (_entries[i].EndSec < _entries[nextIdx].EndSec)
+                        nextIdx = i;
+                }
+
+                ref readonly var t = ref _entries[nextIdx];
+                sink.SubmitGoal(new GoalHintSpec
+                {
+                    Kind = GoalHintKind.SoakDisk,
+                    TargetXZ = t.PosXZ,
+                    RadiusYalms = 4f,
+                    TargetPartyMask = PartyBitMask.All8,
+                    Weight = 5f,
+                    StartSec = world.NowSec,
+                    EndSec = t.EndSec,
+                    IsMandatory = true
+                });
+            }
         }
     }
 
@@ -89,7 +315,7 @@ public sealed class D13theClyteumEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: Dawntrail/Dungeon/D13TheClyteum/D133Malphas.cs
-            // TODO(BMR-CUSTOM): StringUp: untranslated component 'StayMove'
+            ActivatePersistentComponent(new StringUpComponent(this));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 48928u, 5f));
             ActivatePersistentComponent(new StackWithCastComponent(this, 48930u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 50314u, 6f));
@@ -102,6 +328,58 @@ public sealed class D13theClyteumEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 48920u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
+        }
+
+        private sealed class StringUpComponent : EncounterComponent
+        {
+            private const uint AidStringUp = 48931u;
+            private bool _active;
+            private float _startSec;
+            private float _endSec;
+
+            public StringUpComponent(EncounterModule module) : base(module) { }
+
+            public override void Reset() => _active = false;
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(AidStringUp);
+            }
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != AidStringUp)
+                    return;
+                _active = true;
+                _startSec = nowSec;
+                _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
+            }
+
+            public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == AidStringUp)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _endSec + 0.15f)
+                    _active = false;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (!_active)
+                    return;
+                sink.SubmitKinematicsOverride(new KinematicsSpec
+                {
+                    Kind = KinematicsKind.Freezing,
+                    OriginXZ = world.Player.PosXZ,
+                    StartSec = _startSec,
+                    EndSec = _endSec,
+                    TargetPartyMask = PartyBitMask.All8
+                });
+            }
         }
     }
 }
