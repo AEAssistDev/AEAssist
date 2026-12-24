@@ -86,9 +86,10 @@
 - **最小断言**：`HoldCasts` 或 `MaxCastTimeMs == 0` 站定不交硬读条；`NextDowntimeInMs` 临近时停交阵地并倾泻瞬发。
 
 #### P-17 通道引导与减伤互斥（`ChannelGuard`）
-- **根因与规则**：处于通道引导状态（武装戍卫、命运之轮、默想、火焰喷射器、即兴表演）时，在 `Gcd`、`Ogcd` 与 `SelectMitigation` 入口统一检测引导状态并返回 `StopLane` 或 `null`，防常规技或减伤打断引导。
+- **根因与规则**：需持续引导的技能（武装戍卫、默想、火焰喷射器、即兴表演）在 `Gcd`、`Ogcd` 与 `SelectMitigation` 入口统一检测引导状态并返回 `StopLane` 或 `null`，防常规技或减伤打断引导。
+- **占星例外**：命运之轮只保护提交后等待首次生效的短暂窗口。确认施放或观察到自身效果后立即恢复常规判断，避免因引导状态仍在而全程停手。
 - **公共原语**：`ChannelGuard.HoldIfChanneling` / `ChannelGuard.IsChanneling`。
-- **最小断言**：携带引导状态帧时 `Gcd`/`Ogcd` 返回 `StopLane`，`SelectMitigation` 返回 `null`。
+- **最小断言**：持续引导时 `Gcd`/`Ogcd` 返回 `StopLane`，`SelectMitigation` 返回 `null`。命运之轮生效后继续出招，已有减伤覆盖伤害落点时不叠交。
 
 #### P-18 位移与突进安全门控（`WorldHints`）
 - **根因与规则**：自动突进、固定距离位移或后跳前校验 `ImminentSpecialMode != WorldSpecialMode.NoMovement` 与对应安全标志（`IsDashSafe` / `IsFixedDashSafe` / `IsBackdashSafe` `!= false`）；来源不可用（`null`）时按安全放行。带伤害的目标突进另受宿主下发的独立距离上限 `DamageDashMaxRangeYalms`（默认坦克/近战 5 码（含 2 码容差），其余 25 码）约束，这类规则须再用 `DamageDashRangeGuard.Allows(frame, distance)` 判断；不要与 `IsDashSafe`（BMR 危险区语义）混用，也不要用它限制无伤害位移（如武僧轻身步法）。

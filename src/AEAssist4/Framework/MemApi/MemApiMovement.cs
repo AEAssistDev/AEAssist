@@ -7,6 +7,9 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.System.Input;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using NativeFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -49,8 +52,21 @@ internal sealed unsafe class MemApiMovement(
     private bool _userManualInputInHook;
     private Vector3? _desiredDirection;
     private Vector3? _desiredDestination;
+    private Vector2 _smoothedWorldDir;
+    private bool _hasSmoothedWorldDir;
     private float _arrivalToleranceYalms = 0.3f;
     private bool _disposed;
+
+    // 水平方向平滑阈值：小于 ~1.5° 视为墙体微抖直接忽略，大于 45° 立即吸附以保证闪避与急转响应。
+    private const float DirectionDeadbandCos = 0.99965f;
+    private const float DirectionSnapCos = 0.70710678f;
+    private const float DirectionBlendAlpha = 0.35f;
+
+    // 手柄移动摇杆检测常量：InputData.GetAxisInput(3/4) 返回 [-100, 100] 的标定移动轴（已适配摇杆互换设置）。
+    internal const float GamepadStickDeadzone = 0.18f;
+    private const float GamepadAxisScale = 100f;
+    private const int MovementStickAxisX = 3;
+    private const int MovementStickAxisY = 4;
 
     public bool IsOverrideActive => _overrideActive;
 
@@ -232,10 +248,69 @@ internal sealed unsafe class MemApiMovement(
                     return true;
                 }
             }
+
+            if (IsGamepadMovementActive())
+                return true;
         }
         catch (InvalidOperationException)
         {
             // 原生输入管理器不可用时零异常降级为 false，不再回退 IKeyState 键盘轮询。
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 判定手柄移动摇杆原始轴值（FFXIV <c>InputData.GetAxisInput(3/4)</c> 与 <c>GamepadInputData.LeftStickX/Y</c> 标定范围 [-100, 100]）
+    /// 的径向模长是否严格超过死区阈值。
+    /// </summary>
+    internal static bool IsGamepadStickActive(int rawAxisX, int rawAxisY, float deadzone = GamepadStickDeadzone) =>
+        IsNormalizedStickActive(rawAxisX / GamepadAxisScale, rawAxisY / GamepadAxisScale, deadzone);
+
+    /// <summary>
+    /// 判定归一化二维摇杆向量（各轴 [-1, 1]）的径向模长是否严格超过死区阈值；非有限值安全返回 false。
+    /// </summary>
+    internal static bool IsNormalizedStickActive(float normalizedX, float normalizedY, float deadzone = GamepadStickDeadzone)
+    {
+        if (!float.IsFinite(normalizedX) || !float.IsFinite(normalizedY))
+            return false;
+
+        var threshold = float.IsFinite(deadzone) ? Math.Clamp(deadzone, 0f, 1f) : GamepadStickDeadzone;
+        var magSq = (normalizedX * normalizedX) + (normalizedY * normalizedY);
+        return float.IsFinite(magSq) && magSq > threshold * threshold;
+    }
+
+    private static bool IsGamepadMovementActive()
+    {
+        if (NativeFramework.StaticAddressPointers.ppInstance != null
+            && NativeFramework.MemberFunctionPointers.GetUIModule != null)
+        {
+            var uiInput = UIInputData.Instance();
+            if (uiInput != null)
+            {
+                if (InputData.MemberFunctionPointers.GetAxisInput != null)
+                {
+                    return IsGamepadStickActive(
+                        uiInput->GetAxisInput(MovementStickAxisX),
+                        uiInput->GetAxisInput(MovementStickAxisY));
+                }
+
+                return IsGamepadStickActive(
+                    uiInput->GamepadInputs.LeftStickX,
+                    uiInput->GamepadInputs.LeftStickY);
+            }
+        }
+
+        if (InputDeviceManager.StaticAddressPointers.ppInstance != null)
+        {
+            var deviceManager = InputDeviceManager.Instance();
+            var pad = deviceManager != null ? deviceManager->PadDevice : null;
+            if (pad != null && pad->Settings.PadAvailable)
+            {
+                return IsGamepadStickActive(
+                    pad->GamepadInputData.LeftStickX,
+                    pad->GamepadInputData.LeftStickY);
+            }
         }
 
         return false;
@@ -259,6 +334,8 @@ internal sealed unsafe class MemApiMovement(
         _overrideActive = false;
         _desiredDirection = null;
         _desiredDestination = null;
+        _smoothedWorldDir = Vector2.Zero;
+        _hasSmoothedWorldDir = false;
         _userManualInputInHook = false;
     }
 
@@ -316,10 +393,10 @@ internal sealed unsafe class MemApiMovement(
 
         hook.Original(self, sumLeft, sumForward, sumTurnLeft, haveBackwardOrStrafe, a6, bAdditiveUnk);
 
-        if (!_overrideActive || sumLeft == null || sumForward == null || sumTurnLeft == null)
+        if (!_overrideActive || bAdditiveUnk != 0 || sumLeft == null || sumForward == null || sumTurnLeft == null)
             return;
 
-        // 优先尊重原始手动输入（bAdditiveUnk 标记叠加输入通道，仅在 Original 结算后检查非零输入并立即让权，不改动 bAdditiveUnk）。
+        // 仅在主移动结算通道（bAdditiveUnk == 0）注入移动，优先尊重原始手动输入。
         var userInput = MathF.Abs(*sumLeft) > 0.01f || MathF.Abs(*sumForward) > 0.01f || MathF.Abs(*sumTurnLeft) > 0.01f;
         _userManualInputInHook = userInput;
         if (userInput)
@@ -351,7 +428,17 @@ internal sealed unsafe class MemApiMovement(
         if (dir is not { } worldDir)
             return;
 
-        if (!TryComputeCameraRelativeInput(worldDir, out var left, out var forward))
+        var rawXZ = new Vector2(worldDir.X, worldDir.Z);
+        var rawLenSq = rawXZ.LengthSquared();
+        if (!float.IsFinite(rawLenSq) || rawLenSq < 1e-6f)
+            return;
+
+        var unitXZ = rawXZ / MathF.Sqrt(rawLenSq);
+        var smoothedXZ = SmoothHorizontalDirection(_smoothedWorldDir, _hasSmoothedWorldDir, unitXZ, out _);
+        _smoothedWorldDir = smoothedXZ;
+        _hasSmoothedWorldDir = true;
+
+        if (!TryComputeCameraRelativeInput(new Vector3(smoothedXZ.X, 0f, smoothedXZ.Y), out var left, out var forward))
             return;
 
         // 无论 Standard/Legacy 模式均按相机水平前/左轴精确投影世界方向，避免盲目 SetRotation + forward=1；
@@ -361,6 +448,38 @@ internal sealed unsafe class MemApiMovement(
         *sumTurnLeft = 0f;
         if (haveBackwardOrStrafe != null)
             *haveBackwardOrStrafe = 0;
+    }
+
+    /// <summary>
+    /// 对注入的水平单位方向施加轻度平滑与微抖死区：微小偏移（&lt; ~1.5°）保持原向防贴墙抽搐，
+    /// 急转或避险（&gt; 45°）立即吸附不拖泥带水。
+    /// </summary>
+    internal static Vector2 SmoothHorizontalDirection(
+        Vector2 currentSmoothed,
+        bool hasSmoothed,
+        Vector2 targetUnitDir,
+        out bool snapped)
+    {
+        if (!hasSmoothed || currentSmoothed.LengthSquared() < 1e-6f)
+        {
+            snapped = true;
+            return targetUnitDir;
+        }
+
+        var dot = Math.Clamp(Vector2.Dot(currentSmoothed, targetUnitDir), -1f, 1f);
+        if (dot < DirectionSnapCos)
+        {
+            snapped = true;
+            return targetUnitDir;
+        }
+
+        snapped = false;
+        if (dot >= DirectionDeadbandCos)
+            return currentSmoothed;
+
+        var blended = Vector2.Lerp(currentSmoothed, targetUnitDir, DirectionBlendAlpha);
+        var lenSq = blended.LengthSquared();
+        return lenSq > 1e-6f ? blended / MathF.Sqrt(lenSq) : targetUnitDir;
     }
 
     private bool TryComputeCameraRelativeInput(Vector3 worldDir, out float sumLeft, out float sumForward)
