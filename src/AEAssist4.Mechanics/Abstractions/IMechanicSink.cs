@@ -73,4 +73,7 @@ public interface IMechanicSink
 
     /// <summary>提交任意禁止朝向弧段（与凝视弧段统一接入安全朝向求解与前锁向门控）。</summary>
     void SubmitForbiddenFacingArc(in ForbiddenFacingArc arc) { }
+
+    /// <summary>提交后续波次（Stage +1/+2）的未来威胁，供多波 Cost-to-Go 前瞻与延迟位移校验使用。</summary>
+    void SubmitFutureHazard(in HazardSpec hazard) { }
 }

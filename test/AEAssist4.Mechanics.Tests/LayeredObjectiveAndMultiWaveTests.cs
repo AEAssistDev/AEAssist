@@ -492,8 +492,8 @@ public sealed class LayeredObjectiveAndMultiWaveTests
         input.FutureHazards[0] = f0;
         input.FutureHazardCount = 1;
 
-        // 预热 JIT 与所有静态初始化路径。
-        for (var i = 0; i < 10; i++)
+        // 预热 JIT 与所有静态初始化路径（>=64 轮跨过 Tiered JIT 晋升阈值）。
+        for (var i = 0; i < 64; i++)
         {
             _ = solver.Solve(ws, in domain, activeHazards, in hard, in combat, in player, nowSec: 0f, in cfg, futureHazards);
             _ = KnockbackArbitrator.Evaluate(in kbInput, in arena, activeHazards);

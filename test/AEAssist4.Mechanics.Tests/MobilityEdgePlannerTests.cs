@@ -314,8 +314,18 @@ public sealed class MobilityEdgePlannerTests
         input.CombatValue = combat;
         input.MobilityOptions = mobOpts;
 
-        // 预热
-        for (var i = 0; i < 10; i++)
+        // 充分预热（>=64 轮并覆盖 Evade / FutureHazards / ReEngage 路径），确保 .NET Tiered JIT（30 次调用阈值）
+        // 在首次冷启测试时即完成 Tier 0 -> Tier 1 晋升，避免后台晋升噪声污染 0 B 热路径测量。
+        input.Hazards[0] = HazardPrimitive.CreateCircle(Vector2.Zero, radiusYalms: 5.0f, startSec: 0.9f, endSec: 2.0f, id: 790u);
+        input.HazardCount = 1;
+        input.FutureHazards[0] = HazardPrimitive.CreateCircle(new Vector2(6f, 0f), radiusYalms: 4.0f, startSec: 2.6f, endSec: 3.4f, id: 791u);
+        input.FutureHazardCount = 1;
+        for (var i = 0; i < 40; i++)
+            kernel.Solve(input, plan, ref cancel);
+
+        input.HazardCount = 0;
+        input.FutureHazardCount = 0;
+        for (var i = 0; i < 64; i++)
             kernel.Solve(input, plan, ref cancel);
 
         Assert.True(plan.IsValid);

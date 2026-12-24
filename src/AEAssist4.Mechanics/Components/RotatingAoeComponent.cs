@@ -2,9 +2,12 @@ using System.Numerics;
 
 namespace AEAssist4.Mechanics;
 
-/// <summary>旋转光束/扇形/十字（RotatingAoeComponent）组件（零堆分配）。</summary>
+/// <summary>旋转光束/扇形/十字（RotatingAoeComponent）组件（零堆分配，向 <c>SubmitFutureHazard</c> 发射后续 1~2 个步进旋转角度）。</summary>
 public sealed class RotatingAoeComponent : EncounterComponent
 {
+    private const int MaxFutureSteps = 2;
+    private const float PreSnapshotSec = 0.35f;
+
     private bool _active;
     private Vector2 _originXZ;
     private float _currentFacingRad;
@@ -104,15 +107,41 @@ public sealed class RotatingAoeComponent : EncounterComponent
     /// <inheritdoc />
     public override void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
-        if (!_active)
+        if (!_active || _remainingRotations <= 0)
             return;
-        var angVel = IncrementRad / TimeBetweenActivationsSec;
-        var spec = Shape switch
+
+        var preSnapshot = MathF.Min(PreSnapshotSec, TimeBetweenActivationsSec * 0.5f);
+        if (_nextActivationSec > world.NowSec)
         {
-            HazardShape.Cross => HazardSpec.Cross(_originXZ, _currentFacingRad, Param1, Param2, world.NowSec, _nextActivationSec, id: StartActionId),
-            HazardShape.Rect => HazardSpec.Rect(_originXZ, _currentFacingRad, Param1, Param2, world.NowSec, _nextActivationSec, id: StartActionId, isRotating: true, angularVelocityRadPerSec: angVel, motionRefSec: world.NowSec),
-            _ => HazardSpec.Cone(_originXZ, _currentFacingRad, Param1, Param2, world.NowSec, _nextActivationSec, id: StartActionId, isRotating: true, angularVelocityRadPerSec: angVel, motionRefSec: world.NowSec)
-        };
-        sink.SubmitHazard(in spec);
+            var startSec = MathF.Max(world.NowSec, _nextActivationSec - preSnapshot);
+            var spec = CreateStepSpec(_currentFacingRad, startSec, _nextActivationSec, StartActionId);
+            sink.SubmitHazard(in spec);
+        }
+
+        var futureSteps = Math.Min(MaxFutureSteps, _remainingRotations - 1);
+        if (futureSteps <= 0)
+            return;
+
+        var baseId = StepActionId != 0u ? StepActionId : StartActionId;
+        for (var step = 1; step <= futureSteps; step++)
+        {
+            var hitSec = _nextActivationSec + (TimeBetweenActivationsSec * step);
+            if (hitSec <= world.NowSec)
+                continue;
+
+            var startSec = MathF.Max(world.NowSec, hitSec - preSnapshot);
+            var futureFacing = MechanicsMath.NormalizeSignedAngle(_currentFacingRad + (IncrementRad * step));
+            var futureId = unchecked(baseId ^ ((uint)step * 2654435761u));
+            var futureSpec = CreateStepSpec(futureFacing, startSec, hitSec, futureId);
+            sink.SubmitFutureHazard(in futureSpec);
+        }
     }
+
+    private HazardSpec CreateStepSpec(float facingRad, float startSec, float endSec, uint id) =>
+        Shape switch
+        {
+            HazardShape.Cross => HazardSpec.Cross(_originXZ, facingRad, Param1, Param2, startSec, endSec, id: id),
+            HazardShape.Rect => HazardSpec.Rect(_originXZ, facingRad, Param1, Param2, startSec, endSec, id: id),
+            _ => HazardSpec.Cone(_originXZ, facingRad, Param1, Param2, startSec, endSec, id: id)
+        };
 }

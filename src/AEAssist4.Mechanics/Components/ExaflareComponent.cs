@@ -2,11 +2,15 @@ using System.Numerics;
 
 namespace AEAssist4.Mechanics;
 
-/// <summary>行进连爆地火（ExaflareComponent）组件（零堆分配，通过 <c>SubmitTrailingWave</c> 展开）。</summary>
+/// <summary>行进连爆地火（ExaflareComponent）组件（零堆分配，通过 <c>SubmitTrailingWave</c> 展开并向 <c>SubmitFutureHazard</c> 发射后续 1~2 步推进威胁）。</summary>
 public sealed class ExaflareComponent : EncounterComponent
 {
     /// <summary>最大并发地火轨迹数。</summary>
     public const int MaxLines = 16;
+
+    private const int MaxFutureSteps = 2;
+    private const float PreSnapshotSec = 0.35f;
+    private const float PostHitSec = 0.15f;
 
     private struct ExaLine
     {
@@ -125,9 +129,13 @@ public sealed class ExaflareComponent : EncounterComponent
     /// <inheritdoc />
     public override void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
+        var preSnapshot = MathF.Min(PreSnapshotSec, IntervalSec * 0.5f);
         for (var i = 0; i < _count; i++)
         {
             ref readonly var l = ref _lines[i];
+            if (l.ExplosionsLeft <= 0)
+                continue;
+
             sink.SubmitTrailingWave(new TrailingWaveSpec
             {
                 WaveId = l.WaveId,
@@ -139,6 +147,33 @@ public sealed class ExaflareComponent : EncounterComponent
                 FirstHitAtSec = l.NextHitSec,
                 RemainingSteps = l.ExplosionsLeft
             });
+
+            if (l.ExplosionsLeft <= 1)
+                continue;
+
+            var dirLenSq = l.DirectionXZ.LengthSquared();
+            var dir = dirLenSq > 1e-6f ? l.DirectionXZ / MathF.Sqrt(dirLenSq) : Vector2.UnitX;
+            var futureSteps = Math.Min(MaxFutureSteps, l.ExplosionsLeft - 1);
+            for (var step = 1; step <= futureSteps; step++)
+            {
+                var hitAtSec = l.NextHitSec + (IntervalSec * step);
+                var endSec = hitAtSec + PostHitSec;
+                if (endSec <= world.NowSec)
+                    continue;
+
+                var startSec = MathF.Max(world.NowSec, hitAtSec - preSnapshot);
+                var center = l.NextPosXZ + (dir * (StepDistanceYalms * step));
+                var futureSpec = HazardSpec.Circle(
+                    center,
+                    RadiusYalms,
+                    startSec,
+                    endSec,
+                    certainty: HazardCertainty.DeterministicStatic,
+                    id: unchecked(l.WaveId + (uint)step),
+                    dangerWeight: 1f,
+                    isTrailingWave: true);
+                sink.SubmitFutureHazard(in futureSpec);
+            }
         }
     }
 

@@ -22,6 +22,8 @@ public sealed class SimpleAoeComponent : EncounterComponent
     /// <summary>最大并发活跃 AoE 槽位数。</summary>
     public const int MaxActiveCasts = 32;
 
+    private const int MaxFutureSteps = 2;
+
     private struct ActiveCast
     {
         public ulong CasterId;
@@ -251,6 +253,17 @@ public sealed class SimpleAoeComponent : EncounterComponent
         if (_count == 0 || _gateActiveCount > 0)
             return;
 
+        var earliestStartSec = float.PositiveInfinity;
+        if (_count > 1 && _staggerStepSec > 0f)
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_casts[i].IsDelayedQueueItem && _casts[i].EndSec > world.NowSec && _casts[i].StartSec < earliestStartSec)
+                    earliestStartSec = _casts[i].StartSec;
+            }
+        }
+
+        var futureEmitted = 0;
         for (var i = 0; i < _count; i++)
         {
             ref readonly var c = ref _casts[i];
@@ -278,6 +291,16 @@ public sealed class SimpleAoeComponent : EncounterComponent
                 _ => HazardSpec.Circle(c.OriginXZ, Param1, c.StartSec, c.EndSec, ownerEntityId: c.CasterId, id: c.HazardId, dangerWeight: DangerWeight)
             };
             sink.SubmitHazard(in spec);
+
+            if (c.IsDelayedQueueItem
+                && _staggerStepSec > 0f
+                && futureEmitted < MaxFutureSteps
+                && c.EndSec > world.NowSec
+                && c.StartSec > earliestStartSec + 0.25f)
+            {
+                sink.SubmitFutureHazard(in spec);
+                futureEmitted++;
+            }
         }
     }
 

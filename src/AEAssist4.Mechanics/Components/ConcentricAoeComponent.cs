@@ -2,9 +2,12 @@ using System.Numerics;
 
 namespace AEAssist4.Mechanics;
 
-/// <summary>同心扩散/收缩环（ConcentricAoeComponent）组件（零堆分配，支持圆→月环1→月环2…序列）。</summary>
+/// <summary>同心扩散/收缩环（ConcentricAoeComponent）组件（零堆分配，支持圆→月环1→月环2…序列并向 <c>SubmitFutureHazard</c> 发射后续 1~2 环）。</summary>
 public sealed class ConcentricAoeComponent : EncounterComponent
 {
+    private const int MaxFutureSteps = 2;
+    private const float PreSnapshotSec = 0.35f;
+
     private readonly uint[] _actionIds;
     private readonly float[] _innerRadii;
     private readonly float[] _outerRadii;
@@ -77,12 +80,44 @@ public sealed class ConcentricAoeComponent : EncounterComponent
     {
         if (_currentIndex < 0 || _currentIndex >= _outerRadii.Length)
             return;
-        var inner = _currentIndex < _innerRadii.Length ? _innerRadii[_currentIndex] : 0f;
-        var outer = _outerRadii[_currentIndex];
-        var id = _currentIndex < _actionIds.Length ? _actionIds[_currentIndex] : 8400u;
-        var spec = inner > 0.05f
-            ? HazardSpec.Donut(_centerXZ, inner, outer, world.NowSec, _nextHitSec, id: id)
-            : HazardSpec.Circle(_centerXZ, outer, world.NowSec, _nextHitSec, id: id);
-        sink.SubmitHazard(in spec);
+
+        var preSnapshot = MathF.Min(PreSnapshotSec, _intervalSec * 0.5f);
+        if (_nextHitSec > world.NowSec)
+        {
+            var inner = _currentIndex < _innerRadii.Length ? _innerRadii[_currentIndex] : 0f;
+            var outer = _outerRadii[_currentIndex];
+            var id = _currentIndex < _actionIds.Length ? _actionIds[_currentIndex] : 8400u;
+            var startSec = MathF.Max(world.NowSec, _nextHitSec - preSnapshot);
+            var spec = inner > 0.05f
+                ? HazardSpec.Donut(_centerXZ, inner, outer, startSec, _nextHitSec, id: id)
+                : HazardSpec.Circle(_centerXZ, outer, startSec, _nextHitSec, id: id);
+            sink.SubmitHazard(in spec);
+        }
+
+        var stepDir = _reverseOrder ? -1 : 1;
+        for (var step = 1; step <= MaxFutureSteps; step++)
+        {
+            var nextIdx = _currentIndex + (stepDir * step);
+            if (nextIdx < 0 || nextIdx >= _outerRadii.Length || (_actionIds.Length > 0 && nextIdx >= _actionIds.Length))
+                break;
+
+            var hitSec = _nextHitSec + (_intervalSec * step);
+            if (hitSec <= world.NowSec)
+                continue;
+
+            var nextInner = nextIdx < _innerRadii.Length ? _innerRadii[nextIdx] : 0f;
+            var nextOuter = _outerRadii[nextIdx];
+            if (nextOuter <= 0.05f || nextOuter <= nextInner + 0.05f)
+                continue;
+
+            var startSec = MathF.Max(world.NowSec, hitSec - preSnapshot);
+            var nextId = nextIdx < _actionIds.Length && _actionIds[nextIdx] != 0u
+                ? _actionIds[nextIdx]
+                : unchecked(8400u + (uint)nextIdx);
+            var futureSpec = nextInner > 0.05f
+                ? HazardSpec.Donut(_centerXZ, nextInner, nextOuter, startSec, hitSec, id: nextId)
+                : HazardSpec.Circle(_centerXZ, nextOuter, startSec, hitSec, id: nextId);
+            sink.SubmitFutureHazard(in futureSpec);
+        }
     }
 }
