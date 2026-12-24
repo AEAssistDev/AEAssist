@@ -58,7 +58,8 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D07Brayflox/D071GreatYellowPelican.cs
-            // TODO(BMR-CUSTOM): D071GreatYellowPelican: overrides CalculateModuleAIHints
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1A9u], priority: 30, reasonCode: "violet_back"));
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1AAu], priority: 20, reasonCode: "sable_back"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 505u, HazardShape.Cone, 7.2f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 508u, HazardShape.Cone, 7.2f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 506u, HazardShape.Cone, 9.2f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
@@ -78,7 +79,7 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D07Brayflox/D072InfernoDrake.cs
-            // TODO(BMR-CUSTOM): D072InfernoDrake: overrides CalculateModuleAIHints
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x3DFu], priority: 20, reasonCode: "templest_biast"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 985u, HazardShape.Cone, 8.2f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 984u, HazardShape.Cone, 8.6f, 1.047f));
         }
@@ -97,13 +98,89 @@ public sealed class DS1d21041EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D07Brayflox/D073Hellbender.cs
-            // TODO(BMR-CUSTOM): D120Hellbender: overrides CalculateModuleAIHints
-            // TODO(BMR-CUSTOM): Touchdown: untranslated component 'GenericAOEs'
-            // TODO(BMR-CUSTOM): PlayerBound: custom 'BossComponent' subclass
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x428u], priority: 20, reasonCode: "queer_bubble"));
+            ActivatePersistentComponent(new PlayerBoundHintComponent(this));
+            ActivatePersistentComponent(new AiatarTouchdownComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 29618u, HazardShape.Rect, 30f, 4f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 448u, HazardShape.Cone, 8f, 1.047f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 982u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new CleaveComponent(this, 980u, HazardShape.Circle, 6f, 0f));
+        }
+
+        /// <summary>Emits a hint when a player is bound (status 280) and needs Queer Bubble destroyed.</summary>
+        private sealed class PlayerBoundHintComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            private const uint BindStatusId = 280u;
+            private ulong _boundTargetId;
+
+            public override void Reset() => _boundTargetId = 0UL;
+
+            public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                if (status.StatusId == BindStatusId && actor.IsPlayer)
+                    _boundTargetId = actor.EntityId;
+            }
+
+            public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                if (status.StatusId == BindStatusId && actor.EntityId == _boundTargetId)
+                    _boundTargetId = 0UL;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (_boundTargetId == 0UL)
+                    return;
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = CombatHintKind.Cleanse,
+                    TargetEntityId = _boundTargetId,
+                    ActionOrStatusId = BindStatusId,
+                    TriggerAtSec = world.NowSec + 1f,
+                    Severity = 3,
+                    HintCode = "free_bound_player"
+                });
+            }
+        }
+
+        /// <summary>Tracks Aiatar's instant Touchdown (10y circle) shortly after spawn.</summary>
+        private sealed class AiatarTouchdownComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            private const uint AiatarDataId = 0x1ADu;
+            private const uint TouchdownActionId = 564u;
+            private bool _active;
+            private Vector2 _posXZ;
+            private float _endSec;
+
+            public override void Reset() => _active = false;
+            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(TouchdownActionId);
+
+            public override void OnActorCreated(in EncounterActor actor, float nowSec)
+            {
+                if (actor.DataId != AiatarDataId)
+                    return;
+                _active = true;
+                _posXZ = actor.PosXZ;
+                _endSec = nowSec + 0.9f;
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == TouchdownActionId)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _endSec + 0.25f)
+                    _active = false;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (_active)
+                    sink.SubmitHazard(HazardSpec.Circle(_posXZ, 10f, MathF.Max(world.NowSec, _endSec - 0.35f), _endSec, id: TouchdownActionId));
+            }
         }
     }
 }

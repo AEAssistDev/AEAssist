@@ -34,8 +34,7 @@ public sealed class DF1d11037EncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D02TamTaraDeepcroft/D022GalvanthTheDominator.cs
-            // TODO(BMR-CUSTOM): D022GalvanthTheDominator: overrides CalculateModuleAIHints
-            // TODO(BMR-CUSTOM): InconspicuousImp: custom 'BossComponent' subclass
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x7Du], priority: 20, reasonCode: "inconspicuous_imp"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 987u, HazardShape.Circle, 9.95f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         }
     }

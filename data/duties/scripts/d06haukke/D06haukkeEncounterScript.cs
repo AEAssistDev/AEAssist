@@ -35,13 +35,13 @@ public sealed class D06haukkeEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D06Haukke/D063LadyAmandine.cs
-            // TODO(BMR-CUSTOM): D063LadyAmandine: overrides CalculateModuleAIHints
-            // TODO(BMR-CUSTOM): BeguilingMist: untranslated component 'CastHint'
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x38AAu], priority: 20, reasonCode: "handmaiden"));
             ActivatePersistentComponent(new Gaze(this, 28648u, invertLookAt: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 28646u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = 28645u, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 28645u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 28649u, StatusId = 0u, Severity = 3, HintCode = "forced_move_boss" },
             ]));
         }
     }
@@ -78,7 +78,7 @@ public sealed class D06haukkeEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D06Haukke/D062ManorSteward.cs
-            // TODO(BMR-CUSTOM): D062ManorSteward: overrides CalculateModuleAIHints
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x111u], priority: 20, reasonCode: "manor_jester"));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 860u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         }
     }

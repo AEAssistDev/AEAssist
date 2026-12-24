@@ -53,9 +53,43 @@ public sealed class D01sastashaEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D01Sastasha/D013DennTheOrcatoothed.cs
-            // TODO(BMR-CUSTOM): D013DennTheOrcatoothed: overrides CalculateModuleAIHints
-            // TODO(BMR-CUSTOM): TrashSpawning: custom Update()
+            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x1A2u], priority: 20, reasonCode: "baleen_guard"));
+            ActivatePersistentComponent(new RippleSpawnHintComponent(this));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 556u, HazardShape.Cone, 8f, 0.785f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        }
+
+        /// <summary>Tracks Unnatural Ripples EAnim to hint upcoming Baleen Guard spawns.</summary>
+        private sealed class RippleSpawnHintComponent(EncounterModule module) : EncounterComponent(module)
+        {
+            private readonly bool[] _active = new bool[4];
+
+            public override void Reset() => Array.Clear(_active, 0, _active.Length);
+
+            public override void OnActorEAnim(in EncounterActor actor, ushort param1, ushort param2, float nowSec)
+            {
+                if (actor.DataId < 0x1E8615u || actor.DataId > 0x1E8618u)
+                    return;
+                var state = ((uint)param1 << 16) | param2;
+                _active[actor.DataId - 0x1E8615u] = (state & 0x00040000u) == 0x00040000u;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                for (var i = 0; i < _active.Length; i++)
+                {
+                    if (!_active[i])
+                        continue;
+                    sink.SubmitCombatHint(new CombatHintSpec
+                    {
+                        Kind = CombatHintKind.Raidwide,
+                        ActionOrStatusId = 0x1E8615u + (uint)i,
+                        TriggerAtSec = world.NowSec + 3f,
+                        Severity = 2,
+                        HintCode = "adds_spawning"
+                    });
+                    return;
+                }
+            }
         }
     }
 
@@ -72,9 +106,8 @@ public sealed class D01sastashaEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D01Sastasha/D012CaptainMadison.cs
-            // TODO(BMR-CUSTOM): D012CaptainMadison: custom Raw.Update in 'D012CaptainMadisonStates'
-            // TODO(BMR-CUSTOM): MadisonAdds: custom AddAIHints()
-            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x3EEu, 0x19Eu, 0x19Fu], priority: 10));
+            // Madison surrenders (turns non-hostile) instead of dying; only prioritize nearby adds.
+            ActivatePersistentComponent(new MadisonNearbyAddsComponent(this));
         }
     }
 
@@ -91,9 +124,38 @@ public sealed class D01sastashaEncounterScript : MultiBossEncounterScript
         private void RegisterComponents()
         {
             // Source: RealmReborn/Dungeon/D01Sastasha/D012CaptainMadison.cs
-            // TODO(BMR-CUSTOM): D012CaptainMadisonSecond: custom Raw.Update in 'D012CaptainMadisonStates'
-            // TODO(BMR-CUSTOM): MadisonAdds: custom AddAIHints()
-            ActivatePersistentComponent(new AddsPriorityComponent(this, [0x3EEu, 0x19Eu, 0x19Fu], priority: 10));
+            ActivatePersistentComponent(new MadisonNearbyAddsComponent(this));
+        }
+    }
+
+    /// <summary>Prioritizes nearby Madison adds without pulling distant deck mobs.</summary>
+    private sealed class MadisonNearbyAddsComponent(EncounterModule module) : EncounterComponent(module)
+    {
+        private const float MaxEngageRangeSq = 25f * 25f;
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            if (!world.HasPrimaryBoss)
+                return;
+            var bossPos = world.PrimaryBoss.PosXZ;
+            for (var i = 0; i < world.Actors.Length; i++)
+            {
+                ref readonly var actor = ref world.Actors[i];
+                if (actor.IsDead || !actor.IsTargetable || !actor.IsHostile)
+                    continue;
+                if (actor.DataId is not (0x3EEu or 0x19Eu or 0x19Fu))
+                    continue;
+                if (Vector2.DistanceSquared(actor.PosXZ, bossPos) > MaxEngageRangeSq)
+                    continue;
+                sink.SubmitPriorityTarget(new PriorityTargetSpec
+                {
+                    EntityId = actor.EntityId,
+                    DataId = actor.DataId,
+                    Kind = PriorityTargetKind.FocusAdd,
+                    Priority = 10,
+                    ReasonCode = "madison_add"
+                });
+            }
         }
     }
 }
