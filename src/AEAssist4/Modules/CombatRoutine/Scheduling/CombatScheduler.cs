@@ -55,6 +55,10 @@ public sealed class CombatScheduler
     private readonly Func<bool>? _isServerActionEffectAvailable;
     private readonly Action<CommittedActionNotice>? _onActionCommitted;
     private readonly Action<uint, long>? _onMechanicActionSubmitted;
+    private readonly IMobilityScheduleSource? _mobilitySource;
+    private MobilityScheduleRequest? _pendingMobility;
+    private uint _inFlightMobilityActionId;
+    private long _inFlightMobilityLockUntilMs = long.MinValue;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
     // 最后一次已知的帧时间戳（供帧外暂停/停止/卸载/换 scope 使用）；首帧前为 0。
@@ -133,6 +137,7 @@ public sealed class CombatScheduler
         _dutyActions = dutyActions;
         _onActionCommitted = onActionCommitted;
         _onMechanicActionSubmitted = onMechanicActionSubmitted;
+        _mobilitySource = onMechanicActionSubmitted?.Target as IMobilityScheduleSource;
         _damageForecast = damageForecast;
     }
 
@@ -429,6 +434,38 @@ public sealed class CombatScheduler
 
     public MechanicActionScheduleRequest? PendingScheduledMechanicAction => _priority.PendingMechanicAction;
 
+    /// <summary>提交机制避险规划器的主动离散位移非阻塞预约请求（零堆分配，含保守策略门控与在途防重锁）。</summary>
+    public ContractExecutionResult RequestMobilityActionScheduled(in MobilityScheduleRequest request)
+    {
+        if (_stopped || request.ActionId == 0u || request.DeadlineMs < request.EarliestMs || !request.IsAuthorizedByPolicy())
+            return ContractExecutionResult.Error(ContractErrorCode.CapabilityDenied);
+
+        if (_pendingMobility is { } existing
+            && existing.IsSurvivalMandatory
+            && !request.IsSurvivalMandatory
+            && !string.Equals(existing.Source, request.Source, StringComparison.Ordinal))
+        {
+            return ContractExecutionResult.Error(ContractErrorCode.CapabilityDenied);
+        }
+
+        _pendingMobility = request;
+        return new(true, ContractErrorCode.None, null);
+    }
+
+    /// <summary>撤销当前挂起的主动离散位移预约（<paramref name="source"/> 为 null 时无条件撤销）。</summary>
+    public bool CancelScheduledMobilityAction(string? source = null)
+    {
+        if (_pendingMobility is not { } existing)
+            return false;
+        if (source is not null && !string.Equals(existing.Source, source, StringComparison.Ordinal))
+            return false;
+        _pendingMobility = null;
+        return true;
+    }
+
+    /// <summary>当前挂起的主动离散位移预约请求（无挂起时为 null）。</summary>
+    public MobilityScheduleRequest? PendingScheduledMobility => _pendingMobility;
+
     internal bool RequiresHardPonrCastCancel(in CombatFrame frame, float gcdRemainingMs = 0f)
     {
         if (_stopped)
@@ -442,6 +479,12 @@ public sealed class CombatScheduler
         if (_priority.PendingMechanicAction is { } mechAction
             && mechAction.IsInHardPonrWindow(frame.Header.SampledAtMs, gcdRemainingMs)
             && IsMechanicActionReadyForSchedule(in mechAction, frame.Player.ObjectId))
+        {
+            return true;
+        }
+        if (_pendingMobility is { IsSurvivalMandatory: true } mobility
+            && mobility.IsInHardPonrWindow(frame.Header.SampledAtMs)
+            && IsMobilityActionReadyForSchedule(in mobility, frame.Header.SampledAtMs))
         {
             return true;
         }
@@ -482,6 +525,9 @@ public sealed class CombatScheduler
         _plan.Cancel(PlanCancellationReason.Stop, nowMs);
         _priority.PendingSprint = null;
         _priority.PendingMechanicAction = null;
+        _pendingMobility = null;
+        _inFlightMobilityActionId = 0u;
+        _inFlightMobilityLockUntilMs = long.MinValue;
     }
 
     public void Resume()
@@ -531,6 +577,9 @@ public sealed class CombatScheduler
         _priority.PendingUtility = null;
         _priority.PendingSprint = null;
         _priority.PendingMechanicAction = null;
+        _pendingMobility = null;
+        _inFlightMobilityActionId = 0u;
+        _inFlightMobilityLockUntilMs = long.MinValue;
         if (!_entered || rotation == null) return;
         // Stop 只投 Exit，不投 OnReset。Exit 的 fault 不阻塞 stop（registry 已记 Warning）。
         _ = rotation.OnExit();
@@ -732,6 +781,13 @@ public sealed class CombatScheduler
         _submittedThisFrame = false;
         _diagnostics.NoteFrameStart();
         ObserveScope(in frame);
+        if (_mobilitySource is not null)
+        {
+            if (_mobilitySource.PendingMobilityRequest is { } bridgedMobility)
+                RequestMobilityActionScheduled(in bridgedMobility);
+            else if (_mobilitySource.ShouldCancelPendingMobility)
+                CancelScheduledMobilityAction(MobilityScheduleRequest.DefaultMechanicsSource);
+        }
         _manualActions.Observe(frame, hostState.ManualActionsEnabled && enabled && !paused && !_stopped && rotation is not null);
         _pullWindow.Observe(in frame);
         var rawPullWindowOpen = _pullWindow.IsOpen(frame.Header.SampledAtMs);
@@ -745,6 +801,8 @@ public sealed class CombatScheduler
             _priority.PendingSprint = null;
         if (_priority.PendingMechanicAction is { } pendingMech && hostState.NowMs > pendingMech.DeadlineMs)
             _priority.PendingMechanicAction = null;
+        if (_pendingMobility is { } pendingMob && hostState.NowMs > pendingMob.DeadlineMs)
+            _pendingMobility = null;
         if (_priority.PendingUtility is { DeadlineMs: { } utilityDeadline } && hostState.NowMs > utilityDeadline)
             _priority.PendingUtility = null;
         var effectiveHostState = WithEffectiveAnimationLock(in hostState);
@@ -811,6 +869,8 @@ public sealed class CombatScheduler
         ScheduledSprint,
         HardSprint,
         MechanicDutyAction,
+        ScheduledMobility,
+        HardMobility,
         Mitigation,
         TankBusterMitigation,
         FrameworkAction,
@@ -1105,6 +1165,10 @@ public sealed class CombatScheduler
         if (TrySelectMechanicDutyAction(in frame, hostState, out decision))
             return true;
 
+        // 机制避险主动离散位移预约器：支持保守策略门控、职业护栏、在途防重复锁与救命 Hard PONR 越权。
+        if (TrySelectScheduledMobilityAction(in frame, hostState, out decision))
+            return true;
+
         // 减伤有明确截止时间；激活中的 plan 留到下一帧继续推进。
         var mitigation = SelectMitigation(packageFrame, hostState, rotation, castGate);
         if (mitigation.Intent is not null)
@@ -1363,6 +1427,117 @@ public sealed class CombatScheduler
         return true;
     }
 
+    private bool IsMobilityActionReadyForSchedule(in MobilityScheduleRequest request, long nowMs)
+    {
+        if (request.ActionId == 0u || !request.IsAuthorizedByPolicy())
+            return false;
+
+        if ((_inFlightMobilityActionId == request.ActionId && nowMs < _inFlightMobilityLockUntilMs)
+            || _attempts.HasSubmittedAction(request.ActionId))
+        {
+            return false;
+        }
+
+        if (_actions is null)
+            return true;
+
+        var actionId = request.ActionId;
+        if (!_actions.IsUnlocked(actionId) || !_actions.IsLevelEnough(actionId))
+            return false;
+
+        var charges = _actions.CurrentCharges(actionId);
+        if (charges > 0u)
+        {
+            var reserveFloor = (request.IsSurvivalMandatory || request.AllowLastCharge)
+                ? (byte)0
+                : request.MinChargesToReserve;
+            return charges > reserveFloor;
+        }
+
+        return _actions.IsActionOffCooldown(actionId) && _actions.GetCooldownMs(actionId) <= 0f;
+    }
+
+    private bool TrySelectScheduledMobilityAction(in CombatFrame frame, in ExecutionHostState hostState, out FrameDecision decision)
+    {
+        decision = default;
+        if (_pendingMobility is not { } req)
+            return false;
+
+        var nowMs = hostState.NowMs;
+        if (nowMs > req.DeadlineMs || !req.IsAuthorizedByPolicy())
+        {
+            _pendingMobility = null;
+            return false;
+        }
+
+        if (nowMs < req.EarliestMs)
+            return false;
+
+        if (hostState.ActionsSuppressed
+            || hostState.SuppressActions
+            || frame.WorldHints.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic)
+        {
+            return false;
+        }
+
+        if (!IsMobilityActionReadyForSchedule(in req, nowMs))
+            return false;
+
+        var targetId = req.TargetObjectId != 0UL ? req.TargetObjectId : frame.Player.ObjectId;
+        if (!req.IsTargetArea && targetId == 0UL)
+            return false;
+
+        var resolvedTarget = req.IsTargetArea
+            ? ResolvedActionTarget.ForLocation(req.TargetLocation)
+            : ResolvedActionTarget.ForObjectId(targetId);
+
+        var inHardPonr = req.IsInHardPonrWindow(nowMs);
+        if (inHardPonr)
+        {
+            if (hostState.IsCasting)
+            {
+                if (!hostState.ForceCancelCast)
+                    _actions?.TryCancelCast(frame.Player.ObjectId);
+                return false;
+            }
+
+            if (!LastWindow.OgcdQueueOpen || LastWindow.ClosedForCycle || LastWindow.ServerAckPending)
+                return false;
+
+            var hardIntent = CreateMobilityActionIntent(in req, frame.Encounter.InCombat == true);
+            var hardFrozen = new FrozenSubmission(ContractErrorCode.None, req.ActionId, resolvedTarget);
+            decision = new(hardIntent, DecisionSource.HardMobility, null, false, FrozenAction: hardFrozen);
+            return true;
+        }
+
+        // 非救命软窗：严格遵守读条与职业破坏态护栏（绝不在读条不可打断/连续咏唱/结印/天地人/引导技期间盲目插队）。
+        if (SprintJobGuardrails.HasDisruptiveState(in frame, hostState.IsCasting))
+            return false;
+
+        var softIntent = CreateMobilityActionIntent(in req, frame.Encounter.InCombat == true);
+        if (!ExecutionWindowGates.Allows(softIntent, LastWindow))
+            return false;
+
+        var softFrozen = new FrozenSubmission(ContractErrorCode.None, req.ActionId, resolvedTarget);
+        decision = new(softIntent, DecisionSource.ScheduledMobility, null, false, FrozenAction: softFrozen);
+        return true;
+    }
+
+    private static ActionIntent CreateMobilityActionIntent(in MobilityScheduleRequest request, bool inCombat)
+        => new(
+            new($"host.mechanic-action.{request.ActionId}"),
+            ActionKind.Ogcd,
+            ActionLane.Ogcd,
+            request.IsTargetArea
+                ? ActionTarget.ForLocation(request.TargetLocation)
+                : (request.TargetObjectId != 0UL ? ActionTarget.ForObjectId(request.TargetObjectId) : ActionTarget.Self),
+            DeadlineMs: request.DeadlineMs,
+            Source: string.IsNullOrWhiteSpace(request.Source) ? MobilityScheduleRequest.DefaultMechanicsSource : request.Source)
+        {
+            AllowIdleOgcd = true,
+            PrePull = !inCombat
+        };
+
     private FrameDecision SelectMitigation(in CombatFrame frame, in ExecutionHostState hostState, IRotationCallbackHost? rotation,
         CastSubmissionGate castGate)
     {
@@ -1540,6 +1715,22 @@ public sealed class CombatScheduler
                 _priority.PendingMechanicAction = null;
             }
         }
+        if (decision.Source is DecisionSource.ScheduledMobility or DecisionSource.HardMobility)
+        {
+            if (LastResult.Succeeded)
+            {
+                var animLockMs = _pendingMobility?.AnimationLockMs ?? 600;
+                var dedupLockMs = Math.Clamp((long)animLockMs + 300L, 650L, 1_200L);
+                _pendingMobility = null;
+                _inFlightMobilityActionId = submittedActionId;
+                _inFlightMobilityLockUntilMs = checked(hostState.NowMs + dedupLockMs);
+                _mobilitySource?.ConfirmMobilityActionSubmitted(submittedActionId, hostState.NowMs);
+            }
+            else if (LastResult.ErrorCode == ContractErrorCode.DeadlineExpired)
+            {
+                _pendingMobility = null;
+            }
+        }
         // 仅 Plan 来源的提交反馈给激活中的 plan：外来 attempt（强制请求/宿主 utility/规则动作）既不能推进它也不能失败它。
         if (decision.Source == DecisionSource.Plan)
         {
@@ -1627,8 +1818,12 @@ public sealed class CombatScheduler
             case DecisionSource.Utility:
             case DecisionSource.ScheduledSprint:
             case DecisionSource.HardSprint:
+            case DecisionSource.ScheduledMobility:
+            case DecisionSource.HardMobility:
                 source = CombatActivitySource.Host;
-                tone = CombatActivityTone.Info;
+                tone = decision.Source is DecisionSource.HardSprint or DecisionSource.HardMobility
+                    ? CombatActivityTone.Warning
+                    : CombatActivityTone.Info;
                 kind = CombatActivityKind.HostUtilityAction;
                 break;
 
@@ -1723,8 +1918,10 @@ public sealed class CombatScheduler
             DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state, decision.ClipGcd),
             DecisionSource.FrameworkAction or DecisionSource.DutyAction or DecisionSource.Mitigation or DecisionSource.TankBusterMitigation
                 => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
-            DecisionSource.HardSprint
+            DecisionSource.HardSprint or DecisionSource.HardMobility
                 => currentWindow.OgcdQueueOpen && !currentWindow.ClosedForCycle && !currentWindow.ServerAckPending,
+            DecisionSource.ScheduledMobility
+                => ExecutionWindowGates.Allows(intent, currentWindow),
             DecisionSource.MechanicDutyAction
                 => intent.Lane == ActionLane.Gcd
                     ? (currentWindow.CanSubmitGcd
@@ -1748,7 +1945,7 @@ public sealed class CombatScheduler
             castTimeMs ??= _actions?.GetCastTimeMs(frozen.ActualId);
         if (decision.PrioritySource?.IsCustomHotkey == true)
             castTimeMs ??= decision.PrioritySource.Frozen.ExpectedCastTimeMs;
-        if (decision.Source != DecisionSource.MechanicDutyAction
+        if (decision.Source is not (DecisionSource.MechanicDutyAction or DecisionSource.HardMobility)
             && castGate.IsRestricted
             && castGate.Blocks(intent.Kind,
                 castTimeMs ?? FrameQuery.Action(_callbackFrame, intent.ActionKey)?.CastTimeMs, intent.ActionKey, frozen.ActualId))
@@ -2044,6 +2241,9 @@ public sealed class CombatScheduler
             _priority.PendingUtility = null;
             _priority.PendingSprint = null;
             _priority.PendingMechanicAction = null;
+            _pendingMobility = null;
+            _inFlightMobilityActionId = 0u;
+            _inFlightMobilityLockUntilMs = long.MinValue;
             _plan.ClearOpenerDedup();
             _mitigation?.Reset();
             _frameworkActionDecision?.Reset();
@@ -2335,6 +2535,8 @@ public sealed class CombatScheduler
         DecisionSource.ScheduledSprint => "ScheduledSprint",
         DecisionSource.HardSprint => "HardSprint",
         DecisionSource.MechanicDutyAction => "MechanicDutyAction",
+        DecisionSource.ScheduledMobility => "ScheduledMobility",
+        DecisionSource.HardMobility => "HardMobility",
         DecisionSource.Mitigation => "Mitigation",
         DecisionSource.TankBusterMitigation => "TankBusterMitigation",
         DecisionSource.FrameworkAction => "FrameworkAction",

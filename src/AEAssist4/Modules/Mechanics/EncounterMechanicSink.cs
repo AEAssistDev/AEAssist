@@ -62,12 +62,15 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     public const int MaxForbiddenTargets = 16;
     /// <summary>单帧最多保留的任意禁止朝向弧段数量。</summary>
     public const int MaxForbiddenFacingArcs = 8;
+    /// <summary>单帧最多保留的后续波次未来前瞻威胁数量。</summary>
+    public const int MaxFutureHazards = TacticalInputSlot.MaxFutureHazards;
     private const int MaxTrailingWaveStepsEmitted = 6;
     private const float TrailingWavePreSnapshotSec = 0.35f;
     private const float TrailingWavePostHitSec = 0.15f;
 
     private readonly HazardPrimitive[] _hazards = new HazardPrimitive[SolverWorkspace.MaxHazards];
     private readonly HazardMetadata[] _hazardMeta = new HazardMetadata[SolverWorkspace.MaxHazards];
+    private readonly HazardPrimitive[] _futureHazards = new HazardPrimitive[MaxFutureHazards];
     private readonly RadarMarkerSpec[] _radarMarkers = new RadarMarkerSpec[32];
     private readonly SlotAssignmentSpec[] _slotAssignments = new SlotAssignmentSpec[8];
     private readonly KinematicsSpec[] _knockbacks = new KinematicsSpec[MaxKnockbacks];
@@ -89,6 +92,7 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     private readonly ForbiddenFacingArc[] _forbiddenFacingArcs = new ForbiddenFacingArc[MaxForbiddenFacingArcs];
     private BranchSafeRegionBuffer8 _branchRegions;
     private int _hazardCount;
+    private int _futureHazardCount;
     private int _radarMarkerCount;
     private int _slotAssignmentCount;
     private int _knockbackCount;
@@ -118,6 +122,12 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 
     /// <summary>Parallel diagnostic metadata for <see cref="Hazards"/>.</summary>
     public ReadOnlySpan<HazardMetadata> HazardMeta => _hazardMeta.AsSpan(0, _hazardCount);
+
+    /// <summary>当前帧提交的后续波次（Stage +1/+2）未来前瞻威胁切片（零堆分配）。</summary>
+    public ReadOnlySpan<HazardPrimitive> FutureHazards => _futureHazards.AsSpan(0, _futureHazardCount);
+
+    /// <summary>当前帧提交的后续波次未来前瞻威胁数量。</summary>
+    public int FutureHazardCount => _futureHazardCount;
 
     /// <summary>Current frame radar markers emitted by the encounter engine/script.</summary>
     public ReadOnlySpan<RadarMarkerSpec> RadarMarkers => _radarMarkers.AsSpan(0, _radarMarkerCount);
@@ -464,6 +474,7 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         _nowSec = nowSec;
         _timeOffsetSec = 0f;
         _hazardCount = 0;
+        _futureHazardCount = 0;
         _radarMarkerCount = 0;
         _slotAssignmentCount = 0;
         _knockbackCount = 0;
@@ -555,6 +566,28 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         _hazards[_hazardCount] = hazard.ToPrimitive();
         _hazardMeta[_hazardCount] = new HazardMetadata(0u, hazard.Id, _activeSource);
         _hazardCount++;
+    }
+
+    /// <summary>提交后续波次（Stage +1/+2）的未来威胁，供多波 Cost-to-Go 前瞻与延迟位移校验使用（零堆分配）。</summary>
+    public void SubmitFutureHazard(in HazardSpec hazard)
+    {
+        if (_futureHazardCount >= _futureHazards.Length)
+            return;
+
+        if (_timeOffsetSec == 0f)
+        {
+            _futureHazards[_futureHazardCount++] = hazard.ToPrimitive();
+            return;
+        }
+
+        var shifted = hazard with
+        {
+            StartSec = ShiftTime(hazard.StartSec),
+            EndSec = ShiftTime(hazard.EndSec),
+            MotionRefSec = hazard.IsMovingOrRotating ? ShiftTime(hazard.MotionRefSec) : hazard.MotionRefSec,
+            ActionEffectConfirmedAtSec = ShiftOptionalTime(hazard.ActionEffectConfirmedAtSec)
+        };
+        _futureHazards[_futureHazardCount++] = shifted.ToPrimitive();
     }
 
     /// <inheritdoc />

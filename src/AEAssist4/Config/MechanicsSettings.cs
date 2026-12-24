@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.Mechanics;
 
@@ -200,6 +201,9 @@ public sealed class MechanicsSettings
     /// <summary>Whether the mechanics solver may request sprint for imminent mechanics.</summary>
     public bool AutoSprintEnabled { get; set; } = true;
 
+    /// <summary>机制避险规划器调度职业位移技能的授权策略（默认保守：自动使用 Tier 0 纯位移与冲刺，Tier 2 带威力突进仅限有效租约或救命危局）。</summary>
+    public MobilityExecutionPolicy MobilityPolicy { get; set; } = MobilityExecutionPolicy.Conservative;
+
     /// <summary>2D radar and minimal 3D ground projection UI settings.</summary>
     public RadarUiSettings Radar { get; set; } = new();
 
@@ -241,6 +245,9 @@ public sealed class MechanicsSettings
         NetworkLatencyCapMs = float.IsFinite(NetworkLatencyCapMs)
             ? Math.Clamp(NetworkLatencyCapMs, 0f, LatencyBudgetModel.MaxNetworkRttMs)
             : LatencyBudgetModel.DefaultNetworkRttMs;
+        MobilityPolicy = Enum.IsDefined(MobilityPolicy)
+            ? MobilityPolicy
+            : MobilityExecutionPolicy.Conservative;
         ActiveStrategyProfileId = NormalizeStrategyProfileId(ActiveStrategyProfileId);
         CustomDutiesDirectory ??= string.Empty;
 
