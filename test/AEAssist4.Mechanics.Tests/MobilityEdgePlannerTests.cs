@@ -440,4 +440,79 @@ public sealed class MobilityEdgePlannerTests
         var resExpensive = solver.Solve(ws, in domain, hazards, HardConstraintBuffer.Empty, CombatValueField.None, in player, nowSec: 0f, in cfg, ReadOnlySpan<HazardPrimitive>.Empty, in expensiveDash);
         Assert.False(resExpensive.PlannedMobility.HasAction, "High UsageCostPenaltyYalms must preserve mobility charge when walking is safe.");
     }
+
+    [Fact]
+    public void DelayedReEngageAndBlink_RejectOverlappingFutureHazardsWhileAllowingFarFutureWaves()
+    {
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var cfg = SolverConfig.Default;
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+
+        // 1. Stage 0 大钢铁 (0..1.4s) + futureHazards 中紧随覆盖 Boss 的二波威胁 (1.6..2.6s)：
+        //    延迟 Re-engage-Edge (ExecuteAtSec≈1.48s, landSec≈1.85s) 必须拒绝跳入该致命二波威胁！
+        var stage0Chariot = HazardPrimitive.CreateCircle(Vector2.Zero, radiusYalms: 11.5f, startSec: 0.0f, endSec: 1.4f, id: 709u);
+        var stage1FollowUp = HazardPrimitive.CreateCircle(Vector2.Zero, radiusYalms: 8.0f, startSec: 1.6f, endSec: 2.6f, id: 710u);
+        ReadOnlySpan<HazardPrimitive> active = [stage0Chariot];
+        ReadOnlySpan<HazardPrimitive> overlappingFuture = [stage1FollowUp];
+
+        var combatBoss = CombatValueField.CreateMelee(Vector2.Zero, targetHitboxRadiusYalms: 2.0f);
+        var bossReEngageOpts = MobilityOptionBuffer.Empty;
+        bossReEngageOpts.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 25762u,
+            TargetEntityId = 1001UL,
+            FixedTargetPosXZ = Vector2.Zero,
+            TargetHitboxRadiusYalms = 2.0f,
+            TargetMode = MobilityEdgeTargetMode.TargetEnemy,
+            KinematicsKind = MobilityEdgeKinematics.SlideDash,
+            MaxRangeYalms = 20f,
+            AnimationLockSec = 0.6f,
+            UsageCostPenaltyYalms = 2.0f,
+            UsageFlags = MobilityEdgeUsageFlags.ReEngage
+        });
+
+        var playerOutside = SolverPlayerState.Standing(new Vector2(0f, 12.2f), 6.0f);
+        var resBlocked = solver.Solve(ws, in domain, active, HardConstraintBuffer.Empty, in combatBoss, in playerOutside, nowSec: 0f, in cfg, overlappingFuture, in bossReEngageOpts);
+        Assert.False(resBlocked.PlannedMobility.HasAction,
+            $"Delayed Re-engage must NOT dash into overlapping Stage +1 futureHazard (1.6..2.6s), got ExecuteAtSec={resBlocked.PlannedMobility.ExecuteAtSec:F2}s -> {resBlocked.PlannedMobility.LandingPosXZ}.");
+
+        // 2. 若 futureHazard 远晚于驻留窗（如 t=6.0..7.0s），不应误杀正常延迟返场。
+        solver.ResetHysteresis();
+        var farFuture = HazardPrimitive.CreateCircle(Vector2.Zero, radiusYalms: 8.0f, startSec: 6.0f, endSec: 7.0f, id: 711u);
+        ReadOnlySpan<HazardPrimitive> farFutureSpan = [farFuture];
+        var resAllowed = solver.Solve(ws, in domain, active, HardConstraintBuffer.Empty, in combatBoss, in playerOutside, nowSec: 0f, in cfg, farFutureSpan, in bossReEngageOpts);
+        Assert.True(resAllowed.PlannedMobility.HasAction, "Far-future wave (t=6..7s) should not block valid post-Chariot Re-engage.");
+        Assert.Equal(PlannedMobilityEdgeKind.ReEngage, resAllowed.PlannedMobility.EdgeKind);
+
+        // 3. 延迟 SlideDash 飞行线段在 [dashStartSec, landSec] 穿越当时生效的 futureHazard 墙体时必须被拒（即使落点安全）。
+        solver.ResetHysteresis();
+        var futureWallBetween = HazardPrimitive.CreateRect(new Vector2(0f, 7.0f), 0f, 1.5f, 15f, 1.5f, startSec: 1.45f, endSec: 2.5f, id: 712u);
+        ReadOnlySpan<HazardPrimitive> wallFutureSpan = [futureWallBetween];
+        var resWallSlide = solver.Solve(ws, in domain, active, HardConstraintBuffer.Empty, in combatBoss, in playerOutside, nowSec: 0f, in cfg, wallFutureSpan, in bossReEngageOpts);
+        Assert.False(resWallSlide.PlannedMobility.HasAction,
+            "Delayed SlideDash must reject crossing a futureHazard wall active during flight [dashStartSec, landSec].");
+
+        // 4. Blink 落点被与驻留窗重叠的 futureHazard 覆盖时必须拒绝。
+        solver.ResetHysteresis();
+        var blinkAnchor = MobilityOptionBuffer.Empty;
+        blinkAnchor.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 24403u,
+            FixedTargetPosXZ = new Vector2(0f, 0f),
+            TargetMode = MobilityEdgeTargetMode.AnchorReturn,
+            KinematicsKind = MobilityEdgeKinematics.Blink,
+            MaxRangeYalms = 25f,
+            AnimationLockSec = 0.6f,
+            UsageCostPenaltyYalms = 1.0f,
+            UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AnchorReturn
+        });
+        var immediateFutureCover = HazardPrimitive.CreateCircle(Vector2.Zero, radiusYalms: 4.0f, startSec: 1.0f, endSec: 2.5f, id: 713u);
+        var southLethal = HazardPrimitive.CreateRect(new Vector2(0f, -10f), 0f, 6f, 15f, 6f, startSec: 0.9f, endSec: 2.0f, id: 714u);
+        var playerSouth = SolverPlayerState.Standing(new Vector2(0f, -8f), 6.0f);
+        var resBlinkBlocked = solver.Solve(ws, in domain, [southLethal], HardConstraintBuffer.Empty, CombatValueField.None, in playerSouth, nowSec: 0f, in cfg, [immediateFutureCover], in blinkAnchor);
+        Assert.False(resBlinkBlocked.PlannedMobility.HasAction,
+            "Blink landing covered by overlapping futureHazard must be rejected.");
+    }
 }

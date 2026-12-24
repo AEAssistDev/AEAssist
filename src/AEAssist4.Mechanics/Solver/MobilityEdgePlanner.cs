@@ -491,12 +491,100 @@ internal static class MobilityEdgePlanner
             return false;
 
         // 3. 运动学路径安全区分：
-        //    - Blink：允许跨越中间致命危险与空洞，仅校验落点；
-        //    - SlideDash：必须校验起止整条线段不穿越致命威胁、空洞或死亡墙。
+        //    - Blink：允许跨越中间致命危险与空洞，仅校验落点（含当前与未来生效威胁）；
+        //    - SlideDash：必须校验起止整条线段不穿越致命威胁（含 ws.Hazards 与 ws.FutureHazards）、空洞或死亡墙。
         if (opt.KinematicsKind == MobilityEdgeKinematics.SlideDash)
         {
             if (!AnalyticRefiner.IsSegmentClear(ws, in domain, startPos, landing, dashStartSec, landSec, in cfg))
                 return false;
+            if (ws.ActiveFutureHazardCount > 0
+                && !IsSegmentClearOfFutureHazards(ws, startPos, landing, dashStartSec, landSec, in cfg))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsSegmentClearOfFutureHazards(
+        SolverWorkspace ws,
+        Vector2 a,
+        Vector2 b,
+        float startTimeSec,
+        float endTimeSec,
+        in SolverConfig cfg)
+    {
+        const float ClearThreshold = -0.01f;
+        var count = Math.Min(ws.ActiveFutureHazardCount, SolverWorkspace.MaxFutureHazards);
+        if (count <= 0)
+            return true;
+
+        var dist = Vector2.Distance(a, b);
+        if (!float.IsFinite(dist))
+            return false;
+        var steps = Math.Clamp((int)MathF.Ceiling(dist / 0.35f), 2, 128);
+
+        var startOccupiedMask = 0U;
+        Span<float> startOccSdf = stackalloc float[SolverWorkspace.MaxFutureHazards];
+        Span<float> prevOccSdf = stackalloc float[SolverWorkspace.MaxFutureHazards];
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var h = ref ws.FutureHazards[i];
+            if (h.Kind == HazardKind.KnockbackPreImage || h.DangerWeight <= 0f)
+                continue;
+            if (h.EndSec <= startTimeSec || h.StartSec - cfg.SnapshotCushionSec > startTimeSec)
+                continue;
+            var sdf0 = h.SignedDistanceAt(a, startTimeSec) - cfg.SafetyMarginYalms;
+            if (sdf0 < ClearThreshold)
+            {
+                startOccupiedMask |= 1U << i;
+                startOccSdf[i] = sdf0;
+                prevOccSdf[i] = sdf0;
+            }
+        }
+
+        var activeOccupiedMask = startOccupiedMask;
+        for (var s = 0; s <= steps; s++)
+        {
+            var t = s / (float)steps;
+            var p = Vector2.Lerp(a, b, t);
+            var evalSec = startTimeSec + ((endTimeSec - startTimeSec) * t);
+
+            for (var i = 0; i < count; i++)
+            {
+                ref readonly var h = ref ws.FutureHazards[i];
+                if (h.Kind == HazardKind.KnockbackPreImage || h.DangerWeight <= 0f)
+                    continue;
+                if (h.EndSec <= evalSec || h.StartSec - cfg.SnapshotCushionSec > evalSec)
+                    continue;
+
+                var sdf = h.SignedDistanceAt(p, evalSec) - cfg.SafetyMarginYalms;
+                var bit = 1U << i;
+                if ((activeOccupiedMask & bit) == 0U)
+                {
+                    if (float.IsNaN(sdf) || sdf < ClearThreshold)
+                        return false;
+                }
+                else
+                {
+                    if (s > 0 && (float.IsNaN(sdf) || sdf < prevOccSdf[i] - 0.02f))
+                        return false;
+                    prevOccSdf[i] = sdf;
+                    if (sdf >= ClearThreshold)
+                        activeOccupiedMask &= ~bit;
+                }
+            }
+        }
+
+        if (activeOccupiedMask != 0U)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var bit = 1U << i;
+                if ((activeOccupiedMask & bit) != 0U && prevOccSdf[i] <= startOccSdf[i] + 0.05f)
+                    return false;
+            }
         }
 
         return true;
@@ -796,10 +884,30 @@ internal static class MobilityEdgePlanner
     {
         var minSdf = float.PositiveInfinity;
         var toSec = fromSec + MathF.Max(0.1f, horizonSec);
-        for (var i = 0; i < ws.ActiveHazardCount; i++)
+
+        // 1. 校验活跃危险原语 ws.Hazards
+        minSdf = MathF.Min(minSdf, EvaluateHazardSpanMinSdf(ws, ws.Hazards.AsSpan(0, ws.ActiveHazardCount), p, fromSec, toSec, in cfg));
+
+        // 2. 同步校验与 [fromSec, toSec] 时间窗重叠的未来前瞻危险 ws.FutureHazards（防止延迟返场或瞬移落入紧随的 Stage +1 威胁）
+        if (ws.ActiveFutureHazardCount > 0)
+            minSdf = MathF.Min(minSdf, EvaluateHazardSpanMinSdf(ws, ws.FutureHazards.AsSpan(0, ws.ActiveFutureHazardCount), p, fromSec, toSec, in cfg));
+
+        return minSdf;
+    }
+
+    private static float EvaluateHazardSpanMinSdf(
+        SolverWorkspace ws,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        Vector2 p,
+        float fromSec,
+        float toSec,
+        in SolverConfig cfg)
+    {
+        var minSdf = float.PositiveInfinity;
+        for (var i = 0; i < hazards.Length; i++)
         {
-            ref readonly var h = ref ws.Hazards[i];
-            if (h.EndSec <= fromSec || h.StartSec - cfg.SnapshotCushionSec > toSec)
+            ref readonly var h = ref hazards[i];
+            if (h.DangerWeight <= 0f || h.EndSec <= fromSec || h.StartSec - cfg.SnapshotCushionSec > toSec)
                 continue;
 
             var winStart = MathF.Max(fromSec, h.StartSec);
