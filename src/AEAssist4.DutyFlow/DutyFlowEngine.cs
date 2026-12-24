@@ -119,6 +119,12 @@ public sealed class DutyFlowEngine
     private const float CombatHoldExitDebounceSec = 0.6f;
     // Boss 场地进场内缩安全边距，避免在紫线边缘提前停步被关门外。
     private const float BossArenaEntryInsetYalms = 2.5f;
+    // 非坦克在有 NPC 坦克领跑时的 Boss 房候战内缩边距（比进场安全边距多 1.5y，留足 1.5y 停步容差后仍保证跨过紫线）。
+    private const float BossArenaStagingInsetYalms = BossArenaEntryInsetYalms + 1.5f;
+    // 无边界 Boss 场地非坦克候战的最大距中心距离，避免停在 Boss 房外。
+    private const float MaxUnboundedBossStagingDistanceYalms = 18f;
+    // 非坦克在候战点等待 NPC 坦克开怪的超时秒数；超时后回退常规进场，避免因 NPC AI 等玩家靠近而死等 120s。
+    private const float NpcTankEngageWaitTimeoutSec = 15f;
     // 无边界 Boss 节点的安全进场半径，避免回退 20y 伸出 Boss 房走廊提前停步。
     private const float UnboundedBossSafeEntryRadiusYalms = 6f;
     // 跳过已越过路点的最大距当前路点距离与横向走廊偏离上限（防发卡弯隔薄墙误跳）。
@@ -160,10 +166,13 @@ public sealed class DutyFlowEngine
     private int _nodeIndex;
     private int _waypointIndex;
     private bool _arrivedAtNode;
+    private bool _arrivedAtStaging;
     private bool _bossEngaged;
     private uint _observedBossDataId;
     private float _bossGoneSinceSec = float.NegativeInfinity;
     private float _engageWaitStartSec = float.NegativeInfinity;
+    private float _npcTankWaitStartSec = float.NegativeInfinity;
+    private bool _npcTankWaitTimedOut;
     private float _healerWaitStartSec = float.NegativeInfinity;
     private bool _isWaitingForHealer;
     private bool _wasPullCombatActive;
@@ -1974,6 +1983,97 @@ public sealed class DutyFlowEngine
 
         if (!_arrivedAtNode)
         {
+            var profile = _roleProfile ?? DutyFlowRoleProfile.CreateDefault(ctx.PlayerRole);
+            var effectivePolicy = node.PullPolicy ?? profile.PullPolicy;
+            var resolvedRole = profile.Role != DutyFlowRoleCategory.None ? profile.Role : ctx.PlayerRole;
+            var isNonTankRole = resolvedRole != DutyFlowRoleCategory.Tank;
+            var hasNpcTank = TryGetNpcTank(in ctx, out var npcTank);
+            var npcTankLeads = !_bossEngaged && hasNpcTank && (effectivePolicy == DutyPullPolicy.NpcTankLead || isNonTankRole);
+            var npcTankEngaged = hasNpcTank && (npcTank.InCombat || bossInCombat || ctx.EncounterInBossBattle);
+            var isUnboundedArena = node.ArenaBounds is null || node.ArenaBounds.Shape == DutyArenaShape.Unbounded;
+
+            // NPC 坦克已率先接战（即使本地玩家 InCombat 尚未翻真）：立即解除自动选敌挂起并进入战斗保持；有界场地仍在场外时先跨过紫线。
+            if (npcTankLeads && npcTankEngaged)
+            {
+                _npcTankWaitStartSec = float.NegativeInfinity;
+                if (inArena || (isUnboundedArena && _arrivedAtStaging))
+                {
+                    _arrivedAtNode = true;
+                    _lastReachedAnchorPos = ctx.PlayerPosition;
+                    return HoldForCombat(in ctx);
+                }
+
+                ApplyCombatState(active: true, suspendAutoTarget: false);
+                SetState(DutyFlowState.CombatHold);
+                return IssueMoveWithWatchdog(
+                    in ctx,
+                    engagePos,
+                    Math.Clamp(node.ToleranceYalms * StopDistanceFactor, 0.35f, 3.8f),
+                    requestSprint: false,
+                    bypassNavmesh: node.BypassNavmesh);
+            }
+
+            // 由 NPC 坦克领跑且尚未接战：先以挂起自动选敌/关战斗态停在场地入口内安全候战点，避免远程/治疗/近战直冲 Boss 中心脸开怪。
+            if (npcTankLeads && !_npcTankWaitTimedOut)
+            {
+                EnsureNodeEntryRecorded(in ctx);
+                var stagingPos = ComputeBossStagingPosition(in ctx, node, profile);
+                var stagingTolerance = isUnboundedArena
+                    ? Math.Clamp(node.ToleranceYalms, 1.0f, 2.5f)
+                    : Math.Clamp(node.ToleranceYalms, 0.5f, 1.5f);
+                var alreadyCloserInside = inArena
+                    && HorizontalDistanceSquared(ctx.PlayerPosition, engagePos) <= HorizontalDistanceSquared(stagingPos, engagePos);
+                var atStaging = _arrivedAtStaging
+                    || IsWithin(ctx.PlayerPosition, stagingPos, stagingTolerance)
+                    || alreadyCloserInside;
+
+                if (!atStaging)
+                {
+                    ApplyCombatState(active: false, suspendAutoTarget: true);
+                    SetState(DutyFlowState.RunningNode);
+                    var distSq = HorizontalDistanceSquared(ctx.PlayerPosition, stagingPos);
+                    var stopDist = Math.Clamp(stagingTolerance * StopDistanceFactor, 0.35f, 1.5f);
+                    return IssueMoveWithWatchdog(
+                        in ctx,
+                        stagingPos,
+                        stopDist,
+                        requestSprint: distSq >= SprintRequestDistanceYalms * SprintRequestDistanceYalms,
+                        bypassNavmesh: node.BypassNavmesh);
+                }
+
+                _arrivedAtStaging = true;
+                _lastReachedAnchorPos = ctx.PlayerPosition;
+                _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+
+                if (node.WaitForParty && !ArePartyMembersWithin(in ctx, node.PartyGatherDistanceYalms))
+                {
+                    if (float.IsNegativeInfinity(_waitStartSec))
+                        _waitStartSec = ctx.NowSec;
+
+                    ApplyCombatState(active: false, suspendAutoTarget: true);
+                    SetState(DutyFlowState.WaitingTransition);
+                    if (PauseWaitTimerIfLoadingOrCutscene(in ctx))
+                        return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+
+                    if ((ctx.NowSec - _waitStartSec) < node.WaitTimeoutSec)
+                        return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+                }
+
+                if (float.IsNegativeInfinity(_npcTankWaitStartSec))
+                    _npcTankWaitStartSec = ctx.NowSec;
+
+                ApplyCombatState(active: false, suspendAutoTarget: true);
+                SetState(DutyFlowState.WaitingTransition);
+                if (PauseWaitTimerIfLoadingOrCutscene(in ctx))
+                    return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+
+                if ((ctx.NowSec - _npcTankWaitStartSec) < NpcTankEngageWaitTimeoutSec)
+                    return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+
+                _npcTankWaitTimedOut = true;
+                _npcTankWaitStartSec = float.NegativeInfinity;
+            }
+
             if (!IsWithin(ctx.PlayerPosition, engagePos, node.ToleranceYalms))
             {
                 ApplyCombatState(active: true, suspendAutoTarget: false);
@@ -3174,7 +3274,11 @@ public sealed class DutyFlowEngine
         if (ctx.IsBetweenAreas || ctx.IsCutscene)
         {
             if (!float.IsNegativeInfinity(_lastPauseTickSec))
-                Shift(ref _waitStartSec, MathF.Max(0f, ctx.NowSec - _lastPauseTickSec));
+            {
+                var pauseDelta = MathF.Max(0f, ctx.NowSec - _lastPauseTickSec);
+                Shift(ref _waitStartSec, pauseDelta);
+                Shift(ref _npcTankWaitStartSec, pauseDelta);
+            }
             _lastPauseTickSec = ctx.NowSec;
             _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
             return true;
@@ -3230,10 +3334,13 @@ public sealed class DutyFlowEngine
     {
         _waypointIndex = 0;
         _arrivedAtNode = false;
+        _arrivedAtStaging = false;
         _bossEngaged = false;
         _observedBossDataId = 0u;
         _bossGoneSinceSec = float.NegativeInfinity;
         _engageWaitStartSec = float.NegativeInfinity;
+        _npcTankWaitStartSec = float.NegativeInfinity;
+        _npcTankWaitTimedOut = false;
         _healerWaitStartSec = float.NegativeInfinity;
         _isWaitingForHealer = false;
         _wasPullCombatActive = false;
@@ -3301,6 +3408,7 @@ public sealed class DutyFlowEngine
 
         Shift(ref _bossGoneSinceSec, delta);
         Shift(ref _engageWaitStartSec, delta);
+        Shift(ref _npcTankWaitStartSec, delta);
         Shift(ref _healerWaitStartSec, delta);
         Shift(ref _combatClearSinceSec, delta);
         Shift(ref _moveBusyStartSec, delta);
@@ -3360,6 +3468,8 @@ public sealed class DutyFlowEngine
             return (DutyFlowWaitPhase.BossGather, Elapsed(_waitStartSec, nowSec), node.WaitTimeoutSec);
         if (!float.IsNegativeInfinity(_engageWaitStartSec) && node.Kind == DutyFlowNodeKind.BossArena)
             return (DutyFlowWaitPhase.BossEngage, Elapsed(_engageWaitStartSec, nowSec), BossEngageTimeoutSec);
+        if (!float.IsNegativeInfinity(_npcTankWaitStartSec) && node.Kind == DutyFlowNodeKind.BossArena)
+            return (DutyFlowWaitPhase.BossEngage, Elapsed(_npcTankWaitStartSec, nowSec), NpcTankEngageWaitTimeoutSec);
         if (!float.IsNegativeInfinity(_healerWaitStartSec))
             return (DutyFlowWaitPhase.HealerWait, Elapsed(_healerWaitStartSec, nowSec), HealerWaitTimeoutSec);
         if (!float.IsNegativeInfinity(_engageWaitStartSec))
@@ -3947,6 +4057,63 @@ public sealed class DutyFlowEngine
             insetYalms,
             edgeEpsilonYalms: 0f,
             maxHeightDeltaYalms: MaxArrivalHeightDeltaYalms);
+
+    private Vector3 ComputeBossStagingPosition(in DutyFlowContext ctx, DutyFlowNode node, DutyFlowRoleProfile profile)
+    {
+        var engagePos = node.Position.ToVector3();
+        var origin = _hasNodeEntryPos && _nodeEntryTerritoryId == ctx.TerritoryId
+            ? _nodeEntryPos
+            : ctx.PlayerPosition;
+        var dx = origin.X - engagePos.X;
+        var dz = origin.Z - engagePos.Z;
+        var horizLen = MathF.Sqrt((dx * dx) + (dz * dz));
+        if (horizLen < 0.001f)
+            return engagePos;
+
+        var dirX = dx / horizLen;
+        var dirZ = dz / horizLen;
+        var roleDist = profile.EngageDistanceYalms > 0f ? profile.EngageDistanceYalms : MaxUnboundedBossStagingDistanceYalms;
+
+        var bounds = node.ArenaBounds;
+        float stagingDist;
+        if (bounds is not null && bounds.Shape != DutyArenaShape.Unbounded)
+        {
+            var boundaryDist = DutyFlowGeometry.ComputeDistanceToArenaBoundaryXZ(bounds, engagePos, dirX, dirZ);
+            if (boundaryDist <= 0f)
+                return engagePos;
+
+            var maxInsideDist = MathF.Max(0f, boundaryDist - BossArenaStagingInsetYalms);
+            stagingDist = MathF.Min(roleDist, maxInsideDist);
+        }
+        else
+        {
+            stagingDist = MathF.Max(node.ToleranceYalms, MathF.Min(roleDist, MaxUnboundedBossStagingDistanceYalms));
+        }
+
+        return new Vector3(
+            engagePos.X + (dirX * stagingDist),
+            engagePos.Y,
+            engagePos.Z + (dirZ * stagingDist));
+    }
+
+    private static bool TryGetNpcTank(in DutyFlowContext ctx, out DutyFlowActor npcTank)
+    {
+        var span = ctx.PartyActors.Span;
+        for (var i = 0; i < span.Length; i++)
+        {
+            ref readonly var m = ref span[i];
+            if (m.GameObjectId == ctx.PlayerGameObjectId || m.IsDead)
+                continue;
+            if (m.IsNpcBuddy && m.Role == DutyFlowRoleCategory.Tank)
+            {
+                npcTank = m;
+                return true;
+            }
+        }
+
+        npcTank = default;
+        return false;
+    }
 
     private static bool TryGetHealer(in DutyFlowContext ctx, out DutyFlowActor healer, bool excludeSelf = false)
     {

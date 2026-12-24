@@ -130,13 +130,15 @@
       "bossKey": "d121treno_catoblepas",
       "primaryBossDataId": 18497,
       "arenaBounds": {
-        "shape": "Circle",
+        "shape": "Rect",
         "center": {
           "x": 84,
           "y": 48,
           "z": 370
         },
-        "radius": 19.5
+        "halfWidth": 19.5,
+        "halfDepth": 19.5,
+        "rotationRad": 0
       },
       "waitForParty": true,
       "partyGatherDistanceYalms": 18
