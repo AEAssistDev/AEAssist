@@ -31,6 +31,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
     private Vector3? _desiredDirection;
     private Vector3? _desiredDestination;
     private float _arrivalToleranceYalms = 0.3f;
+    private int _stopLagRemainingFrames;
     private bool _flightActive;
     private bool _flightOwnsJumpingFlag;
     private Vector3 _flightStartPos;
@@ -47,7 +48,10 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _world.SetMovementIntegrator(Step, ResetMovementState);
     }
 
-    /// <summary>挂接模拟条件服务，供跳板抛物线飞行自动同步 <see cref="MockCondition.IsJumping"/>。</summary>
+    /// <summary>模拟真机 <c>RMIWalk</c> 停步惯性帧数（默认 0，100% 兼容既有即时停步测试；&gt;0 时调用 Stop 或到达后需再经历指定帧数才将 IsMoving 归零）。</summary>
+    public int StopLagFrames { get; set; }
+
+    /// <summary>挂接模拟条件服务，供跳板抛物线飞行自动同步 <see cref="MockCondition.IsJumping61"/>。</summary>
     public void AttachCondition(MockCondition? condition) => _condition = condition;
 
     /// <summary>注册在模拟世界每次推进时间步时触发的附加回调（如刷新延迟生效的副本动作）。</summary>
@@ -104,6 +108,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _desiredDestination = null;
         _desiredDirection = Vector3.Normalize(flat);
         _overrideActive = true;
+        _stopLagRemainingFrames = 0;
     }
 
     public void MoveTowards(Vector3 worldDestination, float arrivalToleranceYalms = 0.3f)
@@ -127,6 +132,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _desiredDirection = Vector3.Normalize(delta);
         _arrivalToleranceYalms = tol;
         _overrideActive = true;
+        _stopLagRemainingFrames = 0;
     }
 
     public void SetFacing(float radians)
@@ -144,7 +150,18 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _desiredDirection = null;
         _desiredDestination = null;
         if (wasActive && !_world.IsSourceLost && _world.Player.IsMoving)
-            _world.SetPlayer(_world.Player with { IsMoving = false });
+        {
+            var lagFrames = Math.Max(0, StopLagFrames);
+            if (lagFrames <= 0)
+            {
+                _stopLagRemainingFrames = 0;
+                _world.SetPlayer(_world.Player with { IsMoving = false });
+            }
+            else
+            {
+                _stopLagRemainingFrames = lagFrames;
+            }
+        }
     }
 
     public bool TryJump()
@@ -216,7 +233,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
 
         if (_condition is not null)
         {
-            _condition.IsJumping = true;
+            _condition.IsJumping61 = true;
             _flightOwnsJumpingFlag = true;
         }
 
@@ -229,7 +246,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _flightElapsedMs = 0L;
         _flightDurationMs = 0L;
         if (_flightOwnsJumpingFlag && _condition is not null)
-            _condition.IsJumping = false;
+            _condition.IsJumping61 = false;
         _flightOwnsJumpingFlag = false;
         _world.SetPlayer(_world.Player with { PositionYalms = dest3D, IsMoving = false });
     }
@@ -244,16 +261,28 @@ public sealed class MockMemApiMovement : IMemApiMovement
             _advanceCallbacks[index](deltaMs);
 
         if (_world.IsSourceLost || _world.Player.IsDead)
+        {
+            _stopLagRemainingFrames = 0;
             return;
+        }
 
         if (_flightActive)
         {
+            _stopLagRemainingFrames = 0;
             StepJumpPadFlight(deltaMs);
             return;
         }
 
         if (!_overrideActive)
+        {
+            if (_stopLagRemainingFrames > 0)
+            {
+                _stopLagRemainingFrames--;
+                if (_stopLagRemainingFrames == 0 && _world.Player.IsMoving)
+                    _world.SetPlayer(_world.Player with { IsMoving = false });
+            }
             return;
+        }
 
         if (IsManualMovementActive())
             return;
@@ -276,7 +305,18 @@ public sealed class MockMemApiMovement : IMemApiMovement
                 _desiredDirection = null;
                 _desiredDestination = null;
                 if (player.IsMoving)
-                    _world.SetPlayer(player with { IsMoving = false });
+                {
+                    var lagFrames = Math.Max(0, StopLagFrames);
+                    if (lagFrames <= 0)
+                    {
+                        _stopLagRemainingFrames = 0;
+                        _world.SetPlayer(player with { IsMoving = false });
+                    }
+                    else
+                    {
+                        _stopLagRemainingFrames = lagFrames;
+                    }
+                }
                 return;
             }
 
@@ -285,28 +325,41 @@ public sealed class MockMemApiMovement : IMemApiMovement
             var nextPos = new Vector3(pos.X + dir.X * step, dest.Y, pos.Z + dir.Z * step);
             var remaining = Vector2.Distance(new Vector2(nextPos.X, nextPos.Z), new Vector2(dest.X, dest.Z));
             var arrived = remaining <= _arrivalToleranceYalms;
+            var keepMovingAfterArrive = false;
             if (arrived)
             {
                 _overrideActive = false;
                 _desiredDirection = null;
                 _desiredDestination = null;
+                var lagFrames = Math.Max(0, StopLagFrames);
+                if (lagFrames > 0)
+                {
+                    _stopLagRemainingFrames = lagFrames;
+                    keepMovingAfterArrive = true;
+                }
+                else
+                {
+                    _stopLagRemainingFrames = 0;
+                }
             }
             else
             {
                 _desiredDirection = dir;
+                _stopLagRemainingFrames = 0;
             }
 
             _world.SetPlayer(player with
             {
                 PositionYalms = nextPos,
                 FacingRadians = NormalizeAngle(MathF.Atan2(dir.X, dir.Z)),
-                IsMoving = !arrived
+                IsMoving = !arrived || keepMovingAfterArrive
             });
             return;
         }
 
         if (_desiredDirection is { } moveDir)
         {
+            _stopLagRemainingFrames = 0;
             var nextPos = new Vector3(pos.X + moveDir.X * maxStep, pos.Y, pos.Z + moveDir.Z * maxStep);
             _world.SetPlayer(player with
             {
@@ -332,7 +385,7 @@ public sealed class MockMemApiMovement : IMemApiMovement
             nextPos = _flightEndPos;
             _flightActive = false;
             if (_flightOwnsJumpingFlag && _condition is not null)
-                _condition.IsJumping = false;
+                _condition.IsJumping61 = false;
             _flightOwnsJumpingFlag = false;
         }
         else
@@ -361,11 +414,12 @@ public sealed class MockMemApiMovement : IMemApiMovement
         _overrideActive = false;
         _desiredDirection = null;
         _desiredDestination = null;
+        _stopLagRemainingFrames = 0;
         _flightActive = false;
         _flightElapsedMs = 0L;
         _flightDurationMs = 0L;
         if (_flightOwnsJumpingFlag && _condition is not null)
-            _condition.IsJumping = false;
+            _condition.IsJumping61 = false;
         _flightOwnsJumpingFlag = false;
         MidFlightOverrideAttemptCount = 0;
         JumpCount = 0;

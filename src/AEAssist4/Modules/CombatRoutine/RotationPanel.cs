@@ -53,6 +53,7 @@ internal sealed partial class RotationPanel
     private readonly IRotationUiService? _uiService;
     private readonly IClock? _clock;
     private readonly RuntimePathLayout? _pathLayout;
+    private readonly StudioToolsService? _studioTools;
     private UiToastState _recapCopyToast;
     private IReadOnlyList<TimelineOptionDefinition>? _cachedTimelineOptions;
     private string[] _cachedOptionControlIds = [];
@@ -67,6 +68,7 @@ internal sealed partial class RotationPanel
     private JobId? _acrPreferenceJob;
 
     private static readonly JobId[] AcrPreferenceJobs = [.. JobCatalog.All.Select(static job => job.Job)];
+    private static readonly JobId[] BaseClassPreferenceJobs = [.. Enum.GetValues<JobId>().Where(JobBaseClassFacts.IsBaseClass)];
 
     public RotationPanel(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IBindingDispatcher bindingDispatcher, Configuration configuration,
@@ -74,7 +76,8 @@ internal sealed partial class RotationPanel
         AcrRepositoryService? repositoryService = null, IRotationUiService? uiService = null,
         IClock? clock = null, RuntimePathLayout? pathLayout = null,
         TimelineRepositoryService? timelineRepositoryService = null,
-        ILocalization? localization = null)
+        ILocalization? localization = null,
+        StudioToolsService? studioTools = null)
     {
         _combatRoutine = combatRoutine;
         _rotationManager = rotationManager;
@@ -88,6 +91,7 @@ internal sealed partial class RotationPanel
         _uiService = uiService;
         _clock = clock;
         _pathLayout = pathLayout;
+        _studioTools = studioTools;
         _reloadFolderName = configuration.CombatRoutine.LastReloadFolder;
         _drawDutyModeOptions = DrawDutyModeOptions;
         _drawCurrentPartyPositionOptions = DrawCurrentPartyPositionOptions;
@@ -444,13 +448,16 @@ internal sealed partial class RotationPanel
             ? _rotationManager.GetRememberedRotationKey(currentJob)
             : null;
         bool IsAvailable(LoadedRotation rotation) => job is { } currentJob
-            && RotationManager.SupportsJob(rotation, currentJob) && !rotation.Rotation.Faulted;
+            && _rotationManager.IsCompatible(rotation, currentJob) && !rotation.Rotation.Faulted;
 
         var current = snapshot.CurrentRotation;
         var currentIsRemembered = rememberedKey is not null
             && current is not null
             && IsAvailable(current)
             && string.Equals(current.Key, rememberedKey, StringComparison.OrdinalIgnoreCase);
+        var rememberedIsAvailable = rememberedKey is not null
+            && snapshot.LoadedRotations.Any(rotation => IsAvailable(rotation)
+                && string.Equals(rotation.Key, rememberedKey, StringComparison.OrdinalIgnoreCase));
         var rememberedMark = App.Loc("combat.rotation_remembered_mark"); // 已记住
         var preview = current is not null && IsAvailable(current)
             ? current.DisplayName : App.Loc("combat.none"); // 无
@@ -483,13 +490,25 @@ internal sealed partial class RotationPanel
         });
 
         // 有手选记录但当前不是记录项：说明正在用回退循环，同时告诉玩家原选择没有被覆盖。
-        if (rememberedKey is not null && !currentIsRemembered)
+        if (rememberedKey is not null && !currentIsRemembered && !rememberedIsAvailable)
         {
             UiLayout.Spacer();
             if (current is not null && IsAvailable(current))
                 StatusBadge.Warning(App.Loc("combat.rotation_remembered_fallback", current.DisplayName)); // 记住的 ACR 暂不可用，已先用「{0}」；原选择已保留
             else
                 StatusBadge.Warning(App.Loc("combat.rotation_remembered_unavailable")); // 记住的 ACR 暂不可用，原选择已保留
+        }
+
+        // 基础职业可以展示并记住对应特职的 ACR，但实际战斗仍要求装备该特职。
+        if (current is not null && job.HasValue
+            && JobBaseClassFacts.IsBaseClass(job.Value)
+            && !current.SupportedJobs.Contains(job.Value)
+            && current.SupportedJobs.Contains(JobBaseClassFacts.Resolve(job.Value)))
+        {
+            UiLayout.Spacer();
+            StatusBadge.Warning(App.Loc(
+                "combat.rotation_base_class_requires_job",
+                JobLocalization.GetDisplayName(JobBaseClassFacts.Resolve(job.Value)))); // 当前为基础职业，使用{0}时才会执行此 ACR
         }
     }
 
@@ -506,9 +525,10 @@ internal sealed partial class RotationPanel
     private void DrawAcrPreferenceCard()
     {
         var currentJob = ResolveCurrentJob();
-        var selectedJob = _acrPreferenceJob is { } picked && Array.IndexOf(AcrPreferenceJobs, picked) >= 0
+        var selectedJob = _acrPreferenceJob is { } picked
+            && (Array.IndexOf(AcrPreferenceJobs, picked) >= 0 || _rotationManager.HasExplicitBaseClassRotation(picked))
             ? picked
-            : currentJob;
+            : currentJob is { } actualJob ? _rotationManager.GetPreferenceJob(actualJob) : (JobId?)null;
         if (selectedJob is not { } job)
         {
             UiText.Disabled(App.Loc("combat.acr_preference_no_job")); // 未检测到当前职业
@@ -519,6 +539,14 @@ internal sealed partial class RotationPanel
             UiSelect.Combo($"{App.Loc("combat.acr_preference_job")}##combat-acr-preference-job", JobLocalization.GetDisplayName(job), () => // 配置职业
             {
                 foreach (var option in AcrPreferenceJobs)
+                    DrawOption(option);
+                foreach (var option in BaseClassPreferenceJobs)
+                {
+                    if (_rotationManager.HasExplicitBaseClassRotation(option))
+                        DrawOption(option);
+                }
+
+                void DrawOption(JobId option)
                 {
                     if (UiSelect.Selectable($"{JobLocalization.GetDisplayName(option)}##acr-pref-job-{option}", option == job))
                         _acrPreferenceJob = option;
@@ -554,7 +582,9 @@ internal sealed partial class RotationPanel
         var selectedRotation = key is null
             ? null
             : snapshot.LoadedRotations.FirstOrDefault(rotation =>
-                RotationManager.SupportsJob(rotation, job)
+                _rotationManager.IsCompatible(rotation, job)
+                && !rotation.Rotation.Faulted
+                && RotationManager.SupportsContent(rotation.ContentKind, context)
                 && string.Equals(rotation.Key, key, StringComparison.OrdinalIgnoreCase));
         var preview = selectedRotation?.DisplayName
             ?? (key is not null
@@ -568,7 +598,7 @@ internal sealed partial class RotationPanel
                 UiLayout.Divider();
                 foreach (var rotation in snapshot.LoadedRotations)
                 {
-                    if (!RotationManager.SupportsJob(rotation, job)
+                    if (!_rotationManager.IsCompatible(rotation, job)
                         || rotation.Rotation.Faulted
                         || !RotationManager.SupportsContent(rotation.ContentKind, context))
                         continue;
@@ -667,7 +697,17 @@ internal sealed partial class RotationPanel
         UiToast.DrawSameLine(ref _recapCopyToast, nowMs);
 
         if (!string.IsNullOrWhiteSpace(_studioLaunchError))
+        {
             StatusBadge.Warning(_studioLaunchError);
+            if (_studioTools is not null && _studioTools.Snapshot.State is StudioToolsState.NotInstalled or StudioToolsState.Failed or StudioToolsState.UpdateAvailable)
+            {
+                UiLayout.SameLine(() =>
+                {
+                    if (ScaledButton.Draw(App.Loc("config.tools_install_btn"))) // 下载编辑器工具
+                        _studioTools.StartInstallOrUpdate();
+                });
+            }
+        }
 
         if (!string.IsNullOrWhiteSpace(status.LastDiagnostic))
         {
@@ -825,9 +865,10 @@ internal sealed partial class RotationPanel
         var skillsDir = !string.IsNullOrEmpty(_pathLayout?.TimelineSkillsDirectory)
             ? _pathLayout.TimelineSkillsDirectory
             : App.TimelineSkillsDirectory;
-        var cliDll = string.IsNullOrWhiteSpace(skillsDir)
-            ? string.Empty
-            : Path.Combine(skillsDir, "cli", "AEAssist4.Timeline.Validator.dll");
+        var cliDll = _studioTools?.ResolveTimelineStudioDllPath()
+            ?? (string.IsNullOrWhiteSpace(skillsDir)
+                ? string.Empty
+                : Path.Combine(skillsDir, "cli", "AEAssist4.Timeline.Validator.dll"));
         var openBat = string.IsNullOrWhiteSpace(skillsDir)
             ? string.Empty
             : Path.Combine(skillsDir, "open-studio.bat");
@@ -840,13 +881,17 @@ internal sealed partial class RotationPanel
             ProcessStartInfo startInfo;
             if (!string.IsNullOrEmpty(cliDll) && File.Exists(cliDll))
             {
-                startInfo = new ProcessStartInfo
+                var launchCmd = DotnetHostResolver.ResolveLaunchCommand(cliDll);
+                if (!launchCmd.Found)
                 {
-                    FileName = "dotnet",
-                    WorkingDirectory = skillsDir,
-                    UseShellExecute = true,
-                };
-                startInfo.ArgumentList.Add(cliDll);
+                    _studioLaunchError = App.Loc("combat.timeline_studio_launch_failed", launchCmd.ErrorMessage ?? "No .NET runtime found"); // 启动时间轴编辑器失败：{0}
+                    CoreLogger.Warning($"Timeline Studio runtime not found: {launchCmd.ErrorMessage}");
+                    return;
+                }
+
+                startInfo = DotnetHostResolver.CreateProcessStartInfo(
+                    launchCmd,
+                    Path.GetDirectoryName(cliDll) ?? skillsDir);
                 startInfo.ArgumentList.Add("studio");
             }
             else if (!string.IsNullOrEmpty(openBat) && File.Exists(openBat))
@@ -860,16 +905,21 @@ internal sealed partial class RotationPanel
             }
             else
             {
-                _studioLaunchError = App.Loc("combat.timeline_studio_missing", skillsDir); // 未找到时间轴编辑器（目录：{0}）
-                CoreLogger.Warning($"Timeline Studio CLI not found under '{skillsDir}'.");
+                _studioLaunchError = App.Loc("combat.timeline_studio_missing", _pathLayout?.ToolsDirectory ?? skillsDir); // 未找到时间轴编辑器，请在设置页点击「下载编辑器工具」或检查：{0}
+                CoreLogger.Warning($"Timeline Studio CLI not found under '{_pathLayout?.ToolsDirectory ?? skillsDir}'.");
                 return;
             }
 
-            var acrDir = _rotationManager.AcrRootDirectory;
+            var userAcrDir = _rotationManager.AcrRootDirectory;
+            var bundledAcrDir = _rotationManager.BundledAcrRootDirectory;
+            var bundledTimelinesDir = _pathLayout?.BundledTimelinesDirectory;
+
             AppendTimelineStudioArguments(
                 startInfo.ArgumentList,
                 timelinesDir,
-                !string.IsNullOrWhiteSpace(acrDir) && Directory.Exists(acrDir) ? acrDir : null,
+                bundledTimelinesDir,
+                !string.IsNullOrWhiteSpace(userAcrDir) && Directory.Exists(userAcrDir) ? userAcrDir : null,
+                !string.IsNullOrWhiteSpace(bundledAcrDir) && Directory.Exists(bundledAcrDir) ? bundledAcrDir : null,
                 !string.IsNullOrWhiteSpace(encounterPath) && File.Exists(encounterPath) ? encounterPath : null,
                 !string.IsNullOrWhiteSpace(jobPath) && File.Exists(jobPath) ? jobPath : null,
                 CurrentUiLanguage);
@@ -883,11 +933,23 @@ internal sealed partial class RotationPanel
         }
     }
 
-    // 纯函数：拼装传给 Timeline Studio CLI 的命令行参数（含当前宿主语言 `--lang`），供无头单元测试直接验证。
+    // 纯函数：拼装传给 Timeline Studio CLI 的命令行参数（兼容单目录签名）。
     internal static void AppendTimelineStudioArguments(
         IList<string> args,
         string? timelinesDir,
         string? acrDir,
+        string? encounterPath,
+        string? jobPath,
+        string? uiLanguage)
+        => AppendTimelineStudioArguments(args, timelinesDir, bundledTimelinesDir: null, acrDir, bundledAcrDir: null, encounterPath, jobPath, uiLanguage);
+
+    // 纯函数：拼装传给 Timeline Studio CLI 的双根目录命令行参数（含当前宿主语言 `--lang`），供无头单元测试直接验证。
+    internal static void AppendTimelineStudioArguments(
+        IList<string> args,
+        string? timelinesDir,
+        string? bundledTimelinesDir,
+        string? acrDir,
+        string? bundledAcrDir,
         string? encounterPath,
         string? jobPath,
         string? uiLanguage)
@@ -901,10 +963,22 @@ internal sealed partial class RotationPanel
             args.Add(timelinesDir);
         }
 
+        if (!string.IsNullOrWhiteSpace(bundledTimelinesDir))
+        {
+            args.Add("--bundled-timelines-dir");
+            args.Add(bundledTimelinesDir);
+        }
+
         if (!string.IsNullOrWhiteSpace(acrDir))
         {
             args.Add("--acr-dir");
             args.Add(acrDir);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bundledAcrDir))
+        {
+            args.Add("--bundled-acr-dir");
+            args.Add(bundledAcrDir);
         }
 
         if (!string.IsNullOrWhiteSpace(encounterPath))

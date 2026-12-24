@@ -40,6 +40,10 @@ public interface ICombatRoutineService
     void SetPreferredPartyPosition(JobId job, PartyPosition? position) { }
     /// <summary>当前生效的禁咏唱/临时停手状态 id；无停手状态时为 null（供用户面轻量查询，避免构造全量 Snapshot）。</summary>
     uint? NoCastingStatusId => null;
+    /// <summary>当前是否处于外部系统（如副本流程交互/返回/等待阶段）请求的动作抑制期。</summary>
+    bool IsExternalCombatSuppressed => false;
+    /// <summary>由外部系统（如副本流程端口）显式挂起或恢复战斗循环动作输出，不覆盖用户启停开关。</summary>
+    void SetExternalCombatSuppressed(bool suppressed) { }
     /// <summary>最近一帧是否处于 PVP 区域（供浮层轻量查询，避免构造全量 Snapshot）。</summary>
     bool IsPvpArea => false;
     /// <summary>供主窗口概览页每帧读取的零堆分配状态摘要。</summary>

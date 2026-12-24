@@ -68,6 +68,9 @@ public readonly struct DutyFlowValidationOptions
 /// <summary>纯 JSON 副本流程文档严格校验器。</summary>
 public static class DutyFlowValidator
 {
+    /// <summary>节点到达容差下限（不低于运动仲裁最大到达死区，避免停步死区大于节点容差造成永久死锁）。</summary>
+    public const float MinNodeToleranceYalms = 0.45f;
+
     private const float SuspectFloorDeltaYalms = 5f;
     private const float LargeElevationStepYalms = 15f;
     private const float SteepModerateElevationStepYalms = 25f;
@@ -166,8 +169,8 @@ public static class DutyFlowValidator
                     nonZeroElevationFound = true;
             }
 
-            if (!float.IsFinite(node.ToleranceYalms) || node.ToleranceYalms <= 0f)
-                issues.Add(Error("DF_INVALID_TOLERANCE", node.Id, "ToleranceYalms must be finite and greater than zero."));
+            if (!float.IsFinite(node.ToleranceYalms) || node.ToleranceYalms < MinNodeToleranceYalms)
+                issues.Add(Error("DF_INVALID_TOLERANCE", node.Id, $"ToleranceYalms must be finite and at least {MinNodeToleranceYalms:F2} yalms."));
 
             ValidateNodeSpecificFields(node, ref totalCoords, ref nonZeroElevationFound, zeroEps, issues);
         }
@@ -331,7 +334,7 @@ public static class DutyFlowValidator
                 if (prev2 is { Position.IsFinite: true }
                     && (string.IsNullOrWhiteSpace(prev2.NextNodeId) || string.Equals(prev2.NextNodeId, prev.Id, StringComparison.Ordinal))
                     && !IsWarpNode(prev2) && !prevIsWarp && !nodeIsWarp
-                    && prev.Kind != DutyFlowNodeKind.Interactable)
+                    && prev.Kind is not (DutyFlowNodeKind.Interactable or DutyFlowNodeKind.BossArena))
                 {
                     var acSq = DutyFlowVector3.HorizontalDistanceSquared(prev2.Position, node.Position);
                     var abSq = DutyFlowVector3.HorizontalDistanceSquared(prev2.Position, prev.Position);
@@ -455,6 +458,12 @@ public static class DutyFlowValidator
             }
         }
 
+        if (!float.IsFinite(node.DirectMoveDurationSec) || node.DirectMoveDurationSec < 0f)
+            issues.Add(Error("DF_INVALID_DIRECT_MOVE_DURATION", node.Id, "DirectMoveDurationSec must be finite and non-negative."));
+
+        if (!float.IsFinite(node.PostCombatWaveGraceSec) || node.PostCombatWaveGraceSec < 0f)
+            issues.Add(Error("DF_INVALID_WAVE_GRACE", node.Id, "PostCombatWaveGraceSec must be finite and non-negative."));
+
         switch (node.Kind)
         {
             case DutyFlowNodeKind.PullAnchor:
@@ -469,6 +478,8 @@ public static class DutyFlowValidator
                     issues.Add(Error("DF_INVALID_SEARCH_RADIUS", node.Id, "SearchRadiusYalms must be finite and positive."));
                 if (!float.IsFinite(node.InteractTimeoutSec) || node.InteractTimeoutSec <= 0f)
                     issues.Add(Error("DF_INVALID_INTERACT_TIMEOUT", node.Id, "InteractTimeoutSec must be finite and positive."));
+                if (node.Optional && (!float.IsFinite(node.MissingSkipTimeoutSec) || node.MissingSkipTimeoutSec <= 0f))
+                    issues.Add(Error("DF_INVALID_SKIP_TIMEOUT", node.Id, "MissingSkipTimeoutSec must be finite and positive when Optional is true."));
                 break;
 
             case DutyFlowNodeKind.BossArena:
@@ -492,6 +503,15 @@ public static class DutyFlowValidator
                     issues.Add(Error("DF_INVALID_WAIT_TIMEOUT", node.Id, "WaitTimeoutSec must be finite and positive."));
                 if (!float.IsFinite(node.WaitThreshold) || node.WaitThreshold < 0f)
                     issues.Add(Error("DF_INVALID_WAIT_THRESHOLD", node.Id, "WaitThreshold must be finite and non-negative."));
+                break;
+
+            case DutyFlowNodeKind.Script:
+                if (string.IsNullOrWhiteSpace(node.ScriptKey))
+                    issues.Add(Error("DF_SCRIPT_KEY_EMPTY", node.Id, "Script node requires a non-empty ScriptKey."));
+                if (string.IsNullOrWhiteSpace(node.ScriptStep))
+                    issues.Add(Error("DF_SCRIPT_STEP_EMPTY", node.Id, "Script node requires a non-empty ScriptStep."));
+                if (!float.IsFinite(node.ScriptTimeoutSec) || node.ScriptTimeoutSec <= 0f)
+                    issues.Add(Error("DF_INVALID_SCRIPT_TIMEOUT", node.Id, "ScriptTimeoutSec must be finite and positive."));
                 break;
 
             default:

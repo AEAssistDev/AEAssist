@@ -125,7 +125,9 @@ public readonly record struct DutyFlowMoveRequest(
     bool RequestSprint,
     bool ShouldJump,
     Vector2 DeflectDirectionXZ,
-    bool ShouldReplan)
+    bool ShouldReplan,
+    bool BypassNavmesh = false,
+    Vector2 DirectMoveDirectionXZ = default)
 {
     /// <summary>空请求（不请求宏观移动）。</summary>
     public static DutyFlowMoveRequest None { get; } = new(
@@ -135,7 +137,9 @@ public readonly record struct DutyFlowMoveRequest(
         RequestSprint: false,
         ShouldJump: false,
         DeflectDirectionXZ: Vector2.Zero,
-        ShouldReplan: false);
+        ShouldReplan: false,
+        BypassNavmesh: false,
+        DirectMoveDirectionXZ: Vector2.Zero);
 }
 
 /// <summary>单局副本流程状态机唯一状态枚举。</summary>
@@ -200,7 +204,32 @@ public enum DutyFlowFailureReason : byte
     ForcedAbort = 10,
 
     /// <summary>请求的跳转节点下标非法。</summary>
-    InvalidNodeIndex = 11
+    InvalidNodeIndex = 11,
+
+    /// <summary>脚本步骤执行失败、超时或抛出异常。</summary>
+    ScriptFailed = 12,
+
+    /// <summary>脚本解析器缺失或无法装载指定脚本。</summary>
+    ScriptUnavailable = 13
+}
+
+/// <summary>宏观寻路当前阻塞或受限的语义来源。</summary>
+public enum MacroNavigationBlockKind : byte
+{
+    /// <summary>无阻塞，宏观寻路正常驱动中。</summary>
+    None = 0,
+
+    /// <summary>被外部更高优先级控制权合法抢占（手动输入、机制避险、战斗走位、读条保护等）。</summary>
+    ExternalPreemption = 1,
+
+    /// <summary>Navex 正在异步规划路径（属于宏观寻路自身工作，不得暂停或重置看门狗）。</summary>
+    NavexPlanning = 2,
+
+    /// <summary>Navex 路径规划失败或超时。</summary>
+    NavexFailed = 3,
+
+    /// <summary>Navex 到达吸附或回拉后的最近可达点，但尚未进入节点容差（短停）。</summary>
+    NavexPartialArrived = 4
 }
 
 /// <summary>单帧副本流程被动推进输入上下文（零墙钟依赖）。</summary>
@@ -269,8 +298,20 @@ public readonly struct DutyFlowContext
     /// <summary>本地玩家当前选中的目标 64 位 GameObjectId（0 表示无目标）。</summary>
     public ulong CurrentTargetGameObjectId { get; init; }
 
-    /// <summary>当前宏观移动是否被外部更高优先级控制权（手动移动、机制避险、战斗走位、读条保持或寻路规划中）暂停。</summary>
+    /// <summary>当前宏观移动是否被外部更高优先级控制权暂停（向后兼容旧宿主；优先使用 <see cref="MacroBlockKind"/>）。</summary>
     public bool IsMovementBlockedExternally { get; init; }
+
+    /// <summary>宏观寻路阻塞或受限的语义分类（默认 <see cref="MacroNavigationBlockKind.None"/>）。</summary>
+    public MacroNavigationBlockKind MacroBlockKind { get; init; }
+
+    /// <summary>宏观寻路是否已到达吸附或回拉后的最近可达点但尚未进入节点容差。</summary>
+    public bool IsMacroNavArrivedShort { get; init; }
+
+    /// <summary>宏观寻路针对当前目标连续失败的次数。</summary>
+    public int MacroNavConsecutiveFailures { get; init; }
+
+    /// <summary>上一帧宏观寻路是否实际驱动了角色移动。</summary>
+    public bool WasMacroMovingLastFrame { get; init; }
 }
 
 /// <summary>战斗保持或首领场地阶段的战斗站位锚点快照（纯值类型）。</summary>
@@ -322,7 +363,10 @@ public enum DutyFlowCapabilities : byte
     ConfirmYesNo = 1,
 
     /// <summary>可以使用返回。</summary>
-    UseReturn = 2
+    UseReturn = 2,
+
+    /// <summary>可以执行自定义流程脚本节点。</summary>
+    RunScripts = 4
 }
 
 /// <summary>宿主解耦端口接口：除移动外的游戏动作均经此端口执行并显式回报三态结果；移动只通过 <see cref="DutyFlowStepResult.MoveRequest"/> 声明。</summary>
