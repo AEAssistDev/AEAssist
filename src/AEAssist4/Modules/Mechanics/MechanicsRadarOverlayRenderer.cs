@@ -6,6 +6,7 @@ using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
@@ -23,6 +24,7 @@ namespace AEAssist4.Mechanics;
 [Service(typeof(IUiOverlayRenderer))]
 public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
 {
+    private const string NorthLabel = "N";
     private const uint RadarWindowFadeId = 0x4D43_5244u; // "MCRD"
     private const float DefaultWindowSizeLogical = 280f;
     private const float MinWindowSizeLogical = 180f;
@@ -211,15 +213,19 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
         using var clip = new ClipRectScope(drawList, transform.CanvasMin, transform.CanvasMax);
         using var channels = DrawListChannelsScope.Split(drawList, 5, 0);
 
-        // Layer 0: arena boundary / multi-island decks & optional SIPP corridor cells.
+        // Layer 0: arena boundary / multi-island decks, subtle tactical grid rings & optional SIPP corridor cells.
         channels.SetCurrentChannel(0);
+        var scale = transform.DpiScale;
         var hasIslands = snapshot.IslandCount > 0;
-        var bgCol = ImGui.ColorConvertFloat4ToU32(hasIslands
+        var baseBg = hasIslands
             ? new Vector4(0.03f, 0.04f, 0.07f, 0.94f)
-            : new Vector4(0.06f, 0.08f, 0.11f, 0.90f));
-        drawList.AddRectFilled(transform.CanvasMin, transform.CanvasMax, bgCol, 6f * transform.DpiScale);
+            : new Vector4(0.06f, 0.08f, 0.11f, 0.90f);
+        var bgCol = ImGui.ColorConvertFloat4ToU32(baseBg with { W = UiGlass.SurfaceAlpha(baseBg.W, UiGlass.CardSurfaceAlpha) });
+        var canvasRounding = 6f * scale;
+        drawList.AddRectFilled(transform.CanvasMin, transform.CanvasMax, bgCol, canvasRounding);
 
         var borderCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandBorder);
+        var arenaOutlineCol = ImGui.ColorConvertFloat4ToU32(UiColors.Mix(UiColors.IslandBorder, UiColors.Info, 0.25f) with { W = 0.85f });
         if (hasIslands)
         {
             var deckFillCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.11f, 0.14f, 0.21f, 0.92f));
@@ -230,14 +236,35 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             {
                 ref readonly var island = ref snapshot.Islands[i];
                 var fill = island.IsWalkableNow ? deckFillCol : collapsedFillCol;
-                var stroke = island.IsWalkableNow ? borderCol : collapsedBorderCol;
+                var stroke = island.IsWalkableNow ? arenaOutlineCol : collapsedBorderCol;
                 DrawRadarBoundsDeck(drawList, in transform, island.Bounds, fill, stroke);
             }
         }
         else if (!snapshot.Arena.IsUnbounded)
         {
-            DrawRadarBoundsOutline(drawList, in transform, snapshot.Arena, borderCol);
+            var arenaFillCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.11f, 0.14f, 0.20f, 0.36f));
+            DrawRadarBoundsDeck(drawList, in transform, snapshot.Arena, arenaFillCol, arenaOutlineCol);
         }
+
+        // 极淡战术十字准线与 5y / 10y 同心距离参考环（随 CameraUp 模式同步旋转）。
+        var gridCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandText with { W = 0.08f });
+        var worldCenter = transform.WorldCenter;
+        var centerScreen = transform.WorldToScreen(worldCenter);
+        var axisExtent = 10f;
+        drawList.AddLine(
+            transform.WorldToScreen(worldCenter + new Vector2(-axisExtent, 0f)),
+            transform.WorldToScreen(worldCenter + new Vector2(axisExtent, 0f)),
+            gridCol,
+            1f);
+        drawList.AddLine(
+            transform.WorldToScreen(worldCenter + new Vector2(0f, -axisExtent)),
+            transform.WorldToScreen(worldCenter + new Vector2(0f, axisExtent)),
+            gridCol,
+            1f);
+        drawList.AddCircle(centerScreen, 5f * transform.PixelsPerYalm, gridCol, 32, 1f);
+        drawList.AddCircle(centerScreen, 10f * transform.PixelsPerYalm, gridCol, 48, 1f);
+
+        drawList.AddRect(transform.CanvasMin, transform.CanvasMax, borderCol, canvasRounding, ImDrawFlags.None, 1f);
 
         if (debug?.ShowCorridorCells == true && snapshot.SippCorridorCount > 0)
         {
@@ -389,7 +416,11 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             }
 
             if (drewWalkOrJump)
+            {
+                var haloCol = (lineCol & 0x00FFFFFFu) | 0x48000000u;
+                drawList.AddCircleFilled(prev, 7.2f * transform.DpiScale, haloCol, 16);
                 drawList.AddCircleFilled(prev, 4.2f * transform.DpiScale, lineCol, 12);
+            }
         }
 
         if (snapshot.HasSippWait && debug?.ShowSippPath == true)
@@ -414,14 +445,18 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
 
         // Layer 3: entities & self.
         channels.SetCurrentChannel(3);
+        var contrastBgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.03f, 0.04f, 0.07f, 0.88f));
         for (var i = 0; i < snapshot.EntityCount; i++)
         {
             ref readonly var ent = ref snapshot.Entities[i];
             var p = transform.WorldToScreen(ent.PositionXZ);
             if (ent.IsSelf)
             {
-                var selfCol = ImGui.ColorConvertFloat4ToU32(UiColors.Highlight);
-                drawList.AddCircleFilled(p, 4.5f * transform.DpiScale, selfCol, 12);
+                var selfRingCol = ImGui.ColorConvertFloat4ToU32(UiColors.Highlight);
+                var selfCoreCol = ImGui.ColorConvertFloat4ToU32(UiColors.TextOnAccent);
+                drawList.AddCircleFilled(p, 6.2f * scale, contrastBgCol, 16);
+                drawList.AddCircleFilled(p, 4.6f * scale, selfRingCol, 16);
+                drawList.AddCircleFilled(p, 2.2f * scale, selfCoreCol, 10);
             }
             else if (ent.IsBoss)
             {
@@ -429,17 +464,20 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
                 {
                     var bossCol = ImGui.ColorConvertFloat4ToU32(UiColors.Warning);
                     drawList.AddCircle(p, MathF.Max(4f, ent.HitboxRadius * transform.PixelsPerYalm), bossCol, 24, 1.8f);
+                    drawList.AddCircleFilled(p, 2.5f * scale, ImGui.ColorConvertFloat4ToU32(UiColors.Warning with { W = 0.65f }), 8);
                 }
             }
             else if (ent.IsParty)
             {
                 var allyCol = ImGui.ColorConvertFloat4ToU32(UiColors.Info);
-                drawList.AddCircleFilled(p, 3.2f * transform.DpiScale, allyCol, 10);
+                drawList.AddCircleFilled(p, 4.2f * scale, contrastBgCol, 10);
+                drawList.AddCircleFilled(p, 3.2f * scale, allyCol, 10);
             }
         }
 
-        // Layer 4: in-place DutyAction top-center pill badge & optional compact hazard labels (zero-allocation).
+        // Layer 4: compass rose badge, in-place DutyAction top-center pill badge & optional compact hazard labels (zero-allocation).
         channels.SetCurrentChannel(4);
+        DrawRadarCompassBadge(drawList, in transform);
         if (hasInPlaceDutyBadge)
             DrawRadarInPlaceDutyBadge(drawList, in transform, snapshot, in inPlaceDutySeg, in tags);
 
@@ -476,6 +514,41 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             }
         }
         return found;
+    }
+
+    private static void DrawRadarCompassBadge(ImDrawListPtr drawList, in RadarCanvasTransform transform)
+    {
+        var scale = transform.DpiScale;
+        var radius = 14f * scale;
+        var margin = 8f * scale;
+        var center = new Vector2(transform.CanvasMax.X - margin - radius, transform.CanvasMin.Y + margin + radius);
+        if (center.X - radius < transform.CanvasMin.X + 4f * scale)
+            return;
+
+        var origin = transform.WorldToScreen(transform.WorldCenter);
+        var northPt = transform.WorldToScreen(transform.WorldCenter + new Vector2(0f, -1f));
+        var northVec = northPt - origin;
+        var len = northVec.Length();
+        var dir = len > 1e-4f ? northVec / len : new Vector2(0f, -1f);
+        var right = new Vector2(-dir.Y, dir.X);
+
+        var bgCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandSurface with { W = 0.78f });
+        var borderCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandBorder with { W = 0.90f });
+        var ptrCol = ImGui.ColorConvertFloat4ToU32(UiColors.Accent());
+        var textCol = ImGui.GetColorU32(UiColors.IslandText);
+
+        drawList.AddCircleFilled(center, radius, bgCol, 24);
+        drawList.AddCircle(center, radius, borderCol, 24, 1f);
+
+        var tip = center + dir * (radius - 2.5f * scale);
+        var baseL = center + dir * (radius - 6.5f * scale) - right * (3.0f * scale);
+        var baseR = center + dir * (radius - 6.5f * scale) + right * (3.0f * scale);
+        drawList.AddTriangleFilled(tip, baseL, baseR, ptrCol);
+
+        var tiny = UiFont.TinySize;
+        var labelSize = UiFont.Measure(NorthLabel, tiny);
+        var labelPos = center - dir * (2.0f * scale) - labelSize * 0.5f;
+        UiFont.Draw(drawList, labelPos, textCol, NorthLabel, tiny);
     }
 
     private static void DrawRadarBoundsOutline(ImDrawListPtr drawList, in RadarCanvasTransform transform, ArenaBounds bounds, uint borderCol)
