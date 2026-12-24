@@ -68,6 +68,9 @@ public readonly struct DutyFlowValidationOptions
 /// <summary>纯 JSON 副本流程文档严格校验器。</summary>
 public static class DutyFlowValidator
 {
+    /// <summary>节点到达容差下限（不低于运动仲裁最大到达死区，避免停步死区大于节点容差造成永久死锁）。</summary>
+    public const float MinNodeToleranceYalms = 0.45f;
+
     private const float SuspectFloorDeltaYalms = 5f;
     private const float LargeElevationStepYalms = 15f;
     private const float SteepModerateElevationStepYalms = 25f;
@@ -166,8 +169,8 @@ public static class DutyFlowValidator
                     nonZeroElevationFound = true;
             }
 
-            if (!float.IsFinite(node.ToleranceYalms) || node.ToleranceYalms <= 0f)
-                issues.Add(Error("DF_INVALID_TOLERANCE", node.Id, "ToleranceYalms must be finite and greater than zero."));
+            if (!float.IsFinite(node.ToleranceYalms) || node.ToleranceYalms < MinNodeToleranceYalms)
+                issues.Add(Error("DF_INVALID_TOLERANCE", node.Id, $"ToleranceYalms must be finite and at least {MinNodeToleranceYalms:F2} yalms."));
 
             ValidateNodeSpecificFields(node, ref totalCoords, ref nonZeroElevationFound, zeroEps, issues);
         }

@@ -124,6 +124,25 @@ try {
         $logDir = [System.IO.Path]::GetFullPath($logDirArg)
     } else {
         $rawCandidates = [System.Collections.Generic.List[string]]::new()
+        if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
+            foreach ($launcherName in @("XIVLauncherCN", "XIVLauncher")) {
+                $cfgFile = Join-Path $env:APPDATA "$launcherName\pluginConfigs\AEAssist4.json"
+                if ([System.IO.File]::Exists($cfgFile)) {
+                    try {
+                        $cfgObj = Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                        $overrideProp = $cfgObj.PSObject.Properties["DataRootOverride"]
+                        if ($null -ne $overrideProp -and -not [string]::IsNullOrWhiteSpace([string]$overrideProp.Value)) {
+                            $overrideRoot = ([string]$overrideProp.Value).Trim()
+                            if ([System.IO.Path]::IsPathRooted($overrideRoot)) {
+                                $rawCandidates.Add([System.IO.Path]::GetFullPath((Join-Path $overrideRoot "Log")))
+                            }
+                        }
+                    } catch {
+                    }
+                }
+                $rawCandidates.Add([System.IO.Path]::GetFullPath((Join-Path $env:APPDATA "$launcherName\pluginConfigs\AEAssist4\Log")))
+            }
+        }
         foreach ($rel in @("..\Log", "Log", "..\..\Log\AEAssist4")) {
             $rawCandidates.Add([System.IO.Path]::GetFullPath((Join-Path $scriptDir $rel)))
         }

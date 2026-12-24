@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -45,6 +46,7 @@ internal sealed class DutyFlowModule : IModule
     private readonly ILocalization? _localization;
     private readonly RuntimePathLayout? _pathLayout;
     private readonly IMemApiNavigation? _navigation;
+    private readonly StudioToolsService? _studioTools;
 
     private readonly string[] _tabLabels = new string[2];
     private readonly Card _coreCard;
@@ -93,7 +95,8 @@ internal sealed class DutyFlowModule : IModule
         DutyFlowStudioLauncher? studioLauncher = null,
         ILocalization? localization = null,
         RuntimePathLayout? pathLayout = null,
-        IMemApiNavigation? navigation = null)
+        IMemApiNavigation? navigation = null,
+        StudioToolsService? studioTools = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -111,6 +114,7 @@ internal sealed class DutyFlowModule : IModule
         _localization = localization;
         _pathLayout = pathLayout;
         _navigation = navigation;
+        _studioTools = studioTools;
 
         _coreCard = new Card { Id = "dutyflow_core_card", ContentsAction = DrawCoreCardContent };
         _planCard = new Card { Id = "dutyflow_plan_card", ContentsAction = DrawPlanCardContent };
@@ -209,10 +213,12 @@ internal sealed class DutyFlowModule : IModule
         StatusBadge.Draw(stateLabel, stateColor);
 
         var studioLabel = App.Loc("dutyflow.open_studio"); // 打开流程编辑器
+        var openDirLabel = App.Loc("dutyflow.open_flows_dir"); // 打开流程目录
         var refreshLabel = App.Loc("dutyflow.refresh_flows"); // 刷新流程
         var studioW = IslandButton.Measure(studioLabel, IslandButtonKind.Bordered).X;
+        var openDirW = IslandButton.Measure(openDirLabel, IslandButtonKind.Bordered).X;
         var refreshW = IslandButton.Measure(refreshLabel, IslandButtonKind.Bordered).X;
-        var buttonsW = studioW + style.ItemSpacing.X + refreshW;
+        var buttonsW = studioW + style.ItemSpacing.X + openDirW + style.ItemSpacing.X + refreshW;
         var availRight = ImGui.GetContentRegionAvail().X;
         var canSameLine = availRight >= buttonsW + style.ItemSpacing.X;
         if (canSameLine)
@@ -227,8 +233,22 @@ internal sealed class DutyFlowModule : IModule
             LaunchStudio(runPlan);
 
         UiLayout.SameLine();
+        if (IslandButton.Draw("##df-open-flows-dir", openDirLabel, IslandButtonKind.Bordered, accent))
+            OpenFlowsDirectory();
+
+        UiLayout.SameLine();
         if (IslandButton.Draw("##df-refresh-flows", refreshLabel, IslandButtonKind.Bordered, accent))
             _availableFlows = _service.GetAvailableFlows(forceReload: true);
+
+        if (!string.IsNullOrEmpty(_studioLaunchError))
+        {
+            UiBanner.Warning(_studioLaunchError);
+            if (_studioTools is not null && _studioTools.Snapshot.State is StudioToolsState.NotInstalled or StudioToolsState.Failed or StudioToolsState.UpdateAvailable)
+            {
+                if (ScaledButton.Draw(App.Loc("config.tools_install_btn"))) // 下载编辑器工具
+                    _studioTools.StartInstallOrUpdate();
+            }
+        }
 
         UiLayout.Divider();
 
@@ -993,10 +1013,35 @@ internal sealed class DutyFlowModule : IModule
 
         var lang = _localization?.CurrentLanguage ?? _configuration.UiLanguage ?? "zh-CN";
         var logsDir = !string.IsNullOrWhiteSpace(_pathLayout?.LogDirectory) ? _pathLayout.LogDirectory : App.LogDirectory;
-        var res = _studioLauncher.Launch(_service.ResolveDutiesDirectoryPath(), logsDir, lang, openDuty);
+        var (bundledDutiesDir, userDutiesDir) = _service.ResolveDutiesDirectories();
+        var acrDir = _pathLayout?.BundledAcrRootDirectory ?? _pathLayout?.AcrRootDirectory;
+        var userAcrDir = _pathLayout?.BundledAcrRootDirectory is not null ? _pathLayout.AcrRootDirectory : null;
+        var res = _studioLauncher.Launch(bundledDutiesDir, userDutiesDir, logsDir, acrDir, lang, openDuty, userAcrDir);
         _studioLaunchError = res.Succeeded
             ? null
             : App.Loc("dutyflow.studio_launch_failed", res.ErrorMessage); // 打开流程编辑器失败：{0}
+    }
+
+    private void OpenFlowsDirectory()
+    {
+        var flowsDir = _service.ResolveFlowsDirectoryPath();
+        if (string.IsNullOrWhiteSpace(flowsDir))
+            return;
+
+        try
+        {
+            Directory.CreateDirectory(flowsDir);
+            using var _ = Process.Start(new ProcessStartInfo
+            {
+                FileName = flowsDir,
+                UseShellExecute = true,
+            });
+            _studioLaunchError = null;
+        }
+        catch (Exception ex)
+        {
+            _studioLaunchError = ex.Message;
+        }
     }
 
     private string BuildDiagnosticText(in DutyCycleDebugSnapshot snap, DutyFlowDocumentMeta? meta)

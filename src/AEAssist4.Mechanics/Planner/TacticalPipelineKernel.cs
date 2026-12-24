@@ -32,6 +32,13 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         _clock = computeClock ?? StopwatchComputeClock.Shared;
     }
 
+    /// <summary>清空内核持有的安全目标、应急逃生目标与多段前瞻迟滞缓存（供空闲/纪元失效复位）。</summary>
+    public void ResetHysteresis()
+    {
+        _solver.ResetHysteresis();
+        ClearFutureHysteresis(fromIndex: 0);
+    }
+
     /// <inheritdoc />
     public void Solve(TacticalInputSlot input, CommittedTrajectoryPlan output, ref SolveCancellationToken cancel)
     {
@@ -44,9 +51,30 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
             return;
         }
 
+        var startSec = input.HasExplicitSolveOrigin ? input.SolveOriginTimeSec : input.NowSec;
+
+        // M-05: 静止/热病/冻结/加速度炸弹保护窗内强制输出急停轨迹，绝不产生逃逸位移。
+        if (input.StillnessWindow.IsEnforcedAt(input.NowSec, in input.LatencyBudget)
+            || input.StillnessWindow.IsEnforcedAt(startSec, in input.LatencyBudget))
+        {
+            EmitStillnessStopPlan(input, output, startSec);
+            return;
+        }
+
+        // M-03: 消费外部显式承诺提示，使同步核与异步核共享唯一权威目标承诺源。
+        if (input.HasCommittedTarget || input.HasCommittedEmergencyTarget)
+        {
+            _solver.ApplyExternalCommitment(
+                input.HasCommittedTarget,
+                input.CommittedTargetXZ,
+                input.CommittedTargetTimestampSec,
+                input.HasCommittedEmergencyTarget,
+                input.CommittedEmergencyTargetXZ,
+                input.CommittedEmergencyTimestampSec);
+        }
+
         var player = input.ToSolverPlayerState(useExtrapolatedPosition: true);
         var hazards = input.Hazards.AsSpan(0, Math.Clamp(input.HazardCount, 0, TacticalInputSlot.MaxHazards));
-        var startSec = input.HasExplicitSolveOrigin ? input.SolveOriginTimeSec : input.NowSec;
 
         // 严格 0 ns / 0 B 旁路：单岛、无交互物、无状态条件危险且目标无岛屿/状态约束时直接走原微层管线。
         var hasStateConditionedHazards = false;
@@ -306,6 +334,58 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         output.CommitAtSec = startSec;
         output.SolvedAtSec = input.NowSec;
         output.IsValid = segCount > 0;
+    }
+
+    private static void EmitStillnessStopPlan(TacticalInputSlot input, CommittedTrajectoryPlan output, float startSec)
+    {
+        var effectiveMode = input.StillnessWindow.Mode != AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.None
+            ? input.StillnessWindow.Mode
+            : AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.Pyretic;
+        var suppressActions = effectiveMode != AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.NoMovement;
+        var flags = TacticalSpecialModeFlags.Stillness | TacticalSpecialModeFlags.HoldCasts;
+        if (effectiveMode == AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.Pyretic)
+            flags |= TacticalSpecialModeFlags.Pyretic;
+        else if (effectiveMode == AEAssist4.CombatRoutine.Contracts.WorldSpecialMode.Freezing)
+            flags |= TacticalSpecialModeFlags.DeepFreeze;
+        if (suppressActions)
+            flags |= TacticalSpecialModeFlags.SuppressActions | TacticalSpecialModeFlags.StopAutoAttack;
+
+        var holdPos = input.SelfPositionXZ;
+        var stopUntil = MathF.Max(startSec + 0.5f, input.StillnessWindow.ScheduledEndSec + LatencyBudgetModel.StillnessReleaseFallbackSec);
+        output.Tier = SolveTier.L0Stay;
+        output.NeedsMove = false;
+        output.PlanNeedsMove = false;
+        output.MovePermittedNow = false;
+        output.Regime = AEAssist4.CombatRoutine.Contracts.CasterMovementRegime.TurretHold;
+        output.TimeUntilMandatoryMoveSec = float.PositiveInfinity;
+        output.SlackToDeadlineSec = float.PositiveInfinity;
+        output.EarliestThreatSec = float.PositiveInfinity;
+        output.UrgencyTier = GuideUrgencyTier.None;
+        output.Urgency01 = 0f;
+        output.TargetPointXZ = holdPos;
+        output.NextWaypointXZ = holdPos;
+        output.MustInterruptCast = input.IsCasting && suppressActions;
+        output.SpecialModeFlags = flags;
+        output.StillnessWindow = input.StillnessWindow;
+        output.ForbiddenArcCount = Math.Clamp(input.ForbiddenArcCount, 0, CommittedTrajectoryPlan.MaxForbiddenArcs);
+        if (output.ForbiddenArcCount > 0)
+            Array.Copy(input.ForbiddenArcs, output.ForbiddenArcs, output.ForbiddenArcCount);
+        output.Segments[0] = new TrajectorySegment
+        {
+            StartXZ = holdPos,
+            EndXZ = holdPos,
+            ArriveAtSec = startSec,
+            DepartAtSec = stopUntil,
+            MoveMode = TrajectoryMoveMode.Stop,
+            StageIndex = 0,
+            DeadlineSec = float.PositiveInfinity,
+            SlackSec = float.PositiveInfinity,
+            Flags = TrajectorySegmentFlags.IsTerminalOfStage
+        };
+        output.SegmentCount = 1;
+        output.CommitAtSec = startSec;
+        output.SolvedAtSec = input.NowSec;
+        output.IsValid = true;
     }
 
     private static int EmitWorkspaceSegments(

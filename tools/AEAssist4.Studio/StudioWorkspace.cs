@@ -30,7 +30,8 @@ public sealed class StudioWorkspace
 
         RepoRoot = DiscoverRepoRoot();
         ScriptsDirectory = ResolveDutiesDirectory(options.ScriptsDirectory, RepoRoot);
-        OverridesDirectory = ResolveOverridesDirectory(options.OverridesDirectory, RepoRoot);
+        UserDutiesDirectory = ResolveUserDutiesDirectory(options.UserDutiesDirectory, ScriptsDirectory);
+        OverridesDirectory = ResolveOverridesDirectory(options.OverridesDirectory, UserDutiesDirectory, RepoRoot);
         CacheDirectory = ResolveCacheDirectory(options.CacheDirectory);
         CombatLogsDirectory = ResolveCombatLogsDirectory(options.CombatLogsDirectory, RepoRoot);
         CoreAssemblyDirectory = string.IsNullOrWhiteSpace(options.CoreAssemblyDirectory)
@@ -43,8 +44,14 @@ public sealed class StudioWorkspace
     /// <summary>探测到的仓库根目录。</summary>
     public string RepoRoot { get; }
 
-    /// <summary>生效的纯数据 <c>data/duties</c>（或运行目录 <c>Duties</c>）根目录。</summary>
+    /// <summary>生效的纯数据 <c>data/duties</c>（或只读运行目录 <c>Duties</c>）根目录。</summary>
     public string ScriptsDirectory { get; }
+
+    /// <summary>可选的用户可写 Duties 目录（与 <see cref="ScriptsDirectory"/> 相同时为 null）。</summary>
+    public string? UserDutiesDirectory { get; }
+
+    /// <summary>流程文件保存目标根目录（优先用户目录，单目录开发模式回退 <see cref="ScriptsDirectory"/>）。</summary>
+    public string WritableDutiesDirectory => UserDutiesDirectory ?? ScriptsDirectory;
 
     /// <summary>生效的用户覆写根目录。</summary>
     public string OverridesDirectory { get; }
@@ -78,19 +85,47 @@ public sealed class StudioWorkspace
         }
     }
 
-    /// <summary>重新从磁盘读取 <c>data/duties/</c>（含 <c>manifest.json</c> 与 <c>flows/*.flow.json</c>）。</summary>
+    /// <summary>重新从磁盘读取只读基线与可选用户 Duties 目录（含 <c>manifest.json</c> 与 <c>flows/*.flow.json</c>）。</summary>
     public DutyDataCatalog ReloadIndex()
     {
         var dutyCat = new DutyDataCatalog();
-        if (Directory.Exists(ScriptsDirectory) && File.Exists(Path.Combine(ScriptsDirectory, "manifest.json")))
+        if (!string.IsNullOrWhiteSpace(UserDutiesDirectory))
+        {
+            dutyCat.LoadFromDirectories(ScriptsDirectory, UserDutiesDirectory);
+        }
+        else if (Directory.Exists(ScriptsDirectory) && File.Exists(Path.Combine(ScriptsDirectory, "manifest.json")))
+        {
             dutyCat.LoadFromDirectory(ScriptsDirectory);
+        }
 
         var flowCat = new DutyFlowCatalog();
-        var flowsDir = Path.Combine(ScriptsDirectory, "flows");
-        if (Directory.Exists(flowsDir))
-            flowCat.LoadFromDirectory(flowsDir);
+        var bundledFlowsDir = Path.Combine(ScriptsDirectory, "flows");
+        var userFlowsDir = !string.IsNullOrWhiteSpace(UserDutiesDirectory)
+            ? Path.Combine(UserDutiesDirectory, "flows")
+            : null;
+        if (userFlowsDir is not null)
+        {
+            flowCat.LoadFromDirectories(bundledFlowsDir, userFlowsDir);
+        }
+        else if (Directory.Exists(bundledFlowsDir))
+        {
+            flowCat.LoadFromDirectory(bundledFlowsDir);
+        }
 
         var (byKey, byTerritory) = LoadLocalizedNamesFromMetadata(ScriptsDirectory);
+        if (!string.IsNullOrWhiteSpace(UserDutiesDirectory))
+        {
+            var (userByKey, userByTerritory) = LoadLocalizedNamesFromMetadata(UserDutiesDirectory);
+            if (userByKey.Count > 0 || userByTerritory.Count > 0)
+            {
+                var mergedByKey = new Dictionary<string, IReadOnlyDictionary<string, string>>(byKey, StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in userByKey) mergedByKey[kv.Key] = kv.Value;
+                var mergedByTid = new Dictionary<uint, IReadOnlyDictionary<string, string>>(byTerritory);
+                foreach (var kv in userByTerritory) mergedByTid[kv.Key] = kv.Value;
+                byKey = mergedByKey;
+                byTerritory = mergedByTid;
+            }
+        }
 
         lock (_indexLock)
         {
@@ -231,10 +266,18 @@ public sealed class StudioWorkspace
         return false;
     }
 
-    /// <summary>尝试安全读取磁盘上的 <c>flows/&lt;territoryId&gt;.flow.json</c> UTF-8 原文。</summary>
+    /// <summary>尝试安全读取磁盘上的 <c>flows/&lt;territoryId&gt;.flow.json</c> UTF-8 原文（优先用户目录，回退只读基线）。</summary>
     public string? TryReadFlowSourceText(uint territoryId, out string fullPath, out string fileName)
     {
         fileName = $"{territoryId}.flow.json";
+        if (!string.IsNullOrWhiteSpace(UserDutiesDirectory)
+            && StudioPathGuard.TryResolveFlowFilePath(UserDutiesDirectory, territoryId, out var userPath, out _, out _)
+            && File.Exists(userPath))
+        {
+            fullPath = userPath;
+            return File.ReadAllText(userPath, Encoding.UTF8);
+        }
+
         if (!StudioPathGuard.TryResolveFlowFilePath(ScriptsDirectory, territoryId, out fullPath, out _, out _))
             return null;
 
@@ -395,10 +438,26 @@ public sealed class StudioWorkspace
         return Path.GetFullPath(Path.Combine(repoRoot, "data", "duties"));
     }
 
-    private static string ResolveOverridesDirectory(string? explicitDir, string repoRoot) =>
-        !string.IsNullOrWhiteSpace(explicitDir)
-            ? Path.GetFullPath(explicitDir)
-            : Path.GetFullPath(Path.Combine(repoRoot, "Config", "Mechanics", "Overrides"));
+    private static string? ResolveUserDutiesDirectory(string? explicitUserDir, string baselineDir)
+    {
+        if (string.IsNullOrWhiteSpace(explicitUserDir))
+            return null;
+
+        var fullUser = Path.TrimEndingDirectorySeparator(Path.GetFullPath(explicitUserDir));
+        var fullBaseline = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baselineDir));
+        return string.Equals(fullUser, fullBaseline, StringComparison.OrdinalIgnoreCase) ? null : fullUser;
+    }
+
+    private static string ResolveOverridesDirectory(string? explicitDir, string? userDutiesDir, string repoRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitDir))
+            return Path.GetFullPath(explicitDir);
+
+        if (!string.IsNullOrWhiteSpace(userDutiesDir))
+            return Path.GetFullPath(Path.Combine(userDutiesDir, "overrides"));
+
+        return Path.GetFullPath(Path.Combine(repoRoot, "Config", "Mechanics", "Overrides"));
+    }
 
     private static string ResolveCacheDirectory(string? explicitDir) =>
         !string.IsNullOrWhiteSpace(explicitDir)

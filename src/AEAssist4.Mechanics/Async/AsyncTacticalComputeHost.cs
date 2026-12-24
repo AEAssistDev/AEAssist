@@ -97,7 +97,7 @@ public sealed class AsyncTacticalComputeHost : ITacticalComputeExecutor
     /// <summary>是否存在在途 P0 关键求解。</summary>
     public bool IsP0InFlight => Volatile.Read(ref _p0InFlight) != 0;
 
-    /// <summary>惰性启动后台求解线程（幂等；已释放则忽略）。</summary>
+    /// <summary>惰性启动后台求解线程（幂等；已释放则忽略；快速重启复用原工作线程避免并发争用 SPSC 通道）。</summary>
     public void Start()
     {
         int state;
@@ -110,13 +110,23 @@ public sealed class AsyncTacticalComputeHost : ITacticalComputeExecutor
         while (Interlocked.CompareExchange(ref _workerState, Running, state) != state);
 
         if (state == Stopped)
-            new Thread(WorkerLoop) { IsBackground = true, Name = WorkerThreadName }.Start();
+        {
+            try
+            {
+                new Thread(WorkerLoop) { IsBackground = true, Name = WorkerThreadName }.Start();
+            }
+            catch
+            {
+                Interlocked.CompareExchange(ref _workerState, Stopped, Running);
+                throw;
+            }
+        }
     }
 
     /// <summary>确保后台求解线程已启动（<see cref="Start"/> 的语义别名）。</summary>
     public void EnsureStarted() => Start();
 
-    /// <summary>非阻塞请求停止后台线程并取消在途求解（允许之后再次调用 <see cref="Start"/>）。</summary>
+    /// <summary>非阻塞请求停止后台线程并取消在途求解（允许之后立即再次调用 <see cref="Start"/>）。</summary>
     public void Stop()
     {
         if (Interlocked.CompareExchange(ref _workerState, StopRequested, Running) != Running)
@@ -286,7 +296,7 @@ public sealed class AsyncTacticalComputeHost : ITacticalComputeExecutor
     private void ExecuteSingleSolve(TacticalInputSlot input)
     {
         var token = _cancellation.CreateToken(input.CancelGeneration);
-        if (input.Epoch != CurrentEpoch || token.IsCancellationRequested)
+        if (input.Epoch != CurrentEpoch || token.IsCancellationRequested || !IsRunning)
         {
             Interlocked.Increment(ref _preemptedSolveCount);
             return;
@@ -319,7 +329,7 @@ public sealed class AsyncTacticalComputeHost : ITacticalComputeExecutor
         }
 
         var elapsedUs = Math.Max(0L, _computeClock.ElapsedMicroseconds - startUs);
-        if (token.IsCancellationRequested || input.Epoch != CurrentEpoch || IsDisposed)
+        if (token.IsCancellationRequested || input.Epoch != CurrentEpoch || !IsRunning || IsDisposed)
         {
             output.WasPreempted = true;
             output.IsValid = false;

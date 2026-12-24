@@ -206,6 +206,14 @@ internal sealed class TargetSelectorModule : IModule
             }
             UiTooltip.ForLast(App.Loc("target_selector.exclude_training_dummies_hint")); // 排除训练假人说明
 
+            var allowUnengaged = settings.AllowUnengagedInDeepDungeon;
+            if (ConfigCheckbox.Draw(App.Loc("target_selector.deep_dungeon_unengaged"), ref allowUnengaged)) // 深层迷宫允许选择未进战敌人
+            {
+                settings.AllowUnengagedInDeepDungeon = allowUnengaged;
+                _changed = true;
+            }
+            UiTooltip.ForLast(App.Loc("target_selector.deep_dungeon_unengaged_hint")); // 已进战敌人优先及主动开怪提示
+
             UiLayout.Spacer();
             UiLayout.Divider();
             UiLayout.Spacer();
