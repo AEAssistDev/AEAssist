@@ -1,7 +1,19 @@
 {
   "ai.bc.overlay.controls_title": "基础职业控制",
   "ai.bc.overlay.hotkeys_title": "基础职业热键",
-  "ai.bc.debug.title": "基础职业调试",
+  "ai.bc.section.controls": "基础控制",
+  "ai.bc.auto_pull": "自动拉怪",
+  "ai.bc.auto_pull_short": "自动拉怪",
+  "ai.bc.auto_pull_hint": "关闭后脱战时不会主动用基础连击开怪。",
+  "ai.bc.auto_heal": "自动治疗",
+  "ai.bc.auto_heal_short": "自动治疗",
+  "ai.bc.auto_heal_hint": "开启时会对低血量队友使用治疗和驱散；关闭后只输出。",
+  "ai.bc.hotkey.reprisal": "雪仇",
+  "ai.bc.hotkey.rampart": "铁壁",
+  "ai.bc.hotkey.interrupt": "插言",
+  "ai.bc.hotkey.feint": "牵制（目标减伤）",
+  "ai.bc.hotkey.addle": "昏乱",
+  "ai.bc.hotkey.graze": "伤头",
   "ai.bc.changelog.1_0_0.title": "1.0.0",
-  "ai.bc.changelog.1_0_0.body": "新增九个基础职业的独立循环。"
+  "ai.bc.changelog.1_0_0.body": "新增九个基础职业的独立循环、自动拉怪/自动治疗开关与低等级防御热键。"
 }

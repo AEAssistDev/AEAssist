@@ -74,15 +74,17 @@ public sealed class CrossAcrPitfallInvariantsTests
         foreach (var folderPath in folders)
         {
             var folder = Path.GetFileName(folderPath);
-            var frozen = LoadFrozenRotation(folder, folder + ".dll", out _);
-            var ui = frozen.Ui;
-            Assert.NotNull(ui);
-            foreach (var hotkey in ui.Hotkeys)
+            foreach (var frozen in LoadFrozenRotations(folder, folder + ".dll"))
             {
-                if (hotkey.IconActionId == 0)
-                    continue;
-                var resolved = frozen.ActionCatalog.Entries.Any(e => e.CanonicalId == hotkey.IconActionId);
-                Assert.True(resolved, $"{folder} hotkey '{hotkey.Key}' icon action {hotkey.IconActionId} is not in its catalog.");
+                var ui = frozen.Ui;
+                Assert.NotNull(ui);
+                foreach (var hotkey in ui.Hotkeys)
+                {
+                    if (hotkey.IconActionId == 0)
+                        continue;
+                    var resolved = frozen.ActionCatalog.Entries.Any(e => e.CanonicalId == hotkey.IconActionId);
+                    Assert.True(resolved, $"{folder} hotkey '{hotkey.Key}' icon action {hotkey.IconActionId} is not in its catalog.");
+                }
             }
         }
     }
@@ -530,6 +532,19 @@ public sealed class CrossAcrPitfallInvariantsTests
         var frozen = package.CreateRotation(info.RotationId).Freeze();
         factStore = new RotationFactStore(frozen.Facts, new TimelineInterpreter());
         return frozen;
+    }
+
+    private static IReadOnlyList<FrozenRotation> LoadFrozenRotations(string folder, string dllName)
+    {
+        var dir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);
+        var assemblyPath = Path.Combine(dir, dllName);
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        return package.GetRotations()
+            .Select(info => package.CreateRotation(info.RotationId).Freeze())
+            .ToArray();
     }
 
     private static ActionStateSnapshot OnCooldown(ActionStateSnapshot state, long cooldownRemainingMs) =>

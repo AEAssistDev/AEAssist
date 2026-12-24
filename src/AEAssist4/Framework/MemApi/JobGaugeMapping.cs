@@ -4,8 +4,8 @@ using AEAssist4.Jobs;
 namespace AEAssist4.Framework.MemApi;
 
 // 当前职业量谱载荷构造器（纯函数，便于用假 IMemApiJobGauge 覆盖全部职业分支）。
-// 职业定义随宿主发布，按 `JobCatalog` 查表；没有定义或该职业本就没有量谱分区（基础职业、
-// 能工采集匠、青魔法师）时返回 false（不影响帧发布）。
+// 职业定义随宿主发布，按 `JobCatalog` 查表；基础职业按对应特职读取真实客户端量谱，
+// 没有定义或该职业本就没有量谱分区（能工采集匠、青魔法师）时返回 false（不影响帧发布）。
 internal static class JobGaugeMapping
 {
     // 载荷结构版本。加职业槽位不改已有槽位的结构语义，所以它固定为 1（理由见 JobGaugePayload 的说明）。
@@ -19,7 +19,8 @@ internal static class JobGaugeMapping
 
         try
         {
-            return JobCatalog.For(job) is { } definition && definition.Client.TryReadGauge(source, out payload);
+            var gaugeJob = JobBaseClassFacts.Resolve(job);
+            return JobCatalog.For(gaugeJob) is { } definition && definition.Client.TryReadGauge(source, out payload);
         }
         catch
         {

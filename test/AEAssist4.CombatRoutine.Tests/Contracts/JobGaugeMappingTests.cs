@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
@@ -73,12 +73,27 @@ public sealed class JobGaugeMappingTests
         Assert.Equal(expectedRemainingMs, payload.Sage?.AddersgallRemainingMs);
     }
 
-    // 没有量谱分区的职业一律报"没有量谱"：基础职业、能工采集匠、以及游戏侧就没有分区的青魔。
+    // 基础职业读取对应特职的真实量谱。
+    [Theory]
+    [InlineData(JobId.Gladiator, JobGaugeKind.Paladin)]
+    [InlineData(JobId.Pugilist, JobGaugeKind.Monk)]
+    [InlineData(JobId.Marauder, JobGaugeKind.Warrior)]
+    [InlineData(JobId.Lancer, JobGaugeKind.Dragoon)]
+    [InlineData(JobId.Archer, JobGaugeKind.Bard)]
+    [InlineData(JobId.Conjurer, JobGaugeKind.WhiteMage)]
+    [InlineData(JobId.Thaumaturge, JobGaugeKind.BlackMage)]
+    [InlineData(JobId.Arcanist, JobGaugeKind.Summoner)]
+    [InlineData(JobId.Rogue, JobGaugeKind.Ninja)]
+    public void BaseClassJobsReadTheirJobGauge(JobId job, JobGaugeKind kind)
+    {
+        Assert.True(JobGaugeMapping.TryBuild(job, new FakeJobGauge(), out var payload), job.ToString());
+        Assert.Equal(kind, payload.Kind);
+        Assert.Equal(1, FilledSlotCount(payload));
+    }
+
+    // 没有量谱分区的职业一律报"没有量谱"：能工采集匠、以及游戏侧就没有分区的青魔。
     [Theory]
     [InlineData(JobId.BlueMage)]
-    [InlineData(JobId.Gladiator)]
-    [InlineData(JobId.Arcanist)]
-    [InlineData(JobId.Rogue)]
     [InlineData(JobId.Carpenter)]
     [InlineData(JobId.Miner)]
     public void JobsWithoutAGaugePartitionReportNoGauge(JobId job)

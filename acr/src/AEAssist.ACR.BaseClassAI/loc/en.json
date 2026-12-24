@@ -1,7 +1,19 @@
 {
   "ai.bc.overlay.controls_title": "Base Class Controls",
   "ai.bc.overlay.hotkeys_title": "Base Class Hotkeys",
-  "ai.bc.debug.title": "Base Class Debug",
+  "ai.bc.section.controls": "Base Controls",
+  "ai.bc.auto_pull": "Auto Pull",
+  "ai.bc.auto_pull_short": "Auto Pull",
+  "ai.bc.auto_pull_hint": "When disabled, the rotation will not start combat while out of combat.",
+  "ai.bc.auto_heal": "Auto Heal",
+  "ai.bc.auto_heal_short": "Auto Heal",
+  "ai.bc.auto_heal_hint": "Heal and cleanse low-health party members; disable to deal damage only.",
+  "ai.bc.hotkey.reprisal": "Reprisal",
+  "ai.bc.hotkey.rampart": "Rampart",
+  "ai.bc.hotkey.interrupt": "Interject",
+  "ai.bc.hotkey.feint": "Feint",
+  "ai.bc.hotkey.addle": "Addle",
+  "ai.bc.hotkey.graze": "Head Graze",
   "ai.bc.changelog.1_0_0.title": "1.0.0",
-  "ai.bc.changelog.1_0_0.body": "Added dedicated rotations for all nine base classes."
+  "ai.bc.changelog.1_0_0.body": "Added dedicated rotations for all nine base classes, auto pull/heal toggles, and low-level defensive hotkeys."
 }

@@ -9,10 +9,10 @@
     <!-- 程序集名 = 包目录名：产物是 Output/<配置>/ACR/BaseClassAI/BaseClassAI.dll。 -->
     <AssemblyName>BaseClassAI</AssemblyName>
     <OutputPath>$(AcrOutputDir)BaseClassAI\</OutputPath>
-    <GenerateTimelineApiDocs>true</GenerateTimelineApiDocs>
+    <GenerateTimelineApiDocs>false</GenerateTimelineApiDocs>
   </PropertyGroup>
 
-  <!-- 宿主对象与职业事实不复制进包目录；九个特职包作为本包的私有依赖随包发布。 -->
+  <!-- 只引用宿主契约与职业事实；不依赖任何特职 ACR 包。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
     <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" Private="false" />
@@ -20,15 +20,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.PaladinAI\AEAssist.ACR.PaladinAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.MonkAI\AEAssist.ACR.MonkAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.WarriorAI\AEAssist.ACR.WarriorAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.DragoonAI\AEAssist.ACR.DragoonAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.WhiteMageAI\AEAssist.ACR.WhiteMageAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.BlackMageAI\AEAssist.ACR.BlackMageAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.SummonerAI\AEAssist.ACR.SummonerAI.csproj" />
-    <ProjectReference Include="..\AEAssist.ACR.NinjaAI\AEAssist.ACR.NinjaAI.csproj" />
   </ItemGroup>
 
   <ItemGroup>
