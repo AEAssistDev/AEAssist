@@ -105,6 +105,7 @@ public sealed class Pilgrimstraverse1285EncounterScript : EncounterModule, IEnco
         private const uint AidLiquefaction = 43531u;
         private const uint AidBitingWind = 43538u;
         private const uint SidBreakerOfWind = 4625u;
+        private const uint SidSixFulmsUnder = 567u;
 
         private static readonly Vector2[] Centers =
         [
@@ -123,6 +124,8 @@ public sealed class Pilgrimstraverse1285EncounterScript : EncounterModule, IEnco
         private bool _kbImminent;
         private float _kbStartSafeSec;
         private float _kbEndSec;
+        private float _sixFulmsExpireSec;
+        private ulong _trackedPlayerId;
 
         public QuicksandComponent(EncounterModule module) : base(module) { }
 
@@ -130,6 +133,23 @@ public sealed class Pilgrimstraverse1285EncounterScript : EncounterModule, IEnco
         {
             _active = false;
             _kbImminent = false;
+            _sixFulmsExpireSec = 0f;
+            _trackedPlayerId = 0UL;
+        }
+
+        public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+        {
+            if (status.StatusId != SidSixFulmsUnder)
+                return;
+
+            _trackedPlayerId = actor.EntityId;
+            _sixFulmsExpireSec = nowSec + MathF.Max(0f, status.RemainingSec - 1f);
+        }
+
+        public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+        {
+            if (status.StatusId == SidSixFulmsUnder && actor.EntityId == _trackedPlayerId)
+                _sixFulmsExpireSec = 0f;
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -163,8 +183,13 @@ public sealed class Pilgrimstraverse1285EncounterScript : EncounterModule, IEnco
             if (!_active)
                 return;
 
-            var playerHasBuff = world.HasStatus(world.Player.EntityId, SidBreakerOfWind);
-            if (_kbImminent && !playerHasBuff && world.NowSec >= _kbStartSafeSec)
+            var playerId = world.Player.EntityId;
+            var sinkExpiringSoon = playerId == _trackedPlayerId
+                && _sixFulmsExpireSec > 0f
+                && world.NowSec >= _sixFulmsExpireSec
+                && world.HasStatus(playerId, SidSixFulmsUnder);
+            var playerHasBuff = world.HasStatus(playerId, SidBreakerOfWind);
+            if (_kbImminent && !playerHasBuff && !sinkExpiringSoon && world.NowSec >= _kbStartSafeSec)
             {
                 // Guide player into the nearest quicksand patch to anchor against BitingWind knockback.
                 var bestIdx = 0;

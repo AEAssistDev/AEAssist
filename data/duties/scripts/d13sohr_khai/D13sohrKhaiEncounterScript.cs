@@ -22,7 +22,7 @@ public sealed class D13sohrKhaiEncounterScript : MultiBossEncounterScript
         RegisterBoss(new D131ChieftainMoglinModule(), [0x15FBu]);
         RegisterBoss(new D130KargasModule(), [0x160Eu]);
         RegisterBoss(new D132PoqhirajModule(), [0x155Cu]);
-        RegisterBoss(new D130BlizzardDragonModule(), [0x1612u]);
+        RegisterBoss(new D130BlizzardDragonModule(), [0x1612u, 0x1611u]);
         RegisterBoss(new D133HraesvelgrModule(), [0x3D17u]);
     }
 

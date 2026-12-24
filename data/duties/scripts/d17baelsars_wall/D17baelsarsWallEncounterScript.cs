@@ -184,6 +184,7 @@ public sealed class D17baelsarsWallEncounterScript : MultiBossEncounterScript
         private const uint AidCorrosion = 7372u;
         private const uint IconKnockback = 22u;
         private const uint IconFetters = 1u;
+        private const uint SidFetters = 3421u;
 
         public D173TheGriffinModule()
             : base(ArenaBoundsSpec.Circle(ArenaCenter, 19.1f))
@@ -260,7 +261,20 @@ public sealed class D17baelsarsWallEncounterScript : MultiBossEncounterScript
 
         private sealed class RestraintCollarComponent : EncounterComponent
         {
+            private ulong _chainTargetId;
+            private bool _chainsActive;
+            private bool _casting;
+            private float _hintEndSec;
+
             public RestraintCollarComponent(EncounterModule module) : base(module) { }
+
+            public override void Reset()
+            {
+                _chainTargetId = 0UL;
+                _chainsActive = false;
+                _casting = false;
+                _hintEndSec = 0f;
+            }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
@@ -268,8 +282,77 @@ public sealed class D17baelsarsWallEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(AidRestraintCollar);
             }
 
+            public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
+            {
+                if (iconId != IconFetters)
+                    return;
+
+                _chainTargetId = targetEntityId != 0UL ? targetEntityId : actor.EntityId;
+                _casting = true;
+                _hintEndSec = nowSec + 6f;
+            }
+
+            public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == AidRestraintCollar)
+                    _casting = false;
+            }
+
+            public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                if (status.StatusId != SidFetters)
+                    return;
+
+                if (_chainTargetId == 0UL || actor.EntityId == _chainTargetId)
+                {
+                    _chainTargetId = actor.EntityId;
+                    _chainsActive = true;
+                    _hintEndSec = nowSec + MathF.Max(1f, status.RemainingSec);
+                }
+            }
+
+            public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+            {
+                if (status.StatusId != SidFetters || actor.EntityId != _chainTargetId)
+                    return;
+
+                if (!_casting)
+                {
+                    _chainTargetId = 0UL;
+                    _chainsActive = false;
+                }
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_chainTargetId == 0UL)
+                    return;
+
+                var fettered = world.HasStatus(_chainTargetId, SidFetters);
+                if (fettered)
+                    _chainsActive = true;
+                else if (!_casting)
+                {
+                    _chainTargetId = 0UL;
+                    _chainsActive = false;
+                }
+            }
+
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
+                if (_chainTargetId != 0UL)
+                {
+                    sink.SubmitCombatHint(new CombatHintSpec
+                    {
+                        Kind = CombatHintKind.HealCheck,
+                        TargetEntityId = _chainTargetId,
+                        ActionOrStatusId = _chainsActive ? SidFetters : AidRestraintCollar,
+                        TriggerAtSec = _hintEndSec > world.NowSec ? _hintEndSec : world.NowSec + 2f,
+                        Severity = _chainsActive ? (byte)4 : (byte)3,
+                        HintCode = _chainsActive ? "destroy_fetters" : "fetters_incoming"
+                    });
+                }
+
                 for (var i = 0; i < world.Actors.Length; i++)
                 {
                     ref readonly var actor = ref world.Actors[i];

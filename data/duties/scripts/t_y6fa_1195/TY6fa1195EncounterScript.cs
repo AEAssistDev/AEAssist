@@ -340,6 +340,7 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
         private const uint AidBlightedBoltVisual = 36172u;
         private const uint AidBlightedBolt1 = 36173u;
         private const uint AidBlightedBolt2 = 36174u;
+        private const uint SidLevitate = 3974u;
 
         private bool _active;
         private bool _requireLevitate;
@@ -399,6 +400,20 @@ public sealed class TY6fa1195EncounterScript : EncounterModule, IEncounterScript
         {
             if (!_active)
                 return;
+
+            var playerLevitate = world.HasStatus(world.Player.EntityId, SidLevitate);
+            if (playerLevitate != _requireLevitate)
+            {
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = CombatHintKind.HealCheck,
+                    TargetEntityId = world.Player.EntityId,
+                    ActionOrStatusId = SidLevitate,
+                    TriggerAtSec = _endSec,
+                    Severity = 4,
+                    HintCode = _requireLevitate ? "need_levitate" : "stay_on_ground"
+                });
+            }
 
             var startSec = MathF.Max(world.NowSec, _endSec - 0.35f);
             uint tileId = 0x119580u;

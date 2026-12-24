@@ -1152,7 +1152,7 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
             ActivatePersistentComponent(new SpreadFromIconComponent(this, iconId: 139u, radiusYalms: 6f, durationSec: 5f, clearActionId: 31903u));
             // Prioritize ArcaneSphere (0x3DAC) to prevent AnnihilationEnrage.
             ActivatePersistentComponent(new AddsPriorityComponent(this, [0x3DACu], priority: 1, PriorityTargetKind.FocusAdd, "d064_arcane_sphere"));
-            ActivatePersistentComponent(new TetherComponent(this, 9u, TetherMechanicKind.Chains, distanceYalms: 20f));
+            ActivatePersistentComponent(new BurningChainsComponent(this));
             ActivatePersistentComponent(new EventCastLineStackComponent(this, markerActionId: 31907u, resolveActionId: 32555u, lengthYalms: 50f, halfWidthYalms: 4f, durationSec: 5.2f));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 31921u, 6f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 31923u, HazardShape.Cross, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
@@ -1173,6 +1173,147 @@ public sealed class D06aetherochemicalResearchFacilityEncounterScript : MultiBos
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 31925u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 31910u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
+        }
+
+        /// <summary>BurningChains (tether 9) with immediate clear on resolve EventCast (31905).</summary>
+        private sealed class BurningChainsComponent : EncounterComponent
+        {
+            private const uint TetherBurningChains = 9u;
+            private const uint AidBurningChains = 31905u;
+            private const float BreakDistanceYalms = 20f;
+            private const float DurationSec = 8f;
+            private const int MaxChains = 8;
+
+            private struct ChainEntry
+            {
+                public ulong SourceId;
+                public ulong TargetId;
+                public float StartSec;
+            }
+
+            private readonly ChainEntry[] _chains = new ChainEntry[MaxChains];
+            private int _count;
+
+            public BurningChainsComponent(EncounterModule module) : base(module) { }
+
+            public override void Reset()
+            {
+                Array.Clear(_chains, 0, _count);
+                _count = 0;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(AidBurningChains);
+            }
+
+            public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+            {
+                if (tether.TetherId != TetherBurningChains)
+                    return;
+
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_chains[i].SourceId == source.EntityId && _chains[i].TargetId == tether.TargetEntityId)
+                    {
+                        _chains[i].StartSec = nowSec;
+                        return;
+                    }
+                }
+
+                if (_count < MaxChains)
+                    _chains[_count++] = new ChainEntry { SourceId = source.EntityId, TargetId = tether.TargetEntityId, StartSec = nowSec };
+            }
+
+            public override void OnUntethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
+            {
+                if (tether.TetherId != 0u && tether.TetherId != TetherBurningChains)
+                    return;
+
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_chains[i].SourceId != source.EntityId)
+                        continue;
+                    if (tether.TargetEntityId != 0UL && _chains[i].TargetId != tether.TargetEntityId)
+                        continue;
+                    RemoveAt(i);
+                }
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != AidBurningChains)
+                    return;
+
+                if (cast.TargetEntityId == 0UL)
+                {
+                    Reset();
+                    return;
+                }
+
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (_chains[i].SourceId == cast.TargetEntityId || _chains[i].TargetId == cast.TargetEntityId)
+                        RemoveAt(i);
+                }
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                for (var i = _count - 1; i >= 0; i--)
+                {
+                    if (world.NowSec > _chains[i].StartSec + DurationSec)
+                        RemoveAt(i);
+                }
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                var selfId = world.Player.EntityId;
+                for (var i = 0; i < _count; i++)
+                {
+                    ref readonly var c = ref _chains[i];
+                    if (!world.TryFindActor(c.SourceId, out var src) || !world.TryFindActor(c.TargetId, out var dst))
+                        continue;
+
+                    sink.SubmitRadarMarker(new RadarMarkerSpec { Id = (uint)(7200 + i), Kind = RadarMarkerKind.LineLink, PosXZ = src.PosXZ, SecondaryXZ = dst.PosXZ, Label = "CHAIN" });
+                    if (selfId != c.SourceId && selfId != c.TargetId)
+                        continue;
+
+                    var partner = selfId == c.SourceId ? dst : src;
+                    sink.SubmitCoupledBand(new CoupledBandSpec
+                    {
+                        RuleId = 7200u ^ TetherBurningChains,
+                        Kind = CoupledBandKind.PairDistanceBand,
+                        PartnerEntityId = partner.EntityId,
+                        AnchorXZ = partner.PosXZ,
+                        MinDistanceYalms = BreakDistanceYalms,
+                        StartSec = c.StartSec,
+                        EndSec = c.StartSec + DurationSec,
+                        Weight = 8f
+                    });
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.StayOutside,
+                        TargetXZ = partner.PosXZ,
+                        RadiusYalms = BreakDistanceYalms,
+                        TargetEntityId = partner.EntityId,
+                        TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8,
+                        Weight = 8f,
+                        StartSec = c.StartSec,
+                        EndSec = c.StartSec + DurationSec,
+                        IsMandatory = true
+                    });
+                }
+            }
+
+            private void RemoveAt(int index)
+            {
+                var rem = _count - index - 1;
+                if (rem > 0)
+                    Array.Copy(_chains, index + 1, _chains, index, rem);
+                _chains[--_count] = default;
+            }
         }
 
         /// <summary>Ordered Dualstar sequence determined by FrozenStar (0x3DA8) spawn position.</summary>

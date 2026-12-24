@@ -42,11 +42,78 @@ public sealed class D08templeOfTheFistEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8173u, HazardShape.Circle, 20f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8171u, HazardShape.Rect, 62.5f, 6f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 8165u, HazardShape.Cone, 8.5f, 2.356f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
+            ActivatePersistentComponent(new DelayedCastHintComponent(this, 8175u, 8176u, 4.0f, CombatHintKind.Raidwide, 3, "raidwide"));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8175u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 8166u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 8167u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
+        }
+
+        /// <summary>Matches BMR RaidwideCastDelay by holding hint until the delayed hit EventCast.</summary>
+        private sealed class DelayedCastHintComponent(
+            EncounterModule module,
+            uint visualActionId,
+            uint resolveActionId,
+            float delaySec,
+            CombatHintKind kind,
+            byte severity,
+            string hintCode) : EncounterComponent(module)
+        {
+            private bool _active;
+            private ulong _sourceId;
+            private ulong _targetId;
+            private float _triggerAtSec;
+
+            public override void Reset()
+            {
+                _active = false;
+                _sourceId = 0UL;
+                _targetId = 0UL;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(visualActionId);
+                sink.RegisterOwnedActionId(resolveActionId);
+            }
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != visualActionId)
+                    return;
+                _active = true;
+                _sourceId = caster.EntityId;
+                _targetId = cast.TargetEntityId;
+                _triggerAtSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 15f) + delaySec;
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == resolveActionId)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _triggerAtSec + 1.0f)
+                    _active = false;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (!_active)
+                    return;
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = kind,
+                    SourceEntityId = _sourceId,
+                    TargetEntityId = _targetId,
+                    ActionOrStatusId = resolveActionId,
+                    TriggerAtSec = _triggerAtSec,
+                    Severity = severity,
+                    HintCode = hintCode
+                });
+            }
         }
 
         /// <summary>Guides players to collect living SpiritOrb (0x1B59) actors to weaken Furious Fists.</summary>

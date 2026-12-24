@@ -18,7 +18,7 @@ public sealed class D10fellCourtOfTroiaEncounterScript : MultiBossEncounterScrip
     public D10fellCourtOfTroiaEncounterScript()
     {
         RegisterBoss(new D100TroianScavangerModule(), [0x397Du]);
-        RegisterBoss(new D101EvilDreamersModule(), [0x3988u]);
+        RegisterBoss(new D101EvilDreamersModule(), [0x3988u, 0x3966u]);
         RegisterBoss(new D100TroianFootmanModule(), [0x399Eu]);
         RegisterBoss(new D100TroianBishopModule(), [0x3983u]);
         RegisterBoss(new D102BeatriceModule(), [0x396Du]);

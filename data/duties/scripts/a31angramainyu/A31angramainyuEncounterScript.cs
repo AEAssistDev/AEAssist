@@ -23,7 +23,7 @@ public sealed class A31angramainyuEncounterScript : MultiBossEncounterScript
         RegisterBoss(new A33CerberusModule(), [0xDF6u]);
         RegisterBoss(new A34CloudofDarknessModule(), [0xCFAu]);
         RegisterBoss(new A31GarmModule(), [0xD9Cu]);
-        RegisterBoss(new A33QueenScyllaModule(), [0xDA0u]);
+        RegisterBoss(new A33QueenScyllaModule(), [0xDA0u, 0xDA1u, 0xDA2u, 0xDA3u, 0xE73u, 0xE74u]);
         RegisterBoss(new A35AtomosModule(), [0xDA4u]);
     }
 

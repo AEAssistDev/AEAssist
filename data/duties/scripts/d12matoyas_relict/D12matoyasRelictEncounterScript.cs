@@ -447,10 +447,75 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 22808u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 22806u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 169u, 5f, durationSec: 6.7f, clearActionId: 22819u));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 22801u, StatusId = 0u, Severity = 4, HintCode = "tankbuster" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 22803u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            ]));
+            ActivatePersistentComponent(new DelayedCastHintComponent(this, 22801u, 22802u, 0.9f, CombatHintKind.TankBuster, 4, "tankbuster"));
+            ActivatePersistentComponent(new DelayedCastHintComponent(this, 22803u, 22804u, 0.8f, CombatHintKind.Raidwide, 3, "raidwide"));
+        }
+
+        /// <summary>Matches BMR RaidwideCastDelay / SingleTargetCastDelay by holding hint until the delayed hit EventCast.</summary>
+        private sealed class DelayedCastHintComponent(
+            EncounterModule module,
+            uint visualActionId,
+            uint resolveActionId,
+            float delaySec,
+            CombatHintKind kind,
+            byte severity,
+            string hintCode) : EncounterComponent(module)
+        {
+            private bool _active;
+            private ulong _sourceId;
+            private ulong _targetId;
+            private float _triggerAtSec;
+
+            public override void Reset()
+            {
+                _active = false;
+                _sourceId = 0UL;
+                _targetId = 0UL;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(visualActionId);
+                sink.RegisterOwnedActionId(resolveActionId);
+            }
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != visualActionId)
+                    return;
+                _active = true;
+                _sourceId = caster.EntityId;
+                _targetId = cast.TargetEntityId;
+                _triggerAtSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 4f) + delaySec;
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == resolveActionId)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _triggerAtSec + 1.0f)
+                    _active = false;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (!_active)
+                    return;
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = kind,
+                    SourceEntityId = _sourceId,
+                    TargetEntityId = _targetId,
+                    ActionOrStatusId = resolveActionId,
+                    TriggerAtSec = _triggerAtSec,
+                    Severity = severity,
+                    HintCode = hintCode
+                });
+            }
         }
 
         private sealed class HuffAndPuff1Component(EncounterModule module) : EncounterComponent(module)

@@ -368,7 +368,7 @@ public sealed class D02towerOfBabilEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 25352u, 6f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25357u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 24168u, HazardShape.Rect, 60f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new TetherComponent(this, 33u, TetherMechanicKind.StretchTether, distanceYalms: 7.9f));
+            ActivatePersistentComponent(new TetherComponent(this, 17u, TetherMechanicKind.StretchTether, distanceYalms: 33f, durationSec: 7.9f));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 25343u, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new VoidzoneComponent(this, 1f, entityDataId: 13311u, dropActionId: 0u));
             ActivatePersistentComponent(new CombatHintsComponent(this, [

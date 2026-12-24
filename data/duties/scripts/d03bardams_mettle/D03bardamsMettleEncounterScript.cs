@@ -251,7 +251,7 @@ public sealed class D03bardamsMettleEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 7934u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 9600u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new TowerComponent(this, 7937u, defaultRadiusYalms: 3f, defaultMinSoakers: 1, defaultMaxSoakers: 1));
-            ActivatePersistentComponent(new StackWithCastComponent(this, 9601u, 6f, isDonutStack: true, donutInnerRadiusYalms: 10f));
+            ActivatePersistentComponent(new StackWithIconComponent(this, 58u, 9601u, 20f, durationSec: 3.5f, isDonutStack: true, donutInnerRadiusYalms: 10f));
             ActivatePersistentComponent(new Gaze(this, 7940u, invertLookAt: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 9599u, HazardShape.Rect, 46.25f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 9597u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));

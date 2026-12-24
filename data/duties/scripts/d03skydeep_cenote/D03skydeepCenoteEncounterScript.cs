@@ -54,9 +54,74 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 36706u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 36676u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 36666u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36711u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            ]));
+            ActivatePersistentComponent(new DelayedCastHintComponent(this, 36711u, 36712u, 2.2f, CombatHintKind.Raidwide, 3, "raidwide"));
+        }
+
+        /// <summary>Matches BMR RaidwideCastDelay by holding hint until the delayed hit EventCast.</summary>
+        private sealed class DelayedCastHintComponent(
+            EncounterModule module,
+            uint visualActionId,
+            uint resolveActionId,
+            float delaySec,
+            CombatHintKind kind,
+            byte severity,
+            string hintCode) : EncounterComponent(module)
+        {
+            private bool _active;
+            private ulong _sourceId;
+            private ulong _targetId;
+            private float _triggerAtSec;
+
+            public override void Reset()
+            {
+                _active = false;
+                _sourceId = 0UL;
+                _targetId = 0UL;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(visualActionId);
+                sink.RegisterOwnedActionId(resolveActionId);
+            }
+
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != visualActionId)
+                    return;
+                _active = true;
+                _sourceId = caster.EntityId;
+                _targetId = cast.TargetEntityId;
+                _triggerAtSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f) + delaySec;
+            }
+
+            public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == resolveActionId)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _triggerAtSec + 1.0f)
+                    _active = false;
+            }
+
+            public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+            {
+                if (!_active)
+                    return;
+                sink.SubmitCombatHint(new CombatHintSpec
+                {
+                    Kind = kind,
+                    SourceEntityId = _sourceId,
+                    TargetEntityId = _targetId,
+                    ActionOrStatusId = resolveActionId,
+                    TriggerAtSec = _triggerAtSec,
+                    Severity = severity,
+                    HintCode = hintCode
+                });
+            }
         }
 
         private sealed class KnockbackTrackerComponent : EncounterComponent
