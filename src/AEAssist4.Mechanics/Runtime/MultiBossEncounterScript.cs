@@ -51,6 +51,8 @@ public abstract class MultiBossEncounterScript : IEncounterScript
         }
     }
 
+    private const float ActiveStageBoundsHysteresisYalms = 2.0f;
+
     private readonly List<BossStageEntry> _stages = [];
     private DutyStrategySelection? _lastStrategySelection;
     private ulong _completedStageMask;
@@ -226,7 +228,7 @@ public abstract class MultiBossEncounterScript : IEncounterScript
         if (_activeIndex >= 0
             && (_activeIndex >= 64 || (_completedStageMask & (1UL << _activeIndex)) == 0UL)
             && _stages[_activeIndex].HasTriggerBounds
-            && _stages[_activeIndex].TriggerBounds.ToArenaBounds().ContainsRawPoint(playerXZ))
+            && _stages[_activeIndex].TriggerBounds.ToArenaBounds().SignedDistanceInside(playerXZ, applyPlayerInset: false) >= -ActiveStageBoundsHysteresisYalms)
         {
             return _activeIndex;
         }

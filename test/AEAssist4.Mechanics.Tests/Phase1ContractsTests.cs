@@ -137,6 +137,87 @@ public sealed class Phase1ContractsTests
         Assert.Equal(0, script.ActiveBossIndex);
     }
 
+    private sealed class OverlappingBoundsMultiBossScript : MultiBossEncounterScript
+    {
+        public CompletableBossModule Stage0 { get; } = new(ArenaBoundsSpec.Circle(Vector2.Zero, 20f));
+        public CompletableBossModule Stage1 { get; } = new(ArenaBoundsSpec.Rect(new Vector2(4f, 0f), 27.4f, 19.4f));
+
+        public override string DutyKey => "synth_overlap";
+        public override uint TerritoryId => 9998u;
+
+        public OverlappingBoundsMultiBossScript()
+        {
+            RegisterBoss(Stage0, 0x110u);
+            RegisterBoss(Stage1, 0x112u);
+        }
+    }
+
+    [Fact]
+    public void MultiBossEncounterScript_ActiveStageIsNotHijackedByOverlappingBoundsFallback()
+    {
+        var script = new OverlappingBoundsMultiBossScript();
+        var boss0 = new EncounterActor
+        {
+            EntityId = 100UL,
+            DataId = 0x110u,
+            IsHostile = true,
+            IsDead = false,
+            PositionYalms = Vector3.Zero,
+        };
+        Span<EncounterActor> actorsWithBoss = [boss0];
+        var worldWithBoss = new EncounterWorldView
+        {
+            NowSec = 1f,
+            Player = new EncounterActor { EntityId = 1UL, PositionYalms = Vector3.Zero },
+            Actors = actorsWithBoss,
+        };
+
+        script.SyncActiveBoss(in worldWithBoss);
+        Assert.Equal(0, script.ActiveBossIndex);
+        Assert.Same(script.Stage0, script.ActiveBossModule);
+
+        // 玩家在 Boss 0 暂时离场时站到重叠的 Stage1 边界内（20.6, 0），不得通过边界回退劫持当前激活阶段。
+        var worldBossAway = new EncounterWorldView
+        {
+            NowSec = 2f,
+            Player = new EncounterActor { EntityId = 1UL, PositionYalms = new Vector3(20.6f, 0f, 0f) },
+        };
+        script.SyncActiveBoss(in worldBossAway);
+        Assert.Equal(0, script.ActiveBossIndex);
+        Assert.Same(script.Stage0, script.ActiveBossModule);
+
+        // CombatFrame 重载同样不得被重叠边界劫持。
+        var frameBossAway = new CombatFrame
+        {
+            Player = new PlayerSnapshot { ObjectId = 1UL, PositionYalms = new Vector3(20.6f, 0f, 0f), InCombat = true },
+        };
+        script.SyncActiveBoss(in frameBossAway);
+        Assert.Equal(0, script.ActiveBossIndex);
+        Assert.Same(script.Stage0, script.ActiveBossModule);
+
+        // 出现 Stage1 的真实存活 Boss DataId 时应正常切换至 Stage1。
+        var frameBoss1 = new CombatFrame
+        {
+            Player = new PlayerSnapshot { ObjectId = 1UL, PositionYalms = new Vector3(20.6f, 0f, 0f), InCombat = true },
+            Entities = new EntitySnapshot[]
+            {
+                new()
+                {
+                    ObjectId = 200UL,
+                    DataId = 0x112u,
+                    Category = CombatEntityCategory.Hostile,
+                    IsHostile = true,
+                    IsDead = false,
+                    IsTargetable = true,
+                    PositionYalms = new Vector3(4f, 0f, 0f),
+                },
+            },
+        };
+        script.SyncActiveBoss(in frameBoss1);
+        Assert.Equal(1, script.ActiveBossIndex);
+        Assert.Same(script.Stage1, script.ActiveBossModule);
+    }
+
     [Fact]
     public void TacticalPipelineKernel_PlansForceExecuteInteractActorWithoutUnavoidable()
     {
