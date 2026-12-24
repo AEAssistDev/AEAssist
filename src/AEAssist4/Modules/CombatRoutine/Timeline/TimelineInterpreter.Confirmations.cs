@@ -40,6 +40,7 @@ public sealed partial class TimelineInterpreter
     }
 
     private void ArmPendingConfirmation(
+        int watchIndex,
         string? commandName,
         ActionCatalogKey actionKey,
         long startedAtMs,
@@ -63,6 +64,7 @@ public sealed partial class TimelineInterpreter
                     PhaseBound = phaseBound,
                     EntryTransitionCount = entryTransitionCount,
                     UndecidableReported = false,
+                    WatchIndex = watchIndex,
                 };
                 if (CombatLog.IsActive)
                 {
@@ -90,17 +92,13 @@ public sealed partial class TimelineInterpreter
         }
     }
 
-    /// <summary>派发被拒时撤掉本次刚挂上的确认槽位：命令未受理就不会有执行，不能留下等不到结果的确认。</summary>
-    private void CancelArmedConfirmation(string? commandName, long startedAtMs)
+    /// <summary>派发被拒时按监听下标撤掉本次刚挂上的确认槽位：同帧同名命令互不误删，被拒的命令也不会留下等不到结果的确认。</summary>
+    private void CancelArmedConfirmation(int watchIndex)
     {
-        if (commandName is null)
-            return;
-
         for (var i = 0; i < _pendingConfirms.Length; i++)
         {
             ref var slot = ref _pendingConfirms[i];
-            if (!slot.Active || slot.StartedAtMs != startedAtMs
-                || !string.Equals(slot.CommandName, commandName, StringComparison.Ordinal))
+            if (!slot.Active || slot.WatchIndex != watchIndex)
                 continue;
 
             slot.Active = false;
@@ -108,6 +106,17 @@ public sealed partial class TimelineInterpreter
             {
                 slot.UndecidableReported = false;
                 UndecidableConfirmations--;
+            }
+            if (CombatLog.IsActive)
+            {
+                EmitConfirm(
+                    "cancelled",
+                    slot.CommandName,
+                    slot.ActionKey,
+                    CountActiveConfirms(),
+                    slot.DeadlineMs - slot.StartedAtMs,
+                    CombatLogLevel.Info,
+                    "dispatch_rejected");
             }
             return;
         }

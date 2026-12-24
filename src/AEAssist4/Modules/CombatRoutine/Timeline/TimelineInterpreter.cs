@@ -198,6 +198,9 @@ public sealed partial class TimelineInterpreter(
     /// </summary>
     public int UndecidableConfirmations { get; private set; }
 
+    /// <summary>当前挂起的确认槽位数（诊断与测试用）。</summary>
+    internal int PendingConfirmations => CountActiveConfirms();
+
     /// <summary>原子发布一份时间轴（校验所有者、容量、结构与阶段绑定合法性；失败时完整保留上一份发布）。</summary>
     public TimelineRejectionReason Publish(TimelinePublication publication, PackageSessionKey currentSessionKey)
     {
@@ -766,7 +769,7 @@ public sealed partial class TimelineInterpreter(
     /// 向解释器回报本帧已派发命名命令的受理结果：
     /// 窗口型监听（<see cref="TimelineWatchKind.Mechanic"/> / <see cref="TimelineWatchKind.PhaseTime"/>）首次派发被拒时
     /// 继续留在窗口内逐帧重试（与 <c>RetryUntilWindowEnd</c> 同一路径，脚本不写该方法也生效），
-    /// 并撤掉被拒那一次刚挂上的 <c>Confirm</c>，避免被拒的命令把整条监听静默消耗掉。
+    /// 并按监听下标撤掉被拒那次刚挂上的 <c>Confirm</c> 槽位与对应取消日志，同帧同名命令互不误删。
     /// </summary>
     public void ReportDispatchedCommandResult(int watchIndex, bool accepted)
     {
@@ -782,7 +785,7 @@ public sealed partial class TimelineInterpreter(
             if (watch.Kind is TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime)
             {
                 if (!watch.RetryUntilWindowEnd && watch.ConfirmActionKey is not null)
-                    CancelArmedConfirmation(watch.CommandName, _watchRetryArmedNowMs[watchIndex]);
+                    CancelArmedConfirmation(watchIndex);
                 _watchCompletedThisVisit[watchIndex] = false;
             }
             return;
@@ -795,6 +798,7 @@ public sealed partial class TimelineInterpreter(
         if (watch.ConfirmActionKey is { } confirmKey)
         {
             ArmPendingConfirmation(
+                watchIndex,
                 watch.CommandName,
                 new ActionCatalogKey(confirmKey),
                 _watchRetryArmedNowMs[watchIndex],
@@ -807,7 +811,8 @@ public sealed partial class TimelineInterpreter(
 
     /// <summary>
     /// 该机制事件是否已由当前职业时间轴脚本的 <c>mit.*</c> 命名命令监听接管（且监听未限定队内位置）。
-    /// 宿主自动减伤据此避让：已被脚本安排的机制由脚本自己的命令负责，其余机制仍走自动减伤兜底。
+    /// 接管按机制事件粒度判定：脚本为该事件配置任一 <c>mit.*</c> 命令后整个事件都归脚本排布（团伤与死刑通道同理），
+    /// 宿主自动减伤据此避让、不再补其它技能；未接管的机制仍走自动减伤兜底。
     /// </summary>
     public bool IsMitigationCoveredEvent(string? phaseId, string eventId)
         => phaseId is { Length: > 0 }
@@ -1004,6 +1009,7 @@ public sealed partial class TimelineInterpreter(
     private struct PendingConfirmSlot
     {
         public bool Active;
+        public int WatchIndex;
         public string? CommandName;
         public ActionCatalogKey ActionKey;
         public long StartedAtMs;

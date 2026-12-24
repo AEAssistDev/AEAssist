@@ -743,6 +743,7 @@ public sealed partial class TimelineInterpreter
                     else
                     {
                         ArmPendingConfirmation(
+                            idx,
                             watch.CommandName,
                             new ActionCatalogKey(confirmKey),
                             nowMs,
