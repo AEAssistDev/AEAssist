@@ -28,7 +28,9 @@ public sealed class HybridAvoidanceSolver
     private const float MinimaxTieBreakRawDistWeight = 0.01f;
     private const float StochasticCvarTailMass = 0.20f;
     private const float StochasticDistanceP95Quantile = 0.95f;
-    private const int MaxL0Candidates = 80;
+    private const int MaxL0Candidates = 128;
+    private const int MaxAftermathCandidates = 24;
+    private const int TopKLookaheadBudget = 20;
     private const int MaxBranchCandidates = 32;
     private const int LeyLinesRingPointCount = 12;
     private const float EmergencyHysteresisMarginYalms = 1.25f;
@@ -139,12 +141,97 @@ public sealed class HybridAvoidanceSolver
             goalDeadline, in defaultBudget, updateHysteresis: true, hasResolvedBranch: false);
     }
 
+    /// <summary>执行分层目标（多硬约束交集 + 全职业连续输出价值场 + 可选未来波次联合优化）单帧求解（零堆分配）。</summary>
+    public SolverResult Solve(
+        SolverWorkspace workspace,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        in SolverPlayerState player,
+        float nowSec,
+        in SolverConfig config,
+        ReadOnlySpan<HazardPrimitive> futureHazards = default,
+        IComputeClock? computeClock = null)
+    {
+        var defaultBudget = LatencyBudgetModel.Default;
+        var deadline = hardConstraints.EarliestDeadlineSec;
+        var primaryGoal = hardConstraints.PrimaryGoal;
+        return SolveInternal(
+            workspace, in domain, hazards, in primaryGoal, in hardConstraints, in combatValue,
+            useLayeredObjective: true, futureHazards, in player, nowSec, in config,
+            computeClock, ReadOnlySpan<BranchSafeRegion>.Empty, activeBranchMask: 0, resolvedBranchId: 0,
+            deadline, in defaultBudget, updateHysteresis: true, hasResolvedBranch: false);
+    }
+
+    /// <summary>执行分层目标与随机多分支完整联合求解（支持多硬约束、输出价值场、未来波次与延迟预算模型，零堆分配）。</summary>
+    public SolverResult Solve(
+        SolverWorkspace workspace,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        in SolverPlayerState player,
+        float nowSec,
+        in SolverConfig config,
+        ReadOnlySpan<HazardPrimitive> futureHazards,
+        IComputeClock? computeClock,
+        ReadOnlySpan<BranchSafeRegion> branchRegions,
+        byte activeBranchMask,
+        byte resolvedBranchId,
+        float goalDeadlineSec,
+        in LatencyBudgetModel latencyBudget,
+        bool updateHysteresis = true,
+        bool hasResolvedBranch = false)
+    {
+        var primaryGoal = hardConstraints.PrimaryGoal;
+        var effectiveDeadline = goalDeadlineSec;
+        var hcDeadline = hardConstraints.EarliestDeadlineSec;
+        if (float.IsFinite(hcDeadline))
+            effectiveDeadline = float.IsFinite(effectiveDeadline) ? MathF.Min(effectiveDeadline, hcDeadline) : hcDeadline;
+        return SolveInternal(
+            workspace, in domain, hazards, in primaryGoal, in hardConstraints, in combatValue,
+            useLayeredObjective: true, futureHazards, in player, nowSec, in config,
+            computeClock, branchRegions, activeBranchMask, resolvedBranchId,
+            effectiveDeadline, in latencyBudget, updateHysteresis, hasResolvedBranch);
+    }
+
     /// <summary>执行单帧避险与随机多分支求解（支持目标截止死线、延迟预算模型与显式分支锁定，零堆分配）。</summary>
     public SolverResult Solve(
         SolverWorkspace workspace,
         in WalkableDomain domain,
         ReadOnlySpan<HazardPrimitive> hazards,
         in GoalSpec goal,
+        in SolverPlayerState player,
+        float nowSec,
+        in SolverConfig config,
+        IComputeClock? computeClock,
+        ReadOnlySpan<BranchSafeRegion> branchRegions,
+        byte activeBranchMask,
+        byte resolvedBranchId,
+        float goalDeadlineSec,
+        in LatencyBudgetModel latencyBudget,
+        bool updateHysteresis = true,
+        bool hasResolvedBranch = false)
+    {
+        var hardConstraints = HardConstraintBuffer.FromGoal(in goal);
+        var inactiveValue = CombatValueField.None;
+        return SolveInternal(
+            workspace, in domain, hazards, in goal, in hardConstraints, in inactiveValue,
+            useLayeredObjective: false, ReadOnlySpan<HazardPrimitive>.Empty, in player, nowSec, in config,
+            computeClock, branchRegions, activeBranchMask, resolvedBranchId,
+            goalDeadlineSec, in latencyBudget, updateHysteresis, hasResolvedBranch);
+    }
+
+    internal SolverResult SolveInternal(
+        SolverWorkspace workspace,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        in GoalSpec goal,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
+        ReadOnlySpan<HazardPrimitive> futureHazards,
         in SolverPlayerState player,
         float nowSec,
         in SolverConfig config,
@@ -164,13 +251,22 @@ public sealed class HybridAvoidanceSolver
             effectiveGoalDeadlineSec = float.IsFinite(effectiveGoalDeadlineSec)
                 ? MathF.Min(effectiveGoalDeadlineSec, goal.DeadlineSec)
                 : goal.DeadlineSec;
+        if (useLayeredObjective)
+        {
+            var hcDeadline = hardConstraints.EarliestDeadlineSec;
+            if (float.IsFinite(hcDeadline))
+                effectiveGoalDeadlineSec = float.IsFinite(effectiveGoalDeadlineSec)
+                    ? MathF.Min(effectiveGoalDeadlineSec, hcDeadline)
+                    : hcDeadline;
+        }
 
         var extra = float.IsFinite(config.ExtraSafetyClearanceYalms) ? MathF.Max(0f, config.ExtraSafetyClearanceYalms) : 0f;
         SolverResult finalResult;
         if (extra <= 1e-3f)
         {
             finalResult = SolveWithEffectiveConfig(
-                workspace, in domain, hazards, in goal, in player, nowSec, in config,
+                workspace, in domain, hazards, in goal, in hardConstraints, in combatValue, useLayeredObjective, futureHazards,
+                in player, nowSec, in config,
                 computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch,
                 effectiveGoalDeadlineSec, in latencyBudget);
         }
@@ -178,9 +274,7 @@ public sealed class HybridAvoidanceSolver
         {
             var hardMargin = config.SafetyMarginYalms;
             var hardCfg = config with { ExtraSafetyClearanceYalms = 0f };
-            // M-02: 解耦 ExtraSafetyClearance 与 L0Stay 进入危险门槛：
-            // 当玩家已处于硬边距安全区且满足目标，并且没有未抵达的活跃逃生承诺时，直接走硬边距 L0Stay，
-            // 防止 ExtraSafetyClearance 拉高进入门槛导致在安全清障带内原地死锁或与 Macro 乒乓。
+            // M-02 + 零 DPS 损失原则：当玩家在硬边距下已安全且满足硬约束与攻击环/读条要求，且无未完成逃生承诺时，直接走硬边距 L0Stay。
             var hasActiveEscapeCommitment = _hasLastSafeTarget
                 && nowSec >= _lastSafeTargetSec - 0.1f
                 && (nowSec - _lastSafeTargetSec) <= SafeTargetHysteresisWindowSec
@@ -188,10 +282,11 @@ public sealed class HybridAvoidanceSolver
                 && Vector2.Distance(player.Position, _lastSafeTarget) <= 30f;
 
             if (!hasActiveEscapeCommitment
-                && CanStayAtHardMargin(workspace, in domain, hazards, in goal, in player, nowSec, in hardCfg))
+                && CanStayAtHardMargin(workspace, in domain, hazards, in goal, in hardConstraints, in combatValue, useLayeredObjective, in player, nowSec, in hardCfg))
             {
                 finalResult = SolveWithEffectiveConfig(
-                    workspace, in domain, hazards, in goal, in player, nowSec, in hardCfg,
+                    workspace, in domain, hazards, in goal, in hardConstraints, in combatValue, useLayeredObjective, futureHazards,
+                    in player, nowSec, in hardCfg,
                     computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch,
                     effectiveGoalDeadlineSec, in latencyBudget);
             }
@@ -205,16 +300,19 @@ public sealed class HybridAvoidanceSolver
                     ExtraSafetyClearanceYalms = 0f
                 };
                 var res = SolveWithEffectiveConfig(
-                    workspace, in domain, hazards, in goal, in player, nowSec, in prefCfg,
+                    workspace, in domain, hazards, in goal, in hardConstraints, in combatValue, useLayeredObjective, futureHazards,
+                    in player, nowSec, in prefCfg,
                     computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch,
                     effectiveGoalDeadlineSec, in latencyBudget);
 
                 var selfInLeyLines = player.HasActiveLeyLines
                     && Vector2.Distance(player.Position, player.ActiveLeyLinesCenterXZ) <= EffectiveLeyLinesRadiusYalms + LeyLinesStayToleranceYalms;
-                var abandonedSoak = goal.Kind == GoalKind.SoakDisk && !goal.IsSatisfiedAt(res.TargetPoint, player.HasActiveLeyLines);
-                var abandonedLeyLines = selfInLeyLines && !res.StayedInLeyLines;
-                var tightDeadline = res.Tier != SolveTier.L0Stay && (res.MustInterruptCast || res.SlackToDeadlineSec < 0f);
-                var needsRelax = res.Tier == SolveTier.Unavoidable || abandonedSoak || abandonedLeyLines || tightDeadline;
+                EvaluateRelaxationTriggers(
+                    in res, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective, nowSec, selfInLeyLines,
+                    out var abandonedHard, out var abandonedLeyLines, out var abandonedAttackRange,
+                    out var abandonedCast, out var abandonedAnchor, out var tightDeadline);
+                var needsRelax = res.Tier == SolveTier.Unavoidable
+                    || abandonedHard || abandonedLeyLines || abandonedAttackRange || abandonedCast || abandonedAnchor || tightDeadline;
 
                 if (needsRelax)
                     SaveWorkspacePlanSnapshot(workspace);
@@ -229,13 +327,17 @@ public sealed class HybridAvoidanceSolver
                         ExtraSafetyClearanceYalms = 0f
                     };
                     var midRes = SolveWithEffectiveConfig(
-                        workspace, in domain, hazards, in goal, in player, nowSec, in midCfg,
+                        workspace, in domain, hazards, in goal, in hardConstraints, in combatValue, useLayeredObjective, futureHazards,
+                        in player, nowSec, in midCfg,
                         computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch,
                         effectiveGoalDeadlineSec, in latencyBudget);
-                    var midAbandonedSoak = goal.Kind == GoalKind.SoakDisk && !goal.IsSatisfiedAt(midRes.TargetPoint, player.HasActiveLeyLines);
-                    var midAbandonedLl = selfInLeyLines && !midRes.StayedInLeyLines;
-                    var midTight = midRes.Tier != SolveTier.L0Stay && (midRes.MustInterruptCast || midRes.SlackToDeadlineSec < 0f);
-                    if (midRes.Tier != SolveTier.Unavoidable && !midAbandonedSoak && !midAbandonedLl && !midTight)
+                    EvaluateRelaxationTriggers(
+                        in midRes, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective, nowSec, selfInLeyLines,
+                        out var midAbandonedHard, out var midAbandonedLl, out var midAbandonedRange,
+                        out var midAbandonedCast, out var midAbandonedAnchor, out var midTight);
+                    if (midRes.Tier != SolveTier.Unavoidable
+                        && !midAbandonedHard && !midAbandonedLl && !midAbandonedRange
+                        && !midAbandonedCast && !midAbandonedAnchor && !midTight)
                     {
                         res = midRes;
                         needsRelax = false;
@@ -250,29 +352,35 @@ public sealed class HybridAvoidanceSolver
                 if (needsRelax)
                 {
                     var hardRes = SolveWithEffectiveConfig(
-                        workspace, in domain, hazards, in goal, in player, nowSec, in hardCfg,
+                        workspace, in domain, hazards, in goal, in hardConstraints, in combatValue, useLayeredObjective, futureHazards,
+                        in player, nowSec, in hardCfg,
                         computeClock, startUs, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch,
                         effectiveGoalDeadlineSec, in latencyBudget);
-                    var hardAbandonedSoak = goal.Kind == GoalKind.SoakDisk && !goal.IsSatisfiedAt(hardRes.TargetPoint, player.HasActiveLeyLines);
-                    var hardAbandonedLl = selfInLeyLines && !hardRes.StayedInLeyLines;
+                    EvaluateRelaxationTriggers(
+                        in hardRes, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective, nowSec, selfInLeyLines,
+                        out var hardAbandonedHard, out var hardAbandonedLl, out var hardAbandonedRange,
+                        out var hardAbandonedCast, out var hardAbandonedAnchor, out _);
                     var hardRescuesDeadline = tightDeadline && hardRes.Tier != SolveTier.Unavoidable && !hardRes.MustInterruptCast && hardRes.SlackToDeadlineSec >= 0f;
-                    // 保魔纹回退到硬边距时，须保留足够停步容差余量，避免在宽扇形/AoE 边缘贴死 0.05y 停步吃招。
                     var minLeyLinesRescueSlack = MathF.Min(0.25f, MathF.Max(0.15f, config.ArrivalDeadbandYalms * 0.75f));
                     var hardRescuesLeyLinesSafely = abandonedLeyLines
                         && !hardAbandonedLl
                         && hardRes.TargetMinHazardSdf >= minLeyLinesRescueSlack;
+                    var hardRescuesDps = (abandonedAttackRange && !hardAbandonedRange)
+                        || (abandonedCast && !hardAbandonedCast)
+                        || (abandonedAnchor && !hardAbandonedAnchor);
 
                     if (res.Tier == SolveTier.Unavoidable
                         || (hardRes.Tier != SolveTier.Unavoidable
-                            && ((abandonedSoak && !hardAbandonedSoak)
+                            && ((abandonedHard && !hardAbandonedHard)
                                 || hardRescuesLeyLinesSafely
+                                || hardRescuesDps
                                 || hardRescuesDeadline)))
                     {
                         res = hardRes;
                     }
                     else
                     {
-                        // 恢复先前更优档的工作区航点快照，避免冗余第 5 次重求解（MECH-032）。
+                        // 恢复先前更优档的工作区航点快照，避免冗余重求解（MECH-032）。
                         RestoreWorkspacePlanSnapshot(workspace);
                     }
                 }
@@ -315,18 +423,73 @@ public sealed class HybridAvoidanceSolver
         return finalResult;
     }
 
+    private static void EvaluateRelaxationTriggers(
+        in SolverResult res,
+        in SolverPlayerState player,
+        in GoalSpec legacyGoal,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
+        float nowSec,
+        bool selfInLeyLines,
+        out bool abandonedHard,
+        out bool abandonedLeyLines,
+        out bool abandonedAttackRange,
+        out bool abandonedCast,
+        out bool abandonedAnchor,
+        out bool tightDeadline)
+    {
+        abandonedHard = useLayeredObjective
+            ? !hardConstraints.IsAllSatisfiedAt(res.TargetPoint, player.HasActiveLeyLines, nowSec)
+            : (legacyGoal.Kind == GoalKind.SoakDisk && !legacyGoal.IsSatisfiedAt(res.TargetPoint, player.HasActiveLeyLines));
+        abandonedLeyLines = selfInLeyLines && !res.StayedInLeyLines;
+        abandonedAttackRange = combatValue.IsActive
+            && combatValue.HasCombatTarget
+            && !combatValue.IsWithinAttackRange(res.TargetPoint);
+        abandonedAnchor = combatValue.IsActive
+            && combatValue.HasBeneficialAnchor
+            && combatValue.IsWithinBeneficialAnchor(player.Position)
+            && !combatValue.IsWithinBeneficialAnchor(res.TargetPoint);
+        abandonedCast = (player.IsCasting || (combatValue.IsActive && combatValue.IsCasting))
+            && (res.MustInterruptCast
+                || (combatValue.IsActive && combatValue.IsCasting && combatValue.SlidecastReachYalms > 0.05f
+                    && res.RequiredMoveDistanceYalms > combatValue.SlidecastReachYalms + 0.05f));
+        tightDeadline = res.Tier != SolveTier.L0Stay && (res.MustInterruptCast || res.SlackToDeadlineSec < 0f);
+    }
+
+    private static bool IsCombatValueSatisfiedAtSelf(in CombatValueField combatValue, Vector2 selfPos)
+    {
+        if (!combatValue.IsActive)
+            return true;
+        if (combatValue.HasCombatTarget && !combatValue.IsWithinAttackRange(selfPos))
+            return false;
+        if (combatValue.HasDirectionalParry && combatValue.IsInsideDirectionalParry(selfPos))
+            return false;
+        if (combatValue.HasBeneficialAnchor && !combatValue.IsWithinBeneficialAnchor(selfPos))
+            return false;
+        if (combatValue.ComputeEffectivePositionalWeight() > 1.2f && !combatValue.IsWithinPositionalSector(selfPos))
+            return false;
+        return true;
+    }
+
     private static bool CanStayAtHardMargin(
         SolverWorkspace workspace,
         in WalkableDomain domain,
         ReadOnlySpan<HazardPrimitive> hazards,
         in GoalSpec goal,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
         in SolverPlayerState player,
         float nowSec,
         in SolverConfig hardCfg)
     {
         if (!domain.Arena.IsUnbounded && !domain.Arena.ContainsPlayer(player.Position))
             return false;
-        if (!goal.IsSatisfiedAt(player.Position, player.HasActiveLeyLines))
+        var hardOk = useLayeredObjective
+            ? hardConstraints.IsAllSatisfiedAt(player.Position, player.HasActiveLeyLines, nowSec)
+            : goal.IsSatisfiedAt(player.Position, player.HasActiveLeyLines);
+        if (!hardOk || !IsCombatValueSatisfiedAtSelf(in combatValue, player.Position))
             return false;
 
         workspace.BeginFrame();
@@ -373,6 +536,10 @@ public sealed class HybridAvoidanceSolver
         in WalkableDomain domain,
         ReadOnlySpan<HazardPrimitive> hazards,
         in GoalSpec goal,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
+        ReadOnlySpan<HazardPrimitive> futureHazards,
         in SolverPlayerState player,
         float nowSec,
         in SolverConfig config,
@@ -396,13 +563,21 @@ public sealed class HybridAvoidanceSolver
             && Vector2.Distance(player.Position, _lastSafeTarget) <= 30f;
 
         var evaluated = 0;
-        var goalSatisfiedAtSelf = goal.IsSatisfiedAt(player.Position, player.HasActiveLeyLines);
+        var goalSatisfiedAtSelf = useLayeredObjective
+            ? hardConstraints.IsAllSatisfiedAt(player.Position, player.HasActiveLeyLines, nowSec)
+            : goal.IsSatisfiedAt(player.Position, player.HasActiveLeyLines);
+        var combatValueSatisfiedAtSelf = IsCombatValueSatisfiedAtSelf(in combatValue, player.Position);
 
-        // L0 Stay：原地通过 Horizon-Safe 闸门且满足目标。
+        // L0 Stay：原地通过 Horizon-Safe 闸门且同时满足所有硬约束与输出价值要求。
         // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针否定玩家当前物理站位，避免贴墙/拐角时误触发避险抢占。
         var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, config.L0HorizonSafeSec, config, out var earliestThreatSec);
+        var stage0RefEndSec = float.IsFinite(earliestThreatSec)
+            ? earliestThreatSec + 0.15f
+            : nowSec + MathF.Min(config.L0MinDwellSec, 2.0f);
+        MultiWaveLookahead.LoadFutureHazards(workspace, futureHazards, nowSec, stage0RefEndSec + 0.25f, in traversalState);
         var stayWithinArena = domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(player.Position);
-        if (stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf)
+
+        if (stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf && combatValueSatisfiedAtSelf)
         {
             evaluated++;
             // Tier D 极小极大预站位：当 >=2 个未排除随机分支且无即时致死危险时，优化最差/CVaR 加权滑步超额损失。
@@ -429,7 +604,8 @@ public sealed class HybridAvoidanceSolver
                             hasWait: false, waitPt: prePos, waitDur: 0f,
                             deadlineSec: effDeadline, goalDeadlineSec: float.PositiveInfinity,
                             goalSatisfiedAtSelf: true, tier: SolveTier.L0Analytic, minSdf: preSdf, evaluated: evaluated,
-                            expanded: 0, retries: 0, startUs: startUs, clock: computeClock, in preStoch);
+                            expanded: 0, retries: 0, startUs: startUs, clock: computeClock, in preStoch,
+                            in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: 0f, combatValueCost: 0f);
                     }
 
                     return BuildResult(
@@ -438,10 +614,17 @@ public sealed class HybridAvoidanceSolver
                         hasWait: false, waitPt: player.Position, waitDur: 0f,
                         deadlineSec: earliestThreatSec, goalDeadlineSec: float.PositiveInfinity,
                         goalSatisfiedAtSelf: true, tier: SolveTier.L0Stay, minSdf: stayMinSdf, evaluated: evaluated,
-                        expanded: 0, retries: 0, startUs: startUs, clock: computeClock, in preStoch);
+                        expanded: 0, retries: 0, startUs: startUs, clock: computeClock, in preStoch,
+                        in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: 0f, combatValueCost: 0f);
                 }
             }
 
+            var stayCtg = workspace.ActiveFutureHazardCount > 0
+                ? MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, player.Position, nowSec, stage0RefEndSec, in combatValue, in config)
+                : 0f;
+            var stayCvCost = combatValue.IsActive
+                ? combatValue.EvaluateCost(player.Position, player.Position, stayMinSdf, stayCtg)
+                : 0f;
             var stayStoch = ComputeStochasticSummary(player.Position, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
             return BuildResult(
                 workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
@@ -449,15 +632,23 @@ public sealed class HybridAvoidanceSolver
                 hasWait: false, waitPt: player.Position, waitDur: 0f,
                 deadlineSec: earliestThreatSec, goalDeadlineSec: float.PositiveInfinity,
                 goalSatisfiedAtSelf: true, tier: SolveTier.L0Stay, minSdf: stayMinSdf, evaluated: evaluated,
-                expanded: 0, retries: 0, startUs: startUs, clock: computeClock, in stayStoch);
+                expanded: 0, retries: 0, startUs: startUs, clock: computeClock, in stayStoch,
+                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: stayCtg, combatValueCost: stayCvCost);
         }
 
-        // L0 Analytic：对目标理想点、各原语解析逃生投影点、魔纹边界交点与特征点一步直解。
+        // L0 Analytic：收集硬约束交集点、战斗价值环交点、魔纹边界交点、Stage 0 ∩ Stage +1 联合交集与解析逃生投影点。
+        // 仅当原地已满足全部硬约束且仅因软输出价值（如近战身位/真北权衡）进入 L0 时才注入原地驻留候选，
+        // 防止硬目标被毒池隔开时 L0 误把未满足目标的原地当成“可行直解”截断 L1 SIPP 绕障！
         Span<Vector2> candidates = stackalloc Vector2[MaxL0Candidates];
-        var candCount = CollectL0Candidates(workspace, in domain, in player, in goal, nowSec, config, candidates, useSafeHysteresis, _lastSafeTarget);
+        var candCount = CollectL0Candidates(
+            workspace, in domain, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective,
+            nowSec, config, candidates,
+            includeSelfStayCandidate: stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf && combatValue.IsActive,
+            useSafeHysteresis, _lastSafeTarget);
         Span<Vector2> feasiblePts = stackalloc Vector2[MaxL0Candidates];
         Span<float> feasibleSdfs = stackalloc float[MaxL0Candidates];
         Span<float> feasibleDists = stackalloc float[MaxL0Candidates];
+        Span<float> feasibleBaseCosts = stackalloc float[MaxL0Candidates];
         var feasibleCount = 0;
         var anyInLeyLines = false;
         var anyWithinSlidecast = false;
@@ -495,52 +686,225 @@ public sealed class HybridAvoidanceSolver
                 anyWithinSlidecast = true;
         }
 
+        // 第一轮：计算所有 L0 可行点的 Stage 0 基础代价。
+        for (var i = 0; i < feasibleCount; i++)
+        {
+            var hystBonus = useSafeHysteresis && Vector2.Distance(feasiblePts[i], _lastSafeTarget) <= SafeTargetHysteresisMatchRadiusYalms
+                ? SafeTargetHysteresisBonusYalms
+                : 0f;
+            feasibleBaseCosts[i] = MultiWaveLookahead.EvaluateUnifiedCost(
+                feasiblePts[i], player.Position, feasibleDists[i], waitDurationSec: 0f,
+                feasibleSdfs[i], stage1CostToGo: 0f, in goal, in hardConstraints, in combatValue, useLayeredObjective,
+                in domain, in player, in config, nowSec, anyInLeyLines, anyWithinSlidecast, singleStepCap, maxRatchetCap,
+                hysteresisBonus: hystBonus, out _);
+        }
+
         var bestValid = false;
         var bestPt = player.Position;
         var bestCost = float.PositiveInfinity;
         var bestSdf = float.NegativeInfinity;
-        var llGoal = player.HasActiveLeyLines
-            ? goal with { IsInActiveLeyLines = true, EdgeSoftWeight = goal.EdgeSoftWeight * LeyLinesEdgeSoftWeightScale }
-            : goal;
+        var bestPathLen = 0f;
+        var bestCtg = 0f;
+        var bestCombatCost = 0f;
+        var bestFromAftermath = false;
+        var bestWaitPt = player.Position;
+        var bestWaitDur = 0f;
 
-        for (var i = 0; i < feasibleCount; i++)
+        if (workspace.ActiveFutureHazardCount > 0 && feasibleCount > 0)
         {
-            var c = feasiblePts[i];
-            var minSdf = feasibleSdfs[i];
-            var dist = feasibleDists[i];
-            var inLl = player.HasActiveLeyLines && Vector2.Distance(c, player.ActiveLeyLinesCenterXZ) <= llRadiusWithTol;
-            var hystBonus = useSafeHysteresis && Vector2.Distance(c, _lastSafeTarget) <= SafeTargetHysteresisMatchRadiusYalms
-                ? SafeTargetHysteresisBonusYalms
-                : 0f;
-
-            float cost;
-            if (config.TurretModeEnabled)
+            // 对 Stage 0 Top-K 安全候选点做 2-step Cost-to-Go 前瞻评分（同时保留直接落入下一波安全区的候选以防被裁剪）。
+            Span<int> topIndices = stackalloc int[TopKLookaheadBudget];
+            var topCount = SelectTopKForLookahead(workspace, feasiblePts, feasibleBaseCosts, feasibleCount, stage0RefEndSec, in config, topIndices);
+            for (var ti = 0; ti < topCount; ti++)
             {
-                var extra = 0f;
-                if (player.HasActiveLeyLines && anyInLeyLines && !inLl)
-                    extra += LeyLinesCliffPenalty;
-                if (!inLl && !domain.Arena.IsUnbounded)
+                var idx = topIndices[ti];
+                var c = feasiblePts[idx];
+                var minSdf = feasibleSdfs[idx];
+                var dist = feasibleDists[idx];
+                var arriveSec = nowSec + (dist / speed);
+                var ctg = MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, c, arriveSec, stage0RefEndSec, in combatValue, in config);
+                var hystBonus = useSafeHysteresis && Vector2.Distance(c, _lastSafeTarget) <= SafeTargetHysteresisMatchRadiusYalms
+                    ? SafeTargetHysteresisBonusYalms
+                    : 0f;
+                var cost = MultiWaveLookahead.EvaluateUnifiedCost(
+                    c, player.Position, dist, waitDurationSec: 0f, minSdf, ctg,
+                    in goal, in hardConstraints, in combatValue, useLayeredObjective,
+                    in domain, in player, in config, nowSec, anyInLeyLines, anyWithinSlidecast, singleStepCap, maxRatchetCap,
+                    hysteresisBonus: hystBonus, out var cvCost);
+                if (cost < bestCost)
                 {
-                    var distToEdge = domain.Arena.SignedDistanceInside(c, applyPlayerInset: true);
-                    if (distToEdge < OuterRimAvoidanceDistanceYalms)
-                        extra += OuterRimAvoidanceWeight * (OuterRimAvoidanceDistanceYalms - distToEdge);
+                    bestValid = true;
+                    bestCost = cost;
+                    bestPt = c;
+                    bestSdf = minSdf;
+                    bestPathLen = dist;
+                    bestCtg = ctg;
+                    bestCombatCost = cvCost;
                 }
-                if (anyWithinSlidecast && dist > singleStepCap)
-                    extra += SlidecastBudgetPenalty;
-                if (dist > maxRatchetCap)
-                    extra += BeyondRatchetPenalty;
-
-                var evalGoal = inLl ? llGoal : (player.HasActiveLeyLines ? goal with { IsInActiveLeyLines = true } : goal);
-                cost = evalGoal.EvaluateCost(c, player.Position, minSdf, extra) - hystBonus;
             }
-            else
+        }
+        else
+        {
+            for (var i = 0; i < feasibleCount; i++)
             {
-                cost = goal.EvaluateCost(c, player.Position, minSdf) - hystBonus;
+                var hystBonus = useSafeHysteresis && Vector2.Distance(feasiblePts[i], _lastSafeTarget) <= SafeTargetHysteresisMatchRadiusYalms
+                    ? SafeTargetHysteresisBonusYalms
+                    : 0f;
+                var cost = MultiWaveLookahead.EvaluateUnifiedCost(
+                    feasiblePts[i], player.Position, feasibleDists[i], waitDurationSec: 0f, feasibleSdfs[i], stage1CostToGo: 0f,
+                    in goal, in hardConstraints, in combatValue, useLayeredObjective,
+                    in domain, in player, in config, nowSec, anyInLeyLines, anyWithinSlidecast, singleStepCap, maxRatchetCap,
+                    hysteresisBonus: hystBonus, out var cvCost);
+                if (cost < bestCost)
+                {
+                    bestValid = true;
+                    bestCost = cost;
+                    bestPt = feasiblePts[i];
+                    bestSdf = feasibleSdfs[i];
+                    bestPathLen = feasibleDists[i];
+                    bestCtg = 0f;
+                    bestCombatCost = cvCost;
+                }
             }
+        }
 
-            if (cost < bestCost)
+        // 火中取栗（Aftermath）时空候选：对短时间内结算（<= 2.2s）且腾出高价值近战/极短移动区域的威胁，生成“等待至结算后立刻跨入”候选同口径竞价。
+        var isStaggeredOrMultiWave = MultiWaveLookahead.AnalyzeStaggeredWaves(workspace, nowSec, out var hasExpiringAftermath);
+        if (hasExpiringAftermath && stayWithinArena)
+        {
+            EvaluateAftermathCandidates(
+                workspace, in domain, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective,
+                nowSec, speed, earliestThreatSec, stage0RefEndSec, in config,
+                anyInLeyLines, anyWithinSlidecast, singleStepCap, maxRatchetCap, useSafeHysteresis, _lastSafeTarget,
+                ref evaluated, ref bestValid, ref bestCost, ref bestPt, ref bestSdf, ref bestPathLen,
+                ref bestCtg, ref bestCombatCost, ref bestFromAftermath, ref bestWaitPt, ref bestWaitDur);
+        }
+
+        // 取消 L0 找到任意解即盲目短路：存在多波/错峰威胁、硬约束未满或战斗输出价值明显受损时，放行 L1 SIPP 与 L0/Aftermath 同口径竞价。
+        var bestViolatesHard = bestValid
+            && (useLayeredObjective
+                ? !hardConstraints.IsAllSatisfiedAt(bestPt, player.HasActiveLeyLines, nowSec)
+                : (goal.Kind != GoalKind.None && !goal.IsSatisfiedAt(bestPt, player.HasActiveLeyLines)));
+        var bestDamagesCombatValue = bestValid && combatValue.IsActive
+            && (!combatValue.IsWithinAttackRange(bestPt)
+                || combatValue.IsInsideDirectionalParry(bestPt)
+                || (combatValue.HasBeneficialAnchor && combatValue.IsWithinBeneficialAnchor(player.Position) && !combatValue.IsWithinBeneficialAnchor(bestPt))
+                || (combatValue.IsCasting && combatValue.SlidecastReachYalms > 0.05f && bestPathLen > combatValue.SlidecastReachYalms + 0.05f)
+                || (combatValue.ComputeEffectivePositionalWeight() > 1.2f && !combatValue.IsWithinPositionalSector(bestPt))
+                || bestPathLen > 4.5f);
+        var bestHasHighFutureCost = bestValid && workspace.ActiveFutureHazardCount > 0 && bestCtg > 1.5f;
+        var shouldRunSipp = !bestValid
+            || bestViolatesHard
+            || bestDamagesCombatValue
+            || bestHasHighFutureCost
+            || (isStaggeredOrMultiWave && bestPathLen > 2.5f);
+
+        var retries = 0;
+        var expandedTotal = 0;
+
+        if (shouldRunSipp)
+        {
+            // L1 Coarse SIPP + L2 Analytic Refine（最多 MaxNarrowGapRetries 次窄缝封边重搜），以同口径统一代价与 L0/Aftermath 竞价。
+            CoarseSippPlanner.BuildGrid(workspace, in domain, player.Position, nowSec, config);
+            var maxRetries = Math.Clamp(config.MaxNarrowGapRetries, 0, 4);
+
+            for (var attempt = 0; attempt <= maxRetries; attempt++)
             {
-                bestValid = true; bestCost = cost; bestPt = c; bestSdf = minSdf;
+                if (!CoarseSippPlanner.Search(
+                    workspace, in domain, player.Position, in goal, in hardConstraints, in combatValue,
+                    useLayeredObjective, player.HasActiveLeyLines, speed, nowSec, config,
+                    out var goalNode, out var expanded, earliestThreatSec,
+                    hasPrevTarget: useSafeHysteresis, prevTarget: _lastSafeTarget))
+                {
+                    expandedTotal += expanded;
+                    break;
+                }
+                expandedTotal += expanded;
+                CoarseSippPlanner.ExtractCorridor(workspace, goalNode);
+
+                var wpCount = AnalyticRefiner.RefineCorridor(
+                    workspace, in domain, player.Position, in goal, in hardConstraints, in combatValue,
+                    useLayeredObjective, player.HasActiveLeyLines, speed, nowSec, config,
+                    out var failedNarrow, out var failFrom, out var failTo, earliestThreatSec);
+
+                if (!failedNarrow && wpCount > 0)
+                {
+                    var nextWp = workspace.Waypoints[0];
+                    var finalPt = workspace.Waypoints[wpCount - 1];
+                    var pathLen = 0f;
+                    var prevWp = player.Position;
+                    for (var wi = 0; wi < wpCount; wi++)
+                    {
+                        pathLen += Vector2.Distance(prevWp, workspace.Waypoints[wi]);
+                        prevWp = workspace.Waypoints[wi];
+                    }
+                    var arriveSec = nowSec + MathF.Max(workspace.CorridorArrivalTimes[workspace.CorridorLength - 1], pathLen / speed);
+                    var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
+                        ? MathF.Max(config.TerminalDwellSec, (earliestThreatSec - arriveSec) + 0.1f)
+                        : MathF.Max(0.1f, config.TerminalDwellSec);
+                    var finalSdf = EvaluateHorizonMinSdf(workspace, finalPt, arriveSec, evalHorizon, config, out _);
+                    if (finalSdf >= 0f)
+                    {
+                        var hasWait = false;
+                        var waitDur = 0f;
+                        var waitPt = player.Position;
+                        for (var wi = 0; wi < wpCount; wi++)
+                        {
+                            var wd = workspace.WaypointDepartTimes[wi] - workspace.WaypointArriveTimes[wi];
+                            if (wd > 0.05f || workspace.WaypointModes[wi] == TrajectoryMoveMode.Wait)
+                            {
+                                hasWait = true;
+                                waitDur = MathF.Max(0f, wd);
+                                waitPt = workspace.Waypoints[wi];
+                                break;
+                            }
+                        }
+
+                        var l2Ctg = workspace.ActiveFutureHazardCount > 0
+                            ? MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, finalPt, arriveSec, stage0RefEndSec, in combatValue, in config)
+                            : 0f;
+                        var l2HystBonus = useSafeHysteresis && Vector2.Distance(finalPt, _lastSafeTarget) <= SafeTargetHysteresisMatchRadiusYalms
+                            ? SafeTargetHysteresisBonusYalms
+                            : 0f;
+                        var l2LatePenalty = float.IsFinite(earliestThreatSec)
+                            && earliestThreatSec > nowSec + 0.05f
+                            && arriveSec > earliestThreatSec + 0.05f
+                            ? 200f
+                            : 0f;
+                        var l2Cost = MultiWaveLookahead.EvaluateUnifiedCost(
+                            finalPt, player.Position, pathLen, waitDur, finalSdf, l2Ctg,
+                            in goal, in hardConstraints, in combatValue, useLayeredObjective,
+                            in domain, in player, in config, nowSec, anyInLeyLines, anyWithinSlidecast, singleStepCap, maxRatchetCap,
+                            hysteresisBonus: l2HystBonus, out var l2CombatCost) + l2LatePenalty;
+
+                        if (!bestValid || l2Cost < bestCost - 0.05f)
+                        {
+                            var moveThreshold = stayMinSdf < 0f ? UnsafeMoveThresholdYalms : config.ArrivalDeadbandYalms;
+                            var planNeedsMove = pathLen > moveThreshold || Vector2.Distance(player.Position, finalPt) > moveThreshold;
+                            var alreadyMissedSnapshot = stayMinSdf < 0f
+                                && float.IsFinite(earliestThreatSec)
+                                && earliestThreatSec <= nowSec + config.SnapshotCushionSec + 1e-4f;
+                            var l2Tier = alreadyMissedSnapshot && planNeedsMove ? SolveTier.Unavoidable : SolveTier.L2AnalyticRefined;
+                            var l2Stoch = ComputeStochasticSummary(finalPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
+                            return BuildResult(
+                                workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
+                                planNeedsMove: planNeedsMove, target: finalPt, nextWp: planNeedsMove ? nextWp : player.Position, wpCount: wpCount,
+                                hasWait: hasWait, waitPt: waitPt, waitDur: waitDur,
+                                deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
+                                goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: l2Tier, minSdf: finalSdf, evaluated: evaluated,
+                                expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in l2Stoch,
+                                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: hasWait && bestFromAftermath, stage1CostToGo: l2Ctg, combatValueCost: l2CombatCost);
+                        }
+                    }
+
+                    break;
+                }
+
+                if (failedNarrow && attempt < maxRetries)
+                {
+                    workspace.AddBlockedEdge(failFrom, failTo);
+                    retries++;
+                }
             }
         }
 
@@ -549,104 +913,53 @@ public sealed class HybridAvoidanceSolver
             var dist = Vector2.Distance(player.Position, bestPt);
             var moveThreshold = stayMinSdf < 0f ? UnsafeMoveThresholdYalms : config.ArrivalDeadbandYalms;
             var planNeedsMove = dist > moveThreshold;
+            var alreadyMissedSnapshot = stayMinSdf < 0f
+                && float.IsFinite(earliestThreatSec)
+                && earliestThreatSec <= nowSec + config.SnapshotCushionSec + 1e-4f;
+            var stoch = ComputeStochasticSummary(bestPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
+
+            if (bestFromAftermath && planNeedsMove)
+            {
+                var moveSec = dist / speed;
+                workspace.Waypoints[0] = bestWaitPt;
+                workspace.WaypointArriveTimes[0] = 0f;
+                workspace.WaypointDepartTimes[0] = bestWaitDur;
+                workspace.WaypointModes[0] = TrajectoryMoveMode.Wait;
+                workspace.Waypoints[1] = bestPt;
+                workspace.WaypointArriveTimes[1] = bestWaitDur + moveSec;
+                workspace.WaypointDepartTimes[1] = bestWaitDur + moveSec;
+                workspace.WaypointModes[1] = TrajectoryMoveMode.Run;
+                workspace.WaypointCount = 2;
+
+                var afterTier = alreadyMissedSnapshot ? SolveTier.Unavoidable : SolveTier.L2AnalyticRefined;
+                return BuildResult(
+                    workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
+                    planNeedsMove: true, target: bestPt, nextWp: bestWaitPt, wpCount: 2,
+                    hasWait: true, waitPt: bestWaitPt, waitDur: bestWaitDur,
+                    deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
+                    goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: afterTier, minSdf: bestSdf, evaluated: evaluated,
+                    expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in stoch,
+                    in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: true, stage1CostToGo: bestCtg, combatValueCost: bestCombatCost);
+            }
+
             if (planNeedsMove)
             {
                 var arrRel = dist / speed;
                 workspace.SetSingleWaypoint(bestPt, arrRel, arrRel, TrajectoryMoveMode.Run);
             }
-            var alreadyMissedSnapshot = stayMinSdf < 0f
-                && float.IsFinite(earliestThreatSec)
-                && earliestThreatSec <= nowSec + config.SnapshotCushionSec + 1e-4f;
+            else
+            {
+                workspace.WaypointCount = 0;
+            }
             var l0Tier = alreadyMissedSnapshot && planNeedsMove ? SolveTier.Unavoidable : SolveTier.L0Analytic;
-            var l0Stoch = ComputeStochasticSummary(bestPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
             return BuildResult(
                 workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
                 planNeedsMove: planNeedsMove, target: bestPt, nextWp: planNeedsMove ? bestPt : player.Position, wpCount: planNeedsMove ? 1 : 0,
                 hasWait: false, waitPt: bestPt, waitDur: 0f,
                 deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
                 goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: l0Tier, minSdf: bestSdf, evaluated: evaluated,
-                expanded: 0, retries: 0, startUs: startUs, clock: computeClock, in l0Stoch);
-        }
-
-        // L1 Coarse SIPP + L2 Analytic Refine（最多 MaxNarrowGapRetries 次窄缝封边重搜）。
-        CoarseSippPlanner.BuildGrid(workspace, in domain, player.Position, nowSec, config);
-        var retries = 0;
-        var expandedTotal = 0;
-        var maxRetries = Math.Clamp(config.MaxNarrowGapRetries, 0, 4);
-
-        for (var attempt = 0; attempt <= maxRetries; attempt++)
-        {
-            if (!CoarseSippPlanner.Search(
-                workspace, in domain, player.Position, in goal, speed, nowSec, config,
-                out var goalNode, out var expanded, earliestThreatSec,
-                hasPrevTarget: useSafeHysteresis, prevTarget: _lastSafeTarget))
-            {
-                expandedTotal += expanded;
-                break;
-            }
-            expandedTotal += expanded;
-            CoarseSippPlanner.ExtractCorridor(workspace, goalNode);
-
-            var wpCount = AnalyticRefiner.RefineCorridor(workspace, in domain, player.Position, in goal, speed, nowSec, config,
-                out var failedNarrow, out var failFrom, out var failTo, earliestThreatSec);
-
-            if (!failedNarrow && wpCount > 0)
-            {
-                var nextWp = workspace.Waypoints[0];
-                var finalPt = workspace.Waypoints[wpCount - 1];
-                var pathLen = 0f;
-                var prevWp = player.Position;
-                for (var wi = 0; wi < wpCount; wi++)
-                {
-                    pathLen += Vector2.Distance(prevWp, workspace.Waypoints[wi]);
-                    prevWp = workspace.Waypoints[wi];
-                }
-                var arriveSec = nowSec + MathF.Max(workspace.CorridorArrivalTimes[workspace.CorridorLength - 1], pathLen / speed);
-                var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
-                    ? MathF.Max(config.TerminalDwellSec, (earliestThreatSec - arriveSec) + 0.1f)
-                    : MathF.Max(0.1f, config.TerminalDwellSec);
-                var finalSdf = EvaluateHorizonMinSdf(workspace, finalPt, arriveSec, evalHorizon, config, out _);
-                if (finalSdf >= 0f)
-                {
-                    var hasWait = false;
-                    var waitDur = 0f;
-                    var waitPt = player.Position;
-                    for (var wi = 0; wi < wpCount; wi++)
-                    {
-                        var wd = workspace.WaypointDepartTimes[wi] - workspace.WaypointArriveTimes[wi];
-                        if (wd > 0.05f || workspace.WaypointModes[wi] == TrajectoryMoveMode.Wait)
-                        {
-                            hasWait = true;
-                            waitDur = MathF.Max(0f, wd);
-                            waitPt = workspace.Waypoints[wi];
-                            break;
-                        }
-                    }
-
-                    var moveThreshold = stayMinSdf < 0f ? UnsafeMoveThresholdYalms : config.ArrivalDeadbandYalms;
-                    var planNeedsMove = pathLen > moveThreshold || Vector2.Distance(player.Position, finalPt) > moveThreshold;
-                    var alreadyMissedSnapshot = stayMinSdf < 0f
-                        && float.IsFinite(earliestThreatSec)
-                        && earliestThreatSec <= nowSec + config.SnapshotCushionSec + 1e-4f;
-                    var l2Tier = alreadyMissedSnapshot && planNeedsMove ? SolveTier.Unavoidable : SolveTier.L2AnalyticRefined;
-                    var l2Stoch = ComputeStochasticSummary(finalPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
-                    return BuildResult(
-                        workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
-                        planNeedsMove: planNeedsMove, target: finalPt, nextWp: planNeedsMove ? nextWp : player.Position, wpCount: wpCount,
-                        hasWait: hasWait, waitPt: waitPt, waitDur: waitDur,
-                        deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
-                        goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: l2Tier, minSdf: finalSdf, evaluated: evaluated,
-                        expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in l2Stoch);
-                }
-
-                break;
-            }
-
-            if (failedNarrow && attempt < maxRetries)
-            {
-                workspace.AddBlockedEdge(failFrom, failTo);
-                retries++;
-            }
+                expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in stoch,
+                in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: bestCtg, combatValueCost: bestCombatCost);
         }
 
         // 无可行解：返回 Unavoidable 并指向距离当前位置最近的最大 SDF 逃生方向。
@@ -667,7 +980,8 @@ public sealed class HybridAvoidanceSolver
             hasWait: false, waitPt: fallbackTarget, waitDur: 0f,
             deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
             goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: SolveTier.Unavoidable, minSdf: AnalyticRefiner.EvaluateMinSdf(workspace, fallbackTarget, emergencyEvalSec, config),
-            evaluated: evaluated, expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in emergStoch);
+            evaluated: evaluated, expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in emergStoch,
+            in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: 0f, combatValueCost: 0f);
     }
 
     /// <summary>
@@ -806,24 +1120,285 @@ public sealed class HybridAvoidanceSolver
         return count;
     }
 
+    private static int SelectTopKForLookahead(
+        SolverWorkspace ws,
+        ReadOnlySpan<Vector2> feasiblePts,
+        ReadOnlySpan<float> baseCosts,
+        int feasibleCount,
+        float stage0RefEndSec,
+        in SolverConfig cfg,
+        Span<int> topIndices)
+    {
+        if (feasibleCount <= topIndices.Length)
+        {
+            for (var i = 0; i < feasibleCount; i++)
+                topIndices[i] = i;
+            return feasibleCount;
+        }
+
+        // 先按 Stage 0 基础代价选前 12 名，再补充最多 8 个直接安全避开 Stage +1 的候选点，避免跨象限最优交集被裁剪。
+        var primaryQuota = Math.Min(12, topIndices.Length);
+        var selectedCount = 0;
+        for (var i = 0; i < feasibleCount; i++)
+        {
+            var cost = baseCosts[i];
+            if (selectedCount < primaryQuota)
+            {
+                var pos = selectedCount++;
+                while (pos > 0 && baseCosts[topIndices[pos - 1]] > cost)
+                {
+                    topIndices[pos] = topIndices[pos - 1];
+                    pos--;
+                }
+                topIndices[pos] = i;
+            }
+            else if (cost < baseCosts[topIndices[primaryQuota - 1]])
+            {
+                var pos = primaryQuota - 1;
+                while (pos > 0 && baseCosts[topIndices[pos - 1]] > cost)
+                {
+                    topIndices[pos] = topIndices[pos - 1];
+                    pos--;
+                }
+                topIndices[pos] = i;
+            }
+        }
+
+        for (var i = 0; i < feasibleCount && selectedCount < topIndices.Length; i++)
+        {
+            var already = false;
+            for (var j = 0; j < selectedCount; j++)
+            {
+                if (topIndices[j] == i)
+                {
+                    already = true;
+                    break;
+                }
+            }
+            if (already)
+                continue;
+
+            if (IsPointSafeAgainstEarliestFutureWave(ws, feasiblePts[i], stage0RefEndSec, cfg.SafetyMarginYalms))
+                topIndices[selectedCount++] = i;
+        }
+
+        return selectedCount;
+    }
+
+    private static bool IsPointSafeAgainstEarliestFutureWave(SolverWorkspace ws, Vector2 p, float afterSec, float margin)
+    {
+        var t1 = float.PositiveInfinity;
+        for (var i = 0; i < ws.ActiveFutureHazardCount; i++)
+        {
+            ref readonly var fh = ref ws.FutureHazards[i];
+            if (fh.EndSec <= afterSec)
+                continue;
+            var s = MathF.Max(afterSec, fh.StartSec);
+            if (s < t1) t1 = s;
+        }
+        if (!float.IsFinite(t1))
+            return true;
+
+        var winEnd = t1 + 1.35f;
+        for (var i = 0; i < ws.ActiveFutureHazardCount; i++)
+        {
+            ref readonly var fh = ref ws.FutureHazards[i];
+            if (fh.EndSec <= t1 || fh.StartSec > winEnd)
+                continue;
+            var evalSec = MathF.Max(t1, fh.StartSec);
+            if (fh.SignedDistanceAt(p, evalSec) - margin < 0f)
+                return false;
+        }
+        return true;
+    }
+
+    private static void EvaluateAftermathCandidates(
+        SolverWorkspace ws,
+        in WalkableDomain domain,
+        in SolverPlayerState player,
+        in GoalSpec legacyGoal,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
+        float nowSec,
+        float speed,
+        float earliestThreatSec,
+        float stage0RefEndSec,
+        in SolverConfig cfg,
+        bool anyInLeyLines,
+        bool anyWithinSlidecast,
+        float singleStepCap,
+        float maxRatchetCap,
+        bool useSafeHysteresis,
+        Vector2 lastSafeTarget,
+        ref int evaluated,
+        ref bool bestValid,
+        ref float bestCost,
+        ref Vector2 bestPt,
+        ref float bestSdf,
+        ref float bestPathLen,
+        ref float bestCtg,
+        ref float bestCombatCost,
+        ref bool bestFromAftermath,
+        ref Vector2 bestWaitPt,
+        ref float bestWaitDur)
+    {
+        var waitPt = player.Position;
+        var escapeMargin = combatValue.IsActive
+            ? cfg.SafetyMarginYalms + 0.12f
+            : ComputeEscapeMargin(in cfg);
+        Span<Vector2> afterCands = stackalloc Vector2[MaxAftermathCandidates];
+
+        for (var ei = 0; ei < ws.ActiveHazardCount; ei++)
+        {
+            ref readonly var expHz = ref ws.Hazards[ei];
+            if (expHz.Kind == HazardKind.KnockbackPreImage || expHz.DangerWeight <= 0f)
+                continue;
+            if (expHz.EndSec <= nowSec + 0.05f || expHz.EndSec > nowSec + MultiWaveLookahead.AftermathMaxWaitSec)
+                continue;
+
+            var departSec = expHz.EndSec + MultiWaveLookahead.AftermathClearanceBufferSec;
+            var waitDur = departSec - nowSec;
+            if (waitDur <= 0.05f)
+                continue;
+
+            // 确认等待期间（[nowSec, departSec]）在当前站位严格安全（含快照缓冲）。
+            var waitSdf = EvaluateHorizonMinSdf(ws, waitPt, nowSec, waitDur, cfg, out _);
+            if (float.IsNaN(waitSdf) || waitSdf < 0f)
+                continue;
+
+            var candCount = 0;
+
+            // 1. 将命中 waitPt 的后续威胁在 departSec 时刻向刚腾出的余波区投影逃生点。
+            for (var ti = 0; ti < ws.ActiveHazardCount && candCount < afterCands.Length; ti++)
+            {
+                if (ti == ei)
+                    continue;
+                ref readonly var threatHz = ref ws.Hazards[ti];
+                if (threatHz.Kind == HazardKind.KnockbackPreImage || threatHz.EndSec <= departSec)
+                    continue;
+                var evalThreatSec = MathF.Max(departSec, threatHz.StartSec);
+                var atT = threatHz.AtTime(evalThreatSec);
+                if (atT.SignedDistance(waitPt) < cfg.SafetyMarginYalms + 0.5f)
+                    candCount += atT.EmitEscapeProjections(waitPt, escapeMargin, afterCands[candCount..]);
+            }
+
+            // 2. 补充刚结算威胁的原点（常见于地火/钢铁余波）以及硬约束交集/战斗输出价值点。
+            if (candCount < afterCands.Length)
+                afterCands[candCount++] = expHz.AtTime(expHz.EndSec).Origin;
+            if (useLayeredObjective && candCount < afterCands.Length)
+                candCount += hardConstraints.EmitIntersectionCandidates(waitPt, player.HasActiveLeyLines, departSec, afterCands[candCount..]);
+            if (combatValue.IsActive && candCount < afterCands.Length)
+                candCount += combatValue.EmitValueCandidates(waitPt, afterCands[candCount..]);
+
+            for (var ci = 0; ci < candCount; ci++)
+            {
+                evaluated++;
+                var c = domain.ClampWalkable(afterCands[ci], departSec);
+                var moveDist = Vector2.Distance(waitPt, c);
+                if (moveDist <= 0.05f)
+                    continue;
+
+                var arriveSec = departSec + (moveDist / speed);
+                if (!domain.ContainsWalkable(c, arriveSec))
+                    continue;
+
+                // 若当前站位存在最早死线，须保证等待 + 跨步在快照缓冲前脱险并落位。
+                if (float.IsFinite(earliestThreatSec)
+                    && earliestThreatSec > nowSec
+                    && arriveSec > earliestThreatSec - cfg.SnapshotCushionSec + 0.01f)
+                {
+                    continue;
+                }
+
+                // 校验 departSec..arriveSec 时空线段畅通（旧威胁已结束，后续威胁尚未快照）。
+                if (!AnalyticRefiner.IsSegmentClear(ws, in domain, waitPt, c, departSec, arriveSec, cfg))
+                    continue;
+
+                var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
+                    ? MathF.Max(cfg.L0MinDwellSec, (earliestThreatSec - arriveSec) + 0.1f)
+                    : cfg.L0MinDwellSec;
+                var minSdf = EvaluateHorizonMinSdf(ws, c, arriveSec, evalHorizon, cfg, out _);
+                if (float.IsNaN(minSdf) || minSdf < 0f)
+                    continue;
+
+                var ctg = ws.ActiveFutureHazardCount > 0
+                    ? MultiWaveLookahead.ComputeTwoStepCostToGo(ws, in domain, c, arriveSec, stage0RefEndSec, in combatValue, in cfg)
+                    : 0f;
+                var hystBonus = useSafeHysteresis && Vector2.Distance(c, lastSafeTarget) <= SafeTargetHysteresisMatchRadiusYalms
+                    ? SafeTargetHysteresisBonusYalms
+                    : 0f;
+                var cost = MultiWaveLookahead.EvaluateUnifiedCost(
+                    c, waitPt, moveDist, waitDur, minSdf, ctg,
+                    in legacyGoal, in hardConstraints, in combatValue, useLayeredObjective,
+                    in domain, in player, in cfg, departSec, anyInLeyLines, anyWithinSlidecast, singleStepCap, maxRatchetCap,
+                    hysteresisBonus: hystBonus, out var cvCost);
+
+                if (cost < bestCost)
+                {
+                    bestValid = true;
+                    bestCost = cost;
+                    bestPt = c;
+                    bestSdf = minSdf;
+                    bestPathLen = moveDist;
+                    bestCtg = ctg;
+                    bestCombatCost = cvCost;
+                    bestFromAftermath = true;
+                    bestWaitPt = waitPt;
+                    bestWaitDur = waitDur;
+                }
+            }
+        }
+    }
+
     private static int CollectL0Candidates(
         SolverWorkspace ws,
         in WalkableDomain domain,
         in SolverPlayerState player,
         in GoalSpec goal,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
         float nowSec,
         in SolverConfig cfg,
         Span<Vector2> dest,
+        bool includeSelfStayCandidate = false,
         bool hasPrevSafeTarget = false,
         Vector2 prevSafeTarget = default)
     {
         var selfPos = player.Position;
-        var count = goal.EmitGoalCandidates(selfPos, dest);
+        var count = 0;
+
+        if (includeSelfStayCandidate && count < dest.Length)
+            dest[count++] = selfPos;
+
+        if (useLayeredObjective)
+            count += hardConstraints.EmitIntersectionCandidates(selfPos, player.HasActiveLeyLines, nowSec, dest[count..]);
+        else
+            count += goal.EmitGoalCandidates(selfPos, dest[count..]);
+
         var leyLinesSafeMargin = cfg.SafetyMarginYalms + MathF.Max(0.15f, cfg.ArrivalDeadbandYalms * 0.75f);
         var escapeMargin = ComputeEscapeMargin(in cfg);
+        var tightCombatMargin = cfg.SafetyMarginYalms + 0.08f;
 
         if (hasPrevSafeTarget && count < dest.Length)
             dest[count++] = prevSafeTarget;
+
+        if (combatValue.IsActive && count < dest.Length)
+        {
+            count += combatValue.EmitValueCandidates(selfPos, dest[count..]);
+
+            // 近战攻击环与活跃危险边界解析求交：精确捕捉贴着 hitbox + 3y 边缘零 DPS 损失的安全角点。
+            if (combatValue.HasCombatTarget && combatValue.IsMelee)
+            {
+                var meleeRingR = MathF.Max(0.5f, combatValue.EffectiveMaxAttackRangeYalms - 0.06f);
+                for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
+                {
+                    var hz = ws.Hazards[i].AtTime(nowSec);
+                    count += EmitHazardLeyLinesIntersections(in hz, combatValue.TargetPositionXZ, meleeRingR, tightCombatMargin, dest[count..]);
+                }
+            }
+        }
 
         if (player.HasActiveLeyLines)
         {
@@ -853,11 +1428,16 @@ public sealed class HybridAvoidanceSolver
             }
         }
 
+        var preHazardCount = count;
         for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
         {
             var hz = ws.Hazards[i].AtTime(nowSec);
             if (hz.SignedDistance(selfPos) < cfg.SafetyMarginYalms + 0.5f)
+            {
                 count += hz.EmitEscapeProjections(selfPos, escapeMargin, dest[count..]);
+                if (combatValue.IsActive && count < dest.Length)
+                    count += hz.EmitEscapeProjections(selfPos, tightCombatMargin, dest[count..]);
+            }
             if (count < dest.Length)
                 count += hz.EmitAnalyticalFeaturePoints(selfPos, escapeMargin, dest[count..]);
 
@@ -865,6 +1445,26 @@ public sealed class HybridAvoidanceSolver
             if (hz.Kind == HazardKind.KnockbackPreImage && count < dest.Length)
                 count += EmitKnockbackLandingAvoidanceCandidates(ws, in domain, in hz, selfPos, escapeMargin, dest[count..]);
         }
+
+        // 若存在多硬约束且部分逃生投影点偏离约束交集，做一次交集投影以捕捉“避险 + 多约束交集”重叠区。
+        if (useLayeredObjective && hardConstraints.Count >= 2)
+        {
+            var limit = Math.Min(count, preHazardCount + 10);
+            for (var i = preHazardCount; i < limit && count < dest.Length; i++)
+            {
+                var proj = hardConstraints.ProjectOntoAll(dest[i], player.HasActiveLeyLines, nowSec);
+                if (Vector2.DistanceSquared(proj, dest[i]) > 0.04f)
+                    dest[count++] = proj;
+            }
+        }
+
+        // 若存在 Stage +1/+2 未来前瞻危险，补充 Stage 0 ∩ Stage +1 联合交集候选点。
+        if (ws.ActiveFutureHazardCount > 0 && count < dest.Length)
+        {
+            count = MultiWaveLookahead.EmitStage0FutureIntersectionCandidates(
+                ws, in domain, selfPos, in combatValue, nowSec, escapeMargin, dest, count);
+        }
+
         return count;
     }
 
@@ -1567,7 +2167,13 @@ public sealed class HybridAvoidanceSolver
         int retries,
         long startUs,
         IComputeClock? clock,
-        in StochasticSummary stochastic)
+        in StochasticSummary stochastic,
+        in HardConstraintBuffer hardConstraints,
+        in CombatValueField combatValue,
+        bool useLayeredObjective,
+        bool usedAftermath,
+        float stage1CostToGo,
+        float combatValueCost)
     {
         var delta = target - player.Position;
         var chordDist = delta.Length();
@@ -1602,17 +2208,18 @@ public sealed class HybridAvoidanceSolver
 
         var budgetSec = MathF.Max(config.SnapshotCushionSec, latencyBudget.ComputeExitMarginSec(willStopAtGoal: true));
         var travelSec = planNeedsMove ? MathF.Max(0f, pathLen - config.ArrivalDeadbandYalms) / speed : 0f;
+        var waitReserveSec = hasWait && usedAftermath ? MathF.Max(0f, waitDur) : 0f;
         var slackSec = float.IsFinite(effectiveDeadlineSec)
-            ? effectiveDeadlineSec - nowSec - travelSec - budgetSec
+            ? effectiveDeadlineSec - nowSec - travelSec - waitReserveSec - budgetSec
             : float.PositiveInfinity;
         var sprintSpeed = MathF.Max(speed, config.SprintSpeedYalmsPerSec);
         var sprintTravelSec = planNeedsMove ? MathF.Max(0f, pathLen - config.ArrivalDeadbandYalms) / sprintSpeed : 0f;
         var slackWithSprint = float.IsFinite(effectiveDeadlineSec)
-            ? effectiveDeadlineSec - nowSec - sprintTravelSec - budgetSec
+            ? effectiveDeadlineSec - nowSec - sprintTravelSec - waitReserveSec - budgetSec
             : float.PositiveInfinity;
         var wantSprint = tier == SolveTier.Unavoidable
             ? planNeedsMove
-            : ComputeWantSprint(planNeedsMove, pathLen, effectiveDeadlineSec, nowSec, speed, budgetSec, in config);
+            : ComputeWantSprint(planNeedsMove, pathLen, effectiveDeadlineSec, nowSec + waitReserveSec, speed, budgetSec, in config);
 
         var slideWin = ResolveSlideWindow(in config);
         var castWaitSec = player.IsCasting ? MathF.Max(0f, player.RemainingCastSec - slideWin) : 0f;
@@ -1792,7 +2399,14 @@ public sealed class HybridAvoidanceSolver
             EvaluatedCandidates = evaluated,
             ExpandedSippNodes = expanded,
             NarrowGapRetries = retries,
-            ElapsedMicroseconds = clock is null ? 0L : Math.Max(0L, clock.ElapsedMicroseconds - startUs)
+            ElapsedMicroseconds = clock is null ? 0L : Math.Max(0L, clock.ElapsedMicroseconds - startUs),
+            UsedAftermathCandidate = usedAftermath,
+            Stage1CostToGoYalms = stage1CostToGo,
+            SatisfiedHardConstraintCount = useLayeredObjective
+                ? hardConstraints.CountSatisfiedAt(target, player.HasActiveLeyLines, nowSec)
+                : (hardConstraints.IsEmpty ? 0 : (hardConstraints.IsAllSatisfiedAt(target, player.HasActiveLeyLines, nowSec) ? 1 : 0)),
+            TotalHardConstraintCount = hardConstraints.Count,
+            CombatValueCost = combatValue.IsActive ? combatValueCost : 0f
         };
     }
 

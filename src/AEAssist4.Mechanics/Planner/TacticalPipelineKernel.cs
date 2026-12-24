@@ -89,7 +89,8 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         var bypassMacro = input.PlatformIslandCount <= 1
             && input.AffordanceCount == 0
             && !hasStateConditionedHazards
-            && !input.Goal.HasIslandOrStateRequirement;
+            && !input.Goal.HasIslandOrStateRequirement
+            && !input.HardConstraints.HasIslandOrStateRequirement;
 
         WalkableDomain domain;
         var currentIslandId = input.TraversalState.CurrentIslandId;
@@ -123,11 +124,22 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         }
 
         ReadOnlySpan<BranchSafeRegion> branches = input.BranchRegions;
-        var res = _solver.Solve(
+        var futureCount = Math.Clamp(input.FutureHazardCount, 0, TacticalInputSlot.MaxFutureHazards);
+        var futureHazards = input.FutureHazards.AsSpan(0, futureCount);
+        var useLayeredObjective = !input.HardConstraints.IsEmpty || input.CombatValue.IsActive;
+        var effectiveHardConstraints = !input.HardConstraints.IsEmpty
+            ? input.HardConstraints
+            : HardConstraintBuffer.FromGoal(in input.Goal);
+        var effectiveGoal = !input.HardConstraints.IsEmpty ? input.HardConstraints.PrimaryGoal : input.Goal;
+        var res = _solver.SolveInternal(
             _workspace,
             in domain,
             hazards,
-            in input.Goal,
+            in effectiveGoal,
+            in effectiveHardConstraints,
+            in input.CombatValue,
+            useLayeredObjective,
+            futureHazards,
             in player,
             startSec,
             in input.SolverConfig,
@@ -155,7 +167,8 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
             var islandUnwalkableOrCollapsing = hasMatchedIsland
                 && (!matchedIsland.IsWalkableNow
                     || !matchedIsland.IsWalkableAt(startSec + MathF.Max(input.SolverConfig.L0HorizonSafeSec, 2.0f)));
-            var goalViolatesNonPlanar = !input.Goal.IsStateAndIslandSatisfied(currentIslandId, player.TraversalState.ActiveMask);
+            var goalViolatesNonPlanar = !input.Goal.IsStateAndIslandSatisfied(currentIslandId, player.TraversalState.ActiveMask)
+                || !input.HardConstraints.IsStateAndIslandSatisfied(currentIslandId, player.TraversalState.ActiveMask);
             var curTraversal = player.TraversalState;
             var expiringImmunity = TacticalTransitionPlanner.HasExpiringImmunityThreat(
                 hazards,
@@ -234,6 +247,11 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         output.EvaluatedCandidates = res.EvaluatedCandidates;
         output.ExpandedSippNodes = res.ExpandedSippNodes;
         output.NarrowGapRetries = res.NarrowGapRetries;
+        output.UsedAftermathCandidate = res.UsedAftermathCandidate;
+        output.Stage1CostToGoYalms = res.Stage1CostToGoYalms;
+        output.SatisfiedHardConstraintCount = res.SatisfiedHardConstraintCount;
+        output.TotalHardConstraintCount = res.TotalHardConstraintCount;
+        output.CombatValueCost = res.CombatValueCost;
         output.CorridorCenterCount = _workspace.CopyCorridorCenters(output.CorridorCenters);
         output.WantSprint = res.WantSprint;
         output.WantAntiKnockback = res.WantAntiKnockback;
