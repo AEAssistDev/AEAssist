@@ -39,6 +39,12 @@ public sealed class CombatScheduler
     private readonly PriorityRequestFacade _priority = new();
     private readonly ManualActionQueue _manualActions = new();
     private readonly PullWindowTracker _pullWindow = new();
+    // 疾跑冷却 60s + 3s 裕量：非必死级疾跑请求须遵守时间轴 63s 预留。
+    internal const long TimelineSprintReservationWindowMs = 63_000L;
+    // 疾跑战中持续 10s，保留 2s 提前量：8s 内即将到达的时间轴疾跑点允许 ContingencySafety 提前开启覆盖。
+    internal const long TimelineSprintActiveOverlapMs = 8_000L;
+    private readonly Func<IReadOnlyList<TimelineEncounterEvent>?>? _timelineEvents;
+    private readonly Func<(TimelineSchedule? Schedule, TimelinePhaseState PhaseState)>? _timelineContext;
     private readonly IMemApiAction? _actions;
     private readonly IncomingDamageMitigation? _mitigation;
     private readonly IncomingDamageForecastTracker? _damageForecast;
@@ -120,6 +126,8 @@ public sealed class CombatScheduler
         : this(diagnosticsEnabled, actions, onLineOfSightBlocked, isServerActionEffectAvailable: isServerActionEffectAvailable)
     {
         _settings = settings;
+        _timelineEvents = timelineEvents;
+        _timelineContext = timelineContext;
         _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents, timelineContext, timelineMitigationCoverage);
         _frameworkActionDecision = frameworkActionDecision;
         _dutyActions = dutyActions;
@@ -1188,7 +1196,10 @@ public sealed class CombatScheduler
             return true;
         }
 
-        // Soft 预约窗：保护 RDM 连咏、NIN 结印/天地人、引导技与活跃读条；未开自然 oGCD 窗时绝不阻塞下游动作。
+        // Soft 预约窗：遵守时间轴 63s 疾跑预留，保护 RDM 连咏、NIN 结印/天地人、引导技与活跃读条；未开自然 oGCD 窗时绝不阻塞下游动作。
+        if (HasUpcomingTimelineSprintReservation(in frame, sprint.Priority))
+            return false;
+
         if (SprintJobGuardrails.HasDisruptiveState(in frame, hostState.IsCasting))
             return false;
 
@@ -1198,6 +1209,77 @@ public sealed class CombatScheduler
 
         decision = new(softIntent, DecisionSource.ScheduledSprint, null, false);
         return true;
+    }
+
+    internal bool HasUpcomingTimelineSprintReservation(in CombatFrame frame, SprintSchedulePriority priority)
+    {
+        if (priority == SprintSchedulePriority.MandatoryHard)
+            return false;
+
+        var minDeltaExclusiveMs = priority == SprintSchedulePriority.ContingencySafety
+            ? TimelineSprintActiveOverlapMs
+            : 0L;
+
+        TimelineSchedule? schedule = null;
+        TimelinePhaseState phaseState = default;
+        if (_timelineContext is not null)
+            (schedule, phaseState) = _timelineContext();
+
+        if (schedule?.PhaseGraph is { Phases: { Count: > 0 } phases }
+            && !string.IsNullOrWhiteSpace(phaseState.PhaseId)
+            && phaseState.PhaseElapsedMs >= 0)
+        {
+            for (var i = 0; i < phases.Count; i++)
+            {
+                var phase = phases[i];
+                if (!string.Equals(phase.Id, phaseState.PhaseId, StringComparison.Ordinal))
+                    continue;
+                if (HasReservedSprintInEvents(phase.Events, phaseState.PhaseElapsedMs, minDeltaExclusiveMs))
+                    return true;
+                break;
+            }
+        }
+
+        if (frame.Encounter.CombatElapsedMs is { } combatElapsedMs && combatElapsedMs >= 0)
+        {
+            var globalEvents = schedule?.Events ?? _timelineEvents?.Invoke();
+            if (globalEvents is not null && HasReservedSprintInEvents(globalEvents, combatElapsedMs, minDeltaExclusiveMs))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasReservedSprintInEvents(
+        IReadOnlyList<TimelineEncounterEvent> events,
+        long elapsedMs,
+        long minDeltaExclusiveMs)
+    {
+        for (var i = 0; i < events.Count; i++)
+        {
+            var ev = events[i];
+            if (ev.Skippable || !IsTimelineSprintReservedEvent(ev))
+                continue;
+
+            var deltaMs = ev.OffsetMs - elapsedMs;
+            if (deltaMs > minDeltaExclusiveMs && deltaMs <= TimelineSprintReservationWindowMs)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsTimelineSprintReservedEvent(TimelineEncounterEvent ev)
+    {
+        var tags = ev.Tags;
+        for (var i = 0; i < tags.Count; i++)
+        {
+            var tag = tags[i];
+            if (tag.Contains("sprint", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     private bool IsMechanicActionReadyForSchedule(in MechanicActionScheduleRequest request, ulong playerObjectId)

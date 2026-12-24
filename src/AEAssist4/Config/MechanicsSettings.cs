@@ -48,11 +48,27 @@ public sealed class RadarUiSettings
 [Serializable]
 public sealed class MechanicsCoopSettings
 {
+    private float? _frameExtraClearanceOverrideYalms;
+
     /// <summary>Hard spatial safety margin in yalms.</summary>
     public float SafetyMarginYalms { get; set; } = 0.25f;
 
     /// <summary>Extra preferred clearance outside hazard edges in yalms (0.0..3.0, relaxes in tight spaces).</summary>
     public float ExtraSafetyClearanceYalms { get; set; } = 1.0f;
+
+    /// <summary>当前帧动态收敛后的有效额外安全余量（未覆写时返回持久化配置值）。</summary>
+    internal float EffectiveExtraSafetyClearanceYalms =>
+        _frameExtraClearanceOverrideYalms is { } frameOverride && float.IsFinite(frameOverride)
+            ? Math.Clamp(frameOverride, 0f, MathF.Max(0f, ExtraSafetyClearanceYalms))
+            : ExtraSafetyClearanceYalms;
+
+    /// <summary>设置单帧动态收敛后的额外安全余量覆写（仅内存有效、不持久化；传 null 解除）。</summary>
+    internal void SetFrameExtraClearanceOverride(float? overrideYalms)
+    {
+        _frameExtraClearanceOverrideYalms = overrideYalms is { } v && float.IsFinite(v)
+            ? MathF.Max(0f, v)
+            : null;
+    }
 
     /// <summary>Soft edge safety margin in yalms.</summary>
     public float SoftMarginYalms { get; set; } = 0.75f;
@@ -106,7 +122,7 @@ public sealed class MechanicsCoopSettings
     public SolverConfig ToSolverConfig() => SolverConfig.Default with
     {
         SafetyMarginYalms = SafetyMarginYalms,
-        ExtraSafetyClearanceYalms = ExtraSafetyClearanceYalms,
+        ExtraSafetyClearanceYalms = EffectiveExtraSafetyClearanceYalms,
         SoftMarginYalms = SoftMarginYalms,
         SnapshotCushionSec = SnapshotCushionSec,
         ArrivalDeadbandYalms = ArrivalDeadbandYalms
