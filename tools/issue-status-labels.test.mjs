@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import {
   computeDesiredStatusLabels,
@@ -6,6 +9,7 @@ import {
   handleStatusLabelEvent,
   inspectLinkedPrState,
   parseClosingIssueNumbers,
+  readPrSignalFile,
   STATUS_LABELS,
   syncIssueStatusLabels,
 } from './issue-status-labels.mjs'
@@ -23,6 +27,7 @@ function makeLogger() {
 
 function makeFakeClient({
   issues = {},
+  pullRequests = {},
   timelines = {},
   existingLabels = [],
   timelineError = null,
@@ -43,6 +48,17 @@ function makeFakeClient({
         assignees: (issue.assignees ?? []).map(login => ({ login })),
         labels: (issue.labels ?? []).map(name => ({ name })),
         ...(issue.pull_request ? { pull_request: issue.pull_request } : {}),
+      }
+    },
+    async getPullRequest(prNumber) {
+      calls.push({ op: 'getPullRequest', prNumber })
+      const pr = pullRequests[prNumber]
+      if (!pr) return null
+      return {
+        number: prNumber,
+        state: pr.state ?? 'open',
+        draft: Boolean(pr.draft),
+        body: pr.body ?? '',
       }
     },
     async listIssueTimeline(issueNumber) {
@@ -283,7 +299,113 @@ test('handleStatusLabelEvent handles pull_request_target lifecycle including dra
   assert.deepEqual(issues[11].labels, [])
 })
 
-test('createGitHubClient handles label 404, already_exists 422, and timeline pagination', async () => {
+test('handleStatusLabelEvent handles workflow_run lifecycle via authoritative getPullRequest', async () => {
+  const issues = {
+    20: { state: 'open', assignees: [], labels: [] },
+    21: { state: 'open', assignees: [], labels: [] },
+  }
+  const pullRequests = {
+    400: { state: 'open', draft: true, body: 'Closes #20' },
+  }
+  const timelines = { 20: [], 21: [] }
+  const client = makeFakeClient({ issues, pullRequests, timelines, existingLabels: ['in-progress', 'pr-open'] })
+  const runPayload = { workflow_run: { conclusion: 'success', pull_requests: [] } }
+
+  // Opened as Draft -> only in-progress
+  await handleStatusLabelEvent('workflow_run', runPayload, client, 'AEAssistDev/AEAssist', makeLogger(), {
+    prSignal: { prNumber: 400, action: 'opened', prevBody: null },
+  })
+  assert.deepEqual(issues[20].labels, ['in-progress'])
+  assert.equal(client.calls.some(c => c.op === 'getPullRequest' && c.prNumber === 400), true)
+
+  // Ready for review -> adds pr-open
+  pullRequests[400].draft = false
+  await handleStatusLabelEvent('workflow_run', runPayload, client, 'AEAssistDev/AEAssist', makeLogger(), {
+    prSignal: { prNumber: 400, action: 'ready_for_review', prevBody: null },
+  })
+  assert.deepEqual(issues[20].labels, ['in-progress', 'pr-open'])
+
+  // Converted back to draft -> removes pr-open, keeps in-progress
+  pullRequests[400].draft = true
+  await handleStatusLabelEvent('workflow_run', runPayload, client, 'AEAssistDev/AEAssist', makeLogger(), {
+    prSignal: { prNumber: 400, action: 'converted_to_draft', prevBody: null },
+  })
+  assert.deepEqual(issues[20].labels, ['in-progress'])
+
+  // Edited body from #20 to #21 -> clears #20, adds #21
+  pullRequests[400].draft = false
+  pullRequests[400].body = 'Closes #21'
+  await handleStatusLabelEvent('workflow_run', runPayload, client, 'AEAssistDev/AEAssist', makeLogger(), {
+    prSignal: { prNumber: 400, action: 'edited', prevBody: 'Closes #20' },
+  })
+  assert.deepEqual(issues[20].labels, [])
+  assert.deepEqual(issues[21].labels, ['in-progress', 'pr-open'])
+
+  // Closed PR -> clears #21
+  pullRequests[400].state = 'closed'
+  await handleStatusLabelEvent('workflow_run', runPayload, client, 'AEAssistDev/AEAssist', makeLogger(), {
+    prSignal: { prNumber: 400, action: 'closed', prevBody: null },
+  })
+  assert.deepEqual(issues[21].labels, [])
+})
+
+test('handleStatusLabelEvent handles workflow_run fallback and safe skips', async () => {
+  const issues = { 30: { state: 'open', assignees: [], labels: [] } }
+  const pullRequests = { 500: { state: 'open', draft: false, body: 'Fixes #30' } }
+  const client = makeFakeClient({ issues, pullRequests, existingLabels: ['in-progress', 'pr-open'] })
+
+  // No prSignal -> falls back to workflow_run.pull_requests[0].number
+  const fallbackRes = await handleStatusLabelEvent('workflow_run', {
+    workflow_run: { conclusion: 'success', pull_requests: [{ number: 500 }] },
+  }, client, 'AEAssistDev/AEAssist', makeLogger())
+  assert.equal(fallbackRes.prNumber, 500)
+  assert.deepEqual(issues[30].labels, ['in-progress', 'pr-open'])
+
+  // Trigger not success -> skipped
+  client.calls.length = 0
+  const failedTrigger = await handleStatusLabelEvent('workflow_run', {
+    workflow_run: { conclusion: 'failure', pull_requests: [{ number: 500 }] },
+  }, client, 'AEAssistDev/AEAssist', makeLogger(), { prSignal: { prNumber: 500, action: 'opened' } })
+  assert.equal(failedTrigger.skipped, true)
+  assert.equal(failedTrigger.reason, 'trigger_not_success')
+  assert.equal(client.calls.length, 0)
+
+  // Missing PR number -> skipped
+  const missingPr = await handleStatusLabelEvent('workflow_run', {
+    workflow_run: { conclusion: 'success', pull_requests: [] },
+  }, client, 'AEAssistDev/AEAssist', makeLogger(), { prSignal: { prNumber: 0, action: 'opened' } })
+  assert.equal(missingPr.skipped, true)
+  assert.equal(missingPr.reason, 'missing_pr_number')
+
+  // PR not found -> skipped
+  const notFound = await handleStatusLabelEvent('workflow_run', {
+    workflow_run: { conclusion: 'success', pull_requests: [{ number: 999 }] },
+  }, client, 'AEAssistDev/AEAssist', makeLogger())
+  assert.equal(notFound.skipped, true)
+  assert.equal(notFound.reason, 'pr_not_found')
+})
+
+test('readPrSignalFile handles valid, missing, and invalid JSON files', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ae4-pr-signal-'))
+  try {
+    const validPath = path.join(tmpDir, 'signal.json')
+    fs.writeFileSync(validPath, JSON.stringify({ prNumber: 123, action: 'edited', prevBody: 'Closes #1' }), 'utf8')
+    assert.deepEqual(readPrSignalFile(validPath), { prNumber: 123, action: 'edited', prevBody: 'Closes #1' })
+
+    assert.equal(readPrSignalFile(path.join(tmpDir, 'missing.json')), null)
+    assert.equal(readPrSignalFile(''), null)
+
+    const badPath = path.join(tmpDir, 'bad.json')
+    fs.writeFileSync(badPath, '{not json', 'utf8')
+    const logger = makeLogger()
+    assert.equal(readPrSignalFile(badPath, logger), null)
+    assert.equal(logger.warns.length, 1)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('createGitHubClient handles label 404, already_exists 422, pull 404, and timeline pagination', async () => {
   const requests = []
   const client = createGitHubClient({
     token: 't',
@@ -291,6 +413,9 @@ test('createGitHubClient handles label 404, already_exists 422, and timeline pag
     repo: 'AEAssist',
     async fetchImpl(url, init) {
       requests.push({ method: init.method, url, body: init.body })
+      if (init.method === 'GET' && url.includes('/pulls/')) {
+        return { ok: false, status: 404, text: async () => '' }
+      }
       if (init.method === 'GET' && url.includes('/labels/')) {
         return { ok: false, status: 404, text: async () => '' }
       }
@@ -311,11 +436,12 @@ test('createGitHubClient handles label 404, already_exists 422, and timeline pag
     },
   })
 
+  assert.equal(await client.getPullRequest(999), null)
   assert.equal(await client.getLabel('in-progress'), null)
   assert.equal(await client.createLabel(STATUS_LABELS.inProgress), null)
   assert.equal(await client.removeLabel(10, 'in-progress'), null)
   await client.addLabels(10, ['in-progress'])
   const timeline = await client.listIssueTimeline(10)
   assert.equal(timeline.length, 1)
-  assert.equal(requests.length, 5)
+  assert.equal(requests.length, 6)
 })
