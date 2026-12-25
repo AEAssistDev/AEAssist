@@ -230,6 +230,15 @@ public sealed class RadarRenderSnapshot
     /// <summary>Whether the encounter engine/script is active.</summary>
     public bool HasEncounterEngine { get; set; }
 
+    /// <summary>当前帧阶段编排状态（用于 2D 雷达显示 PRE/COMMIT 站位标记）。</summary>
+    public ChoreographyStage ChoreographyStage { get; set; }
+
+    /// <summary>当前帧阶段编排目标坐标 XZ。</summary>
+    public Vector2 ChoreographyAnchorXZ { get; set; }
+
+    /// <summary>当前帧阶段编排到达容差（雅尔姆）。</summary>
+    public float ChoreographyToleranceYalms { get; set; }
+
     /// <summary>Active duty key (empty if none).</summary>
     public string ActiveDutyKey { get; set; } = string.Empty;
 
@@ -271,6 +280,9 @@ public sealed class RadarRenderSnapshot
         NextWaypointXZ = Vector2.Zero;
         IsControlMovementActive = false;
         HasEncounterEngine = false;
+        ChoreographyStage = ChoreographyStage.None;
+        ChoreographyAnchorXZ = Vector2.Zero;
+        ChoreographyToleranceYalms = 0f;
         ActiveDutyKey = string.Empty;
         Arena = ArenaBounds.CreateUnbounded();
     }

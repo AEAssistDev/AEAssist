@@ -32,13 +32,15 @@ public readonly struct CombatValueBreakdown
     public float Stage1CostToGoCost { get; init; }
     /// <summary>服从零 DPS 损失原则的有界软边缘余量惩罚项。</summary>
     public float SoftMarginCost { get; init; }
+    /// <summary>声明式阶段编排软预站位引力代价项（严格有界且低于断攻击环/断读条/黑魔纹惩罚）。</summary>
+    public float SoftPrePositionCost { get; init; }
     /// <summary>额外附加惩罚项。</summary>
     public float ExtraCost { get; init; }
 
     /// <summary>综合输出损失总代价（越低越优）。</summary>
     public float TotalCost =>
         MovementCost + AttackRangeCost + PositionalCost + CastAndAnchorCost
-        + DirectionalParryCost + Stage1CostToGoCost + SoftMarginCost + ExtraCost;
+        + DirectionalParryCost + Stage1CostToGoCost + SoftMarginCost + SoftPrePositionCost + ExtraCost;
 }
 
 /// <summary>
@@ -62,6 +64,8 @@ public readonly struct CombatValueField
     public const float DefaultCastInterruptPenalty = 22.0f;
     /// <summary>默认软边缘余量上限（严格小于断近战/断读条惩罚，绝不为额外安全余量牺牲 DPS）。</summary>
     public const float DefaultMaxSoftMarginPenalty = 1.5f;
+    /// <summary>默认软预站位最大代价上限（严格低于远程超距 10、近战超距 14、断读条 22 与黑魔纹 50）。</summary>
+    public const float DefaultMaxSoftPrePositionCost = 9.0f;
 
     /// <summary>未启用的空价值场（保持零初始化向后兼容）。</summary>
     public static CombatValueField None => default;
@@ -140,6 +144,17 @@ public readonly struct CombatValueField
     public float SoftMarginWeight { get; init; }
     /// <summary>软边缘余量惩罚上限（确保永不压倒攻击环或读条保持）。</summary>
     public float MaxSoftMarginPenalty { get; init; }
+
+    /// <summary>是否启用阶段编排软预站位引力场（独立于黑魔纹/庇护所增益锚点）。</summary>
+    public bool HasSoftPrePosition { get; init; }
+    /// <summary>软预站位中心坐标 XZ。</summary>
+    public Vector2 SoftPrePositionCenterXZ { get; init; }
+    /// <summary>软预站位容差半径（雅尔姆）。</summary>
+    public float SoftPrePositionRadiusYalms { get; init; }
+    /// <summary>软预站位斜率权重。</summary>
+    public float SoftPrePositionSlopeWeight { get; init; }
+    /// <summary>软预站位最大代价上限（雅尔姆等效，钳制于 [0.5, 9.5]）。</summary>
+    public float SoftPrePositionMaxCost { get; init; }
 
     /// <summary>是否为近战输出画像。</summary>
     public bool IsMelee => RangeProfile == CombatRangeProfile.Melee;
@@ -274,6 +289,20 @@ public readonly struct CombatValueField
         BeneficialAnchorWeight = MathF.Max(0f, weight)
     };
 
+    /// <summary>附加阶段编排软预站位引力场（独立于黑魔纹/庇护所增益锚点，代价严格有界于安全阈值内）。</summary>
+    public CombatValueField WithSoftPrePosition(
+        Vector2 centerXZ,
+        float radiusYalms,
+        float slopeWeight,
+        float maxCost = DefaultMaxSoftPrePositionCost) => this with
+    {
+        HasSoftPrePosition = slopeWeight > 1e-4f && radiusYalms >= 0f,
+        SoftPrePositionCenterXZ = centerXZ,
+        SoftPrePositionRadiusYalms = MathF.Max(0.25f, radiusYalms),
+        SoftPrePositionSlopeWeight = MathF.Max(0f, slopeWeight),
+        SoftPrePositionMaxCost = Math.Clamp(maxCost, 0.5f, DefaultRangedOutOfRangeCliff - 0.5f)
+    };
+
     /// <summary>计算耦合真北可用状态后的有效身位权重（无真北时增强，有真北充能时显著降低）。</summary>
     public float ComputeEffectivePositionalWeight()
     {
@@ -302,6 +331,14 @@ public readonly struct CombatValueField
         if (!IsActive || !HasBeneficialAnchor)
             return true;
         return Vector2.Distance(candidate, BeneficialAnchorCenterXZ) <= BeneficialAnchorRadiusYalms + 0.02f;
+    }
+
+    /// <summary>判断候选点是否处于软预站位容差圈内。</summary>
+    public bool IsWithinSoftPrePosition(Vector2 candidate)
+    {
+        if (!IsActive || !HasSoftPrePosition)
+            return true;
+        return Vector2.Distance(candidate, SoftPrePositionCenterXZ) <= SoftPrePositionRadiusYalms + 0.02f;
     }
 
     /// <summary>判断候选点是否处于期望身位扇区内（无身位要求或全向目标返回 true）。</summary>
@@ -344,7 +381,35 @@ public readonly struct CombatValueField
 
         var moveDist = pathLengthOverrideYalms >= 0f ? pathLengthOverrideYalms : Vector2.Distance(candidate, selfPos);
         var moveWeight = MoveDistanceWeight > 0f ? MoveDistanceWeight : 1.0f;
-        var moveCost = moveWeight * moveDist;
+
+        // 0. 软预站位引力场（单调归一化有界代价 + 仅对朝向锚点的有效推进位移折减移动惩罚，绝不折减断读条/超距/黑魔纹）
+        var softPrePosCost = 0f;
+        var effectiveMoveDist = moveDist;
+        if (HasSoftPrePosition && SoftPrePositionSlopeWeight > 1e-4f)
+        {
+            var cap = SoftPrePositionMaxCost > 0f
+                ? MathF.Min(SoftPrePositionMaxCost, DefaultMaxSoftPrePositionCost)
+                : DefaultMaxSoftPrePositionCost;
+            var weightGain = SoftPrePositionSlopeWeight / (SoftPrePositionSlopeWeight + 0.5f);
+            var effCap = cap * weightGain;
+            var selfDist = Vector2.Distance(selfPos, SoftPrePositionCenterXZ);
+            var candDist = Vector2.Distance(candidate, SoftPrePositionCenterXZ);
+            var selfExcess = MathF.Max(0f, selfDist - SoftPrePositionRadiusYalms);
+            var candExcess = MathF.Max(0f, candDist - SoftPrePositionRadiusYalms);
+            if (candExcess > 0.02f)
+            {
+                var ratio = selfExcess > 0.02f ? Math.Clamp(candExcess / selfExcess, 0f, 1f) : 1f;
+                softPrePosCost = effCap * ratio;
+            }
+            if (selfExcess > 0.02f)
+            {
+                var towardGain = MathF.Max(0f, selfDist - candDist);
+                var productiveDist = MathF.Min(moveDist, towardGain);
+                effectiveMoveDist = moveDist - (0.90f * productiveDist);
+            }
+        }
+
+        var moveCost = moveWeight * effectiveMoveDist;
 
         // 1. 攻击环（近战 hitbox + 3y / 远程最大射程）
         var rangeCost = 0f;
@@ -452,6 +517,7 @@ public readonly struct CombatValueField
             DirectionalParryCost = parryCost,
             Stage1CostToGoCost = ctgCost,
             SoftMarginCost = softCost,
+            SoftPrePositionCost = softPrePosCost,
             ExtraCost = extraPenalty
         };
     }
@@ -544,6 +610,50 @@ public readonly struct CombatValueField
             if (d > BeneficialAnchorRadiusYalms && d > 1e-5f)
                 AddUnique(dest, ref count, BeneficialAnchorCenterXZ + ((toSelf / d) * MathF.Max(0.1f, BeneficialAnchorRadiusYalms - 0.08f)));
             AddUnique(dest, ref count, BeneficialAnchorCenterXZ);
+        }
+
+        if (HasSoftPrePosition && SoftPrePositionSlopeWeight > 1e-4f)
+        {
+            // 1. 软预站位目标中心
+            AddUnique(dest, ref count, SoftPrePositionCenterXZ);
+
+            var toSoft = SoftPrePositionCenterXZ - selfPos;
+            var distToSoft = toSoft.Length();
+            // 2. 滑步窗内的单步推进候选点（防止触发读条打断惩罚）
+            if (IsCasting && SlidecastReachYalms > 0.1f && distToSoft > 1e-4f)
+            {
+                var step = MathF.Min(distToSoft, SlidecastReachYalms - 0.05f);
+                if (step > 0.05f)
+                    AddUnique(dest, ref count, selfPos + ((toSoft / distToSoft) * step));
+            }
+
+            // 3. 朝向软预站位方向的贴环攻击边界点与最近身位扇区角点
+            if (HasCombatTarget)
+            {
+                var fromTarget = SoftPrePositionCenterXZ - TargetPositionXZ;
+                var distTargetToSoft = fromTarget.Length();
+                var tuckedR = MathF.Max(0.5f, EffectiveMaxAttackRangeYalms - 0.15f);
+                var dirFromTarget = distTargetToSoft > 1e-4f
+                    ? fromTarget / distTargetToSoft
+                    : -HazardPrimitive.DirectionFromFacing(TargetFacingRad);
+                var ringDist = MathF.Min(distTargetToSoft, tuckedR);
+                AddUnique(dest, ref count, TargetPositionXZ + (dirFromTarget * ringDist));
+
+                if (IsMelee && DesiredPositional != PositionalSide.Any && !TargetIsOmnidirectional)
+                {
+                    const float q = MathF.PI * 0.25f;
+                    const float tq = MathF.PI * 0.75f;
+                    var softAngle = MechanicsMath.FacingFromDirection(dirFromTarget);
+                    var rel = MechanicsMath.AngleDelta(TargetFacingRad, softAngle);
+                    var clampedRel = DesiredPositional switch
+                    {
+                        PositionalSide.Rear => rel >= 0f ? MathF.Max(tq, rel) : MathF.Min(-tq, rel),
+                        PositionalSide.Flank => rel >= 0f ? Math.Clamp(rel, q, tq) : -Math.Clamp(-rel, q, tq),
+                        _ => rel
+                    };
+                    AddUnique(dest, ref count, TargetPositionXZ + (MechanicsMath.DirectionFromFacing(TargetFacingRad + clampedRel) * tuckedR));
+                }
+            }
         }
 
         return count;

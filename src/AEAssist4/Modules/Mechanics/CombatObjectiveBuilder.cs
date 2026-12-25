@@ -93,9 +93,19 @@ public readonly struct CombatObjectiveFrameOutput
     public bool HasActiveMobilityLease { get; init; }
     /// <summary>本帧生效的 ACR 位移租约。</summary>
     public MobilityLease ActiveMobilityLease { get; init; }
-    /// <summary>当前帧是否因 DutyFlow 首领平面超距触发主动步行贴近攻击环（无活跃机制威胁与硬约束）。</summary>
-    public bool IsDutyFlowAttackRangeApproach { get; init; }
-    /// <summary>当前帧是否仅因近战存在已授权返场位移技能而开启求解价值场（无活跃机制威胁、无硬约束、非 DutyFlow 步行贴近）。</summary>
+    /// <summary>当前帧是否因战斗超距触发主动步行贴近攻击环（无活跃机制威胁与硬约束，归属机制避险模块）。</summary>
+    public bool IsCombatRangeApproach { get; init; }
+    /// <summary>当前帧是否因阶段编排软漂移开启求解价值场（无活跃机制威胁与硬约束）。</summary>
+    public bool IsSoftChoreographyDrift { get; init; }
+    /// <summary>当前帧阶段编排规划评估结果。</summary>
+    public PhaseChoreographyEvaluation Choreography { get; init; }
+    /// <summary>当前帧是否由阶段编排提供了分支极小极大安全区。</summary>
+    public bool HasChoreographyBranchRegions { get; init; }
+    /// <summary>阶段编排生成的分支安全区缓冲（最多 8 分支）。</summary>
+    public BranchSafeRegionBuffer8 ChoreographyBranchRegions { get; init; }
+    /// <summary>阶段编排生成的分支位掩码。</summary>
+    public byte ChoreographyBranchMask { get; init; }
+    /// <summary>当前帧是否仅因近战存在已授权返场位移技能而开启求解价值场（无活跃机制威胁、无硬约束、非步行贴近）。</summary>
     public bool IsMobilityReEngageOnly { get; init; }
 }
 
@@ -131,6 +141,7 @@ public sealed class CombatObjectiveBuilder
     private readonly IMemApiAction? _actions;
     private readonly IMemApiAura? _auras;
     private readonly MovementArbiter? _movementArbiter;
+    private readonly CombatTimelineService? _timelineSnapshot;
 
     private readonly CombinatorialSlotSolver _slotSolver = new();
     private readonly CooperativeHazardResolver _coopResolver = new();
@@ -160,7 +171,8 @@ public sealed class CombatObjectiveBuilder
         CombatPositioningGoalChannel? combatGoalChannel = null,
         IMemApiAction? actions = null,
         IMemApiAura? auras = null,
-        MovementArbiter? movementArbiter = null)
+        MovementArbiter? movementArbiter = null,
+        CombatTimelineService? timelineSnapshot = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
@@ -171,6 +183,7 @@ public sealed class CombatObjectiveBuilder
         _actions = actions;
         _auras = auras;
         _movementArbiter = movementArbiter;
+        _timelineSnapshot = timelineSnapshot;
     }
 
     /// <summary>最近一帧合并后的全部活跃威胁切片（含非抑制击退逆像，零堆分配）。</summary>
@@ -211,6 +224,9 @@ public sealed class CombatObjectiveBuilder
 
     /// <summary>最近一帧防击退协同模式。</summary>
     public AntiKnockbackPlanMode LastAntiKnockbackPlan { get; private set; } = AntiKnockbackPlanMode.None;
+
+    /// <summary>最近一帧阶段编排规划评估结果。</summary>
+    public PhaseChoreographyEvaluation LastChoreographyEvaluation { get; private set; }
 
     /// <summary>复制活跃合并危险及诊断元数据。</summary>
     public int CopyActiveHazards(Span<RadarHazardItem> destination, float sampledSec)
@@ -259,6 +275,7 @@ public sealed class CombatObjectiveBuilder
         LastKnockbackPlan = default;
         LastEffectiveGoal = GoalSpec.None();
         LastAntiKnockbackPlan = AntiKnockbackPlanMode.None;
+        LastChoreographyEvaluation = default;
     }
 
     /// <summary>在跳帧或不可执行帧快速清空瞬态计数与目标状态。</summary>
@@ -274,6 +291,7 @@ public sealed class CombatObjectiveBuilder
         LastKnockbackPlan = default;
         LastEffectiveGoal = GoalSpec.None();
         LastAntiKnockbackPlan = AntiKnockbackPlanMode.None;
+        LastChoreographyEvaluation = default;
     }
 
     /// <summary>基于当帧已确认目标与感知快照，统一构造硬约束、输出价值场、防击退仲裁与可用离散位移能力（零堆分配）。</summary>
@@ -637,7 +655,7 @@ public sealed class CombatObjectiveBuilder
             && Vector2.DistanceSquared(playerXZ, perception.LeyLinesCenterXZ)
                 <= LeyLinesDisplacedResetRadiusYalms * LeyLinesDisplacedResetRadiusYalms;
 
-        if (_turretGuidance is not null && isTurretMode)
+        if (_turretGuidance is not null)
         {
             if (_turretGuidance.TryGetHoldPolicy(nowMs, out var holdPolicy))
                 holdPolicyMode = holdPolicy.Mode;
@@ -662,33 +680,132 @@ public sealed class CombatObjectiveBuilder
                 }
             }
 
-            hasPreferredAm = _turretGuidance.TryGetPreferredAmAllies(nowMs, out preferredAmHint);
+            if (isTurretMode)
+                hasPreferredAm = _turretGuidance.TryGetPreferredAmAllies(nowMs, out preferredAmHint);
+        }
+
+        // 9b. 声明式阶段编排规划（SoftDrift 软引力 / HardCommit 硬目标 / BranchMinimax 多分支前瞻）。
+        PhaseChoreographyEvaluation choreography = default;
+        var hasChoreographyBranchRegions = false;
+        BranchSafeRegionBuffer8 choreographyBranchRegions = default;
+        byte choreographyBranchMask = 0;
+
+        if (settings.EnableTimelineChoreography && _encounterHost.ActiveStrategyRuntime.HasChoreographyCues)
+        {
+            var hasChoreoTarget = TryGetPrimaryTargetPose(
+                in frame,
+                out var choreoTargetXZ,
+                out var choreoTargetFacingRad,
+                out var choreoTargetHitboxRadius);
+            var phaseState = _timelineSnapshot?.PhaseState ?? default;
+            var choreoInput = new PhaseChoreographyInput
+            {
+                NowSec = nowSec,
+                CombatElapsedMs = frame.Encounter.CombatElapsedMs ?? -1L,
+                TimelinePhaseId = phaseState.PhaseId,
+                TimelinePhaseElapsedMs = string.IsNullOrEmpty(phaseState.PhaseId) ? -1L : phaseState.PhaseElapsedMs,
+                EncounterStageId = perception.CurrentStageId,
+                LocalPartyPosition = perception.LocalPartyPosition,
+                PlayerXZ = playerXZ,
+                MoveSpeedYalmsPerSec = moveSpeed,
+                SnapshotCushionSec = settings.Coop.SnapshotCushionSec,
+                SafetyMarginYalms = settings.Coop.SafetyMarginYalms,
+                ArenaCenterXZ = domain.Arena.IsUnbounded ? Vector2.Zero : domain.Arena.Center,
+                HasTarget = hasChoreoTarget,
+                TargetXZ = choreoTargetXZ,
+                TargetFacingRad = choreoTargetFacingRad,
+                TargetHitboxRadiusYalms = choreoTargetHitboxRadius,
+                HasDynamicSlotOrGoal = sink.HasGoal || hasSlotGoal,
+                ActiveDynamicBranchMask = sink.ActiveBranchMask
+            };
+
+            choreography = PhaseChoreographyPlanner.Evaluate(
+                _encounterHost.ActiveStrategyRuntime,
+                in choreoInput,
+                in domain,
+                activeHazards);
+
+            if (choreography.Stage == ChoreographyStage.HardCommit)
+            {
+                var hardGoal = choreography.HardGoal;
+                hardConstraints.TryAddGoal(in hardGoal, HardConstraintPriority.Normal, id: 4u);
+                if (!sink.HasGoal && !hasSlotGoal)
+                    goal = hardGoal;
+                if (hardGoal.DeadlineSec > 0f && float.IsFinite(hardGoal.DeadlineSec))
+                    goalDeadlineSec = float.IsFinite(goalDeadlineSec) ? MathF.Min(goalDeadlineSec, hardGoal.DeadlineSec) : hardGoal.DeadlineSec;
+                if (choreography.TimeToResolveSec <= 2.2f)
+                    goalIsMandatory = true;
+            }
+            else if (choreography.Stage == ChoreographyStage.BranchMinimax && sink.ActiveBranchMask == 0 && choreography.BranchMask != 0)
+            {
+                hasChoreographyBranchRegions = true;
+                choreographyBranchRegions = choreography.BranchRegions;
+                choreographyBranchMask = choreography.BranchMask;
+            }
+            else if (choreography.Stage == ChoreographyStage.SoftDrift && effectiveCombatValue.IsActive)
+            {
+                effectiveCombatValue = effectiveCombatValue.WithSoftPrePosition(
+                    choreography.ResolvedAnchorXZ,
+                    choreography.ToleranceYalms,
+                    choreography.EffectiveSoftWeight);
+            }
         }
 
         var playerWithinArena = domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(playerXZ);
         var hasActiveAvoidanceContext = activeHazards.Length > 0
             || sink.FutureHazardCount > 0
             || sink.ActiveBranchMask != 0
+            || hasChoreographyBranchRegions
             || hasActiveUnexemptLocalKb
             || !playerWithinArena
             || sink.Affordances.Length > 0
             || !hardConstraints.IsEmpty;
 
-        // DutyFlow 平面首领房无威胁超距接缝：当 CombatPositioningController 礼让平面机制避险、无 AoE/硬约束且角色超出攻击环时，
-        // 在严守读条保护、静止/热病/加速度炸弹锁与凝视保护前提下放开主动步行贴近至攻击环内；DutyFlow 关闭时保持零入侵。
         var stillnessEnforcedNow = effectiveStillness.IsEnforcedAt(nowSec, in latencyBudget);
         var movementSuppressedNow = stillnessEnforcedNow
             || sink.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
         var slidecastWindowActive = isCasting && castRemainingMs is > 0 and <= SlidecastWindowMaxMs;
         var isCastingOutsideSlidecast = isCasting && !slidecastWindowActive;
+
+        // 按 MechanicsSettings.MobilityPolicy（默认 Conservative）+ MobilityLease 1:1 映射零分配 MobilityOptionBuffer。
+        // 先于战斗步行贴近求值，确保已授权近战返场突进（如金刚极意/带租约晓天）优先执行而不被步行目标覆盖。
+        var mobilityBlocked = movementSuppressedNow
+            || sink.SuppressActions
+            || isCombatStopped;
+        var mobilityOptions = mobilityBlocked
+            ? MobilityOptionBuffer.Empty
+            : BuildMobilityOptions(
+                in frame,
+                playerXZ,
+                in domain,
+                activeHazards,
+                nowSec,
+                settings.Coop.SafetyMarginYalms,
+                settings.MobilityPolicy,
+                hasActiveAvoidanceContext,
+                in mobilityLease,
+                _actions);
+
+        var needsReEngageMobility = effectiveCombatValue.IsActive
+            && effectiveCombatValue.IsMelee
+            && effectiveCombatValue.HasCombatTarget
+            && !effectiveCombatValue.IsWithinAttackRange(playerXZ)
+            && HasAuthorizedReEngageOption(in mobilityOptions);
+
+        // 战斗超距自动贴近完全归属机制避险模块（不依赖 DutyFlow）：
+        // 在平面首领场地内，或未启用 DutyFlow 的任意战斗中，无活跃危险/硬约束/击退窗/已授权突进且满足读条/静止/凝视/PreferStay 保护时主动走入攻击环；
+        // 启用 DutyFlow 时的 3D 走廊小怪拉怪仍由 CorridorNavexRouter 负责。
         var inPlanarBossArena = !domain.Arena.IsUnbounded || perceptionPipeline.IsBossEngaged;
-        var needsDutyFlowApproach = !hasActiveAvoidanceContext
-            && _configuration.DutyFlow.Enabled
-            && _configuration.DutyFlow.EnableNonBossCombatMovement
+        var canDrivePlanarCombatApproach = inPlanarBossArena || (!_configuration.DutyFlow.Enabled && perception.InCombat);
+        var needsCombatRangeApproach = !hasActiveAvoidanceContext
+            && !hasAnyLocalKb
+            && !needsReEngageMobility
             && settings.Enabled
             && settings.ControlMovement
+            && settings.AutoApproachTargetInCombat
             && !isCombatStopped
-            && inPlanarBossArena
+            && !isCombatPaused
+            && canDrivePlanarCombatApproach
             && hasValidTarget
             && hasDefaultCombatGoal
             && effectiveCombatValue.IsActive
@@ -697,11 +814,28 @@ public sealed class CombatObjectiveBuilder
             && !movementSuppressedNow
             && !facingPreLockActive
             && !sink.ForbiddenDirectionsActive
-            && !isCastingOutsideSlidecast;
+            && !isCastingOutsideSlidecast
+            && holdPolicyMode != TimelineTurretHoldMode.PreferStay;
+
+        var needsSoftDriftCheck = choreography.Stage == ChoreographyStage.SoftDrift
+            && (effectiveCombatValue.IsActive
+                ? !effectiveCombatValue.IsWithinSoftPrePosition(playerXZ)
+                : Vector2.Distance(playerXZ, choreography.ResolvedAnchorXZ) > choreography.ToleranceYalms + 0.02f);
+        var isSoftChoreographyDrift = !hasActiveAvoidanceContext
+            && settings.Enabled
+            && settings.ControlMovement
+            && !isCombatStopped
+            && !isCombatPaused
+            && !movementSuppressedNow
+            && !facingPreLockActive
+            && !sink.ForbiddenDirectionsActive
+            && !isCastingOutsideSlidecast
+            && holdPolicyMode != TimelineTurretHoldMode.PreferStay
+            && needsSoftDriftCheck;
 
         var approachGoal = defaultCombatGoal;
         var approachCombatValue = effectiveCombatValue;
-        if (needsDutyFlowApproach)
+        if (needsCombatRangeApproach)
         {
             // 略微内收到达死区余量，避免 MovementArbiter 提前停步在攻击环外缘导致贴近不足或边界抖动。
             var deadband = Math.Clamp(settings.Coop.ArrivalDeadbandYalms, 0.25f, 0.40f);
@@ -746,8 +880,18 @@ public sealed class CombatObjectiveBuilder
             effectiveGoal = defaultCombatGoal;
             if (hasActiveAvoidanceContext)
                 goal = defaultCombatGoal;
-            else if (needsDutyFlowApproach)
+            else if (needsCombatRangeApproach)
                 goal = approachGoal;
+            else if (isSoftChoreographyDrift)
+                goal = defaultCombatGoal;
+        }
+        else if (!sink.HasGoal && !hasSlotGoal && goal.Kind == GoalKind.None && isSoftChoreographyDrift)
+        {
+            goal = GoalSpec.CreatePointAnchor(
+                choreography.ResolvedAnchorXZ,
+                choreography.ToleranceYalms,
+                anchorWeight: choreography.EffectiveSoftWeight);
+            effectiveGoal = goal;
         }
         else
         {
@@ -807,37 +951,18 @@ public sealed class CombatObjectiveBuilder
             TraversalState = traversalState
         };
 
-        // 11. 按 MechanicsSettings.MobilityPolicy（默认 Conservative）+ MobilityLease 1:1 映射零分配 MobilityOptionBuffer。
-        var mobilityBlocked = movementSuppressedNow
-            || sink.SuppressActions
-            || isCombatStopped;
-        var mobilityOptions = mobilityBlocked
-            ? MobilityOptionBuffer.Empty
-            : BuildMobilityOptions(
-                in frame,
-                playerXZ,
-                in domain,
-                activeHazards,
-                nowSec,
-                settings.Coop.SafetyMarginYalms,
-                settings.MobilityPolicy,
-                hasActiveAvoidanceContext,
-                in mobilityLease,
-                _actions);
-
-        var needsReEngageMobility = effectiveCombatValue.IsActive
-            && effectiveCombatValue.IsMelee
-            && effectiveCombatValue.HasCombatTarget
-            && !effectiveCombatValue.IsWithinAttackRange(playerXZ)
-            && HasAuthorizedReEngageOption(in mobilityOptions);
+        // 11. 汇总求解器战斗输出价值场与纯位移返场标志。
         var isMobilityReEngageOnly = !hasActiveAvoidanceContext
-            && !needsDutyFlowApproach
+            && !needsCombatRangeApproach
+            && !isSoftChoreographyDrift
             && needsReEngageMobility;
         var solverCombatValue = hasActiveAvoidanceContext
             ? effectiveCombatValue
-            : (needsDutyFlowApproach
+            : (needsCombatRangeApproach
                 ? approachCombatValue
-                : (needsReEngageMobility ? effectiveCombatValue : CombatValueField.None));
+                : (isSoftChoreographyDrift
+                    ? effectiveCombatValue
+                    : (needsReEngageMobility ? effectiveCombatValue : CombatValueField.None)));
 
         LastHardConstraints = hardConstraints;
         LastCombatValueField = effectiveCombatValue;
@@ -845,6 +970,7 @@ public sealed class CombatObjectiveBuilder
         LastKnockbackPlan = primaryKbPlan;
         LastEffectiveGoal = effectiveGoal;
         LastAntiKnockbackPlan = antiKbPlanMode;
+        LastChoreographyEvaluation = choreography;
 
         return new CombatObjectiveFrameOutput
         {
@@ -888,7 +1014,12 @@ public sealed class CombatObjectiveBuilder
             TargetInAttackRing = targetInAttackRing,
             HasActiveMobilityLease = mobilityLease.IsActive && !mobilityLease.IsExpiredAt(nowMs),
             ActiveMobilityLease = mobilityLease,
-            IsDutyFlowAttackRangeApproach = needsDutyFlowApproach,
+            IsCombatRangeApproach = needsCombatRangeApproach,
+            IsSoftChoreographyDrift = isSoftChoreographyDrift,
+            Choreography = choreography,
+            HasChoreographyBranchRegions = hasChoreographyBranchRegions,
+            ChoreographyBranchRegions = choreographyBranchRegions,
+            ChoreographyBranchMask = choreographyBranchMask,
             IsMobilityReEngageOnly = isMobilityReEngageOnly
         };
     }
@@ -1352,6 +1483,31 @@ public sealed class CombatObjectiveBuilder
 
         targetId = id;
         targetPosXZ = new Vector2(pos3D.X, pos3D.Z);
+        hitboxRadius = ent.HitboxRadiusYalms is { } r && float.IsFinite(r) && r >= 0f ? r : 0f;
+        return true;
+    }
+
+    private static bool TryGetPrimaryTargetPose(
+        in CombatFrame frame,
+        out Vector2 targetPosXZ,
+        out float targetFacingRad,
+        out float hitboxRadius)
+    {
+        targetPosXZ = Vector2.Zero;
+        targetFacingRad = 0f;
+        hitboxRadius = 0f;
+
+        if (frame.CurrentTarget.ObjectId is not (> 0UL and var id)
+            || !FrameQuery.TryFindEntity(in frame, id, out var ent)
+            || ent.IsHostile != true
+            || ent.IsDead == true
+            || ent.PositionYalms is not { } pos3D)
+        {
+            return false;
+        }
+
+        targetPosXZ = new Vector2(pos3D.X, pos3D.Z);
+        targetFacingRad = ent.FacingRadians ?? 0f;
         hitboxRadius = ent.HitboxRadiusYalms is { } r && float.IsFinite(r) && r >= 0f ? r : 0f;
         return true;
     }

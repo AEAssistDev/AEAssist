@@ -52,6 +52,8 @@ public readonly struct PerceptionFrameSnapshot
     public WalkableDomain Domain { get; init; }
     /// <summary>确定性小队职能站位快照。</summary>
     public PartyRosterSnapshot PartyRoster { get; init; }
+    /// <summary>本地玩家当前 8 人职能位（缺失时按有效职能确定性映射）。</summary>
+    public PartyPosition LocalPartyPosition { get; init; }
     /// <summary>当前帧合并后的基础危险原语数量（尚未注入击退逆像）。</summary>
     public int BaseHazardCount { get; init; }
     /// <summary>当前帧采样的队友瞬时位姿数量。</summary>
@@ -583,6 +585,8 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             && TryFindPlayerLeyLinesCenter(entities, frame.Player.ObjectId, out leyLinesCenterXZ);
 
         var partyRoster = PartyPositionResolver.ResolveDeterministic(in frame);
+        var effectiveRole = frame.Player.Role ?? PartyPositionResolver.InferRole(frame.Player.JobId, frame.Player.Role);
+        var localPartyPos = ResolveLocalPartyPosition(partyRoster.SelfPosition, effectiveRole);
         UpdateAllyKinematics(in frame, entities, nowSec);
         _allyPoseCount = FillAllyPoses(in frame, in partyRoster, _allyPoses);
         var localPlayerSlot = ResolveLocalPlayerPartySlot(in frame);
@@ -611,6 +615,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             Arena = arena,
             Domain = domain,
             PartyRoster = partyRoster,
+            LocalPartyPosition = localPartyPos,
             BaseHazardCount = baseCount,
             AllyPoseCount = _allyPoseCount,
             HasAntiKnockbackImmunity = hasAntiKb,
@@ -747,6 +752,22 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         }
 
         _allyKinematics.Update(_allySnapshots.AsSpan(0, count), bossOrigin, nowSec);
+    }
+
+    private static PartyPosition ResolveLocalPartyPosition(PartyPosition rosterPosition, JobRole effectiveRole)
+    {
+        if (rosterPosition != PartyPosition.None)
+            return rosterPosition;
+
+        return effectiveRole switch
+        {
+            JobRole.Tank => PartyPosition.MT,
+            JobRole.Healer => PartyPosition.H1,
+            JobRole.MeleeDps => PartyPosition.D1,
+            JobRole.RangedDps => PartyPosition.D3,
+            JobRole.MagicDps => PartyPosition.D4,
+            _ => PartyPosition.None
+        };
     }
 
     private int FillAllyPoses(in CombatFrame frame, in PartyRosterSnapshot partyRoster, Span<TacticalAllyPose> dest)

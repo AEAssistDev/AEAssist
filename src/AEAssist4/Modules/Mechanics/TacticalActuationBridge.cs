@@ -398,12 +398,14 @@ public sealed class TacticalActuationBridge
         LastTakeoverActive = takeoverActive;
         LastTakeoverReason = takeoverReason;
 
-        // 5. 静止保护窗与三档非阻塞冲刺调度（仅在确实由机制接管步行且非纯位移返场帧时允许 UptimeOptimization）。
+        // 5. 静止保护窗与三档非阻塞冲刺调度（仅在确实由机制接管步行且非纯位移返场/贴近/软漂移帧时允许 UptimeOptimization）。
+        var manualOverrideActive = _movementArbiter?.LastLockReason is MovementLockReason.ManualOverride or MovementLockReason.ManualHysteresis;
         var combatRoutine = ResolveCombatRoutineService();
         SprintScheduleRequest sprintRequest = default;
         var wantsScheduledSprint = controlMove
             && settings.AutoSprintEnabled
             && !isCombatStopped
+            && !manualOverrideActive
             && !perception.HasSprintStatus
             && !sprintBlockedBySpecialMode
             && !mobilityHandlingMoveNow
@@ -421,7 +423,11 @@ public sealed class TacticalActuationBridge
                 hasTimelineOrStrategySprintReserve,
                 out sprintRequest)
             && !(sprintRequest.Priority == SprintSchedulePriority.UptimeOptimization
-                && (IsDelayingMobilityExecution || !takeoverActive || objective.IsMobilityReEngageOnly));
+                && (IsDelayingMobilityExecution
+                    || !takeoverActive
+                    || objective.IsMobilityReEngageOnly
+                    || objective.IsCombatRangeApproach
+                    || objective.IsSoftChoreographyDrift));
 
         if (wantsScheduledSprint)
         {
@@ -553,7 +559,7 @@ public sealed class TacticalActuationBridge
             }
         }
 
-        var isDutyFlowApproachOnly = objective.IsDutyFlowAttackRangeApproach
+        var isNonHazardApproachOrDrift = (objective.IsCombatRangeApproach || objective.IsSoftChoreographyDrift)
             && !hasActiveHazardOrBranch
             && !objective.GoalIsMandatory
             && !effectiveLockedFacingRad.HasValue;
@@ -629,7 +635,7 @@ public sealed class TacticalActuationBridge
                 LatestMicroRequest = MicroMovementRequest.FromSolverResult(
                     in result,
                     playerPos3D.Y,
-                    hasActiveHazard: !isDutyFlowApproachOnly,
+                    hasActiveHazard: !isNonHazardApproachOrDrift,
                     lockedFacingRad: effectiveLockedFacingRad,
                     isTurretMode: objective.IsTurretMode,
                     needStopBeforeNextCast: reqNeedStop,
@@ -639,14 +645,15 @@ public sealed class TacticalActuationBridge
                     arrivalToleranceYalms: emergencyTol,
                     preferFacingOverMove: preferFacingOverMove);
             }
-            else if (result.PlanNeedsMove
-                || (objective.GoalIsMandatory && !goal.IsSatisfiedAt(playerXZ, objective.PlayerState.HasActiveLeyLines))
-                || sink.ActiveBranchMask != 0
-                || CombatObjectiveBuilder.IsPointInsideAnyHazard(
-                    activeHazards,
-                    playerXZ,
-                    nowSec,
-                    settings.Coop.SafetyMarginYalms + solveOut.EffectiveExtraClearanceYalms + 1.5f))
+            else if (!isNonHazardApproachOrDrift
+                && (result.PlanNeedsMove
+                    || (objective.GoalIsMandatory && !goal.IsSatisfiedAt(playerXZ, objective.PlayerState.HasActiveLeyLines))
+                    || sink.ActiveBranchMask != 0
+                    || CombatObjectiveBuilder.IsPointInsideAnyHazard(
+                        activeHazards,
+                        playerXZ,
+                        nowSec,
+                        settings.Coop.SafetyMarginYalms + solveOut.EffectiveExtraClearanceYalms + 1.5f)))
             {
                 LatestMicroRequest = new MicroMovementRequest(
                     IsActive: false,
@@ -729,10 +736,10 @@ public sealed class TacticalActuationBridge
             {
                 SampledAtMs = nowMs,
                 SolvedNowSec = nowSec,
-                IsMovingToSafety = !isDutyFlowApproachOnly && !stillnessEnforced && takeoverActive && (objective.IsTurretMode
+                IsMovingToSafety = !isNonHazardApproachOrDrift && !stillnessEnforced && takeoverActive && (objective.IsTurretMode
                     ? (result.MovePermittedNow && result.Regime is CasterMovementRegime.PlannedInstant or CasterMovementRegime.EmergencyBreak)
                     : result.NeedsMove),
-                IsMoveToAddOnly = isDutyFlowApproachOnly,
+                IsMoveToAddOnly = isNonHazardApproachOrDrift,
                 NextKnockbackInSec = objective.EffectiveNextKnockbackInSec,
                 KnockbackLeadMs = Math.Max(3_000L, _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs),
                 NextRaidwideInSec = sink.NextRaidwideInSec,
@@ -851,13 +858,15 @@ public sealed class TacticalActuationBridge
             LastMobilityRequest = null;
         }
 
+        var manualOverrideActive = _movementArbiter?.Owner == MovementOwner.UserManualOverride
+            || _movementArbiter?.LastLockReason is MovementLockReason.ManualOverride or MovementLockReason.ManualHysteresis;
         var blocked = !controlMove
             || isCombatStopped
             || stillnessEnforced
             || sinkSuppressActions
             || effectiveSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic
             || settings.MobilityPolicy == MobilityExecutionPolicy.Disabled
-            || _movementArbiter?.Owner == MovementOwner.UserManualOverride;
+            || manualOverrideActive;
         if (blocked)
         {
             CancelMechanicsMobility();

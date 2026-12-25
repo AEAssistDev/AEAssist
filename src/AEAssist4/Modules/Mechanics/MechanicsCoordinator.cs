@@ -120,7 +120,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             combatGoalChannel,
             actions,
             auras,
-            movementArbiter);
+            movementArbiter,
+            timelineSnapshot);
 
         _ownsPlannerRuntime = plannerRuntime is null;
         _plannerRuntime = plannerRuntime ?? new TacticalPlannerRuntime(
@@ -184,6 +185,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
     /// <summary>最近一帧防击退统一仲裁结果。</summary>
     public KnockbackArbitrationPlan LastKnockbackPlan => _objectiveBuilder.LastKnockbackPlan;
+
+    /// <summary>最近一帧阶段编排规划评估结果。</summary>
+    public PhaseChoreographyEvaluation LastChoreographyEvaluation => _objectiveBuilder.LastChoreographyEvaluation;
 
     /// <summary>最近一帧机制求解器与宿主防击退之间的协同模式。</summary>
     public AntiKnockbackPlanMode LastAntiKnockbackPlan => _objectiveBuilder.LastAntiKnockbackPlan;

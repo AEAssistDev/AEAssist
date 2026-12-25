@@ -74,6 +74,7 @@ public sealed class EncounterHost : IDisposable
     private EncounterScriptLoadResult? _activeScriptResult;
     private EncounterModule? _lastActiveModule;
     private DutyStrategyCatalog _activeStrategies = DutyStrategyCatalog.Empty;
+    private DutyWaymarksDocument? _activeWaymarks;
     private DutyStrategyRuntime _activeStrategyRuntime = DutyStrategyRuntime.Default;
     private long _prewarmGeneration;
     private uint _prewarmingTerritoryId;
@@ -224,6 +225,7 @@ public sealed class EncounterHost : IDisposable
         _activeDutyKey = null;
         _activeStrategyId = string.Empty;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _activeWaymarks = null;
         _activeStrategyRuntime = DutyStrategyRuntime.Default;
         _lastEncounterTimeOffsetSec = 0f;
         return report;
@@ -355,7 +357,7 @@ public sealed class EncounterHost : IDisposable
     {
         var selection = _configuration.Mechanics.GetEffectiveSelection(_activeDutyKey);
         _activeStrategyId = selection.StrategyId;
-        _activeStrategyRuntime = _activeStrategies.CreateRuntime(selection);
+        _activeStrategyRuntime = _activeStrategies.CreateRuntime(selection, _activeWaymarks);
         _activeScriptResult?.Script?.ApplyStrategy(selection);
     }
 
@@ -380,6 +382,7 @@ public sealed class EncounterHost : IDisposable
         _activeStrategyId = string.Empty;
         _lastActiveModule = null;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _activeWaymarks = null;
         _activeStrategyRuntime = DutyStrategyRuntime.Default;
         _lastEncounterTimeOffsetSec = 0f;
         prev?.Dispose();
@@ -416,6 +419,7 @@ public sealed class EncounterHost : IDisposable
         _activeDutyKey = null;
         _lastActiveModule = null;
         _activeStrategies = DutyStrategyCatalog.Empty;
+        _activeWaymarks = null;
         _activeStrategyRuntime = DutyStrategyRuntime.Default;
         _lastEncounterTimeOffsetSec = 0f;
         DisposeActiveScript();
@@ -428,10 +432,11 @@ public sealed class EncounterHost : IDisposable
         bundle.EnsureAssetsLoaded();
         _activeDutyKey = bundle.DutyKey;
         _activeStrategies = bundle.Strategies;
+        _activeWaymarks = bundle.Waymarks;
 
         var selection = _configuration.Mechanics.GetEffectiveSelection(bundle.DutyKey);
         _activeStrategyId = selection.StrategyId;
-        _activeStrategyRuntime = _activeStrategies.CreateRuntime(selection);
+        _activeStrategyRuntime = _activeStrategies.CreateRuntime(selection, _activeWaymarks);
 
         var entry = FindManifestEntry(bundle.DutyKey);
         if ((!string.IsNullOrWhiteSpace(_dutiesDirectory) || !string.IsNullOrWhiteSpace(_bundledDutiesDirectory))

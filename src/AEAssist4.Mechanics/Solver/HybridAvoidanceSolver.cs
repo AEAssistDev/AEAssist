@@ -645,6 +645,8 @@ public sealed class HybridAvoidanceSolver
             return false;
         if (combatValue.HasBeneficialAnchor && !combatValue.IsWithinBeneficialAnchor(selfPos))
             return false;
+        if (combatValue.HasSoftPrePosition && !combatValue.IsWithinSoftPrePosition(selfPos))
+            return false;
         if (combatValue.ComputeEffectivePositionalWeight() > 1.2f && !combatValue.IsWithinPositionalSector(selfPos))
             return false;
         return true;
@@ -1133,7 +1135,9 @@ public sealed class HybridAvoidanceSolver
             {
                 workspace.WaypointCount = 0;
             }
-            var l0Tier = alreadyMissedSnapshot && planNeedsMove ? SolveTier.Unavoidable : SolveTier.L0Analytic;
+            var l0Tier = alreadyMissedSnapshot && planNeedsMove
+                ? SolveTier.Unavoidable
+                : (!planNeedsMove && stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf ? SolveTier.L0Stay : SolveTier.L0Analytic);
             return BuildResult(
                 workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
                 planNeedsMove: planNeedsMove, target: bestPt, nextWp: planNeedsMove ? bestPt : player.Position, wpCount: planNeedsMove ? 1 : 0,

@@ -259,6 +259,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             && !goal.HasIslandOrStateRequirement
             && hardConstraints.IsEmpty
             && !needsReEngageMobility
+            && !(combatValue.IsActive && combatValue.HasSoftPrePosition && !combatValue.IsWithinSoftPrePosition(player.Position))
             && affordances.IsEmpty
             && platformIslands.Length <= 1
             && activeBranchMask == 0

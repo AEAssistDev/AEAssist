@@ -443,6 +443,17 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             }
         }
 
+        if (snapshot.ChoreographyStage is ChoreographyStage.SoftDrift or ChoreographyStage.HardCommit)
+        {
+            var isCommit = snapshot.ChoreographyStage == ChoreographyStage.HardCommit;
+            var choreoCol = ImGui.ColorConvertFloat4ToU32(isCommit ? UiColors.Warning : UiColors.Info);
+            var ap = transform.WorldToScreen(snapshot.ChoreographyAnchorXZ);
+            var radiusPx = MathF.Max(5.5f * transform.DpiScale, snapshot.ChoreographyToleranceYalms * transform.PixelsPerYalm);
+            drawList.AddCircle(ap, radiusPx, choreoCol, 16, isCommit ? 1.9f : 1.3f);
+            drawList.AddLine(transform.WorldToScreen(snapshot.SelfPosition), ap, (choreoCol & 0x00FFFFFFu) | 0x90000000u, 1.1f);
+            drawList.AddText(ap + new Vector2(6f * transform.DpiScale, -6f * transform.DpiScale), choreoCol, isCommit ? "COMMIT" : "PRE");
+        }
+
         // Layer 3: entities & self.
         channels.SetCurrentChannel(3);
         var contrastBgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.03f, 0.04f, 0.07f, 0.88f));
