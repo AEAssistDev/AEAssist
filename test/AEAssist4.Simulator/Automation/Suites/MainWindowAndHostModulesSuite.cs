@@ -330,17 +330,18 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.StepFrame(12);
             session.CaptureWindow(MainWin, "03_target_selector_duty_rules.png");
 
-            // 若底部卡片超出首屏，滚动右窗格确认泰坦歼灭战规则也已渲染。
+            // 若底部卡片超出首屏，滚动右窗格确认泰坦歼灭战与恩欧歼殛战规则也已渲染。
             var mainWin = session.RequireWindow(MainWin);
             session.Input.MoveMouse(mainWin.Pos + new System.Numerics.Vector2(mainWin.Size.X * 0.6f, mainWin.Size.Y * 0.5f));
             session.StepFrame(2);
-            for (var i = 0; i < 6; i++)
+            for (var i = 0; i < 8; i++)
             {
                 session.Input.MouseWheel(-3f);
                 session.StepFrame(4);
             }
             session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.titan_hard.name")).ExpectVisible();
-            for (var i = 0; i < 6; i++)
+            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("target_selector.duty_rules.enuo_extreme.name")).ExpectVisible();
+            for (var i = 0; i < 8; i++)
             {
                 session.Input.MouseWheel(3f);
                 session.StepFrame(4);

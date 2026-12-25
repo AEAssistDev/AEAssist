@@ -25,7 +25,7 @@
   - `Mechanics/` — 惰性机制避险桥接：`MechanicsCoordinator` 瘦门面协调四组件 `EncounterPerceptionPipeline`（选敌前感知与 `IMechanicPriorityTargetSource`）、`CombatObjectiveBuilder`（硬约束、输出价值场、防击退仲裁与位移能力）、`TacticalPlannerRuntime`（`FutureHazards` 合并与求解运行时）、`TacticalActuationBridge`（移动/冲刺/主动位移执行桥接），并含 `MechanicsModule`/`EncounterHost`/`AutoHazardSensor`/`MechanicsRadarOverlayRenderer`；`MechanicsSettings.MobilityPolicy` 默认 `Conservative`，未开零线程/零读盘，见 `docs/mechanics-and-dutyflow.md`。
   - `DutyFlow/` — 惰性纯 JSON 副本流程桥接（`DutyFlowModule`/`DutyFlowService`/`DutyFlowWorldSensor`/`DutyFlowPortAdapters`）：共用当帧 `CombatFrame`，只产移动意图，64 位 `GameObjectId`，见 `docs/mechanics-and-dutyflow.md`。
   - `Movement/` — 统一运动仲裁（`MovementService`/`MovementArbiter`/`MacroNavexController`/`CombatPositioningController`/`CorridorNavexRouter`/`RollingPatchSampler`）：3D 走廊/LoS/高低差经 Navex `Plan.*` 取路点，首领平面场地礼让机制避险，本地 `IMemApiMovement`（`RMIWalk` + `SetFacing`）执行；优先级 `UserManual > TransitLockout > Mechanics > DutyFlow`。
-  - `TargetSelector/` — 场景自动选敌、通用排序与副本规则（`WindurstAlexander`/`MesoTerminal`/`MandragoraCrew`/`PilgrimsTraverse`/`TitanHardTargetRule`），见 `docs/target-selector.md`。
+  - `TargetSelector/` — 场景自动选敌、通用排序与副本规则（`WindurstAlexander`/`MesoTerminal`/`MandragoraCrew`/`PilgrimsTraverse`/`TitanHard`/`EnuoExtremeTargetRule`），见 `docs/target-selector.md`。
   - `OnlineData/` — 在线数据中心页面（同步状态、来源与 AoE 名单检索）。
   - `Integrations/` — 「插件联动」模块（`IntegrationsModule`：BMR 联动与对外 IPC 说明）。
   - `Interface/` — 「界面」模块（`InterfaceModule`：常规与效果 / 浮层与胶囊 / 身位与辅助）。

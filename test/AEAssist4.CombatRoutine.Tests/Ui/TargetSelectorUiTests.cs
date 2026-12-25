@@ -19,6 +19,7 @@ public sealed class TargetSelectorUiTests
             new PilgrimsTraverseTargetRule(),
             new MandragoraCrewTargetRule(),
             new TitanHardTargetRule(),
+            new EnuoExtremeTargetRule(),
         ];
 
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
@@ -61,6 +62,10 @@ public sealed class TargetSelectorUiTests
         var meso = new MesoTerminalTargetRule();
         Assert.True(TargetSelectorModule.IsRuleActiveForTerritory(meso, 1292));
         Assert.False(TargetSelectorModule.IsRuleActiveForTerritory(meso, 293));
+
+        var enuo = new EnuoExtremeTargetRule();
+        Assert.True(TargetSelectorModule.IsRuleActiveForTerritory(enuo, 1362));
+        Assert.False(TargetSelectorModule.IsRuleActiveForTerritory(enuo, 1361));
     }
 
     [Fact]

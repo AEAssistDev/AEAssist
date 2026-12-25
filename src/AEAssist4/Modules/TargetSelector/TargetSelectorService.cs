@@ -49,6 +49,7 @@ internal sealed class TargetSelectorService(
     private ulong? _programmaticPreviousTarget;
     private long _programmaticSwitchUntilMs;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
+    private (ulong? ObjectId, bool Ready) _lastExclusiveTargetState;
     private ulong _lastPriorityTargetsFingerprint;
     private readonly PriorityTargetIdentity[] _manualHoldKnownPriorityTargets = new PriorityTargetIdentity[EncounterMechanicSink.MaxPriorityTargets];
     private int _manualHoldKnownPriorityTargetCount;
@@ -198,6 +199,7 @@ internal sealed class TargetSelectorService(
             _blockedTargets.Clear();
             _parriedTargets.Clear();
             _manualSelectedTargetId = 0UL;
+            _lastExclusiveTargetState = default;
             _lastPriorityTargetsFingerprint = 0UL;
             ClearManualHoldPrioritySnapshot();
             _aoeDecision = default;
@@ -244,6 +246,7 @@ internal sealed class TargetSelectorService(
             _programmaticPreviousTarget = null;
             _programmaticSwitchUntilMs = 0;
             _automaticTarget = null;
+            _lastExclusiveTargetState = default;
             _lastPriorityTargetsFingerprint = 0UL;
             ClearManualHoldPrioritySnapshot();
             _nextEvaluationAtMs = now;
@@ -526,10 +529,20 @@ internal sealed class TargetSelectorService(
             && (liveHostileCount < _aoeHostileCount
                 || liveHostileCount <= 1
                 || !IsCachedAoeActionReady(frame, _aoeDecision.ActionKey));
-        // 新刷优先目标、当前目标死亡/无敌/1HP/不可选中/LoS 遮挡/正面定向格挡、排除变化或 AoE 决策失效时 0ms 直通重评。
+        var exclusiveTargetId = _ranker.GetExclusiveTarget(frame);
+        var exclusiveTargetReady = exclusiveTargetId is { } reqId
+            && TargetSelection.TryFindEntity(frame, reqId, out var reqEntity)
+            && reqEntity.IsDead == false
+            && reqEntity.CurrentHp is not (0 or 1)
+            && reqEntity.IsTargetable == true;
+        var exclusiveTargetState = (exclusiveTargetId, exclusiveTargetReady);
+        var exclusiveTargetChanged = exclusiveTargetState != _lastExclusiveTargetState;
+        _lastExclusiveTargetState = exclusiveTargetState;
+        // 新刷优先目标、独占目标变化、当前目标死亡/无敌/1HP/不可选中/LoS 遮挡/正面定向格挡、排除变化或 AoE 决策失效时 0ms 直通重评。
         var bypassThrottle = exclusionsChanged
             || blockedChanged
             || parriedChanged
+            || exclusiveTargetChanged
             || priorityTargetsChanged
             || currentUrgentSwitch
             || currentBlocked
