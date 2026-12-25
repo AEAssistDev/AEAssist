@@ -1107,14 +1107,14 @@ public sealed class CombatObjectiveBuilder
         var buffer = MobilityOptionBuffer.Empty;
 
         for (var i = 0; i < normalCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in normalBuf[i], isSurvivalOnly: false, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in normalBuf[i], isSurvivalOnly: false, ref buffer);
 
         for (var i = 0; i < emergencyCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
         {
             var cand = emergencyBuf[i];
             if (ContainsActionId(normalBuf, normalCount, cand.Spec.ActionId))
                 continue;
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in cand, isSurvivalOnly: true, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in cand, isSurvivalOnly: true, ref buffer);
         }
 
         return buffer;
@@ -1127,6 +1127,7 @@ public sealed class CombatObjectiveBuilder
         ReadOnlySpan<HazardPrimitive> activeHazards,
         float nowSec,
         float safetyMargin,
+        in MobilityLease lease,
         in JobMobilityAbilityCandidate candidate,
         bool isSurvivalOnly,
         ref MobilityOptionBuffer buffer)
@@ -1200,6 +1201,11 @@ public sealed class CombatObjectiveBuilder
                 if (spec.OwnedAnchorDataId != 0u
                     && TryFindOwnedEntityPosition(frame.Entities.Span, frame.Player.ObjectId, spec.OwnedAnchorDataId, out var anchorPos))
                 {
+                    // 未获显式 MobilityLease(ReturnToAnchor) 授权时，常规回黑魔纹交由 BlackMageAI 决策（可权衡 BTL 与 Retrace），
+                    // 宿主求解器仅在致命生存避险（IsSurvivalOnly）时才考虑 7419。
+                    var explicitAnchorLease = lease.IsActive
+                        && (lease.ActionId == 0u || lease.ActionId == spec.ActionId)
+                        && (lease.AllowedUsage & MobilityUsageFlags.ReturnToAnchor) != 0;
                     buffer.TryAdd(new MobilityEdgeOption
                     {
                         ActionId = spec.ActionId,
@@ -1210,7 +1216,7 @@ public sealed class CombatObjectiveBuilder
                         AnimationLockSec = animLockSec,
                         UsageCostPenaltyYalms = costPenalty,
                         CanBreakCast = false,
-                        IsSurvivalOnly = isSurvivalOnly,
+                        IsSurvivalOnly = isSurvivalOnly || !explicitAnchorLease,
                         UsageFlags = usageFlags
                     });
                 }

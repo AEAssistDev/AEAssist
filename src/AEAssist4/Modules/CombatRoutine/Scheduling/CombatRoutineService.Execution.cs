@@ -828,6 +828,13 @@ public sealed partial class CombatRoutineService
                 return ContractErrorCode.ActionUnavailable;
             if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
                 return ContractErrorCode.InvalidTarget;
+            if (MovementActionCatalog.TryGet(actual, out var mechMovSpec)
+                && mechMovSpec.Kind == MovementActionKind.ObjectTeleport)
+            {
+                var lastFrame = _execution.LastFrame;
+                if (!IsMovementActionSafeByWorldHints(in lastFrame, actual, target, liveTarget: null))
+                    return ContractErrorCode.ActionUnavailable;
+            }
             var ready = _actions.CurrentCharges(actual) > 0u
                 || (_actions.IsActionOffCooldown(actual) && _actions.GetCooldownMs(actual) <= 0f)
                 || (intent.Kind == Contracts.ActionKind.Gcd
@@ -1109,7 +1116,8 @@ public sealed partial class CombatRoutineService
                         return frame.Player.PositionYalms is not { } objPlayerPos
                             || trustProvider.IsDashSafe(in frame, objPlayerPos, objPos);
                     }
-                    return true;
+                    // 机制求解器活跃时无法确认黑魔纹/锚点实体位置必须 fail-closed，避免盲跳入危险。
+                    return false;
 
                 case MovementActionKind.GroundTeleport:
                     return target.Kind != ResolvedActionTargetKind.Location

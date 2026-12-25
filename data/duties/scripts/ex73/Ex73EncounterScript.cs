@@ -159,14 +159,14 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             this, IconTheEndsEmbrace, 3f, durationSec: 4.1f, clearActionId: AidTheEndsEmbrace));
         ActivatePersistentComponent(new SimpleAoeComponent(
             this, AidCircleOfLives, HazardShape.Donut, 50f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new BaitAwayComponent(
-            this, HazardShape.Rect, 24f, 3f, actionId: AidMutedStruggle, isTankBuster: true));
-        ActivatePersistentComponent(new BaitAwayComponent(
-            this, HazardShape.Rect, 24f, 3f, actionId: AidChokingGraspTb, isTankBuster: true));
-        ActivatePersistentComponent(new BaitAwayComponent(
-            this, HazardShape.Rect, 24f, 3f, actionId: AidChokingGraspHealer, isTankBuster: true));
-        ActivatePersistentComponent(new BaitAwayComponent(
-            this, HazardShape.Rect, 24f, 3f, actionId: AidChillingFingers, isTankBuster: true));
+        ActivatePersistentComponent(new SimpleAoeComponent(
+            this, AidMutedStruggle, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(
+            this, AidChokingGraspTb, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(
+            this, AidChokingGraspHealer, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
+        ActivatePersistentComponent(new SimpleAoeComponent(
+            this, AidChillingFingers, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.TankSwap, ActionId = AidBlueShockwaveVisual1, Severity = 5, HintCode = "tank_swap" },
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidFearOfDeath, Severity = 3, HintCode = "raidwide" },
@@ -243,6 +243,11 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 Module.SetCurrentBounds(GrandCrossCircleArena);
                 _arenaChangeActive = false;
             }
+            else if (directorUpdate.UpdateId == 0x8000000Du && directorUpdate.Param1 == 0x1u)
+            {
+                Module.SetCurrentBounds(DefaultRectArena);
+                _arenaChangeActive = false;
+            }
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -283,6 +288,28 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             }
         }
 
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            switch (cast.ActionId)
+            {
+                case AidArenaChangeVisual:
+                    if (_arenaChangeActive)
+                    {
+                        Module.SetCurrentBounds(GrandCrossCircleArena);
+                        _arenaChangeActive = false;
+                    }
+                    break;
+                case AidMementoMori1:
+                case AidMementoMori2:
+                    if (_mementoActive)
+                    {
+                        Module.SetCurrentBounds(MementoMoriSplitArena);
+                        _mementoActive = false;
+                    }
+                    break;
+            }
+        }
+
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId == AidNeutronRing)
@@ -296,8 +323,11 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
         {
             if (_mementoActive && world.NowSec > _mementoEndSec + 1.5f)
                 _mementoActive = false;
-            if (_arenaChangeActive && world.NowSec > _arenaChangeEndSec + 1.0f)
+            if (_arenaChangeActive && world.NowSec >= _arenaChangeEndSec)
+            {
+                Module.SetCurrentBounds(GrandCrossCircleArena);
                 _arenaChangeActive = false;
+            }
             if (_neutronPendingRestore && world.NowSec >= _neutronRestoreAtSec)
             {
                 _neutronPendingRestore = false;
@@ -346,6 +376,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
+            sink.RegisterOwnedActionId(AidBlueShockwaveVisual1);
             sink.RegisterOwnedActionId(AidBlueShockwave);
             sink.RegisterOwnedActionId(AidBlueShockwaveVisual2);
         }
@@ -427,7 +458,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             var facing = MechanicsMath.FacingBetween(boss.PosXZ, target.PosXZ);
             sink.SubmitHazard(HazardSpec.Cone(
                 boss.PosXZ, facing, 100f, 50f * DegToRad, _startSec, _endSec,
-                HazardCertainty.AllyOwnedDynamic, _sourceId, AidBlueShockwave, dangerWeight: 4f));
+                HazardCertainty.DeterministicStatic, 0UL, AidBlueShockwave, dangerWeight: 4f));
         }
     }
 
@@ -684,7 +715,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     var startSec = MathF.Max(world.NowSec, h.BaitEndSec - 0.5f);
                     sink.SubmitHazard(HazardSpec.Rect(
                         h.PosXZ, facing, 24f, 3f, startSec, h.BaitEndSec,
-                        certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: h.EntityId, id: AidChokingGraspBait ^ unchecked((uint)h.EntityId)));
+                        certainty: HazardCertainty.DeterministicStatic, ownerEntityId: 0UL, id: AidChokingGraspBait ^ unchecked((uint)h.EntityId)));
                 }
             }
         }
@@ -1000,6 +1031,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             public Vector2 OriginXZ;
             public float FacingRad;
             public float EndSec;
+            public bool PendingCast;
         }
 
         private readonly byte[] _orderKinds = new byte[4];
@@ -1051,12 +1083,64 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 _relentlessReaping = true;
                 _rotated = false;
                 _orderCount = 0;
+                return;
             }
-            else if (cast.ActionId == AidSoulReaping)
+            if (cast.ActionId == AidSoulReaping)
             {
                 _relentlessReaping = false;
                 _rotated = false;
                 _rectSidesRemoved = false;
+                return;
+            }
+
+            var kind = cast.ActionId switch
+            {
+                AidAetherblightVisualRect1 or AidAetherblightRect1 => KindMiddle,
+                AidAetherblightVisualRect2 or AidAetherblightRect2 => KindSides,
+                AidAetherblightVisualCircle or AidAetherblightCircle => KindOut,
+                AidAetherblightVisualDonut or AidAetherblightDonut => KindIn,
+                _ => KindNone
+            };
+            if (kind == KindNone)
+                return;
+
+            var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 2.5f;
+
+            // 优先匹配已预存（PendingCast 或同波次未落定）的条目并刷新为真实读条坐标/结算时刻；
+            // 若 ModelState/Headmarker 漏捕，则直接补入条目确保读条本身永不被吞。
+            var bestIdx = -1;
+            var bestDistSq = float.MaxValue;
+            for (var i = 0; i < _aoeCount; i++)
+            {
+                if (_aoes[i].Kind != kind)
+                    continue;
+                if (_aoes[i].PendingCast)
+                {
+                    bestIdx = i;
+                    break;
+                }
+                if (MathF.Abs(_aoes[i].EndSec - endSec) <= 3.0f)
+                {
+                    var dSq = Vector2.DistanceSquared(_aoes[i].OriginXZ, origin);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        bestIdx = i;
+                    }
+                }
+            }
+
+            if (bestIdx >= 0)
+            {
+                _aoes[bestIdx].OriginXZ = origin;
+                _aoes[bestIdx].FacingRad = cast.RotationRad;
+                _aoes[bestIdx].EndSec = endSec;
+                _aoes[bestIdx].PendingCast = false;
+            }
+            else
+            {
+                AddAoe(kind, origin, cast.RotationRad, endSec, pendingCast: false);
             }
         }
 
@@ -1078,15 +1162,17 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
             if (!_relentlessReaping)
             {
-                var endSec = nowSec + 12.4f;
+                // 单次 SoulReaping 实测延迟可达 17.5s-42.9s，先以 PendingCast 挂起等待真实读条激活，
+                // 避免 13.4s 过早过期丢失，也不会提前 40s 错误阻断安全区。
+                var pendingEndSec = nowSec + 60f;
                 if (kind == KindMiddle)
                 {
-                    AddAoe(KindMiddle, new Vector2(88f, 85f), actor.FacingRad, endSec);
-                    AddAoe(KindMiddle, new Vector2(112f, 85f), actor.FacingRad, endSec);
+                    AddAoe(KindMiddle, new Vector2(88f, 85f), actor.FacingRad, pendingEndSec, pendingCast: true);
+                    AddAoe(KindMiddle, new Vector2(112f, 85f), actor.FacingRad, pendingEndSec, pendingCast: true);
                 }
                 else
                 {
-                    AddAoe(kind, actor.PosXZ, actor.FacingRad, endSec);
+                    AddAoe(kind, actor.PosXZ, actor.FacingRad, pendingEndSec, pendingCast: true);
                 }
             }
         }
@@ -1135,30 +1221,62 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            var id = cast.ActionId;
-            if (id is not (AidAetherblightRect1 or AidAetherblightRect2 or AidAetherblightCircle or AidAetherblightDonut))
+            var kind = cast.ActionId switch
+            {
+                AidAetherblightRect1 => KindMiddle,
+                AidAetherblightRect2 => KindSides,
+                AidAetherblightCircle => KindOut,
+                AidAetherblightDonut => KindIn,
+                _ => KindNone
+            };
+            if (kind == KindNone)
                 return;
 
-            if (_aoeCount > 0)
+            var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var removeIdx = -1;
+            var bestDistSq = float.MaxValue;
+            for (var i = 0; i < _aoeCount; i++)
             {
-                var removedEnd = _aoes[0].EndSec;
-                RemoveAoeAt(0);
-                // Double rect (Middle) fires two casts at the same activation time; remove pair cleanly on Rect1.
-                if (id == AidAetherblightRect1 && _aoeCount > 0 && MathF.Abs(_aoes[0].EndSec - removedEnd) < 0.25f && _aoes[0].Kind == KindMiddle)
-                    RemoveAoeAt(0);
+                if (_aoes[i].Kind != kind || _aoes[i].PendingCast)
+                    continue;
+                var dSq = Vector2.DistanceSquared(_aoes[i].OriginXZ, origin);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    removeIdx = i;
+                }
+            }
+            if (removeIdx < 0 && _aoeCount > 0)
+            {
+                for (var i = 0; i < _aoeCount; i++)
+                {
+                    if (_aoes[i].Kind == kind)
+                    {
+                        removeIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (removeIdx >= 0)
+            {
+                var removedEnd = _aoes[removeIdx].EndSec;
+                RemoveAoeAt(removeIdx);
+                // 仅当同波次双矩形全部结算完毕后再出队 _orderKinds，防止两次 Rect1 完成误删下一波。
+                if (kind == KindMiddle)
+                {
+                    for (var i = 0; i < _aoeCount; i++)
+                    {
+                        if (_aoes[i].Kind == KindMiddle && !_aoes[i].PendingCast && MathF.Abs(_aoes[i].EndSec - removedEnd) < 0.25f)
+                            return;
+                    }
+                }
             }
 
-            var isSides = id == AidAetherblightRect1;
-            if ((!_rectSidesRemoved && isSides) || !isSides)
+            if (_orderCount > 0)
             {
-                if (_orderCount > 0)
-                {
-                    for (var i = 0; i < _orderCount - 1; i++)
-                        _orderKinds[i] = _orderKinds[i + 1];
-                    _orderKinds[--_orderCount] = KindNone;
-                }
-                if (isSides)
-                    _rectSidesRemoved = true;
+                for (var i = 0; i < _orderCount - 1; i++)
+                    _orderKinds[i] = _orderKinds[i + 1];
+                _orderKinds[--_orderCount] = KindNone;
             }
         }
 
@@ -1166,7 +1284,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
         {
             for (var i = _aoeCount - 1; i >= 0; i--)
             {
-                if (world.NowSec > _aoes[i].EndSec + 1.0f)
+                var expiry = _aoes[i].PendingCast ? _aoes[i].EndSec : _aoes[i].EndSec + 1.0f;
+                if (world.NowSec > expiry)
                     RemoveAoeAt(i);
             }
         }
@@ -1176,13 +1295,25 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             if (_aoeCount == 0)
                 return;
 
-            var firstEnd = _aoes[0].EndSec;
+            var firstEnd = float.MaxValue;
+            for (var i = 0; i < _aoeCount; i++)
+            {
+                if (_aoes[i].PendingCast)
+                    continue;
+                if (_aoes[i].EndSec < firstEnd)
+                    firstEnd = _aoes[i].EndSec;
+            }
+            if (firstEnd == float.MaxValue)
+                return;
+
             var secondWaveEnd = float.MaxValue;
             var emittedFuture = 0;
 
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
+                if (a.PendingCast)
+                    continue;
                 var isFirstWave = MathF.Abs(a.EndSec - firstEnd) < 0.25f;
                 var startSec = MathF.Max(world.NowSec, a.EndSec - 0.5f);
                 var hazardId = AidAetherblightCircle ^ (uint)(i + 1) ^ ((uint)a.Kind << 16);
@@ -1226,7 +1357,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             _ => HazardSpec.Rect(a.OriginXZ, a.FacingRad, 100f, 6f, startSec, endSec, id: id, dangerWeight: 3f)
         };
 
-        private void AddAoe(byte kind, Vector2 origin, float facing, float endSec)
+        private void AddAoe(byte kind, Vector2 origin, float facing, float endSec, bool pendingCast = false)
         {
             if (_aoeCount < MaxAoes)
             {
@@ -1235,7 +1366,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     Kind = kind,
                     OriginXZ = origin,
                     FacingRad = facing,
-                    EndSec = endSec
+                    EndSec = endSec,
+                    PendingCast = pendingCast
                 };
             }
         }
@@ -1322,7 +1454,35 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             var halfAngle = (_isLightParty ? 15f : 10f) * DegToRad;
             var actionId = _isLightParty ? AidShockwaveLp : AidShockwavePs;
             var selfId = world.Player.EntityId;
+            var selfIsBait = false;
+            var nearestIdx = -1;
+            var nearestDistSq = float.MaxValue;
 
+            for (var i = 0; i < world.Party.Length; i++)
+            {
+                ref readonly var p = ref world.Party[i];
+                if (p.IsDead || p.PositionYalms.Y < -100f)
+                    continue;
+                var isBaitTarget = _isLightParty
+                    ? p.Role == JobRole.Tank
+                    : (p.Role == JobRole.Tank || p.Role == JobRole.Healer);
+                if (!isBaitTarget)
+                    continue;
+                if (p.EntityId == selfId)
+                {
+                    selfIsBait = true;
+                    continue;
+                }
+                var dSq = Vector2.DistanceSquared(p.PosXZ, world.Player.PosXZ);
+                if (dSq < nearestDistSq)
+                {
+                    nearestDistSq = dSq;
+                    nearestIdx = i;
+                }
+            }
+
+            // 若自身非诱导者，则跳过距离自身最近的己方分摊组诱导扇形，避免求解器把 DPS 推出己方分摊；
+            // 其余组的扇形按 DeterministicStatic 输出，确保不被 SRD 丢弃。
             for (var i = 0; i < world.Party.Length; i++)
             {
                 ref readonly var p = ref world.Party[i];
@@ -1333,10 +1493,12 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     : (p.Role == JobRole.Tank || p.Role == JobRole.Healer);
                 if (!isBaitTarget)
                     continue;
+                if (!selfIsBait && i == nearestIdx)
+                    continue;
                 var facing = MechanicsMath.FacingBetween(source.PosXZ, p.PosXZ);
                 sink.SubmitHazard(HazardSpec.Cone(
                     source.PosXZ, facing, 100f, halfAngle, _startSec, _endSec,
-                    HazardCertainty.AllyOwnedDynamic, source.EntityId, actionId ^ (uint)i, dangerWeight: 1.5f));
+                    HazardCertainty.DeterministicStatic, 0UL, actionId ^ (uint)i, dangerWeight: 1.5f));
             }
         }
 
@@ -1475,33 +1637,38 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             switch (cast.ActionId)
             {
                 case AidGrandCrossRect:
-                    if (_rectCount > 0)
+                {
+                    var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    var matchIdx = -1;
+                    var bestAngleDiff = 0.26f; // ~15°
+                    for (var i = 0; i < _rectCount; i++)
                     {
-                        _rects[0] = new RectEntry
+                        if (_rects[i].IsExact)
+                            continue;
+                        var diff = MathF.Abs(MechanicsMath.WrapAngleRad(_rects[i].FacingRad - cast.RotationRad));
+                        if (diff < bestAngleDiff)
                         {
-                            OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
-                            FacingRad = cast.RotationRad,
-                            FwdLen = 100f,
-                            BackLen = 0f,
-                            HalfWidth = 2f,
-                            EndSec = endSec,
-                            IsExact = true
-                        };
+                            bestAngleDiff = diff;
+                            matchIdx = i;
+                        }
                     }
+                    var exactEntry = new RectEntry
+                    {
+                        OriginXZ = origin,
+                        FacingRad = cast.RotationRad,
+                        FwdLen = 100f,
+                        BackLen = 0f,
+                        HalfWidth = 2f,
+                        EndSec = endSec,
+                        IsExact = true
+                    };
+                    if (matchIdx >= 0)
+                        _rects[matchIdx] = exactEntry;
                     else if (_rectCount < MaxRects)
-                    {
-                        _rects[_rectCount++] = new RectEntry
-                        {
-                            OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
-                            FacingRad = cast.RotationRad,
-                            FwdLen = 100f,
-                            BackLen = 0f,
-                            HalfWidth = 2f,
-                            EndSec = endSec,
-                            IsExact = true
-                        };
-                    }
+                        _rects[_rectCount++] = exactEntry;
+                    SortRects();
                     break;
+                }
                 case AidShock:
                     if (_towerCount < MaxTowers)
                     {
@@ -1554,12 +1721,43 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             {
                 case AidGrandCrossRect:
                     if (_rectCount > 0)
-                        RemoveRectAt(0);
+                    {
+                        var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                        var remIdx = 0;
+                        var bestScore = float.MaxValue;
+                        for (var i = 0; i < _rectCount; i++)
+                        {
+                            var angleErr = MathF.Abs(MechanicsMath.WrapAngleRad(_rects[i].FacingRad - cast.RotationRad));
+                            var distErr = Vector2.Distance(_rects[i].OriginXZ, origin) * 0.05f;
+                            var score = angleErr + distErr;
+                            if (score < bestScore)
+                            {
+                                bestScore = score;
+                                remIdx = i;
+                            }
+                        }
+                        RemoveRectAt(remIdx);
+                    }
                     break;
                 case AidShock:
-                    _towerCount = 0;
-                    _towerForbidden = PartyBitMask.Empty;
+                {
+                    var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    var removed = false;
+                    for (var i = _towerCount - 1; i >= 0; i--)
+                    {
+                        if (_towers[i].CasterId == caster.EntityId || Vector2.DistanceSquared(_towers[i].PosXZ, pos) <= 6.25f)
+                        {
+                            RemoveTowerAt(i);
+                            removed = true;
+                            break;
+                        }
+                    }
+                    if (!removed && _towerCount > 0)
+                        RemoveTowerAt(0);
+                    if (_towerCount == 0)
+                        _towerForbidden = PartyBitMask.Empty;
                     break;
+                }
                 case AidGrandCrossProximity:
                     _proxActive = false;
                     break;
@@ -1601,17 +1799,26 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            for (var i = 0; i < _rectCount; i++)
+            if (_rectCount > 0)
             {
-                ref readonly var r = ref _rects[i];
-                var startSec = MathF.Max(world.NowSec, r.EndSec - 0.5f);
-                var spec = HazardSpec.Rect(
-                    r.OriginXZ, r.FacingRad, r.FwdLen, r.HalfWidth, startSec, r.EndSec,
-                    backLengthYalms: r.BackLen, id: AidGrandCrossRect ^ (uint)(i + 1), dangerWeight: 3f);
-                if (i == 0)
-                    sink.SubmitHazard(in spec);
-                else
-                    sink.SubmitFutureHazard(in spec);
+                var firstEnd = float.MaxValue;
+                for (var i = 0; i < _rectCount; i++)
+                {
+                    if (_rects[i].EndSec < firstEnd)
+                        firstEnd = _rects[i].EndSec;
+                }
+                for (var i = 0; i < _rectCount; i++)
+                {
+                    ref readonly var r = ref _rects[i];
+                    var startSec = MathF.Max(world.NowSec, r.EndSec - 0.5f);
+                    var spec = HazardSpec.Rect(
+                        r.OriginXZ, r.FacingRad, r.FwdLen, r.HalfWidth, startSec, r.EndSec,
+                        backLengthYalms: r.BackLen, id: AidGrandCrossRect ^ (uint)(i + 1), dangerWeight: 3f);
+                    if (MathF.Abs(r.EndSec - firstEnd) <= 0.35f)
+                        sink.SubmitHazard(in spec);
+                    else
+                        sink.SubmitFutureHazard(in spec);
+                }
             }
 
             if (_towerCount > 0)
@@ -1799,12 +2006,23 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId == AidInvitation && _count > 0)
+            if (cast.ActionId != AidInvitation || _count == 0)
+                return;
+            var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var remIdx = 0;
+            var bestDistSq = float.MaxValue;
+            for (var i = 0; i < _count; i++)
             {
-                var rem = _count - 1;
-                if (rem > 0) Array.Copy(_lines, 1, _lines, 0, rem);
-                _lines[--_count] = default;
+                var dSq = Vector2.DistanceSquared(_lines[i].OriginXZ, pos);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    remIdx = i;
+                }
             }
+            var rem = _count - remIdx - 1;
+            if (rem > 0) Array.Copy(_lines, remIdx + 1, _lines, remIdx, rem);
+            _lines[--_count] = default;
         }
 
         public override void Update(in EncounterWorldView world)
@@ -1822,15 +2040,22 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            var max = _count > 2 ? 2 : _count;
-            for (var i = 0; i < max; i++)
+            if (_count == 0)
+                return;
+            var firstEnd = float.MaxValue;
+            for (var i = 0; i < _count; i++)
+            {
+                if (_lines[i].EndSec < firstEnd)
+                    firstEnd = _lines[i].EndSec;
+            }
+            for (var i = 0; i < _count; i++)
             {
                 ref readonly var l = ref _lines[i];
                 var startSec = MathF.Max(world.NowSec, l.EndSec - 0.5f);
                 var spec = HazardSpec.Rect(
                     l.OriginXZ, l.FacingRad, 36f, 5f, startSec, l.EndSec,
                     id: AidInvitation ^ (uint)(i + 1), dangerWeight: 3f);
-                if (i == 0)
+                if (MathF.Abs(l.EndSec - firstEnd) <= 0.35f)
                     sink.SubmitHazard(in spec);
                 else
                     sink.SubmitFutureHazard(in spec);
@@ -1898,7 +2123,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
         {
-            if (mapEffect.State == 0x00020001u && _numAdded < 8)
+            if (mapEffect.State == 0x00020001u)
             {
                 Vector2 pos = default;
                 int minSoakers = 0;
@@ -1906,10 +2131,12 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 {
                     case 0x1A: pos = new Vector2(91f, 88f); minSoakers = 3; break;
                     case 0x1B: pos = new Vector2(109f, 88f); minSoakers = 3; break;
+                    case 0x1C: pos = new Vector2(100f, 94f); minSoakers = 4; break;
                     case 0x1D: pos = new Vector2(85f, 97f); minSoakers = 2; break;
                     case 0x1E: pos = new Vector2(115f, 97f); minSoakers = 2; break;
                     case 0x1F: pos = new Vector2(85f, 103f); minSoakers = 2; break;
                     case 0x20: pos = new Vector2(115f, 103f); minSoakers = 2; break;
+                    case 0x21: pos = new Vector2(100f, 106f); minSoakers = 4; break;
                     case 0x22: pos = new Vector2(91f, 112f); minSoakers = 3; break;
                     case 0x23: pos = new Vector2(109f, 112f); minSoakers = 3; break;
                 }
@@ -1919,7 +2146,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     AddTower(mapEffect.Index, pos, minSoakers, mapEffect.ObservedAtSec + 23f);
                 }
             }
-            else if (mapEffect.State == 0x00080004u)
+            else if (mapEffect.State is 0x00080004u or 0x08000400u)
             {
                 ulong key = mapEffect.Index;
                 for (var i = _count - 1; i >= 0; i--)
@@ -1977,6 +2204,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
             var selfSlot = world.PlayerSlot;
             var selfForbidden = selfSlot >= 0 && _forbidden.Has(selfSlot);
+            var isSplitArena = Module.CurrentBounds.Shape == ArenaShape.CustomDiff;
+            var playerOnWest = world.Player.PosXZ.X < ArenaCenterXZ.X;
             var slots = default(SlotCandidateBuffer8);
             byte slotCount = 0;
             var earliest = float.MaxValue;
@@ -1991,6 +2220,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     sink.SubmitHazard(HazardSpec.Circle(
                         t.PosXZ, 3f, world.NowSec, t.EndSec, id: AidMacabreMark ^ (uint)(i + 1), dangerWeight: 4f));
                 }
+                if (isSplitArena && (playerOnWest ? t.PosXZ.X >= ArenaCenterXZ.X : t.PosXZ.X < ArenaCenterXZ.X))
+                    continue;
                 if (slotCount < 8)
                 {
                     slots[slotCount] = new SlotCandidateSpec
@@ -2023,6 +2254,14 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
         private void AddTower(ulong key, Vector2 pos, int minSoakers, float endSec)
         {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_towers[i].Key == key)
+                {
+                    _towers[i].EndSec = endSec;
+                    return;
+                }
+            }
             if (_count < MaxTowers)
             {
                 _towers[_count++] = new TowerEntry
@@ -2126,31 +2365,47 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     if (!InSquare(playerPos, pos, 50f))
                         continue;
 
+                    var island0Bounds = ArenaBoundsSpec.Circle(pos, 9.5f);
+                    var island1Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(-5f, -21f), 4.5f);
+                    var island2Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(14f, -14f), 4.5f);
+                    var island3Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(20f, 0f), 3.25f);
+
+                    // 显式设置当前所在监狱岛的有界场地，防止 BossArenaGate 把 200y 外的主场边界降级为 Unbounded。
+                    var activeBounds = island0Bounds;
+                    var bestDist = MathF.Max(0f, Vector2.Distance(playerPos, island0Bounds.CenterXZ) - island0Bounds.HalfWidthOrRadius);
+                    var d1 = MathF.Max(0f, Vector2.Distance(playerPos, island1Bounds.CenterXZ) - island1Bounds.HalfWidthOrRadius);
+                    if (d1 < bestDist) { bestDist = d1; activeBounds = island1Bounds; }
+                    var d2 = MathF.Max(0f, Vector2.Distance(playerPos, island2Bounds.CenterXZ) - island2Bounds.HalfWidthOrRadius);
+                    if (d2 < bestDist) { bestDist = d2; activeBounds = island2Bounds; }
+                    var d3 = MathF.Max(0f, Vector2.Distance(playerPos, island3Bounds.CenterXZ) - island3Bounds.HalfWidthOrRadius);
+                    if (d3 < bestDist) { activeBounds = island3Bounds; }
+                    sink.SetArenaBounds(in activeBounds);
+
                     sink.SubmitPlatformIsland(new PlatformIslandSpec
                     {
                         IslandId = 0,
-                        Bounds = ArenaBoundsSpec.Circle(pos, 9.5f),
+                        Bounds = island0Bounds,
                         ElevationY = world.Player.PositionYalms.Y,
                         IsWalkableNow = true
                     });
                     sink.SubmitPlatformIsland(new PlatformIslandSpec
                     {
                         IslandId = 1,
-                        Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(-5f, -21f), 4.5f),
+                        Bounds = island1Bounds,
                         ElevationY = world.Player.PositionYalms.Y,
                         IsWalkableNow = true
                     });
                     sink.SubmitPlatformIsland(new PlatformIslandSpec
                     {
                         IslandId = 2,
-                        Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(14f, -14f), 4.5f),
+                        Bounds = island2Bounds,
                         ElevationY = world.Player.PositionYalms.Y,
                         IsWalkableNow = true
                     });
                     sink.SubmitPlatformIsland(new PlatformIslandSpec
                     {
                         IslandId = 3,
-                        Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(20f, 0f), 3.25f),
+                        Bounds = island3Bounds,
                         ElevationY = world.Player.PositionYalms.Y,
                         IsWalkableNow = true
                     });

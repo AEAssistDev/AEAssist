@@ -130,6 +130,12 @@ public readonly struct MechanicsSolverHintsContext
     /// <summary>Continuous milliseconds spent displaced outside the Ley Lines disk.</summary>
     public int LeyLinesDisplacedDurationMs { get; init; }
 
+    /// <summary>当前脚下站位未来安全停留时长（毫秒；0 表示未计算，-1 表示当前已不安全）。</summary>
+    public int ExpectedSafeDwellAtCurrentMs { get; init; }
+
+    /// <summary>目标点（活跃黑魔纹圆心或求解目标点）未来安全停留时长（毫秒；0 表示未计算，-1 表示当前已不安全）。</summary>
+    public int ExpectedSafeDwellAtTargetMs { get; init; }
+
     /// <summary>Whether an external stochastic guidance prior (e.g. timeline channel) is supplied.</summary>
     public bool HasStochasticPrior { get; init; }
 
@@ -333,6 +339,8 @@ public static class MechanicsSolverHintsAdapter
             StochasticMoveDistanceP95Yalms = stochDistP95,
             TimeUntilMandatoryMoveMs = mandatoryMoveMs,
             RequiredMoveDurationMs = moveDurationMs,
+            ExpectedSafeDwellAtCurrentMs = context.ExpectedSafeDwellAtCurrentMs,
+            ExpectedSafeDwellAtTargetMs = context.ExpectedSafeDwellAtTargetMs,
             UpcomingMoveDeadlineMs = mandatoryMoveMs,
             LeyLinesDisplacedDurationMs = context.HasActiveLeyLinesCenter ? Math.Max(0, context.LeyLinesDisplacedDurationMs) : 0,
             Regime = result.Regime,

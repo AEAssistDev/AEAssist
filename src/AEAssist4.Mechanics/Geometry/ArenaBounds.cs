@@ -495,11 +495,86 @@ public readonly struct ArenaBounds : IWalkableDomain
             var hole = _holes[i];
             if (hole.SignedDistanceInside(p, applyPlayerInset: false, extraMargin: 0f) > -holeMargin)
             {
-                p = hole.ProjectToBoundary(p, applyPlayerInset: false, extraMargin: -holeMargin);
-                p = _holes[0].ClampInside(p, applyPlayerInset, extraMargin);
+                var projected = hole.ProjectToBoundary(p, applyPlayerInset: false, extraMargin: -holeMargin);
+                var clamped = _holes[0].ClampInside(projected, applyPlayerInset, extraMargin);
+                // 贯穿外框整条边长的洞（如极永暗 MementoMoriSplitArena 中央裂谷）若按短轴投影到外框边缘，
+                // 再被外框夹回后会重新落回洞内；此时改沿非贯穿轴（矩形侧轴/前轴四向）推出并择最近合法点。
+                if (hole.SignedDistanceInside(clamped, applyPlayerInset: false, extraMargin: 0f) > -holeMargin + 1e-3f)
+                {
+                    var outer = _holes[0];
+                    clamped = ResolveSpanningHoleExit(in outer, in hole, p, applyPlayerInset, extraMargin, holeMargin);
+                }
+                p = clamped;
             }
         }
         return p;
+    }
+
+    private static Vector2 ResolveSpanningHoleExit(
+        in ArenaBounds outer,
+        in ArenaBounds hole,
+        Vector2 origin,
+        bool applyPlayerInset,
+        float extraMargin,
+        float holeMargin)
+    {
+        var best = origin;
+        var bestDistSq = float.PositiveInfinity;
+        var found = false;
+
+        if (hole.Kind == ArenaBoundsKind.Rect)
+        {
+            hole.ToRectLocal(origin, out var relFwd, out var relSide);
+            var exitSide = MathF.Max(0f, hole.Param1 + holeMargin);
+            var exitFwd = MathF.Max(0f, hole.Param2 + holeMargin);
+
+            Span<Vector2> candidates =
+            [
+                hole.FromRectLocal(relFwd, -exitSide),
+                hole.FromRectLocal(relFwd, exitSide),
+                hole.FromRectLocal(-exitFwd, relSide),
+                hole.FromRectLocal(exitFwd, relSide)
+            ];
+            for (var c = 0; c < candidates.Length; c++)
+            {
+                var clamped = outer.ClampInside(candidates[c], applyPlayerInset, extraMargin);
+                if (hole.SignedDistanceInside(clamped, applyPlayerInset: false, extraMargin: 0f) > -holeMargin + 1e-3f)
+                    continue;
+                var dSq = Vector2.DistanceSquared(origin, clamped);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = clamped;
+                    found = true;
+                }
+            }
+        }
+        else
+        {
+            var exitR = MathF.Max(0f, hole.Param1 + holeMargin);
+            Span<Vector2> candidates =
+            [
+                hole.Center + new Vector2(-exitR, 0f),
+                hole.Center + new Vector2(exitR, 0f),
+                hole.Center + new Vector2(0f, -exitR),
+                hole.Center + new Vector2(0f, exitR)
+            ];
+            for (var c = 0; c < candidates.Length; c++)
+            {
+                var clamped = outer.ClampInside(candidates[c], applyPlayerInset, extraMargin);
+                if (hole.SignedDistanceInside(clamped, applyPlayerInset: false, extraMargin: 0f) > -holeMargin + 1e-3f)
+                    continue;
+                var dSq = Vector2.DistanceSquared(origin, clamped);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = clamped;
+                    found = true;
+                }
+            }
+        }
+
+        return found ? best : outer.ClampInside(hole.ProjectToBoundary(origin, applyPlayerInset: false, extraMargin: -holeMargin), applyPlayerInset, extraMargin);
     }
 
     private bool TryRaycastExitCircle(Vector2 origin, Vector2 dirUnit, float maxDistance, float inset, out float hitDistance, out Vector2 hitPoint)

@@ -969,6 +969,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _processFrameCount++;
             // 调度器显式禁用或停止且不在战斗/倒计时内，且没有任何依赖全量实体/状态/动作的旁路启用时，
             // 跳过非玩家实体、状态与动作状态采样；进入战斗或倒计时瞬时由来源侧实时解禁。
+            var fullSampling = AnyFrameConsumerRequiresFullSampling();
             var idleStopped = (!IsEnabled || IsStopped)
                 && !_auras.IsInCombat()
                 && _execution.LastFrame.Encounter.CountdownRemainingMs is null
@@ -976,8 +977,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 && !(_configuration.CombatRoutine.ShowMeleePositionalIndicator && _configuration.CombatRoutine.MeleePositionalStyle.HasRangeRing)
                 && !_probe.IsEnabled
                 && !_configuration.DebugRpc.Enabled
-                && !AnyFrameConsumerRequiresFullSampling();
+                && !fullSampling;
             _nativeSource?.SetIdleSampling(idleStopped);
+            _nativeSource?.SetTrustActiveSampling(fullSampling);
             _frameConsumersNotified = false;
             if (!_frames.TryPublish((timeline, dispatcher), _runFrameHandler))
             {
@@ -1014,6 +1016,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         finally
         {
             _nativeSource?.SetIdleSampling(false);
+            _nativeSource?.SetTrustActiveSampling(false);
             _updating = false;
         }
     }

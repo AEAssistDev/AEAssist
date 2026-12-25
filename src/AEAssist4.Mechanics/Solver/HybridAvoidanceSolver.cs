@@ -2292,6 +2292,11 @@ public sealed class HybridAvoidanceSolver
             for (var k = 0; k < count; k++)
             {
                 var c = domain.ClampWalkable(proj[k], evalSec);
+                if (!domain.ContainsWalkable(c, evalSec))
+                {
+                    if (!TryFindNearbyWalkable(in domain, c, evalSec, out c))
+                        continue;
+                }
                 var sdf = AnalyticRefiner.EvaluateMinSdf(ws, c, evalSec, cfg);
                 if (float.IsNaN(sdf))
                     continue;
@@ -2323,7 +2328,30 @@ public sealed class HybridAvoidanceSolver
             }
         }
         _ = minMoveDist;
+        if (!domain.ContainsWalkable(best, evalSec) && TryFindNearbyWalkable(in domain, best, evalSec, out var safeBest))
+            best = safeBest;
         return best;
+    }
+
+    private static bool TryFindNearbyWalkable(in WalkableDomain domain, Vector2 origin, float nowSec, out Vector2 walkable)
+    {
+        Span<float> radii = [0.75f, 1.5f, 3.0f, 5.0f, 7.5f];
+        for (var rIdx = 0; rIdx < radii.Length; rIdx++)
+        {
+            var r = radii[rIdx];
+            for (var d = 0; d < 8; d++)
+            {
+                var angle = d * (MathF.PI * 0.25f);
+                var cand = origin + new Vector2(MathF.Cos(angle) * r, MathF.Sin(angle) * r);
+                if (domain.ContainsWalkable(cand, nowSec))
+                {
+                    walkable = cand;
+                    return true;
+                }
+            }
+        }
+        walkable = origin;
+        return false;
     }
 
     private static SolverResult BuildResult(

@@ -76,6 +76,7 @@ public sealed class EncounterHost : IDisposable
     private DutyStrategyCatalog _activeStrategies = DutyStrategyCatalog.Empty;
     private DutyWaymarksDocument? _activeWaymarks;
     private DutyStrategyRuntime _activeStrategyRuntime = DutyStrategyRuntime.Default;
+    private ArenaBoundsSpec? _activeDefaultArenaSpec;
     private long _prewarmGeneration;
     private uint _prewarmingTerritoryId;
     private Task? _prewarmTask;
@@ -262,7 +263,11 @@ public sealed class EncounterHost : IDisposable
         }
 
         if (_activeScriptResult?.Script is not { } script)
+        {
+            if (_activeDefaultArenaSpec is { } defaultArena && defaultArena.Shape != ArenaShape.Unbounded)
+                sink.SetArenaBounds(in defaultArena);
             return false;
+        }
 
         EncounterModule? activeModule = null;
         if (script is MultiBossEncounterScript multi)
@@ -384,6 +389,7 @@ public sealed class EncounterHost : IDisposable
         _activeStrategies = DutyStrategyCatalog.Empty;
         _activeWaymarks = null;
         _activeStrategyRuntime = DutyStrategyRuntime.Default;
+        _activeDefaultArenaSpec = null;
         _lastEncounterTimeOffsetSec = 0f;
         prev?.Dispose();
         _worldTracker.Reset();
@@ -421,6 +427,7 @@ public sealed class EncounterHost : IDisposable
         _activeStrategies = DutyStrategyCatalog.Empty;
         _activeWaymarks = null;
         _activeStrategyRuntime = DutyStrategyRuntime.Default;
+        _activeDefaultArenaSpec = null;
         _lastEncounterTimeOffsetSec = 0f;
         DisposeActiveScript();
         _worldTracker.Reset();
@@ -433,6 +440,12 @@ public sealed class EncounterHost : IDisposable
         _activeDutyKey = bundle.DutyKey;
         _activeStrategies = bundle.Strategies;
         _activeWaymarks = bundle.Waymarks;
+        var defaultArenaDto = bundle.Metadata.DefaultArena;
+        if (defaultArenaDto is not null)
+        {
+            var spec = defaultArenaDto.ToSpec();
+            _activeDefaultArenaSpec = spec.Shape == ArenaShape.Unbounded ? null : spec;
+        }
 
         var selection = _configuration.Mechanics.GetEffectiveSelection(bundle.DutyKey);
         _activeStrategyId = selection.StrategyId;

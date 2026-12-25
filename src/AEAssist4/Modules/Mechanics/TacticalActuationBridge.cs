@@ -62,7 +62,8 @@ public sealed class TacticalActuationBridge
     private const float SafetyProbeHorizonSec = 1.5f;
     private const float EffectiveLeyLinesRadiusYalms = 2.85f;
     private const float LeyLinesDisplacedResetRadiusYalms = 3.0f;
-    private const float LeyLinesCenterSafeHorizonSec = 1.5f;
+    private const float LeyLinesCenterSafeHorizonSec = 10.0f;
+    private const float DwellForecastHorizonSec = 10.0f;
     private const float MaxAetherialManipRangeYalms = 25.0f;
     private const float MinTeleportTriggerDistYalms = 4.0f;
     private const float MinTeleportGainYalms = 3.0f;
@@ -86,9 +87,12 @@ public sealed class TacticalActuationBridge
 
     // 探针专用最新帧只读引用（由 Execute 同帧更新，避免捕获闭包分配）。
     private CombatObjectiveBuilder? _probeObjectiveBuilder;
+    private TacticalPlannerRuntime? _probePlannerRuntime;
     private WalkableDomain _probeDomain = WalkableDomain.FromArena(ArenaBounds.CreateUnbounded());
     private float _probeSampledSec;
     private float _probeSafetyMargin = 0.25f;
+    private float _probeHorizonSec = SafetyProbeHorizonSec;
+    private float _probeSnapshotCushionSec;
 
     private ICombatRoutineService? _combatRoutine;
     private ICombatRoutineService? _combatRoutineOverride;
@@ -239,7 +243,10 @@ public sealed class TacticalActuationBridge
         _leyLinesDisplacedSinceMs = 0L;
         _probesRegistered = false;
         _probeObjectiveBuilder = null;
+        _probePlannerRuntime = null;
         _probeDomain = WalkableDomain.FromArena(ArenaBounds.CreateUnbounded());
+        _probeHorizonSec = SafetyProbeHorizonSec;
+        _probeSnapshotCushionSec = 0f;
         LatestMicroRequest = MicroMovementRequest.None;
         LastTakeoverActive = false;
         LastTakeoverReason = MechanicsTakeoverReason.None;
@@ -280,10 +287,14 @@ public sealed class TacticalActuationBridge
         var latencyBudget = new LatencyBudgetModel(settings.NetworkLatencyCapMs, hasRttSample: true);
         var modeTag = controlMove ? "takeover" : "assist_only";
 
+        var probeSolverCfg = settings.Coop.ToSolverConfig();
         _probeObjectiveBuilder = objectiveBuilder;
+        _probePlannerRuntime = plannerRuntime;
         _probeDomain = domain;
         _probeSampledSec = nowSec;
         _probeSafetyMargin = settings.Coop.SafetyMarginYalms;
+        _probeHorizonSec = MathF.Max(SafetyProbeHorizonSec, probeSolverCfg.L0HorizonSafeSec);
+        _probeSnapshotCushionSec = probeSolverCfg.SnapshotCushionSec;
 
         // 1. 单线程非平面执行协调器（全部开关关闭时严格干跑顾问模式）。
         MechanicsActuationOutput actuationOut = default;
@@ -713,24 +724,61 @@ public sealed class TacticalActuationBridge
 
             var leyLinesSafetyHorizonSec = MathF.Max(
                 LeyLinesCenterSafeHorizonSec,
-                settings.Coop.ToSolverConfig().L0HorizonSafeSec);
+                probeSolverCfg.L0HorizonSafeSec);
+            var cushionSec = probeSolverCfg.SnapshotCushionSec;
             var solverLeavingLeyLines = perception.HasLeyLinesCenter
                 && IsSolverLeavingLeyLines(in result, perception.LeyLinesCenterXZ, EffectiveLeyLinesRadiusYalms);
+            var manualOverrideNow = _movementArbiter?.Owner == MovementOwner.UserManualOverride
+                || _movementArbiter?.LastLockReason is MovementLockReason.ManualOverride or MovementLockReason.ManualHysteresis;
             var isLeyLinesCenterSafe = perception.HasLeyLinesCenter
                 && domain.ContainsWalkable(perception.LeyLinesCenterXZ, nowSec)
-                && EvaluateMinHazardSdfOverWindow(activeHazards, perception.LeyLinesCenterXZ, nowSec, nowSec + leyLinesSafetyHorizonSec, settings.Coop.SafetyMarginYalms) >= 0f;
+                && domain.ContainsWalkable(perception.LeyLinesCenterXZ, nowSec + leyLinesSafetyHorizonSec)
+                && AreMandatorySpatialConstraintsSatisfied(in objective, perception.LeyLinesCenterXZ, nowSec)
+                && AreActiveBranchesSatisfied(sink, in objective, perception.LeyLinesCenterXZ)
+                && EvaluateMinHazardSdfOverWindow(activeHazards, perception.LeyLinesCenterXZ, nowSec, nowSec + leyLinesSafetyHorizonSec, settings.Coop.SafetyMarginYalms, cushionSec) >= 0f
+                && EvaluateMinHazardSdfOverWindow(futureHazards, perception.LeyLinesCenterXZ, nowSec, nowSec + leyLinesSafetyHorizonSec, settings.Coop.SafetyMarginYalms, cushionSec) >= 0f;
             var isBetweenTheLinesPathSafe = perception.HasLeyLinesCenter
                 && isLeyLinesCenterSafe
                 && !movementProhibited
                 && !solverLeavingLeyLines
+                && !manualOverrideNow
+                && !sink.SuppressActions
+                && !objective.FacingPreLockActive
                 && IsSegmentSafeForTeleport(
                     in domain,
                     activeHazards,
+                    futureHazards,
                     playerXZ,
                     perception.LeyLinesCenterXZ,
                     nowSec,
                     nowSec + leyLinesSafetyHorizonSec,
-                    settings.Coop.SafetyMarginYalms);
+                    settings.Coop.SafetyMarginYalms,
+                    cushionSec);
+
+            var expectedDwellCurrentMs = EvaluateExpectedSafeDwellMs(
+                in domain,
+                activeHazards,
+                futureHazards,
+                in objective,
+                sink,
+                playerXZ,
+                nowSec,
+                settings.Coop.SafetyMarginYalms,
+                cushionSec,
+                inActiveLeyLines: perception.HasLeyLinesCenter
+                    && Vector2.Distance(playerXZ, perception.LeyLinesCenterXZ) <= LeyLinesDisplacedResetRadiusYalms);
+            var dwellTargetXZ = perception.HasLeyLinesCenter ? perception.LeyLinesCenterXZ : result.TargetPoint;
+            var expectedDwellTargetMs = EvaluateExpectedSafeDwellMs(
+                in domain,
+                activeHazards,
+                futureHazards,
+                in objective,
+                sink,
+                dwellTargetXZ,
+                nowSec,
+                settings.Coop.SafetyMarginYalms,
+                cushionSec,
+                inActiveLeyLines: perception.HasLeyLinesCenter);
 
             var hintsCtx = new MechanicsSolverHintsContext
             {
@@ -774,6 +822,8 @@ public sealed class TacticalActuationBridge
                 IsLeyLinesCenterSafe = isLeyLinesCenterSafe,
                 IsBetweenTheLinesPathSafe = isBetweenTheLinesPathSafe,
                 LeyLinesDisplacedDurationMs = leyLinesDisplacedDurationMs,
+                ExpectedSafeDwellAtCurrentMs = expectedDwellCurrentMs,
+                ExpectedSafeDwellAtTargetMs = expectedDwellTargetMs,
                 NextUntargetableInMs = frame.WorldHints.NextDowntimeInMs is { } dtIn && dtIn >= 0L
                     ? (int)Math.Min(int.MaxValue, dtIn)
                     : -1,
@@ -970,6 +1020,8 @@ public sealed class TacticalActuationBridge
 
         // 2. 到点安全复核（延迟返场与瞬时躲避统一执行落点与滑步线段复核，绝不盲目冲入新刷威胁）。
         var isBlink = hasSpec && abilitySpec.IsBlink;
+        var isAnchorReturn = hasSpec && abilitySpec.TargetMode == MobilityTargetMode.AnchorReturn;
+        var mobSolverCfg = settings.Coop.ToSolverConfig();
         if (!IsMobilityExecutionSafeNow(
                 in domain,
                 activeHazards,
@@ -977,8 +1029,12 @@ public sealed class TacticalActuationBridge
                 perception.PlayerXZ,
                 planned.LandingPosXZ,
                 isBlink,
+                isAnchorReturn,
+                planned.IsSurvivalMandatory,
                 nowSec,
-                settings.Coop.SafetyMarginYalms))
+                settings.Coop.SafetyMarginYalms,
+                mobSolverCfg.L0HorizonSafeSec,
+                mobSolverCfg.SnapshotCushionSec))
         {
             CancelMechanicsMobility();
             return;
@@ -1076,17 +1132,26 @@ public sealed class TacticalActuationBridge
         Vector2 playerXZ,
         Vector2 landingXZ,
         bool isBlink,
+        bool isAnchorReturn,
+        bool isSurvivalMandatory,
         float nowSec,
-        float safetyMargin)
+        float safetyMargin,
+        float solverHorizonSec = 0f,
+        float snapshotCushionSec = 0f)
     {
         if (!domain.ContainsWalkable(landingXZ, nowSec))
             return false;
 
-        var landHorizon = nowSec + MobilityLandingSafetyHorizonSec;
-        if (EvaluateMinHazardSdfOverWindow(activeHazards, landingXZ, nowSec, landHorizon, safetyMargin) < 0f)
+        var landHorizonSec = isAnchorReturn || !isSurvivalMandatory
+            ? MathF.Max(MobilityLandingSafetyHorizonSec, solverHorizonSec)
+            : MathF.Max(MobilityLandingSafetyHorizonSec, 1.5f);
+        var landHorizon = nowSec + landHorizonSec;
+        if (!domain.ContainsWalkable(landingXZ, landHorizon))
+            return false;
+        if (EvaluateMinHazardSdfOverWindow(activeHazards, landingXZ, nowSec, landHorizon, safetyMargin, snapshotCushionSec) < 0f)
             return false;
         if (!futureHazards.IsEmpty
-            && EvaluateMinHazardSdfOverWindow(futureHazards, landingXZ, nowSec, landHorizon, safetyMargin) < 0f)
+            && EvaluateMinHazardSdfOverWindow(futureHazards, landingXZ, nowSec, landHorizon, safetyMargin, snapshotCushionSec) < 0f)
         {
             return false;
         }
@@ -1251,42 +1316,73 @@ public sealed class TacticalActuationBridge
     private bool ProbeIsPositionSafe(Vector3 destination)
     {
         var destXZ = new Vector2(destination.X, destination.Z);
-        if (!_probeDomain.ContainsWalkable(destXZ, _probeSampledSec))
+        var horizon = MathF.Max(SafetyProbeHorizonSec, _probeHorizonSec);
+        if (!_probeDomain.ContainsWalkable(destXZ, _probeSampledSec)
+            || !_probeDomain.ContainsWalkable(destXZ, _probeSampledSec + horizon))
+        {
             return false;
+        }
         if (_probeObjectiveBuilder is null)
             return true;
 
         var resolved = _probeObjectiveBuilder.ResolvedHazards;
-        if (resolved.IsEmpty)
-            return true;
+        var future = _probePlannerRuntime is not null
+            ? _probePlannerRuntime.LastFutureHazards
+            : ReadOnlySpan<HazardPrimitive>.Empty;
+        if (!resolved.IsEmpty
+            && EvaluateMinHazardSdfOverWindow(
+                resolved,
+                destXZ,
+                _probeSampledSec,
+                _probeSampledSec + horizon,
+                _probeSafetyMargin,
+                _probeSnapshotCushionSec) < 0f)
+        {
+            return false;
+        }
 
-        return EvaluateMinHazardSdfOverWindow(
-            resolved,
-            destXZ,
-            _probeSampledSec,
-            _probeSampledSec + SafetyProbeHorizonSec,
-            _probeSafetyMargin) >= 0f;
+        if (!future.IsEmpty
+            && EvaluateMinHazardSdfOverWindow(
+                future,
+                destXZ,
+                _probeSampledSec,
+                _probeSampledSec + horizon,
+                _probeSafetyMargin,
+                _probeSnapshotCushionSec) < 0f)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private bool ProbeIsDashSafe(Vector3 from, Vector3 to)
     {
         var fromXZ = new Vector2(from.X, from.Z);
         var toXZ = new Vector2(to.X, to.Z);
+        var horizon = MathF.Max(SafetyProbeHorizonSec, _probeHorizonSec);
         if (_probeObjectiveBuilder is null)
-            return _probeDomain.ContainsWalkable(toXZ, _probeSampledSec);
+            return _probeDomain.ContainsWalkable(toXZ, _probeSampledSec)
+                && _probeDomain.ContainsWalkable(toXZ, _probeSampledSec + horizon);
 
         var resolved = _probeObjectiveBuilder.ResolvedHazards;
-        if (resolved.IsEmpty)
-            return _probeDomain.ContainsWalkable(toXZ, _probeSampledSec);
+        var future = _probePlannerRuntime is not null
+            ? _probePlannerRuntime.LastFutureHazards
+            : ReadOnlySpan<HazardPrimitive>.Empty;
+        if (resolved.IsEmpty && future.IsEmpty)
+            return _probeDomain.ContainsWalkable(toXZ, _probeSampledSec)
+                && _probeDomain.ContainsWalkable(toXZ, _probeSampledSec + horizon);
 
         return IsSegmentSafeForTeleport(
             in _probeDomain,
             resolved,
+            future,
             fromXZ,
             toXZ,
             _probeSampledSec,
-            _probeSampledSec + SafetyProbeHorizonSec,
-            _probeSafetyMargin);
+            _probeSampledSec + horizon,
+            _probeSafetyMargin,
+            _probeSnapshotCushionSec);
     }
 
     /// <summary>判断是否应由机制避险接管移动仲裁（防玩家与 DutyFlow 饥饿）。</summary>
@@ -1543,9 +1639,30 @@ public sealed class TacticalActuationBridge
         Vector2 endXZ,
         float fromSec,
         float toSec,
-        float margin)
+        float margin) =>
+        IsSegmentSafeForTeleport(
+            in domain,
+            hazards,
+            ReadOnlySpan<HazardPrimitive>.Empty,
+            startXZ,
+            endXZ,
+            fromSec,
+            toSec,
+            margin,
+            snapshotCushionSec: 0f);
+
+    internal static bool IsSegmentSafeForTeleport(
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        ReadOnlySpan<HazardPrimitive> futureHazards,
+        Vector2 startXZ,
+        Vector2 endXZ,
+        float fromSec,
+        float toSec,
+        float margin,
+        float snapshotCushionSec = 0f)
     {
-        if (!domain.ContainsWalkable(endXZ, fromSec))
+        if (!domain.ContainsWalkable(endXZ, fromSec) || !domain.ContainsWalkable(endXZ, toSec))
             return false;
 
         var dist = Vector2.Distance(startXZ, endXZ);
@@ -1556,8 +1673,13 @@ public sealed class TacticalActuationBridge
             var p = Vector2.Lerp(startXZ, endXZ, t);
             if (!domain.ContainsWalkable(p, fromSec))
                 return false;
-            if (EvaluateMinHazardSdfOverWindow(hazards, p, fromSec, toSec, margin) < 0f)
+            if (EvaluateMinHazardSdfOverWindow(hazards, p, fromSec, toSec, margin, snapshotCushionSec) < 0f)
                 return false;
+            if (!futureHazards.IsEmpty
+                && EvaluateMinHazardSdfOverWindow(futureHazards, p, fromSec, toSec, margin, snapshotCushionSec) < 0f)
+            {
+                return false;
+            }
         }
 
         return true;
@@ -1568,33 +1690,225 @@ public sealed class TacticalActuationBridge
         Vector2 pointXZ,
         float fromSec,
         float toSec,
-        float margin)
+        float margin,
+        float snapshotCushionSec = 0f)
     {
         var minSdf = float.PositiveInfinity;
+        var cushion = MathF.Max(0f, snapshotCushionSec);
         for (var i = 0; i < hazards.Length; i++)
         {
             ref readonly var h = ref hazards[i];
-            if (h.EndSec <= fromSec || h.StartSec > toSec || h.DangerWeight <= 0f)
+            if (h.EndSec <= fromSec || (h.StartSec - cushion) > toSec || h.DangerWeight <= 0f)
                 continue;
 
             var tStart = MathF.Max(fromSec, h.StartSec);
             var tEnd = MathF.Min(toSec, h.EndSec);
-            var sdf = h.SignedDistanceAt(pointXZ, tStart) - margin;
-            if (sdf < minSdf)
-                minSdf = sdf;
-
+            float sdf;
             if (h.IsMovingOrRotating && tEnd > tStart + 1e-4f)
             {
-                var tMid = (tStart + tEnd) * 0.5f;
-                var midSdf = h.SignedDistanceAt(pointXZ, tMid) - margin;
-                if (midSdf < minSdf)
-                    minSdf = midSdf;
-                var endSdf = h.SignedDistanceAt(pointXZ, tEnd) - margin;
-                if (endSdf < minSdf)
-                    minSdf = endSdf;
+                sdf = EvaluateDynamicHazardMinSdf(in h, pointXZ, tStart, tEnd, margin, out _);
+            }
+            else
+            {
+                sdf = h.SignedDistanceAt(pointXZ, tStart) - margin;
+            }
+            if (float.IsNaN(sdf))
+                return float.NegativeInfinity;
+            if (sdf < minSdf)
+                minSdf = sdf;
+        }
+
+        return minSdf;
+    }
+
+    private static bool AreMandatorySpatialConstraintsSatisfied(
+        in CombatObjectiveFrameOutput objective,
+        Vector2 pointXZ,
+        float nowSec)
+    {
+        if (objective.GoalIsMandatory && !objective.EffectiveGoal.IsSatisfiedAt(pointXZ, inActiveLeyLines: true))
+            return false;
+
+        var constraints = objective.HardConstraints;
+        for (var i = 0; i < constraints.Count; i++)
+        {
+            var entry = constraints[i];
+            if (entry.EnforcePositionOutsideFacingArc && entry.Priority >= HardConstraintPriority.High)
+            {
+                var rel = pointXZ - entry.FacingSourcePosition;
+                if (rel.LengthSquared() > 1e-4f)
+                {
+                    var arc = entry.ForbiddenFacingArc;
+                    if (nowSec >= arc.ActivateAtSec && nowSec <= arc.ExpireAtSec)
+                    {
+                        var angle = MathF.Atan2(rel.X, rel.Y);
+                        if (MathF.Abs(MechanicsMath.WrapAngleRad(angle - arc.CenterAngleRad)) <= arc.HalfAngleRad)
+                            return false;
+                    }
+                }
+            }
+            else if (entry.Priority == HardConstraintPriority.Critical
+                && entry.Goal.Kind != GoalKind.None
+                && !entry.Goal.IsSatisfiedAt(pointXZ, inActiveLeyLines: true))
+            {
+                return false;
             }
         }
 
+        return true;
+    }
+
+    private static bool AreActiveBranchesSatisfied(
+        EncounterMechanicSink sink,
+        in CombatObjectiveFrameOutput objective,
+        Vector2 pointXZ)
+    {
+        if (sink.ActiveBranchMask != 0)
+        {
+            var regions = sink.BranchRegions;
+            for (var i = 0; i < regions.Length; i++)
+            {
+                ref readonly var r = ref regions[i];
+                if (!r.IsValid || (sink.ActiveBranchMask & (1 << r.BranchId)) == 0)
+                    continue;
+                if (r.DistanceToSafeRegion(pointXZ) > 0.25f)
+                    return false;
+            }
+        }
+
+        if (objective.HasChoreographyBranchRegions && objective.ChoreographyBranchMask != 0)
+        {
+            var regions = objective.ChoreographyBranchRegions;
+            for (var i = 0; i < 8; i++)
+            {
+                var r = regions[i];
+                if (!r.IsValid || (objective.ChoreographyBranchMask & (1 << r.BranchId)) == 0)
+                    continue;
+                if (r.DistanceToSafeRegion(pointXZ) > 0.25f)
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal static int EvaluateExpectedSafeDwellMs(
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> activeHazards,
+        ReadOnlySpan<HazardPrimitive> futureHazards,
+        in CombatObjectiveFrameOutput objective,
+        EncounterMechanicSink sink,
+        Vector2 pointXZ,
+        float nowSec,
+        float margin,
+        float snapshotCushionSec,
+        bool inActiveLeyLines)
+    {
+        if (!domain.ContainsWalkable(pointXZ, nowSec))
+            return -1;
+        if (objective.GoalIsMandatory && !objective.EffectiveGoal.IsSatisfiedAt(pointXZ, inActiveLeyLines))
+            return -1;
+        if (!AreMandatorySpatialConstraintsSatisfied(in objective, pointXZ, nowSec))
+            return -1;
+        if (!AreActiveBranchesSatisfied(sink, in objective, pointXZ))
+            return -1;
+
+        var cushion = MathF.Max(0f, snapshotCushionSec);
+        var horizonEndSec = nowSec + DwellForecastHorizonSec;
+        var earliestFailSec = horizonEndSec;
+
+        // 1. 静态时间网格探测未来场地坍塌/切分。
+        for (var dt = 1.0f; dt <= DwellForecastHorizonSec + 0.01f; dt += 1.0f)
+        {
+            var t = nowSec + dt;
+            if (t >= earliestFailSec)
+                break;
+            if (!domain.ContainsWalkable(pointXZ, t))
+            {
+                earliestFailSec = t;
+                break;
+            }
+        }
+
+        // 2. 检查当前与未来危险队列最早覆盖该点的时刻。
+        earliestFailSec = MathF.Min(earliestFailSec, FindEarliestHazardHitSec(activeHazards, pointXZ, nowSec, earliestFailSec, margin, cushion));
+        if (earliestFailSec <= nowSec + 1e-3f)
+            return -1;
+
+        if (!futureHazards.IsEmpty)
+        {
+            earliestFailSec = MathF.Min(earliestFailSec, FindEarliestHazardHitSec(futureHazards, pointXZ, nowSec, earliestFailSec, margin, cushion));
+            if (earliestFailSec <= nowSec + 1e-3f)
+                return -1;
+        }
+
+        var dwellMs = (int)MathF.Floor((earliestFailSec - nowSec) * 1000f);
+        return Math.Clamp(dwellMs, 1, (int)(DwellForecastHorizonSec * 1000f));
+    }
+
+    private static float FindEarliestHazardHitSec(
+        ReadOnlySpan<HazardPrimitive> hazards,
+        Vector2 pointXZ,
+        float nowSec,
+        float maxSec,
+        float margin,
+        float cushion)
+    {
+        var earliest = maxSec;
+        for (var i = 0; i < hazards.Length; i++)
+        {
+            ref readonly var h = ref hazards[i];
+            if (h.EndSec <= nowSec || (h.StartSec - cushion) >= earliest || h.DangerWeight <= 0f)
+                continue;
+
+            var tStart = MathF.Max(nowSec, h.StartSec);
+            var tEnd = MathF.Min(earliest + cushion, h.EndSec);
+            if (h.IsMovingOrRotating && tEnd > tStart + 1e-4f)
+            {
+                var sdf = EvaluateDynamicHazardMinSdf(in h, pointXZ, tStart, tEnd, margin, out var firstHitSec);
+                if (float.IsNaN(sdf))
+                    return nowSec;
+                if (sdf < 0f && float.IsFinite(firstHitSec))
+                    earliest = MathF.Min(earliest, MathF.Max(nowSec, firstHitSec - cushion));
+            }
+            else
+            {
+                var sdf = h.SignedDistanceAt(pointXZ, tStart) - margin;
+                if (float.IsNaN(sdf))
+                    return nowSec;
+                if (sdf < 0f)
+                    earliest = MathF.Min(earliest, MathF.Max(nowSec, h.StartSec - cushion));
+            }
+        }
+        return earliest;
+    }
+
+    private static float EvaluateDynamicHazardMinSdf(
+        in HazardPrimitive hazard,
+        Vector2 pointXZ,
+        float tStart,
+        float tEnd,
+        float margin,
+        out float firstHitSec)
+    {
+        firstHitSec = float.PositiveInfinity;
+        var span = tEnd - tStart;
+        var steps = Math.Clamp((int)MathF.Ceiling(span / 0.25f), 4, 24);
+        var minSdf = float.PositiveInfinity;
+        for (var s = 0; s <= steps; s++)
+        {
+            var t = tStart + (span * (s / (float)steps));
+            var sdf = hazard.SignedDistanceAt(pointXZ, t) - margin;
+            if (float.IsNaN(sdf))
+            {
+                firstHitSec = t;
+                return float.NegativeInfinity;
+            }
+            if (sdf < 0f && float.IsInfinity(firstHitSec))
+                firstHitSec = t;
+            if (sdf < minSdf)
+                minSdf = sdf;
+        }
         return minSdf;
     }
 
