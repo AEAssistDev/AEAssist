@@ -442,7 +442,7 @@ public abstract class EncounterModule
     /// <summary>派发状态获得事件。</summary>
     public void DispatchStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
     {
-        OnEcsDispatch(new MechEvent { Kind = MechEventKind.StatusGain, TimeSec = nowSec, SourceEntityId = status.SourceEntityId, TargetEntityId = actor.EntityId, Id = status.StatusId, EndSec = status.RemainingSec > 0f ? nowSec + status.RemainingSec : float.PositiveInfinity });
+        OnEcsDispatch(new MechEvent { Kind = MechEventKind.StatusGain, TimeSec = nowSec, SourceEntityId = status.SourceEntityId, TargetEntityId = actor.EntityId, Id = status.StatusId, EndSec = status.RemainingSec > 0f ? nowSec + MathF.Max(0.5f, status.RemainingSec) : float.PositiveInfinity });
         for (var i = 0; i < _persistentCount; i++) _persistentComponents[i].OnStatusGain(in actor, in status, nowSec);
         for (var i = 0; i < _stageCount; i++) _stageComponents[i].OnStatusGain(in actor, in status, nowSec);
     }
@@ -474,7 +474,7 @@ public abstract class EncounterModule
     /// <summary>派发咏唱开始事件。</summary>
     public void DispatchCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
     {
-        OnEcsDispatch(new MechEvent { Kind = MechEventKind.CastStarted, TimeSec = nowSec, SourceEntityId = caster.EntityId, TargetEntityId = cast.TargetEntityId, Id = cast.ActionId, PosXZ = cast.LocationXZ, HasPos = cast.HasLocation, FacingRad = cast.RotationRad, EndSec = cast.EndSec });
+        OnEcsDispatch(new MechEvent { Kind = MechEventKind.CastStarted, TimeSec = nowSec, SourceEntityId = caster.EntityId, TargetEntityId = cast.TargetEntityId, Id = cast.ActionId, PosXZ = cast.LocationXZ, HasPos = cast.HasLocation, SourcePosXZ = caster.PosXZ, HasSourcePos = true, FacingRad = cast.RotationRad, EndSec = cast.EndSec });
         for (var i = 0; i < _persistentCount; i++) _persistentComponents[i].OnCastStarted(in caster, in cast, nowSec);
         for (var i = 0; i < _stageCount; i++) _stageComponents[i].OnCastStarted(in caster, in cast, nowSec);
     }

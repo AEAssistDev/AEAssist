@@ -157,6 +157,14 @@ public sealed class M9sEncounterScript : EcsEncounterModule
         b.MapEffect(0x11, 0x00800040u, TagShrink5);
 
         b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdCircle);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdShrink15);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdShrink5);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
             .SetArenaModifier(ModIdNarrowRect, ModPrioNarrowRect, ArenaModifierOp.ReplaceOuter, NarrowRectArena);
         b.On(MechEventKind.MapEffect, TagNarrowRectOff)
             .ClearArenaModifier(ModIdNarrowRect);
@@ -169,6 +177,14 @@ public sealed class M9sEncounterScript : EcsEncounterModule
         b.On(MechEventKind.MapEffect, TagNarrowRectOff)
             .ClearArenaModifier(ModIdShrink5);
 
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdNarrowRect);
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdShrink15);
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdShrink5);
         b.On(MechEventKind.MapEffect, TagCircleOn)
             .SetArenaModifier(ModIdCircle, ModPrioCircle, ArenaModifierOp.ReplaceOuter, CircleArena);
         b.On(MechEventKind.MapEffect, TagCircleOff)
@@ -183,7 +199,13 @@ public sealed class M9sEncounterScript : EcsEncounterModule
             .ClearArenaModifier(ModIdShrink5);
 
         b.On(MechEventKind.MapEffect, TagShrink15)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagShrink15)
+            .ClearArenaModifier(ModIdShrink5);
+        b.On(MechEventKind.MapEffect, TagShrink15)
             .SetArenaModifier(ModIdShrink15, ModPrioShrink15, ArenaModifierOp.ReplaceOuter, Shrink15Arena);
+        b.On(MechEventKind.MapEffect, TagShrink10)
+            .ClearArenaModifier(ModIdShrink5);
         b.On(MechEventKind.MapEffect, TagShrink10)
             .SetArenaModifier(ModIdShrink10, ModPrioShrink10, ArenaModifierOp.ReplaceOuter, Shrink10Arena);
         b.On(MechEventKind.MapEffect, TagShrink5)

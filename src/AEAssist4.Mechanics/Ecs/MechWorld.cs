@@ -1101,8 +1101,12 @@ public sealed class ActorSoaTable
     public readonly uint[] MaxHp;
     /// <summary>小队槽位（0..7；255 表示非队员）。</summary>
     public readonly byte[] PartySlot;
-    /// <summary>标志位（bit0=死亡, bit1=敌对, bit2=可选中）。</summary>
+    /// <summary>标志位（bit0=死亡, bit1=敌对, bit2=可选中, bit3=咏唱中）。</summary>
     public readonly byte[] Flags;
+    /// <summary>正在咏唱的技能 ID。</summary>
+    public readonly uint[] CastActionId;
+    /// <summary>咏唱剩余秒数。</summary>
+    public readonly float[] CastRemainingSec;
 
     private int _count;
 
@@ -1118,6 +1122,8 @@ public sealed class ActorSoaTable
         MaxHp = new uint[capacity];
         PartySlot = new byte[capacity];
         Flags = new byte[capacity];
+        CastActionId = new uint[capacity];
+        CastRemainingSec = new float[capacity];
     }
 
     /// <summary>当前实体数。</summary>
@@ -1178,11 +1184,16 @@ public sealed class ActorSoaTable
             MaxHp[idx] = MaxHp[last];
             PartySlot[idx] = PartySlot[last];
             Flags[idx] = Flags[last];
+            CastActionId[idx] = CastActionId[last];
+            CastRemainingSec[idx] = CastRemainingSec[last];
         }
     }
 
     /// <summary>判定某下标实体是否存活且可被攻击。</summary>
     public bool IsAlive(int idx) => (Flags[idx] & 1) == 0 && CurrentHp[idx] > 0;
+
+    /// <summary>判定某下标实体是否正在咏唱。</summary>
+    public bool IsCasting(int idx) => (Flags[idx] & 8) != 0;
 
     private void WriteAt(int idx, in ActorSeed seed)
     {
@@ -1198,7 +1209,10 @@ public sealed class ActorSoaTable
         if (seed.IsDead) f |= 1;
         if (seed.IsHostile) f |= 2;
         if (seed.IsTargetable) f |= 4;
+        if (seed.IsCasting) f |= 8;
         Flags[idx] = f;
+        CastActionId[idx] = seed.CastActionId;
+        CastRemainingSec[idx] = seed.CastRemainingSec;
     }
 }
 
@@ -1250,6 +1264,8 @@ public sealed class MechWorld
     // 活跃状态追踪表（供 StatusPairTargetRule 与状态绑定回收使用）
     private readonly ulong[] _statusEntityId = new ulong[MaxActiveStatuses];
     private readonly uint[] _statusId = new uint[MaxActiveStatuses];
+    private readonly float[] _statusStartSec = new float[MaxActiveStatuses];
+    private readonly float[] _statusEndSec = new float[MaxActiveStatuses];
     private int _statusCount;
 
     // 咏唱实例序号环形追踪（防同 ActionId 连续两段读条互相误清）
@@ -1312,6 +1328,10 @@ public sealed class MechWorld
     public StillnessWindowSpec ActiveStillnessWindow { get; internal set; }
     /// <summary>当前玩家活跃的特殊控场模式。</summary>
     public WorldSpecialMode ActiveSpecialMode { get; internal set; }
+    /// <summary>当前玩家活跃特殊控场模式的起始时刻（相对秒）。</summary>
+    public float ActiveSpecialStartSec { get; internal set; }
+    /// <summary>当前玩家活跃特殊控场模式的结束时刻（相对秒，正无穷表示常驻）。</summary>
+    public float ActiveSpecialEndSec { get; internal set; }
 
     /// <summary>上次独占目标实体 ID（防抖用）。</summary>
     public ulong LastExclusiveTargetId { get; internal set; }
@@ -1468,6 +1488,8 @@ public sealed class MechWorld
         EffectiveTargets = default;
         ActiveStillnessWindow = default;
         ActiveSpecialMode = WorldSpecialMode.None;
+        ActiveSpecialStartSec = 0f;
+        ActiveSpecialEndSec = 0f;
         LastExclusiveTargetId = 0UL;
         LastExclusiveSwitchSec = -100f;
     }
@@ -1545,20 +1567,26 @@ public sealed class MechWorld
         return 0u;
     }
 
-    /// <summary>记录实体获得状态。</summary>
-    public void AddActiveStatus(ulong entityId, uint statusId)
+    /// <summary>记录或刷新实体获得状态（默认常驻不过期）。</summary>
+    public void AddActiveStatus(ulong entityId, uint statusId, float startSec = 0f, float endSec = float.PositiveInfinity)
     {
         if (entityId == 0UL || statusId == 0u)
             return;
         for (var i = 0; i < _statusCount; i++)
         {
             if (_statusEntityId[i] == entityId && _statusId[i] == statusId)
+            {
+                _statusStartSec[i] = startSec;
+                _statusEndSec[i] = endSec;
                 return;
+            }
         }
         if (_statusCount < MaxActiveStatuses)
         {
             _statusEntityId[_statusCount] = entityId;
             _statusId[_statusCount] = statusId;
+            _statusStartSec[_statusCount] = startSec;
+            _statusEndSec[_statusCount] = endSec;
             _statusCount++;
         }
     }
@@ -1573,6 +1601,8 @@ public sealed class MechWorld
                 var last = --_statusCount;
                 _statusEntityId[i] = _statusEntityId[last];
                 _statusId[i] = _statusId[last];
+                _statusStartSec[i] = _statusStartSec[last];
+                _statusEndSec[i] = _statusEndSec[last];
                 return;
             }
         }
@@ -1588,6 +1618,24 @@ public sealed class MechWorld
             var last = --_statusCount;
             _statusEntityId[i] = _statusEntityId[last];
             _statusId[i] = _statusId[last];
+            _statusStartSec[i] = _statusStartSec[last];
+            _statusEndSec[i] = _statusEndSec[last];
+        }
+    }
+
+    /// <summary>按当前时间自动过期有限持续时间的状态（保留 0.1s 宽限窗，常驻状态正无穷不过期）。</summary>
+    public void ExpireStatuses(float nowSec)
+    {
+        for (var i = _statusCount - 1; i >= 0; i--)
+        {
+            if (float.IsFinite(_statusEndSec[i]) && nowSec > _statusEndSec[i] + 0.1f)
+            {
+                var last = --_statusCount;
+                _statusEntityId[i] = _statusEntityId[last];
+                _statusId[i] = _statusId[last];
+                _statusStartSec[i] = _statusStartSec[last];
+                _statusEndSec[i] = _statusEndSec[last];
+            }
         }
     }
 
@@ -1609,6 +1657,15 @@ public sealed class MechWorld
     {
         entityId = _statusEntityId[index];
         statusId = _statusId[index];
+    }
+
+    /// <summary>读取第 <paramref name="index"/> 条活跃状态记录（含起止时间戳）。</summary>
+    public void GetActiveStatusAt(int index, out ulong entityId, out uint statusId, out float startSec, out float endSec)
+    {
+        entityId = _statusEntityId[index];
+        statusId = _statusId[index];
+        startSec = _statusStartSec[index];
+        endSec = _statusEndSec[index];
     }
 
     /// <summary>根据 Hazard 表淘汰后的旧槽位同步销毁槽位元数据。</summary>

@@ -151,7 +151,8 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             if (_wiped)
             {
                 _wiped = false;
-                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, DefaultRectArena);
+                Module.ClearArenaModifier(11);
+                Module.ClearArenaModifier(12);
             }
         }
     }

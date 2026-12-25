@@ -29,9 +29,9 @@ public sealed class MechPipeline
 
         world.EffectiveTargets = default;
 
-        LifetimeGcSystem.Run(world, ReadOnlySpan<MechEvent>.Empty);
+        LifetimeGcSystem.Run(world, ReadOnlySpan<MechEvent>.Empty, checkBoundToCastTimeExpiry: false);
         FrameIngestSystem.Run(world, _blueprint, actors, events, legacyOwnedActionIds);
-        LifetimeGcSystem.Run(world, events);
+        LifetimeGcSystem.Run(world, events, checkBoundToCastTimeExpiry: true);
         TriggerRuleSystem.Run(world, _blueprint, events);
         DelayedSpawnSystem.Run(world);
         DutyTransformerSystem.Run(world, _blueprint, events, _transformer);

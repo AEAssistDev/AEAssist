@@ -149,6 +149,10 @@ public readonly struct MechEvent
     public Vector2 PosXZ { get; init; }
     /// <summary>是否显式提供了坐标（支持真实原点 <c>(0, 0)</c>）。</summary>
     public bool HasPos { get; init; }
+    /// <summary>主实体（施法者）坐标 XZ。</summary>
+    public Vector2 SourcePosXZ { get; init; }
+    /// <summary>是否显式提供了主实体（施法者）坐标。</summary>
+    public bool HasSourcePos { get; init; }
     /// <summary>朝向弧度。</summary>
     public float FacingRad { get; init; }
     /// <summary>预计结束时刻或状态持续截止时刻（相对秒）。</summary>
@@ -180,6 +184,12 @@ public readonly struct ActorSeed
     public bool IsHostile { get; init; }
     /// <summary>是否可选中。</summary>
     public bool IsTargetable { get; init; }
+    /// <summary>是否正在咏唱。</summary>
+    public bool IsCasting { get; init; }
+    /// <summary>正在咏唱的技能 ID。</summary>
+    public uint CastActionId { get; init; }
+    /// <summary>咏唱剩余秒数。</summary>
+    public float CastRemainingSec { get; init; }
 }
 
 /// <summary>单条折叠后的选敌指令输出条目。</summary>

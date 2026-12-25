@@ -9,7 +9,7 @@ namespace AEAssist4.Mechanics;
 /// </summary>
 public abstract class EcsEncounterModule : EncounterModule, IEcsEncounterScript
 {
-    private const int MaxPendingEvents = 64;
+    private const int MaxPendingEvents = 512;
 
     private readonly DutyEcsBlueprint _blueprint;
     private readonly MechWorld _mechWorld = new();
@@ -96,7 +96,10 @@ public abstract class EcsEncounterModule : EncounterModule, IEcsEncounterScript
                 PartySlot = a.PartySlot >= 0 ? (byte)a.PartySlot : (byte)255,
                 IsDead = a.IsDead,
                 IsHostile = a.IsHostile,
-                IsTargetable = a.IsTargetable
+                IsTargetable = a.IsTargetable,
+                IsCasting = a.IsCasting,
+                CastActionId = a.CastActionId,
+                CastRemainingSec = a.CastRemainingSec
             };
         }
 
@@ -167,6 +170,7 @@ public abstract class EcsEncounterModule : EncounterModule, IEcsEncounterScript
                 Param2 = hz.Param2[i],
                 Param3 = hz.Param3[i],
                 OwnerEntityId = hz.OwnerEntityId[i],
+                TargetPartyMask = PartyBitMask.All8,
                 StartSec = hz.StartSec[i],
                 EndSec = hz.EndSec[i],
                 DangerWeight = hz.DangerWeight[i]
@@ -181,12 +185,16 @@ public abstract class EcsEncounterModule : EncounterModule, IEcsEncounterScript
                 WorldSpecialMode.NoMovement => KinematicsKind.Acceleration,
                 _ => KinematicsKind.Freezing
             };
+            var startSec = _mechWorld.ActiveSpecialStartSec > 0f ? _mechWorld.ActiveSpecialStartSec : world.NowSec;
+            var endSec = float.IsFinite(_mechWorld.ActiveSpecialEndSec) && _mechWorld.ActiveSpecialEndSec >= startSec
+                ? _mechWorld.ActiveSpecialEndSec
+                : world.NowSec + 1.0f;
             sink.SubmitKinematicsOverride(new KinematicsSpec
             {
                 Kind = kind,
                 OriginXZ = world.Player.PosXZ,
-                StartSec = world.NowSec,
-                EndSec = world.NowSec + 1.0f,
+                StartSec = startSec,
+                EndSec = endSec,
                 TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8
             });
         }
@@ -229,7 +237,7 @@ public abstract class EcsEncounterModule : EncounterModule, IEcsEncounterScript
             or MechEventKind.ActorDeath
             or MechEventKind.ActorDestroyed)
         {
-            _mechWorld.PlayerPos = new Vector3(0f, _lastPlayerY, 0f);
+            _mechWorld.PlayerPos = new Vector3(_mechWorld.PlayerPos.X, _lastPlayerY, _mechWorld.PlayerPos.Z);
             if (TriggerRuleSystem.ApplySingleEvent(_mechWorld, _blueprint, in ev, arenaModifierOnly: true))
             {
                 _mechWorld.FlushDestroyQueue();

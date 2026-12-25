@@ -25,6 +25,8 @@ public static class FrameIngestSystem
         for (var i = 0; i < actors.Length; i++)
             world.Actors.Upsert(in actors[i], world);
 
+        world.ExpireStatuses(world.NowSec);
+
         for (var i = 0; i < events.Length; i++)
         {
             ref readonly var ev = ref events[i];
@@ -34,8 +36,11 @@ public static class FrameIngestSystem
                     world.AllocateCastSeq(ev.SourceEntityId, ev.Id);
                     break;
                 case MechEventKind.StatusGain:
-                    world.AddActiveStatus(ev.TargetEntityId != 0UL ? ev.TargetEntityId : ev.SourceEntityId, ev.Id);
+                {
+                    var endSec = ev.EndSec > ev.TimeSec && float.IsFinite(ev.EndSec) ? ev.EndSec : float.PositiveInfinity;
+                    world.AddActiveStatus(ev.TargetEntityId != 0UL ? ev.TargetEntityId : ev.SourceEntityId, ev.Id, ev.TimeSec, endSec);
                     break;
+                }
                 case MechEventKind.StatusLose:
                     world.RemoveActiveStatus(ev.TargetEntityId != 0UL ? ev.TargetEntityId : ev.SourceEntityId, ev.Id);
                     break;
@@ -60,7 +65,7 @@ public static class FrameIngestSystem
 public static class LifetimeGcSystem
 {
     /// <summary>执行事件绑定回收与时间/阶段/帧作用域回收。</summary>
-    public static void Run(MechWorld world, ReadOnlySpan<MechEvent> events)
+    public static void Run(MechWorld world, ReadOnlySpan<MechEvent> events, bool checkBoundToCastTimeExpiry = true)
     {
         var lt = world.Lifetimes;
         var count = lt.Count;
@@ -121,15 +126,63 @@ public static class LifetimeGcSystem
         for (var i = 0; i < count; i++)
         {
             var scope = lt.Scope[i];
-            var shouldDestroy = scope switch
+            var shouldDestroy = false;
+            switch (scope)
             {
-                LifecycleScope.Frame => true,
-                LifecycleScope.Timed => now >= lt.ExpireAtSec[i],
-                LifecycleScope.PhaseScoped => lt.PhaseGen[i] != phaseGen,
-                LifecycleScope.BoundToCast => now >= lt.ExpireAtSec[i],
-                LifecycleScope.BoundToStatus => now >= lt.ExpireAtSec[i],
-                _ => false
-            };
+                case LifecycleScope.Frame:
+                    shouldDestroy = true;
+                    break;
+                case LifecycleScope.Timed:
+                    shouldDestroy = now >= lt.ExpireAtSec[i];
+                    break;
+                case LifecycleScope.PhaseScoped:
+                    shouldDestroy = lt.PhaseGen[i] != phaseGen;
+                    break;
+                case LifecycleScope.BoundToCast:
+                {
+                    if (!checkBoundToCastTimeExpiry)
+                        break;
+                    var actorIdx = world.Actors.FindIndex(lt.BoundEntityId[i]);
+                    var stillCastingSame = actorIdx >= 0
+                        && world.Actors.IsCasting(actorIdx)
+                        && world.Actors.CastActionId[actorIdx] == lt.BoundActionId[i];
+                    if (stillCastingSame)
+                    {
+                        var extendedByLiveRemaining = false;
+                        if (world.Actors.CastRemainingSec[actorIdx] > 0.05f)
+                        {
+                            var liveEnd = now + world.Actors.CastRemainingSec[actorIdx];
+                            if (liveEnd > lt.ExpireAtSec[i])
+                            {
+                                lt.ExpireAtSec[i] = liveEnd;
+                                extendedByLiveRemaining = true;
+                            }
+                        }
+                        else if (now >= lt.ExpireAtSec[i])
+                        {
+                            lt.ExpireAtSec[i] = now + 0.25f;
+                        }
+
+                        var slot = lt.DenseToSlot[i];
+                        var hIdx = world.Hazards.SlotToDense[slot];
+                        if (hIdx >= 0)
+                        {
+                            world.Hazards.EndSec[hIdx] = lt.ExpireAtSec[i];
+                            if (extendedByLiveRemaining)
+                                world.Hazards.StartSec[hIdx] = MathF.Max(now, lt.ExpireAtSec[i] - 0.35f);
+                        }
+                        shouldDestroy = false;
+                    }
+                    else
+                    {
+                        shouldDestroy = now > lt.ExpireAtSec[i] + 0.15f;
+                    }
+                    break;
+                }
+                case LifecycleScope.BoundToStatus:
+                    shouldDestroy = now >= lt.ExpireAtSec[i];
+                    break;
+            }
             if (shouldDestroy)
                 world.MarkDestroyBySlot(lt.DenseToSlot[i]);
         }
@@ -210,6 +263,7 @@ public static class TriggerRuleSystem
         float timeSec,
         bool arenaModifierOnly)
     {
+        EnsureTileGridSlots(world, blueprint);
         var touched = false;
         var count = Math.Min(world.TileGridCount, blueprint.TileGrids.Count);
         for (var g = 0; g < count; g++)
@@ -353,11 +407,13 @@ public static class TriggerRuleSystem
     private static void EvaluatePlayerStillnessPolarity(MechWorld world, DutyEcsBlueprint blueprint)
     {
         var mode = WorldSpecialMode.None;
+        var bestStartSec = 0f;
+        var bestEndSec = 0f;
         if (world.PlayerEntityId != 0UL)
         {
             for (var s = 0; s < world.ActiveStatusCount; s++)
             {
-                world.GetActiveStatusAt(s, out var eid, out var sid);
+                world.GetActiveStatusAt(s, out var eid, out var sid, out var stStart, out var stEnd);
                 if (eid != world.PlayerEntityId)
                     continue;
                 if (!blueprint.TryFindStatus(sid, out var sf, out _))
@@ -365,26 +421,50 @@ public static class TriggerRuleSystem
                 if (sf.Polarity == StatusFactPolarity.Pyretic)
                 {
                     mode = WorldSpecialMode.Pyretic;
+                    bestStartSec = stStart;
+                    bestEndSec = stEnd;
                     break;
                 }
-                if (sf.Polarity == StatusFactPolarity.NoMovement)
+                if (sf.Polarity == StatusFactPolarity.NoMovement && mode != WorldSpecialMode.NoMovement)
+                {
                     mode = WorldSpecialMode.NoMovement;
+                    bestStartSec = stStart;
+                    bestEndSec = stEnd;
+                }
                 else if (sf.Polarity == StatusFactPolarity.Freezing && mode == WorldSpecialMode.None)
+                {
                     mode = WorldSpecialMode.Freezing;
+                    bestStartSec = stStart;
+                    bestEndSec = stEnd;
+                }
             }
         }
 
-        world.ActiveSpecialMode = mode;
-        world.ActiveStillnessWindow = mode is WorldSpecialMode.Pyretic or WorldSpecialMode.NoMovement
-            ? new StillnessWindowSpec
-            {
-                IsActive = true,
-                Mode = mode,
-                StartSec = world.NowSec,
-                ScheduledEndSec = world.NowSec + 1.0f,
-                StatusRemovedOrResolved = false
-            }
-            : default;
+        if (mode != WorldSpecialMode.None)
+        {
+            var effStart = bestStartSec > 0f && float.IsFinite(bestStartSec) ? bestStartSec : world.NowSec;
+            var effEnd = float.IsFinite(bestEndSec) && bestEndSec > effStart ? bestEndSec : float.PositiveInfinity;
+            world.ActiveSpecialMode = mode;
+            world.ActiveSpecialStartSec = effStart;
+            world.ActiveSpecialEndSec = effEnd;
+            world.ActiveStillnessWindow = mode is WorldSpecialMode.Pyretic or WorldSpecialMode.NoMovement
+                ? new StillnessWindowSpec
+                {
+                    IsActive = true,
+                    Mode = mode,
+                    StartSec = effStart,
+                    ScheduledEndSec = float.IsFinite(effEnd) ? effEnd : effStart + 1.0f,
+                    StatusRemovedOrResolved = false
+                }
+                : default;
+        }
+        else
+        {
+            world.ActiveSpecialMode = WorldSpecialMode.None;
+            world.ActiveSpecialStartSec = 0f;
+            world.ActiveSpecialEndSec = 0f;
+            world.ActiveStillnessWindow = default;
+        }
     }
 
     private static void ApplyRule(MechWorld world, TriggerRule rule, in MechEvent ev, ActionFact? actionFact)
@@ -420,11 +500,19 @@ public static class TriggerRuleSystem
                 var casterIdx = world.Actors.FindIndex(ev.SourceEntityId);
                 var casterPos = casterIdx >= 0
                     ? world.Actors.PosXZ[casterIdx]
-                    : (ev.HasPos ? ev.PosXZ : Vector2.Zero);
+                    : (ev.HasSourcePos ? ev.SourcePosXZ : (ev.HasPos ? ev.PosXZ : Vector2.Zero));
                 var castLoc = ev.HasPos ? ev.PosXZ : casterPos;
-                var origin = af.Origin == AoeOriginSource.SourceActor ? casterPos : castLoc;
+                var origin = af.Origin switch
+                {
+                    AoeOriginSource.SourceActor => casterPos,
+                    AoeOriginSource.TargetActor => (ev.TargetEntityId != 0UL && world.Actors.FindIndex(ev.TargetEntityId) is var tIdx && tIdx >= 0)
+                        ? world.Actors.PosXZ[tIdx]
+                        : castLoc,
+                    _ => castLoc
+                };
                 var facing = ev.FacingRad;
                 var param1 = af.Param1;
+                var shape = af.IsCharge ? HazardShape.Rect : af.Shape;
 
                 if (af.IsCharge)
                 {
@@ -439,7 +527,7 @@ public static class TriggerRuleSystem
                 }
 
                 var hazardId = castSeq != 0u ? (af.ActionId ^ (castSeq * 2654435761u)) : af.ActionId;
-                world.Hazards.Shape[hIdx] = af.Shape;
+                world.Hazards.Shape[hIdx] = shape;
                 world.Hazards.Source[hIdx] = MechRuleSource.FactRule;
                 world.Hazards.Certainty[hIdx] = HazardCertainty.DeterministicStatic;
                 world.Hazards.ActionId[hIdx] = af.ActionId;

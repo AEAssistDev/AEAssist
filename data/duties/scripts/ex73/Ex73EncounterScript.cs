@@ -178,6 +178,8 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
         b.DirectorUpdate(0x8000000Du, 0x1u, TagDefaultArena);
 
         b.On(MechEventKind.MapEffect, TagMementoSplit)
+            .ClearArenaModifier(ModIdGrandCross);
+        b.On(MechEventKind.MapEffect, TagMementoSplit)
             .SetArenaModifier(ModIdMementoSplit, ModPrioMementoSplit, ArenaModifierOp.ReplaceOuter, MementoMoriSplitArena);
         b.On(MechEventKind.MapEffect, TagMementoRestore)
             .ClearArenaModifier(ModIdMementoSplit);
@@ -193,6 +195,8 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
 
         b.On(MechEventKind.CastFinished, TagArenaChangeVisual)
             .SetArenaModifier(ModIdGrandCross, ModPrioGrandCross, ArenaModifierOp.ReplaceOuter, GrandCrossCircleArena);
+        b.On(MechEventKind.CastFinished, TagMementoCast)
+            .ClearArenaModifier(ModIdGrandCross);
         b.On(MechEventKind.CastFinished, TagMementoCast)
             .SetArenaModifier(ModIdMementoSplit, ModPrioMementoSplit, ArenaModifierOp.ReplaceOuter, MementoMoriSplitArena);
         b.On(MechEventKind.CastFinished, TagNeutronRing)

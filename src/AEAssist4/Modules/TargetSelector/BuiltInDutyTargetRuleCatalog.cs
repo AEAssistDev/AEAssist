@@ -186,6 +186,7 @@ internal sealed class BuiltInDutyTargetRuleCatalog
             "target_selector.duty_category.trial", // 讨伐歼灭战
             "target_selector.duty_rules.enuo_extreme.scope", // P2 · 强制死斗
             "target_selector.duty_rules.enuo_extreme.desc", // 一对一独占锁定死斗小怪，排除其余目标
+            "target_selector.duty_rules.enuo_extreme.detail_desc", // 未携带「强制死斗」时自动排除其他队友的「死斗」小怪，避免无效攻击与误计入 AoE 范围
             DisplayOrder: 60),
         StatusPairs =
         [

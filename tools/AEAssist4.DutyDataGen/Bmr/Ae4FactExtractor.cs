@@ -590,6 +590,8 @@ internal static class Ae4FactExtractor
 
             ExpressionSyntax? Arg(int idx, params string[] names)
             {
+                if (args.Count == 0)
+                    return null;
                 foreach (var item in args)
                 {
                     if (item.NameColon is not null)
@@ -695,10 +697,19 @@ internal static class Ae4FactExtractor
                 }
                 case "CombatHint":
                 {
-                    if (TryUInt(1, out var aid, "actionId") && aid != 0u)
+                    var kindExpr = Arg(0, "kind");
+                    var kind = kindExpr is null ? string.Empty : BmrAstParser.LastSegment(kindExpr.ToString());
+                    var aid = TryUInt(1, out var aVal, "actionId") ? aVal : 0u;
+                    var sid = TryUInt(2, out var sVal, "statusId") ? sVal : 0u;
+                    if (aid != 0u)
                         fact.AllReferencedUIntIds.Add(aid);
-                    if (TryUInt(2, out var sid, "statusId") && sid != 0u)
+                    if (sid != 0u)
                         fact.AllReferencedUIntIds.Add(sid);
+                    var sev = TryUInt(3, out var sevVal, "severity") ? (byte)Math.Clamp(sevVal, 0u, 255u) : (byte)3;
+                    var codeExpr = Arg(4, "hintCode");
+                    var code = codeExpr is not null && TryEvalString(codeExpr, table, owner, outer, out var cStr) ? cStr : string.Empty;
+                    if (!string.IsNullOrEmpty(kind))
+                        fact.CombatHintFacts.Add(new FactCombatHint(kind, aid, sid, sev, code, "BuildBlueprint"));
                     break;
                 }
                 case "Icon":
@@ -765,12 +776,14 @@ internal static class Ae4FactExtractor
         foreach (var oc in node.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
         {
             var typeName = BmrAstParser.StripGenericArgs(BmrAstParser.LastSegment(oc.Type.ToString()));
-            if (oc.ArgumentList is null)
+            if (oc.ArgumentList is null && oc.Initializer is null)
                 continue;
-            var args = oc.ArgumentList.Arguments;
+            var args = oc.ArgumentList?.Arguments ?? default;
 
             ExpressionSyntax? Arg(int idx, params string[] names)
             {
+                if (args.Count == 0)
+                    return null;
                 foreach (var item in args)
                 {
                     if (item.NameColon is not null)
@@ -969,6 +982,46 @@ internal static class Ae4FactExtractor
                     var oid = TryUInt(2, out var oidv, "entityDataId") ? oidv : 0u;
                     var aid = TryUInt(3, out var aidv, "dropActionId") ? aidv : 0u;
                     fact.VoidzoneFacts.Add(new FactVoidzone(r, aid, oid != 0u ? [oid] : [], typeName));
+                    break;
+                }
+                case "CombatHintRule":
+                {
+                    if (oc.Initializer is null)
+                        break;
+                    var kind = string.Empty;
+                    var aid = 0u;
+                    var sid = 0u;
+                    byte sev = 3;
+                    var code = string.Empty;
+                    foreach (var init in oc.Initializer.Expressions.OfType<AssignmentExpressionSyntax>())
+                    {
+                        var left = init.Left.ToString();
+                        switch (left)
+                        {
+                            case "Kind":
+                                kind = BmrAstParser.LastSegment(init.Right.ToString());
+                                break;
+                            case "ActionId":
+                                TryEvalUInt(init.Right, table, owner, outer, out aid);
+                                break;
+                            case "StatusId":
+                                TryEvalUInt(init.Right, table, owner, outer, out sid);
+                                break;
+                            case "Severity":
+                                if (TryEvalUInt(init.Right, table, owner, outer, out var sevVal))
+                                    sev = (byte)Math.Clamp(sevVal, 0u, 255u);
+                                break;
+                            case "HintCode":
+                                TryEvalString(init.Right, table, owner, outer, out code);
+                                break;
+                        }
+                    }
+                    if (aid != 0u)
+                        fact.AllReferencedUIntIds.Add(aid);
+                    if (sid != 0u)
+                        fact.AllReferencedUIntIds.Add(sid);
+                    if (!string.IsNullOrEmpty(kind))
+                        fact.CombatHintFacts.Add(new FactCombatHint(kind, aid, sid, sev, code, "CombatHintsComponent"));
                     break;
                 }
             }
@@ -1325,6 +1378,35 @@ internal static class Ae4FactExtractor
                     if (bin.IsKind(SyntaxKind.BitwiseOrExpression)) { value = l | r; return true; }
                 }
                 return false;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryEvalString(ExpressionSyntax expr, ScriptSymbolTable table, string owner, string outer, out string value, int depth = 0)
+    {
+        value = string.Empty;
+        if (depth > MaxEvalDepth)
+            return false;
+        switch (expr)
+        {
+            case LiteralExpressionSyntax lit when lit.IsKind(SyntaxKind.StringLiteralExpression):
+                value = lit.Token.ValueText;
+                return true;
+            case ParenthesizedExpressionSyntax par:
+                return TryEvalString(par.Expression, table, owner, outer, out value, depth + 1);
+            case IdentifierNameSyntax id:
+                if (table.TryGetMember(owner, outer, id.Identifier.ValueText, out var f))
+                    return TryEvalString(f, table, owner, outer, out value, depth + 1);
+                return false;
+            case MemberAccessExpressionSyntax ma:
+            {
+                var left = BmrAstParser.LastSegment(ma.Expression.ToString());
+                var member = ma.Name.Identifier.ValueText;
+                if (table.StaticMembers.TryGetValue($"{left}.{member}", out var sf))
+                    return TryEvalString(sf, table, left, outer, out value, depth + 1);
+                return false;
+            }
             default:
                 return false;
         }
