@@ -142,6 +142,7 @@ internal sealed class BossModRebornIpc : IDisposable
     private bool _compatChecked;
     private bool _compatConfigApplied;
     private long _compatNextPollAtMs = long.MinValue;
+    private int _lastPluginsQueryFailed;
     private string? _presetPositionalPreset;
     private byte _presetPositionalValue;
     private bool _presetPositionalApplied;
@@ -319,7 +320,7 @@ internal sealed class BossModRebornIpc : IDisposable
         if (forbiddenDirectionsActive)
         {
             var forbiddenDirIn = Read(ref _forbiddenDirectionsNextActivation, "BossMod.Hints.ForbiddenDirectionsNextActivation", ChannelForbiddenDirectionsNextActivation)
-                ?? _reflectionFallback.TryReadForbiddenDirectionsNextActivation();
+                ?? _reflectionFallback.TryReadForbiddenDirectionsNextActivation(now);
             _lastForbiddenDirInSeconds = forbiddenDirIn;
             if (forbiddenDirIn is { } dirSec && float.IsFinite(dirSec))
             {
@@ -456,7 +457,7 @@ internal sealed class BossModRebornIpc : IDisposable
         if (tankBuster.HasValue)
         {
             var rawTbMask = Read(ref _nextTankbusterDamagePlayers, "BossMod.Hints.NextTankbusterDamagePlayers", ChannelNextTankbusterDamagePlayers)
-                ?? _reflectionFallback.TryReadNextTankbusterDamagePlayers();
+                ?? _reflectionFallback.TryReadNextTankbusterDamagePlayers(now);
             tankBusterPlayersMask = rawTbMask ?? 0UL;
             if (tankBusterPlayersMask == 0UL && nextDamageType == DamageTypeTankbuster
                 && nextDamageIn is > 0f && nextDamageIn <= tankBusterLeadMs / 1000f)
@@ -644,9 +645,13 @@ internal sealed class BossModRebornIpc : IDisposable
 
         if (!IsLoaded(nowMs))
         {
-            _compatChecked = false;
-            _compatConfigApplied = false;
-            _compatNextPollAtMs = long.MinValue;
+            // 插件列表查询瞬态异常时保留 _compatConfigApplied，避免丢失后续临时配置清理状态。
+            if (Volatile.Read(ref _lastPluginsQueryFailed) == 0)
+            {
+                _compatChecked = false;
+                _compatConfigApplied = false;
+                _compatNextPollAtMs = long.MinValue;
+            }
             return;
         }
 
@@ -902,6 +907,7 @@ internal sealed class BossModRebornIpc : IDisposable
         _reflectionFallback.Reset();
         Volatile.Write(ref _nextLoadedRecheckAtMs, long.MinValue);
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
+        Volatile.Write(ref _lastPluginsQueryFailed, 0);
         Volatile.Write(ref _unavailableChannels, 0);
         ClearSubscribers();
         _presetPositionalPreset = null;
@@ -1144,10 +1150,12 @@ internal sealed class BossModRebornIpc : IDisposable
         try
         {
             loaded = _plugins.InstalledPlugins?.Any(static plugin => IsBossModPlugin(plugin)) == true;
+            Volatile.Write(ref _lastPluginsQueryFailed, 0);
         }
         catch (Exception)
         {
-            // 插件列表不可用时按未接入继续处理当前战斗帧。
+            // 插件列表不可用时按未接入继续处理当前战斗帧，并标记瞬态查询失败。
+            Volatile.Write(ref _lastPluginsQueryFailed, 1);
             Volatile.Write(ref _nextLoadedRecheckAtMs, nowMs + NotLoadedRecheckMs);
             Volatile.Write(ref _bmrLoadedState, StateNotLoaded);
             return false;

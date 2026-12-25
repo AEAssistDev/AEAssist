@@ -262,7 +262,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             && !goal.HasIslandOrStateRequirement
             && hardConstraints.IsEmpty
             && !needsReEngageMobility
-            && !(combatValue.IsActive && combatValue.HasSoftPrePosition && !combatValue.IsWithinSoftPrePosition(player.Position))
+            && !(combatValue.IsActive && combatValue.ValueZones.TryGetSoftDriftZone(out var sd) && !sd.Contains(player.Position))
             && affordances.IsEmpty
             && platformIslands.Length <= 1
             && activeBranchMask == 0
@@ -847,9 +847,26 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         else
             slot.CorridorPatch.Reset();
         if (hasFloorGrid)
-            slot.FloorGrid.CopyFrom(domain.FloorGrid!);
+        {
+            var srcFloor = domain.FloorGrid!;
+            var srcVer = (ulong)srcFloor.TopologyVersion;
+            var srcHash = srcFloor.TopologyHash;
+            var epochChanged = slot.Epoch != (_asyncHost?.CurrentEpoch ?? slot.Epoch);
+            if (epochChanged
+                || slot.CachedFloorTopologyVersion != srcVer
+                || slot.CachedFloorTopologyHash != srcHash)
+            {
+                slot.FloorGrid.CopyFrom(srcFloor);
+                slot.CachedFloorTopologyVersion = srcVer;
+                slot.CachedFloorTopologyHash = srcHash;
+            }
+        }
         else
+        {
             slot.FloorGrid.Reset();
+            slot.CachedFloorTopologyVersion = ulong.MaxValue;
+            slot.CachedFloorTopologyHash = 0UL;
+        }
 
         slot.Goal = goal;
         slot.HardConstraints = hardConstraints;
@@ -869,8 +886,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         slot.HasObservedAntiKnockbackImmunity = player.HasObservedAntiKnockbackImmunity;
         slot.AntiKnockbackImmunityRemainingSec = player.AntiKnockbackImmunityRemainingSec;
         slot.EffectiveGcdSec = player.EffectiveGcdSec > 0.1f ? player.EffectiveGcdSec : 2.5f;
-        slot.HasActiveLeyLines = player.HasActiveLeyLines;
-        slot.ActiveLeyLinesCenterXZ = player.ActiveLeyLinesCenterXZ;
+        slot.ValueZones = player.ValueZones;
         slot.CurrentCastTotalSec = player.CurrentCastTotalSec;
         slot.NextCastDurationSec = player.NextCastDurationSec;
         slot.StopFlushMarginSec = player.StopFlushMarginSec;
@@ -1187,12 +1203,12 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         Urgency01 = plan.Urgency01,
         RequiredMoveDistanceYalms = plan.RequiredMoveDistanceYalms,
         PreferredSlidecastDir = plan.PreferredSlidecastDir,
-        StayedInLeyLines = plan.StayedInLeyLines,
+        StayedInStationAnchor = plan.StayedInStationAnchor,
         HasStochasticPrior = plan.HasStochasticPrior,
         StochasticMoveProb = plan.StochasticMoveProb,
         StochasticMoveDistanceP95Yalms = plan.StochasticMoveDistanceP95Yalms,
         StochasticMoveDemandCvarGcds = plan.StochasticMoveDemandCvarGcds,
-        StochasticLeyLinesDwellProb = plan.StochasticLeyLinesDwellProb,
+        StochasticStationDwellProb = plan.StochasticStationDwellProb,
         ExpectedInstantDemandMeanGcds = plan.ExpectedInstantDemandMeanGcds,
         TargetPoint = plan.TargetPointXZ,
         NextWaypoint = plan.NextWaypointXZ,
@@ -1281,12 +1297,12 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             Urgency01 = urgency01,
             RequiredMoveDistanceYalms = plan.RequiredMoveDistanceYalms,
             PreferredSlidecastDir = plan.PreferredSlidecastDir,
-            StayedInLeyLines = plan.StayedInLeyLines,
+            StayedInStationAnchor = plan.StayedInStationAnchor,
             HasStochasticPrior = plan.HasStochasticPrior,
             StochasticMoveProb = plan.StochasticMoveProb,
             StochasticMoveDistanceP95Yalms = plan.StochasticMoveDistanceP95Yalms,
             StochasticMoveDemandCvarGcds = plan.StochasticMoveDemandCvarGcds,
-            StochasticLeyLinesDwellProb = plan.StochasticLeyLinesDwellProb,
+            StochasticStationDwellProb = plan.StochasticStationDwellProb,
             ExpectedInstantDemandMeanGcds = plan.ExpectedInstantDemandMeanGcds,
             TargetPoint = target,
             NextWaypoint = needsMove ? nextWp : player.Position,

@@ -1054,6 +1054,112 @@ public sealed class BossModRebornIpcTests
         Assert.Empty(setCalls);
     }
 
+    [Fact]
+    public void ReflectionFallbackSelectsEarliestUnsortedForbiddenDirectionAndClearsThrowingDelegate()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var fakeWs = new FakeWorldState { CurrentTime = now };
+        var fakeHints = new FakeAIHints();
+        // 乱序列表：最早一条在索引 1（0.35s），而非索引 0（2.5s）。
+        fakeHints.ForbiddenDirections.Add((0f, 0.78f, now.AddSeconds(2.50)));
+        fakeHints.ForbiddenDirections.Add((1f, 0.78f, now.AddSeconds(0.35)));
+        fakeHints.ForbiddenDirections.Add((2f, 0.78f, now.AddSeconds(1.20)));
+        FakeActionManagerEx.Instance = new FakeActionManagerEx(fakeHints, fakeWs);
+
+        try
+        {
+            var fallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () => [typeof(FakeActionManagerEx).Assembly],
+                actionManagerExTypeName: typeof(FakeActionManagerEx).FullName!,
+                filterByBossModAssemblyName: false);
+
+            var sec = fallback.TryReadForbiddenDirectionsNextActivation(1_000L);
+            Assert.NotNull(sec);
+            Assert.InRange(sec!.Value, 0.34f, 0.36f);
+
+            // 验证运行期异常后清空委托不再重复触发（须有至少一条禁区才不会在 Count == 0 处早退）。
+            FakeThrowingActionManagerEx.ResetCount();
+            var throwingHints = new FakeAIHints();
+            throwingHints.ForbiddenDirections.Add((0f, 0.78f, now.AddSeconds(0.50)));
+            FakeThrowingActionManagerEx.Instance = new FakeThrowingActionManagerEx(throwingHints, new ThrowingWorldState());
+            var throwingFallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () => [typeof(FakeThrowingActionManagerEx).Assembly],
+                actionManagerExTypeName: typeof(FakeThrowingActionManagerEx).FullName!,
+                filterByBossModAssemblyName: false);
+
+            Assert.Null(throwingFallback.TryReadForbiddenDirectionsNextActivation(1_000L));
+            Assert.Null(throwingFallback.TryReadForbiddenDirectionsNextActivation(2_000L));
+            Assert.Equal(1, FakeThrowingActionManagerEx.ReadAttempts);
+        }
+        finally
+        {
+            FakeActionManagerEx.Instance = null;
+            FakeThrowingActionManagerEx.Instance = null;
+        }
+    }
+
+    [Fact]
+    public void ReflectionFallbackRetriesAfterThrottleWhenAssemblyInitiallyMissing()
+    {
+        var ready = false;
+        var calls = 0;
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var fakeWs = new FakeWorldState { CurrentTime = now };
+        var fakeHints = new FakeAIHints();
+        fakeHints.ForbiddenDirections.Add((0f, 0.78f, now.AddSeconds(0.80)));
+        FakeActionManagerEx.Instance = new FakeActionManagerEx(fakeHints, fakeWs);
+
+        try
+        {
+            var fallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () =>
+                {
+                    calls++;
+                    return ready ? [typeof(FakeActionManagerEx).Assembly] : [];
+                },
+                actionManagerExTypeName: typeof(FakeActionManagerEx).FullName!,
+                filterByBossModAssemblyName: false);
+
+            // 初次未找到，节流期内不重复扫程序集。
+            Assert.Null(fallback.TryReadForbiddenDirectionsNextActivation(1_000L));
+            Assert.Equal(1, calls);
+            Assert.Null(fallback.TryReadForbiddenDirectionsNextActivation(1_500L));
+            Assert.Equal(1, calls);
+
+            // 超过节流窗口后重试成功绑定。
+            ready = true;
+            var sec = fallback.TryReadForbiddenDirectionsNextActivation(3_100L);
+            Assert.NotNull(sec);
+            Assert.InRange(sec!.Value, 0.79f, 0.81f);
+            Assert.Equal(2, calls);
+        }
+        finally
+        {
+            FakeActionManagerEx.Instance = null;
+        }
+    }
+
+    private sealed class ThrowingWorldState
+    {
+        public DateTime CurrentTime => FakeThrowingActionManagerEx.ReadCurrentTimeAndThrow();
+    }
+
+    private sealed class FakeThrowingActionManagerEx(FakeAIHints hints, ThrowingWorldState ws)
+    {
+        public static FakeThrowingActionManagerEx? Instance;
+        public static int ReadAttempts { get; private set; }
+        private readonly FakeAIHints _hints = hints;
+        private readonly ThrowingWorldState _ws = ws;
+
+        public static void ResetCount() => ReadAttempts = 0;
+
+        public static DateTime ReadCurrentTimeAndThrow()
+        {
+            ReadAttempts++;
+            throw new InvalidOperationException("Simulated signature drift.");
+        }
+    }
+
     private static ICallGateSubscriber<T> MissingGate<T>() =>
         DispatchProxyStub.Create<ICallGateSubscriber<T>>((method, _) => method.Name switch
         {

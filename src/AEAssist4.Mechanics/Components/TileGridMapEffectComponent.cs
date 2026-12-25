@@ -192,6 +192,8 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
     private readonly bool[] _isBroken = new bool[TileGridMapEffectConfig.MaxCells];
     private int _brokenCount;
     private bool _boundsDirty;
+    private bool _ownsActiveBounds;
+    private bool _emitRestoreBoundsOnce;
 
     /// <summary>构造地砖 MapEffect 管理组件。</summary>
     public TileGridMapEffectComponent(EncounterModule module, in TileGridMapEffectConfig config)
@@ -224,6 +226,8 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
         Array.Clear(_isBroken);
         _brokenCount = 0;
         _boundsDirty = false;
+        _ownsActiveBounds = false;
+        _emitRestoreBoundsOnce = false;
         Module.SetCurrentBounds(_config.BaseBounds);
     }
 
@@ -309,8 +313,11 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
         if (_boundsDirty)
             ApplyCurrentBounds();
 
-        if (_config.ApplyBrokenAsCutouts)
+        if (_config.ApplyBrokenAsCutouts && (_ownsActiveBounds || _emitRestoreBoundsOnce))
+        {
             sink.SetArenaBounds(Module.CurrentBounds);
+            _emitRestoreBoundsOnce = false;
+        }
 
         var count = CellCount;
         var cells = _config.Cells;
@@ -358,14 +365,38 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
         _boundsDirty = false;
         if (!_config.ApplyBrokenAsCutouts || _brokenCount <= 0 || _brokenCount > ArenaBoundsSpec.MaxCutouts)
         {
+            if (_ownsActiveBounds)
+            {
+                _ownsActiveBounds = false;
+                _emitRestoreBoundsOnce = true;
+            }
             Module.SetCurrentBounds(_config.BaseBounds);
             return;
         }
 
-        Span<ArenaCutout> cutouts = stackalloc ArenaCutout[_brokenCount];
+        Span<ArenaCutout> cutouts = stackalloc ArenaCutout[ArenaBoundsSpec.MaxCutouts];
+        var k = 0;
+
+        // 保留基础场地既有挖空洞（单洞或 CutoutBuffer16 多洞），避免覆写丢失。
+        if (_config.BaseBounds.Shape == ArenaShape.CustomDiff)
+        {
+            if (_config.BaseBounds.CutoutCount > 0)
+            {
+                var baseBuf = _config.BaseBounds.Cutouts;
+                var baseCount = Math.Min(_config.BaseBounds.CutoutCount, (byte)ArenaBoundsSpec.MaxCutouts);
+                for (var b = 0; b < baseCount && k < cutouts.Length; b++)
+                    cutouts[k++] = baseBuf[b];
+            }
+            else if (_config.BaseBounds.CutoutRadiusOrHalfWidth > 0f && k < cutouts.Length)
+            {
+                cutouts[k++] = _config.BaseBounds.CutoutHalfLength > 0f
+                    ? ArenaCutout.Rect(_config.BaseBounds.CutoutCenterXZ, _config.BaseBounds.CutoutRadiusOrHalfWidth, _config.BaseBounds.CutoutHalfLength)
+                    : ArenaCutout.Circle(_config.BaseBounds.CutoutCenterXZ, _config.BaseBounds.CutoutRadiusOrHalfWidth);
+            }
+        }
+
         var cells = _config.Cells;
         var count = CellCount;
-        var k = 0;
         for (var i = 0; i < count && k < cutouts.Length; i++)
         {
             if (!_isBroken[i])
@@ -375,15 +406,17 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
         }
 
         var nextBounds = _config.BaseBounds.Shape == ArenaShape.ConvexPolygon
-            ? _config.BaseBounds.WithCutouts(cutouts)
+            ? _config.BaseBounds.WithCutouts(cutouts[..k])
             : ArenaBoundsSpec.CustomMultiDiff(
                 _config.BaseBounds.CenterXZ,
                 _config.BaseBounds.HalfWidthOrRadius,
                 _config.BaseBounds.Shape == ArenaShape.Circle ? 0f : _config.BaseBounds.HalfLength,
-                cutouts,
+                cutouts[..k],
                 _config.BaseBounds.RotationRad,
                 _config.BaseBounds.PlayerEdgeInsetYalms);
 
+        _ownsActiveBounds = true;
+        _emitRestoreBoundsOnce = false;
         Module.SetCurrentBounds(nextBounds);
     }
 

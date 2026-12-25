@@ -46,7 +46,7 @@ public sealed class DutyDataValidationReport
 /// Strict offline validator for <c>data/duties/</c>:
 /// verifies manifest/metadata parity, strategies/waymarks parity, DutyFlow graphs,
 /// flow-script pre-scan checks, and parallel SHA-256 cached Roslyn compilation +
-/// <see cref="ScriptSafetyPolicy.CreateTrustPolicy"/> semantic validation +
+/// <see cref="ScriptSafetyPolicy.CreateTrustEcsPolicy"/> semantic validation +
 /// concrete <see cref="IEncounterScript"/> instantiation across all <c>scripts/*/*.cs</c>.
 /// </summary>
 public static partial class DutyDataValidator
@@ -220,11 +220,25 @@ public static partial class DutyDataValidator
         }
 
         var referencedFlowScripts = ValidateFlows(fullRoot, Path.Combine(fullRoot, "flows"), metaByTerr, report);
+        RejectLegacyFactsArtifacts(fullRoot, report);
         var resolvedCacheDir = ResolveDefaultCacheDir(fullRoot, scriptCacheDir);
         ValidateEncounterScriptsRoslyn(Path.Combine(fullRoot, "scripts"), manifestByScriptDir, manifestByKey, resolvedCacheDir, bypassScriptCache, report);
         ValidateFlowScripts(Path.Combine(fullRoot, "flow-scripts"), referencedFlowScripts, report);
 
         return report;
+    }
+
+    private static void RejectLegacyFactsArtifacts(string fullRoot, DutyDataValidationReport report)
+    {
+        var factsDir = Path.Combine(fullRoot, "facts");
+        if (Directory.Exists(factsDir))
+            report.Errors.Add("[facts] Legacy JSON mechanic rule directory 'facts/' is forbidden; use pure C# EcsEncounterModule scripts.");
+
+        foreach (var file in Directory.EnumerateFiles(fullRoot, "*.facts.json", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(fullRoot, file).Replace('\\', '/');
+            report.Errors.Add($"[facts:{rel}] Legacy '*.facts.json' mechanic rule file is forbidden; use pure C# EcsEncounterModule scripts.");
+        }
     }
 
     private static string ResolveDefaultCacheDir(string fullRoot, string? explicitCacheDir)
@@ -546,7 +560,7 @@ public static partial class DutyDataValidator
             CacheVersionSalt = "encounter-script-v1",
             AssemblyNamePrefix = "EncScript_",
             LoadContextPrefix = "EncScript",
-            SafetyPolicy = ScriptSafetyPolicy.CreateTrustPolicy(),
+            SafetyPolicy = ScriptSafetyPolicy.CreateTrustEcsPolicy(),
             AllowUnsafe = false,
             ImplicitGlobalUsingsSource = "global using System;\nglobal using System.Numerics;\n",
             ExtraSharedAssemblies = MechanicsSharedAssemblies,
@@ -596,7 +610,8 @@ public static partial class DutyDataValidator
                         foreach (var diag in result.Diagnostics)
                         {
                             if (diag.Code.StartsWith("SCRIPT-SEC", StringComparison.OrdinalIgnoreCase)
-                                || diag.Code.StartsWith("SEC", StringComparison.OrdinalIgnoreCase))
+                                || diag.Code.StartsWith("SEC", StringComparison.OrdinalIgnoreCase)
+                                || diag.Code.StartsWith("SSEC", StringComparison.OrdinalIgnoreCase))
                             {
                                 isSafety = true;
                                 break;

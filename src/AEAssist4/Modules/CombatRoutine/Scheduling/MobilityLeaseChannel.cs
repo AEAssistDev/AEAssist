@@ -9,11 +9,18 @@ namespace AEAssist4.CombatRoutine;
 [Service(typeof(IMobilityLeaseChannel))]
 public sealed class MobilityLeaseChannel : IMobilityLeaseChannel, IMobilityLeaseSink
 {
-    private MobilityLease _acrLease;
-    private bool _hasAcrLease;
-    private MobilityLease _timelineLease;
-    private bool _hasTimelineLease;
-    private bool _timelinePhaseBound;
+    private MobilityLease _acrGrant;
+    private bool _hasAcrGrant;
+    private MobilityLease _acrRevoke;
+    private bool _hasAcrRevoke;
+
+    private MobilityLease _timelineGrant;
+    private bool _hasTimelineGrant;
+    private bool _timelineGrantPhaseBound;
+
+    private MobilityLease _timelineRevoke;
+    private bool _hasTimelineRevoke;
+    private bool _timelineRevokePhaseBound;
 
     /// <inheritdoc />
     void IMobilityLeaseSink.PublishMobilityLease(in MobilityLease lease) =>
@@ -31,17 +38,39 @@ public sealed class MobilityLeaseChannel : IMobilityLeaseChannel, IMobilityLease
             return;
         }
 
-        _acrLease = lease.IssuedAtMs > 0 || nowMs <= 0
-            ? lease
-            : lease with { IssuedAtMs = nowMs };
-        _hasAcrLease = true;
+        var normalized = NormalizeIssuedAt(in lease, nowMs);
+        if (nowMs > 0 && normalized.IsExpiredAt(nowMs))
+            return;
+
+        if (normalized.IsRevoked)
+        {
+            PruneSlot(ref _acrRevoke, ref _hasAcrRevoke, nowMs);
+            if (_hasAcrRevoke && ShouldKeepExisting(in _acrRevoke, in normalized))
+                return;
+
+            _acrRevoke = normalized;
+            _hasAcrRevoke = true;
+            return;
+        }
+
+        if (normalized.IsActive)
+        {
+            PruneSlot(ref _acrGrant, ref _hasAcrGrant, nowMs);
+            if (_hasAcrGrant && ShouldKeepExisting(in _acrGrant, in normalized))
+                return;
+
+            _acrGrant = normalized;
+            _hasAcrGrant = true;
+        }
     }
 
     /// <inheritdoc />
     public void ClearAcrLease()
     {
-        _acrLease = default;
-        _hasAcrLease = false;
+        _acrGrant = default;
+        _hasAcrGrant = false;
+        _acrRevoke = default;
+        _hasAcrRevoke = false;
     }
 
     /// <inheritdoc />
@@ -53,26 +82,60 @@ public sealed class MobilityLeaseChannel : IMobilityLeaseChannel, IMobilityLease
             return;
         }
 
-        _timelineLease = lease.IssuedAtMs > 0 || nowMs <= 0
-            ? lease
-            : lease with { IssuedAtMs = nowMs };
-        _hasTimelineLease = true;
-        _timelinePhaseBound = phaseBound;
+        var normalized = NormalizeIssuedAt(in lease, nowMs);
+        if (nowMs > 0 && normalized.IsExpiredAt(nowMs))
+            return;
+
+        if (normalized.IsRevoked)
+        {
+            PruneTimelineSlot(ref _timelineRevoke, ref _hasTimelineRevoke, ref _timelineRevokePhaseBound, nowMs);
+            if (_hasTimelineRevoke && ShouldKeepExisting(in _timelineRevoke, in normalized))
+                return;
+
+            _timelineRevoke = normalized;
+            _hasTimelineRevoke = true;
+            _timelineRevokePhaseBound = phaseBound;
+            return;
+        }
+
+        if (normalized.IsActive)
+        {
+            PruneTimelineSlot(ref _timelineGrant, ref _hasTimelineGrant, ref _timelineGrantPhaseBound, nowMs);
+            if (_hasTimelineGrant && ShouldKeepExisting(in _timelineGrant, in normalized))
+                return;
+
+            _timelineGrant = normalized;
+            _hasTimelineGrant = true;
+            _timelineGrantPhaseBound = phaseBound;
+        }
     }
 
     /// <inheritdoc />
     public void ClearTimelinePhaseBound()
     {
-        if (_timelinePhaseBound)
-            ClearTimelineAll();
+        if (_timelineGrantPhaseBound)
+        {
+            _timelineGrant = default;
+            _hasTimelineGrant = false;
+            _timelineGrantPhaseBound = false;
+        }
+        if (_timelineRevokePhaseBound)
+        {
+            _timelineRevoke = default;
+            _hasTimelineRevoke = false;
+            _timelineRevokePhaseBound = false;
+        }
     }
 
     /// <inheritdoc />
     public void ClearTimelineAll()
     {
-        _timelineLease = default;
-        _hasTimelineLease = false;
-        _timelinePhaseBound = false;
+        _timelineGrant = default;
+        _hasTimelineGrant = false;
+        _timelineGrantPhaseBound = false;
+        _timelineRevoke = default;
+        _hasTimelineRevoke = false;
+        _timelineRevokePhaseBound = false;
     }
 
     /// <inheritdoc />
@@ -85,26 +148,68 @@ public sealed class MobilityLeaseChannel : IMobilityLeaseChannel, IMobilityLease
     /// <inheritdoc />
     public MobilityLease ResolveEffectiveLease(long nowMs)
     {
-        if (_hasAcrLease && (_acrLease.IsExpiredAt(nowMs) || (!_acrLease.IsActive && !_acrLease.IsRevoked)))
-            ClearAcrLease();
+        PruneSlot(ref _acrGrant, ref _hasAcrGrant, nowMs);
+        PruneSlot(ref _acrRevoke, ref _hasAcrRevoke, nowMs);
+        PruneTimelineSlot(ref _timelineGrant, ref _hasTimelineGrant, ref _timelineGrantPhaseBound, nowMs);
+        PruneTimelineSlot(ref _timelineRevoke, ref _hasTimelineRevoke, ref _timelineRevokePhaseBound, nowMs);
 
-        if (_hasTimelineLease && (_timelineLease.IsExpiredAt(nowMs) || (!_timelineLease.IsActive && !_timelineLease.IsRevoked)))
-            ClearTimelineAll();
+        var acrGrantAllowed = _hasAcrGrant && !IsRevokedBy(in _acrGrant, _hasAcrRevoke, in _acrRevoke, _hasTimelineRevoke, in _timelineRevoke);
+        var timelineGrantAllowed = _hasTimelineGrant && !IsRevokedBy(in _timelineGrant, _hasAcrRevoke, in _acrRevoke, _hasTimelineRevoke, in _timelineRevoke);
 
-        if (!_hasAcrLease)
-            return _hasTimelineLease ? _timelineLease : default;
+        if (acrGrantAllowed && timelineGrantAllowed)
+            return _acrGrant.Priority > _timelineGrant.Priority ? _acrGrant : _timelineGrant;
+        if (timelineGrantAllowed)
+            return _timelineGrant;
+        if (acrGrantAllowed)
+            return _acrGrant;
 
-        if (!_hasTimelineLease)
-            return _acrLease;
+        // 无未被撤销的有效授权时，返回优先级最高的有效撤销（同优先级时间轴优先）。
+        if (_hasAcrRevoke && _hasTimelineRevoke)
+            return _acrRevoke.Priority > _timelineRevoke.Priority ? _acrRevoke : _timelineRevoke;
+        if (_hasTimelineRevoke)
+            return _timelineRevoke;
+        if (_hasAcrRevoke)
+            return _acrRevoke;
 
-        // 双方均有效且未过期：显式撤销始终优先于授权，防止任一方误放行。
-        if (_timelineLease.IsRevoked != _acrLease.IsRevoked)
-            return _timelineLease.IsRevoked ? _timelineLease : _acrLease;
+        return default;
+    }
 
-        // 同类（均为授权或均为撤销）按 Priority 仲裁；同优先级时显式时间轴脚本优先。
-        if (_acrLease.Priority > _timelineLease.Priority)
-            return _acrLease;
+    private static bool IsRevokedBy(
+        in MobilityLease grant,
+        bool hasAcrRevoke,
+        in MobilityLease acrRevoke,
+        bool hasTimelineRevoke,
+        in MobilityLease timelineRevoke) =>
+        (hasAcrRevoke && ActionsOverlap(grant.ActionId, acrRevoke.ActionId))
+        || (hasTimelineRevoke && ActionsOverlap(grant.ActionId, timelineRevoke.ActionId));
 
-        return _timelineLease;
+    private static MobilityLease NormalizeIssuedAt(in MobilityLease lease, long nowMs) =>
+        lease.IssuedAtMs > 0 || nowMs <= 0
+            ? lease
+            : lease with { IssuedAtMs = nowMs };
+
+    private static bool ActionsOverlap(uint a, uint b) => a == 0u || b == 0u || a == b;
+
+    private static bool ShouldKeepExisting(in MobilityLease existing, in MobilityLease incoming) =>
+        ActionsOverlap(existing.ActionId, incoming.ActionId)
+        && existing.Priority > incoming.Priority;
+
+    private static void PruneSlot(ref MobilityLease slot, ref bool hasSlot, long nowMs)
+    {
+        if (hasSlot && (slot.IsExpiredAt(nowMs) || (!slot.IsActive && !slot.IsRevoked)))
+        {
+            slot = default;
+            hasSlot = false;
+        }
+    }
+
+    private static void PruneTimelineSlot(ref MobilityLease slot, ref bool hasSlot, ref bool phaseBound, long nowMs)
+    {
+        if (hasSlot && (slot.IsExpiredAt(nowMs) || (!slot.IsActive && !slot.IsRevoked)))
+        {
+            slot = default;
+            hasSlot = false;
+            phaseBound = false;
+        }
     }
 }

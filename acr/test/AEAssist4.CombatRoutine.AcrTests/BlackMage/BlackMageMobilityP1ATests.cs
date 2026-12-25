@@ -377,9 +377,9 @@ public sealed class BlackMageMobilityP1ATests
             CasterMobility = new CasterMobilityHints
             {
                 Flags = CasterMobilityFlags.IsAvailable
-                    | CasterMobilityFlags.HasActiveLeyLinesCenter
-                    | CasterMobilityFlags.IsLeyLinesCenterSafe
-                    | CasterMobilityFlags.IsBetweenTheLinesPathSafe,
+                    | CasterMobilityFlags.HasActiveStationAnchor
+                    | CasterMobilityFlags.IsStationAnchorCenterSafe
+                    | CasterMobilityFlags.IsStationReturnPathSafe,
                 Regime = CasterMovementRegime.TurretHold,
             },
         };
@@ -418,9 +418,9 @@ public sealed class BlackMageMobilityP1ATests
             IsPositionSafe = true,
             CasterMobility = new CasterMobilityHints
             {
-                Flags = CasterMobilityFlags.IsAvailable | CasterMobilityFlags.HasActiveLeyLinesCenter,
+                Flags = CasterMobilityFlags.IsAvailable | CasterMobilityFlags.HasActiveStationAnchor,
                 Regime = CasterMovementRegime.TurretHold,
-                LeyLinesDisplacedDurationMs = 2_500,
+                StationDisplacedDurationMs = 2_500,
             },
         };
 
@@ -484,9 +484,9 @@ public sealed class BlackMageMobilityP1ATests
             CasterMobility = new CasterMobilityHints
             {
                 Flags = CasterMobilityFlags.IsAvailable
-                    | CasterMobilityFlags.HasActiveLeyLinesCenter
-                    | CasterMobilityFlags.IsLeyLinesCenterSafe
-                    | CasterMobilityFlags.IsBetweenTheLinesPathSafe,
+                    | CasterMobilityFlags.HasActiveStationAnchor
+                    | CasterMobilityFlags.IsStationAnchorCenterSafe
+                    | CasterMobilityFlags.IsStationReturnPathSafe,
                 Regime = CasterMovementRegime.TurretHold,
                 ExpectedSafeDwellAtCurrentMs = 10_000,
                 ExpectedSafeDwellAtTargetMs = 10_000,
@@ -518,11 +518,11 @@ public sealed class BlackMageMobilityP1ATests
             CasterMobility = new CasterMobilityHints
             {
                 Flags = CasterMobilityFlags.IsAvailable
-                    | CasterMobilityFlags.HasActiveLeyLinesCenter
-                    | CasterMobilityFlags.IsLeyLinesCenterSafe
-                    | CasterMobilityFlags.IsBetweenTheLinesPathSafe,
+                    | CasterMobilityFlags.HasActiveStationAnchor
+                    | CasterMobilityFlags.IsStationAnchorCenterSafe
+                    | CasterMobilityFlags.IsStationReturnPathSafe,
                 Regime = CasterMovementRegime.TurretHold,
-                LeyLinesDisplacedDurationMs = 2_500,
+                StationDisplacedDurationMs = 2_500,
                 ExpectedSafeDwellAtCurrentMs = 10_000,
                 ExpectedSafeDwellAtTargetMs = 2_500,
             },
@@ -542,9 +542,9 @@ public sealed class BlackMageMobilityP1ATests
             IsPositionSafe = true,
             CasterMobility = new CasterMobilityHints
             {
-                Flags = CasterMobilityFlags.IsAvailable | CasterMobilityFlags.HasActiveLeyLinesCenter,
+                Flags = CasterMobilityFlags.IsAvailable | CasterMobilityFlags.HasActiveStationAnchor,
                 Regime = CasterMovementRegime.TurretHold,
-                LeyLinesDisplacedDurationMs = 3_000,
+                StationDisplacedDurationMs = 3_000,
                 ExpectedSafeDwellAtCurrentMs = 3_000,
                 ExpectedSafeDwellAtTargetMs = -1,
             },
@@ -671,14 +671,14 @@ public sealed class BlackMageMobilityP1ATests
                     CasterMobility = new CasterMobilityHints
                     {
                         Flags = CasterMobilityFlags.IsAvailable
-                            | CasterMobilityFlags.HasActiveLeyLinesCenter
-                            | CasterMobilityFlags.CanStayInLeyLines
+                            | CasterMobilityFlags.HasActiveStationAnchor
+                            | CasterMobilityFlags.CanStayInStationAnchor
                             | CasterMobilityFlags.HasStochasticPrior,
                         Regime = CasterMovementRegime.TurretHold,
                         StochasticMoveProb = 0.5f,
                         StochasticMoveDemandCvarGcds = 2.0f,
                         ExpectedInstantDemandMeanGcds = 1.0f,
-                        StochasticLeyLinesDwellProb = 0.8f,
+                        StochasticStationDwellProb = 0.8f,
                     },
                 });
             var gcdFn = blm.BindGcd(policy);

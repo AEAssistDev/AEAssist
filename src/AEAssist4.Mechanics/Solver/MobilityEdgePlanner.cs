@@ -127,10 +127,10 @@ internal static class MobilityEdgePlanner
         var startPos = player.Position;
         var walkDist = walkResult.PlanNeedsMove ? walkResult.RequiredMoveDistanceYalms : 0f;
         var walkViolatesHard = useLayeredObjective
-            ? !hardConstraints.IsAllSatisfiedAt(walkResult.TargetPoint, player.HasActiveLeyLines, nowSec)
-            : (legacyGoal.Kind != GoalKind.None && !legacyGoal.IsSatisfiedAt(walkResult.TargetPoint, player.HasActiveLeyLines));
+            ? !hardConstraints.IsAllSatisfiedAt(walkResult.TargetPoint, player.HasActiveStationAnchor, nowSec)
+            : (legacyGoal.Kind != GoalKind.None && !legacyGoal.IsSatisfiedAt(walkResult.TargetPoint, player.HasActiveStationAnchor));
         var walkDamagesAnchorOrCast = combatValue.IsActive
-            && ((combatValue.HasBeneficialAnchor && combatValue.IsWithinBeneficialAnchor(startPos) && !combatValue.IsWithinBeneficialAnchor(walkResult.TargetPoint))
+            && ((combatValue.DidLeavePrimarySelfAnchor(startPos, walkResult.TargetPoint, nowSec))
                 || walkResult.MustInterruptCast);
         var walkDamagesOutput = walkDamagesAnchorOrCast
             || (combatValue.IsActive && combatValue.HasCombatTarget && !combatValue.IsWithinAttackRange(walkResult.TargetPoint));
@@ -213,8 +213,8 @@ internal static class MobilityEdgePlanner
                 if (!walkViolatesHard)
                 {
                     var landingViolatesHard = useLayeredObjective
-                        ? !hardConstraints.IsAllSatisfiedAt(landing, player.HasActiveLeyLines, landSec)
-                        : (legacyGoal.Kind != GoalKind.None && !legacyGoal.IsSatisfiedAt(landing, player.HasActiveLeyLines));
+                        ? !hardConstraints.IsAllSatisfiedAt(landing, player.HasActiveStationAnchor, landSec)
+                        : (legacyGoal.Kind != GoalKind.None && !legacyGoal.IsSatisfiedAt(landing, player.HasActiveStationAnchor));
                     if (landingViolatesHard)
                         continue;
                 }
@@ -411,7 +411,7 @@ internal static class MobilityEdgePlanner
                 for (var ci = 0; ci < candCount; ci++)
                 {
                     var landing = cands[ci];
-                    if (useLayeredObjective && !hardConstraints.IsAllSatisfiedAt(landing, player.HasActiveLeyLines, execSec))
+                    if (useLayeredObjective && !hardConstraints.IsAllSatisfiedAt(landing, player.HasActiveStationAnchor, execSec))
                         continue;
 
                     var landingDistToBoss = Vector2.Distance(landing, bossPos);
@@ -519,10 +519,11 @@ internal static class MobilityEdgePlanner
             return false;
         }
 
-        // 1. 落点必须位于可行走台面内（禁止跳入空洞或死亡墙外）；纯瞬移允许越过断崖或落到孤岛实体地面。
+        // 1. 落点必须位于可行走台面内（禁止跳入空洞或死亡墙外）；
+        //    纯瞬移允许越过断崖落到孤岛实体地面；地面滑步必须同时满足已证实物理地面与步行连通（绝不盲冲入 Unknown 虚空）。
         var landingOk = opt.KinematicsKind == MobilityEdgeKinematics.Blink
             ? domain.ContainsLandingFloor(landing, landSec)
-            : domain.ContainsWalkable(landing, landSec);
+            : domain.ContainsConfirmedSlideLanding(landing, landSec);
         if (!landingOk)
             return false;
 
@@ -536,7 +537,7 @@ internal static class MobilityEdgePlanner
             : minSafeHorizon;
         var horizonEndOk = opt.KinematicsKind == MobilityEdgeKinematics.Blink
             ? domain.ContainsLandingFloor(landing, landSec + evalHorizon)
-            : domain.ContainsWalkable(landing, landSec + evalHorizon);
+            : domain.ContainsConfirmedSlideLanding(landing, landSec + evalHorizon);
         if (!horizonEndOk)
             return false;
         landingMinSdf = EvaluateHorizonMinSdfLocal(ws, landing, landSec, evalHorizon, in cfg);
@@ -881,7 +882,7 @@ internal static class MobilityEdgePlanner
             return goalCost;
         }
 
-        var hardPenalty = hardConstraints.EvaluatePenalty(landing, player.HasActiveLeyLines, nowSec);
+        var hardPenalty = hardConstraints.EvaluatePenalty(landing, player.HasActiveStationAnchor, nowSec);
         float cvCost;
         if (combatValue.IsActive)
         {

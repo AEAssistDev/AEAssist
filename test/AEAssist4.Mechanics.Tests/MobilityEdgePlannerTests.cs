@@ -617,12 +617,18 @@ public sealed class MobilityEdgePlannerTests
         var leyLinesCenter = Vector2.Zero;
         // 玩家已在黑魔纹外安全区；4.5s 后结算的圆圈覆盖黑魔纹（超出旧 1.5s L0MinDwellSec，但在 6.0s L0HorizonSafeSec 内）。
         var deferredOnLl = HazardPrimitive.CreateCircle(leyLinesCenter, radiusYalms: 5.0f, startSec: 4.5f, endSec: 5.5f, id: 741901u);
+        var zones = SpatialValueZoneSet.Empty;
+        var anchorZone = SpatialValueZone.CreateCircle(
+            1u, leyLinesCenter, 2.85f, 50.0f,
+            ZonePriorityLayer.SelfAnchor,
+            ZoneFlags.IsPrimarySelfAnchor | ZoneFlags.SampleBoundaryRing | ZoneFlags.IntersectActiveHazards,
+            boundarySampleCount: 12);
+        zones.TryAdd(in anchorZone);
         var player = new SolverPlayerState
         {
             Position = new Vector2(8f, 0f),
             MoveSpeedYalmsPerSec = 6.0f,
-            HasActiveLeyLines = true,
-            ActiveLeyLinesCenterXZ = leyLinesCenter,
+            ValueZones = zones,
             EffectiveGcdSec = 2.5f
         };
         var combat = new CombatValueField
@@ -632,10 +638,7 @@ public sealed class MobilityEdgePlannerTests
             TargetPositionXZ = new Vector2(0f, -10f),
             TargetHitboxRadiusYalms = 2.0f,
             RangedMaxRangeYalms = 25.0f,
-            HasBeneficialAnchor = true,
-            BeneficialAnchorCenterXZ = leyLinesCenter,
-            BeneficialAnchorRadiusYalms = 2.85f,
-            BeneficialAnchorWeight = 50.0f
+            ValueZones = zones
         };
 
         var options = MobilityOptionBuffer.Empty;
@@ -671,12 +674,18 @@ public sealed class MobilityEdgePlannerTests
         var hard = HardConstraintBuffer.Empty;
         hard.TryAddGoal(in towerGoal, HardConstraintPriority.Critical, id: 1u);
 
+        var zones = SpatialValueZoneSet.Empty;
+        var anchorZone = SpatialValueZone.CreateCircle(
+            1u, leyLinesCenter, 2.85f, 50.0f,
+            ZonePriorityLayer.SelfAnchor,
+            ZoneFlags.IsPrimarySelfAnchor | ZoneFlags.SampleBoundaryRing | ZoneFlags.IntersectActiveHazards,
+            boundarySampleCount: 12);
+        zones.TryAdd(in anchorZone);
         var player = new SolverPlayerState
         {
             Position = new Vector2(10f, 0f),
             MoveSpeedYalmsPerSec = 6.0f,
-            HasActiveLeyLines = true,
-            ActiveLeyLinesCenterXZ = leyLinesCenter,
+            ValueZones = zones,
             EffectiveGcdSec = 2.5f
         };
         var combat = new CombatValueField
@@ -686,10 +695,7 @@ public sealed class MobilityEdgePlannerTests
             TargetPositionXZ = new Vector2(0f, -10f),
             TargetHitboxRadiusYalms = 2.0f,
             RangedMaxRangeYalms = 25.0f,
-            HasBeneficialAnchor = true,
-            BeneficialAnchorCenterXZ = leyLinesCenter,
-            BeneficialAnchorRadiusYalms = 2.85f,
-            BeneficialAnchorWeight = 50.0f
+            ValueZones = zones
         };
         var options = MobilityOptionBuffer.Empty;
         options.TryAdd(new MobilityEdgeOption

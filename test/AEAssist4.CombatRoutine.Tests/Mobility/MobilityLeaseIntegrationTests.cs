@@ -124,6 +124,49 @@ public sealed class MobilityLeaseIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void Channel_RevokeDoesNotSwallowUnrelatedGrantAndSameSourceRespectsPriorityAndExpiry()
+    {
+        const uint BetweenTheLinesId = 7419u;
+        const uint AetherialManipId = 155u;
+        var channel = new MobilityLeaseChannel();
+
+        // 1. 跨源：Revoke(7419) 绝不吞没无关技能 Grant(155)。
+        var grantAm = MobilityLease.Grant(AetherialManipId, MobilityUsageFlags.Evade, 2_000, 1_000L, priority: 10);
+        var revokeBtl = MobilityLease.Revoke(BetweenTheLinesId, 2_000, 1_000L, priority: 255);
+        channel.PublishAcrLease(in grantAm, 1_000L);
+        channel.PublishTimelineLease(in revokeBtl, 1_000L, phaseBound: false);
+        var resolved = channel.ResolveEffectiveLease(1_500L);
+        Assert.True(resolved.IsActive);
+        Assert.Equal(AetherialManipId, resolved.ActionId);
+        Assert.False(resolved.MatchesAction(BetweenTheLinesId));
+
+        // 2. 同源：Grant(155) 与 Revoke(7419) 并存时同样互不吞没。
+        channel.ClearAll();
+        channel.PublishAcrLease(in grantAm, 1_000L);
+        channel.PublishAcrLease(in revokeBtl, 1_000L);
+        resolved = channel.ResolveEffectiveLease(1_500L);
+        Assert.True(resolved.IsActive);
+        Assert.Equal(AetherialManipId, resolved.ActionId);
+
+        // 3. 高优先级 Grant(7419) 被 Revoke(7419) 拦截时，仍保留无关 Grant(155)。
+        var grantBtlHigher = MobilityLease.Grant(BetweenTheLinesId, MobilityUsageFlags.ReturnToAnchor, 2_000, 1_000L, priority: 50);
+        channel.PublishTimelineLease(in grantBtlHigher, 1_000L, phaseBound: false);
+        resolved = channel.ResolveEffectiveLease(1_500L);
+        Assert.True(resolved.IsActive);
+        Assert.Equal(AetherialManipId, resolved.ActionId);
+
+        // 4. 同源写入尊重优先级与有效期：低优先级 Grant 不能覆盖未过期高优先级 Grant；过期写入被忽略。
+        channel.ClearAll();
+        var highGrant = MobilityLease.Grant(AetherialManipId, MobilityUsageFlags.Evade, 2_000, 1_000L, priority: 20);
+        var lowGrant = MobilityLease.Grant(AetherialManipId, MobilityUsageFlags.ReEngage, 5_000, 1_100L, priority: 5);
+        var expiredGrant = MobilityLease.Grant(AetherialManipId, MobilityUsageFlags.ReEngage, 100, 500L, priority: 99);
+        channel.PublishAcrLease(in highGrant, 1_000L);
+        channel.PublishAcrLease(in lowGrant, 1_100L);
+        channel.PublishAcrLease(in expiredGrant, 1_200L);
+        Assert.Equal(highGrant, channel.ResolveEffectiveLease(1_500L));
+    }
+
+    [Fact]
     public void CallbackContext_MountsAndClearsMobilityLeaseSinkOnRelease()
     {
         var sink = new RecordingSink();

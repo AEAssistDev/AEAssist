@@ -371,8 +371,17 @@ public static class PhaseChoreographyPlanner
                 continue;
             if (hz.EndSec < input.NowSec || hz.StartSec > probeEnd)
                 continue;
-            if (hz.SignedDistanceAt(anchorXZ, input.NowSec) < input.SafetyMarginYalms)
+            var tStart = MathF.Max(input.NowSec, hz.StartSec);
+            var tEnd = MathF.Min(probeEnd, hz.EndSec);
+            if (hz.IsMovingOrRotating && tEnd > tStart + 1e-4f)
+            {
+                if (HazardSweep.EvaluateMinSdf(in hz, anchorXZ, tStart, tEnd, input.SafetyMarginYalms) < input.SafetyMarginYalms)
+                    return false;
+            }
+            else if (hz.SignedDistanceAt(anchorXZ, tStart) < input.SafetyMarginYalms)
+            {
                 return false;
+            }
         }
         return true;
     }

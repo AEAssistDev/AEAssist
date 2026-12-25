@@ -124,11 +124,6 @@ public sealed class CombatObjectiveBuilder
     private const long SlidecastWindowMaxMs = 450L;
     private const float DefaultGazeForbiddenHalfAngleRad = MathF.PI * 0.40f;
     private const float InvertGazeForbiddenHalfAngleRad = MathF.PI * 0.80f;
-    private const float EffectiveLeyLinesRadiusYalms = 2.85f;
-    private const float LeyLinesDisplacedResetRadiusYalms = 3.0f;
-    private const uint BeneficialAnchorDataIdAsylum = 0x17Au;
-    private const uint BeneficialAnchorDataIdSacredSoil = 0x17Bu;
-    private const float BeneficialBubbleRadiusYalms = 8.0f;
     private const uint DirectionalParryConstraintIdBase = 0x4450_0000u;
     private const uint GazeConstraintIdBase = 0x475A_0000u;
 
@@ -345,8 +340,9 @@ public sealed class CombatObjectiveBuilder
             playerXZ,
             nowSec,
             isCasting,
-            perception.HasLeyLinesCenter,
-            perception.LeyLinesCenterXZ,
+            perception.HasActiveStationAnchor,
+            perception.ActiveStationCenterXZ,
+            perception.ActiveStationRadiusYalms,
             out var slotGoal,
             out var slotGoalMandatory,
             out var slotGoalDeadlineSec,
@@ -355,18 +351,8 @@ public sealed class CombatObjectiveBuilder
             out var nextStageSlotCount);
         _nextStageSlotCount = nextStageSlotCount;
 
-        // 3. 检测有益地面锚点（黑魔纹优先，其次常驻治疗减伤阵）与精确 DirectionalParries 弧段。
-        var hasBeneficialAnchor = perception.HasLeyLinesCenter;
-        var beneficialAnchorCenterXZ = perception.LeyLinesCenterXZ;
-        var beneficialAnchorRadiusYalms = EffectiveLeyLinesRadiusYalms;
-        var beneficialAnchorWeight = 50.0f;
-        if (!hasBeneficialAnchor && TryFindFriendlyBeneficialBubble(entities, playerXZ, out var bubbleCenterXZ))
-        {
-            hasBeneficialAnchor = true;
-            beneficialAnchorCenterXZ = bubbleCenterXZ;
-            beneficialAnchorRadiusYalms = BeneficialBubbleRadiusYalms;
-            beneficialAnchorWeight = 4.0f;
-        }
+        // 3. 多槽并存空间价值区集合（直接继承感知层通用采集的自身驻留锚点与友方增益阵，彻底消除单槽覆盖）。
+        var baseValueZones = perception.ValueZones;
 
         var directionalParryActive = sink.NextDirectionalParryInSec is { } parrySec
             && float.IsFinite(parrySec)
@@ -402,10 +388,7 @@ public sealed class CombatObjectiveBuilder
             isCasting,
             remainingCastSec,
             moveSpeed,
-            hasBeneficialAnchor,
-            beneficialAnchorCenterXZ,
-            beneficialAnchorRadiusYalms,
-            beneficialAnchorWeight,
+            in baseValueZones,
             settings.Coop.SoftMarginYalms,
             _positionalChannel,
             _actions,
@@ -651,9 +634,7 @@ public sealed class CombatObjectiveBuilder
         var holdPolicyMode = TimelineTurretHoldMode.Default;
         var hasPreferredAm = false;
         PreferredAmAlliesHint preferredAmHint = default;
-        var isInsideActiveLeyLines = perception.HasLeyLinesCenter
-            && Vector2.DistanceSquared(playerXZ, perception.LeyLinesCenterXZ)
-                <= LeyLinesDisplacedResetRadiusYalms * LeyLinesDisplacedResetRadiusYalms;
+        var isInsideActiveStationAnchor = perception.ValueZones.IsInsideAnyGoalRelaxingZone(playerXZ, nowSec);
 
         if (_turretGuidance is not null)
         {
@@ -662,7 +643,7 @@ public sealed class CombatObjectiveBuilder
 
             if (!sink.HasGoal
                 && !hasSlotGoal
-                && !isInsideActiveLeyLines
+                && !isInsideActiveStationAnchor
                 && holdPolicyMode != TimelineTurretHoldMode.PreferStay
                 && _turretGuidance.TryGetPrePosition(nowMs, out var prePos)
                 && prePos.Active)
@@ -744,7 +725,8 @@ public sealed class CombatObjectiveBuilder
             }
             else if (choreography.Stage == ChoreographyStage.SoftDrift && effectiveCombatValue.IsActive)
             {
-                effectiveCombatValue = effectiveCombatValue.WithSoftPrePosition(
+                effectiveCombatValue = effectiveCombatValue.WithSoftDriftZone(
+                    JobZoneTags.ChoreographySoftDrift,
                     choreography.ResolvedAnchorXZ,
                     choreography.ToleranceYalms,
                     choreography.EffectiveSoftWeight);
@@ -818,8 +800,8 @@ public sealed class CombatObjectiveBuilder
             && holdPolicyMode != TimelineTurretHoldMode.PreferStay;
 
         var needsSoftDriftCheck = choreography.Stage == ChoreographyStage.SoftDrift
-            && (effectiveCombatValue.IsActive
-                ? !effectiveCombatValue.IsWithinSoftPrePosition(playerXZ)
+            && (effectiveCombatValue.IsActive && effectiveCombatValue.ValueZones.TryGetSoftDriftZone(out var softDriftZone)
+                ? !softDriftZone.Contains(playerXZ)
                 : Vector2.Distance(playerXZ, choreography.ResolvedAnchorXZ) > choreography.ToleranceYalms + 0.02f);
         var isSoftChoreographyDrift = !hasActiveAvoidanceContext
             && settings.Enabled
@@ -903,7 +885,7 @@ public sealed class CombatObjectiveBuilder
             && !sink.HasGoal
             && !hasSlotGoal
             && goal.Kind == GoalKind.None
-            && !isInsideActiveLeyLines
+            && !isInsideActiveStationAnchor
             && holdPolicyMode != TimelineTurretHoldMode.PreferStay
             && activeHazards.Length == 0
             && !domain.Arena.IsUnbounded
@@ -941,8 +923,7 @@ public sealed class CombatObjectiveBuilder
             HasObservedAntiKnockbackImmunity = perception.HasAntiKnockbackImmunity,
             AntiKnockbackImmunityRemainingSec = perception.AntiKnockbackRemainingSec,
             EffectiveGcdSec = effectiveGcdSec,
-            HasActiveLeyLines = perception.HasLeyLinesCenter,
-            ActiveLeyLinesCenterXZ = perception.LeyLinesCenterXZ,
+            ValueZones = effectiveCombatValue.IsActive ? effectiveCombatValue.ValueZones : baseValueZones,
             CurrentCastTotalSec = castTotalSec,
             NextCastDurationSec = hasCommitment ? Math.Max(0, commitment.PlannedNextCastMs) / 1000f : null,
             StopFlushMarginSec = hasCommitment && commitment.StopFlushMarginMs > 0
@@ -1449,16 +1430,28 @@ public sealed class CombatObjectiveBuilder
         var playerId = frame.Player.ObjectId;
         var hasEnemy = TryGetCurrentAttackableTarget(in frame, out _, out _, out _);
         var hasSafeAlly = TrySelectBestAllyForMobility(in frame, playerXZ, 25f, in domain, activeHazards, nowSec, safetyMargin, out _, out _);
-        var hasLeyLines = TryFindOwnedEntityPosition(entities, playerId, JobMobilityProfile.LeyLinesAnchorDataId, out _);
-        var hasHellsGate = TryFindOwnedEntityPosition(entities, playerId, JobMobilityProfile.HellsGateAnchorDataId, out _);
-        var hasLotd = frame.JobGauge is { Kind: JobGaugeKind.Dragoon, Dragoon: { } drg }
-            && (drg.IsLifeOfTheDragonActive || drg.LifeOfTheDragonRemainingMs > 0);
-        var kenki = frame.JobGauge is { Kind: JobGaugeKind.Samurai, Samurai: { } sam } ? sam.Kenki : (byte)0;
+        var hasSelfStationAnchor = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.LeyLinesAnchorDataId, out _);
+        var hasHellsGate = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.HellsGateAnchorDataId, out _);
+        var hasLotd = false;
+        byte kenki = 0;
+        if (frame.JobGauge is { } gauge && frame.Player.JobId is { } jobId)
+        {
+            if (gauge.Kind == JobGaugeKind.Dragoon
+                && JobCatalog.TryReadCustomGaugeField(jobId, in gauge, slot: 2, out var lifeActive))
+            {
+                hasLotd = lifeActive > 0;
+            }
+            else if (gauge.Kind == JobGaugeKind.Samurai
+                && JobCatalog.TryReadCustomGaugeField(jobId, in gauge, slot: 0, out var kenkiVal))
+            {
+                kenki = (byte)Math.Clamp(kenkiVal, 0, 100);
+            }
+        }
 
         return new JobMobilityEnvironmentState(
             HasValidEnemyTarget: hasEnemy,
             HasSafeAllyTarget: hasSafeAlly,
-            HasLeyLinesAnchor: hasLeyLines,
+            HasSelfStationAnchor: hasSelfStationAnchor,
             HasHellsGateAnchor: hasHellsGate,
             IsNoMovementActive: frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement,
             HasLifeOfTheDragon: hasLotd,
@@ -1585,40 +1578,9 @@ public sealed class CombatObjectiveBuilder
         return false;
     }
 
-    private static bool TryFindFriendlyBeneficialBubble(
-        ReadOnlySpan<EntitySnapshot> entities,
-        Vector2 playerXZ,
-        out Vector2 bubbleCenterXZ)
-    {
-        var bestDistSq = 12f * 12f;
-        var found = false;
-        bubbleCenterXZ = Vector2.Zero;
-
-        for (var i = 0; i < entities.Length; i++)
-        {
-            ref readonly var e = ref entities[i];
-            if (e.DataId is not (BeneficialAnchorDataIdAsylum or BeneficialAnchorDataIdSacredSoil)
-                || e.PositionYalms is not { } pos)
-            {
-                continue;
-            }
-
-            var xz = new Vector2(pos.X, pos.Z);
-            var dSq = Vector2.DistanceSquared(playerXZ, xz);
-            if (dSq < bestDistSq)
-            {
-                bestDistSq = dSq;
-                bubbleCenterXZ = xz;
-                found = true;
-            }
-        }
-
-        return found;
-    }
-
     /// <summary>
     /// 脱离 DutyFlow 时为当前已确认目标同时构造 <see cref="CombatValueField"/> 与兼容 <see cref="GoalSpec"/>（零堆分配）：
-    /// 复用 <see cref="MeleePositionalSnapshotChannel"/> 与真北可用状态、读条滑步预算、有益地面锚点及精确 <c>DirectionalParries</c> 弧段。
+    /// 复用 <see cref="MeleePositionalSnapshotChannel"/> 与真北可用状态、读条滑步预算、多槽 <see cref="SpatialValueZoneSet"/> 及精确 <c>DirectionalParries</c> 弧段。
     /// </summary>
     internal static bool TryBuildCombatValueAndGoal(
         in CombatFrame frame,
@@ -1631,10 +1593,7 @@ public sealed class CombatObjectiveBuilder
         bool isCasting,
         float remainingCastSec,
         float moveSpeedYps,
-        bool hasBeneficialAnchor,
-        Vector2 beneficialAnchorCenterXZ,
-        float beneficialAnchorRadiusYalms,
-        float beneficialAnchorWeight,
+        in SpatialValueZoneSet valueZones,
         float softMarginYalms,
         MeleePositionalSnapshotChannel? positionalChannel,
         IMemApiAction? actions,
@@ -1736,7 +1695,8 @@ public sealed class CombatObjectiveBuilder
                 trueNorthAvailableWeight: trueNorthWeight,
                 meleeReachYalms: meleeReach,
                 targetIsOmnidirectional: isOmni,
-                softMarginYalms: softMarginYalms);
+                softMarginYalms: softMarginYalms,
+                valueZones: valueZones);
             if (isCasting)
             {
                 var slidecastReach = (SlidecastWindowMaxMs / 1000f) * (moveSpeedYps > 0.1f ? moveSpeedYps : NormalMoveSpeedYalmsPerSec);
@@ -1748,8 +1708,6 @@ public sealed class CombatObjectiveBuilder
                     CastInterruptPenalty = CombatValueField.DefaultCastInterruptPenalty
                 };
             }
-            if (hasBeneficialAnchor)
-                combatValue = combatValue.WithBeneficialAnchor(beneficialAnchorCenterXZ, beneficialAnchorRadiusYalms, beneficialAnchorWeight);
             if (hasExactParryArc)
                 combatValue = combatValue.WithDirectionalParry(parrySourceXZ, parryCenterAngleRad, parryHalfAngleRad);
             return true;
@@ -1776,10 +1734,7 @@ public sealed class CombatObjectiveBuilder
                 isCasting,
                 remainingCastSec,
                 slidecastReach,
-                hasBeneficialAnchor,
-                beneficialAnchorCenterXZ,
-                beneficialAnchorRadiusYalms,
-                beneficialAnchorWeight,
+                valueZones,
                 maxRangeYalms: rangedReach,
                 softMarginYalms: softMarginYalms);
         }
@@ -1789,7 +1744,8 @@ public sealed class CombatObjectiveBuilder
                 targetXZ,
                 combinedHitbox,
                 maxRangeYalms: rangedReach,
-                softMarginYalms: softMarginYalms);
+                softMarginYalms: softMarginYalms,
+                valueZones: valueZones);
             if (isCasting)
             {
                 var slidecastReach = (SlidecastWindowMaxMs / 1000f) * (moveSpeedYps > 0.1f ? moveSpeedYps : NormalMoveSpeedYalmsPerSec);
@@ -1801,8 +1757,6 @@ public sealed class CombatObjectiveBuilder
                     CastInterruptPenalty = CombatValueField.DefaultCastInterruptPenalty
                 };
             }
-            if (hasBeneficialAnchor)
-                combatValue = combatValue.WithBeneficialAnchor(beneficialAnchorCenterXZ, beneficialAnchorRadiusYalms, beneficialAnchorWeight);
         }
 
         if (hasExactParryArc)
@@ -1817,8 +1771,10 @@ public sealed class CombatObjectiveBuilder
         bool directionalParryActive,
         float softMarginYalms,
         out GoalSpec combatGoal,
-        out bool targetInAttackRing) =>
-        TryBuildCombatValueAndGoal(
+        out bool targetInAttackRing)
+    {
+        var emptyZones = SpatialValueZoneSet.Empty;
+        return TryBuildCombatValueAndGoal(
             in frame,
             inCombat,
             directionalParryActive,
@@ -1829,16 +1785,14 @@ public sealed class CombatObjectiveBuilder
             isCasting: frame.Player.IsCasting == true,
             remainingCastSec: frame.Player.CastRemainingMs is { } rem && rem > 0 ? rem / 1000f : 0f,
             moveSpeedYps: NormalMoveSpeedYalmsPerSec,
-            hasBeneficialAnchor: false,
-            Vector2.Zero,
-            EffectiveLeyLinesRadiusYalms,
-            50.0f,
+            in emptyZones,
             softMarginYalms,
             positionalChannel: null,
             actions: null,
             out _,
             out combatGoal,
             out targetInAttackRing);
+    }
 
     /// <summary>优先复用当帧同目标的 <see cref="MeleePositionalSnapshotChannel"/>，缺失时回退至 <see cref="MeleePositionalAdvisor"/>。</summary>
     internal static byte ResolveDesiredPositionalByte(
@@ -2067,8 +2021,9 @@ public sealed class CombatObjectiveBuilder
         Vector2 playerXZ,
         float nowSec,
         bool selfIsCasting,
-        bool selfHasActiveLeyLines,
-        Vector2 selfLeyLinesCenterXZ,
+        bool selfHasActiveStationAnchor,
+        Vector2 selfStationCenterXZ,
+        float selfStationRadiusYalms,
         out GoalSpec slotGoal,
         out bool slotGoalMandatory,
         out float slotGoalDeadlineSec,
@@ -2092,8 +2047,9 @@ public sealed class CombatObjectiveBuilder
             allyKinematics,
             playerXZ,
             selfIsCasting,
-            selfHasActiveLeyLines,
-            selfLeyLinesCenterXZ,
+            selfHasActiveStationAnchor,
+            selfStationCenterXZ,
+            selfStationRadiusYalms,
             _slotMembers);
         var strategyRuntime = _encounterHost.ActiveStrategyRuntime;
         var specCount = Math.Min(specs.Length, _slotDebugEntries.Length);
@@ -2214,8 +2170,9 @@ public sealed class CombatObjectiveBuilder
         AllyKinematicsTracker allyKinematics,
         Vector2 playerXZ,
         bool selfIsCasting,
-        bool selfHasActiveLeyLines,
-        Vector2 selfLeyLinesCenterXZ,
+        bool selfHasActiveStationAnchor,
+        Vector2 selfStationCenterXZ,
+        float selfStationRadiusYalms,
         Span<SlotMemberState> dest)
     {
         var count = 0;
@@ -2236,8 +2193,9 @@ public sealed class CombatObjectiveBuilder
                 MoveSpeedYalmsPerSec = NormalMoveSpeedYalmsPerSec,
                 IsSelf = true,
                 IsCasting = selfIsCasting,
-                HasActiveLeyLines = selfHasActiveLeyLines,
-                ActiveLeyLinesCenterXZ = selfLeyLinesCenterXZ
+                HasActiveStationAnchor = selfHasActiveStationAnchor,
+                ActiveStationCenterXZ = selfStationCenterXZ,
+                ActiveStationRadiusYalms = selfStationRadiusYalms
             };
         }
 
@@ -2287,8 +2245,7 @@ public sealed class CombatObjectiveBuilder
         float configuredExtraYalms,
         bool isTurretMode,
         bool isCasting,
-        bool hasLeyLinesCenter,
-        Vector2 leyLinesCenterXZ,
+        bool hasActiveStationAnchor,
         bool targetInAttackRing)
     {
         var configured = float.IsFinite(configuredExtraYalms) ? MathF.Max(0f, configuredExtraYalms) : 0f;
@@ -2338,7 +2295,7 @@ public sealed class CombatObjectiveBuilder
         {
             if (isTurretMode)
             {
-                if (isCasting || hasLeyLinesCenter || playerMinSdf < hardMargin + configured)
+                if (isCasting || hasActiveStationAnchor || playerMinSdf < hardMargin + configured)
                     return 0f;
 
                 var distToTarget = Vector2.Distance(playerXZ, goal.TargetPosition);

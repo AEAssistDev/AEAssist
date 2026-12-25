@@ -270,6 +270,9 @@ public sealed class DynamicFloorGrid
         _disconnectedWalkableCellCount = 0;
         _hasReachableAabb = false;
         RecountCellsAndDataFlag();
+        // 平移后旧拓扑指纹立即失配，防止调用方跳过 RecomputeConnectivity 时沿用陈旧哈希。
+        _topologyHash = unchecked((_topologyHash ^ 0x9E3779B97F4A7C15UL ^ ((ulong)(uint)desiredX << 32) ^ (uint)desiredZ) * 1099511628211UL);
+        _topologyVersion++;
     }
 
     /// <summary>世界 XZ 坐标转换为网格单元索引。</summary>
@@ -542,7 +545,16 @@ public sealed class DynamicFloorGrid
     /// <summary>
     /// 校验指定位置是否存在安全物理地面并满足精确 AABB 边缘净空（默认 0.45y，严禁粗暴整格膨胀抹平窄桥）。
     /// </summary>
-    public bool ContainsPhysicalFloor(Vector2 point, bool isArenaUnbounded, float extraMargin = 0f)
+    public bool ContainsPhysicalFloor(Vector2 point, bool isArenaUnbounded, float extraMargin = 0f) =>
+        ContainsPhysicalFloorCore(point, isArenaUnbounded, extraMargin, allowUnknownInUnbounded: true);
+
+    /// <summary>
+    /// 严格校验指定位置是否为已证实可行走的物理地面（无界模式下拒绝未采样 <see cref="DynamicFloorCellState.Unknown"/> 格，供地面滑步/冲刺防盲冲虚空）。
+    /// </summary>
+    public bool ContainsConfirmedPhysicalFloor(Vector2 point, bool isArenaUnbounded, float extraMargin = 0f) =>
+        ContainsPhysicalFloorCore(point, isArenaUnbounded, extraMargin, allowUnknownInUnbounded: false);
+
+    private bool ContainsPhysicalFloorCore(Vector2 point, bool isArenaUnbounded, float extraMargin, bool allowUnknownInUnbounded)
     {
         if (!_hasAnchor || !float.IsFinite(point.X) || !float.IsFinite(point.Y))
             return !isArenaUnbounded;
@@ -551,16 +563,12 @@ public sealed class DynamicFloorGrid
             return !isArenaUnbounded;
 
         var ownState = _cells[(gz * GridSide) + gx];
-        if (isArenaUnbounded)
-        {
-            if (ownState != DynamicFloorCellState.Walkable)
-                return false;
-        }
-        else if (ownState == DynamicFloorCellState.Blocked)
-        {
+        if (ownState == DynamicFloorCellState.Blocked)
             return false;
-        }
+        if (isArenaUnbounded && !allowUnknownInUnbounded && ownState != DynamicFloorCellState.Walkable)
+            return false;
 
+        // 无界渐进扫描期间不把尚未采样到的 Unknown 格本身当作实心悬崖强裁剪，但仍保留对已知 Blocked 邻格的边缘净空校验。
         var inset = MathF.Max(DefaultPlayerEdgeInsetYalms, extraMargin);
         var insetSq = inset * inset;
         var rad = Math.Clamp((int)MathF.Ceiling(inset / CellSizeYalms), 1, 4);
@@ -593,9 +601,7 @@ public sealed class DynamicFloorGrid
                 else
                 {
                     var nState = _cells[(nz * GridSide) + nx];
-                    isObstacle = isArenaUnbounded
-                        ? nState != DynamicFloorCellState.Walkable
-                        : nState == DynamicFloorCellState.Blocked;
+                    isObstacle = nState == DynamicFloorCellState.Blocked;
                 }
 
                 if (!isObstacle)
@@ -619,7 +625,77 @@ public sealed class DynamicFloorGrid
             return false;
 
         if (_hasConnectivity && TryWorldToCell(point, out var gx, out var gz))
-            return _reachability[(gz * GridSide) + gx] == FloorReachability.Reachable;
+        {
+            var idx = (gz * GridSide) + gx;
+            if (isArenaUnbounded && _cells[idx] == DynamicFloorCellState.Unknown)
+                return true;
+            return _reachability[idx] == FloorReachability.Reachable;
+        }
+
+        return true;
+    }
+
+    /// <summary>使用网格 DDA 校验线段是否未穿过任何已记录的互逆空气墙边（<see cref="FloorWallMask"/>）。</summary>
+    public bool IsSegmentClearOfWalls(Vector2 startXZ, Vector2 endXZ)
+    {
+        if (!_hasAnchor || !_hasData)
+            return true;
+        if (!TryWorldToCell(startXZ, out var x0, out var z0) || !TryWorldToCell(endXZ, out var x1, out var z1))
+            return true;
+        if (x0 == x1 && z0 == z1)
+            return true;
+
+        var dx = endXZ.X - startXZ.X;
+        var dz = endXZ.Y - startXZ.Y;
+        var stepX = dx > 0f ? 1 : (dx < 0f ? -1 : 0);
+        var stepZ = dz > 0f ? 1 : (dz < 0f ? -1 : 0);
+        var absDx = MathF.Abs(dx);
+        var absDz = MathF.Abs(dz);
+        var tDeltaX = stepX != 0 ? CellSizeYalms / absDx : float.PositiveInfinity;
+        var tDeltaZ = stepZ != 0 ? CellSizeYalms / absDz : float.PositiveInfinity;
+
+        var minXWorld = (_anchorCellX + x0) * CellSizeYalms;
+        var minZWorld = (_anchorCellZ + z0) * CellSizeYalms;
+        var nextBorderX = stepX > 0 ? minXWorld + CellSizeYalms : minXWorld;
+        var nextBorderZ = stepZ > 0 ? minZWorld + CellSizeYalms : minZWorld;
+        var tMaxX = stepX != 0 ? MathF.Abs(nextBorderX - startXZ.X) / absDx : float.PositiveInfinity;
+        var tMaxZ = stepZ != 0 ? MathF.Abs(nextBorderZ - startXZ.Y) / absDz : float.PositiveInfinity;
+
+        var cx = x0;
+        var cz = z0;
+        var maxSteps = GridSide * 3;
+        for (var s = 0; s < maxSteps && (cx != x1 || cz != z1); s++)
+        {
+            var curIdx = (cz * GridSide) + cx;
+            var curWalls = _walls[curIdx];
+            if (tMaxX < tMaxZ)
+            {
+                var wallBit = stepX > 0 ? FloorWallMask.PosX : FloorWallMask.NegX;
+                var revBit = stepX > 0 ? FloorWallMask.NegX : FloorWallMask.PosX;
+                var nx = cx + stepX;
+                if ((curWalls & wallBit) != 0)
+                    return false;
+                if ((uint)nx < GridSide && (_walls[(cz * GridSide) + nx] & revBit) != 0)
+                    return false;
+                cx = nx;
+                tMaxX += tDeltaX;
+            }
+            else
+            {
+                var wallBit = stepZ > 0 ? FloorWallMask.PosZ : FloorWallMask.NegZ;
+                var revBit = stepZ > 0 ? FloorWallMask.NegZ : FloorWallMask.PosZ;
+                var nz = cz + stepZ;
+                if ((curWalls & wallBit) != 0)
+                    return false;
+                if ((uint)nz < GridSide && (_walls[(nz * GridSide) + cx] & revBit) != 0)
+                    return false;
+                cz = nz;
+                tMaxZ += tDeltaZ;
+            }
+
+            if ((uint)cx >= GridSide || (uint)cz >= GridSide)
+                break;
+        }
 
         return true;
     }

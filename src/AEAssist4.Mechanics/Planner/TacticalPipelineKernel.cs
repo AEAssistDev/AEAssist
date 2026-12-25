@@ -234,12 +234,12 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         output.Urgency01 = res.Urgency01;
         output.RequiredMoveDistanceYalms = res.RequiredMoveDistanceYalms;
         output.PreferredSlidecastDir = res.PreferredSlidecastDir;
-        output.StayedInLeyLines = res.StayedInLeyLines;
+        output.StayedInStationAnchor = res.StayedInStationAnchor;
         output.HasStochasticPrior = res.HasStochasticPrior;
         output.StochasticMoveProb = res.StochasticMoveProb;
         output.StochasticMoveDistanceP95Yalms = res.StochasticMoveDistanceP95Yalms;
         output.StochasticMoveDemandCvarGcds = res.StochasticMoveDemandCvarGcds;
-        output.StochasticLeyLinesDwellProb = res.StochasticLeyLinesDwellProb;
+        output.StochasticStationDwellProb = res.StochasticStationDwellProb;
         output.ExpectedInstantDemandMeanGcds = res.ExpectedInstantDemandMeanGcds;
         output.TargetPointXZ = res.TargetPoint;
         output.NextWaypointXZ = res.NextWaypoint;

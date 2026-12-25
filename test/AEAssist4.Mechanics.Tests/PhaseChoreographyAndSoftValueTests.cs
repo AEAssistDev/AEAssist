@@ -312,7 +312,7 @@ public sealed class PhaseChoreographyAndSoftValueTests
         // Boss at (0,0) hitbox 3.0 -> melee max range 6.0y. Player North (0,-4.5). Soft anchor 14y SW.
         var swAnchor = Vector2.Normalize(new Vector2(-1f, 1f)) * 14f;
         var combat = CombatValueField.CreateMelee(Vector2.Zero, targetHitboxRadiusYalms: 3.0f)
-            .WithSoftPrePosition(swAnchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
+            .WithSoftDriftZone(4u, swAnchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
         var player = SolverPlayerState.Standing(new Vector2(0f, -4.5f), 6.0f);
 
         var res = solver.Solve(ws, in domain, ReadOnlySpan<HazardPrimitive>.Empty, HardConstraintBuffer.Empty, in combat, in player, nowSec: 0f, in cfg);
@@ -335,7 +335,7 @@ public sealed class PhaseChoreographyAndSoftValueTests
         // Mid-hardcast (not slidecast): must stay put (L0Stay, MovePermittedNow = false, 0 interrupt).
         var hardcastCombat = CombatValueField.CreateCaster(
             Vector2.Zero, targetHitboxRadiusYalms: 2.0f, isCasting: true, remainingCastSec: 1.8f, slidecastReachYalms: 0f)
-            .WithSoftPrePosition(anchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
+            .WithSoftDriftZone(4u, anchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
         var hardcastPlayer = new SolverPlayerState
         {
             Position = Vector2.Zero,
@@ -354,7 +354,7 @@ public sealed class PhaseChoreographyAndSoftValueTests
         solver.ResetHysteresis();
         var slideCombat = CombatValueField.CreateCaster(
             Vector2.Zero, targetHitboxRadiusYalms: 2.0f, isCasting: true, remainingCastSec: 0.35f, slidecastReachYalms: 2.0f)
-            .WithSoftPrePosition(anchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
+            .WithSoftDriftZone(4u, anchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
         var slidePlayer = new SolverPlayerState
         {
             Position = Vector2.Zero,
@@ -379,21 +379,26 @@ public sealed class PhaseChoreographyAndSoftValueTests
         var cfg = SolverConfig.Default;
         var anchor = new Vector2(14f, 0f);
 
+        var zones = SpatialValueZoneSet.Empty;
+        var anchorZone = SpatialValueZone.CreateCircle(
+            1u, Vector2.Zero, radiusYalms: 2.85f, leaveCliffPenalty: 50.0f,
+            ZonePriorityLayer.SelfAnchor,
+            ZoneFlags.IsPrimarySelfAnchor | ZoneFlags.SampleBoundaryRing | ZoneFlags.IntersectActiveHazards,
+            boundarySampleCount: 12);
+        zones.TryAdd(in anchorZone);
         var combat = CombatValueField.CreateCaster(
             Vector2.Zero, targetHitboxRadiusYalms: 2.0f, isCasting: false, remainingCastSec: 0f, slidecastReachYalms: 0f,
-            hasBeneficialAnchor: true, beneficialAnchorCenterXZ: Vector2.Zero,
-            beneficialAnchorRadiusYalms: CombatValueField.DefaultLeyLinesRadiusYalms, beneficialAnchorWeight: 50.0f)
-            .WithSoftPrePosition(anchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
+            valueZones: zones)
+            .WithSoftDriftZone(4u, anchor, radiusYalms: 1.2f, slopeWeight: 3.2f);
         var player = new SolverPlayerState
         {
             Position = Vector2.Zero,
             MoveSpeedYalmsPerSec = 6.0f,
-            HasActiveLeyLines = true,
-            ActiveLeyLinesCenterXZ = Vector2.Zero
+            ValueZones = zones
         };
 
         var res = solver.Solve(ws, in domain, ReadOnlySpan<HazardPrimitive>.Empty, HardConstraintBuffer.Empty, in combat, in player, nowSec: 0f, in cfg);
-        Assert.True(res.TargetPoint.Length() <= CombatValueField.DefaultLeyLinesRadiusYalms + 0.05f,
+        Assert.True(res.TargetPoint.Length() <= 2.85f + 0.05f,
             $"BLM must remain inside Ley Lines during SoftDrift, got {res.TargetPoint} (r={res.TargetPoint.Length():F2}).");
     }
 

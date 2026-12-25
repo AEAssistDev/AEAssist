@@ -163,4 +163,47 @@ public sealed class TileGridMapEffectComponentTests
         Assert.Equal(ArenaShape.Rect, module.CurrentBounds.Shape);
         Assert.False(comp.IsCellBroken(0));
     }
+
+    [Fact]
+    public void ZeroBroken_DoesNotOverwriteActiveBoundsAndCustomDiffPreservesBaseCutout()
+    {
+        // 基础场地已带一个圆形中心洞，破坏一块地砖时不得丢失既有洞。
+        var baseBounds = ArenaBoundsSpec.CustomDiff(
+            Vector2.Zero,
+            outerRadiusOrHalfWidth: 20f,
+            outerHalfLength: 20f,
+            cutoutCenterXZ: new Vector2(0f, 0f),
+            cutoutRadiusOrHalfWidth: 3.0f,
+            cutoutHalfLength: 0f);
+        var module = new TestEncounterModule(baseBounds);
+        var cfg = TileGridMapEffectConfig.CreateRegularGrid(
+            baseBounds,
+            originCenterXZ: Vector2.Zero,
+            cols: 2,
+            rows: 2,
+            cellWidth: 8f,
+            cellHeight: 8f,
+            startMapEffectIndex: 0x01,
+            brokenStates: [0x00200010u],
+            restoreStates: [0x00080004u]);
+
+        var comp = module.ActivateComponent(new TileGridMapEffectComponent(module, in cfg));
+        var sink = new RecordingMechanicSink();
+        var otherBounds = ArenaBoundsSpec.Circle(new Vector2(2f, 2f), 12f);
+        sink.SetArenaBounds(otherBounds);
+
+        // 0 破洞且非恢复帧时，Emit 不得无条件覆盖其他组件提交的场地边界。
+        var w0 = MakeWorld(module, 1.0f);
+        comp.Update(in w0);
+        comp.Emit(in w0, sink);
+        Assert.Equal(ArenaShape.Circle, sink.LastArena.Shape);
+
+        // 破坏 1 块地砖 -> 必须保留既有中心洞，CutoutCount = 2。
+        comp.OnMapEffect(new MapEffectEvent { Index = 0x01, State = 0x00200010u, ObservedAtSec = 2.0f });
+        var w1 = MakeWorld(module, 2.1f);
+        comp.Update(in w1);
+        Assert.Equal(ArenaShape.CustomDiff, module.CurrentBounds.Shape);
+        Assert.Equal((byte)2, module.CurrentBounds.CutoutCount);
+        Assert.False(module.CurrentBounds.ToArenaBounds().ContainsPlayer(Vector2.Zero));
+    }
 }

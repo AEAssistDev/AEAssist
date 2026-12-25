@@ -120,4 +120,57 @@ public sealed class MemApiCollisionTests
         mock.ClearBarriers();
         Assert.False(mock.TryProbeHorizontalBarrier(Vector2.Zero, new Vector2(2f, 0f), 0f, out _));
     }
+
+    [Fact]
+    public void StairRiserCollisionClearsWhenUsingMaxElevationReference()
+    {
+        var stair = new StairRiserCollisionStub();
+
+        // 错误使用较低端 Y=0.0 作为参考时（射线高度 Y=0.9）会误撞台阶立面。
+        Assert.True(stair.TryProbeHorizontalBarrier(Vector2.Zero, new Vector2(1.25f, 0f), referenceY: 0.0f, out _));
+        // 正确使用较高端 Y=1.0 作为参考时（射线高度 Y=1.9）不会误判为墙。
+        Assert.False(stair.TryProbeHorizontalBarrier(Vector2.Zero, new Vector2(1.25f, 0f), referenceY: 1.0f, out _));
+    }
+
+    private sealed class StairRiserCollisionStub : IMemApiCollision
+    {
+        public bool IsAvailable => true;
+
+        public bool TryRaycast(Vector3 origin, Vector3 direction, float maxDistance, out CollisionRaycastHit hit)
+        {
+            hit = default;
+            return false;
+        }
+
+        public bool TryProbeFloor(
+            Vector2 worldXZ,
+            float referenceY,
+            out CollisionRaycastHit hit,
+            float probeUpYalms = 1.5f,
+            float maxDropYalms = 4.0f,
+            float minNormalY = 0.7f)
+        {
+            var y = worldXZ.X >= 0.625f ? 1.0f : 0.0f;
+            hit = new CollisionRaycastHit(new Vector3(worldXZ.X, y, worldXZ.Y), Vector3.UnitY, MathF.Max(0f, referenceY + probeUpYalms - y), 1UL);
+            return true;
+        }
+
+        public bool TryProbeHorizontalBarrier(
+            Vector2 fromXZ,
+            Vector2 toXZ,
+            float referenceY,
+            out CollisionRaycastHit hit,
+            float waistHeightYalms = 0.9f)
+        {
+            hit = default;
+            var rayY = referenceY + waistHeightYalms;
+            var crossesStep = (fromXZ.X < 0.625f && toXZ.X > 0.625f) || (fromXZ.X > 0.625f && toXZ.X < 0.625f);
+            if (crossesStep && rayY <= 1.0f)
+            {
+                hit = new CollisionRaycastHit(new Vector3(0.625f, rayY, fromXZ.Y), new Vector3(-1f, 0f, 0f), 0.625f, 0UL);
+                return true;
+            }
+            return false;
+        }
+    }
 }

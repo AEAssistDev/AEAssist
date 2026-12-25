@@ -135,19 +135,26 @@ public sealed class DynamicFloorGridTests
         var domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), corridorPatch: null, floorGrid: grid);
         Assert.True(domain.ContainsWalkable(player, nowSec: 0f));
 
-        // Unknown 格在无界场地必须视为悬崖拒绝。
+        // 无界渐进扫描期间不把尚未采样到的 Unknown 格当作实心悬崖强裁剪，防止把玩家困死在已扫气泡内。
         var unknownPt = grid.GetCellCenter(10, 10);
-        Assert.False(domain.ContainsWalkable(unknownPt, nowSec: 0f));
-        Assert.False(grid.ContainsPhysicalFloor(unknownPt, isArenaUnbounded: true));
+        Assert.True(domain.ContainsWalkable(unknownPt, nowSec: 0f));
+        Assert.True(grid.ContainsPhysicalFloor(unknownPt, isArenaUnbounded: true));
+
+        // 已证实的 Blocked 格仍必须拒绝，且施加 0.45y 精确边缘净空。
+        grid.SetCellState(21, 24, DynamicFloorCellState.Blocked);
+        grid.RecomputeConnectivity(player, isArenaUnbounded: true);
+        var blockedPt = grid.GetCellCenter(21, 24);
+        Assert.False(domain.ContainsWalkable(blockedPt, nowSec: 0f));
 
         // GetSearchAabb 优先返回紧凑可达 AABB（5×5 格 = 6.25y×6.25y）。
         domain.GetSearchAabb(Vector2.Zero, fallbackHalfExtent: 30f, out var min, out var max);
         Assert.Equal(6.25f, max.X - min.X, precision: 3);
         Assert.Equal(6.25f, max.Y - min.Y, precision: 3);
 
-        // 无界场地边缘净空：距 Unknown 邻格仅 0.25y 应拒绝。
+        // 距左侧已证实 Blocked 邻格仅 0.25y (< 0.45y) 必须拒绝；Unknown 侧不强裁剪。
         var minEdgeX = min.X;
         Assert.False(domain.ContainsWalkable(new Vector2(minEdgeX + 0.25f, player.Y), nowSec: 0f));
+        Assert.True(domain.ContainsWalkable(new Vector2(max.X - 0.25f, player.Y), nowSec: 0f));
     }
 
     [Fact]
@@ -304,5 +311,59 @@ public sealed class DynamicFloorGridTests
         Assert.Equal(3002u, resBlink.PlannedMobility.ActionId);
         Assert.True(Vector2.Distance(resBlink.PlannedMobility.LandingPosXZ, eastIslandCenter) < 0.1f);
         Assert.NotEqual(SolveTier.Unavoidable, resBlink.Tier);
+    }
+
+    [Fact]
+    public void IsSegmentClearOfWalls_BlocksCrossingAirWallEvenWhenDetourReachable()
+    {
+        var grid = CreateAnchoredGrid(Vector2.Zero);
+        FillRectWalkable(grid, 20, 20, 28, 28);
+        // 在 (24,24) 与 (25,24) 间放置空气墙，但可经北侧 (24,25)-(25,25) 绕行连通。
+        Assert.True(grid.SetBarrierBetween(24, 24, 25, 24, blocked: true));
+        var westPt = grid.GetCellCenter(24, 24);
+        var eastPt = grid.GetCellCenter(25, 24);
+        var northPt = grid.GetCellCenter(24, 25);
+        grid.RecomputeConnectivity(westPt, isArenaUnbounded: false);
+
+        Assert.Equal(FloorReachability.Reachable, grid.GetReachability(eastPt));
+        Assert.False(grid.IsSegmentClearOfWalls(westPt, eastPt));
+        Assert.True(grid.IsSegmentClearOfWalls(westPt, northPt));
+
+        var domain = new WalkableDomain(ArenaBounds.CreateRect(Vector2.Zero, 15f, 15f), null, grid);
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        // 迫使玩家躲避脚下危险（半径 3.5y）：地面冲刺 AnchorReturn 至 eastPt 必须因穿过空气墙被拒绝。
+        var hazard = HazardPrimitive.CreateCircle(westPt, radiusYalms: 3.5f, startSec: 1.0f, endSec: 2.5f, id: 4001u);
+        ReadOnlySpan<HazardPrimitive> hazards = [hazard];
+        var player = SolverPlayerState.Standing(westPt, moveSpeedYalmsPerSec: 6.0f);
+        var cfg = SolverConfig.Default;
+        var slideOpts = MobilityOptionBuffer.Empty;
+        slideOpts.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 4002u,
+            TargetMode = MobilityEdgeTargetMode.AnchorReturn,
+            FixedTargetPosXZ = eastPt,
+            KinematicsKind = MobilityEdgeKinematics.SlideDash,
+            MaxRangeYalms = 5f,
+            AnimationLockSec = 0.2f,
+            UsageCostPenaltyYalms = 0.1f,
+            UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AnchorReturn
+        });
+        var res = solver.Solve(ws, in domain, hazards, HardConstraintBuffer.Empty, CombatValueField.None, in player, nowSec: 0f, in cfg, ReadOnlySpan<HazardPrimitive>.Empty, in slideOpts);
+        Assert.False(res.PlannedMobility.HasAction);
+    }
+
+    [Fact]
+    public void SetAnchorCenteredAt_PreserveOverlap_InvalidatesTopologyHashAndVersion()
+    {
+        var grid = CreateAnchoredGrid(Vector2.Zero);
+        FillRectWalkable(grid, 22, 22, 26, 26);
+        grid.RecomputeConnectivity(grid.GetCellCenter(24, 24), isArenaUnbounded: true);
+        var prevHash = grid.TopologyHash;
+        var prevVer = grid.TopologyVersion;
+
+        grid.SetAnchorCenteredAt(new Vector2(2.5f, 0f), elevationY: 0f, preserveOverlap: true);
+        Assert.NotEqual(prevHash, grid.TopologyHash);
+        Assert.True(grid.TopologyVersion > prevVer);
     }
 }

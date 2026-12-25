@@ -125,7 +125,8 @@ internal static class Ae4FactExtractor
             {
                 var bt = p.BaseList?.ToString() ?? string.Empty;
                 return bt.Contains("MultiBossEncounterScript", StringComparison.Ordinal)
-                       || bt.Contains("IEncounterScript", StringComparison.Ordinal);
+                       || bt.Contains("IEncounterScript", StringComparison.Ordinal)
+                       || bt.Contains("EcsEncounterModule", StringComparison.Ordinal);
             });
             if (!isScript)
                 continue;
@@ -192,7 +193,12 @@ internal static class Ae4FactExtractor
             {
                 if (!table.ClassesByName.TryGetValue(scriptName, out var partials))
                     continue;
-                var isEncounterModule = partials.Any(p => (p.BaseList?.ToString() ?? string.Empty).Contains("EncounterModule", StringComparison.Ordinal));
+                var isEncounterModule = partials.Any(p =>
+                {
+                    var bt = p.BaseList?.ToString() ?? string.Empty;
+                    return bt.Contains("EncounterModule", StringComparison.Ordinal)
+                           || bt.Contains("EcsEncounterModule", StringComparison.Ordinal);
+                });
                 if (!isEncounterModule)
                     continue;
                 results.Add(BuildStageFact(dutyKey, territoryId, scriptName, scriptName, partials, table, isSingleBoss: true));
@@ -251,8 +257,11 @@ internal static class Ae4FactExtractor
 
                     CollectUIntIds(p, clsName, outerName, table, fact.AllReferencedUIntIds);
                     ExtractComponentsFromNode(p, clsName, outerName, table, fact);
+                    ExtractBlueprintCallsFromNode(p, clsName, outerName, table, fact);
                     ExtractDirectDonutSectors(p, clsName, outerName, table, fact);
                     EnqueueReferencedHelpers(p, clsName, outerName, table, visitedClasses, classQueue, visitedMethods, methodQueue);
+                    if (ContainsArenaMutationCall(p))
+                        fact.Arena = fact.Arena with { IsDynamic = true, HasSetArenaBounds = true };
                 }
             }
 
@@ -261,8 +270,11 @@ internal static class Ae4FactExtractor
                 var (owner, method) = methodQueue.Dequeue();
                 CollectUIntIds(method, owner, outerName, table, fact.AllReferencedUIntIds);
                 ExtractComponentsFromNode(method, owner, outerName, table, fact);
+                ExtractBlueprintCallsFromNode(method, owner, outerName, table, fact);
                 ExtractDirectDonutSectors(method, owner, outerName, table, fact);
                 EnqueueReferencedHelpers(method, owner, outerName, table, visitedClasses, classQueue, visitedMethods, methodQueue);
+                if (ContainsArenaMutationCall(method))
+                    fact.Arena = fact.Arena with { IsDynamic = true, HasSetArenaBounds = true };
             }
         }
 
@@ -330,7 +342,7 @@ internal static class Ae4FactExtractor
         List<ClassDeclarationSyntax> stagePartials,
         ScriptSymbolTable table)
     {
-        var hasSetArenaBounds = stagePartials.Any(p => p.ToString().Contains("SetArenaBounds", StringComparison.Ordinal));
+        var hasSetArenaBounds = stagePartials.Any(ContainsArenaMutationCall);
         BmrArenaKind kind = BmrArenaKind.Circle;
         var center = Vector2.Zero;
         var hwOrR = 20f;
@@ -339,45 +351,71 @@ internal static class Ae4FactExtractor
         var resolved = false;
         var centerResolved = false;
 
+        // Prefer declarative b.BaseArena(...) inside BuildBlueprint(...) because DutyEcsBuilder overrides constructor defaultBounds.
         foreach (var p in stagePartials)
         {
-            ExpressionSyntax? arenaExpr = null;
-            var baseType = p.BaseList?.Types.FirstOrDefault();
-            if (baseType is PrimaryConstructorBaseTypeSyntax pbt && pbt.ArgumentList.Arguments.Count >= 1)
-            {
-                arenaExpr = pbt.ArgumentList.Arguments[0].Expression;
-            }
-            else
-            {
-                var ctor = p.Members.OfType<ConstructorDeclarationSyntax>()
-                    .FirstOrDefault(c => c.Initializer?.IsKind(SyntaxKind.BaseConstructorInitializer) == true);
-                if (ctor?.Initializer?.ArgumentList is { Arguments.Count: >= 1 } al)
-                    arenaExpr = al.Arguments[0].Expression;
-            }
+            var buildBp = p.Members.OfType<MethodDeclarationSyntax>()
+                .FirstOrDefault(m => m.Identifier.ValueText == "BuildBlueprint");
+            if (buildBp is null)
+                continue;
 
-            if (arenaExpr is not null)
+            foreach (var inv in buildBp.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (TryResolveArenaInvocation(arenaExpr, stageName, outerName, table, out kind, out center, out centerResolved, out hwOrR, out hl, out rot))
+                if (inv.Expression is MemberAccessExpressionSyntax ma
+                    && ma.Name.Identifier.ValueText == "BaseArena"
+                    && inv.ArgumentList.Arguments.Count >= 1
+                    && TryResolveArenaInvocation(inv.ArgumentList.Arguments[0].Expression, stageName, outerName, table, out kind, out center, out centerResolved, out hwOrR, out hl, out rot))
                 {
                     resolved = true;
                     break;
                 }
             }
+            if (resolved)
+                break;
+        }
 
-            var buildArena = p.Members.OfType<MethodDeclarationSyntax>()
-                .FirstOrDefault(m => m.Identifier.ValueText is "BuildArena" or "MakeArena");
-            if (buildArena is not null)
+        if (!resolved)
+        {
+            foreach (var p in stagePartials)
             {
-                foreach (var inv in buildArena.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                ExpressionSyntax? arenaExpr = null;
+                var baseType = p.BaseList?.Types.FirstOrDefault();
+                if (baseType is PrimaryConstructorBaseTypeSyntax pbt && pbt.ArgumentList.Arguments.Count >= 1)
                 {
-                    if (TryResolveArenaInvocation(inv, stageName, outerName, table, out kind, out center, out centerResolved, out hwOrR, out hl, out rot))
+                    arenaExpr = pbt.ArgumentList.Arguments[0].Expression;
+                }
+                else
+                {
+                    var ctor = p.Members.OfType<ConstructorDeclarationSyntax>()
+                        .FirstOrDefault(c => c.Initializer?.IsKind(SyntaxKind.BaseConstructorInitializer) == true);
+                    if (ctor?.Initializer?.ArgumentList is { Arguments.Count: >= 1 } al)
+                        arenaExpr = al.Arguments[0].Expression;
+                }
+
+                if (arenaExpr is not null)
+                {
+                    if (TryResolveArenaInvocation(arenaExpr, stageName, outerName, table, out kind, out center, out centerResolved, out hwOrR, out hl, out rot))
                     {
                         resolved = true;
                         break;
                     }
                 }
-                if (resolved)
-                    break;
+
+                var buildArena = p.Members.OfType<MethodDeclarationSyntax>()
+                    .FirstOrDefault(m => m.Identifier.ValueText is "BuildArena" or "MakeArena");
+                if (buildArena is not null)
+                {
+                    foreach (var inv in buildArena.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    {
+                        if (TryResolveArenaInvocation(inv, stageName, outerName, table, out kind, out center, out centerResolved, out hwOrR, out hl, out rot))
+                        {
+                            resolved = true;
+                            break;
+                        }
+                    }
+                    if (resolved)
+                        break;
+                }
             }
         }
 
@@ -497,6 +535,225 @@ internal static class Ae4FactExtractor
 
         return false;
     }
+
+    private static bool ContainsArenaMutationCall(SyntaxNode node)
+    {
+        foreach (var inv in node.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var name = inv.Expression switch
+            {
+                MemberAccessExpressionSyntax ma => ma.Name.Identifier.ValueText,
+                IdentifierNameSyntax id => id.Identifier.ValueText,
+                _ => null
+            };
+            if (name is "SetArenaBounds" or "SetArenaModifier")
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsBuilderContext(InvocationExpressionSyntax inv)
+    {
+        var method = inv.FirstAncestorOrSelf<MethodDeclarationSyntax>();
+        if (method is null)
+            return false;
+        if (method.Identifier.ValueText == "BuildBlueprint")
+            return true;
+        foreach (var param in method.ParameterList.Parameters)
+        {
+            var t = param.Type?.ToString() ?? string.Empty;
+            if (t.Contains("DutyEcsBuilder", StringComparison.Ordinal)
+                || t.Contains("TriggerRuleBuilder", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void ExtractBlueprintCallsFromNode(
+        SyntaxNode node,
+        string owner,
+        string outer,
+        ScriptSymbolTable table,
+        Ae4StageFact fact)
+    {
+        foreach (var inv in node.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (inv.Expression is not MemberAccessExpressionSyntax ma)
+                continue;
+            if (!IsBuilderContext(inv))
+                continue;
+
+            var methodName = ma.Name.Identifier.ValueText;
+            var args = inv.ArgumentList.Arguments;
+
+            ExpressionSyntax? Arg(int idx, params string[] names)
+            {
+                foreach (var item in args)
+                {
+                    if (item.NameColon is not null)
+                    {
+                        var n = item.NameColon.Name.Identifier.ValueText;
+                        foreach (var target in names)
+                        {
+                            if (string.Equals(n, target, StringComparison.OrdinalIgnoreCase))
+                                return item.Expression;
+                        }
+                    }
+                }
+                return idx < args.Count && args[idx].NameColon is null ? args[idx].Expression : null;
+            }
+
+            bool TryUInt(int idx, out uint val, params string[] names)
+            {
+                val = 0u;
+                var e = Arg(idx, names);
+                return e is not null && TryEvalUInt(e, table, owner, outer, out val);
+            }
+
+            bool TryFlt(int idx, out float val, params string[] names)
+            {
+                val = 0f;
+                var e = Arg(idx, names);
+                return e is not null && TryEvalFloat(e, table, owner, outer, out val) && float.IsFinite(val);
+            }
+
+            bool TryBool(int idx, bool fallback, params string[] names)
+            {
+                var e = Arg(idx, names);
+                if (e is null) return fallback;
+                var s = e.ToString();
+                if (s.Contains("true", StringComparison.OrdinalIgnoreCase)) return true;
+                if (s.Contains("false", StringComparison.OrdinalIgnoreCase)) return false;
+                return fallback;
+            }
+
+            switch (methodName)
+            {
+                case "SimpleAoe":
+                {
+                    if (!TryUInt(0, out var aid, "actionId") || aid == 0u)
+                        break;
+                    fact.AllReferencedUIntIds.Add(aid);
+                    var shapeExpr = Arg(1, "shape");
+                    var shape = shapeExpr is null ? "Circle" : BmrAstParser.LastSegment(shapeExpr.ToString());
+                    if (!TryFlt(2, out var p1, "param1"))
+                        break;
+                    var p2 = TryFlt(3, out var v2, "param2") ? v2 : 0f;
+                    var p3 = TryFlt(4, out var v3, "param3") ? v3 : 0f;
+                    var originExpr = Arg(5, "origin");
+                    var origin = originExpr is null ? "CastLocation" : BmrAstParser.LastSegment(originExpr.ToString());
+                    var isCharge = TryBool(6, false, "isCharge");
+                    fact.AoeFacts.Add(new FactAoe(aid, "SimpleAoe", ExpectCastLocation: false, origin, shape, p1, p2, p3, isCharge, "BuildBlueprint"));
+                    break;
+                }
+                case "Action":
+                {
+                    if (!TryUInt(0, out var aid, "actionId") || aid == 0u)
+                        break;
+                    fact.AllReferencedUIntIds.Add(aid);
+                    if (TryFlt(3, out var p1, "param1") && p1 > 0f)
+                    {
+                        var shapeExpr = Arg(2, "shape");
+                        var shape = shapeExpr is null ? "Circle" : BmrAstParser.LastSegment(shapeExpr.ToString());
+                        var p2 = TryFlt(4, out var v2, "param2") ? v2 : 0f;
+                        var p3 = TryFlt(5, out var v3, "param3") ? v3 : 0f;
+                        var originExpr = Arg(6, "origin");
+                        var origin = originExpr is null ? "CastLocation" : BmrAstParser.LastSegment(originExpr.ToString());
+                        var isCharge = TryBool(7, false, "isCharge");
+                        fact.AoeFacts.Add(new FactAoe(aid, "Action", ExpectCastLocation: false, origin, shape, p1, p2, p3, isCharge, "BuildBlueprint"));
+                    }
+                    break;
+                }
+                case "StayMoveStatus":
+                {
+                    if (!TryUInt(0, out var sid, "statusId") || sid == 0u)
+                        break;
+                    fact.AllReferencedUIntIds.Add(sid);
+                    var polExpr = Arg(1, "polarity");
+                    var role = MapPolarityToStayMoveRole(polExpr is null ? string.Empty : BmrAstParser.LastSegment(polExpr.ToString()));
+                    if (role != StayMoveRole.Unknown)
+                        fact.KinematicsStatusFacts.Add(new FactKinematicsStatus("StayMove", [sid], [role], "BuildBlueprint"));
+                    break;
+                }
+                case "Status":
+                {
+                    if (!TryUInt(0, out var sid, "statusId") || sid == 0u)
+                        break;
+                    fact.AllReferencedUIntIds.Add(sid);
+                    if (TryUInt(2, out var rangeLen, "rangeLen") && rangeLen > 1u && rangeLen <= 32u)
+                    {
+                        for (uint off = 1u; off < rangeLen; off++)
+                            fact.AllReferencedUIntIds.Add(sid + off);
+                    }
+                    var polExpr = Arg(5, "polarity");
+                    var role = MapPolarityToStayMoveRole(polExpr is null ? string.Empty : BmrAstParser.LastSegment(polExpr.ToString()));
+                    if (role != StayMoveRole.Unknown)
+                        fact.KinematicsStatusFacts.Add(new FactKinematicsStatus("StayMove", [sid], [role], "BuildBlueprint"));
+                    break;
+                }
+                case "CombatHint":
+                {
+                    if (TryUInt(1, out var aid, "actionId") && aid != 0u)
+                        fact.AllReferencedUIntIds.Add(aid);
+                    if (TryUInt(2, out var sid, "statusId") && sid != 0u)
+                        fact.AllReferencedUIntIds.Add(sid);
+                    break;
+                }
+                case "Icon":
+                {
+                    if (TryUInt(0, out var iconId, "iconId") && iconId != 0u)
+                        fact.AllReferencedUIntIds.Add(iconId);
+                    var clearAid = TryUInt(4, out var ca, "clearActionId") ? ca : 0u;
+                    if (clearAid != 0u)
+                        fact.AllReferencedUIntIds.Add(clearAid);
+                    if (iconId != 0u && TryFlt(2, out var r, "radiusYalms") && r > 0f)
+                    {
+                        var isStack = TryBool(5, false, "isStack");
+                        fact.SpreadStackFacts.Add(new FactSpreadStack(isStack ? "StackWithIcon" : "SpreadFromIcon", clearAid, iconId, r, 0f, 0f, "BuildBlueprint"));
+                    }
+                    break;
+                }
+                case "Oid":
+                {
+                    if (!TryUInt(0, out var dataId, "dataId") || dataId == 0u)
+                        break;
+                    fact.AllReferencedUIntIds.Add(dataId);
+                    if (TryBool(2, false, "isBoss") && !fact.RegisteredOids.Contains(dataId))
+                        fact.RegisteredOids.Add(dataId);
+                    break;
+                }
+                case "MapEffect":
+                {
+                    if (TryUInt(1, out var state, "state") && state != 0u)
+                        fact.AllReferencedUIntIds.Add(state);
+                    break;
+                }
+                case "DirectorUpdate":
+                {
+                    if (TryUInt(0, out var updateId, "updateId") && updateId != 0u)
+                        fact.AllReferencedUIntIds.Add(updateId);
+                    if (TryUInt(1, out var param1, "param1") && param1 != 0u)
+                        fact.AllReferencedUIntIds.Add(param1);
+                    break;
+                }
+                case "SetArenaModifier":
+                {
+                    fact.Arena = fact.Arena with { IsDynamic = true, HasSetArenaBounds = true };
+                    break;
+                }
+            }
+        }
+    }
+
+    private static StayMoveRole MapPolarityToStayMoveRole(string polarityName) => polarityName switch
+    {
+        "Pyretic" => StayMoveRole.Pyretic,
+        "NoMovement" => StayMoveRole.NoMovement,
+        "Freezing" => StayMoveRole.Freezing,
+        _ => StayMoveRole.Unknown
+    };
 
     private static void ExtractComponentsFromNode(
         SyntaxNode node,

@@ -12,7 +12,7 @@ namespace AEAssist4.CombatReplay.Benchmarks;
 /// 场景 6（战斗内脱距自动回贴与时间轴阶段编排软漂移 → 动态 PONR 硬承诺）：
 /// <list type="bullet">
 ///   <item><description><b>S6A</b>：关闭 DutyFlow（<c>DutyFlow = false</c>）时 Boss 中途跳远 14y；验证近战脱距自动回贴消融（开启 OOR &lt; 20%，关闭 OOR &gt; 75%，0 受击）。</description></item>
-///   <item><description><b>S6B</b>：基于 <see cref="PhaseChoreographyPlanner"/> 与 <see cref="CombatValueField.WithSoftPrePosition"/> 驱动 <c>game8</c> vs <c>cn-pug</c> 双攻略 <c>p1</c> 编排：
+///   <item><description><b>S6B</b>：基于 <see cref="PhaseChoreographyPlanner"/> 与 <see cref="CombatValueField.WithSoftDriftZone"/> 驱动 <c>game8</c> vs <c>cn-pug</c> 双攻略 <c>p1</c> 编排：
 ///   D1 武士在早期软漂移窗（<c>t=2.0..5.8s</c>）保持 6.0y 近战环内（0 早期超距），黑魔滑步窗顺滑位移（0 打断），双方均在 <c>t=8.0s</c> 前落位到相反锚点且 0 受击。</description></item>
 /// </list>
 /// </summary>
@@ -386,7 +386,7 @@ internal static class ScenarioChoreographyAndApproachBenchmark
             if (choreo.Stage == ChoreographyStage.SoftDrift)
             {
                 sawSoftDrift = true;
-                combatValue = combatValue.WithSoftPrePosition(choreo.ResolvedAnchorXZ, choreo.ToleranceYalms, choreo.EffectiveSoftWeight);
+                combatValue = combatValue.WithSoftDriftZone(4u, choreo.ResolvedAnchorXZ, choreo.ToleranceYalms, choreo.EffectiveSoftWeight);
             }
             else if (choreo.Stage == ChoreographyStage.HardCommit)
             {
@@ -509,7 +509,7 @@ internal static class ScenarioChoreographyAndApproachBenchmark
 
             if (choreo.Stage == ChoreographyStage.SoftDrift)
             {
-                combatValue = combatValue.WithSoftPrePosition(choreo.ResolvedAnchorXZ, choreo.ToleranceYalms, choreo.EffectiveSoftWeight);
+                combatValue = combatValue.WithSoftDriftZone(4u, choreo.ResolvedAnchorXZ, choreo.ToleranceYalms, choreo.EffectiveSoftWeight);
             }
             else if (choreo.Stage == ChoreographyStage.HardCommit)
             {

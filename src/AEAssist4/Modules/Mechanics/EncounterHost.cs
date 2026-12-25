@@ -145,6 +145,7 @@ public sealed class EncounterHost : IDisposable
     public EncounterDebugInfo GetDebugInfo()
     {
         var hasScript = _activeScriptResult?.Script is not null;
+        var ecsScript = _activeScriptResult?.Script as IEcsEncounterScript;
         var state = (EncounterScriptState)Volatile.Read(ref _lastScriptState);
         if (Volatile.Read(ref _prewarmingTerritoryId) != 0u && !hasScript)
             state = EncounterScriptState.Prewarming;
@@ -158,8 +159,8 @@ public sealed class EncounterHost : IDisposable
             CatalogLoaded: _catalogInitialized,
             LoadedDutyCount: _catalog.Count,
             ActiveStageId: GetActiveEncounterModule()?.CurrentPhaseId ?? string.Empty,
-            DeclarativeRuleCount: 0,
-            ActiveEffectCount: 0,
+            DeclarativeRuleCount: ecsScript?.Blueprint.TriggerRules.Count ?? 0,
+            ActiveEffectCount: ecsScript?.MechWorld.Hazards.Count ?? 0,
             ActiveStrategyId: _activeStrategyId,
             HasScript: hasScript,
             ScriptState: state,
@@ -234,7 +235,7 @@ public sealed class EncounterHost : IDisposable
 
     /// <summary>
     /// Updates the active duty binding, resets atomically on zone change / RuntimeSessionId change,
-    /// and executes the active declarative engine or custom script into <paramref name="sink"/>.
+    /// and executes the active C# encounter script into <paramref name="sink"/>.
     /// </summary>
     public bool EvaluateFrame(
         in CombatFrame frame,
@@ -335,14 +336,6 @@ public sealed class EncounterHost : IDisposable
         FlushPendingCompileLog();
         return IsCustomScriptActive;
     }
-
-    /// <summary>
-    /// 兼容保留的延迟队列危险查询（声明式 JSON 引擎已移除，固定返回 0）。
-    /// </summary>
-    public int CollectDeferredSequenceHazards(
-        double nowSec,
-        double lookaheadSec,
-        Span<HazardPrimitive> destination) => 0;
 
     /// <summary>Resets per-run state atomically on wipe or combat end (without unloading duty assets).</summary>
     public void ResetRun() => ResetRun(preserveStage: false);

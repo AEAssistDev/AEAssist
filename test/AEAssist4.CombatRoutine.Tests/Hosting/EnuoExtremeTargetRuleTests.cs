@@ -29,7 +29,7 @@ public sealed class EnuoExtremeTargetRuleTests
     [Fact]
     public void OutsideTerritoryOrWrongContent_DoesNotIntervene()
     {
-        var rule = new EnuoExtremeTargetRule();
+        var rule = BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme();
         Assert.Equal([TerritoryId], rule.TerritoryIds);
 
         var boss = Hostile(BossId, BossDataId, BossNameId, new Vector3(100, 0, 100));
@@ -52,7 +52,7 @@ public sealed class EnuoExtremeTargetRuleTests
     [Fact]
     public void AllEightDuelPairs_MatchOneToOneAndExcludeAllOtherTargets()
     {
-        var rule = new EnuoExtremeTargetRule();
+        var rule = BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme();
         var boss = Hostile(BossId, BossDataId, BossNameId, new Vector3(100, 0, 100));
         var adds = new EntitySnapshot[8];
         var addStatuses = new List<StatusSnapshot>(9);
@@ -96,7 +96,7 @@ public sealed class EnuoExtremeTargetRuleTests
         var selector = new TargetSelectorService(
             EnabledConfiguration(),
             CreateRecordingTargetApi(selectedIds),
-            [new EnuoExtremeTargetRule()]);
+            [BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme()]);
 
         // 模拟 P2 时间轴 focus 仍挂在虚无巨影 19911 上，且策略为 LazyTurret。
         selector.SetTimelineSchedule(new TimelineSchedule(
@@ -141,7 +141,7 @@ public sealed class EnuoExtremeTargetRuleTests
         var selector = new TargetSelectorService(
             EnabledConfiguration(),
             CreateRecordingTargetApi(selectedIds),
-            [new EnuoExtremeTargetRule()]);
+            [BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme()]);
 
         var boss = Hostile(BossId, BossDataId, BossNameId, new Vector3(100, 0, 100), hitbox: 12.5f);
         var myAdd = Hostile(3001, AtkAddDataId, AddNameId, new Vector3(115, 0, 100), hitbox: 5f);
@@ -188,7 +188,7 @@ public sealed class EnuoExtremeTargetRuleTests
         var selector = new TargetSelectorService(
             EnabledConfiguration(),
             CreateRecordingTargetApi(selectedIds),
-            [new EnuoExtremeTargetRule()]);
+            [BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme()]);
 
         var boss = Hostile(BossId, BossDataId, BossNameId, new Vector3(100, 0, 100), hitbox: 12.5f);
         var beacon = Hostile(4001, BeaconDataId, 14754, new Vector3(120, 0, 100), hitbox: 2f);
@@ -218,7 +218,7 @@ public sealed class EnuoExtremeTargetRuleTests
         var selector = new TargetSelectorService(
             EnabledConfiguration(),
             CreateRecordingTargetApi(selectedIds),
-            [new EnuoExtremeTargetRule()]);
+            [BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme()]);
 
         var boss = Hostile(BossId, BossDataId, BossNameId, new Vector3(100, 0, 100), hitbox: 12.5f);
         var beacon = Hostile(4001, BeaconDataId, 14754, new Vector3(113, 0, 100), hitbox: 5f);
@@ -253,7 +253,7 @@ public sealed class EnuoExtremeTargetRuleTests
         var selector = new TargetSelectorService(
             EnabledConfiguration(),
             CreateRecordingTargetApi(selectedIds),
-            [new EnuoExtremeTargetRule()]);
+            [BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme()]);
 
         var boss = Hostile(BossId, BossDataId, BossNameId, new Vector3(100, 0, 100), hitbox: 12.5f);
         var untargetableAdd = Hostile(3001, AtkAddDataId, AddNameId, new Vector3(115, 0, 100), hitbox: 5f) with { IsTargetable = false };
@@ -294,7 +294,7 @@ public sealed class EnuoExtremeTargetRuleTests
         var selector = new TargetSelectorService(
             EnabledConfiguration(),
             CreateRecordingTargetApi(selectedIds),
-            [new EnuoExtremeTargetRule()],
+            [BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme()],
             priorityTargetSource: sink);
 
         // 死斗中：锁定自己小怪 3001（忽略高优先级列表里的 3002 和 19911）。
@@ -346,6 +346,17 @@ public sealed class EnuoExtremeTargetRuleTests
                 Priority = TargetSelectorPriority.Nearest,
             }
         };
+
+    [Fact]
+    public void PairedAddAtOneHp_DoesNotReturnExclusiveLock()
+    {
+        var rule = BuiltInDutyTargetRuleCatalog.CreateEnuoExtreme();
+        var oneHpAdd = Hostile(3001, AtkAddDataId, AddNameId, new Vector3(110, 0, 100)) with { CurrentHp = 1 };
+        StatusSnapshot[] statuses = [new(PlayerId, 5357, null, 0, null), new(oneHpAdd.ObjectId, 5365, null, 0, null)];
+        var frame = BuildFrame(1000, 1000, TerritoryId, ContentId, new Vector3(100, 0, 100), null, [oneHpAdd], statuses);
+
+        Assert.Null(rule.GetExclusiveTarget(in frame));
+    }
 
     private static IMemApiTarget CreateRecordingTargetApi(List<ulong> selectedIds) =>
         DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name switch

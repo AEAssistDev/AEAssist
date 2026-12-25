@@ -100,7 +100,7 @@ internal static class BlackMageOgcdRules
         }
 
         var mob = ctx.Frame.WorldHints.CasterMobility;
-        if (!mob.IsAvailable || !mob.IsLeyLinesCenterSafe || !mob.IsBetweenTheLinesPathSafe)
+        if (!mob.IsAvailable || !mob.IsStationAnchorCenterSafe || !mob.IsStationReturnPathSafe)
             return ResolverResult.NoDecision;
 
         var selfUnsafe = FrameQuery.IsPositionUnsafe(ctx.Frame);
@@ -208,7 +208,7 @@ internal static class BlackMageOgcdRules
             return ResolverResult.NoDecision;
         }
 
-        var oldLlUnusable = !mob.CanStayInLeyLines && (!mob.IsLeyLinesCenterSafe || !mob.IsBetweenTheLinesPathSafe);
+        var oldLlUnusable = !mob.CanStayInStationAnchor && (!mob.IsStationAnchorCenterSafe || !mob.IsStationReturnPathSafe);
         var oldLlShortDwell = mob.ExpectedSafeDwellAtTargetMs != 0 && mob.ExpectedSafeDwellAtTargetMs < MinBtlSafeDwellMs;
         var currentSignificantlySafer = mob.ExpectedSafeDwellAtCurrentMs >= MinRetraceSafeDwellMs
             && mob.ExpectedSafeDwellAtTargetMs != 0
@@ -235,8 +235,8 @@ internal static class BlackMageOgcdRules
                 return ResolverResult.NoDecision;
             if (lease.RetraceMode != BlmRetraceMode.PreferMove
                 && mob.HasStochasticPrior
-                && mob.StochasticLeyLinesDwellProb > 0f
-                && mob.StochasticLeyLinesDwellProb < 0.35f
+                && mob.StochasticStationDwellProb > 0f
+                && mob.StochasticStationDwellProb < 0.35f
                 && ctx.LeyLinesRemainingMs > 8_000L)
             {
                 return ResolverResult.NoDecision;
@@ -253,7 +253,7 @@ internal static class BlackMageOgcdRules
         var confirmMs = oldLlUnusable && mob.ExpectedSafeDwellAtCurrentMs >= MinRetraceSafeDwellMs
             ? Math.Min(RetraceFastConfirmMs, (long)Math.Round(tune.RetraceDisplacedConfirmMs))
             : (long)Math.Round(tune.RetraceDisplacedConfirmMs);
-        var displacedMs = Math.Max((long)mob.LeyLinesDisplacedDurationMs, lease.LeyLinesDisplacedDurationMs);
+        var displacedMs = Math.Max((long)mob.StationDisplacedDurationMs, lease.LeyLinesDisplacedDurationMs);
         if (!lease.RetraceRequested
             && lease.RetraceMode != BlmRetraceMode.PreferMove
             && displacedMs < confirmMs)
@@ -637,7 +637,7 @@ internal static class BlackMageOgcdRules
         var mob = ctx.Frame.WorldHints.CasterMobility;
         if (!bypassStochasticGate && mob.IsAvailable)
         {
-            if (mob.HasStochasticPrior && mob.StochasticLeyLinesDwellProb < (float)tune.LeyLinesMinDwellProb)
+            if (mob.HasStochasticPrior && mob.StochasticStationDwellProb < (float)tune.LeyLinesMinDwellProb)
                 return ResolverResult.NoDecision;
 
             var strongBurstTail = ctx.InHighBuff && ctx.RaidBuffLeftMs is > 0 and <= 12_000;

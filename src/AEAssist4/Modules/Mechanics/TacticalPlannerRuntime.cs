@@ -311,8 +311,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
                 configuredExtra,
                 objective.IsTurretMode,
                 objective.IsCasting,
-                perception.HasLeyLinesCenter,
-                perception.LeyLinesCenterXZ,
+                perception.HasActiveStationAnchor,
                 objective.TargetInAttackRing);
         }
 

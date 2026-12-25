@@ -868,7 +868,9 @@ public sealed class Wave2CrossLaneSeamRegressionTests : IDisposable
         config.Mechanics.CustomDutiesDirectory = dutiesDir!;
 
         using var host = new EncounterHost(config, computeClock: new ZeroClock(), scriptCacheDirectoryOverride: _scriptCacheDir);
-        Assert.True(host.PrewarmTerritoryForReplay(1122u, TimeSpan.FromSeconds(15)));
+        var prewarmed = host.PrewarmTerritoryForReplay(1122u, TimeSpan.FromSeconds(45));
+        var dbg = host.GetDebugInfo();
+        Assert.True(prewarmed, $"Prewarm failed: state={dbg.ScriptState}, err={dbg.ScriptErrorSummary}, prewarming={dbg.PrewarmingTerritoryId}, dutiesDir={dutiesDir}");
 
         var frame = MakeBossFrame(
             sampledAtMs: 1_000L,

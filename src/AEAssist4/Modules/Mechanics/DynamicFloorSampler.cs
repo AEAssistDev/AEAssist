@@ -36,9 +36,12 @@ public sealed class DynamicFloorSampler
     public const float UnboundedReanchorDistYalms = 12.0f;
 
     private const float ArenaReanchorDeltaYalms = 1.0f;
-    private const float BarrierElevationDiffYalms = 0.75f;
     private const int MapEffectRingCapacity = 16;
     private const int UnboundedResampleBorderCells = 2;
+    private const byte BarrierPosXQueuedBit = 1 << 0;
+    private const byte BarrierPosZQueuedBit = 1 << 1;
+    private const byte BarrierPosXCheckedBit = 1 << 2;
+    private const byte BarrierPosZCheckedBit = 1 << 3;
 
     private readonly IMemApiCollision? _collision;
     private readonly DynamicFloorGrid _grid;
@@ -46,12 +49,15 @@ public sealed class DynamicFloorSampler
 
     private readonly ushort[] _probeQueue = new ushort[DynamicFloorGrid.CellCount];
     private readonly byte[] _probeQueued = new byte[DynamicFloorGrid.CellCount];
+    private readonly ushort[] _barrierQueue = new ushort[DynamicFloorGrid.CellCount * 2];
+    private readonly byte[] _barrierEdgeState = new byte[DynamicFloorGrid.CellCount];
     private readonly DynamicFloorCellState[] _diffBeforeCells = new DynamicFloorCellState[DynamicFloorGrid.CellCount];
     private readonly TerrainMapEffectEntry[] _recentMapEffects = new TerrainMapEffectEntry[MapEffectRingCapacity];
-    private readonly float[] _recentMapEffectTimes = new float[MapEffectRingCapacity];
 
     private int _probeQueueHead;
     private int _probeQueueCount;
+    private int _barrierQueueHead;
+    private int _barrierQueueCount;
     private int _recentMapEffectCount;
     private int _recentMapEffectWriteIdx;
 
@@ -61,12 +67,15 @@ public sealed class DynamicFloorSampler
     private Vector2 _lastBoundedCenterXZ;
 
     private bool _delayedVerifyPending;
+    private float _delayedVerifyScheduledAtSec;
     private float _delayedVerifyAtSec;
     private bool _waveInProgress;
     private bool _emitDiffOnWaveComplete;
     private bool _diffSnapshotArmed;
-    private Vector2 _diffAnchorOriginMinXZ;
     private bool _hadUnboundedFrontierShift;
+    private bool _unboundedSeedPending;
+    private bool _unboundedSeedTried3x3;
+    private Vector2 _unboundedSeedCenterXZ;
 
     private DynamicFloorFrameStats _lastFrameStats;
 
@@ -91,9 +100,9 @@ public sealed class DynamicFloorSampler
     public void Reset()
     {
         ClearProbeQueue();
+        ClearBarrierQueueAndState();
         Array.Clear(_diffBeforeCells);
         Array.Clear(_recentMapEffects);
-        Array.Clear(_recentMapEffectTimes);
         _recentMapEffectCount = 0;
         _recentMapEffectWriteIdx = 0;
         _hasReferenceY = false;
@@ -101,12 +110,15 @@ public sealed class DynamicFloorSampler
         _anchoredToBoundedArena = false;
         _lastBoundedCenterXZ = Vector2.Zero;
         _delayedVerifyPending = false;
+        _delayedVerifyScheduledAtSec = 0f;
         _delayedVerifyAtSec = 0f;
         _waveInProgress = false;
         _emitDiffOnWaveComplete = false;
         _diffSnapshotArmed = false;
-        _diffAnchorOriginMinXZ = Vector2.Zero;
         _hadUnboundedFrontierShift = false;
+        _unboundedSeedPending = false;
+        _unboundedSeedTried3x3 = false;
+        _unboundedSeedCenterXZ = Vector2.Zero;
         _lastFrameStats = default;
         _grid.Reset();
     }
@@ -149,6 +161,7 @@ public sealed class DynamicFloorSampler
 
         var playerXZ = new Vector2(playerPos3D.X, playerPos3D.Z);
         var startedNewWave = false;
+        var forceConnectivityRecompute = false;
 
         // 锚定策略：有限场地固定锚定场地中心；无界场地以玩家为中心滚动并保留重叠区。
         if (!arena.IsUnbounded)
@@ -160,9 +173,13 @@ public sealed class DynamicFloorSampler
             {
                 _grid.SetAnchorCenteredAt(arena.Center, _referenceY, preserveOverlap: false);
                 ClearProbeQueue();
+                ClearBarrierQueueAndState();
                 _diffSnapshotArmed = false;
                 _emitDiffOnWaveComplete = false;
                 _delayedVerifyPending = false;
+                _delayedVerifyScheduledAtSec = 0f;
+                _unboundedSeedPending = false;
+                _unboundedSeedTried3x3 = false;
                 _recentMapEffectCount = 0;
                 _recentMapEffectWriteIdx = 0;
                 _anchoredToBoundedArena = true;
@@ -177,9 +194,11 @@ public sealed class DynamicFloorSampler
             {
                 _grid.SetAnchorCenteredAt(playerXZ, _referenceY, preserveOverlap: false);
                 ClearProbeQueue();
+                ClearBarrierQueueAndState();
                 _diffSnapshotArmed = false;
                 _emitDiffOnWaveComplete = false;
                 _delayedVerifyPending = false;
+                _delayedVerifyScheduledAtSec = 0f;
                 _recentMapEffectCount = 0;
                 _recentMapEffectWriteIdx = 0;
                 _anchoredToBoundedArena = false;
@@ -189,32 +208,48 @@ public sealed class DynamicFloorSampler
             }
             else if (Vector2.Distance(playerXZ, _grid.CenterXZ) > UnboundedReanchorDistYalms)
             {
+                var prevOrigin = _grid.AnchorOriginMinXZ;
                 _grid.SetAnchorCenteredAt(playerXZ, _referenceY, preserveOverlap: true);
+                var nextOrigin = _grid.AnchorOriginMinXZ;
+                var shiftX = (int)MathF.Round((nextOrigin.X - prevOrigin.X) / DynamicFloorGrid.CellSizeYalms);
+                var shiftZ = (int)MathF.Round((nextOrigin.Y - prevOrigin.Y) / DynamicFloorGrid.CellSizeYalms);
+                ShiftBarrierEdgeState(shiftX, shiftZ);
                 ClearProbeQueue();
-                // 锚点平移后旧基线索引已错位，放弃本次差分比对。
+                // 锚点平移后旧基线索引已错位，放弃本次差分比对，并强制重算平移后的连通性。
                 _diffSnapshotArmed = false;
                 _emitDiffOnWaveComplete = false;
                 EnqueueUnboundedFrontierCells(playerXZ);
                 _hadUnboundedFrontierShift = true;
-                startedNewWave = _probeQueueCount > 0;
+                forceConnectivityRecompute = true;
+                startedNewWave = _probeQueueCount > 0 || _barrierQueueCount > 0;
             }
         }
 
         // 检测本帧 MapEffect / LegacyMapEffect 地形变化事件。
-        var hasMapEffect = CollectMapEffects(frame.Events.Events.Span, nowSec);
+        var hasMapEffect = CollectMapEffects(frame.Events.Events.Span);
         if (hasMapEffect)
         {
             ArmDiffSnapshotIfNeeded();
+            ResetBarrierCheckedFlags();
             EnqueueResampleWave(in arena, playerXZ);
             _delayedVerifyPending = true;
+            _delayedVerifyScheduledAtSec = nowSec;
             _delayedVerifyAtSec = nowSec + DelayedMapEffectVerifySec;
             _emitDiffOnWaveComplete = true;
             startedNewWave = _probeQueueCount > 0;
         }
         else if (stageChanged)
         {
+            ResetBarrierCheckedFlags();
             EnqueueResampleWave(in arena, playerXZ);
             startedNewWave = startedNewWave || _probeQueueCount > 0;
+        }
+
+        // 预约二次校验波次防时钟回退（回放/测试复位导致 nowSec 倒流时重排相对延迟）。
+        if (_delayedVerifyPending && float.IsFinite(nowSec) && nowSec < _delayedVerifyScheduledAtSec)
+        {
+            _delayedVerifyScheduledAtSec = nowSec;
+            _delayedVerifyAtSec = nowSec + DelayedMapEffectVerifySec;
         }
 
         // 预约二次校验波次到期（兼容动画延迟开关碰撞体）。
@@ -222,6 +257,7 @@ public sealed class DynamicFloorSampler
         {
             _delayedVerifyPending = false;
             ArmDiffSnapshotIfNeeded();
+            ResetBarrierCheckedFlags();
             EnqueueResampleWave(in arena, playerXZ);
             _emitDiffOnWaveComplete = true;
             startedNewWave = startedNewWave || _probeQueueCount > 0;
@@ -230,12 +266,17 @@ public sealed class DynamicFloorSampler
         if (startedNewWave)
             _waveInProgress = true;
 
-        // 稳态零开销：无待探测格时直接返回 0 射线。
-        if (_probeQueueCount == 0)
+        // 稳态零开销：无待探测格与空气墙边时直接返回 0 射线（平移帧仍强制重算连通性）。
+        if (_probeQueueCount == 0 && _barrierQueueCount == 0)
+        {
+            if (forceConnectivityRecompute)
+                _grid.RecomputeConnectivity(playerXZ, arena.IsUnbounded);
             return;
+        }
 
         var raysIssued = 0;
         var cellsUpdated = 0;
+        var barriersUpdated = 0;
         var startUs = _computeClock?.ElapsedMicroseconds ?? 0L;
         var isUnbounded = arena.IsUnbounded;
 
@@ -263,15 +304,72 @@ public sealed class DynamicFloorSampler
 
             if (hasFloor)
             {
+                _unboundedSeedPending = false;
                 if (isUnbounded)
                     EnqueueUnknownNeighbors4(gx, gz);
 
-                ProbeBarrierNeighborsIfStepped(gx, gz, cellCenter, nextY, ref raysIssued, startUs);
+                EnqueueBarrierNeighbors(gx, gz);
+            }
+            else if (_probeQueueCount == 0 && isUnbounded && _unboundedSeedPending && !_unboundedSeedTried3x3 && _grid.WalkableCellCount == 0)
+            {
+                // 初始十字 5 格全未命中时扩大 3×3 种子重试，避免因站在缝隙/边缘把整图锁死。
+                _unboundedSeedTried3x3 = true;
+                EnqueueUnboundedSeed3x3(_unboundedSeedCenterXZ);
             }
         }
 
-        var waveFinished = _probeQueueCount == 0;
-        if (cellsUpdated > 0 || (waveFinished && _waveInProgress))
+        // 若地板探测已全部完成且本帧尚有预算，继续探测待检空气墙边（涵盖台阶与平地）。
+        while (_probeQueueCount == 0 && _barrierQueueCount > 0 && raysIssued < DefaultMaxRaysPerFrame)
+        {
+            if (_computeClock is not null && raysIssued > 0 && (_computeClock.ElapsedMicroseconds - startUs) >= MaxFrameBudgetUs)
+                break;
+
+            var packed = DequeueBarrierEdge();
+            var idx = packed >> 1;
+            var isPosZ = (packed & 1) != 0;
+            var gx = idx % DynamicFloorGrid.GridSide;
+            var gz = idx / DynamicFloorGrid.GridSide;
+            var nx = isPosZ ? gx : gx + 1;
+            var nz = isPosZ ? gz + 1 : gz;
+            if ((uint)nx >= DynamicFloorGrid.GridSide || (uint)nz >= DynamicFloorGrid.GridSide)
+                continue;
+
+            var checkBit = isPosZ ? BarrierPosZCheckedBit : BarrierPosXCheckedBit;
+            _barrierEdgeState[idx] |= checkBit;
+
+            if (_grid.GetCellState(gx, gz) != DynamicFloorCellState.Walkable
+                || _grid.GetCellState(nx, nz) != DynamicFloorCellState.Walkable)
+            {
+                continue;
+            }
+
+            var cellY = _grid.GetFloorY(gx, gz);
+            var neighborY = _grid.GetFloorY(nx, nz);
+            // 始终以相邻两格中较高地面为基准加腰高发射水平射线，避开台阶踢脚板/斜坡立面误判为墙。
+            var refY = MathF.Max(cellY, neighborY);
+            var wallMask = isPosZ ? FloorWallMask.PosZ : FloorWallMask.PosX;
+            var wasBlocked = (_grid.WallMasks[idx] & wallMask) != 0;
+
+            raysIssued++;
+            var blocked = _collision.TryProbeHorizontalBarrier(
+                _grid.GetCellCenter(gx, gz),
+                _grid.GetCellCenter(nx, nz),
+                refY,
+                out _);
+            _grid.SetBarrierBetween(gx, gz, nx, nz, blocked);
+            if (blocked != wasBlocked)
+                barriersUpdated++;
+        }
+
+        // 若本帧末尾地板队列已空但初始无界 5 格全未命中，扩大 3×3 种子重试（不提前结束波次）。
+        if (_probeQueueCount == 0 && isUnbounded && _unboundedSeedPending && !_unboundedSeedTried3x3 && _grid.WalkableCellCount == 0)
+        {
+            _unboundedSeedTried3x3 = true;
+            EnqueueUnboundedSeed3x3(_unboundedSeedCenterXZ);
+        }
+
+        var waveFinished = _probeQueueCount == 0 && _barrierQueueCount == 0;
+        if (cellsUpdated > 0 || barriersUpdated > 0 || forceConnectivityRecompute || (waveFinished && _waveInProgress))
             _grid.RecomputeConnectivity(playerXZ, isUnbounded);
 
         var diffEmitted = false;
@@ -287,7 +385,7 @@ public sealed class DynamicFloorSampler
             if (_emitDiffOnWaveComplete)
             {
                 _emitDiffOnWaveComplete = false;
-                if (_diffSnapshotArmed && _grid.AnchorOriginMinXZ == _diffAnchorOriginMinXZ)
+                if (_diffSnapshotArmed)
                 {
                     diffEmitted = ComputeAndEmitDiff(
                         dutyKey,
@@ -309,7 +407,7 @@ public sealed class DynamicFloorSampler
                 }
             }
         }
-        else if (_hadUnboundedFrontierShift && cellsUpdated > 0)
+        else if (_hadUnboundedFrontierShift && (cellsUpdated > 0 || barriersUpdated > 0))
         {
             // 平移过程中保持及时更新连通性。
             _grid.HasCompletedInitialScan = true;
@@ -323,49 +421,101 @@ public sealed class DynamicFloorSampler
             RestoredCells: restoredCells);
     }
 
-    private void ProbeBarrierNeighborsIfStepped(int gx, int gz, Vector2 cellCenter, float cellY, ref int totalRaysSoFar, long startUs)
+    private void EnqueueBarrierNeighbors(int gx, int gz)
     {
-        if (_collision is null)
-            return;
-
-        ProbeSingleBarrierNeighbor(gx, gz, gx + 1, gz, cellCenter, cellY, ref totalRaysSoFar, startUs);
-        ProbeSingleBarrierNeighbor(gx, gz, gx - 1, gz, cellCenter, cellY, ref totalRaysSoFar, startUs);
-        ProbeSingleBarrierNeighbor(gx, gz, gx, gz + 1, cellCenter, cellY, ref totalRaysSoFar, startUs);
-        ProbeSingleBarrierNeighbor(gx, gz, gx, gz - 1, cellCenter, cellY, ref totalRaysSoFar, startUs);
+        if (gx + 1 < DynamicFloorGrid.GridSide && _grid.GetCellState(gx + 1, gz) == DynamicFloorCellState.Walkable)
+            EnqueueBarrierEdge(gx, gz, isPosZ: false);
+        if (gx - 1 >= 0 && _grid.GetCellState(gx - 1, gz) == DynamicFloorCellState.Walkable)
+            EnqueueBarrierEdge(gx - 1, gz, isPosZ: false);
+        if (gz + 1 < DynamicFloorGrid.GridSide && _grid.GetCellState(gx, gz + 1) == DynamicFloorCellState.Walkable)
+            EnqueueBarrierEdge(gx, gz, isPosZ: true);
+        if (gz - 1 >= 0 && _grid.GetCellState(gx, gz - 1) == DynamicFloorCellState.Walkable)
+            EnqueueBarrierEdge(gx, gz - 1, isPosZ: true);
     }
 
-    private void ProbeSingleBarrierNeighbor(
-        int gx,
-        int gz,
-        int nx,
-        int nz,
-        Vector2 cellCenter,
-        float cellY,
-        ref int totalRaysSoFar,
-        long startUs)
+    private void EnqueueBarrierEdge(int gx, int gz, bool isPosZ)
     {
-        if ((uint)nx >= DynamicFloorGrid.GridSide || (uint)nz >= DynamicFloorGrid.GridSide)
+        if ((uint)gx >= DynamicFloorGrid.GridSide || (uint)gz >= DynamicFloorGrid.GridSide)
             return;
 
-        if (_grid.GetCellState(nx, nz) != DynamicFloorCellState.Walkable)
+        var idx = (gz * DynamicFloorGrid.GridSide) + gx;
+        var queuedBit = isPosZ ? BarrierPosZQueuedBit : BarrierPosXQueuedBit;
+        var checkedBit = isPosZ ? BarrierPosZCheckedBit : BarrierPosXCheckedBit;
+        var state = _barrierEdgeState[idx];
+        if ((state & (queuedBit | checkedBit)) != 0 || _barrierQueueCount >= _barrierQueue.Length)
             return;
 
-        var neighborY = _grid.GetFloorY(nx, nz);
-        if (MathF.Abs(cellY - neighborY) <= BarrierElevationDiffYalms)
-            return;
-
-        if (totalRaysSoFar >= DefaultMaxRaysPerFrame)
-            return;
-        if (_computeClock is not null && (_computeClock.ElapsedMicroseconds - startUs) >= MaxFrameBudgetUs)
-            return;
-
-        totalRaysSoFar++;
-        var neighborCenter = _grid.GetCellCenter(nx, nz);
-        var blocked = _collision!.TryProbeHorizontalBarrier(cellCenter, neighborCenter, MathF.Min(cellY, neighborY), out _);
-        _grid.SetBarrierBetween(gx, gz, nx, nz, blocked);
+        _barrierEdgeState[idx] = (byte)(state | queuedBit);
+        var tail = (_barrierQueueHead + _barrierQueueCount) % _barrierQueue.Length;
+        _barrierQueue[tail] = (ushort)((idx << 1) | (isPosZ ? 1 : 0));
+        _barrierQueueCount++;
     }
 
-    private bool CollectMapEffects(ReadOnlySpan<CombatEvent> events, float nowSec)
+    private ushort DequeueBarrierEdge()
+    {
+        var packed = _barrierQueue[_barrierQueueHead];
+        _barrierQueueHead = (_barrierQueueHead + 1) % _barrierQueue.Length;
+        _barrierQueueCount--;
+        var idx = packed >> 1;
+        var isPosZ = (packed & 1) != 0;
+        var queuedBit = isPosZ ? BarrierPosZQueuedBit : BarrierPosXQueuedBit;
+        _barrierEdgeState[idx] = (byte)(_barrierEdgeState[idx] & ~queuedBit);
+        return packed;
+    }
+
+    private void ResetBarrierCheckedFlags()
+    {
+        const byte keepMask = BarrierPosXQueuedBit | BarrierPosZQueuedBit;
+        for (var i = 0; i < _barrierEdgeState.Length; i++)
+            _barrierEdgeState[i] = (byte)(_barrierEdgeState[i] & keepMask);
+    }
+
+    private void ClearBarrierQueueAndState()
+    {
+        _barrierQueueHead = 0;
+        _barrierQueueCount = 0;
+        Array.Clear(_barrierEdgeState);
+    }
+
+    private void ShiftBarrierEdgeState(int shiftX, int shiftZ)
+    {
+        if (shiftX == 0 && shiftZ == 0)
+            return;
+
+        if (Math.Abs(shiftX) >= DynamicFloorGrid.GridSide || Math.Abs(shiftZ) >= DynamicFloorGrid.GridSide)
+        {
+            ClearBarrierQueueAndState();
+            return;
+        }
+
+        _barrierQueueHead = 0;
+        _barrierQueueCount = 0;
+        const byte checkedMask = BarrierPosXCheckedBit | BarrierPosZCheckedBit;
+        var startZ = shiftZ >= 0 ? 0 : DynamicFloorGrid.GridSide - 1;
+        var endZ = shiftZ >= 0 ? DynamicFloorGrid.GridSide : -1;
+        var stepZ = shiftZ >= 0 ? 1 : -1;
+        var startX = shiftX >= 0 ? 0 : DynamicFloorGrid.GridSide - 1;
+        var endX = shiftX >= 0 ? DynamicFloorGrid.GridSide : -1;
+        var stepX = shiftX >= 0 ? 1 : -1;
+
+        for (var gz = startZ; gz != endZ; gz += stepZ)
+        {
+            var srcZ = gz + shiftZ;
+            var dstRow = gz * DynamicFloorGrid.GridSide;
+            var srcRow = srcZ * DynamicFloorGrid.GridSide;
+            for (var gx = startX; gx != endX; gx += stepX)
+            {
+                var srcX = gx + shiftX;
+                var dstIdx = dstRow + gx;
+                if ((uint)srcZ < DynamicFloorGrid.GridSide && (uint)srcX < DynamicFloorGrid.GridSide)
+                    _barrierEdgeState[dstIdx] = (byte)(_barrierEdgeState[srcRow + srcX] & checkedMask);
+                else
+                    _barrierEdgeState[dstIdx] = 0;
+            }
+        }
+    }
+
+    private bool CollectMapEffects(ReadOnlySpan<CombatEvent> events)
     {
         var any = false;
         for (var i = 0; i < events.Length; i++)
@@ -384,13 +534,13 @@ public sealed class DynamicFloorSampler
             }
             else
             {
-                var s1 = (ushort)(ev.ActionId & 0xFFFFu);
-                var s2 = (ushort)((ev.ActionId >> 16) & 0xFFFFu);
-                entry = new TerrainMapEffectEntry(ev.ActionId & 0xFFu, ev.AuxiliaryValue, s1, s2);
+                // 对齐 MemApiCombatEventCapture.TryDecodeLegacyMapEffect: actionId = sequence | (param << 8)。
+                var sequence = (ushort)(ev.ActionId & 0xFFu);
+                var param = (ushort)((ev.ActionId >> 8) & 0xFFu);
+                entry = new TerrainMapEffectEntry(sequence, ev.AuxiliaryValue, sequence, param);
             }
 
             _recentMapEffects[_recentMapEffectWriteIdx] = entry;
-            _recentMapEffectTimes[_recentMapEffectWriteIdx] = nowSec;
             _recentMapEffectWriteIdx = (_recentMapEffectWriteIdx + 1) % MapEffectRingCapacity;
             if (_recentMapEffectCount < MapEffectRingCapacity)
                 _recentMapEffectCount++;
@@ -409,7 +559,6 @@ public sealed class DynamicFloorSampler
     private void SnapshotBeforeCells()
     {
         _grid.RawCells.CopyTo(_diffBeforeCells);
-        _diffAnchorOriginMinXZ = _grid.AnchorOriginMinXZ;
         _diffSnapshotArmed = true;
     }
 
@@ -572,8 +721,31 @@ public sealed class DynamicFloorSampler
         if (!_grid.TryWorldToCell(playerXZ, out var gx, out var gz))
             return;
 
+        _unboundedSeedPending = true;
+        _unboundedSeedTried3x3 = false;
+        _unboundedSeedCenterXZ = playerXZ;
         EnqueueCell(gx, gz);
         EnqueueUnknownNeighbors4(gx, gz);
+    }
+
+    private void EnqueueUnboundedSeed3x3(Vector2 playerXZ)
+    {
+        if (!_grid.TryWorldToCell(playerXZ, out var gx, out var gz))
+            return;
+
+        for (var dz = -1; dz <= 1; dz++)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                var nx = gx + dx;
+                var nz = gz + dz;
+                if ((uint)nx < DynamicFloorGrid.GridSide && (uint)nz < DynamicFloorGrid.GridSide
+                    && _grid.GetCellState(nx, nz) == DynamicFloorCellState.Unknown)
+                {
+                    EnqueueCell(nx, nz);
+                }
+            }
+        }
     }
 
     private void EnqueueUnboundedFrontierCells(Vector2 playerXZ)
