@@ -17,7 +17,7 @@
 - `BossModRebornIpc`（`BossModFrameHints`、`BossModStatusSnapshot`）/ `MovementActionCatalog` — 副本非 PvP 帧经 `ICallGateSubscriber` 读 `BossMod.Movement.IsMoving`、`Hints`（位掩码/伤害兜底/禁区/安全冲刺按需校验）/`Timeline`/`HasActiveModule`。
 - `IncomingDamageForecastTracker` / `DefensiveMitigationTable` — 从 `ActionEffect` 伤害读数按动作记录无减伤基线，再按当前减伤与 `PlayerSnapshot.ShieldPercent` 折算存活预测，随 `MitigationRequest.Forecast` 交给循环；状态减伤百分比表随版本维护。
 - `CombatRoutineIpcProvider` / `MeleePositionalAdvisor` — `AEAssist4.*` IPC；`MeleePositionalAdvisor` 过滤 `IsOmnidirectional` 并前瞻身位。
-- `MeleePositionalHint` / `MeleePositionalGuides` — 共用当帧投影绘制身位提示、判定点与范围圈（坦克/近战 3m、其他战斗职能 25m；无待执行身位技能时仍按开关显示）。
+- `MeleePositionalHint` / `MeleePositionalGuides` — 共用当帧投影绘制身位提示、判定点与范围圈（坦克/近战 3m、其他战斗职能 25m；远程物理/法系/治疗默认隐藏范围圈且可开关，不影响判定点；无待执行身位技能时仍按开关显示）。
 - 契约与诊断：`ICombatRoutineService`、`CombatRoutineOverviewState`、`ICombatRoutineHost`、`CombatRoutineSnapshot`、`SchedulerDiagnostics`、`BoundedHistory`、`FrameView`、`DebugVerdicts.cs`（`DebugVerdictRegisters`）。
 
 ## 每帧顺序与优先级

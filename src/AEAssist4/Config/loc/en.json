@@ -501,6 +501,8 @@
   "combat.melee_positional_gibbon_range_thickness": "Extended Skill Range Thickness",
   "combat.melee_positional_range_ring_self_height": "Draw Range Rings at Player Height",
   "combat.melee_positional_range_ring_self_height_hint": "Recommended: prevents visual offset from elevation differences or jumping.",
+  "combat.melee_positional_range_ring_hide_ranged": "Hide Range Rings on Ranged Jobs",
+  "combat.melee_positional_range_ring_hide_ranged_hint": "Hides target attack and extended skill range rings on ranged DPS, magic DPS, and healers without affecting the player marker.",
   "combat.melee_positional_player_point_color": "Player Marker Color",
   "combat.melee_positional_player_point_opacity": "Player Marker Opacity",
   "combat.melee_positional_player_point_thickness": "Player Marker Thickness",

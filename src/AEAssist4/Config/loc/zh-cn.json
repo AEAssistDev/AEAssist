@@ -501,6 +501,8 @@
   "combat.melee_positional_gibbon_range_thickness": "长臂猿范围粗细",
   "combat.melee_positional_range_ring_self_height": "以自身高度绘制范围圈",
   "combat.melee_positional_range_ring_self_height_hint": "推荐开启，可避免地形高低差或跳跃导致的视角偏差。",
+  "combat.melee_positional_range_ring_hide_ranged": "远程职业不显示范围圈",
+  "combat.melee_positional_range_ring_hide_ranged_hint": "使用远程物理、法系或治疗职业时隐藏目标攻击范围圈和长臂猿范围圈，不影响玩家判定点。",
   "combat.melee_positional_player_point_color": "判定点颜色",
   "combat.melee_positional_player_point_opacity": "判定点不透明度",
   "combat.melee_positional_player_point_thickness": "判定点粗细",
