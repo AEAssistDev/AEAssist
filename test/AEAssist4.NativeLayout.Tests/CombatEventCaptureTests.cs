@@ -19,7 +19,7 @@ using GameObjectId = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObjectId;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 using NativeGameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
-namespace AEAssist4.CombatRoutine.Tests;
+namespace AEAssist4.NativeLayout.Tests;
 
 // 验证原生战斗事件采集器（环形缓冲窥视/提交/溢出）、ActorControl/NpcYell/TimelineSync 解码与快照源边沿差分。
 public sealed unsafe class CombatEventCaptureTests

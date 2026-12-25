@@ -13,7 +13,7 @@ using Lumina.Excel;
 using Xunit;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
-namespace AEAssist4.CombatRoutine.Tests;
+namespace AEAssist4.NativeLayout.Tests;
 
 // 验证真机帧与 MemApiAction.SampleActionState 的替换解析、多充能复唱、附加复唱组及队列读数行为。
 public sealed class MemApiActionStateTests

@@ -4,7 +4,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using Xunit;
 
-namespace AEAssist4.CombatRoutine.Tests;
+namespace AEAssist4.NativeLayout.Tests;
 
 // 在独立测试进程中以安装的 SDK 结构验证有界原生数据复制与伤害槽位解析。
 public sealed unsafe class EnemyAoePacketTests

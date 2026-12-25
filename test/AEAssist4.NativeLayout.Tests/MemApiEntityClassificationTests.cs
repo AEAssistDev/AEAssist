@@ -15,7 +15,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Xunit;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 
-namespace AEAssist4.CombatRoutine.Tests;
+namespace AEAssist4.NativeLayout.Tests;
 
 /// <summary>验证真机帧适配器的敌对分类、读条目标和目标标记。</summary>
 public sealed class MemApiEntityClassificationTests

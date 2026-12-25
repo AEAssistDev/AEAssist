@@ -8,7 +8,7 @@
 - **滚动保留**：默认保留最近 `50` 份 `.jsonl`（`CombatLogSession.DefaultMaxRetainedFiles`），新建时清理最旧文件；文件以 `FileShare.ReadWrite | FileShare.Delete` 打开，支持战斗进行中读取或打包。
 - **创建失败**时，战斗调度继续运行。若日志目录或文件暂时不可写，战斗期间每隔至少 `5s` 重试一次，恢复后开始记录。
 - **异步写入与丢弃计数**采用容量 `16384` 的有界 `Channel`，批刷新上限 `256` 条或 `250ms`。战斗事件通过 `TryWrite` 非阻塞入队，队列满时丢弃并计数，在序号缺口或收尾时补写 `log.dropped`。仅显式刷盘请求会异步等待空位。
-- **打包脚本入口**：`CombatLogToolsLauncher.LaunchPackRecentLogs` 定位并调用 `pack-combat-logs.bat`（`--log-dir <dir> --count <N> [--log-count <M>] --select --no-pause`）将近期战斗日志（`combats/*.jsonl`）与 `Log-*` 常规日志（`logs/`）打成 `.zip`；可通过界面按钮（默认各 10 份）或聊天命令 `/ae log [3-100] [0-100]`（默认均为 `10`）触发。
+- **打包入口**：`CombatLogToolsLauncher.PackRecentLogs` / `LaunchPackRecentLogs` 以纯托管 `ZipArchive` 将近期战斗日志（`combats/*.jsonl`）与 `Log-*` 常规日志（`logs/`）及 `bundle-manifest.json` 打成 `.zip` 并在 Windows 上调用 `explorer.exe /select,` 定位压缩包；可通过界面按钮（默认各 10 份）或聊天命令 `/ae log [3-100] [0-100]`（默认均为 `10`）触发。仓库另保留 `tools/pack-combat-logs.bat` 供离线手动打包使用。
 
 ## 记录信封（Envelope）
 
