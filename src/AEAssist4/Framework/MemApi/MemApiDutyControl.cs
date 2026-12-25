@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -20,7 +21,8 @@ namespace AEAssist4.Framework.MemApi;
 [Service(typeof(IMemApiDutyControl))]
 internal sealed unsafe class MemApiDutyControl(
     ICondition condition,
-    IPlayerState playerState) : IMemApiDutyControl
+    IPlayerState playerState,
+    IDataManager dataManager) : IMemApiDutyControl
 {
     private const int EquippedRepairInventoryIndex = 7;
     private const int MaxItemCondition = 30_000;
@@ -28,6 +30,11 @@ internal sealed unsafe class MemApiDutyControl(
     private const int ContentsFinderConfirmCommenceCallback = 8;
 
     // 首次排本前玩家自己的任务搜索器选项，以及本插件最近一次写入的选项。
+    private readonly Dictionary<uint, int> _dutyItemLevelRequiredCache = [];
+    private int _averageItemLevelCache;
+    private int _averageItemLevelCacheCalls;
+    private int _averageItemLevelCacheLevel;
+    private uint _averageItemLevelCacheClassJob;
     private DutyQueueOptions? _userQueueOptions;
     private DutyQueueOptions _appliedQueueOptions;
 
@@ -466,6 +473,118 @@ internal sealed unsafe class MemApiDutyControl(
         }
     }
 
+    public int GetDutyItemLevelRequired(uint contentFinderConditionId)
+    {
+        if (contentFinderConditionId == 0)
+            return 0;
+        if (_dutyItemLevelRequiredCache.TryGetValue(contentFinderConditionId, out var cached))
+            return cached;
+
+        // 查不到（GameData 未就緒等）不寫快取，避免把暫時的 0 記成永久無需求。
+        if (dataManager.GameData?.GetExcelSheet<ContentFinderCondition>() is { } sheet
+            && sheet.TryGetRow(contentFinderConditionId, out var row))
+        {
+            var required = (int)row.ItemLevelRequired;
+            _dutyItemLevelRequiredCache[contentFinderConditionId] = required;
+            return required;
+        }
+
+        return 0;
+    }
+
+    public int ReadAverageItemLevel()
+    {
+        // 选本上下文每帧都会读，缓存约 60 次调用再重算，避免逐帧查表；
+        // 等级或职业变化（升级/切职业）时立即失效，避免读到旧职业/旧等级的平均装等。
+        if (_averageItemLevelCache > 0
+            && _averageItemLevelCacheLevel == playerState.Level
+            && _averageItemLevelCacheClassJob == playerState.ClassJob.RowId
+            && ++_averageItemLevelCacheCalls < 60)
+            return _averageItemLevelCache;
+
+        _averageItemLevelCacheCalls = 0;
+        _averageItemLevelCacheLevel = playerState.Level;
+        _averageItemLevelCacheClassJob = playerState.ClassJob.RowId;
+        _averageItemLevelCache = ReadAverageItemLevelUncached();
+        return _averageItemLevelCache;
+    }
+
+    private int ReadAverageItemLevelUncached()
+    {
+        try
+        {
+            if (InventoryManager.StaticAddressPointers.pInstance == null)
+                return 0;
+
+            var inventory = InventoryManager.Instance();
+            if (inventory == null)
+                return 0;
+
+            var equipped = inventory->GetInventoryContainer(InventoryType.EquippedItems);
+            if (equipped == null || !equipped->IsLoaded || equipped->Items == null || equipped->Size <= 0)
+                return 0;
+
+            if (dataManager.GameData?.GetExcelSheet<Item>() is not { } itemSheet)
+                return 0;
+
+            var scalingCap = 0;
+            if (dataManager.GameData?.GetExcelSheet<ParamGrow>() is { } paramGrowSheet
+                && paramGrowSheet.TryGetRow((uint)playerState.Level, out var paramGrow))
+                scalingCap = paramGrow.ItemLevelSync;
+
+            // 游戏平均装等口径：主手、副手、头、身、手、腿、脚、耳、颈、腕、戒指x2 共 12 个部位；
+            // 无副手的职业主手计两次。腰带与灵魂水晶不计。
+            ReadOnlySpan<int> slots = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12];
+            var total = 0;
+            var mainHandLevel = 0;
+            for (var i = 0; i < slots.Length; i++)
+            {
+                var slot = slots[i];
+                var level = 0;
+                if (slot < equipped->Size)
+                {
+                    var itemId = equipped->Items[slot].ItemId;
+                    if (itemId != 0 && itemSheet.TryGetRow(itemId, out var row))
+                    {
+                        level = (int)row.LevelItem.RowId;
+                        // 成长装备（预购经验耳环等）的 LevelItem 是满级值，实际装等随当前等级成长，
+                        // 以 ParamGrow 当前等级的 ItemLevelSync 封顶（实测 71 级耳坠表值 560、实际 400，
+                        // 算得平均装等与游戏显示一致）。
+                        if (scalingCap > 0 && IsScalingItem(row))
+                            level = Math.Min(level, scalingCap);
+                    }
+                }
+
+                if (slot == 0)
+                    mainHandLevel = level;
+                else if (slot == 1 && level == 0)
+                    level = mainHandLevel;
+
+                total += level;
+            }
+
+            return total / slots.Length;
+        }
+        catch (InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
+    // 成长装备（预购经验耳环等）的属性是 55/56 Main/Secondary Attribute，随等级与职业变化；
+    // 普通装备是具体属性（力量/灵巧等），以此区分。
+    private static bool IsScalingItem(Item row)
+    {
+        for (var i = 0; i < row.BaseParam.Count; i++)
+        {
+            var paramId = row.BaseParam[i].RowId;
+            if (paramId is 55 or 56)
+                return true;
+        }
+
+        return false;
+    }
+
     public EquipmentDurabilitySummary ReadEquippedDurability(int thresholdPercent = 20)
     {
         var clampedThreshold = Math.Clamp(thresholdPercent, 0, 100);
@@ -553,6 +672,8 @@ internal sealed unsafe class MemApiDutyControl(
                 return false;
 
             recommend->EquipRecommendedGear();
+            // 换装后平均装等已变化，清掉缓存让下一次读取重算。
+            _averageItemLevelCache = 0;
             return true;
         }
         catch (InvalidOperationException)
