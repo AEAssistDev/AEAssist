@@ -460,6 +460,189 @@ public sealed class OverlayLayoutSessionTests
         }
     }
 
+    [Theory]
+    [InlineData(OverlayCopyItems.Appearance, false, 300f, 400f, 500f, 600f)]
+    [InlineData(OverlayCopyItems.ControlsPosition, true, 111f, 222f, 500f, 600f)]
+    [InlineData(OverlayCopyItems.HotkeysPosition, true, 300f, 400f, 333f, 444f)]
+    [InlineData(OverlayCopyItems.Appearance | OverlayCopyItems.ControlsPosition | OverlayCopyItems.HotkeysPosition, false, 111f, 222f, 333f, 444f)]
+    public async Task CopyFromSourceCopiesSelectedItemsAcrossDifferentPaneKeys(
+        OverlayCopyItems items,
+        bool keepTargetAppearance,
+        float expectedControlsX,
+        float expectedControlsY,
+        float expectedHotkeysX,
+        float expectedHotkeysY)
+    {
+        using var srcDir = new TemporaryDirectory();
+        using var dstDir = new TemporaryDirectory();
+        var service = new RotationUiService();
+        var srcIdentity = new RotationIdentity(new PackageId("pkg-src"), new RotationId("src-job"));
+        var dstIdentity = new RotationIdentity(new PackageId("pkg-dst"), new RotationId("dst-job"));
+        var source = service.CreateSession(srcIdentity, PackageSessionKey.Create("src"), srcDir.Path, DefinitionWithKinds("src"), new HashSet<string> { "command" });
+        var target = service.CreateSession(dstIdentity, PackageSessionKey.Create("dst"), dstDir.Path, DefinitionWithKinds("dst"), new HashSet<string> { "command" });
+        try
+        {
+            var srcLayout = source.OverlayLayout with
+            {
+                AccentColor = [0.2, 0.4, 0.6],
+                IconSize = 54f,
+                PillHeight = 32f,
+                ItemSpacing = 8f,
+                HideTitleWhenLocked = false,
+                PaneTitles = false,
+                Clickthrough = true,
+            };
+            srcLayout = OverlayLayoutEdit.Update(srcLayout, "src-controls", pane => pane with { X = 111f, Y = 222f, Alpha = 0.41 });
+            srcLayout = OverlayLayoutEdit.Update(srcLayout, "src-hotkeys", pane => pane with { X = 333f, Y = 444f, Alpha = 0.87 });
+            Assert.True(source.ApplyOverlayLayout(srcLayout));
+
+            var dstLayout = target.OverlayLayout with
+            {
+                AccentColor = [0.9, 0.8, 0.7],
+                IconSize = 34f,
+                PillHeight = 24f,
+                ItemSpacing = 4f,
+                HideTitleWhenLocked = true,
+                PaneTitles = true,
+                Clickthrough = false,
+                HubOpen = true,
+            };
+            dstLayout = OverlayLayoutEdit.Update(dstLayout, "dst-controls", pane => pane with
+            {
+                X = 300f, Y = 400f, Alpha = 0.55, Visible = false, PerRow = 3, Locked = false, Hidden = ["b"],
+            });
+            dstLayout = OverlayLayoutEdit.Update(dstLayout, "dst-hotkeys", pane => pane with
+            {
+                X = 500f, Y = 600f, Alpha = 0.66, Visible = true, PerRow = 4, Locked = true,
+            });
+            dstLayout = dstLayout with
+            {
+                StandalonePanels = [new StandalonePanelLayout("debug", true, true, 777f, 888f, 0.9, false)],
+            };
+            Assert.True(target.ApplyOverlayLayout(dstLayout));
+
+            Assert.True(OverlayStyleForceApplier.ApplyFromSource(target, source, items));
+
+            var updated = target.OverlayLayout;
+            var controlsPane = Assert.Single(updated.Panes, p => p.PaneKey == "dst-controls");
+            var hotkeysPane = Assert.Single(updated.Panes, p => p.PaneKey == "dst-hotkeys");
+
+            if (keepTargetAppearance)
+            {
+                Assert.Equal([0.9, 0.8, 0.7], updated.AccentColor);
+                Assert.Equal(34f, updated.IconSize);
+                Assert.Equal(24f, updated.PillHeight);
+                Assert.Equal(4f, updated.ItemSpacing);
+                Assert.True(updated.HideTitleWhenLocked);
+                Assert.True(updated.PaneTitles);
+                Assert.False(updated.Clickthrough);
+                Assert.Equal(0.55, controlsPane.Alpha, 3);
+                Assert.Equal(0.66, hotkeysPane.Alpha, 3);
+            }
+            else
+            {
+                Assert.Equal([0.2, 0.4, 0.6], updated.AccentColor);
+                Assert.Equal(54f, updated.IconSize);
+                Assert.Equal(32f, updated.PillHeight);
+                Assert.Equal(8f, updated.ItemSpacing);
+                Assert.False(updated.HideTitleWhenLocked);
+                Assert.False(updated.PaneTitles);
+                Assert.True(updated.Clickthrough);
+                Assert.Equal(0.41, controlsPane.Alpha, 3);
+                Assert.Equal(0.87, hotkeysPane.Alpha, 3);
+            }
+
+            Assert.True(updated.HubOpen);
+
+            Assert.Equal(expectedControlsX, controlsPane.X);
+            Assert.Equal(expectedControlsY, controlsPane.Y);
+            Assert.False(controlsPane.Visible);
+            Assert.Equal(3, controlsPane.PerRow);
+            Assert.False(controlsPane.Locked);
+            Assert.Equal(["b"], controlsPane.Hidden);
+
+            Assert.Equal(expectedHotkeysX, hotkeysPane.X);
+            Assert.Equal(expectedHotkeysY, hotkeysPane.Y);
+            Assert.True(hotkeysPane.Visible);
+            Assert.Equal(4, hotkeysPane.PerRow);
+            Assert.True(hotkeysPane.Locked);
+
+            var panel = Assert.Single(updated.StandalonePanels);
+            Assert.Equal(777f, panel.X);
+            Assert.Equal(888f, panel.Y);
+        }
+        finally
+        {
+            await source.DisposeAsync();
+            await target.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task CopyFromSourceIgnoresNonFiniteSourceCoordinatesAndNoneItems()
+    {
+        using var srcDir = new TemporaryDirectory();
+        using var dstDir = new TemporaryDirectory();
+        var service = new RotationUiService();
+        var source = service.CreateSession(
+            new RotationIdentity(new PackageId("pkg-src"), new RotationId("src-nf")),
+            PackageSessionKey.Create("src-nf"),
+            srcDir.Path,
+            DefinitionWithKinds("src"),
+            new HashSet<string> { "command" });
+        var target = service.CreateSession(
+            new RotationIdentity(new PackageId("pkg-dst"), new RotationId("dst-nf")),
+            PackageSessionKey.Create("dst-nf"),
+            dstDir.Path,
+            DefinitionWithKinds("dst"),
+            new HashSet<string> { "command" });
+        try
+        {
+            var srcLayout = OverlayLayoutEdit.Update(source.OverlayLayout, "src-controls", pane => pane with { X = float.NaN, Y = 222f });
+            srcLayout = OverlayLayoutEdit.Update(srcLayout, "src-hotkeys", pane => pane with { X = 333f, Y = float.PositiveInfinity });
+            Assert.True(source.ApplyOverlayLayout(srcLayout));
+
+            var dstLayout = OverlayLayoutEdit.Update(target.OverlayLayout, "dst-controls", pane => pane with { X = 123f, Y = 456f });
+            dstLayout = OverlayLayoutEdit.Update(dstLayout, "dst-hotkeys", pane => pane with { X = 234f, Y = 567f });
+            Assert.True(target.ApplyOverlayLayout(dstLayout));
+
+            Assert.False(OverlayStyleForceApplier.ApplyFromSource(target, source, OverlayCopyItems.None));
+            Assert.False(OverlayStyleForceApplier.ApplyFromSource(source, source, OverlayCopyItems.ControlsPosition));
+            Assert.True(OverlayStyleForceApplier.ApplyFromSource(target, source, OverlayCopyItems.ControlsPosition | OverlayCopyItems.HotkeysPosition));
+
+            var controlsPane = Assert.Single(target.OverlayLayout.Panes, p => p.PaneKey == "dst-controls");
+            Assert.Equal(123f, controlsPane.X);
+            Assert.Equal(456f, controlsPane.Y);
+
+            var hotkeysPane = Assert.Single(target.OverlayLayout.Panes, p => p.PaneKey == "dst-hotkeys");
+            Assert.Equal(234f, hotkeysPane.X);
+            Assert.Equal(567f, hotkeysPane.Y);
+        }
+        finally
+        {
+            await source.DisposeAsync();
+            await target.DisposeAsync();
+        }
+    }
+
+    private static RotationUi DefinitionWithKinds(string prefix)
+        => new(
+            [
+                new("a", "a", UiControlKind.Toggle, SettingValue.FromBool(true)),
+                new("b", "b", UiControlKind.Toggle, SettingValue.FromBool(false)),
+            ],
+            [],
+            [
+                new("hk1", "hk1", new HotkeyChord(66), new Binding(BindingKind.Command, "command")),
+            ])
+        {
+            Panes =
+            [
+                new OverlayPane($"{prefix}-controls", string.Empty, OverlayPaneKind.Controls, ["a", "b"]),
+                new OverlayPane($"{prefix}-hotkeys", string.Empty, OverlayPaneKind.Hotkeys, ["hk1"]),
+            ],
+        };
+
     private static async Task SeedLegacyLayout(string directory, RotationIdentity identity, float x, float y)
     {
         var layout = new OverlayLayout(OverlayLayoutLimits.SchemaVersion, new(identity), 1,

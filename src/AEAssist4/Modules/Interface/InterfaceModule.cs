@@ -52,6 +52,8 @@ internal sealed class InterfaceModule : IModule
     private readonly Action _drawPositionalPoint;
     private readonly Action _drawPositionalModeOptions;
     private readonly Action _drawLanguageOptions;
+    private readonly Action _drawCopySourceOptions;
+    private readonly Action _drawCopyTargetsList;
     private readonly Action? _drawHudEditAction;
 
     private readonly Card _languageCard;
@@ -74,6 +76,11 @@ internal sealed class InterfaceModule : IModule
     private string _overlayForceAllLabel = string.Empty;
     private string _languageChosen = string.Empty;
     private bool _languageChanged;
+    private IReadOnlyList<OverlayCopyTarget> _copyTargets = [];
+    private string _copySourceKey = string.Empty;
+    private readonly HashSet<string> _copySelectedKeys = new(StringComparer.Ordinal);
+    private OverlayCopyItems _copyItems = OverlayCopyItems.Appearance | OverlayCopyItems.ControlsPosition | OverlayCopyItems.HotkeysPosition;
+    private int? _copyLastAppliedCount;
 
     private bool _positionalSavePending;
 
@@ -106,6 +113,8 @@ internal sealed class InterfaceModule : IModule
         _drawPositionalPoint = DrawPositionalPointSection;
         _drawPositionalModeOptions = DrawPositionalModeOptions;
         _drawLanguageOptions = DrawLanguageOptions;
+        _drawCopySourceOptions = DrawCopySourceOptions;
+        _drawCopyTargetsList = DrawCopyTargetsList;
         _drawHudEditAction = hudEditMode is null ? null : DrawHudEditHeaderAction;
 
         _languageCard = new Card { Id = "interface-language", ContentsAction = _drawLanguage };
@@ -689,11 +698,174 @@ internal sealed class InterfaceModule : IModule
             _configuration.Save(_pluginInterface);
         }
 
-        // 显式覆盖：把上面这套默认值回填到当前已加载的每个 ACR，走会话自己的落盘路径。
+        // 显式覆盖：上方只刷宿主默认外观；下方分割线后独立处理 ACR 间外观与位置同步。
         UiLayout.SameLine(); // 与「恢复内置默认」同一行
         if (ScaledButton.Draw(_overlayForceAllLabel))
             _overlayStyleForceApplier.ForceApplyAll(defaults);
+
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
+        DrawOverlayCopySection();
     }
+
+    private void DrawOverlayCopySection()
+    {
+        var targets = _overlayStyleForceApplier.GetCopyTargets();
+        _copyTargets = targets;
+
+        UiText.Label(App.Loc("config.overlay_copy_section")); // 复制浮层外观与位置
+        UiText.Wrapped(App.Loc("config.overlay_copy_hint")); // 将某个 ACR 的浮层外观、位置一次性复制到勾选的其他 ACR，不影响显隐、排版、锁定与战斗设置。
+
+        var sourceIndex = ResolveCopySourceIndex(targets);
+        var sourceKey = sourceIndex >= 0 ? targets[sourceIndex].Key : string.Empty;
+        _copySourceKey = sourceKey;
+        if (sourceKey.Length > 0)
+            _copySelectedKeys.Remove(sourceKey);
+
+        // 清理已卸载的目标键，避免计数虚高。
+        if (_copySelectedKeys.Count > 0)
+        {
+            _copySelectedKeys.RemoveWhere(key => !ContainsCopyTarget(targets, key));
+        }
+
+        var sourcePreview = sourceIndex >= 0
+            ? FormatCopyTargetLabel(targets[sourceIndex])
+            : App.Loc("config.overlay_copy_source_none"); // （无可用 ACR）
+        using (UiLayout.WithItemWidth(ComboWidth))
+            UiSelect.Combo(App.Loc("config.overlay_copy_source"), sourcePreview, _drawCopySourceOptions); // 复制来源
+
+        UiText.Label(App.Loc("config.overlay_copy_items")); // 复制内容
+        DrawCopyItemToggle(OverlayCopyItems.Appearance, "config.overlay_copy_appearance"); // 外观样式
+        UiLayout.SameLine();
+        DrawCopyItemToggle(OverlayCopyItems.ControlsPosition, "config.overlay_copy_controls_pos"); // 开关浮层位置
+        UiLayout.SameLine();
+        DrawCopyItemToggle(OverlayCopyItems.HotkeysPosition, "config.overlay_copy_hotkeys_pos"); // 热键浮层位置
+
+        var availableTargetCount = sourceIndex >= 0 ? Math.Max(0, targets.Count - 1) : 0;
+        UiText.Label(App.Loc("config.overlay_copy_targets", _copySelectedKeys.Count, availableTargetCount)); // 目标 ACR（已选 {0}/{1}）
+        if (availableTargetCount > 0)
+        {
+            UiLayout.SameLine();
+            if (ScaledButton.Draw($"{App.Loc("config.overlay_copy_select_all")}##cfg-copy-select-all")) // 全选
+            {
+                for (var i = 0; i < targets.Count; i++)
+                    if (!string.Equals(targets[i].Key, sourceKey, StringComparison.Ordinal))
+                        _copySelectedKeys.Add(targets[i].Key);
+                _copyLastAppliedCount = null;
+            }
+            UiLayout.SameLine();
+            if (ScaledButton.Draw($"{App.Loc("config.overlay_copy_clear")}##cfg-copy-clear")) // 清空
+            {
+                _copySelectedKeys.Clear();
+                _copyLastAppliedCount = null;
+            }
+
+            const float listHeight = 148f;
+            UiLayout.Child("##cfg-copy-targets-list", new Vector2(0f, listHeight * ImGuiHelpers.GlobalScale), _drawCopyTargetsList);
+        }
+        else
+        {
+            UiText.Disabled(App.Loc("config.overlay_copy_empty")); // 当前没有其他已加载的 ACR。
+        }
+
+        var canApply = sourceKey.Length > 0 && _copySelectedKeys.Count > 0 && _copyItems != OverlayCopyItems.None;
+        using (UiLayout.Disabled(!canApply))
+        {
+            if (ScaledButton.Draw($"{App.Loc("config.overlay_copy_apply")}##cfg-copy-apply") && canApply) // 复制到所选 ACR
+                _copyLastAppliedCount = _overlayStyleForceApplier.CopyFromAcr(sourceKey, _copySelectedKeys, _copyItems);
+        }
+
+        if (_copyLastAppliedCount is { } appliedCount)
+        {
+            UiLayout.SameLine();
+            UiText.Disabled(App.Loc("config.overlay_copy_applied", appliedCount)); // 已复制到 {0} 个 ACR
+        }
+    }
+
+    private void DrawCopyTargetsList()
+    {
+        var col = 0;
+        var rowStart = ImGui.GetCursorPosX();
+        var colWidth = ImGui.GetContentRegionAvail().X * 0.5f;
+        for (var i = 0; i < _copyTargets.Count; i++)
+        {
+            var item = _copyTargets[i];
+            if (string.Equals(item.Key, _copySourceKey, StringComparison.Ordinal))
+                continue;
+
+            if (col % 2 == 1)
+                UiLayout.SameLine(rowStart + colWidth);
+            var selected = _copySelectedKeys.Contains(item.Key);
+            using (ImRaii.PushId(item.Key))
+            {
+                if (ConfigCheckbox.Draw(FormatCopyTargetLabel(item), ref selected))
+                {
+                    if (selected)
+                        _copySelectedKeys.Add(item.Key);
+                    else
+                        _copySelectedKeys.Remove(item.Key);
+                    _copyLastAppliedCount = null;
+                }
+            }
+            col++;
+        }
+    }
+
+    private void DrawCopySourceOptions()
+    {
+        for (var i = 0; i < _copyTargets.Count; i++)
+        {
+            var item = _copyTargets[i];
+            var selected = string.Equals(item.Key, _copySourceKey, StringComparison.Ordinal);
+            if (UiSelect.Selectable($"{FormatCopyTargetLabel(item)}##cfg-copy-src-{item.Key}", selected))
+            {
+                _copySourceKey = item.Key;
+                _copySelectedKeys.Remove(item.Key);
+                _copyLastAppliedCount = null;
+            }
+        }
+    }
+
+    private void DrawCopyItemToggle(OverlayCopyItems flag, string locKey)
+    {
+        var enabled = (_copyItems & flag) != 0;
+        if (ConfigCheckbox.Draw(App.Loc(locKey), ref enabled))
+        {
+            _copyItems = enabled ? _copyItems | flag : _copyItems & ~flag;
+            _copyLastAppliedCount = null;
+        }
+    }
+
+    private int ResolveCopySourceIndex(IReadOnlyList<OverlayCopyTarget> targets)
+    {
+        if (targets.Count == 0)
+            return -1;
+        if (_copySourceKey.Length > 0)
+        {
+            for (var i = 0; i < targets.Count; i++)
+                if (string.Equals(targets[i].Key, _copySourceKey, StringComparison.Ordinal))
+                    return i;
+        }
+
+        for (var i = 0; i < targets.Count; i++)
+            if (targets[i].IsCurrent)
+                return i;
+        return 0;
+    }
+
+    private static bool ContainsCopyTarget(IReadOnlyList<OverlayCopyTarget> targets, string key)
+    {
+        for (var i = 0; i < targets.Count; i++)
+            if (string.Equals(targets[i].Key, key, StringComparison.Ordinal))
+                return true;
+        return false;
+    }
+
+    private static string FormatCopyTargetLabel(OverlayCopyTarget target)
+        => target.IsCurrent
+            ? target.Label + App.Loc("config.overlay_copy_current_suffix") // （当前）
+            : target.Label;
 
     // ════════════════════════════════════════════════════════════
     //  页签 2：身位与辅助
