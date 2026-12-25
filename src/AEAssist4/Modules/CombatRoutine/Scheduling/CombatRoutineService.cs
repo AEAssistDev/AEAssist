@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Numerics;
+using AEAssist4.Actions;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -30,8 +31,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private const int SnapshotSchemaVersion = 7;
     private const long BossModCancelCastCooldownMs = 200;
     private const long MovementCastHoldTakeoffMs = 800;
-    private const uint RaisePendingStatusId = 148;
-    private const uint RaisePendingSpecialStatusId = 1140;
     private static readonly FrozenSet<uint> RaiseActionIds = CollectRaiseActionIds();
     private readonly CombatActivityFeed _activity = new();
     private readonly Action<CommittedActionNotice> _onActionCommitted;
@@ -1924,8 +1923,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     }
 
     private static bool HasRaiseStatus(in CombatFrame frame, ulong targetId) =>
-        (FrameQuery.Status(frame, targetId, RaisePendingStatusId) is { } s1 && (s1.RemainingMs is null or > 0))
-        || (FrameQuery.Status(frame, targetId, RaisePendingSpecialStatusId) is { } s2 && (s2.RemainingMs is null or > 0));
+        FrameworkRaiseDecision.HasPendingRaiseStatus(in frame, targetId);
 
     private static FrozenSet<uint> CollectRaiseActionIds()
     {
