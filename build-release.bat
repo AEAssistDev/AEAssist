@@ -174,7 +174,7 @@ if "%NEED_ACR_RESTORE%"=="1" (
 
 echo.
 echo === [1/2] Build runtime graph ^(tools\build-fast.proj, scope=%FAST_SCOPE%, target=%FAST_TARGET%^) ===
-dotnet msbuild tools\build-fast.proj -t:%FAST_TARGET% -m -nologo -v:m -p:Configuration=%CONFIG% -p:Platform=%PLATFORM% -p:FastScope=%FAST_SCOPE% %EXTRA%
+dotnet msbuild tools\build-fast.proj -t:%FAST_TARGET% -m -nologo -v:q /clp:Summary -p:Configuration=%CONFIG% -p:Platform=%PLATFORM% -p:FastScope=%FAST_SCOPE% %EXTRA%
 if errorlevel 1 (
   echo.
   echo [ERR] fast build failed.
