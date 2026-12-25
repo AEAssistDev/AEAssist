@@ -129,7 +129,7 @@ internal sealed class HomeModule : IModule
         var gap = 10f * scale;
         var availW = MathF.Max(200f * scale, ImGui.GetContentRegionAvail().X);
         var cellW = MathF.Floor((availW - gap) * 0.5f);
-        var cellH = 74f * scale;
+        var cellH = MathF.Max(74f * scale, ImGui.GetTextLineHeight() + 2f * UiFont.CaptionSize + 16f * scale);
 
         // 第 1 行：爆发药 | 时间轴
         var job = _client.CurrentJob;
@@ -243,15 +243,17 @@ internal sealed class HomeModule : IModule
             1.5f * scale);
 
         var textX = min.X + 22f * scale;
-        var textW = MathF.Max(40f, width - 34f * scale);
+        var captionSize = UiFont.CaptionSize;
+        var valueHeight = ImGui.GetTextLineHeight();
+        var valueY = min.Y + (height - valueHeight) * 0.5f;
+        var lineGap = 2f * scale;
         using (new ClipRectScope(drawList, min + new Vector2(16f * scale, 0f), max - new Vector2(8f * scale, 0f), true))
         {
-            UiFont.Draw(drawList, new Vector2(textX, min.Y + 12f * scale), ImGui.GetColorU32(UiColors.IslandGrip), title, UiFont.SmallSize);
-            UiFont.Text(drawList, new Vector2(textX, min.Y + 31f * scale), ImGui.GetColorU32(UiColors.TextPrimary), value);
-            UiFont.Draw(drawList, new Vector2(textX, max.Y - 22f * scale), ImGui.GetColorU32(UiColors.Mix(UiColors.IslandGrip, statusColor, 0.3f + 0.5f * hover)), hint, UiFont.SmallSize);
+            UiFont.DrawScaled(drawList, new Vector2(textX, valueY - captionSize - lineGap), ImGui.GetColorU32(UiColors.IslandGrip), title, captionSize);
+            UiFont.Text(drawList, new Vector2(textX, valueY), ImGui.GetColorU32(UiColors.TextPrimary), value);
+            UiFont.DrawScaled(drawList, new Vector2(textX, valueY + valueHeight + lineGap), ImGui.GetColorU32(UiColors.Mix(UiColors.IslandGrip, statusColor, 0.3f + 0.5f * hover)), hint, captionSize);
         }
 
-        _ = textW;
         return pressed;
     }
 
