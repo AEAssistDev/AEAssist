@@ -167,7 +167,9 @@ public sealed class TacticalPlannerRuntime : IDisposable
             activeHazards,
             playerXZ,
             nowSec,
-            settings.Coop.SafetyMarginYalms);
+            settings.Coop.SafetyMarginYalms,
+            horizonSec: settings.Coop.ToSolverConfig().L0HorizonSafeSec,
+            snapshotCushionSec: settings.Coop.SnapshotCushionSec);
 
         var useChoreographyBranches = sink.ActiveBranchMask == 0 && objective.HasChoreographyBranchRegions;
         var activeBranchMask = useChoreographyBranches ? objective.ChoreographyBranchMask : sink.ActiveBranchMask;
@@ -376,6 +378,10 @@ public sealed class TacticalPlannerRuntime : IDisposable
             ActiveHazardMeta = mergedMeta,
             EngineOwnedActionIds = sink.EngineOwnedActionIds,
             KnownRaidwideActionIds = sink.KnownRaidwideActionIds,
+            KnownSpreadActionIds = sink.KnownSpreadActionIds,
+            KnownSpreadOwnerIds = sink.KnownSpreadOwnerIds,
+            RecentAvoidableHazardActionIds = sink.RecentAvoidableHazardActionIds,
+            ExpectedSoakActive = sink.IsExpectedSoakActive(perception.NowSec),
         };
         _unplannedHits.ObserveFrame(in frame, in hitCtx);
 

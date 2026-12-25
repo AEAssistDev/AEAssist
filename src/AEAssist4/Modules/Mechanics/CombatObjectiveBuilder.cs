@@ -139,6 +139,9 @@ public sealed class CombatObjectiveBuilder
     private readonly IMemApiAura? _auras;
     private readonly MovementArbiter? _movementArbiter;
     private readonly CombatTimelineService? _timelineSnapshot;
+    private readonly IServiceProvider? _services;
+    private ICombatPositioningDutyContextSource? _dutyContextSource;
+    private bool _dutyContextResolved;
 
     private readonly CombinatorialSlotSolver _slotSolver = new();
     private readonly CooperativeHazardResolver _coopResolver = new();
@@ -174,7 +177,8 @@ public sealed class CombatObjectiveBuilder
         IMemApiAction? actions = null,
         IMemApiAura? auras = null,
         MovementArbiter? movementArbiter = null,
-        CombatTimelineService? timelineSnapshot = null)
+        CombatTimelineService? timelineSnapshot = null,
+        IServiceProvider? services = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
@@ -186,6 +190,23 @@ public sealed class CombatObjectiveBuilder
         _auras = auras;
         _movementArbiter = movementArbiter;
         _timelineSnapshot = timelineSnapshot;
+        _services = services;
+    }
+
+    internal void SetDutyContextSourceForTest(ICombatPositioningDutyContextSource? source)
+    {
+        _dutyContextSource = source;
+        _dutyContextResolved = true;
+    }
+
+    private ICombatPositioningDutyContextSource? ResolveDutyContextSource()
+    {
+        if (!_dutyContextResolved)
+        {
+            _dutyContextResolved = true;
+            _dutyContextSource = _services?.GetService(typeof(ICombatPositioningDutyContextSource)) as ICombatPositioningDutyContextSource;
+        }
+        return _dutyContextSource;
     }
 
     /// <summary>最近一帧合并后的全部活跃威胁切片（含非抑制击退逆像，零堆分配）。</summary>
@@ -871,13 +892,19 @@ public sealed class CombatObjectiveBuilder
             && HasAuthorizedReEngageOption(in mobilityOptions);
 
         // 战斗超距自动贴近完全归属机制避险模块（不依赖 DutyFlow）：
-        // 在平面首领场地内，或未启用 DutyFlow 的任意战斗中，无活跃危险/硬约束/击退窗/已授权突进且满足读条/静止/凝视/PreferStay 保护时主动走入攻击环；
-        // 启用 DutyFlow 时的 3D 走廊小怪拉怪仍由 CorridorNavexRouter 负责。
+        // 在平面首领场地内，或未处于 DutyFlow 激活态 3D 走廊清怪期时，无活跃危险/硬约束/未免疫击退且满足读条/静止/凝视/PreferStay 保护时主动走入攻击环；
+        // 不再因存在已授权突进（needsReEngageMobility）而关闭步行贴近，确保突进因短距被 MobilityEdgePlanner 拒绝时无缝回退步行走入 3y 攻击环。
         var inPlanarBossArena = !domain.Arena.IsUnbounded || perceptionPipeline.IsBossEngaged;
-        var canDrivePlanarCombatApproach = inPlanarBossArena || (!_configuration.DutyFlow.Enabled && perception.InCombat);
+        var dutyCtx = _configuration.DutyFlow.Enabled
+            ? (ResolveDutyContextSource()?.CurrentDutyContext ?? CombatPositioningDutyContext.None)
+            : CombatPositioningDutyContext.None;
+        var dutyFlowHoldingCorridor = _configuration.DutyFlow.Enabled
+            && dutyCtx.IsDutyFlowEnabled
+            && dutyCtx.IsActive
+            && dutyCtx.IsNonBossCombatHold;
+        var canDrivePlanarCombatApproach = inPlanarBossArena || (!dutyFlowHoldingCorridor && perception.InCombat);
         var needsCombatRangeApproach = !hasActiveAvoidanceContext
-            && !hasAnyLocalKb
-            && !needsReEngageMobility
+            && !hasActiveUnexemptLocalKb
             && settings.Enabled
             && settings.ControlMovement
             && settings.AutoApproachTargetInCombat
@@ -963,7 +990,10 @@ public sealed class CombatObjectiveBuilder
             if (hasActiveAvoidanceContext)
                 goal = defaultCombatGoal;
             else if (needsCombatRangeApproach)
-                goal = approachGoal;
+                // 当存在已授权近战返场位移（needsReEngageMobility）时，保持 legacy goal 为 None，
+                // 避免 MobilityEdgePlanner.TryPlanEvadeOrAnchorEdge 把纯近战追击误判为 Evade-Edge（破坏 ReEngage 租约校验）；
+                // 此时仍由 approachCombatValue（内收攻击环）驱动无缝步行回退与突进规划。
+                goal = needsReEngageMobility ? GoalSpec.None(settings.Coop.SoftMarginYalms) : approachGoal;
             else if (isSoftChoreographyDrift)
                 goal = defaultCombatGoal;
         }
@@ -1801,7 +1831,7 @@ public sealed class CombatObjectiveBuilder
             var meleeReach = MathF.Max(0.5f, baseAttackRange - 0.15f);
             var maxRange = combinedHitbox + meleeReach;
             var minRange = MathF.Min(maxRange * 0.6f, MathF.Max(0.5f, targetRadius * 0.45f));
-            targetInAttackRing = centerDist <= combinedHitbox + baseAttackRange + 0.15f;
+            targetInAttackRing = centerDist <= combinedHitbox + meleeReach + 0.02f;
 
             var targetFacing = target.FacingRadians is { } tf && float.IsFinite(tf) ? tf : 0f;
             var isOmni = target.IsOmnidirectional == true;
@@ -2674,15 +2704,45 @@ public sealed class CombatObjectiveBuilder
         ReadOnlySpan<HazardPrimitive> hazards,
         Vector2 pointXZ,
         float nowSec,
-        float margin)
+        float margin,
+        float horizonSec = 0f,
+        float snapshotCushionSec = 0f)
     {
+        var toSec = nowSec + MathF.Max(0f, horizonSec);
         for (var i = 0; i < hazards.Length; i++)
         {
             ref readonly var h = ref hazards[i];
             if (h.EndSec <= nowSec || h.DangerWeight <= 0f)
                 continue;
-            if (h.SignedDistanceAt(pointXZ, nowSec) < margin)
+
+            if (horizonSec > 0f)
+            {
+                if (h.StartSec - snapshotCushionSec > toSec)
+                    continue;
+                var winStart = MathF.Max(nowSec, h.StartSec);
+                var winEnd = MathF.Min(toSec, h.EndSec);
+                if (h.IsMovingOrRotating && winEnd > winStart + 1e-4f)
+                {
+                    var dt = winEnd - winStart;
+                    var steps = Math.Clamp((int)MathF.Ceiling(dt * 4f), 4, 16);
+                    for (var s = 0; s <= steps; s++)
+                    {
+                        var t = winStart + (dt * (s / (float)steps));
+                        var sdf = h.SignedDistanceAt(pointXZ, t);
+                        if (float.IsNaN(sdf) || sdf < margin)
+                            return true;
+                    }
+                    continue;
+                }
+
+                var evalSec = MathF.Max(nowSec, MathF.Min(h.StartSec, toSec));
+                if (h.SignedDistanceAt(pointXZ, evalSec) < margin)
+                    return true;
+            }
+            else if (h.SignedDistanceAt(pointXZ, nowSec) < margin)
+            {
                 return true;
+            }
         }
 
         return false;

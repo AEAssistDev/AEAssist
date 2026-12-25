@@ -216,8 +216,10 @@ public sealed class CooperativeHazardResolver
             }
             else if (unavoidable)
             {
+                // 纯步行无法逃出时仍保留进入求解器确定性障碍集合，确保离散位移边（MobilityEdgePlanner）与冲刺逻辑能感知并尝试救援。
                 nextState = CooperativeHazardState.AlertPrepare;
                 anyUnavoidable = true;
+                emitHard = true;
             }
             else if (inHysteresis)
             {
@@ -247,7 +249,7 @@ public sealed class CooperativeHazardResolver
 
             slot.LastState = nextState;
             if (emitHard && resolvedCount < outResolvedHazards.Length)
-                outResolvedHazards[resolvedCount++] = h.WithCertainty(HazardCertainty.DeterministicStatic);
+                outResolvedHazards[resolvedCount++] = h.WithCertainty(HazardCertainty.DeterministicStatic) with { SuppressSpatialPreemptionJitter = true };
             else if (!emitHard && !unavoidable && deferredDynamicCount < deferredDynamicIndices.Length)
                 deferredDynamicIndices[deferredDynamicCount++] = i;
 
@@ -281,7 +283,7 @@ public sealed class CooperativeHazardResolver
             for (var d = 0; d < deferredDynamicCount && resolvedCount < outResolvedHazards.Length; d++)
             {
                 ref readonly var sibling = ref rawHazards[deferredDynamicIndices[d]];
-                outResolvedHazards[resolvedCount++] = sibling.WithCertainty(HazardCertainty.DeterministicStatic);
+                outResolvedHazards[resolvedCount++] = sibling.WithCertainty(HazardCertainty.DeterministicStatic) with { SuppressSpatialPreemptionJitter = true };
             }
         }
 

@@ -328,7 +328,8 @@ public sealed class TacticalActuationBridge
             perception.LocalPlayerSlot,
             out takeoverReason,
             suppressBlockableKnockbackBeyondSec: objective.SuppressBlockableKnockbackTakeoverBeyondSec,
-            suppressPureWalkTakeover: !objective.IsCombatRangeApproach && objective.IsMobilityReEngageOnly && !result.PlannedMobility.HasAction);
+            suppressPureWalkTakeover: !objective.IsCombatRangeApproach && objective.IsMobilityReEngageOnly && !result.PlannedMobility.HasAction,
+            isCombatRangeApproach: objective.IsCombatRangeApproach);
         LastTakeoverActive = takeoverActive;
         LastTakeoverReason = takeoverReason;
 
@@ -478,7 +479,8 @@ public sealed class TacticalActuationBridge
         int localPlayerSlot,
         out MechanicsTakeoverReason reason,
         float suppressBlockableKnockbackBeyondSec = float.PositiveInfinity,
-        bool suppressPureWalkTakeover = false)
+        bool suppressPureWalkTakeover = false,
+        bool isCombatRangeApproach = false)
     {
         if (!controlMove)
         {
@@ -501,7 +503,7 @@ public sealed class TacticalActuationBridge
         }
 
         var allowHazardTakeover = !suppressPureWalkTakeover
-            && (hasActiveHazardOrBranch || !isUnboundedArena || goal.Kind != GoalKind.None);
+            && (hasActiveHazardOrBranch || !isUnboundedArena || goal.Kind != GoalKind.None || isCombatRangeApproach);
         if (allowHazardTakeover && movePermitted && result.NeedsMove && result.Tier is SolveTier.L0Analytic or SolveTier.L1CoarseSipp or SolveTier.L2AnalyticRefined or SolveTier.Unavoidable)
         {
             reason = MechanicsTakeoverReason.HazardAvoidance;

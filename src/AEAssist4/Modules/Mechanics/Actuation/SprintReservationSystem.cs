@@ -50,7 +50,8 @@ internal static class SprintReservationSystem
         ICombatRoutineService? combatRoutine,
         bool suppressUptimeSprint = false)
     {
-        if (sprintAllowed
+        SprintScheduleRequest sprintReq = default;
+        var hasCandidate = sprintAllowed
             && TryBuildSprintScheduleRequest(
                 in frame,
                 in result,
@@ -63,14 +64,31 @@ internal static class SprintReservationSystem
                 inCombat,
                 isTurretMode,
                 hasTimelineOrStrategySprintReserve,
-                out var sprintReq)
+                out sprintReq)
             && !(sprintReq.Priority == SprintSchedulePriority.UptimeOptimization
                 && (suppressUptimeSprint
                     || isDelayingMobility
                     || !takeoverActive
                     || isMobilityReEngageOnly
                     || isCombatRangeApproach
-                    || isSoftChoreographyDrift)))
+                    || isSoftChoreographyDrift));
+
+        var uptimeNeedsSustain = hasCandidate
+            && sprintReq.Priority == SprintSchedulePriority.UptimeOptimization
+            && (!float.IsFinite(result.TimeUntilMandatoryMoveSec) || result.TimeUntilMandatoryMoveSec < 0f);
+        if (uptimeNeedsSustain)
+        {
+            if (state.UptimeCandidateSinceMs <= 0L)
+                state.UptimeCandidateSinceMs = nowMs;
+            if (nowMs - state.UptimeCandidateSinceMs < UptimeSprintNoTtiSustainMs)
+                hasCandidate = false;
+        }
+        else
+        {
+            state.UptimeCandidateSinceMs = 0L;
+        }
+
+        if (hasCandidate)
         {
             combatRoutine?.RequestSprintScheduled(in sprintReq);
             if (isCombatPaused && (sprintReq.Priority == SprintSchedulePriority.MandatoryHard || sinkWantSprint))
