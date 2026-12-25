@@ -207,10 +207,8 @@ public static class SettingRow
         var startX = ImGui.GetCursorPosX();
         var availW = MathF.Max(120f * scale, ImGui.GetContentRegionAvail().X);
         var hasReset = onReset is not null;
-        var resetSpace = hasReset ? (ResetButtonSide + 6f) * scale : 0f;
         var rightW = MathF.Min(availW * 0.58f, MathF.Max(24f, rightWidthLogical) * scale);
         var leftInset = modified ? 9f * scale : 0f;
-        var leftMaxW = MathF.Max(80f * scale, availW - rightW - resetSpace - 14f * scale - leftInset);
 
         using var scopeId = ImRaii.PushId(id);
 
@@ -218,7 +216,6 @@ public static class SettingRow
         var rowTopY = ImGui.GetCursorPosY();
         var rowTopScreenY = ImGui.GetCursorScreenPos().Y;
 
-        // 左侧标题、可选徽章与说明。
         ImGui.SetCursorPosX(startX + leftInset);
         using (ImRaii.Group())
         {
@@ -228,17 +225,6 @@ public static class SettingRow
             {
                 ImGui.SameLine(0f, 6f * scale);
                 StatusBadge.Draw(badge, badgeColor ?? UiColors.Info);
-            }
-
-            if (!string.IsNullOrWhiteSpace(description))
-            {
-                var smallSize = UiFont.SmallSize;
-                var descPos = ImGui.GetCursorScreenPos();
-                var descColor = ImGui.GetColorU32(modified ? UiColors.Mix(UiColors.Accent(), UiColors.TextPrimary, 0.35f) : UiColors.IslandGrip);
-                var wrap = MathF.Max(60f * scale, leftMaxW);
-                var descSize = UiFont.MeasureWrapped(description, smallSize, wrap);
-                UiFont.DrawWrapped(ImGui.GetWindowDrawList(), descPos, descColor, description, smallSize, wrap);
-                ImGui.Dummy(new Vector2(wrap, descSize.Y));
             }
         }
 
@@ -264,6 +250,17 @@ public static class SettingRow
 
         var rightBottomY = ImGui.GetItemRectMax().Y;
         var rowBottomScreenY = MathF.Max(leftBottomY, rightBottomY);
+
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            var descPos = new Vector2(startScreen.X + leftInset, rowBottomScreenY);
+            var descColor = ImGui.GetColorU32(modified ? UiColors.Mix(UiColors.Accent(), UiColors.TextPrimary, 0.35f) : UiColors.IslandGrip);
+            var width = availW - leftInset;
+            var height = UiFont.DrawWrappedCaption(ImGui.GetWindowDrawList(), descPos, descColor, description, width);
+            ImGui.SetCursorScreenPos(descPos);
+            ImGui.Dummy(new Vector2(width, height));
+            rowBottomScreenY = ImGui.GetItemRectMax().Y;
+        }
 
         if (modified)
         {

@@ -234,6 +234,15 @@ public static class UiFont
         drawList.AddText(font, drawSize, Snap(position), color, text, MathF.Max(1f, wrapWidth));
     }
 
+    internal static float DrawWrappedCaption(ImDrawListPtr drawList, Vector2 position, uint color, string text, float wrapWidth)
+    {
+        var font = ResolveScaled(text, CaptionSize, out var drawSize, out _);
+        var width = MathF.Max(1f, wrapWidth);
+        var size = ImGui.CalcTextSizeA(font, drawSize, float.MaxValue, width, text, out _);
+        drawList.AddText(font, drawSize, Snap(position), color, text, width);
+        return size.Y;
+    }
+
     /// <summary>纯函数：折行后的文字高度相当于几行（至少 1 行，至多 <paramref name="maxLines"/> 行）。</summary>
     public static int LineCount(float wrappedHeight, float lineHeight, int maxLines)
         => Math.Clamp((int)MathF.Round(wrappedHeight / MathF.Max(1f, lineHeight)), 1, Math.Max(1, maxLines));
