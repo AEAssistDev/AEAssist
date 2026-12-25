@@ -39,13 +39,13 @@
 
 | 资产类型 | 路径 | 当前数量与核实口径 |
 |---|---|---|
-| 单一真源索引 | `data/duties/manifest.json` | **155** 条 `entries`（已移除 `mechanicsFile`，150 条 `hasCustomScript: true`） |
-| 副本元数据 | `data/duties/metadata/duties.json` | **155** 个副本（含国服客户端 `DawnContent` 全量 **76** 条有效条目：68 四人迷宫 + 8 讨伐战；修正 `d12aurum_vale` `172 -> 1331`、`d02shisui_of_the_violet_tides` `616 -> 1367`；0 碰撞、0 死引用） |
+| 单一真源索引 | `data/duties/manifest.json` | **180** 条 `entries`（已移除 `mechanicsFile`，**180/180** 条 `hasCustomScript: true`） |
+| 副本元数据 | `data/duties/metadata/duties.json` | **180** 个副本（含国服客户端 `DawnContent` 全量 **76** 条有效条目：68 四人迷宫 + 8 讨伐战；修正 `d12aurum_vale` `172 -> 1331`、`d02shisui_of_the_violet_tides` `616 -> 1367`；0 碰撞、0 死引用） |
 | 声明式机制 JSON | `data/duties/mechanics/` | **0** 份（旧版 131 份 `*.mechanics.json` 已全部删除，统一迁移至 C# `IEncounterScript`） |
-| 绝本多攻略 presets | `data/duties/strategies/*.strategies.json` | **6** 份（`ucob`/`uwu`/`tea`/`dsw2`/`top`/`fru`） |
-| 标点 presets | `data/duties/waymarks/*.waymarks.json` | **6** 份，均已修正为真实 CFC `mapId`（`ucob=280`、`uwu=539`、`tea=694`、`dsw2=788`、`top=908`、`fru=1006`） |
+| 绝本多攻略 presets | `data/duties/strategies/*.strategies.json` | **7** 份（`ucob`/`uwu`/`tea`/`dsw2`/`top`/`fru`/`dmad`） |
+| 标点 presets | `data/duties/waymarks/*.waymarks.json` | **7** 份，均已修正为真实 CFC `mapId`（`ucob=280`、`uwu=539`、`tea=694`、`dsw2=788`、`top=908`、`fru=1006`、`dmad=1094`） |
 | 3D 流程 JSON | `data/duties/flows/*.flow.json` | **49** 份（共 **1,003** 节点、**132** 场首领、**54** 处传送/转场；0 Error / 0 Warning）：保留人工精校实测 `1040.flow.json`（27 节点），36 份经 `tools/AEAssist4.DutyDataGen.Lumina import-trust` 融合旧版 `TrustConfig` 与 Lumina 图层生成并分片精校，另保留 12 份既有非 `TrustConfig` `DawnContent` 流程（7 份单场地主线讨伐战 + 5 份迷宫草稿） |
-| 非编译副本机制脚本 | `data/duties/scripts/<key>/*EncounterScript.cs` | **150** 组（6 份既有绝本脚本 + 2 份 100% BMR 对齐精校基准脚本 `d12mistwake`/`d05origenics` + 142 份由 `import-bmr` 从 BossModReborn `GroupType.CFC` 转换生成，覆盖 386 个生成首领模块；另 2 份 `flow-scripts/*.cs`，共 152 个 `.cs` 文件）。全量并行 Roslyn 编译 + `ScriptSafetyPolicy.CreateTrustPolicy()` 语义校验 + 实例化校验 **150/150 通过**（冷启 3,690ms / 缓存 174ms，0 Error / 0 Warning / 0 SafetyFail） |
+| 非编译副本机制脚本 | `data/duties/scripts/<key>/*EncounterScript.cs` | **180** 组（200 个 `.cs` 文件，另 2 份 `flow-scripts/*.cs`，共 **202** 个 `.cs` 文件；含 **7** 份绝本 + **24** 份 7.x 零式/极神/灭暗云/量子/异闻/幻巧 = **31** 份高难机制脚本，BMR Layer-1 审计 `P0=0, P1=0`）。全量并行 Roslyn 编译 + `ScriptSafetyPolicy.CreateTrustPolicy()` 语义校验 + 实例化校验 **180/180 通过**（0 Error / 0 Warning / 0 SafetyFail） |
 
 **已知边界与诚实缺口**：
 - 机制 JSON 没有写明每个阶段对应的首领，引擎也不会按首领切换阶段：同一副本的第 2、3 个首领战仍使用第一个阶段的场地，玩家不在该场地内时按无边界处理。

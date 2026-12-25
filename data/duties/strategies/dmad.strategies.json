@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "dutyKey": "dmad",
+  "strategies": [
+    {
+      "dutyKey": "dmad",
+      "strategyId": "default",
+      "displayName": "Default",
+      "preferClockwise": true,
+      "rolePriorityOrder": [
+        3,
+        1,
+        2,
+        5,
+        6,
+        7,
+        8,
+        4
+      ],
+      "options": {
+        "p1.tower_priority": "cn_cw",
+        "p2.spread_rule": "standard_clock",
+        "p3.pair_swap": "cn_moogle"
+      },
+      "sprintWindows": [],
+      "choreography": []
+    },
+    {
+      "dutyKey": "dmad",
+      "strategyId": "game8",
+      "displayName": "Game8",
+      "preferClockwise": false,
+      "rolePriorityOrder": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "options": {
+        "p1.tower_priority": "jp_ccw",
+        "p2.spread_rule": "game8_clock",
+        "p3.pair_swap": "jp_game8"
+      },
+      "sprintWindows": [],
+      "choreography": []
+    }
+  ]
+}
