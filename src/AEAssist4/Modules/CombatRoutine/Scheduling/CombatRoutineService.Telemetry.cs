@@ -673,10 +673,35 @@ public sealed partial class CombatRoutineService
         }
     }
 
-    private static void EmitToggleLog(string toggle, bool value)
+    private static void EmitToggleLog(string toggle, bool value, string? source = null, string? rotationKey = null)
     {
         if (!CombatLog.IsActive)
             return;
+
+        if (string.IsNullOrEmpty(source))
+        {
+            CombatLog.Info(
+                CombatLogCategory.Combat,
+                "combat.toggle",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("toggle", toggle),
+                CombatLog.Field("value", value));
+            return;
+        }
+
+        if (string.IsNullOrEmpty(rotationKey))
+        {
+            CombatLog.Info(
+                CombatLogCategory.Combat,
+                "combat.toggle",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("toggle", toggle),
+                CombatLog.Field("value", value),
+                CombatLog.Field("source", source));
+            return;
+        }
 
         CombatLog.Info(
             CombatLogCategory.Combat,
@@ -684,7 +709,36 @@ public sealed partial class CombatRoutineService
             nameof(CombatRoutineService),
             null,
             CombatLog.Field("toggle", toggle),
-            CombatLog.Field("value", value));
+            CombatLog.Field("value", value),
+            CombatLog.Field("source", source),
+            CombatLog.Field("rotation", rotationKey));
+    }
+
+    private static void EmitDutyModeLog(CombatDutyMode mode, string? source = null, string? rotationKey = null)
+    {
+        if (!CombatLog.IsActive)
+            return;
+
+        if (string.IsNullOrEmpty(rotationKey))
+        {
+            CombatLog.Info(
+                CombatLogCategory.Combat,
+                "combat.duty_mode",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("value", mode.ToString()),
+                CombatLog.Field("source", source ?? string.Empty));
+            return;
+        }
+
+        CombatLog.Info(
+            CombatLogCategory.Combat,
+            "combat.duty_mode",
+            nameof(CombatRoutineService),
+            null,
+            CombatLog.Field("value", mode.ToString()),
+            CombatLog.Field("source", source ?? string.Empty),
+            CombatLog.Field("rotation", rotationKey));
     }
 
     private static string ResolveJobCode(JobId? job) => job switch

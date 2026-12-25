@@ -54,7 +54,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly AcrHubWindow _hubWindow;
     private readonly StatusCapsule _capsule;
     private readonly SettingsDrawer _drawer;
-    private readonly AcrPanelContext _poppedOutPanelContext = new(isPoppedOut: true);
+    private readonly HostCombatControlsFacade _poppedOutHostControls;
+    private readonly AcrPanelContext _poppedOutPanelContext;
 
     private readonly Dictionary<string, long> _hotkeyActiveUntilMs = new(StringComparer.Ordinal);
     private readonly List<PaneState> _panes = [];
@@ -108,13 +109,17 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _hostWindows = hostWindows;
         _hudEditMode = hudEditMode;
         _skin = new HotkeyIconSkin(icons);
+        _poppedOutHostControls = new HostCombatControlsFacade(combatRoutine, ui);
+        _poppedOutPanelContext = new AcrPanelContext(isPoppedOut: true, _poppedOutHostControls);
         _hubWindow = new AcrHubWindow(
             dispatcher,
             hotkeyCapture,
             _skin,
             clock,
             configuration is null ? null : () => configuration.OverlayStyle,
-            data);
+            data,
+            combatRoutine,
+            ui);
         Func<OverlayLayout, bool> applyLayout = mutated => _ui.Current is { } session && ApplyImmediateLayout(session, mutated);
         _drawer = new SettingsDrawer(dispatcher, clock, BuildLayout, applyLayout, _hubWindow, hostWindows);
         _capsule = new StatusCapsule(combatRoutine, _drawer, BuildLayout, applyLayout, localization, hostWindows, hudEditMode);
@@ -684,6 +689,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
             try
             {
+                using var _ = _poppedOutHostControls.BeginScope(session.SessionKey, rotation.Key);
                 rotation.Rotation.DrawStandalonePanel(descriptor.PanelKey, _poppedOutPanelContext);
             }
             catch (Exception ex)
