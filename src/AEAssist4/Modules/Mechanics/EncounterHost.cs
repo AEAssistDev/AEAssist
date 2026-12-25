@@ -370,12 +370,12 @@ public sealed class EncounterHost : IDisposable
             _prewarmGeneration++;
             Volatile.Write(ref _prewarmingTerritoryId, 0u);
             Volatile.Write(ref _prewarmTask, null);
+            Volatile.Write(ref _lastScriptState, (int)EncounterScriptState.None);
+            Volatile.Write(ref _lastScriptError, string.Empty);
             prev = Interlocked.Exchange(ref _activeScriptResult, null);
         }
 
         _prewarmedSessionUnbound = false;
-        Volatile.Write(ref _lastScriptState, (int)EncounterScriptState.None);
-        Volatile.Write(ref _lastScriptError, string.Empty);
         Interlocked.Exchange(ref _pendingCompileLog, null);
         _activeTerritoryId = 0u;
         _activeDutyKey = null;
@@ -627,6 +627,8 @@ public sealed class EncounterHost : IDisposable
             _prewarmGeneration++;
             Volatile.Write(ref _prewarmingTerritoryId, 0u);
             Volatile.Write(ref _prewarmTask, null);
+            Volatile.Write(ref _lastScriptState, (int)EncounterScriptState.None);
+            Volatile.Write(ref _lastScriptError, string.Empty);
             prev = Interlocked.Exchange(ref _activeScriptResult, null);
         }
 

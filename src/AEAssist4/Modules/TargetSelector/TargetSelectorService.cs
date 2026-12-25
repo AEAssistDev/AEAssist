@@ -37,12 +37,15 @@ internal sealed class TargetSelectorService(
     private readonly HashSet<uint> _dutyRuleTerritories = dutyRules.SelectMany(static rule => rule.TerritoryIds).ToHashSet();
     private HashSet<ulong> _excludedTargets = [];
     private HashSet<ulong> _nextExcludedTargets = [];
+    private HashSet<ulong> _preferredTargets = new(8);
+    private HashSet<ulong> _nextPreferredTargets = new(8);
     private HashSet<ulong> _blockedTargets = new(16);
     private HashSet<ulong> _nextBlockedTargets = new(16);
     private HashSet<ulong> _parriedTargets = new(8);
     private HashSet<ulong> _nextParriedTargets = new(8);
     private (uint TerritoryId, ulong RuntimeSessionId, ulong PlayerId)? _scope;
     private ulong? _observedTarget;
+    private ulong _manualSelectedTargetId;
     private ulong? _programmaticPreviousTarget;
     private long _programmaticSwitchUntilMs;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
@@ -191,8 +194,10 @@ internal sealed class TargetSelectorService(
             || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
         {
             _scope = null;
+            _preferredTargets.Clear();
             _blockedTargets.Clear();
             _parriedTargets.Clear();
+            _manualSelectedTargetId = 0UL;
             _lastPriorityTargetsFingerprint = 0UL;
             ClearManualHoldPrioritySnapshot();
             _aoeDecision = default;
@@ -229,11 +234,13 @@ internal sealed class TargetSelectorService(
         {
             _scope = scope;
             _excludedTargets.Clear();
+            _preferredTargets.Clear();
             _blockedTargets.Clear();
             _parriedTargets.Clear();
             _timelineRequestedTargetId = 0;
             _timelineRequestedTargetExpiresAtMs = 0;
             _observedTarget = current;
+            _manualSelectedTargetId = 0UL;
             _programmaticPreviousTarget = null;
             _programmaticSwitchUntilMs = 0;
             _automaticTarget = null;
@@ -255,6 +262,7 @@ internal sealed class TargetSelectorService(
             else
             {
                 _observedTarget = current;
+                _manualSelectedTargetId = current is > 0 ? current.Value : 0UL;
                 _programmaticPreviousTarget = null;
                 _programmaticSwitchUntilMs = 0;
                 _automaticTarget = null;
@@ -325,9 +333,10 @@ internal sealed class TargetSelectorService(
             // 排除目标变化后立即重评硬目标和上一发 AoE 的覆盖范围。
             exclusionsChanged = RefreshExcludedTargets(frame, settings);
         }
-        else if (_excludedTargets.Count > 0)
+        else if (_excludedTargets.Count > 0 || _preferredTargets.Count > 0)
         {
             _excludedTargets.Clear();
+            _preferredTargets.Clear();
             exclusionsChanged = true;
         }
         var blockedChanged = RefreshBlockedTargets(frame, now);
@@ -345,6 +354,8 @@ internal sealed class TargetSelectorService(
             && !currentInvalidOrUndamageable
             && !currentParryBlocked
             && IsCurrentTargetAliveAndEligible(in frame, currentId, 0f);
+        if (_manualSelectedTargetId != 0UL && (_manualSelectedTargetId != currentId || !currentAliveAndEligible))
+            _manualSelectedTargetId = 0UL;
         var deferSwitchForCast = switchPolicy is TimelineTargetSwitchPolicy.WaitCastEnd or TimelineTargetSwitchPolicy.LazyTurret
             && frame.Player.IsCasting == true
             && currentAliveAndEligible;
@@ -543,13 +554,18 @@ internal sealed class TargetSelectorService(
         var priorityOverride = MapTimelinePriority(_timelinePriorityOverride);
         // 手动点选保留仅压制同级常规目标切换，当前目标已死/无敌/1HP/不可伤/被定向格挡时不阻塞强制切火。
         var preserveManualTarget = now < _preserveCurrentUntilMs && !currentUrgentSwitch;
+        var suppressTimelineFocusOverride = _manualSelectedTargetId != 0UL
+            && _manualSelectedTargetId == currentId
+            && currentAliveAndEligible;
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: preserveManualTarget,
             out aoeDecision, out var triggeredDutyRule, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
             automaticTargetId: _automaticTarget?.ObjectId,
             timelineTargets: timelineTargets,
             priorityOverride: priorityOverride,
             blockedTargets: _blockedTargets,
-            parriedTargets: _parriedTargets.Count > 0 ? _parriedTargets : null);
+            parriedTargets: _parriedTargets.Count > 0 ? _parriedTargets : null,
+            preferredTargets: _preferredTargets.Count > 0 ? _preferredTargets : null,
+            suppressTimelineFocusOverride: suppressTimelineFocusOverride);
         _aoeDecision = aoeDecision;
         _aoeHostileCount = aoeDecision.IsValid ? liveHostileCount : 0;
         if (!settings.Enabled || _timelineAutoTargetSuspended || _externalAutoTargetSuspended)
@@ -688,7 +704,14 @@ internal sealed class TargetSelectorService(
         out PriorityTargetSpec matchedSpec,
         out EntitySnapshot entity)
     {
+        var currentId = frame.CurrentTarget.ObjectId ?? 0UL;
+        var hasBest = false;
+        var bestPriority = int.MinValue;
+        PriorityTargetSpec bestSpec = default;
+        EntitySnapshot bestEntity = default;
+
         var hasParriedFallback = false;
+        var bestParriedPriority = int.MinValue;
         PriorityTargetSpec parriedFallbackSpec = default;
         EntitySnapshot parriedFallbackEntity = default;
 
@@ -697,20 +720,50 @@ internal sealed class TargetSelectorService(
             ref readonly var spec = ref specs[i];
             if (spec.Kind == PriorityTargetKind.Forbidden)
                 continue;
+            if (hasBest && spec.Priority < bestPriority)
+                continue;
 
             if (!TryResolvePriorityTarget(in frame, in spec, directionalParries, skipParried: true, out var resolved, out var parriedCandidate, out var hasParried))
             {
-                if (!hasParriedFallback && hasParried)
+                if (!hasBest && hasParried)
                 {
-                    hasParriedFallback = true;
-                    parriedFallbackSpec = spec;
-                    parriedFallbackEntity = parriedCandidate;
+                    if (!hasParriedFallback || spec.Priority > bestParriedPriority)
+                    {
+                        hasParriedFallback = true;
+                        bestParriedPriority = spec.Priority;
+                        parriedFallbackSpec = spec;
+                        parriedFallbackEntity = parriedCandidate;
+                    }
+                    else if (spec.Priority == bestParriedPriority && currentId != 0UL && parriedCandidate.ObjectId == currentId)
+                    {
+                        parriedFallbackSpec = spec;
+                        parriedFallbackEntity = parriedCandidate;
+                    }
                 }
                 continue;
             }
 
-            matchedSpec = spec;
-            entity = resolved;
+            if (!hasBest || spec.Priority > bestPriority)
+            {
+                hasBest = true;
+                bestPriority = spec.Priority;
+                bestSpec = spec;
+                bestEntity = resolved;
+                if (currentId != 0UL && resolved.ObjectId == currentId)
+                    break;
+            }
+            else if (spec.Priority == bestPriority && currentId != 0UL && resolved.ObjectId == currentId)
+            {
+                bestSpec = spec;
+                bestEntity = resolved;
+                break;
+            }
+        }
+
+        if (hasBest)
+        {
+            matchedSpec = bestSpec;
+            entity = bestEntity;
             return true;
         }
 
@@ -869,6 +922,7 @@ internal sealed class TargetSelectorService(
     {
         _programmaticPreviousTarget = previousTarget;
         _observedTarget = nextTarget;
+        _manualSelectedTargetId = 0UL;
         _programmaticSwitchUntilMs = now + ProgrammaticSwitchGraceMs;
     }
 
@@ -973,6 +1027,7 @@ internal sealed class TargetSelectorService(
     private bool RefreshExcludedTargets(in CombatFrame frame, TargetSelectorSettings settings)
     {
         _nextExcludedTargets.Clear();
+        _nextPreferredTargets.Clear();
         if (_invincibleStatus?.Invoke() is { } statusIds)
             foreach (ref readonly var status in frame.Statuses.Span)
                 if (statusIds.Contains(status.StatusId))
@@ -982,7 +1037,7 @@ internal sealed class TargetSelectorService(
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true)
                 _nextExcludedTargets.Add(entity.ObjectId);
         if (_statusDamageGate is not null && !_dutyRuleTerritories.Contains(frame.Header.TerritoryId))
-            _statusDamageGate.CollectBlockedTargets(frame, _nextExcludedTargets);
+            _statusDamageGate.CollectTargetGates(frame, _nextExcludedTargets, _nextPreferredTargets);
         if (mechanicsHints is { IsMechanicsSolverActive: true })
         {
             CollectMechanicsForbiddenTargets(in frame, mechanicsHints.ForbidAllTargets, mechanicsHints.LatestForbiddenTargets);
@@ -992,12 +1047,21 @@ internal sealed class TargetSelectorService(
         {
             CollectMechanicsForbiddenTargets(in frame, activePrioritySource.ForbidAllTargets, activePrioritySource.ForbiddenTargets);
         }
+        if (_nextPreferredTargets.Count > 0 && _nextExcludedTargets.Count > 0)
+        {
+            foreach (var excludedId in _nextExcludedTargets)
+                _nextPreferredTargets.Remove(excludedId);
+        }
 
-        if (_excludedTargets.SetEquals(_nextExcludedTargets))
-            return false;
+        var excludedChanged = !_excludedTargets.SetEquals(_nextExcludedTargets);
+        if (excludedChanged)
+            (_excludedTargets, _nextExcludedTargets) = (_nextExcludedTargets, _excludedTargets);
 
-        (_excludedTargets, _nextExcludedTargets) = (_nextExcludedTargets, _excludedTargets);
-        return true;
+        var preferredChanged = !_preferredTargets.SetEquals(_nextPreferredTargets);
+        if (preferredChanged)
+            (_preferredTargets, _nextPreferredTargets) = (_nextPreferredTargets, _preferredTargets);
+
+        return excludedChanged || preferredChanged;
     }
 
     private void CollectMechanicsForbiddenTargets(

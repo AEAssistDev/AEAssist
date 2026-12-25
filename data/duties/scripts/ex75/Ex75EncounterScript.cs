@@ -76,8 +76,19 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new Ex75AddsMechanicsComponent(this));
         ActivatePersistentComponent(new AddsPriorityComponent(
             this,
-            [OidBeaconInTheDark, OidProtectiveShadow, OidSoothingShadow, OidAggressiveShadow, OidLoomingShadow],
-            priority: 10));
+            [OidBeaconInTheDark],
+            priority: 25,
+            reasonCode: "focus_beacon"));
+        ActivatePersistentComponent(new AddsPriorityComponent(
+            this,
+            [OidProtectiveShadow, OidSoothingShadow, OidAggressiveShadow],
+            priority: 20,
+            reasonCode: "focus_small_add"));
+        ActivatePersistentComponent(new AddsPriorityComponent(
+            this,
+            [OidLoomingShadow],
+            priority: 10,
+            reasonCode: "focus_looming_shadow"));
         ActivatePersistentComponent(new StackWithCastComponent(this, AidShroudedHolyTargets, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
         ActivatePersistentComponent(new CombatHintsComponent(this, [
             new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMeteorain, Severity = 3, HintCode = "meteorain" },
@@ -106,9 +117,17 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
         {
             if (cast.ActionId == AidLoomingEmptinessKillzone)
                 Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 40f));
+            else if (cast.ActionId is AidLightlessWorldCastbar or AidAlmagest)
+                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
         }
 
         public override void OnActorDeath(in EncounterActor actor, float nowSec)
+        {
+            if (actor.DataId == OidBeaconInTheDark)
+                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
+        }
+
+        public override void OnActorDestroyed(in EncounterActor actor, float nowSec)
         {
             if (actor.DataId == OidBeaconInTheDark)
                 Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));

@@ -91,6 +91,94 @@ public sealed class StatusDamageGateTests
     }
 
     [Fact]
+    public void ParallelContiguousDuelStatusBlocksPairOneToOneAndMarksMatchedTargetPreferred()
+    {
+        var texts = new List<StatusTextInfo>();
+        for (uint i = 0; i < 8; i++)
+        {
+            texts.Add(new StatusTextInfo(5357 + i, "强制死斗", "被强制参与死斗，只能对死斗目标造成伤害", 214399));
+            texts.Add(new StatusTextInfo(5365 + i, "死斗", "强制目标与自己死斗，未被赋予强制死斗状态的对象无法对自身造成伤害", 214400));
+        }
+        // 无关同名状态 2631（图标相距 > 8）不得混入连续块。
+        texts.Add(new StatusTextInfo(2631, "强制死斗", "被强制死斗的状态，任何复活方式均无效", 215366));
+        texts.Add(new StatusTextInfo(2210, "愤怒", "被愤怒的情绪影响，对愤怒的化身攻击无效", 214403));
+        texts.Add(new StatusTextInfo(2208, "愤怒的化身", "愤怒不已，愤怒状态的玩家无法造成伤害", 214405));
+
+        var rules = StatusDamageRuleSet.Parse(texts, id => ChineseBnpcNames.GetValueOrDefault(id));
+        var entities = new List<EntitySnapshot>(9)
+        {
+            Hostile(19911, 9501, 9.2f),
+        };
+        var statuses = new List<StatusSnapshot>(9)
+        {
+            Status(PlayerId, 5364),
+        };
+        for (uint i = 0; i < 8; i++)
+        {
+            var addId = 100UL + i;
+            entities.Add(Hostile(addId, 9501, 3.0f + i * 0.1f));
+            statuses.Add(Status(addId, 5365 + i));
+        }
+
+        var blocked = new HashSet<ulong>();
+        var preferred = new HashSet<ulong>();
+        rules.CollectTargetGates(BuildFrame(entities.ToArray(), statuses.ToArray()), blocked, preferred);
+
+        // 5364 仅与 5372（addId=107）配对：屏蔽其他 7 只决斗小怪，不误封无决斗状态的 19911，并标记 107 为 preferred。
+        for (uint i = 0; i < 7; i++)
+            Assert.Contains(100UL + i, blocked);
+        Assert.DoesNotContain(107UL, blocked);
+        Assert.DoesNotContain(19911UL, blocked);
+        Assert.Contains(107UL, preferred);
+        Assert.DoesNotContain(19911UL, preferred);
+        for (uint i = 0; i < 7; i++)
+            Assert.DoesNotContain(100UL + i, preferred);
+
+        // 无关同名状态 2631 不得解除任何死斗限制。
+        statuses[0] = Status(PlayerId, 2631);
+        blocked.Clear();
+        preferred.Clear();
+        rules.CollectTargetGates(BuildFrame(entities.ToArray(), statuses.ToArray()), blocked, preferred);
+        for (uint i = 0; i < 8; i++)
+            Assert.Contains(100UL + i, blocked);
+        Assert.Empty(preferred);
+
+        // 若匹配到的 107 同时触发另一条禁止规则（如愤怒/愤怒的化身），应从 preferred 中移除。
+        statuses[0] = Status(PlayerId, 5364);
+        statuses.Add(Status(PlayerId, 2210));
+        statuses.Add(Status(107UL, 2208));
+        blocked.Clear();
+        preferred.Clear();
+        rules.CollectTargetGates(BuildFrame(entities.ToArray(), statuses.ToArray()), blocked, preferred);
+        Assert.Contains(107UL, blocked);
+        Assert.DoesNotContain(107UL, preferred);
+    }
+
+    [Fact]
+    public void ParallelContiguousEnglishDuelStatusBlocksPairOneToOne()
+    {
+        var texts = new List<StatusTextInfo>();
+        for (uint i = 0; i < 8; i++)
+        {
+            texts.Add(new StatusTextInfo(5357 + i, "Forced Duel", "Forced into a duel.", 214399));
+            texts.Add(new StatusTextInfo(5365 + i, "Duel", "Damage from those who have not been dubbed Forced Duel is nullified.", 214400));
+        }
+
+        var rules = StatusDamageRuleSet.Parse(texts, static _ => null);
+        var blocked = new HashSet<ulong>();
+        var preferred = new HashSet<ulong>();
+        rules.CollectTargetGates(
+            BuildFrame([Hostile(10, 1, 2), Hostile(11, 1, 4)], [Status(PlayerId, 5364), Status(10, 5365), Status(11, 5372)]),
+            blocked,
+            preferred);
+
+        Assert.Contains(10UL, blocked);
+        Assert.DoesNotContain(11UL, blocked);
+        Assert.Contains(11UL, preferred);
+        Assert.DoesNotContain(10UL, preferred);
+    }
+
+    [Fact]
     public void TargetStatusBlocksPlayersHoldingTheNamedStatus()
     {
         var rules = Rules();
