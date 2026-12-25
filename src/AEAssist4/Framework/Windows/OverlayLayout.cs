@@ -178,8 +178,26 @@ internal static class OverlayLayoutLimits
     // 浮层标题默认显示（新字段：旧存档里没有它，读出来就是这个默认值，不需要迁移）。
     internal const bool DefaultPaneTitles = true;
 
-    // 热键窗格默认每行个数：8 个以内排成一排。
+    // 控制窗格与热键窗格默认每行个数。
+    internal const int DefaultControlsPerRow = 4;
     internal const int DefaultHotkeysPerRow = 8;
+
+    // 查找某类主窗格的键：优先标准槽位键（"controls"/"hotkeys"），否则取该类首个窗格。
+    internal static string? FindPrimaryPaneKey(IReadOnlyList<OverlayPane> panes, OverlayPaneKind kind)
+    {
+        var preferredKey = kind == OverlayPaneKind.Hotkeys ? "hotkeys" : "controls";
+        string? fallback = null;
+        for (var i = 0; i < panes.Count; i++)
+        {
+            var pane = panes[i];
+            if (pane.Kind != kind)
+                continue;
+            if (string.Equals(pane.Key, preferredKey, StringComparison.Ordinal))
+                return pane.Key;
+            fallback ??= pane.Key;
+        }
+        return fallback;
+    }
 
     internal const bool DefaultHideTitleWhenLocked = true;
     internal const bool DefaultHubOpen = false;

@@ -48,7 +48,7 @@
 
 ## 配置
 
-- `Configuration`（命名空间 `AEAssist4.Config`，避开 CS0118）包含 `Version`、`TankSupportBar`、`LastSeenReleaseVersion`、`UiLanguage`、`DataRootOverride`、`DockIconSize`、`KeepWindowsInScreen`、`GlassEffect`/`GlassOpacity`/`GlassPanelOpacity`/`GlassCardOpacity`/`GlassBlur`、`OverlayStyle`、`StatusCapsule`（`StatusCapsuleSettings`）、`DisableInPvp`、`CombatRoutine`、`TargetSelector`、`DutyActions`、`WaymarkPeerDiscovery`、`Mechanics`（`MechanicsSettings`）、`DutyFlow`（`DutyFlowSettings`）、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
+- `Configuration`（命名空间 `AEAssist4.Config`，避开 CS0118）包含 `Version`、`TankSupportBar`、`LastSeenReleaseVersion`、`UiLanguage`、`DataRootOverride`、`DockIconSize`、`KeepWindowsInScreen`、`GlassEffect`/`GlassOpacity`/`GlassPanelOpacity`/`GlassCardOpacity`/`GlassBlur`、`OverlayStyle`、`SharedOverlay`（`SharedOverlaySettings`）、`StatusCapsule`（`StatusCapsuleSettings`）、`DisableInPvp`、`CombatRoutine`、`TargetSelector`、`DutyActions`、`WaymarkPeerDiscovery`、`Mechanics`（`MechanicsSettings`）、`DutyFlow`（`DutyFlowSettings`）、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
 - `UiLanguage` 为显式界面语言覆盖（空串跟随游戏客户端），修改后立即 `ILocalization.Reload()` 并落盘。
 - ACR 宿主设置归 `CombatRoutineSettings`（含 `ExternalAcrSources` / `ExternalAcrSourceEntry` 与 `TimelineRepositorySources` / `TimelineRepositorySourceEntry`）；`PotionStat` 对应 `ItemFood.Params[0].BaseParam.RowId`，`PotionChoices` 为 0 或缺失代表未选。
 - `DebugRpcSettings.Enabled` 默认 false、`Port` 默认 27183；`ProbeSettings` 默认关闭（排障开启），`SampleIntervalMs = 1000`、`IncludeStatuses = true`。

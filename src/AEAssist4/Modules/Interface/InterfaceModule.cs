@@ -34,7 +34,6 @@ internal sealed class InterfaceModule : IModule
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly ILocalization _localization;
-    private readonly IOverlayStyleForceApplier _overlayStyleForceApplier;
     private readonly IRotationUiService? _rotationUiService;
     private readonly ICombatRoutineService? _combatRoutine;
     private readonly TankSupportBarInput? _tankSupport;
@@ -71,7 +70,7 @@ internal sealed class InterfaceModule : IModule
     private string _capsuleResetLabel = string.Empty;
     private string _capsulePreviewLabel = string.Empty;
     private string _overlayResetLabel = string.Empty;
-    private string _overlayForceAllLabel = string.Empty;
+    private string _overlayResetPositionsLabel = string.Empty;
     private string _languageChosen = string.Empty;
     private bool _languageChanged;
 
@@ -81,7 +80,6 @@ internal sealed class InterfaceModule : IModule
         Configuration configuration,
         IDalamudPluginInterface pluginInterface,
         ILocalization localization,
-        IOverlayStyleForceApplier overlayStyleForceApplier,
         IRotationUiService? rotationUiService = null,
         ICombatRoutineService? combatRoutine = null,
         TankSupportBarInput? tankSupport = null,
@@ -90,7 +88,6 @@ internal sealed class InterfaceModule : IModule
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _localization = localization;
-        _overlayStyleForceApplier = overlayStyleForceApplier;
         _rotationUiService = rotationUiService;
         _combatRoutine = combatRoutine;
         _tankSupport = tankSupport;
@@ -195,7 +192,7 @@ internal sealed class InterfaceModule : IModule
         _capsuleResetLabel = $"{App.Loc("interface.capsule_reset_position")}##interface-capsule-reset"; // 重置胶囊位置
         _capsulePreviewLabel = $"{App.Loc("interface.capsule_activity_preview")}##interface-capsule-activity-preview"; // 预览决策提示
         _overlayResetLabel = $"{App.Loc("config.overlay_style_reset")}##cfg-style-reset"; // 恢复内置默认
-        _overlayForceAllLabel = $"{App.Loc("config.overlay_style_force_all")}##cfg-style-force-all"; // 刷新全部 ACR 外观配置
+        _overlayResetPositionsLabel = $"{App.Loc("config.overlay_reset_positions")}##cfg-overlay-reset-pos"; // 重置浮窗位置
     }
 
     // 界面语言：只改插件自己的文案，不动游戏语言。默认跟随游戏客户端（Dalamud `UiLanguage`）；
@@ -508,9 +505,9 @@ internal sealed class InterfaceModule : IModule
 
     private void FlushCapsuleSave()
     {
-        if (_rotationUiService?.Current is not null)
+        if (_rotationUiService is not null)
         {
-            _rotationUiService.FlushCapsuleSettings();
+            _rotationUiService.FlushHostOverlaySettings();
             return;
         }
 
@@ -606,20 +603,22 @@ internal sealed class InterfaceModule : IModule
         }
     }
 
-    // ACR 外观样式：外观页「恢复默认样式」与新建 ACR 从这里取值；刷新按钮会覆盖当前已加载的 ACR。
-    // 已有 ACR 单独配置的外观属于它自己，改这里不会回头覆盖。滑杆松手才落盘。
+    // ACR 全局外观与浮窗位置：AI 控制、AI 热键浮窗的位置与外观由全部 ACR 共用，修改后立即生效并由宿主统一持久化。
     private void DrawOverlayStyleSection()
     {
         var defaults = _configuration.OverlayStyle ??= new OverlayStyleDefaults();
         defaults.Normalize(); // 钳回合法区间，坏值不进入绘制与比较。
         UiText.Label(App.Loc("config.overlay_style_section")); // ACR外观样式
-        UiText.Wrapped(App.Loc("config.overlay_style_hint")); // 作为各 ACR「恢复默认样式」的基准值，不影响已单独修改的 ACR。
+        UiText.Wrapped(App.Loc("config.overlay_style_hint")); // AI 控制、AI 热键浮窗的位置与外观由全部 ACR 共用，修改后立即生效。
 
         // 默认主色：RGB 取色器，与浮层外观页的主色是同一个字段。
         var accent = defaults.AccentColor;
         var color = new Vector3((float)accent[0], (float)accent[1], (float)accent[2]);
         if (UiInput.Color(App.Loc("combat.overlay_accent"), ref color)) // 主色
+        {
             defaults.AccentColor = [color.X, color.Y, color.Z];
+            _rotationUiService?.SyncCurrentOverlay();
+        }
         if (ImGui.IsItemDeactivatedAfterEdit())
             _configuration.Save(_pluginInterface);
 
@@ -627,28 +626,42 @@ internal sealed class InterfaceModule : IModule
         var iconSize = defaults.IconSize;
         if (UiInput.SliderFloat(App.Loc("combat.hub_icon_size"), ref iconSize,
                 OverlayLayoutLimits.MinIconSize, OverlayLayoutLimits.MaxIconSize, "%.0f")) // 热键图标尺寸
+        {
             defaults.IconSize = iconSize;
+            _rotationUiService?.SyncCurrentOverlay();
+        }
         if (ImGui.IsItemDeactivatedAfterEdit())
             _configuration.Save(_pluginInterface);
 
         var pillHeight = defaults.PillHeight;
         if (UiInput.SliderFloat(App.Loc("combat.hub_pill_height"), ref pillHeight,
                 OverlayLayoutLimits.MinPillHeight, OverlayLayoutLimits.MaxPillHeight, "%.0f")) // 开关胶囊高度
+        {
             defaults.PillHeight = pillHeight;
+            _rotationUiService?.SyncCurrentOverlay();
+        }
         if (ImGui.IsItemDeactivatedAfterEdit())
             _configuration.Save(_pluginInterface);
 
         var itemSpacing = defaults.ItemSpacing;
         if (UiInput.SliderFloat(App.Loc("combat.hub_item_spacing"), ref itemSpacing,
                 OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing, "%.0f")) // 浮层项间距
+        {
             defaults.ItemSpacing = itemSpacing;
+            _rotationUiService?.SyncCurrentOverlay();
+        }
         if (ImGui.IsItemDeactivatedAfterEdit())
             _configuration.Save(_pluginInterface);
 
         var paneAlpha = (float)defaults.PaneAlpha;
         if (UiInput.SliderFloat(App.Loc("combat.overlay_alpha"), ref paneAlpha,
                 (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha, "%.2f")) // 背景不透明度
+        {
             defaults.PaneAlpha = paneAlpha;
+            if (_configuration.SharedOverlay is { } shared)
+                _configuration.SharedOverlay = shared.WithAllAlpha(paneAlpha);
+            _rotationUiService?.SyncCurrentOverlay();
+        }
         if (ImGui.IsItemDeactivatedAfterEdit())
             _configuration.Save(_pluginInterface);
 
@@ -657,6 +670,7 @@ internal sealed class InterfaceModule : IModule
         if (ConfigCheckbox.Draw(App.Loc("combat.hub_hide_title_when_locked"), ref hideTitleWhenLocked)) // 锁定时隐藏标题栏
         {
             defaults.HideTitleWhenLocked = hideTitleWhenLocked;
+            _rotationUiService?.SyncCurrentOverlay();
             _configuration.Save(_pluginInterface);
         }
 
@@ -664,6 +678,7 @@ internal sealed class InterfaceModule : IModule
         if (ConfigCheckbox.Draw(App.Loc("combat.hub_pane_titles"), ref paneTitles)) // 显示浮层标题
         {
             defaults.PaneTitles = paneTitles;
+            _rotationUiService?.SyncCurrentOverlay();
             _configuration.Save(_pluginInterface);
         }
 
@@ -672,27 +687,46 @@ internal sealed class InterfaceModule : IModule
         if (ConfigCheckbox.Draw(App.Loc("combat.overlay_clickthrough"), ref clickthrough)) // 鼠标穿透
         {
             defaults.Clickthrough = clickthrough;
+            _rotationUiService?.SyncCurrentOverlay();
             _configuration.Save(_pluginInterface);
         }
         UiTooltip.ForLast(App.Loc("combat.overlay_clickthrough_hint")); // 开启后鼠标直接穿透浮层，按钮无法点击、窗格无法拖动；调整位置前请先关闭。
 
         if (ScaledButton.Draw(_overlayResetLabel))
         {
-            defaults.AccentColor = OverlayLayoutLimits.DefaultAccentColor();
-            defaults.IconSize = OverlayLayoutLimits.DefaultIconSize;
-            defaults.PillHeight = OverlayLayoutLimits.DefaultPillHeight;
-            defaults.ItemSpacing = OverlayLayoutLimits.DefaultItemSpacing;
-            defaults.PaneAlpha = OverlayLayoutLimits.DefaultPaneAlpha;
-            defaults.HideTitleWhenLocked = OverlayLayoutLimits.DefaultHideTitleWhenLocked;
-            defaults.PaneTitles = OverlayLayoutLimits.DefaultPaneTitles;
-            defaults.Clickthrough = false;
+            defaults.ResetToBuiltInDefaults();
+            if (_configuration.SharedOverlay is { } shared)
+                _configuration.SharedOverlay = shared.WithAllAlpha(OverlayLayoutLimits.DefaultPaneAlpha);
+            _rotationUiService?.SyncCurrentOverlay();
             _configuration.Save(_pluginInterface);
         }
 
-        // 显式覆盖：把上面这套默认值回填到当前已加载的每个 ACR，走会话自己的落盘路径。
         UiLayout.SameLine(); // 与「恢复内置默认」同一行
-        if (ScaledButton.Draw(_overlayForceAllLabel))
-            _overlayStyleForceApplier.ForceApplyAll(defaults);
+        if (ScaledButton.Draw(_overlayResetPositionsLabel))
+            ResetSharedOverlayPositions();
+    }
+
+    private void ResetSharedOverlayPositions()
+    {
+        _configuration.SharedOverlay = _configuration.SharedOverlay?.WithResetPositions();
+        if (_rotationUiService?.Current is { } session)
+        {
+            var current = session.OverlayLayout;
+            var viewport = ImGui.GetMainViewport();
+            var placed = new List<OverlayPaneLayout>(current.Panes.Count);
+            for (var i = 0; i < current.Panes.Count; i++)
+            {
+                var pane = current.Panes[i];
+                var pos = OverlayGrid.NextPanePosition(placed, viewport.Pos, viewport.Size);
+                placed.Add(pane with { X = pos.X, Y = pos.Y });
+                current = OverlayLayoutEdit.Recentre(current, pane.PaneKey, pos);
+            }
+            session.ApplyOverlayLayout(current);
+            _rotationUiService.FlushHostOverlaySettings();
+            return;
+        }
+
+        _configuration.Save(_pluginInterface);
     }
 
     // ════════════════════════════════════════════════════════════

@@ -21,7 +21,7 @@
 - `Modules/` — `IModule` / `IModuleStartup` / `ModuleManager` / `ModuleInfo`、`ICombatFrameTargetSelector`、`IAoeTargetingProvider`。
 - `OnlineData/` — `OnlineDataCenter`（AoE、死刑、无敌 ID 名单与支持 `FullDuration`/`OnExpire` 分类的 `NoCastingStatusTable` 停手规则表）、`OnlineJsonResource<T>`（后台刷新并缓存最后有效快照）、`GitHubContributorsService`（后台拉取并缓存 GitHub 贡献者名单与头像）、`EnemyAoeRecorder`（本地全队 AoE 采集）；仅随真实插件入口启动、随 Core 卸载停止。
 - `Services/` — `Clock`（兼实现 `IClock` 与 `IComputeClock`）、`FrameworkDispatcher`、`HostCommandService`（`/ae` 斜杠命令）、`HostChatFormatter`、`TimerManager`、`AtomicJsonStore`、`PotionItemResolver`、`DotnetHostResolver`（解析 `dotnet`/apphost 与 CoreCLR `DOTNET_ROOT`）、`StudioToolsService` / `StudioToolsModels`（按需从 GitHub Release 下载/更新独立 `AEAssist4-Tools.zip`）、`WaymarkPeer*`（`WaymarkPeerDiscoveryService` / `Codec` / `Flags` / `Packet` / `QueryResult`）。
-- `Windows/` — `MainWindow`、`MainWindowDock`（恢复图标）、`ConfigWindow`（宿主设置页，画在主窗口内）、`HostWindowSwitchboard`（跨窗口/浮层开关总机）、`ReleaseNotesPage`（更新日志页）、`AboutPage` / `AboutLayout`（关于页与贡献者网格布局）、`UiFontHandles`（13/11 号小字烘焙句柄）、`IWindowHost`、`DalamudWindowHost`、`IUiOverlayRenderer`、`IOverlayStyleForceApplier`、`HotkeyIconSkin`、`WorldDraw3D`、`OverlayGrid`、`OverlayLayout*`、`OverlayItemKind`。
+- `Windows/` — `MainWindow`、`MainWindowDock`（恢复图标）、`ConfigWindow`（宿主设置页，画在主窗口内）、`HostWindowSwitchboard`（跨窗口/浮层开关总机）、`ReleaseNotesPage`（更新日志页）、`AboutPage` / `AboutLayout`（关于页与贡献者网格布局）、`UiFontHandles`（13/11 号小字烘焙句柄）、`IWindowHost`、`DalamudWindowHost`、`IUiOverlayRenderer`、`HotkeyIconSkin`、`WorldDraw3D`、`OverlayGrid`、`OverlayLayout*`、`OverlayItemKind`。
 
 ## Di
 

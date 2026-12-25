@@ -701,16 +701,25 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 "Reset capsule appearance should restore default Scale and BackgroundAlpha");
 
             var overlayDefaults = session.Configuration.OverlayStyle;
+            var activeUi = session.Rotations.Snapshot.CurrentRotation?.Ui;
             session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("combat.hub_icon_size")).SetSlider("52");
             Require(overlayDefaults.IconSize == 52f, $"Expected OverlayStyle.IconSize=52, got {overlayDefaults.IconSize}");
+            if (activeUi is not null)
+                Require(activeUi.OverlayLayout.IconSize == 52f, $"Expected active session IconSize=52, got {activeUi.OverlayLayout.IconSize}");
             var clickthroughCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.overlay_clickthrough"));
             var initialClickthrough = overlayDefaults.Clickthrough;
             clickthroughCheckbox.Click();
             Require(overlayDefaults.Clickthrough == !initialClickthrough, "OverlayStyle.Clickthrough did not flip");
-            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##cfg-style-force-all").ExpectVisible();
+            if (activeUi is not null)
+                Require(activeUi.OverlayLayout.Clickthrough == !initialClickthrough, "Active session Clickthrough did not sync immediately");
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##cfg-overlay-reset-pos").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##cfg-overlay-reset-pos").Click();
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##cfg-style-reset").Click();
             Require(overlayDefaults.IconSize == OverlayLayoutLimits.DefaultIconSize && !overlayDefaults.Clickthrough,
                 "OverlayStyle reset did not restore built-in defaults");
+            if (activeUi is not null)
+                Require(activeUi.OverlayLayout.IconSize == OverlayLayoutLimits.DefaultIconSize && !activeUi.OverlayLayout.Clickthrough,
+                    "OverlayStyle reset did not sync built-in defaults to active session");
 
             session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
             session.StepFrame(12);
