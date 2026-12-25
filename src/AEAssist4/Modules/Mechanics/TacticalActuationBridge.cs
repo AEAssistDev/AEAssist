@@ -371,7 +371,34 @@ public sealed class TacticalActuationBridge
 
         var mobilityHandlingMoveNow = LastMobilityRequest.HasValue || IsAwaitingMobilityPreFacing;
 
-        // 4. 静止保护窗与三档非阻塞冲刺调度。
+        // 4. 严格移动接管门控（防玩家与 DutyFlow 饥饿，先于冲刺调度以防止非接管纯返场帧误开冲刺）。
+        var hasActiveHazardOrBranch = activeHazards.Length > 0
+            || sink.ActiveBranchMask != 0
+            || plannerRuntime.LastHasActiveTransitionAction
+            || sink.Affordances.Length > 0;
+        var playerState = objective.PlayerState;
+        var takeoverReason = MechanicsTakeoverReason.None;
+        var takeoverActive = !stillnessEnforced && ShouldTakeOverMovement(
+            controlMove,
+            objective.IsTurretMode,
+            in result,
+            in goal,
+            objective.GoalIsMandatory,
+            playerXZ,
+            in playerState,
+            hasActiveHazardOrBranch,
+            domain.Arena.IsUnbounded,
+            effectiveLockedFacingRad,
+            sink.Knockbacks,
+            nowSec,
+            perception.LocalPlayerSlot,
+            out takeoverReason,
+            suppressBlockableKnockbackBeyondSec: objective.SuppressBlockableKnockbackTakeoverBeyondSec,
+            suppressPureWalkTakeover: objective.IsMobilityReEngageOnly && !result.PlannedMobility.HasAction);
+        LastTakeoverActive = takeoverActive;
+        LastTakeoverReason = takeoverReason;
+
+        // 5. 静止保护窗与三档非阻塞冲刺调度（仅在确实由机制接管步行且非纯位移返场帧时允许 UptimeOptimization）。
         var combatRoutine = ResolveCombatRoutineService();
         SprintScheduleRequest sprintRequest = default;
         var wantsScheduledSprint = controlMove
@@ -393,7 +420,8 @@ public sealed class TacticalActuationBridge
                 objective.IsTurretMode,
                 hasTimelineOrStrategySprintReserve,
                 out sprintRequest)
-            && !(IsDelayingMobilityExecution && sprintRequest.Priority == SprintSchedulePriority.UptimeOptimization);
+            && !(sprintRequest.Priority == SprintSchedulePriority.UptimeOptimization
+                && (IsDelayingMobilityExecution || !takeoverActive || objective.IsMobilityReEngageOnly));
 
         if (wantsScheduledSprint)
         {
@@ -438,32 +466,6 @@ public sealed class TacticalActuationBridge
                     src: nameof(MechanicsCoordinator));
             }
         }
-
-        // 5. 严格移动接管门控（防玩家与 DutyFlow 饥饿）。
-        var hasActiveHazardOrBranch = activeHazards.Length > 0
-            || sink.ActiveBranchMask != 0
-            || plannerRuntime.LastHasActiveTransitionAction
-            || sink.Affordances.Length > 0;
-        var playerState = objective.PlayerState;
-        var takeoverReason = MechanicsTakeoverReason.None;
-        var takeoverActive = !stillnessEnforced && ShouldTakeOverMovement(
-            controlMove,
-            objective.IsTurretMode,
-            in result,
-            in goal,
-            objective.GoalIsMandatory,
-            playerXZ,
-            in playerState,
-            hasActiveHazardOrBranch,
-            domain.Arena.IsUnbounded,
-            effectiveLockedFacingRad,
-            sink.Knockbacks,
-            nowSec,
-            perception.LocalPlayerSlot,
-            out takeoverReason,
-            suppressBlockableKnockbackBeyondSec: objective.SuppressBlockableKnockbackTakeoverBeyondSec);
-        LastTakeoverActive = takeoverActive;
-        LastTakeoverReason = takeoverReason;
 
         // 6. 战斗结构化日志边沿记录。
         if (CombatLog.IsActive)
@@ -1294,7 +1296,8 @@ public sealed class TacticalActuationBridge
         float nowSec,
         int localPlayerSlot,
         out MechanicsTakeoverReason reason,
-        float suppressBlockableKnockbackBeyondSec = float.PositiveInfinity)
+        float suppressBlockableKnockbackBeyondSec = float.PositiveInfinity,
+        bool suppressPureWalkTakeover = false)
     {
         if (!controlMove)
         {
@@ -1316,7 +1319,8 @@ public sealed class TacticalActuationBridge
             return true;
         }
 
-        var allowHazardTakeover = hasActiveHazardOrBranch || !isUnboundedArena || goal.Kind != GoalKind.None;
+        var allowHazardTakeover = !suppressPureWalkTakeover
+            && (hasActiveHazardOrBranch || !isUnboundedArena || goal.Kind != GoalKind.None);
         if (allowHazardTakeover && movePermitted && result.NeedsMove && result.Tier is SolveTier.L0Analytic or SolveTier.L1CoarseSipp or SolveTier.L2AnalyticRefined or SolveTier.Unavoidable)
         {
             reason = MechanicsTakeoverReason.HazardAvoidance;

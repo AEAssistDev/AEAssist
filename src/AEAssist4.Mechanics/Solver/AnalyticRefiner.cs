@@ -74,7 +74,24 @@ internal static class AnalyticRefiner
             // 若 SIPP 在上一格插入了等待窗口，不得跨等待点做直线拉直，须先落位等待点再从 departT 出发校验。
             if (departT > ws.CorridorArrivalTimes[i - 1] + 0.05f)
             {
-                if (hasLastClear)
+                var canWaitAtAnchor = hasLastClear
+                    && domain.ContainsWalkable(anchor, nowSec + anchorTime)
+                    && domain.ContainsWalkable(anchor, nowSec + departT)
+                    && EvaluateMinSdfWithDynamicSweep(ws, anchor, nowSec + anchorTime, nowSec + departT, cfg) >= 0f
+                    && IsSegmentClear(ws, in domain, anchor, candidate, nowSec + departT, nowSec + relT, cfg);
+
+                if (canWaitAtAnchor)
+                {
+                    ws.Waypoints[wpCount] = anchor;
+                    ws.WaypointArriveTimes[wpCount] = anchorTime;
+                    ws.WaypointDepartTimes[wpCount] = departT;
+                    ws.WaypointModes[wpCount] = TrajectoryMoveMode.Wait;
+                    wpCount++;
+                    hasLastClear = false;
+                    if (wpCount >= SolverWorkspace.MaxWaypoints)
+                        break;
+                }
+                else if (hasLastClear)
                 {
                     ws.Waypoints[wpCount] = lastClearPt;
                     ws.WaypointArriveTimes[wpCount] = lastClearRelT;

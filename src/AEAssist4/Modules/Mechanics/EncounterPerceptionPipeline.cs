@@ -534,6 +534,25 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             arena = ArenaBounds.CreateUnbounded();
         _lastArenaBounds = arena;
 
+        // 过滤覆盖整张有限场地的不可规避全屏 AutoCast 圆形 AOE（如全屏 AOEs/死刑级全屏伤害），保留脚本声明危险。
+        if (!arena.IsUnbounded && baseCount > 0)
+        {
+            var writeIdx = 0;
+            for (var i = 0; i < baseCount; i++)
+            {
+                if (IsUnavoidableFullArenaAutoCircle(in _baseHazards[i], in _baseHazardMeta[i], in arena))
+                    continue;
+                if (writeIdx != i)
+                {
+                    _baseHazards[writeIdx] = _baseHazards[i];
+                    _baseHazardMeta[writeIdx] = _baseHazardMeta[i];
+                }
+                writeIdx++;
+            }
+            baseCount = writeIdx;
+            _baseHazardCount = baseCount;
+        }
+
         var entities = frame.Entities.Span;
         var corridorPatch = _corridorPatch ?? _patchSampler?.Patch;
         if (arena.IsUnbounded
@@ -602,6 +621,16 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             LeyLinesCenterXZ = leyLinesCenterXZ
         };
     }
+
+    /// <summary>判定是否为覆盖整张有限场地的不可规避自动传感圆形全屏 AoE（绝不过滤脚本声明危险）。</summary>
+    internal static bool IsUnavoidableFullArenaAutoCircle(
+        in HazardPrimitive hazard,
+        in HazardMetadata meta,
+        in ArenaBounds arena) =>
+        meta.Source == HazardSourceKind.AutoCast
+        && hazard.Kind == HazardKind.Circle
+        && !arena.IsUnbounded
+        && arena.IsCompletelyCoveredByCircle(hazard.Origin, hazard.Param1);
 
     /// <summary>解析本地玩家在 8 人小队中的确定性槽位下标（0..7）。</summary>
     internal static int ResolveLocalPlayerPartySlot(in CombatFrame frame)

@@ -95,6 +95,8 @@ public readonly struct CombatObjectiveFrameOutput
     public MobilityLease ActiveMobilityLease { get; init; }
     /// <summary>当前帧是否因 DutyFlow 首领平面超距触发主动步行贴近攻击环（无活跃机制威胁与硬约束）。</summary>
     public bool IsDutyFlowAttackRangeApproach { get; init; }
+    /// <summary>当前帧是否仅因近战存在已授权返场位移技能而开启求解价值场（无活跃机制威胁、无硬约束、非 DutyFlow 步行贴近）。</summary>
+    public bool IsMobilityReEngageOnly { get; init; }
 }
 
 /// <summary>
@@ -827,7 +829,10 @@ public sealed class CombatObjectiveBuilder
             && effectiveCombatValue.IsMelee
             && effectiveCombatValue.HasCombatTarget
             && !effectiveCombatValue.IsWithinAttackRange(playerXZ)
-            && !mobilityOptions.IsEmpty;
+            && HasAuthorizedReEngageOption(in mobilityOptions);
+        var isMobilityReEngageOnly = !hasActiveAvoidanceContext
+            && !needsDutyFlowApproach
+            && needsReEngageMobility;
         var solverCombatValue = hasActiveAvoidanceContext
             ? effectiveCombatValue
             : (needsDutyFlowApproach
@@ -883,8 +888,24 @@ public sealed class CombatObjectiveBuilder
             TargetInAttackRing = targetInAttackRing,
             HasActiveMobilityLease = mobilityLease.IsActive && !mobilityLease.IsExpiredAt(nowMs),
             ActiveMobilityLease = mobilityLease,
-            IsDutyFlowAttackRangeApproach = needsDutyFlowApproach
+            IsDutyFlowAttackRangeApproach = needsDutyFlowApproach,
+            IsMobilityReEngageOnly = isMobilityReEngageOnly
         };
+    }
+
+    private static bool HasAuthorizedReEngageOption(in MobilityOptionBuffer options)
+    {
+        for (var i = 0; i < options.Count; i++)
+        {
+            var opt = options[i];
+            if (opt.IsValid
+                && !opt.IsSurvivalOnly
+                && (opt.UsageFlags & (MobilityEdgeUsageFlags.ReEngage | MobilityEdgeUsageFlags.AnchorReturn)) != 0)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -1554,6 +1575,17 @@ public sealed class CombatObjectiveBuilder
                 meleeReachYalms: meleeReach,
                 targetIsOmnidirectional: isOmni,
                 softMarginYalms: softMarginYalms);
+            if (isCasting)
+            {
+                var slidecastReach = (SlidecastWindowMaxMs / 1000f) * (moveSpeedYps > 0.1f ? moveSpeedYps : NormalMoveSpeedYalmsPerSec);
+                combatValue = combatValue with
+                {
+                    IsCasting = true,
+                    RemainingCastSec = MathF.Max(0f, remainingCastSec),
+                    SlidecastReachYalms = slidecastReach,
+                    CastInterruptPenalty = CombatValueField.DefaultCastInterruptPenalty
+                };
+            }
             if (hasBeneficialAnchor)
                 combatValue = combatValue.WithBeneficialAnchor(beneficialAnchorCenterXZ, beneficialAnchorRadiusYalms, beneficialAnchorWeight);
             if (hasExactParryArc)
@@ -1596,6 +1628,17 @@ public sealed class CombatObjectiveBuilder
                 combinedHitbox,
                 maxRangeYalms: rangedReach,
                 softMarginYalms: softMarginYalms);
+            if (isCasting)
+            {
+                var slidecastReach = (SlidecastWindowMaxMs / 1000f) * (moveSpeedYps > 0.1f ? moveSpeedYps : NormalMoveSpeedYalmsPerSec);
+                combatValue = combatValue with
+                {
+                    IsCasting = true,
+                    RemainingCastSec = MathF.Max(0f, remainingCastSec),
+                    SlidecastReachYalms = slidecastReach,
+                    CastInterruptPenalty = CombatValueField.DefaultCastInterruptPenalty
+                };
+            }
             if (hasBeneficialAnchor)
                 combatValue = combatValue.WithBeneficialAnchor(beneficialAnchorCenterXZ, beneficialAnchorRadiusYalms, beneficialAnchorWeight);
         }

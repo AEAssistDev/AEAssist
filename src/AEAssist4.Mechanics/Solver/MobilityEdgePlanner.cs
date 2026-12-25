@@ -13,7 +13,10 @@ internal static class MobilityEdgePlanner
     private const float SlideDashSpeedYps = 28.0f;
     private const float EvadeMinImprovementYalms = 1.5f;
     private const float EvadeMinWalkDistanceYalms = 2.5f;
+    private const float EvadeFixedDashMinWalkYalms = 5.0f;
     private const float ReEngageMinSavedWalkYalms = 2.5f;
+    private const float ReEngageFixedDashMinSavedWalkYalms = 4.5f;
+    private const float ReEngageFixedDashInnerMarginYalms = 0.5f;
     private const float ReEngageMinNetBenefitYalms = 1.0f;
     private const float ReEngageGcdBonusYalms = 6.0f;
     private const float DelayedReEngageMaxWaitSec = 3.0f;
@@ -176,12 +179,21 @@ internal static class MobilityEdgePlanner
             var usagePenalty = MathF.Max(0f, opt.UsageCostPenaltyYalms);
             var animPenalty = animLock * AnimationLockCostRateYalms;
 
+            var isFixedDirectionDash = opt.TargetMode is MobilityEdgeTargetMode.SelfForward or MobilityEdgeTargetMode.SelfBackward;
+            if (!isSurvivalMandatory && isFixedDirectionDash && !walkViolatesHard && !walkDamagesOutput && walkDist < EvadeFixedDashMinWalkYalms)
+                continue;
+
             for (var ci = 0; ci < candCount; ci++)
             {
                 var landing = cands[ci];
                 var dispDist = Vector2.Distance(startPos, landing);
                 if (dispDist <= 0.25f)
                     continue;
+                if (!isSurvivalMandatory && isFixedDirectionDash && !walkViolatesHard && !walkDamagesOutput
+                    && dispDist > (walkDist * 1.8f) + 2.0f)
+                {
+                    continue;
+                }
 
                 if (!ValidateDisplacementKinematics(
                     ws, in domain, startPos, landing, in opt, nowSec, earliestThreatSec, in cfg,
@@ -371,6 +383,10 @@ internal static class MobilityEdgePlanner
                 if (!isDelayed && player.IsCasting && !player.SlidecastWindowActive && !opt.CanBreakCast)
                     continue;
 
+                var isFixedForwardDash = opt.TargetMode == MobilityEdgeTargetMode.SelfForward;
+                if (isFixedForwardDash && walkDistToMelee < ReEngageFixedDashMinSavedWalkYalms)
+                    continue;
+
                 var candCount = EmitReEngageCandidatesForOption(launchPos, in opt, in combatValue, cands);
                 var animLock = opt.AnimationLockSec > 0f ? opt.AnimationLockSec : DefaultAnimationLockSec;
                 var usagePenalty = MathF.Max(0f, opt.UsageCostPenaltyYalms);
@@ -382,10 +398,19 @@ internal static class MobilityEdgePlanner
                     if (useLayeredObjective && !hardConstraints.IsAllSatisfiedAt(landing, player.HasActiveLeyLines, execSec))
                         continue;
 
-                    var remAfter = MathF.Max(0f, Vector2.Distance(landing, bossPos) - meleeMaxR);
+                    var landingDistToBoss = Vector2.Distance(landing, bossPos);
+                    var remAfter = MathF.Max(0f, landingDistToBoss - meleeMaxR);
                     var netSavedWalk = walkDistToMelee - remAfter;
-                    if (netSavedWalk < ReEngageMinSavedWalkYalms)
+                    if (isFixedForwardDash)
+                    {
+                        var solidInnerLimit = MathF.Max(0.5f, meleeMaxR - ReEngageFixedDashInnerMarginYalms);
+                        if (remAfter > 0.1f || landingDistToBoss > solidInnerLimit || netSavedWalk < ReEngageFixedDashMinSavedWalkYalms)
+                            continue;
+                    }
+                    else if (netSavedWalk < ReEngageMinSavedWalkYalms)
+                    {
                         continue;
+                    }
 
                     if (!ValidateDisplacementKinematics(
                         ws, in domain, launchPos, landing, in opt, execSec, earliestThreatSec: float.PositiveInfinity, in cfg,

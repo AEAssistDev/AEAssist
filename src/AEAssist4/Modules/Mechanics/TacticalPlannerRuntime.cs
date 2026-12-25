@@ -334,9 +334,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
         var activeHazards = objectiveBuilder.ResolvedHazards;
         var rawHazards = objectiveBuilder.MergedHazards;
         var mergedMeta = objectiveBuilder.MergedHazardMeta;
-        var modeTag = controlMove ? "takeover" : "assist_only";
-
-        var hitHint = $"tier={result.Tier},mode={modeTag}";
+        var hitHint = FormatHitHint(result.Tier, controlMove);
         var hitEncounterInfo = CombatLog.IsActive ? _encounterHost.GetDebugInfo() : default;
         var hitCtx = new UnplannedHitContext
         {
@@ -748,4 +746,22 @@ public sealed class TacticalPlannerRuntime : IDisposable
 
         return filtered;
     }
+
+    private static string FormatHitHint(SolveTier tier, bool controlMove) => (tier, controlMove) switch
+    {
+        (SolveTier.None, true) => "tier=None,mode=takeover",
+        (SolveTier.None, false) => "tier=None,mode=assist_only",
+        (SolveTier.L0Stay, true) => "tier=L0Stay,mode=takeover",
+        (SolveTier.L0Stay, false) => "tier=L0Stay,mode=assist_only",
+        (SolveTier.L0Analytic, true) => "tier=L0Analytic,mode=takeover",
+        (SolveTier.L0Analytic, false) => "tier=L0Analytic,mode=assist_only",
+        (SolveTier.L1CoarseSipp, true) => "tier=L1CoarseSipp,mode=takeover",
+        (SolveTier.L1CoarseSipp, false) => "tier=L1CoarseSipp,mode=assist_only",
+        (SolveTier.L2AnalyticRefined, true) => "tier=L2AnalyticRefined,mode=takeover",
+        (SolveTier.L2AnalyticRefined, false) => "tier=L2AnalyticRefined,mode=assist_only",
+        (SolveTier.Unavoidable, true) => "tier=Unavoidable,mode=takeover",
+        (SolveTier.Unavoidable, false) => "tier=Unavoidable,mode=assist_only",
+        (_, true) => "tier=Unknown,mode=takeover",
+        (_, false) => "tier=Unknown,mode=assist_only"
+    };
 }

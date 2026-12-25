@@ -626,4 +626,154 @@ public sealed class LayeredObjectiveAndMultiWaveTests
         // 满槽时试图插入更低优先级 Low 必须被拒绝。
         Assert.False(hard.TryAddGoal(GoalSpec.CreatePointAnchor(new Vector2(9f, 0f)), HardConstraintPriority.Low, id: 6u));
     }
+
+    [Fact]
+    public void SafePlayerWithDistantHazard_DoesNotPingPongAcrossHorizonBoundary()
+    {
+        var arena = ArenaBounds.CreateCircle(new Vector2(100f, 100f), 21f);
+        var domain = WalkableDomain.FromArena(arena);
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var cfg = SolverConfig.Default;
+
+        // 复现 DSW2 环形 AOE：玩家已安全立于内圈 (r=2.0y)，目标 Boss 在 14.5y 外，Donut 会在 3.6s 后判定。
+        var pos = new Vector2(100f, 100f);
+        var donut = HazardPrimitive.CreateDonut(new Vector2(100f, 100f), innerRadiusYalms: 2.0f, outerRadiusYalms: 35.0f, startSec: 3.6f, endSec: 5.0f, id: 9001u);
+        ReadOnlySpan<HazardPrimitive> hazards = [donut];
+        var meleeValue = CombatValueField.CreateMelee(new Vector2(89f, 111f), targetHitboxRadiusYalms: 3.0f);
+
+        var hasPrevDir = false;
+        var prevDir = Vector2.Zero;
+        var reversals = 0;
+
+        for (var tick = 0; tick < 20; tick++)
+        {
+            var nowSec = tick * 0.05f;
+            var player = SolverPlayerState.Standing(pos, 6.0f);
+            var res = solver.Solve(ws, in domain, hazards, HardConstraintBuffer.Empty, in meleeValue, in player, nowSec, in cfg);
+
+            if (res.HasSippWait)
+            {
+                Assert.True(donut.SignedDistance(res.WaitPoint) >= cfg.SafetyMarginYalms - 0.02f,
+                    $"tick={tick}: wait point {res.WaitPoint} entered Donut (sdf={donut.SignedDistance(res.WaitPoint):F3})");
+                var arriveTargetSec = nowSec + res.WaitDurationSec + (Vector2.Distance(res.WaitPoint, res.TargetPoint) / 6.0f);
+                Assert.True(arriveTargetSec >= donut.EndSec - 0.05f,
+                    $"tick={tick}: post-wait target {res.TargetPoint} arrives at {arriveTargetSec:F2}s before Donut ends at {donut.EndSec:F2}s");
+            }
+            else
+            {
+                Assert.True(donut.SignedDistance(res.TargetPoint) >= cfg.SafetyMarginYalms - 0.02f,
+                    $"tick={tick}: target {res.TargetPoint} entered Donut (sdf={donut.SignedDistance(res.TargetPoint):F3})");
+            }
+            Assert.True(donut.SignedDistance(pos) >= 0f,
+                $"tick={tick}: player {pos} stepped into Donut (sdf={donut.SignedDistance(pos):F3})");
+
+            if (res.NeedsMove)
+            {
+                var toWp = res.NextWaypoint - pos;
+                var d = toWp.Length();
+                if (d > 0.02f)
+                {
+                    var dir = toWp / d;
+                    if (hasPrevDir && Vector2.Dot(dir, prevDir) < -0.5f)
+                        reversals++;
+                    prevDir = dir;
+                    hasPrevDir = true;
+                    pos += dir * MathF.Min(d, 6.0f * 0.05f);
+                }
+            }
+        }
+
+        Assert.Equal(0, reversals);
+    }
+
+    [Fact]
+    public void NonTurretMeleeCasting_HoldsMoveWhenSlackAllows_BreaksImmediatelyWhenEmergency()
+    {
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var cfg = SolverConfig.Default with { TurretModeEnabled = false };
+
+        var player = new SolverPlayerState
+        {
+            Position = Vector2.Zero,
+            MoveSpeedYalmsPerSec = 6.0f,
+            IsCasting = true,
+            RemainingCastSec = 1.1f,
+            SlidecastWindowActive = false,
+            EffectiveGcdSec = 2.5f
+        };
+        var meleeCv = CombatValueField.CreateMelee(Vector2.Zero, targetHitboxRadiusYalms: 2.0f) with
+        {
+            IsCasting = true,
+            RemainingCastSec = 1.1f,
+            SlidecastReachYalms = 2.7f,
+            CastInterruptPenalty = CombatValueField.DefaultCastInterruptPenalty
+        };
+
+        // 1. 宽裕时间充足（AoE 6.0s 后判定，移动约 1s，剩余读条 wait ~0.65s）：暂缓非应急移动，保住读条。
+        var distantAoe = HazardPrimitive.CreateCircle(Vector2.Zero, 5.0f, startSec: 6.0f, endSec: 7.0f, id: 9101u);
+        ReadOnlySpan<HazardPrimitive> laxHazards = [distantAoe];
+        var resLax = solver.Solve(ws, in domain, laxHazards, HardConstraintBuffer.Empty, in meleeCv, in player, nowSec: 0f, in cfg);
+        Assert.True(resLax.PlanNeedsMove);
+        Assert.False(resLax.NeedsMove);
+        Assert.False(resLax.MustInterruptCast);
+        Assert.Equal(CasterMovementRegime.TurretHold, resLax.Regime);
+
+        // 2. 可逃生紧急威胁（AoE 1.6s 后判定，可逃生但无法读完再走）：立刻打断读条并移动逃生。
+        solver.ResetHysteresis();
+        var urgentAoe = HazardPrimitive.CreateCircle(Vector2.Zero, 5.0f, startSec: 1.6f, endSec: 2.6f, id: 9102u);
+        ReadOnlySpan<HazardPrimitive> urgentHazards = [urgentAoe];
+        var resUrgent = solver.Solve(ws, in domain, urgentHazards, HardConstraintBuffer.Empty, in meleeCv, in player, nowSec: 0f, in cfg);
+        Assert.True(resUrgent.NeedsMove);
+        Assert.True(resUrgent.MustInterruptCast);
+        Assert.Equal(CasterMovementRegime.EmergencyBreak, resUrgent.Regime);
+
+        // 3. 贴脸不可避开型紧急威胁（AoE 0.6s 后判定）：立刻强断移动。
+        solver.ResetHysteresis();
+        var imminentAoe = HazardPrimitive.CreateCircle(Vector2.Zero, 5.0f, startSec: 0.6f, endSec: 1.6f, id: 9103u);
+        ReadOnlySpan<HazardPrimitive> imminentHazards = [imminentAoe];
+        var resImminent = solver.Solve(ws, in domain, imminentHazards, HardConstraintBuffer.Empty, in meleeCv, in player, nowSec: 0f, in cfg);
+        Assert.True(resImminent.NeedsMove);
+        Assert.Equal(CasterMovementRegime.EmergencyBreak, resImminent.Regime);
+    }
+
+    [Fact]
+    public void ArenaBounds_IsCompletelyCoveredByCircle_CoversCircleAndRect()
+    {
+        var circleArena = ArenaBounds.CreateCircle(new Vector2(100f, 100f), 20f);
+        Assert.True(circleArena.IsCompletelyCoveredByCircle(new Vector2(100f, 100f), 25f));
+        Assert.True(circleArena.IsCompletelyCoveredByCircle(new Vector2(100f, 100f), 40f));
+        Assert.False(circleArena.IsCompletelyCoveredByCircle(new Vector2(100f, 100f), 15f));
+        Assert.False(circleArena.IsCompletelyCoveredByCircle(new Vector2(110f, 100f), 20f));
+
+        var rectArena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 10f, halfLengthYalms: 10f);
+        // 内缩后角距约 sqrt(9.5^2 + 9.5^2) = 13.44y
+        Assert.True(rectArena.IsCompletelyCoveredByCircle(Vector2.Zero, 14f));
+        Assert.False(rectArena.IsCompletelyCoveredByCircle(Vector2.Zero, 12f));
+
+        Assert.False(ArenaBounds.CreateUnbounded().IsCompletelyCoveredByCircle(Vector2.Zero, 100f));
+    }
+
+    [Fact]
+    public void LegacyGoalSpecMeleeRing_SafePlayerInsideDonut_DoesNotStepIntoDonutAcrossHorizon()
+    {
+        var arena = ArenaBounds.CreateCircle(new Vector2(100f, 100f), 21f);
+        var domain = WalkableDomain.FromArena(arena);
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var cfg = SolverConfig.Default;
+
+        var player = SolverPlayerState.Standing(new Vector2(100f, 100f), 6.0f);
+        var donut = HazardPrimitive.CreateDonut(new Vector2(100f, 100f), innerRadiusYalms: 2.0f, outerRadiusYalms: 35.0f, startSec: 3.6f, endSec: 5.0f, id: 9201u);
+        ReadOnlySpan<HazardPrimitive> hazards = [donut];
+        var meleeRingGoal = GoalSpec.CreateMeleeTargetRing(new Vector2(89f, 111f), minRangeYalms: 1.5f, maxRangeYalms: 6.0f, uptimeWeight: 3.0f);
+
+        var res = solver.Solve(ws, in domain, hazards, in meleeRingGoal, in player, nowSec: 0f, in cfg);
+        var checkPt = res.HasSippWait ? res.WaitPoint : res.TargetPoint;
+        Assert.True(donut.SignedDistance(checkPt) >= cfg.SafetyMarginYalms - 0.02f,
+            $"Legacy reflex path stepped into Donut: tier={res.Tier}, checkPt={checkPt}, sdf={donut.SignedDistance(checkPt):F3}");
+    }
 }

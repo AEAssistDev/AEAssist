@@ -647,6 +647,135 @@ public sealed class Wave2CrossLaneSeamRegressionTests : IDisposable
             $"Expected end-to-end ConcentricAoeComponent future-hazard lookahead to choose inner ring (<6y), got {targetXZ} (r={targetXZ.Length():F2})");
     }
 
+    [Fact]
+    public void ConservativeTier2_ZeroHazard_DutyFlowDisabled_DoesNotHijackWalkOrSpamSprint()
+    {
+        var config = new Configuration();
+        config.DutyFlow.Enabled = false;
+        config.Mechanics.Enabled = true;
+        config.Mechanics.ControlMovement = true;
+        config.Mechanics.AutoSprintEnabled = true;
+        config.Mechanics.MobilityPolicy = MobilityExecutionPolicy.Conservative;
+        config.Mechanics.AsyncSolverEnabled = false;
+        config.Mechanics.CustomDutiesDirectory = _rootDir;
+
+        var clock = new ZeroClock();
+        using var encounterHost = new EncounterHost(config, computeClock: clock, scriptCacheDirectoryOverride: _scriptCacheDir);
+        using var dispatcher = new MechanicsSolveDispatcher(config, clock);
+        using var coordinator = new MechanicsCoordinator(
+            config,
+            encounterHost,
+            new AutoHazardSensor(new EmptyGeometryData()),
+            dispatcher,
+            new MechanicsWorldHintsChannel(),
+            new MechanicsUnplannedHitTracker());
+
+        // 武士超距 12y（Boss 在 0，Hitbox 3y），0 威胁、无 DutyFlow、保守策略（晓天 7492u 仅作为 IsSurvivalOnly 选项存在）。
+        var baseFrame = MakeBossFrame(
+            sampledAtMs: 5_000L,
+            territoryId: 0u,
+            jobId: JobId.Samurai,
+            role: JobRole.MeleeDps,
+            playerPos: new Vector3(15.0f, 0f, 0f),
+            bossHitboxRadius: 3.0f);
+        var frame = baseFrame with
+        {
+            ActionStates = new ActionStateSnapshot[]
+            {
+                new(
+                    new ActionCatalogKey("sam.gyoten"),
+                    Availability.Available,
+                    7492u,
+                    7492u,
+                    IsUnlocked: true,
+                    IsUsable: true,
+                    CooldownDurationMs: 10_000,
+                    CooldownRemainingMs: 0,
+                    CurrentCharges: 1,
+                    MaximumCharges: 1,
+                    NextChargeRemainingMs: 0,
+                    CastTimeMs: 0,
+                    AnimationLockMs: 600,
+                    RecastGroup: 0,
+                    RangeYalms: 20f,
+                    TargetCompatibility: ActionTargetCompatibility.Hostile,
+                    IsOffCooldown: true,
+                    IsResourceSufficient: true)
+            },
+            JobGauge = new JobGaugePayload
+            {
+                Kind = JobGaugeKind.Samurai,
+                SchemaVersion = 1,
+                Samurai = new SamuraiGauge(50, 0, SamuraiSen.None, SamuraiKaeshi.None)
+            }
+        };
+
+        coordinator.OnCombatFrame(in frame, isCombatPaused: false, isCombatStopped: false);
+
+        Assert.False(coordinator.LastTakeoverActive);
+        Assert.False(coordinator.LatestMicroRequest.IsActive);
+        Assert.Null(coordinator.LastSprintRequest);
+    }
+
+    [Fact]
+    public void EncounterPerceptionPipeline_DropsUnavoidableFullArenaAutoCastCircle_PreservesDeclarativeAndDodgeable()
+    {
+        var arena = ArenaBounds.CreateCircle(new Vector2(100f, 100f), 20f);
+        var fullAuto = HazardPrimitive.CreateCircle(new Vector2(100f, 100f), 40f, 1f, 3f, id: 1u);
+        var smallAuto = HazardPrimitive.CreateCircle(new Vector2(100f, 100f), 12f, 1f, 3f, id: 2u);
+        var fullDecl = HazardPrimitive.CreateCircle(new Vector2(100f, 100f), 40f, 1f, 3f, id: 3u);
+
+        Assert.True(EncounterPerceptionPipeline.IsUnavoidableFullArenaAutoCircle(
+            in fullAuto, new HazardMetadata(1001u, 0u, HazardSourceKind.AutoCast), in arena));
+        Assert.False(EncounterPerceptionPipeline.IsUnavoidableFullArenaAutoCircle(
+            in smallAuto, new HazardMetadata(1002u, 0u, HazardSourceKind.AutoCast), in arena));
+        Assert.False(EncounterPerceptionPipeline.IsUnavoidableFullArenaAutoCircle(
+            in fullDecl, new HazardMetadata(1003u, 0u, HazardSourceKind.Declarative), in arena));
+        Assert.False(EncounterPerceptionPipeline.IsUnavoidableFullArenaAutoCircle(
+            in fullAuto, new HazardMetadata(1001u, 0u, HazardSourceKind.AutoCast), ArenaBounds.CreateUnbounded()));
+    }
+
+    [Fact]
+    public void TopEncounterScript_BeforeProgramLoopCast_DoesNotEmitVitalTetherSlots()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? dutiesDir = null;
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "data", "duties");
+            if (Directory.Exists(candidate) && File.Exists(Path.Combine(candidate, "scripts", "top", "TopEncounterScript.cs")))
+            {
+                dutiesDir = candidate;
+                break;
+            }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dutiesDir);
+
+        var config = new Configuration();
+        config.Mechanics.Enabled = true;
+        config.Mechanics.ControlMovement = true;
+        config.Mechanics.CustomDutiesDirectory = dutiesDir!;
+
+        using var host = new EncounterHost(config, computeClock: new ZeroClock(), scriptCacheDirectoryOverride: _scriptCacheDir);
+        Assert.True(host.PrewarmTerritoryForReplay(1122u, TimeSpan.FromSeconds(15)));
+
+        var frame = MakeBossFrame(
+            sampledAtMs: 1_000L,
+            territoryId: 1122u,
+            jobId: JobId.Samurai,
+            role: JobRole.MeleeDps,
+            playerPos: new Vector3(100f, 0f, 108f),
+            bossHitboxRadius: 3.0f);
+        var sink = new EncounterMechanicSink();
+        sink.BeginFrame(1.0f);
+        var active = host.EvaluateFrame(in frame, 1.0f, 1L, sink);
+
+        Assert.True(active);
+        Assert.Equal(0, sink.SlotAssignments.Length);
+        Assert.False(sink.WantSprint);
+    }
+
     public void Dispose()
     {
         TryDeleteDir(_rootDir);
