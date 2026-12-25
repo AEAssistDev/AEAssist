@@ -357,6 +357,34 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
+    public bool IsDungeonSaveBurstEnabled
+    {
+        get => _configuration.CombatRoutine.DungeonSaveBurst;
+        set
+        {
+            if (IsDungeonSaveBurstEnabled == value)
+                return;
+            _configuration.CombatRoutine.DungeonSaveBurst = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: dungeonSaveBurst={value}");
+            EmitToggleLog("dungeonSaveBurst", value);
+        }
+    }
+
+    public bool IsAutoPelotonEnabled
+    {
+        get => _configuration.CombatRoutine.AutoPeloton;
+        set
+        {
+            if (IsAutoPelotonEnabled == value)
+                return;
+            _configuration.CombatRoutine.AutoPeloton = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: autoPeloton={value}");
+            EmitToggleLog("autoPeloton", value);
+        }
+    }
+
     public bool IsProactiveAttackEnabled
     {
         get => _configuration.CombatRoutine.ProactiveAttackEnabled;
@@ -383,6 +411,160 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _configuration.Save(_pluginInterface);
             CoreLogger.Info($"ACR state: dutyMode={normalized}");
         }
+    }
+
+    public bool TryReadHostToggleState(HostCombatToggle toggle, out HostToggleState state)
+    {
+        var nowMs = _execution.LastFrame.Header.SampledAtMs;
+        switch (toggle)
+        {
+            case HostCombatToggle.Burst:
+            {
+                var setting = IsBurstEnabled;
+                var restrictions = HostToggleRestriction.None;
+                if (_timelineCoordinator?.HoldsBurst == true)
+                    restrictions |= HostToggleRestriction.Timeline;
+                if (_burstSuppressedUntilMs != long.MinValue && nowMs < _burstSuppressedUntilMs)
+                    restrictions |= HostToggleRestriction.CommandSuppression;
+                state = new(setting, setting && restrictions == HostToggleRestriction.None, restrictions);
+                return true;
+            }
+            case HostCombatToggle.Aoe:
+            {
+                var setting = IsAoeEnabled;
+                var restrictions = _timelineCoordinator?.HoldsAoe == true
+                    ? HostToggleRestriction.Timeline
+                    : HostToggleRestriction.None;
+                state = new(setting, setting && restrictions == HostToggleRestriction.None, restrictions);
+                return true;
+            }
+            case HostCombatToggle.AutoInterrupt:
+            {
+                var setting = IsAutoInterruptEnabled;
+                var restrictions = _timelineCoordinator?.HoldsInterrupt == true
+                    ? HostToggleRestriction.Timeline
+                    : HostToggleRestriction.None;
+                state = new(setting, setting && restrictions == HostToggleRestriction.None, restrictions);
+                return true;
+            }
+            case HostCombatToggle.AutoMitigation:
+            {
+                var setting = IsAutoMitigationEnabled;
+                state = new(setting, setting, HostToggleRestriction.None);
+                return true;
+            }
+            case HostCombatToggle.AutoPotion:
+            {
+                var setting = IsAutoPotionEnabled;
+                TryReadHostToggleState(HostCombatToggle.Burst, out var burstState);
+                var restrictions = burstState.Effective
+                    ? HostToggleRestriction.None
+                    : HostToggleRestriction.DependencyDisabled;
+                state = new(setting, setting && restrictions == HostToggleRestriction.None, restrictions);
+                return true;
+            }
+            case HostCombatToggle.DungeonSaveBurst:
+            {
+                var setting = IsDungeonSaveBurstEnabled;
+                state = new(setting, setting, HostToggleRestriction.None);
+                return true;
+            }
+            case HostCombatToggle.AutoPeloton:
+            {
+                var setting = IsAutoPelotonEnabled;
+                state = new(setting, setting, HostToggleRestriction.None);
+                return true;
+            }
+            default:
+                state = default;
+                return false;
+        }
+    }
+
+    public HostSettingWriteResult SetHostToggleFromPanel(HostCombatToggle toggle, bool enabled, string? rotationKey = null)
+    {
+        var settings = _configuration.CombatRoutine;
+        string logName;
+        switch (toggle)
+        {
+            case HostCombatToggle.Burst:
+                // 面板写入只改玩家偏好，绝不清除时间轴暂缓或命令限时爆发抑制。
+                if (settings.BurstEnabled == enabled)
+                    return new(HostSettingWriteOutcome.Accepted);
+                settings.BurstEnabled = enabled;
+                logName = "burst";
+                break;
+            case HostCombatToggle.Aoe:
+                if (settings.AoeEnabled == enabled)
+                    return new(HostSettingWriteOutcome.Accepted);
+                settings.AoeEnabled = enabled;
+                logName = "aoe";
+                break;
+            case HostCombatToggle.AutoInterrupt:
+                if (settings.AutoInterrupt == enabled)
+                    return new(HostSettingWriteOutcome.Accepted);
+                settings.AutoInterrupt = enabled;
+                logName = "autoInterrupt";
+                break;
+            case HostCombatToggle.AutoMitigation:
+                if (settings.AutoMitigation == enabled)
+                    return new(HostSettingWriteOutcome.Accepted);
+                settings.AutoMitigation = enabled;
+                logName = "autoMitigation";
+                break;
+            case HostCombatToggle.AutoPotion:
+                if (settings.AutoPotion == enabled)
+                    return new(HostSettingWriteOutcome.Accepted);
+                settings.AutoPotion = enabled;
+                logName = "autoPotion";
+                break;
+            case HostCombatToggle.DungeonSaveBurst:
+                if (settings.DungeonSaveBurst == enabled)
+                    return new(HostSettingWriteOutcome.Accepted);
+                settings.DungeonSaveBurst = enabled;
+                logName = "dungeonSaveBurst";
+                break;
+            case HostCombatToggle.AutoPeloton:
+                if (settings.AutoPeloton == enabled)
+                    return new(HostSettingWriteOutcome.Accepted);
+                settings.AutoPeloton = enabled;
+                logName = "autoPeloton";
+                break;
+            default:
+                return new(HostSettingWriteOutcome.Unsupported);
+        }
+
+        _configuration.Save(_pluginInterface);
+        CoreLogger.Info($"ACR state: {logName}={enabled} source=acr-panel rotation={rotationKey ?? string.Empty}");
+        EmitToggleLog(logName, enabled, "acr-panel", rotationKey);
+        return new(HostSettingWriteOutcome.Accepted);
+    }
+
+    public HostDutyModeState ReadHostDutyModeState()
+    {
+        var mode = DutyMode;
+        var effectiveHighEnd = mode switch
+        {
+            CombatDutyMode.HighEnd => true,
+            CombatDutyMode.Casual => false,
+            _ => _duty is not null
+                ? _duty.IsHighEndDuty()
+                : _execution.LastFrame.Encounter.IsHighEndDuty == true
+        };
+        return new(mode, effectiveHighEnd);
+    }
+
+    public HostSettingWriteResult SetDutyModeFromPanel(CombatDutyMode mode, string? rotationKey = null)
+    {
+        if (!Enum.IsDefined(mode))
+            return new(HostSettingWriteOutcome.InvalidValue);
+        if (DutyMode == mode)
+            return new(HostSettingWriteOutcome.Accepted);
+        _configuration.CombatRoutine.DutyMode = mode;
+        _configuration.Save(_pluginInterface);
+        CoreLogger.Info($"ACR state: dutyMode={mode} source=acr-panel rotation={rotationKey ?? string.Empty}");
+        EmitDutyModeLog(mode, "acr-panel", rotationKey);
+        return new(HostSettingWriteOutcome.Accepted);
     }
 
     public PartyPosition PartyPosition
