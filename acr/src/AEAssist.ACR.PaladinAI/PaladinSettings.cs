@@ -46,6 +46,14 @@ internal static class PaladinSettings
                 sectionKey: "ai.pld.section.pull", // 开怪与拉怪
                 descriptionKey: "ai.pld.auto_pull_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                MobilitySettingKeys.ReserveDash,
+                "ai.pld.reserve_dash", // 保留一层突进
+                "ai.pld.short.reserve_dash", // 保留突进
+                defaultValue: false,
+                sectionKey: "ai.pld.section.combat", // 战斗控制
+                descriptionKey: "ai.pld.reserve_dash_hint",
+                includeInOverlay: true)
             .AddToggleSetting(
                 AutoInvuln,
                 "ai.pld.auto_invuln", // 自动无敌

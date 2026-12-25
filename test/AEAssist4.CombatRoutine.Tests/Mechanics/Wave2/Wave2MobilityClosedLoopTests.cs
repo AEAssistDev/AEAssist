@@ -57,12 +57,12 @@ public sealed class Wave2MobilityClosedLoopTests : IDisposable
         }
     }
 
-    private sealed class RecordingExecutionHost : IActionExecutionHost
+    private sealed class RecordingExecutionHost(uint resolvedId = 0u) : IActionExecutionHost
     {
         public List<(uint ActionId, ResolvedActionTarget Target)> Submitted { get; } = [];
 
         public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame)
-            => new(ContractErrorCode.None, 0u, ResolvedActionTarget.ForObjectId(frame.Player.ObjectId));
+            => new(ContractErrorCode.None, resolvedId, ResolvedActionTarget.ForObjectId(frame.Player.ObjectId));
 
         public ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target)
             => ContractErrorCode.None;
@@ -183,6 +183,99 @@ public sealed class Wave2MobilityClosedLoopTests : IDisposable
         samScheduler.ExecuteFrame(in samFrame, openOgcd with { NowMs = 13_000L }, host, rotation: null, enabled: true, paused: false);
         Assert.Equal(3, host.Submitted.Count);
         Assert.Equal(SamuraiGyotenId, host.Submitted[2].ActionId);
+    }
+
+    private sealed class DashRotation(JobId job, bool? enabled) : IRotationCallbackHost
+    {
+        public string Name => "dash";
+        public string Author => "test";
+        public IReadOnlyList<JobId> SupportedJobs { get; } = [job];
+        public IReadOnlyDictionary<string, SettingValue>? SettingsValues { get; set; } = enabled.HasValue
+            ? new Dictionary<string, SettingValue> { [MobilitySettingKeys.ReserveDash] = SettingValue.FromBool(enabled.Value) }
+            : null;
+        public IReadOnlyList<ResolverRegistration> ResolverRegistrations => [new("dash", ResolverLane.Ogcd)];
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => IntentBuild.Ogcd(new("dash"));
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData(JobId.Paladin, 16461u)]
+    [InlineData(JobId.Warrior, WarriorOnslaughtId)]
+    [InlineData(JobId.DarkKnight, 36926u)]
+    [InlineData(JobId.Gunbreaker, 36934u)]
+    public void TankDashReserveKeepsLastChargeForSurvivalInBothPlanningPaths(JobId job, uint actionId)
+    {
+        using var rotation = new DashRotation(job, true);
+        var frame = MakeFrame(10_000L, 100u, job, JobRole.Tank, new Vector3(12f, 0f, 0f)) with
+        {
+            ReservedDashActionId = JobMobilityProfile.ResolveReservedDashActionId(job, rotation),
+        };
+        var options = CombatObjectiveBuilder.BuildMobilityOptions(
+            in frame, new Vector2(12f, 0f), default, [], 10f, 0f, MobilityExecutionPolicy.Aggressive,
+            hasAvoidanceContext: true, default, CreateReadyActionStub(1));
+        Assert.Equal(1, options.Count);
+        Assert.Equal(actionId, options[0].ActionId);
+        Assert.True(options[0].IsSurvivalOnly);
+
+        foreach (var charges in new byte[] { 1, 2 })
+        {
+            var sampled = frame with { ActionStates = new[] { MakeReadyActionState("dash", actionId, charges) } };
+            options = CombatObjectiveBuilder.BuildMobilityOptions(
+                in sampled, new Vector2(12f, 0f), default, [], 10f, 0f, MobilityExecutionPolicy.Aggressive,
+                hasAvoidanceContext: false, default, null);
+            Assert.Equal(1, options.Count);
+            Assert.Equal(charges == 1, options[0].IsSurvivalOnly);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, 1u, false, false)]
+    [InlineData(true, 0u, false, false)]
+    [InlineData(true, 2u, false, true)]
+    [InlineData(true, 1u, true, true)]
+    [InlineData(false, 1u, false, true)]
+    [InlineData(null, 1u, false, true)]
+    public void TankDashReserveRechecksPendingRequestAgainstCurrentChargesAndToggle(
+        bool? enabled, uint charges, bool survival, bool expected)
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { IsEnabled = true },
+            aoeActions: null, diagnosticsEnabled: true, actions: CreateReadyActionStub(charges));
+        var request = new MobilityScheduleRequest(WarriorOnslaughtId, MobilityTier.Tier2Damaging,
+            MobilityUsageFlags.ReEngage, MobilityExecutionPolicy.Aggressive, 10_000L, 10_800L, 12_000L, BossId,
+            IsSurvivalMandatory: survival, HasActiveLease: true, AllowLastCharge: true);
+        Assert.True(scheduler.RequestMobilityActionScheduled(in request).Succeeded);
+
+        using var rotation = new DashRotation(JobId.Warrior, enabled);
+        var frame = MakeFrame(10_000L, 100u, JobId.Warrior, JobRole.Tank, new Vector3(12f, 0f, 0f)) with
+        {
+            ReservedDashActionId = JobMobilityProfile.ResolveReservedDashActionId(JobId.Warrior, rotation),
+        };
+        var host = new RecordingExecutionHost();
+        scheduler.ExecuteFrame(in frame, MakeOpenOgcdState(10_000L), host, rotation: null, enabled: true, paused: false);
+        Assert.Equal(expected, host.Submitted.Any(s => s.ActionId == WarriorOnslaughtId));
+    }
+
+    [Theory]
+    [InlineData(JobId.Warrior, 1u, 2, false)]
+    [InlineData(JobId.Warrior, 2u, 2, true)]
+    [InlineData(JobId.Paladin, 1u, 2, true)]
+    [InlineData(JobId.Warrior, null, 1, false)]
+    [InlineData(JobId.Warrior, null, 2, true)]
+    public void AutomaticDashRechecksLiveChargesForCurrentJobOnly(
+        JobId loadedJob, uint? liveCharges, byte sampledCharges, bool expected)
+    {
+        using var rotation = new DashRotation(loadedJob, true);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { IsEnabled = true },
+            aoeActions: null, diagnosticsEnabled: true, actions: liveCharges is { } charges ? CreateReadyActionStub(charges) : null);
+        scheduler.InstallPublication(rotation);
+        var frame = MakeFrame(10_000L, 100u, JobId.Warrior, JobRole.Tank, new Vector3(12f, 0f, 0f),
+            actionStates: [MakeReadyActionState("dash", WarriorOnslaughtId, sampledCharges)]) with
+        {
+            ReservedDashActionId = JobMobilityProfile.ResolveReservedDashActionId(JobId.Warrior, rotation),
+        };
+        var host = new RecordingExecutionHost(WarriorOnslaughtId);
+        scheduler.ExecuteFrame(in frame, MakeOpenOgcdState(10_000L), host, rotation, enabled: true, paused: false);
+        Assert.Equal(expected, host.Submitted.Any(s => s.ActionId == WarriorOnslaughtId));
     }
 
     [Fact]

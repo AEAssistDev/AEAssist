@@ -206,8 +206,10 @@ public sealed class PaladinCombatRunTests
         Assert.Equal(expected, attempts.Count(a => a.ActualId == 16461));
     }
 
-    [Fact]
-    public void TimelineFightEndDumpsGoringBladeAndIntervene()
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public void TimelineFightEndDumpsGoringBladeAndIntervene(bool reserveDash, int expectedIntervenes)
     {
         var world = World();
         var player = world.Player.ObjectId;
@@ -225,10 +227,11 @@ public sealed class PaladinCombatRunTests
             burstWindows: [new(240_000, 260_000, TimelineBurstMode.Allowed)]);
 
         var attempts = RunWithTimeline(world, schedule, 5_000, (scenario, elapsed) =>
-            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 200_000 + elapsed }));
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 200_000 + elapsed }),
+            ("reserve-dash", reserveDash));
 
         Assert.Contains(attempts, a => a.ActualId == 3538);
-        Assert.Equal(2, attempts.Count(a => a.ActualId == 16461));
+        Assert.Equal(expectedIntervenes, attempts.Count(a => a.ActualId == 16461));
     }
 
     [Fact]
@@ -1516,6 +1519,45 @@ public sealed class PaladinCombatRunTests
                     entry.CanonicalId == 7535 ? ((byte)1, (byte)1, 0L, true) : ((byte)1, (byte)1, 0L, false))
             }, ogcdKey, 3);
             Assert.Equal("reprisal", fifth.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void ReserveDashNeedsTwoKnownChargesAndCanBeReleasedDuringBurst()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcd = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var frame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true,
+                enemies: [Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot]) with
+            {
+                CurrentTarget = new(Enemy),
+                Statuses = new[] { new StatusSnapshot(1, PaladinJobFacts.FightOrFlightStatus, 1, 10_000, 1) },
+            };
+
+            ResolverResult Resolve(byte? charges)
+            {
+                var states = BuildActionStates(catalog, entry =>
+                    ((byte)1, (byte)2, 0L, entry.CanonicalId == PaladinActions.Intervene.CanonicalId));
+                var index = Array.FindIndex(states, state => state.CanonicalId == PaladinActions.Intervene.CanonicalId);
+                states[index] = states[index] with { CurrentCharges = charges };
+                return rotation.Resolve(frame with { ActionStates = states }, ogcd, 1);
+            }
+
+            Assert.True(loaded.Ui.SetControl("reserve-dash", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            Assert.Equal(ResolverOutcome.NoDecision, Resolve(null).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision, Resolve(1).Outcome);
+            Assert.Equal("intervene", Resolve(2).Intent.ActionKey.Value);
+
+            Assert.True(loaded.Ui.SetControl("reserve-dash", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            Assert.Equal("intervene", Resolve(1).Intent.ActionKey.Value);
             return true;
         });
     }

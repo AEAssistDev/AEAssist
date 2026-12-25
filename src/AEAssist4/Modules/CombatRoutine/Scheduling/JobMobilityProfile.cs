@@ -766,6 +766,22 @@ public static class JobMobilityProfile
         _ => ReadOnlySpan<JobMobilityAbilitySpec>.Empty,
     };
 
+    internal static uint ResolveReservedDashActionId(JobId? job, IRotationCallbackHost? rotation)
+    {
+        if (job is not (JobId.Paladin or JobId.Warrior or JobId.DarkKnight or JobId.Gunbreaker)
+            || rotation?.SettingsValues is not { } settings
+            || !settings.TryGetValue(MobilitySettingKeys.ReserveDash, out var toggle)
+            || toggle is not { Kind: SettingValueKind.Bool, Bool: true })
+            return 0;
+
+        // 切职时旧包可能尚未卸载，只读取当前职业的设置。四坦的首项均为本职目标突进。
+        var jobs = rotation.SupportedJobs;
+        for (var i = 0; i < jobs.Count; i++)
+            if (jobs[i] == job)
+                return ForJob(job.Value)[0].ActionId;
+        return 0;
+    }
+
     /// <summary>O(1) 零堆分配按 ActionId 查询位移能力静态画像。</summary>
     public static bool TryGetAbility(uint actionId, out JobMobilityAbilitySpec spec)
     {
@@ -1080,6 +1096,11 @@ public static class JobMobilityProfile
         isUnlockedAndReady = false;
         return false;
     }
+
+    // 无原生动作服务的离线调度只信任帧内确认的多余充能；未知充能不能靠技能已就绪来推断。
+    internal static bool HasSpareDashCharge(in CombatFrame frame) =>
+        TryResolveFrameActionState(frame.ReservedDashActionId, 0, frame.ActionStates.Span, false,
+            out var charges, out _, out var ready, out _) && ready && charges > 1;
 
     private static bool TryResolveFrameActionState(
         uint actionId,

@@ -27,6 +27,7 @@
 - **干预与保护**：开启「自动减伤」且 ≥ 62 级时，对 30 码内存活队友在死刑点名时（经统一坦克无敌覆盖与干预/保护状态检查确认未受保护后）提前施放「干预」，或常规战斗中优先自保后保护血量最低且 ≤ 50% 的队友；同时暴露 `mit.ally.intervention` 与 `mit.ally.cover` 标准命令。
 - **标准控制面命令（均附 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.divine_veil`、`mit.party.passage_of_arms`、`mit.self.rampart`、`mit.self.sentinel`、`mit.self.sheltron`、`mit.self.bulwark`、`mit.self.hallowed_ground`、`mit.ally.intervention`、`mit.ally.cover`、`util.anti_kb`、`util.interrupt`。
 - **面板控件、私有设置、双预设与热键（`PaladinSettings`）**：
+  - `reserve-dash`（保留一层突进，默认关闭）。开启后，自动调停在爆发和终战时仍会保留最后一层充能，自动返场和常规避险也遵守此限制。手动施放、时间轴明确指定的动作和强制救命位移仍可消耗最后一层。
   - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭；不受宿主「主动攻击」开关影响）：由 `TankDungeonEnmity` 驱动，在迷宫非 Boss/训练假人/禁打目标阶段，全蚀斩/日珥斩拉近处怪、投盾拉远处怪、挑衅补漏怪。
   - `countdown-pull`（倒计时远程开怪，默认关闭）：在宿主预拉窗口内对 Boss 或训练假人预读圣灵（≤ 1500ms 且 `!FrameQuery.CannotHardcast`）或低等级投盾（≤ 500ms）。
   - `potion`（双数分钟爆发力量药，默认关闭）：在首轮或双数分钟战逃反应期间经 `BurstPotionGuard` 统一门控（`>= 800ms` 织入窗、`Medicated` 49 与 2s 防重交、`> 15s` 终战/停手保护）自动饮用力量药。
