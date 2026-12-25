@@ -1570,14 +1570,19 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             : MeleePositionalAdvisor.None;
         PublishMeleePositionalSnapshot(in frame, desiredPositional, positionalActive ? _execution.LastGcdActionId : 0u);
         _ipcProvider?.PublishDesiredPositional(desiredPositional);
+        var loopActive = executionEnabled && !effectivePaused && !IsStopped && _rotation is not null;
         var allowBmrPositionalBridge = _configuration.CombatRoutine.BossModIntegrationEnabled
             && _configuration.CombatRoutine.BossModPresetPositionalBridge
             && !(_configuration.Mechanics.Enabled && _configuration.Mechanics.ControlMovement)
             && !_configuration.DutyFlow.Enabled;
         _bossModReborn.SyncPresetPositional(
             desiredPositional,
-            executionEnabled && !effectivePaused && !IsStopped && _rotation is not null,
+            loopActive,
             allowBmrPositionalBridge,
+            frame.Header.SampledAtMs);
+        _bossModReborn.SyncOriginalBmrCompatibility(
+            loopActive,
+            _configuration.CombatRoutine.BossModIntegrationEnabled,
             frame.Header.SampledAtMs);
         // 动作建议仍随循环暂停或停止而清空，辅助范围和判定点只依赖当前场景与各自的显示开关。
         if (_configuration.CombatRoutine.ShowMeleePositionalIndicator && !isDead && !betweenAreas && !occupied && !playerUntargetable)
