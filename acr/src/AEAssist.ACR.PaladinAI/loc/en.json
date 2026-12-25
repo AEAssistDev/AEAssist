@@ -49,6 +49,8 @@
   "ai.pld.debug.switch_trace": "Trace Capture",
   "ai.pld.auto_invuln": "Allow invulnerability in auto-mitigation",
   "ai.pld.auto_invuln_hint": "With Auto Mitigation on, uses Hallowed Ground in emergencies or unmitigated tankbusters; pauses after forced-1-HP mechanics to avoid misfires.",
+  "ai.pld.reserve_oath": "Reserve 50 Oath",
+  "ai.pld.reserve_oath_hint": "Only uses Sheltron or Holy Sheltron automatically at 100 Oath, saving 50 for Intervention or Cover. Manual actions and timeline commands are unaffected.",
   "ai.pld.changelog.4_2_1.title": "Auto-Mitigation Invulnerability Toggle",
   "ai.pld.changelog.4_2_1.invuln": "Added an \"invulnerability in auto-mitigation\" toggle (on by default, shown in the controls overlay). Auto-mitigation now recognizes forced HP-to-1 mechanics and pauses auto-invulnerability afterwards; other personal mitigations remain available."
 }
