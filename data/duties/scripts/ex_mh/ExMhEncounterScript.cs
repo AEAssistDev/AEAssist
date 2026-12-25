@@ -9,7 +9,7 @@ namespace AEAssist4.DutyScripts.ExMh;
 /// Hand-authored encounter script for Ex6GuardianArkveld (duty 'ex_mh', Territory 1306, CFC 1044).
 /// Ported from BossModReborn Dawntrail/Extreme/Ex6GuardianArkveld.
 /// </summary>
-public sealed class ExMhEncounterScript : EncounterModule, IEncounterScript
+public sealed class ExMhEncounterScript : EcsEncounterModule
 {
     public const string Key = "ex_mh";
     public const uint MapTerritoryId = 1306u;
@@ -141,12 +141,31 @@ public sealed class ExMhEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRoar1, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRoar2, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRoar3, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAethericResonance, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForgedFuryVisual, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForgedFury1, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForgedFury2, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForgedFury3, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForgedFuryEnrageVisual, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForgedFuryEnrage, severity: 5, hintCode: "enrage");
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -170,18 +189,6 @@ public sealed class ExMhEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new StackWithCastComponent(this, AidDragonspark, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidWildEnergy, 6f));
         ActivatePersistentComponent(new StackWithIconComponent(this, IconChainbladeCharge, AidChainbladeCharge, 6f, durationSec: 8.4f));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRoar1, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRoar2, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRoar3, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidAethericResonance, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidForgedFuryVisual, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidForgedFury1, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidForgedFury2, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidForgedFury3, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidForgedFuryEnrageVisual, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidForgedFuryEnrage, Severity = 5, HintCode = "enrage" },
-        ]));
     }
 
     internal static Vector2 OrthoL(Vector2 v) => new(v.Y, -v.X);

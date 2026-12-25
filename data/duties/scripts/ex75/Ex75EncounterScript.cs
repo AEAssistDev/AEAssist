@@ -14,10 +14,16 @@ namespace AEAssist4.DutyScripts.Ex75;
 /// Meltdown, PassageOfNaught, DimensionZero line stack, NaughtHunts chasing AoEs and jump tethers,
 /// EmptyShadow towers with cone exclusion, Gauntlet forbidden-add targeting, and add phase mechanics.
 /// </summary>
-public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
+public sealed class Ex75EncounterScript : EcsEncounterModule
 {
     public const string Key = "ex75";
     public const uint MapTerritoryId = 1362u;
+
+    private const ushort TagLoomingEmptiness = 10;
+    private const ushort TagPhase3ArenaReset = 11;
+    private const ushort TagBeaconInTheDark = 12;
+    private const ushort ModIdAddPhaseArena = 10;
+    private const short ModPrioAddPhaseArena = 20;
 
     public const uint OidEnuo = 0x4DC1u;
     public const uint OidVoidSoakSmall = 0x4DC5u;
@@ -34,6 +40,7 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
     public const uint SidChainsOfCondemnation = 4562u;
     public const uint SidDisease = 3943u;
 
+    public const uint AidLoomingEmptinessKillzone = 49369u;
     public const uint AidMeteorain = 50049u;
     public const uint AidMeltdown = 50040u;
     public const uint AidDeepFreezeCastBar = 50043u;
@@ -45,8 +52,8 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
 
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public Ex75EncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f))
@@ -54,14 +61,58 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
+        b.StayMoveStatus(SidFreezingUp, StatusFactPolarity.Freezing);
+        b.StayMoveStatus(SidChainsOfCondemnation, StatusFactPolarity.NoMovement);
+        b.StatusPairTargetRule(new StatusPairTargetRule
+        {
+            PlayerStatusStart = 5357u,
+            EnemyStatusStart = 5365u,
+            RangeLen = 8u,
+            MatchedDirective = TargetDirectiveKind.Exclusive,
+            UnmatchedWhenActive = TargetDirectiveKind.Forbidden,
+            ExcludeWhenInactive = true,
+            BypassStatusDamageGate = true,
+            ExcludeAtOneHp = true,
+            Priority = 50
+        });
+
+        b.Action(AidLoomingEmptinessKillzone, TagLoomingEmptiness);
+        b.Action(AidLightlessWorldCastbar, TagPhase3ArenaReset);
+        b.Action(AidAlmagest, TagPhase3ArenaReset);
+        b.Oid(OidBeaconInTheDark, TagBeaconInTheDark, priorityHint: 25);
+
+        b.On(MechEventKind.CastStarted, TagLoomingEmptiness)
+            .SetArenaModifier(ModIdAddPhaseArena, ModPrioAddPhaseArena, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(ArenaCenterXZ, 40f));
+        b.On(MechEventKind.CastStarted, TagPhase3ArenaReset)
+            .ClearArenaModifier(ModIdAddPhaseArena);
+        b.On(MechEventKind.ActorDeath, TagBeaconInTheDark)
+            .ClearArenaModifier(ModIdAddPhaseArena);
+        b.On(MechEventKind.ActorDestroyed, TagBeaconInTheDark)
+            .ClearArenaModifier(ModIdAddPhaseArena);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidMeteorain, severity: 3, hintCode: "meteorain");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidMeltdown, severity: 3, hintCode: "meltdown");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDeepFreezeCastBar, severity: 3, hintCode: "deep_freeze");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidSelfDestruct, severity: 4, hintCode: "self_destruct");
+        b.CombatHint(CombatHintKind.Cleanse, statusId: SidDisease, severity: 4, hintCode: "cleanse_disease");
+        b.CombatHint(CombatHintKind.Interrupt, actionId: AidDrainTouch, severity: 4, hintCode: "interrupt_drain_touch");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAlmagest, severity: 4, hintCode: "almagest");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidLightlessWorldCastbar, severity: 4, hintCode: "lightless_world");
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
-        ActivatePersistentComponent(new Ex75ArenaChangesComponent(this));
-        ActivatePersistentComponent(new StayMoveComponent(this, noMovementStatusId: SidChainsOfCondemnation, freezingStatusId: SidFreezingUp));
         ActivatePersistentComponent(new Ex75DeepFreezeComponent(this));
         ActivatePersistentComponent(new Ex75VacuumComponent(this));
         ActivatePersistentComponent(new Ex75GazeOfTheVoidSoaksComponent(this));
@@ -90,48 +141,6 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
             priority: 10,
             reasonCode: "focus_looming_shadow"));
         ActivatePersistentComponent(new StackWithCastComponent(this, AidShroudedHolyTargets, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMeteorain, Severity = 3, HintCode = "meteorain" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMeltdown, Severity = 3, HintCode = "meltdown" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDeepFreezeCastBar, Severity = 3, HintCode = "deep_freeze" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSelfDestruct, Severity = 4, HintCode = "self_destruct" },
-            new CombatHintRule { Kind = CombatHintKind.Cleanse, StatusId = SidDisease, Severity = 4, HintCode = "cleanse_disease" },
-            new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = AidDrainTouch, Severity = 4, HintCode = "interrupt_drain_touch" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidAlmagest, Severity = 4, HintCode = "almagest" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidLightlessWorldCastbar, Severity = 4, HintCode = "lightless_world" },
-        ]));
-    }
-
-    private sealed class Ex75ArenaChangesComponent : EncounterComponent
-    {
-        private const uint AidLoomingEmptinessKillzone = 49369u;
-
-        public Ex75ArenaChangesComponent(EncounterModule module) : base(module) { }
-
-        public override void Reset()
-        {
-            Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
-        }
-
-        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
-        {
-            if (cast.ActionId == AidLoomingEmptinessKillzone)
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 40f));
-            else if (cast.ActionId is AidLightlessWorldCastbar or AidAlmagest)
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
-        }
-
-        public override void OnActorDeath(in EncounterActor actor, float nowSec)
-        {
-            if (actor.DataId == OidBeaconInTheDark)
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
-        }
-
-        public override void OnActorDestroyed(in EncounterActor actor, float nowSec)
-        {
-            if (actor.DataId == OidBeaconInTheDark)
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
-        }
     }
 
     private sealed class Ex75DeepFreezeComponent : EncounterComponent
@@ -1779,6 +1788,11 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
             if (order < 0)
                 return;
 
+            var pairedAddId = _addEntityIds[order];
+            var hasAlivePaired = pairedAddId != 0UL
+                && (!world.TryFindActor(pairedAddId, out var pairedActor)
+                    || (!pairedActor.IsDead && pairedActor.CurrentHp > 1u));
+
             for (var i = 0; i < 8; i++)
             {
                 var addId = _addEntityIds[i];
@@ -1786,6 +1800,8 @@ public sealed class Ex75EncounterScript : EncounterModule, IEncounterScript
                     continue;
                 if (i == order)
                 {
+                    if (!hasAlivePaired)
+                        continue;
                     sink.SubmitPriorityTarget(new PriorityTargetSpec
                     {
                         EntityId = addId,

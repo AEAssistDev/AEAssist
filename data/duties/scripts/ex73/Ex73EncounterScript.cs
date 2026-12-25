@@ -9,11 +9,27 @@ namespace AEAssist4.DutyScripts.Ex73;
 /// Hand-authored encounter script for Ex5Necron (duty 'ex73', Territory 1296, CFC 1062).
 /// Ported from BossModReborn Dawntrail/Extreme/Ex5Necron and Trial/T05Necron/Necron.
 /// </summary>
-public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
+public sealed class Ex73EncounterScript : EcsEncounterModule
 {
     public const string Key = "ex73";
     public const uint MapTerritoryId = 1296u;
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
+
+    private const ushort TagMementoCast = 10;
+    private const ushort TagMementoSplit = 11;
+    private const ushort TagMementoRestore = 12;
+    private const ushort TagGrandCrossArena = 13;
+    private const ushort TagDefaultArena = 14;
+    private const ushort TagArenaChangeVisual = 15;
+    private const ushort TagNeutronRing = 16;
+
+    internal const ushort ModIdMementoSplit = 10;
+    internal const short ModPrioMementoSplit = 20;
+    internal const ushort ModIdGrandCross = 20;
+    internal const short ModPrioGrandCross = 30;
+    internal const ushort ModIdPrisonIsland = 30;
+    internal const short ModPrioPrisonIsland = 50;
+    internal const float PrisonPlayerYBelowThreshold = -50f;
 
     public static readonly ArenaBoundsSpec DefaultRectArena =
         ArenaBoundsSpec.Rect(ArenaCenterXZ, 18f, 15f);
@@ -135,12 +151,102 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(DefaultRectArena);
+
+        b.SimpleAoe(AidCircleOfLives, HazardShape.Donut, 50f, 3f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidMutedStruggle, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+        b.SimpleAoe(AidChokingGraspTb, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+        b.SimpleAoe(AidChokingGraspHealer, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+        b.SimpleAoe(AidChillingFingers, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+
+        // Fact-only entries for arena/intermission casts whose hazards are managed by IntermissionAndArenaComponent.
+        b.Action(AidMementoMori1, TagMementoCast);
+        b.Action(AidMementoMori2, TagMementoCast);
+        b.Action(AidArenaChangeVisual, TagArenaChangeVisual);
+        b.Action(AidNeutronRing, TagNeutronRing);
+
+        b.MapEffect(0x18, 0x00020001u, TagMementoSplit);
+        b.MapEffect(0x18, 0x00080004u, TagMementoRestore);
+        b.DirectorUpdate(0x8000000Du, 0x2u, TagGrandCrossArena);
+        b.DirectorUpdate(0x8000000Du, 0x1u, TagDefaultArena);
+
+        b.On(MechEventKind.MapEffect, TagMementoSplit)
+            .SetArenaModifier(ModIdMementoSplit, ModPrioMementoSplit, ArenaModifierOp.ReplaceOuter, MementoMoriSplitArena);
+        b.On(MechEventKind.MapEffect, TagMementoRestore)
+            .ClearArenaModifier(ModIdMementoSplit);
+        b.On(MechEventKind.MapEffect, TagMementoRestore)
+            .ClearArenaModifier(ModIdGrandCross);
+
+        b.On(MechEventKind.DirectorUpdate, TagGrandCrossArena)
+            .SetArenaModifier(ModIdGrandCross, ModPrioGrandCross, ArenaModifierOp.ReplaceOuter, GrandCrossCircleArena);
+        b.On(MechEventKind.DirectorUpdate, TagDefaultArena)
+            .ClearArenaModifier(ModIdGrandCross);
+        b.On(MechEventKind.DirectorUpdate, TagDefaultArena)
+            .ClearArenaModifier(ModIdMementoSplit);
+
+        b.On(MechEventKind.CastFinished, TagArenaChangeVisual)
+            .SetArenaModifier(ModIdGrandCross, ModPrioGrandCross, ArenaModifierOp.ReplaceOuter, GrandCrossCircleArena);
+        b.On(MechEventKind.CastFinished, TagMementoCast)
+            .SetArenaModifier(ModIdMementoSplit, ModPrioMementoSplit, ArenaModifierOp.ReplaceOuter, MementoMoriSplitArena);
+        b.On(MechEventKind.CastFinished, TagNeutronRing)
+            .ClearArenaModifier(ModIdGrandCross);
+        b.On(MechEventKind.EventCast, TagNeutronRing)
+            .ClearArenaModifier(ModIdGrandCross);
+
+        b.CombatHint(CombatHintKind.TankSwap, actionId: AidBlueShockwaveVisual1, severity: 5, hintCode: "tank_swap");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidFearOfDeath, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidGrandCross, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidGrandCrossProximity, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidNeutronRingVisual, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidNeutronRing, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarknessOfEternityVisual, severity: 4, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarknessOfEternity, severity: 4, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidInevitability, severity: 4, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidTheEndsEmbraceVisual, severity: 2, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidCircleOfLivesVisual, severity: 2, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidSpreadingFear1, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarknessOfEternityEnrage, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarknessOfEternityEnrageRepeat, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Cleanse, statusId: SidSlow, severity: 4, hintCode: "cleanse");
+        b.CombatHint(CombatHintKind.Interrupt, actionId: AidSpreadingFear2, severity: 4, hintCode: "interrupt");
+
+        b.Transformer(new Ex73ArenaRuleTransformer());
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -157,34 +263,6 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new PrisonsAndAddsComponent(this));
         ActivatePersistentComponent(new SpreadFromIconComponent(
             this, IconTheEndsEmbrace, 3f, durationSec: 4.1f, clearActionId: AidTheEndsEmbrace));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, AidCircleOfLives, HazardShape.Donut, 50f, 3f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, AidMutedStruggle, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, AidChokingGraspTb, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, AidChokingGraspHealer, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, AidChillingFingers, HazardShape.Rect, 24f, 3f, 0f, AoeOriginSource.SourceActor, isChargeRect: false));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.TankSwap, ActionId = AidBlueShockwaveVisual1, Severity = 5, HintCode = "tank_swap" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidFearOfDeath, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidGrandCross, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidGrandCrossProximity, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidNeutronRingVisual, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidNeutronRing, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDarknessOfEternityVisual, Severity = 4, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDarknessOfEternity, Severity = 4, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidInevitability, Severity = 4, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidTheEndsEmbraceVisual, Severity = 2, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidCircleOfLivesVisual, Severity = 2, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSpreadingFear1, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDarknessOfEternityEnrage, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDarknessOfEternityEnrageRepeat, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Cleanse, StatusId = SidSlow, Severity = 4, HintCode = "cleanse" },
-            new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = AidSpreadingFear2, Severity = 4, HintCode = "interrupt" },
-        ]));
     }
 
     internal static Vector2 OrthoL(Vector2 v) => new(v.Y, -v.X);
@@ -211,7 +289,12 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
         private bool _neutronPendingRestore;
         private float _neutronRestoreAtSec;
 
-        public IntermissionAndArenaComponent(EncounterModule module) : base(module) { }
+        private readonly Ex73EncounterScript _script;
+
+        public IntermissionAndArenaComponent(Ex73EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public bool IntermissionStarted => _intermissionStarted;
 
@@ -222,7 +305,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             _arenaChangeActive = false;
             _neutronPendingRestore = false;
             _neutronRestoreAtSec = 0f;
-            Module.SetCurrentBounds(DefaultRectArena);
+            _script.ClearArenaModifierSynced(ModIdMementoSplit);
+            _script.ClearArenaModifierSynced(ModIdGrandCross);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -240,13 +324,18 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             }
             else if (directorUpdate.UpdateId == 0x8000000Du && directorUpdate.Param1 == 0x2u)
             {
-                Module.SetCurrentBounds(GrandCrossCircleArena);
+                _script.SetArenaModifierSynced(ModIdGrandCross, ModPrioGrandCross, ArenaModifierOp.ReplaceOuter, in GrandCrossCircleArena);
                 _arenaChangeActive = false;
+                _mementoActive = false;
+                _neutronPendingRestore = false;
             }
             else if (directorUpdate.UpdateId == 0x8000000Du && directorUpdate.Param1 == 0x1u)
             {
-                Module.SetCurrentBounds(DefaultRectArena);
+                _script.ClearArenaModifierSynced(ModIdGrandCross);
+                _script.ClearArenaModifierSynced(ModIdMementoSplit);
                 _arenaChangeActive = false;
+                _mementoActive = false;
+                _neutronPendingRestore = false;
             }
         }
 
@@ -256,12 +345,15 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             {
                 if (mapEffect.State == 0x00020001u)
                 {
-                    Module.SetCurrentBounds(MementoMoriSplitArena);
+                    _script.SetArenaModifierSynced(ModIdMementoSplit, ModPrioMementoSplit, ArenaModifierOp.ReplaceOuter, in MementoMoriSplitArena);
                     _mementoActive = false;
                 }
                 else if (mapEffect.State == 0x00080004u)
                 {
-                    Module.SetCurrentBounds(DefaultRectArena);
+                    _script.ClearArenaModifierSynced(ModIdMementoSplit);
+                    _script.ClearArenaModifierSynced(ModIdGrandCross);
+                    _mementoActive = false;
+                    _neutronPendingRestore = false;
                 }
             }
         }
@@ -295,7 +387,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 case AidArenaChangeVisual:
                     if (_arenaChangeActive)
                     {
-                        Module.SetCurrentBounds(GrandCrossCircleArena);
+                        _script.SetArenaModifierSynced(ModIdGrandCross, ModPrioGrandCross, ArenaModifierOp.ReplaceOuter, in GrandCrossCircleArena);
                         _arenaChangeActive = false;
                     }
                     break;
@@ -303,7 +395,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 case AidMementoMori2:
                     if (_mementoActive)
                     {
-                        Module.SetCurrentBounds(MementoMoriSplitArena);
+                        _script.SetArenaModifierSynced(ModIdMementoSplit, ModPrioMementoSplit, ArenaModifierOp.ReplaceOuter, in MementoMoriSplitArena);
                         _mementoActive = false;
                     }
                     break;
@@ -315,7 +407,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             if (cast.ActionId == AidNeutronRing)
             {
                 _neutronPendingRestore = false;
-                Module.SetCurrentBounds(DefaultRectArena);
+                _script.ClearArenaModifierSynced(ModIdGrandCross);
             }
         }
 
@@ -325,13 +417,13 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 _mementoActive = false;
             if (_arenaChangeActive && world.NowSec >= _arenaChangeEndSec)
             {
-                Module.SetCurrentBounds(GrandCrossCircleArena);
+                _script.SetArenaModifierSynced(ModIdGrandCross, ModPrioGrandCross, ArenaModifierOp.ReplaceOuter, in GrandCrossCircleArena);
                 _arenaChangeActive = false;
             }
             if (_neutronPendingRestore && world.NowSec >= _neutronRestoreAtSec)
             {
                 _neutronPendingRestore = false;
-                Module.SetCurrentBounds(DefaultRectArena);
+                _script.ClearArenaModifierSynced(ModIdGrandCross);
             }
         }
 
@@ -1107,8 +1199,10 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
             var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 2.5f;
 
-            // 优先匹配已预存（PendingCast 或同波次未落定）的条目并刷新为真实读条坐标/结算时刻；
-            // 若 ModelState/Headmarker 漏捕，则直接补入条目确保读条本身永不被吞。
+            // Pick nearest PendingCast entry (prevents alternating steal-match on double rects),
+            // otherwise match closest active wave within 3s.
+            var bestPendingIdx = -1;
+            var bestPendingDistSq = float.MaxValue;
             var bestIdx = -1;
             var bestDistSq = float.MaxValue;
             for (var i = 0; i < _aoeCount; i++)
@@ -1117,8 +1211,13 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     continue;
                 if (_aoes[i].PendingCast)
                 {
-                    bestIdx = i;
-                    break;
+                    var pdSq = Vector2.DistanceSquared(_aoes[i].OriginXZ, origin);
+                    if (pdSq < bestPendingDistSq)
+                    {
+                        bestPendingDistSq = pdSq;
+                        bestPendingIdx = i;
+                    }
+                    continue;
                 }
                 if (MathF.Abs(_aoes[i].EndSec - endSec) <= 3.0f)
                 {
@@ -1130,6 +1229,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     }
                 }
             }
+            if (bestPendingIdx >= 0)
+                bestIdx = bestPendingIdx;
 
             if (bestIdx >= 0)
             {
@@ -1162,8 +1263,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
 
             if (!_relentlessReaping)
             {
-                // 单次 SoulReaping 实测延迟可达 17.5s-42.9s，先以 PendingCast 挂起等待真实读条激活，
-                // 避免 13.4s 过早过期丢失，也不会提前 40s 错误阻断安全区。
+                // Single SoulReaping delay can reach 17.5s-42.9s; hold as PendingCast until real cast starts
+                // to avoid premature expiration at 13.4s or falsely blocking safe zones 40s early.
                 var pendingEndSec = nowSec + 60f;
                 if (kind == KindMiddle)
                 {
@@ -1261,7 +1362,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             {
                 var removedEnd = _aoes[removeIdx].EndSec;
                 RemoveAoeAt(removeIdx);
-                // 仅当同波次双矩形全部结算完毕后再出队 _orderKinds，防止两次 Rect1 完成误删下一波。
+                // Dequeue _orderKinds only after both rects of the same wave finish, preventing double Rect1 from popping the next wave.
                 if (kind == KindMiddle)
                 {
                     for (var i = 0; i < _aoeCount; i++)
@@ -1481,8 +1582,8 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 }
             }
 
-            // 若自身非诱导者，则跳过距离自身最近的己方分摊组诱导扇形，避免求解器把 DPS 推出己方分摊；
-            // 其余组的扇形按 DeterministicStatic 输出，确保不被 SRD 丢弃。
+            // If self is not a baiter, skip the closest ally stack-group bait cone so DPS is not pushed out of the stack;
+            // emit remaining group cones as DeterministicStatic so SRD does not drop them.
             for (var i = 0; i < world.Party.Length; i++)
             {
                 ref readonly var p = ref world.Party[i];
@@ -1640,7 +1741,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                 {
                     var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                     var matchIdx = -1;
-                    var bestAngleDiff = 0.26f; // ~15°
+                    var bestAngleDiff = 0.26f; // ~15 deg
                     for (var i = 0; i < _rectCount; i++)
                     {
                         if (_rects[i].IsExact)
@@ -2370,7 +2471,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     var island2Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(14f, -14f), 4.5f);
                     var island3Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(20f, 0f), 3.25f);
 
-                    // 显式设置当前所在监狱岛的有界场地，防止 BossArenaGate 把 200y 外的主场边界降级为 Unbounded。
+                    // Bounded prison island bounds are maintained by Ex73ArenaRuleTransformer (modifier 30, prio 50, Y < -50f).
                     var activeBounds = island0Bounds;
                     var bestDist = MathF.Max(0f, Vector2.Distance(playerPos, island0Bounds.CenterXZ) - island0Bounds.HalfWidthOrRadius);
                     var d1 = MathF.Max(0f, Vector2.Distance(playerPos, island1Bounds.CenterXZ) - island1Bounds.HalfWidthOrRadius);
@@ -2379,7 +2480,7 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
                     if (d2 < bestDist) { bestDist = d2; activeBounds = island2Bounds; }
                     var d3 = MathF.Max(0f, Vector2.Distance(playerPos, island3Bounds.CenterXZ) - island3Bounds.HalfWidthOrRadius);
                     if (d3 < bestDist) { activeBounds = island3Bounds; }
-                    sink.SetArenaBounds(in activeBounds);
+                    Module.SetArenaModifier(ModIdPrisonIsland, ModPrioPrisonIsland, ArenaModifierOp.ReplaceOuter, in activeBounds, PrisonPlayerYBelowThreshold);
 
                     sink.SubmitPlatformIsland(new PlatformIslandSpec
                     {
@@ -2509,4 +2610,64 @@ public sealed class Ex73EncounterScript : EncounterModule, IEncounterScript
             }
         }
     }
+}
+
+/// <summary>
+/// Stateless ECS rule transformer for Ex73 prison island arena modifiers (SSEC006 compliant: zero fields).
+/// </summary>
+public sealed class Ex73ArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        if (world.PlayerPos.Y >= Ex73EncounterScript.PrisonPlayerYBelowThreshold)
+        {
+            var existingIdx = world.ArenaModifiers.FindByModifierId(Ex73EncounterScript.ModIdPrisonIsland);
+            if (existingIdx >= 0)
+                world.MarkDestroyBySlot(world.ArenaModifiers.DenseToSlot[existingIdx]);
+            return;
+        }
+
+        var playerPos = new Vector2(world.PlayerPos.X, world.PlayerPos.Z);
+        for (var i = 0; i < 8; i++)
+        {
+            var pos = GetPrisonPosition(i);
+            if (!Ex73EncounterScript.InSquare(playerPos, pos, 50f))
+                continue;
+
+            var island0Bounds = ArenaBoundsSpec.Circle(pos, 9.5f);
+            var island1Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(-5f, -21f), 4.5f);
+            var island2Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(14f, -14f), 4.5f);
+            var island3Bounds = ArenaBoundsSpec.Circle(pos + new Vector2(20f, 0f), 3.25f);
+
+            var activeBounds = island0Bounds;
+            var bestDist = MathF.Max(0f, Vector2.Distance(playerPos, island0Bounds.CenterXZ) - island0Bounds.HalfWidthOrRadius);
+            var d1 = MathF.Max(0f, Vector2.Distance(playerPos, island1Bounds.CenterXZ) - island1Bounds.HalfWidthOrRadius);
+            if (d1 < bestDist) { bestDist = d1; activeBounds = island1Bounds; }
+            var d2 = MathF.Max(0f, Vector2.Distance(playerPos, island2Bounds.CenterXZ) - island2Bounds.HalfWidthOrRadius);
+            if (d2 < bestDist) { bestDist = d2; activeBounds = island2Bounds; }
+            var d3 = MathF.Max(0f, Vector2.Distance(playerPos, island3Bounds.CenterXZ) - island3Bounds.HalfWidthOrRadius);
+            if (d3 < bestDist) { activeBounds = island3Bounds; }
+
+            TriggerRuleSystem.UpsertArenaModifier(
+                world,
+                Ex73EncounterScript.ModIdPrisonIsland,
+                Ex73EncounterScript.ModPrioPrisonIsland,
+                ArenaModifierOp.ReplaceOuter,
+                in activeBounds,
+                Ex73EncounterScript.PrisonPlayerYBelowThreshold);
+            return;
+        }
+    }
+
+    private static Vector2 GetPrisonPosition(int index) => index switch
+    {
+        0 => new Vector2(100f, -100f),
+        1 => new Vector2(300f, -100f),
+        2 => new Vector2(300f, 100f),
+        3 => new Vector2(300f, 300f),
+        4 => new Vector2(100f, 300f),
+        5 => new Vector2(-100f, 300f),
+        6 => new Vector2(-100f, 100f),
+        _ => new Vector2(-100f, -100f)
+    };
 }

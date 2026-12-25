@@ -8,7 +8,7 @@ namespace AEAssist4.DutyScripts.Q1;
 /// <summary>
 /// Full zero-alloc encounter script for Quantum Q1: The Final Verse (CFC 1063, Territory 1311).
 /// </summary>
-public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
+public sealed class Q1EncounterScript : EcsEncounterModule
 {
     public const string Key = "q1";
     public const uint MapTerritoryId = 1311u;
@@ -16,8 +16,11 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
     public const float ArenaHalfWidthYalms = 20f;
     public const float ArenaHalfLengthYalms = 15f;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdPillars = 10;
+    internal const short ModPrioPillars = 20;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public Q1EncounterScript()
         : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfWidthYalms, ArenaHalfLengthYalms, 0f))
@@ -25,9 +28,49 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfWidthYalms, ArenaHalfLengthYalms, 0f));
+        b.StayMoveStatus(Sid.ChainsOfCondemnation, StatusFactPolarity.NoMovement);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: Aid.SelfDestruct, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: Aid.UnholyDarkness1, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: Aid.UnholyDarkness2, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: Aid.BoundsOfSinPull, severity: 3, hintCode: "raidwide_pull");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: Aid.ChainsOfCondemnation1, severity: 3, hintCode: "raidwide_stay");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: Aid.ChainsOfCondemnation2, severity: 3, hintCode: "raidwide_stay");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: Aid.HellishEarthEnrage, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -38,7 +81,6 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new LightAndDarkComponent(this));
         ActivatePersistentComponent(new LightDarkNeutralizeComponent(this));
         ActivatePersistentComponent(new BoundsOfSinTowersComponent(this));
-        ActivatePersistentComponent(new StayMoveComponent(this, noMovementStatusId: 4562u));
         ActivatePersistentComponent(new ChainsOfCondemnationCastComponent(this));
         ActivatePersistentComponent(new BallOfFireBaitComponent(this));
         ActivatePersistentComponent(new TetherComponent(this, 9u, TetherMechanicKind.Chains, distanceYalms: 20f));
@@ -52,15 +94,6 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new CrimeAndSinComponent(this));
         ActivatePersistentComponent(new DoomComponent(this));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [Oid.VodorigaMinion, Oid.BloodguardMinion], priority: 10, reasonCode: "focus_q1_add"));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = Aid.SelfDestruct, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = Aid.UnholyDarkness1, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = Aid.UnholyDarkness2, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = Aid.BoundsOfSinPull, StatusId = 0u, Severity = 3, HintCode = "raidwide_pull" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = Aid.ChainsOfCondemnation1, StatusId = 0u, Severity = 3, HintCode = "raidwide_stay" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = Aid.ChainsOfCondemnation2, StatusId = 0u, Severity = 3, HintCode = "raidwide_stay" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = Aid.HellishEarthEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-        ]));
     }
 
     private static class Oid
@@ -659,13 +692,17 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
             new(-603.50018f, -306.06219f),
         ];
 
+        private readonly Q1EncounterScript _script;
         private bool _active;
         private bool _isCircle;
         private float _startSec;
         private float _endSec;
         private uint _activePillarMask;
 
-        public BoundsOfSinEndComponent(EncounterModule module) : base(module) { }
+        public BoundsOfSinEndComponent(Q1EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
@@ -674,7 +711,7 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
             _startSec = 0f;
             _endSec = 0f;
             _activePillarMask = 0u;
-            Module.SetCurrentBounds(Module.DefaultBounds);
+            _script.ClearArenaModifierSynced(ModIdPillars);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -724,7 +761,7 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
             else if ((index == 0x00 || index == 0x0C) && mapEffect.State == 0x00080004u)
             {
                 _activePillarMask = 0u;
-                Module.SetCurrentBounds(Module.DefaultBounds);
+                _script.ClearArenaModifierSynced(ModIdPillars);
             }
         }
 
@@ -748,7 +785,7 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
         {
             if (_activePillarMask == 0u)
             {
-                Module.SetCurrentBounds(Module.DefaultBounds);
+                _script.ClearArenaModifierSynced(ModIdPillars);
                 return;
             }
 
@@ -759,8 +796,9 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
                 if ((_activePillarMask & (1u << i)) != 0u)
                     cutouts[count++] = ArenaCutout.Circle(PillarCenters[i], PillarRadius);
             }
-            Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(
-                ArenaCenterXZ, ArenaHalfWidthYalms, ArenaHalfLengthYalms, cutouts.Slice(0, count)));
+            var bounds = ArenaBoundsSpec.CustomMultiDiff(
+                ArenaCenterXZ, ArenaHalfWidthYalms, ArenaHalfLengthYalms, cutouts.Slice(0, count));
+            _script.SetArenaModifierSynced(ModIdPillars, ModPrioPillars, ArenaModifierOp.ReplaceOuter, in bounds);
         }
     }
 
@@ -1273,7 +1311,7 @@ public sealed class Q1EncounterScript : EncounterModule, IEncounterScript
     }
 
     /// <summary>
-    /// Arms NoMovement (Acceleration) 2s before Chains of Condemnation casts resolve; paired with StayMoveComponent(noMovementStatusId: 4562u).
+    /// Arms NoMovement (Acceleration) 2s before Chains of Condemnation casts resolve; paired with StayMoveStatus(4562u, NoMovement) in BuildBlueprint.
     /// </summary>
     private sealed class ChainsOfCondemnationCastComponent : EncounterComponent
     {

@@ -9,13 +9,18 @@ namespace AEAssist4.DutyScripts.M6s;
 /// AAC Cruiserweight M2 (Savage) - Sugar Riot (Territory 1259, CFC 1022).
 /// Complete zero-allocation encounter script covering all M06SSugarRiot mechanics.
 /// </summary>
-public sealed class M6sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M6sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m6s";
     public const uint MapTerritoryId = 1259u;
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
     public const float ArenaHalfExtentYalms = 20f;
     private const float DegToRad = MathF.PI / 180f;
+
+    internal const ushort ModIdRiver = 10;
+    internal const short ModPrioRiver = 20;
+    internal const ushort ModIdRiverAndLava = 20;
+    internal const short ModPrioRiverAndLava = 30;
 
     // Object IDs (BMR M06SSugarRiotEnums.cs)
     public const uint OidBoss = 0x479Fu;
@@ -121,8 +126,8 @@ public sealed class M6sEncounterScript : EncounterModule, IEncounterScript
 
     private const ushort TimelineSpawn = 0x11D1;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M6sEncounterScript()
         : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms))
@@ -130,38 +135,68 @@ public sealed class M6sEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
+
+        b.SimpleAoe(AidSprayPain1, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 7f);
+        b.SimpleAoe(AidSprayPain2, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 8.5f);
+        b.SimpleAoe(AidBurst1, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 1f);
+        b.SimpleAoe(AidBurst2, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 1f);
+        b.SimpleAoe(AidICraveViolence, HazardShape.Circle, 6f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 3f);
+        b.SimpleAoe(AidTasteOfThunderAoe, HazardShape.Circle, 3f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 3f);
+        b.SimpleAoe(AidLightningBolt, HazardShape.Circle, 4f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 3f);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidMousseMural, severity: 3, hintCode: "mousse_mural");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidHangryHiss, severity: 3, hintCode: "hangry_hiss");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidOreRigato, severity: 3, hintCode: "ore_rigato");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidReadyOreNot, severity: 3, hintCode: "ready_ore_not");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidArtisticAnarchy, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBurstEnrage1, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBurstEnrage2, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBadBreathEnrage, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarkMistEnrage, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRushEnrage, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
-        // Standard built-in components (24 persistent components total <= 32)
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidSprayPain1, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 7f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidSprayPain2, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 8.5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidBurst1, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 1f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidBurst2, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 1f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidICraveViolence, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
+        // Standard built-in components
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 8f, 0f, actionId: AidWaterIII, iconId: 0u, tetherId: TetherWaterIII, isTankBuster: false, defaultDurationSec: 7.3f));
         ActivatePersistentComponent(new VoidzoneComponent(this, 9f, entityDataId: OidWaterVoidzone, dropActionId: AidWaterIII));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidTasteOfThunderAoe, HazardShape.Circle, 3f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidLightningBolt, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 3f));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidPuddingGraf, 6f));
         ActivatePersistentComponent(new VoidzoneComponent(this, 5f, entityDataId: OidMousseDripVoidzone, dropActionId: AidMousseDrip));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 8f, 0f, actionId: AidLightningStorm, iconId: IconLightningStorm, tetherId: 0u, isTankBuster: false, defaultDurationSec: 9.1f));
-        ActivatePersistentComponent(new CombatHintsComponent(this,
-        [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMousseMural, StatusId = 0u, Severity = 3, HintCode = "mousse_mural" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidHangryHiss, StatusId = 0u, Severity = 3, HintCode = "hangry_hiss" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidOreRigato, StatusId = 0u, Severity = 3, HintCode = "ore_rigato" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidReadyOreNot, StatusId = 0u, Severity = 3, HintCode = "ready_ore_not" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidArtisticAnarchy, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidBurstEnrage1, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidBurstEnrage2, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidBadBreathEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDarkMistEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRushEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-        ]));
 
         // Custom zero-allocation components
         ActivatePersistentComponent(new ColorRiotComponent(this));
@@ -1227,7 +1262,11 @@ public sealed class M6sEncounterScript : EncounterModule, IEncounterScript
             _riverSafeOnly = false;
             _warningEndSec = 0f;
             _lavaWarning = false;
-            Module.SetCurrentBounds(Module.DefaultBounds);
+            if (Module is M6sEncounterScript script)
+            {
+                script.ClearArenaModifierSynced(ModIdRiver);
+                script.ClearArenaModifierSynced(ModIdRiverAndLava);
+            }
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -1246,8 +1285,12 @@ public sealed class M6sEncounterScript : EncounterModule, IEncounterScript
                         _warningEndSec = mapEffect.ObservedAtSec + 7.1f;
                         break;
                     case 0x00200010u:
-                        Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(
-                            ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms, _riverCutouts));
+                        if (Module is M6sEncounterScript riverScript)
+                        {
+                            var bounds = ArenaBoundsSpec.CustomMultiDiff(
+                                ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms, _riverCutouts);
+                            riverScript.SetArenaModifierSynced(ModIdRiver, ModPrioRiver, ArenaModifierOp.ReplaceOuter, in bounds);
+                        }
                         _riverWarning = false;
                         _lavaWarning = false;
                         break;
@@ -1257,13 +1300,21 @@ public sealed class M6sEncounterScript : EncounterModule, IEncounterScript
             {
                 if (mapEffect.State == 0x00020001u)
                 {
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(
-                        ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms, _riverAndLavaCutouts));
+                    if (Module is M6sEncounterScript lavaScript)
+                    {
+                        var bounds = ArenaBoundsSpec.CustomMultiDiff(
+                            ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms, _riverAndLavaCutouts);
+                        lavaScript.SetArenaModifierSynced(ModIdRiverAndLava, ModPrioRiverAndLava, ArenaModifierOp.ReplaceOuter, in bounds);
+                    }
                     _lavaWarning = false;
                 }
                 else if (mapEffect.State == 0x00080004u)
                 {
-                    Module.SetCurrentBounds(Module.DefaultBounds);
+                    if (Module is M6sEncounterScript clearScript)
+                    {
+                        clearScript.ClearArenaModifierSynced(ModIdRiver);
+                        clearScript.ClearArenaModifierSynced(ModIdRiverAndLava);
+                    }
                     _riverWarning = false;
                     _lavaWarning = false;
                     _riverSafeOnly = false;

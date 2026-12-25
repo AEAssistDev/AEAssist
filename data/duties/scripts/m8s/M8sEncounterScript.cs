@@ -8,7 +8,7 @@ namespace AEAssist4.DutyScripts.M8s;
 /// <summary>
 /// Full zero-alloc encounter script for M8S Howling Blade (CFC 1026, Territory 1263).
 /// </summary>
-public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M8sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m8s";
     public const uint MapTerritoryId = 1263u;
@@ -18,6 +18,13 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
     public const float P2IslandRadius = 8f;
     public const float P2OuterRadius = 25.5f;
     public const float P2ElevationY = -150f;
+
+    internal const ushort ModIdCenterHole = 10;
+    internal const short ModPrioCenterHole = 20;
+    internal const ushort ModIdPillarCutouts = 20;
+    internal const short ModPrioPillarCutouts = 30;
+    internal const ushort ModIdP2Outer = 30;
+    internal const short ModPrioP2Outer = 40;
 
     internal const float DegToRad = MathF.PI / 180f;
 
@@ -222,8 +229,8 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
     internal const uint TetherGreenChains = 317u;
     internal const uint TetherBlueChains = 318u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M8sEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, P1ArenaRadius))
@@ -231,8 +238,40 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, P1ArenaRadius));
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -271,7 +310,12 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
             _centerWarningEndSec = 0f;
             _teleporterMask = 0u;
             _immobileSuitMask = PartyBitMask.Empty;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, P1ArenaRadius));
+            if (Module is M8sEncounterScript script)
+            {
+                script.ClearArenaModifierSynced(ModIdCenterHole);
+                script.ClearArenaModifierSynced(ModIdPillarCutouts);
+                script.ClearArenaModifierSynced(ModIdP2Outer);
+            }
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -301,11 +345,16 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
                 else if (state == 0x00020001u)
                 {
                     _centerWarning = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomDiff(ArenaCenterXZ, P1ArenaRadius, 0f, ArenaCenterXZ, 8f));
+                    if (Module is M8sEncounterScript holeScript)
+                    {
+                        var holeBounds = ArenaBoundsSpec.CustomDiff(ArenaCenterXZ, P1ArenaRadius, 0f, ArenaCenterXZ, 8f);
+                        holeScript.SetArenaModifierSynced(ModIdCenterHole, ModPrioCenterHole, ArenaModifierOp.ReplaceOuter, in holeBounds);
+                    }
                 }
                 else if (state == 0x00080004u)
                 {
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, P1ArenaRadius));
+                    if (Module is M8sEncounterScript clearHoleScript)
+                        clearHoleScript.ClearArenaModifierSynced(ModIdCenterHole);
                 }
                 return;
             }
@@ -321,7 +370,8 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
                 else if (state == 0x04000004u || state == 0x00200004u)
                 {
                     _pillarMask = 0u;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, P1ArenaRadius));
+                    if (Module is M8sEncounterScript clearPillarScript)
+                        clearPillarScript.ClearArenaModifierSynced(ModIdPillarCutouts);
                 }
                 return;
             }
@@ -335,7 +385,11 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
                     if (_platformMask == 0x1Fu)
                     {
                         _inP2 = true;
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, P2OuterRadius));
+                        if (Module is M8sEncounterScript p2Script)
+                        {
+                            var p2Bounds = ArenaBoundsSpec.Circle(ArenaCenterXZ, P2OuterRadius);
+                            p2Script.SetArenaModifierSynced(ModIdP2Outer, ModPrioP2Outer, ArenaModifierOp.ReplaceOuter, in p2Bounds);
+                        }
                     }
                 }
                 else if (state == 0x00080004u)
@@ -344,7 +398,8 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
                     if (_platformMask == 0u)
                     {
                         _inP2 = false;
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, P1ArenaRadius));
+                        if (Module is M8sEncounterScript clearP2Script)
+                            clearP2Script.ClearArenaModifierSynced(ModIdP2Outer);
                     }
                 }
                 return;
@@ -362,6 +417,9 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
 
         private void RebuildPillarBounds()
         {
+            if (Module is not M8sEncounterScript script)
+                return;
+
             Span<ArenaCutout> cutouts = stackalloc ArenaCutout[4];
             var count = 0;
             for (var i = 0; i < 4; i++)
@@ -370,7 +428,14 @@ public sealed class M8sEncounterScript : EncounterModule, IEncounterScript
                     cutouts[count++] = ArenaCutout.Circle(PillarCenters[i], 5.5f);
             }
             if (count > 0)
-                Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, P1ArenaRadius, 0f, cutouts[..count]));
+            {
+                var pillarBounds = ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, P1ArenaRadius, 0f, cutouts[..count]);
+                script.SetArenaModifierSynced(ModIdPillarCutouts, ModPrioPillarCutouts, ArenaModifierOp.ReplaceOuter, in pillarBounds);
+            }
+            else
+            {
+                script.ClearArenaModifierSynced(ModIdPillarCutouts);
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)

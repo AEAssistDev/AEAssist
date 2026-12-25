@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Ex70b;
 /// Hand-translated from BossModReborn Dawntrail/Extreme/Ex2ZoraalJa (inherits T02ZoraalJa default bounds).
 /// Zero-alloc hot paths, dynamic DawnOfAnAge/DrumOfVollok arena bounds, and complete ID ownership.
 /// </summary>
-public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
+public sealed class Ex70bEncounterScript : EcsEncounterModule
 {
     public const string Key = "ex70b";
     public const uint MapTerritoryId = 1201u;
@@ -41,17 +41,67 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
 
     private const float DegToRad = MathF.PI / 180f;
 
+    internal const ushort ModIdSmallSquare = 10;
+    internal const short ModPrioSmallSquare = 20;
+    internal const ushort ModIdDualPlatform = 20;
+    internal const short ModPrioDualPlatform = 30;
+
     public Ex70bEncounterScript()
         : base(ArenaBoundsSpec.Rect(BaseArenaCenterXZ, DefaultArenaHalfExtent, DefaultArenaHalfExtent, QuarterPi))
     {
         RegisterComponents();
     }
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(BaseArenaCenterXZ, DefaultArenaHalfExtent, DefaultArenaHalfExtent, QuarterPi));
+        b.SimpleAoe(37794u, HazardShape.Cross, 30f, 2f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(37795u, HazardShape.Cross, 30f, 4f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(37796u, HazardShape.Cross, 40f, 2f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(37793u, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(37792u, HazardShape.Donut, 30f, 10f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(37791u, HazardShape.Rect, 60f, 60f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+
+        b.CombatHint(CombatHintKind.TankSwap, actionId: 39229u, severity: 5, hintCode: "tank_swap");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: 39230u, severity: 4, hintCode: "bitter_whirlwind_1");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: 39232u, severity: 4, hintCode: "bitter_whirlwind_rest");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: 39227u, severity: 4, hintCode: "regicidal_rage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: 37781u, severity: 3, hintCode: "burning_chains");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: 37782u, severity: 3, hintCode: "burning_chains_aoe");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -65,25 +115,11 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new DrumOfVollokKnockbackComponent(this));
         ActivatePersistentComponent(new AeroIIIComponent(this));
         ActivatePersistentComponent(projection);
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 37794u, HazardShape.Cross, 30f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 37795u, HazardShape.Cross, 30f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 37796u, HazardShape.Cross, 40f, 2f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 8f, 0f, actionId: 39228u, iconId: 0u, tetherId: TetherRegicidalRage, isTankBuster: true, defaultDurationSec: 8.0f));
         ActivatePersistentComponent(new TetherComponent(this, TetherRegicidalRage, TetherMechanicKind.InterceptTether, distanceYalms: 20f));
         ActivatePersistentComponent(new TetherComponent(this, TetherBurningChains, TetherMechanicKind.Chains, distanceYalms: 20f));
         ActivatePersistentComponent(new StackWithCastComponent(this, 37775u, 4f, isDonutStack: false, donutInnerRadiusYalms: 0f));
         ActivatePersistentComponent(new LineStackComponent(this, 0u, 38055u, lengthYalms: 100f, halfWidthYalms: 4f, durationSec: 5.3f, castActionId: 35567u));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 37793u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 37792u, HazardShape.Donut, 30f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, 37791u, HazardShape.Rect, 60f, 60f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.TankSwap, ActionId = 39229u, StatusId = 0u, Severity = 5, HintCode = "tank_swap" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 39230u, StatusId = 0u, Severity = 4, HintCode = "bitter_whirlwind_1" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 39232u, StatusId = 0u, Severity = 4, HintCode = "bitter_whirlwind_rest" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 39227u, StatusId = 0u, Severity = 4, HintCode = "regicidal_rage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 37781u, StatusId = 0u, Severity = 3, HintCode = "burning_chains" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 37782u, StatusId = 0u, Severity = 3, HintCode = "burning_chains_aoe" }
-        ]));
     }
 
     private static Vector2 OrthoL(Vector2 v) => new(v.Y, -v.X);
@@ -107,10 +143,15 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
         private byte _hintSeverity;
         private string _hintCode = string.Empty;
 
+        private readonly Ex70bEncounterScript _script;
+
         public Vector2 CurrentCenterXZ { get; private set; } = BaseArenaCenterXZ;
         public bool IsDualPlatform => _dualPlatformActive;
 
-        public DawnOfAnAgeArenaComponent(EncounterModule module) : base(module) { }
+        public DawnOfAnAgeArenaComponent(Ex70bEncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
@@ -118,7 +159,8 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
             _dualPlatformActive = false;
             _hintActive = false;
             CurrentCenterXZ = BaseArenaCenterXZ;
-            Module.SetCurrentBounds(Module.DefaultBounds);
+            _script.ClearArenaModifierSynced(ModIdDualPlatform);
+            _script.ClearArenaModifierSynced(ModIdSmallSquare);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -143,7 +185,8 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
                     _dualPlatformActive = false;
                     _shrinkWarningActive = false;
                     CurrentCenterXZ = BaseArenaCenterXZ;
-                    Module.SetCurrentBounds(Module.DefaultBounds);
+                    _script.ClearArenaModifierSynced(ModIdDualPlatform);
+                    _script.ClearArenaModifierSynced(ModIdSmallSquare);
                     SetHint(37784u, end, 4, "actualize");
                     break;
                 case 39274u: // Enrage
@@ -163,8 +206,10 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
                     _shrinkWarningActive = false;
                     _dualPlatformActive = false;
                     CurrentCenterXZ = BaseArenaCenterXZ;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(
-                        BaseArenaCenterXZ, SmallArenaHalfExtent, SmallArenaHalfExtent, QuarterPi));
+                    _script.ClearArenaModifierSynced(ModIdDualPlatform);
+                    var smallBounds = ArenaBoundsSpec.Rect(
+                        BaseArenaCenterXZ, SmallArenaHalfExtent, SmallArenaHalfExtent, QuarterPi);
+                    _script.SetArenaModifierSynced(ModIdSmallSquare, ModPrioSmallSquare, ArenaModifierOp.ReplaceOuter, in smallBounds);
                     break;
                 case 0x00800040u: // top square NW (BMR coordinates)
                     ApplyDualPlatform(new Vector2(121.2132f, 78.7868f));
@@ -181,7 +226,8 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
             {
                 _dualPlatformActive = false;
                 CurrentCenterXZ = BaseArenaCenterXZ;
-                Module.SetCurrentBounds(Module.DefaultBounds);
+                _script.ClearArenaModifierSynced(ModIdDualPlatform);
+                _script.ClearArenaModifierSynced(ModIdSmallSquare);
                 _hintActive = false;
             }
             else if (cast.ActionId == 37783u || cast.ActionId == 39274u)
@@ -252,7 +298,9 @@ public sealed class Ex70bEncounterScript : EncounterModule, IEncounterScript
             var mid = (BaseArenaCenterXZ + secondCenter) * 0.5f;
             var rot = MechanicsMath.FacingBetween(BaseArenaCenterXZ, secondCenter);
             CurrentCenterXZ = mid;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Rect(mid, SmallArenaHalfExtent, 25f, rot));
+            _script.ClearArenaModifierSynced(ModIdSmallSquare);
+            var dualBounds = ArenaBoundsSpec.Rect(mid, SmallArenaHalfExtent, 25f, rot);
+            _script.SetArenaModifierSynced(ModIdDualPlatform, ModPrioDualPlatform, ArenaModifierOp.ReplaceOuter, in dualBounds);
         }
 
         private void SetHint(uint actionId, float endSec, byte severity, string code)

@@ -12,7 +12,7 @@ namespace AEAssist4.DutyScripts.Top;
 /// P5 Solar Ray/Delta/Sigma/Omega/Near-Distant World/Blind Faith, and
 /// P6 Cosmo Memory/Flash Gale/Cosmo Arrow/Cosmo Dive/Unlimited Wave Cannon/Cosmo Meteor/Magic Number.
 /// </summary>
-public sealed class TopEncounterScript : EncounterModule, IEncounterScript
+public sealed class TopEncounterScript : EcsEncounterModule
 {
     public const string Key = "top";
     public const uint MapTerritoryId = 1122u;
@@ -258,8 +258,8 @@ public sealed class TopEncounterScript : EncounterModule, IEncounterScript
 
     private static readonly uint[] P6AddDataIds = [OidCosmoComet, OidCosmoMeteor];
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public TopEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadius))
@@ -267,9 +267,32 @@ public sealed class TopEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadius));
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+        b.Oid(OidTower2, 1, isBoss: false);
+        b.Oid(OidCosmoComet, 2, isBoss: false);
+        b.Oid(OidCosmoMeteor, 3, isBoss: false);
+
+        b.Status(SidInLine1, 10);
+        b.Status(SidInLine2, 11);
+        b.Status(SidInLine3, 12);
+        b.Status(SidInLine4, 13);
+
+        b.Action(AidMagicNumber, 20);
+        b.Action(AidRunMi, 21);
+
+        b.Transformer(new TopArenaRuleTransformer());
+    }
+
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private TopP2PartySynergyComponent? _p2PartySynergy;
     private TopP5OmegaComponent? _p5Omega;
@@ -4305,5 +4328,18 @@ public sealed class TopEncounterScript : EncounterModule, IEncounterScript
             if (_puddleCount < _puddles.Length)
                 _puddles[_puddleCount++] = new CircleCast { PosXZ = pos, Radius = radius, StartSec = startSec, EndSec = endSec, ActionId = actionId };
         }
+    }
+}
+
+/// <summary>Stateless ECS rule transformer enforcing TOP arena boundary invariants.</summary>
+public sealed class TopArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        if (blueprint.BaseArena.Shape == ArenaShape.Unbounded)
+            return;
+
+        if (world.EffectiveArenaBounds.Shape == ArenaShape.Unbounded)
+            ArenaCompositionSystem.Run(world, blueprint);
     }
 }

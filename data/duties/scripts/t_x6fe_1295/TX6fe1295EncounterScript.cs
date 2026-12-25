@@ -151,7 +151,7 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             if (_wiped)
             {
                 _wiped = false;
-                Module.SetCurrentBounds(DefaultRectArena);
+                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, DefaultRectArena);
             }
         }
     }
@@ -432,12 +432,12 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
             {
                 _circleActive = true;
                 _warningActive = false;
-                Module.SetCurrentBounds(GrandCrossCircleArena);
+                Module.SetArenaModifier(11, 30, ArenaModifierOp.ReplaceOuter, GrandCrossCircleArena);
             }
             else if (directorUpdate.Param1 == 0x1u)
             {
                 _circleActive = false;
-                Module.SetCurrentBounds(DefaultRectArena);
+                Module.ClearArenaModifier(11);
             }
         }
 
@@ -905,12 +905,12 @@ public sealed class TX6fe1295EncounterScript : EncounterModule, IEncounterScript
 
             if (mapEffect.State == 0x00020001u)
             {
-                Module.SetCurrentBounds(SplitArena);
+                Module.SetArenaModifier(12, 20, ArenaModifierOp.ReplaceOuter, SplitArena);
                 _active = false;
             }
             else if (mapEffect.State == 0x00080004u)
             {
-                Module.SetCurrentBounds(DefaultRectArena);
+                Module.ClearArenaModifier(12);
             }
         }
 

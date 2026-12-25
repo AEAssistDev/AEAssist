@@ -11,7 +11,7 @@ namespace AEAssist4.DutyScripts.Dmad;
 /// God Kefka, Celestriad towers, Stray Apocalypse exaflares, and P5 Forsaken.
 /// Territory 1363, ContentFinderCondition 1094.
 /// </summary>
-public sealed class DmadEncounterScript : EncounterModule, IEncounterScript
+public sealed class DmadEncounterScript : EcsEncounterModule
 {
     public const string Key = "dmad";
     public const uint MapTerritoryId = 1363u;
@@ -300,8 +300,10 @@ public sealed class DmadEncounterScript : EncounterModule, IEncounterScript
     public const uint AnimTowerGlow = 0x00100020u;
     public const uint AnimTowerExplosion = 0x00010040u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdArenaReset = 10;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public DmadEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
@@ -309,9 +311,62 @@ public sealed class DmadEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+        b.Oid(OidKefka, 1, isBoss: true);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidP1LightOfJudgment, severity: 3, hintCode: "dmad_light_of_judgment");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidLightOfJudgmentP2, severity: 3, hintCode: "dmad_light_of_judgment");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidP1LightOfJudgmentEnrage, severity: 5, hintCode: "dmad_p1_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForsaken, severity: 4, hintCode: "dmad_p2_forsaken");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBowelsOfAgony, severity: 3, hintCode: "dmad_bowels_of_agony");
+        b.CombatHint(CombatHintKind.HealCheck, actionId: AidWhiteHole, severity: 5, hintCode: "dmad_white_hole_fullhp");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidWhiteHole, severity: 4, hintCode: "dmad_white_hole");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidEarthquakeRaidwide, severity: 3, hintCode: "dmad_earthquake");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidGrandCross, severity: 4, hintCode: "dmad_grand_cross");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidP4Tsunami, severity: 3, hintCode: "dmad_p4_tsunami");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidP4Inferno, severity: 3, hintCode: "dmad_p4_inferno");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidUltimaUpsurge, severity: 4, hintCode: "dmad_ultima_upsurge");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidUltimaRepeaterCast, severity: 4, hintCode: "dmad_ultima_repeater");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForsakenCast, severity: 4, hintCode: "dmad_p5_forsaken");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidForsakenNull, severity: 5, hintCode: "dmad_p5_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidMeteorEnrage, severity: 5, hintCode: "dmad_p3_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBowelsOfAgonyEnrage, severity: 5, hintCode: "dmad_p3_enrage");
+
+        b.Transformer(new DmadArenaRuleTransformer());
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -416,14 +471,14 @@ public sealed class DmadEncounterScript : EncounterModule, IEncounterScript
             _p3EnrageEndSec = 0f;
             _p3EnrageActionId = 0u;
             _p3EnrageSourceId = 0UL;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+            ((DmadEncounterScript)Module).ClearArenaModifierSynced(ModIdArenaReset);
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
         {
             // Keep canonical 20y circle bounds synced across DMU arena resets/transitions.
             if (mapEffect.State == 0x00080004u)
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+                ((DmadEncounterScript)Module).ClearArenaModifierSynced(ModIdArenaReset);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -431,50 +486,11 @@ public sealed class DmadEncounterScript : EncounterModule, IEncounterScript
             var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
             switch (cast.ActionId)
             {
-                case AidP1LightOfJudgment:
-                case AidLightOfJudgmentP2:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 3, "dmad_light_of_judgment");
-                    break;
-                case AidP1LightOfJudgmentEnrage:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "dmad_p1_enrage");
-                    break;
                 case AidForsaken:
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "dmad_p2_forsaken");
-                    break;
                 case AidBowelsOfAgony:
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 3, "dmad_bowels_of_agony");
-                    break;
-                case AidWhiteHole:
-                    AddHint(CombatHintKind.HealCheck, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "dmad_white_hole_fullhp");
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "dmad_white_hole");
-                    break;
-                case AidEarthquakeRaidwide:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 3, "dmad_earthquake");
-                    break;
                 case AidGrandCross:
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "dmad_grand_cross");
-                    break;
-                case AidP4Tsunami:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 3, "dmad_p4_tsunami");
-                    break;
-                case AidP4Inferno:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 3, "dmad_p4_inferno");
-                    break;
-                case AidUltimaUpsurge:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "dmad_ultima_upsurge");
-                    break;
-                case AidUltimaRepeaterCast:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "dmad_ultima_repeater");
-                    break;
                 case AidForsakenCast:
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "dmad_p5_forsaken");
-                    break;
-                case AidForsakenNull:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "dmad_p5_enrage");
+                    ((DmadEncounterScript)Module).ClearArenaModifierSynced(ModIdArenaReset);
                     break;
                 case AidMeteorEnrage:
                 case AidBowelsOfAgonyEnrage:
@@ -482,7 +498,6 @@ public sealed class DmadEncounterScript : EncounterModule, IEncounterScript
                     _p3EnrageSourceId = caster.EntityId;
                     _p3EnrageActionId = cast.ActionId;
                     _p3EnrageEndSec = endSec;
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "dmad_p3_enrage");
                     break;
             }
         }
@@ -4828,6 +4843,24 @@ public sealed class DmadEncounterScript : EncounterModule, IEncounterScript
                     EndSec = _forsakenStackEnd,
                     IsMandatory = true
                 });
+            }
+        }
+    }
+}
+
+/// <summary>Stateless ECS rule transformer enforcing DMAD arena reset invariants.</summary>
+public sealed class DmadArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var ev = ref events[i];
+            if (ev.Kind == MechEventKind.MapEffect && ev.AuxParam == 0x00080004u)
+            {
+                var idx = world.ArenaModifiers.FindByModifierId(DmadEncounterScript.ModIdArenaReset);
+                if (idx >= 0)
+                    world.MarkDestroyBySlot(world.ArenaModifiers.DenseToSlot[idx]);
             }
         }
     }

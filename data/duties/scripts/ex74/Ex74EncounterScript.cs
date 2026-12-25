@@ -12,7 +12,7 @@ namespace AEAssist4.DutyScripts.Ex74;
 /// intermission stack/spread, derailment towers, elevation-scoped third rail, breathlight,
 /// plummet waves, hail of thunder prediction, and designated conductor stacks.
 /// </summary>
-public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
+public sealed class Ex74EncounterScript : EcsEncounterModule
 {
     public const string Key = "ex74";
     public const uint MapTerritoryId = 1308u;
@@ -43,8 +43,13 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
     public const uint SidUpHigh = 4721u;
     public const uint IconLightningBurst = 343u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdCarLayout = 10;
+    internal const short ModPrioCarLayout = 20;
+    internal const ushort ModIdIntermission = 20;
+    internal const short ModPrioIntermission = 40;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public Ex74EncounterScript()
         : base(BuildCar1Bounds())
@@ -52,9 +57,48 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(BuildCar1Bounds());
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidUnlimitedExpressVisual, severity: 3, hintCode: "unlimited_express");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidUnlimitedExpress, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRunawayTrainVisual1, severity: 3, hintCode: "intermission_start");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidLightningBurstVisual, severity: 4, hintCode: "lightning_burst");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidPsychokinesis, severity: 2, hintCode: "psychokinesis");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidTurretCrossing, severity: 2, hintCode: "turret_crossing");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidArcaneRevelation, severity: 2, hintCode: "arcane_revelation");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDerailEnrageVisual, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private static ArenaBoundsSpec BuildCar1Bounds()
     {
@@ -82,16 +126,6 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
             tetherId: 0u,
             isTankBuster: true,
             defaultDurationSec: 5.6f));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidUnlimitedExpressVisual, Severity = 3, HintCode = "unlimited_express" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidUnlimitedExpress, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRunawayTrainVisual1, Severity = 3, HintCode = "intermission_start" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidLightningBurstVisual, Severity = 4, HintCode = "lightning_burst" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidPsychokinesis, Severity = 2, HintCode = "psychokinesis" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidTurretCrossing, Severity = 2, HintCode = "turret_crossing" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidArcaneRevelation, Severity = 2, HintCode = "arcane_revelation" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDerailEnrageVisual, Severity = 5, HintCode = "enrage" },
-        ]));
     }
 
     private sealed class Ex74ArenaChangesComponent : EncounterComponent
@@ -120,7 +154,12 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
         public Vector2 Portal1Exit { get; private set; }
         public int PortalCount { get; private set; }
 
-        public Ex74ArenaChangesComponent(EncounterModule module) : base(module) { }
+        private readonly Ex74EncounterScript _script;
+
+        public Ex74ArenaChangesComponent(Ex74EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
@@ -134,7 +173,8 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
             _launchpadEndSec = 0f;
             _carCenter = new Vector2(100f, 100f);
             PortalCount = 0;
-            Module.SetCurrentBounds(BuildCar1Bounds());
+            _script.ClearArenaModifierSynced(ModIdIntermission);
+            _script.ClearArenaModifierSynced(ModIdCarLayout);
         }
 
         public static Vector2 ComputeCarCenter(uint car) => new(100f, 100f + 50f * (car - 1u));
@@ -149,23 +189,25 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
             _inIntermission = false;
             _carCenter = ComputeCarCenter(car);
             PortalCount = 0;
+            _script.ClearArenaModifierSynced(ModIdIntermission);
 
             Span<ArenaCutout> cuts = stackalloc ArenaCutout[16];
+            ArenaBoundsSpec bounds;
             switch (car)
             {
                 case 1u:
-                    Module.SetCurrentBounds(BuildCar1Bounds());
-                    break;
+                    _script.ClearArenaModifierSynced(ModIdCarLayout);
+                    return;
                 case 2u:
                     cuts[0] = ArenaCutout.Rect(new Vector2(107.575f, 147.575f), 2.5f, 2.5f);
                     cuts[1] = ArenaCutout.Rect(new Vector2(92.575f, 157.425f), 2.5f, 2.5f);
                     cuts[2] = ArenaCutout.Rect(new Vector2(97.5f, 147.5f), 2.01f, 2.01f);
                     cuts[3] = ArenaCutout.Rect(new Vector2(102.5f, 157.5f), 2.01f, 2.01f);
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, 4)));
+                    bounds = ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, 4));
                     break;
                 case 4u:
                     cuts[0] = ArenaCutout.Rect(new Vector2(100f, 252.5f), 5f, 2f);
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, 1)));
+                    bounds = ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, 1));
                     Portal0Entrance = new Vector2(103.5f, 247.5f);
                     Portal0Exit = new Vector2(107.5f, 247.5f);
                     Portal1Entrance = new Vector2(96.5f, 260f);
@@ -185,10 +227,9 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
                                 2.5f);
                         }
                     }
-                    if (cutCount == 0)
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(_carCenter, 10f, 14.5f));
-                    else
-                        Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, cutCount)));
+                    bounds = cutCount == 0
+                        ? ArenaBoundsSpec.Rect(_carCenter, 10f, 14.5f)
+                        : ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, cutCount));
                     break;
                 }
                 case 6u:
@@ -200,16 +241,17 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
                         cuts[cutCount++] = ArenaCutout.Rect(new Vector2(107.5f, 340f), 2.5f, 5f);
                         cuts[cutCount++] = ArenaCutout.Rect(new Vector2(105f, 362.5f), 5f, 2.5f);
                     }
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, cutCount)));
+                    bounds = ArenaBoundsSpec.CustomMultiDiff(_carCenter, 10.5f, 15f, cuts.Slice(0, cutCount));
                     Portal0Entrance = new Vector2(96.5f, 350f);
                     Portal0Exit = new Vector2(92.5f, 350f);
                     PortalCount = 1;
                     break;
                 }
                 default:
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(_carCenter, 10f, 14.5f));
+                    bounds = ArenaBoundsSpec.Rect(_carCenter, 10f, 14.5f);
                     break;
             }
+            _script.SetArenaModifierSynced(ModIdCarLayout, ModPrioCarLayout, ArenaModifierOp.ReplaceOuter, in bounds);
         }
 
         public void NextCar()
@@ -322,7 +364,8 @@ public sealed class Ex74EncounterScript : EncounterModule, IEncounterScript
                 _inIntermission = true;
                 PortalCount = 0;
                 _carCenter = new Vector2(-400f, -400f);
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(_carCenter, 14.495f));
+                var intermissionBounds = ArenaBoundsSpec.Circle(_carCenter, 14.495f);
+                _script.SetArenaModifierSynced(ModIdIntermission, ModPrioIntermission, ArenaModifierOp.ReplaceOuter, in intermissionBounds);
             }
             else if (actor.DataId == OidDoomtrain && (_inIntermission || Car == 3u))
             {

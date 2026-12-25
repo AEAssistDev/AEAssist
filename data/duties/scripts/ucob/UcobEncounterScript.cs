@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Ucob;
 /// Preserves UcobNeurolinkTracker, UcobNaelQuoteTracker, and UcobFellruinAssigner while
 /// completing full-phase mechanics from BMR with zero hot-path allocations.
 /// </summary>
-public sealed class UcobEncounterScript : EncounterModule, IEncounterScript
+public sealed class UcobEncounterScript : EcsEncounterModule
 {
     public const string Key = "ucob";
     public const uint MapTerritoryId = 733u;
@@ -159,8 +159,8 @@ public sealed class UcobEncounterScript : EncounterModule, IEncounterScript
     public const uint IconGenerate = 118u;
     public const uint IconLunarDive = 119u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public UcobEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
@@ -168,9 +168,43 @@ public sealed class UcobEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+        b.Oid(OidTwintania, 1, isBoss: true);
+        b.Oid(OidNaelDeusDarnus, 2, isBoss: true);
+        b.Oid(OidBahamutPrime, 3, isBoss: true);
+        b.Oid(OidPhoenix, 4, isBoss: false);
+        b.Oid(OidNeurolink, 5, isBoss: false);
+
+        b.Action(AidDeathSentence, 10);
+        b.Action(AidTwister, 11);
+        b.Action(AidRavensbeak, 12);
+        b.Action(AidCalamitousFlame, 13);
+        b.Action(AidCalamitousBlaze, 14);
+        b.Action(AidFlatten, 15);
+        b.Action(AidGigaflare, 16);
+        b.Action(AidQuickmarchTrio, 17);
+        b.Action(AidFellruinTrio, 18);
+        b.Action(AidHeavensfallTrio, 19);
+        b.Action(AidTenstrikeTrio, 20);
+        b.Action(AidGrandOctet, 21);
+        b.Action(AidTeraflare, 22);
+        b.Action(AidAkhMorn, 23);
+        b.Action(AidMornAfah, 24);
+        b.Action(AidEnrage, 25);
+
+        b.Transformer(new UcobArenaRuleTransformer());
+    }
+
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -2378,5 +2412,18 @@ public sealed class UcobEncounterScript : EncounterModule, IEncounterScript
                 });
             }
         }
+    }
+}
+
+/// <summary>Stateless ECS rule transformer enforcing UCOB arena boundary invariants.</summary>
+public sealed class UcobArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        if (blueprint.BaseArena.Shape == ArenaShape.Unbounded)
+            return;
+
+        if (world.EffectiveArenaBounds.Shape == ArenaShape.Unbounded)
+            ArenaCompositionSystem.Run(world, blueprint);
     }
 }

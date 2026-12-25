@@ -8,12 +8,17 @@ namespace AEAssist4.DutyScripts.M3s;
 /// <summary>
 /// Encounter script for AAC Light-heavyweight M3 (Savage) - Brute Bomber (CFC 990, Territory 1230).
 /// </summary>
-public sealed class M3sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M3sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m3s";
     public const uint MapTerritoryId = 1230u;
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
     public const float ArenaHalfExtent = 15f;
+
+    private const ushort TagFuseFieldOn = 10;
+    private const ushort TagFuseFieldOff = 11;
+    internal const ushort ModIdFuseField = 10;
+    internal const short ModPrioFuseField = 20;
 
     public static readonly ArenaBoundsSpec DefaultArenaBounds =
         ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtent, ArenaHalfExtent);
@@ -21,17 +26,66 @@ public sealed class M3sEncounterScript : EncounterModule, IEncounterScript
     public static readonly ArenaBoundsSpec FuseFieldArenaBounds =
         ArenaBoundsSpec.CustomDiff(ArenaCenterXZ, ArenaHalfExtent, ArenaHalfExtent, ArenaCenterXZ, 5f, 0f);
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M3sEncounterScript() : base(DefaultArenaBounds)
     {
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(DefaultArenaBounds);
+
+        b.SimpleAoe(
+            M3sAid.BarbarousBarrageMurderousMist,
+            HazardShape.Cone,
+            40f,
+            135f * (MathF.PI / 180f),
+            0f,
+            origin: AoeOriginSource.CastLocation,
+            isCharge: false,
+            defaultDurationSec: 6f);
+
+        b.MapEffect(0x13, 0x00200010u, TagFuseFieldOn);
+        b.MapEffect(0x13, 0x00080004u, TagFuseFieldOff);
+
+        b.On(MechEventKind.MapEffect, TagFuseFieldOn)
+            .SetArenaModifier(ModIdFuseField, ModPrioFuseField, ArenaModifierOp.ReplaceOuter, FuseFieldArenaBounds);
+        b.On(MechEventKind.MapEffect, TagFuseFieldOff)
+            .ClearArenaModifier(ModIdFuseField);
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -40,15 +94,6 @@ public sealed class M3sEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new LariatComponent(this));
         ActivatePersistentComponent(new DiveboomComponent(this));
         ActivatePersistentComponent(new BarbarousBarrageComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this,
-            M3sAid.BarbarousBarrageMurderousMist,
-            HazardShape.Cone,
-            40f,
-            135f * (MathF.PI / 180f),
-            0f,
-            AoeOriginSource.CastLocation,
-            defaultDurationSec: 6f));
         ActivatePersistentComponent(new BarbarousBarrageLariatComboComponent(this));
         ActivatePersistentComponent(new TagTeamAndFusesOfFuryComponent(this));
         ActivatePersistentComponent(new FinalFusedownComponent(this));
@@ -1537,7 +1582,8 @@ internal sealed class FusefieldComponent : EncounterComponent
         Array.Clear(_orderTargetIds, 0, _orderTargetIds.Length);
         _previewActive = false;
         _voidzoneActive = false;
-        Module.SetCurrentBounds(M3sEncounterScript.DefaultArenaBounds);
+        if (Module is M3sEncounterScript script)
+            script.ClearArenaModifierSynced(M3sEncounterScript.ModIdFuseField);
     }
 
     public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1565,13 +1611,15 @@ internal sealed class FusefieldComponent : EncounterComponent
             case 0x00200010u:
                 _previewActive = false;
                 _voidzoneActive = true;
-                Module.SetCurrentBounds(M3sEncounterScript.FuseFieldArenaBounds);
+                if (Module is M3sEncounterScript setScript)
+                    setScript.SetArenaModifierSynced(M3sEncounterScript.ModIdFuseField, M3sEncounterScript.ModPrioFuseField, ArenaModifierOp.ReplaceOuter, in M3sEncounterScript.FuseFieldArenaBounds);
                 break;
             case 0x00080004u:
                 _previewActive = false;
                 _voidzoneActive = false;
                 _sparkCount = 0;
-                Module.SetCurrentBounds(M3sEncounterScript.DefaultArenaBounds);
+                if (Module is M3sEncounterScript clearScript)
+                    clearScript.ClearArenaModifierSynced(M3sEncounterScript.ModIdFuseField);
                 break;
         }
     }

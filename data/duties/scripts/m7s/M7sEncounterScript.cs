@@ -8,7 +8,7 @@ namespace AEAssist4.DutyScripts.M7s;
 /// <summary>
 /// Full zero-alloc encounter script for M7S Brute Abombinator (CFC 1024, Territory 1261).
 /// </summary>
-public sealed class M7sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M7sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m7s";
     public const uint MapTerritoryId = 1261u;
@@ -18,6 +18,13 @@ public sealed class M7sEncounterScript : EncounterModule, IEncounterScript
     public const float P1HalfExtent = 20f;
     public const float P2HalfWidth = 12.5f;
     public const float P2HalfLength = 25f;
+
+    private const ushort TagBridgeArena = 10;
+    private const ushort TagP1Arena = 11;
+    internal const ushort ModIdBridge = 10;
+    internal const short ModPrioBridge = 20;
+    internal const ushort ModIdNeoCutouts = 20;
+    internal const short ModPrioNeoCutouts = 30;
 
     internal const uint OidBoss = 0x4783u;
     internal const uint OidWall = 0x4785u;
@@ -81,8 +88,8 @@ public sealed class M7sEncounterScript : EncounterModule, IEncounterScript
 
     internal const float DegToRad = MathF.PI / 180f;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M7sEncounterScript()
         : base(ArenaBoundsSpec.Rect(P1CenterXZ, P1HalfExtent, P1HalfExtent))
@@ -90,8 +97,52 @@ public sealed class M7sEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(P1CenterXZ, P1HalfExtent, P1HalfExtent));
+
+        b.MapEffect(0x00, 0x00020001u, TagBridgeArena);
+        b.MapEffect(0x01, 0x00020001u, TagP1Arena);
+
+        b.On(MechEventKind.MapEffect, TagBridgeArena)
+            .SetArenaModifier(ModIdBridge, ModPrioBridge, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(P2CenterXZ, P2HalfWidth, P2HalfLength));
+        b.On(MechEventKind.MapEffect, TagBridgeArena)
+            .ClearArenaModifier(ModIdNeoCutouts);
+        b.On(MechEventKind.MapEffect, TagP1Arena)
+            .ClearArenaModifier(ModIdNeoCutouts);
+        b.On(MechEventKind.MapEffect, TagP1Arena)
+            .ClearArenaModifier(ModIdBridge);
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -123,7 +174,11 @@ public sealed class M7sEncounterScript : EncounterModule, IEncounterScript
             _kbOriginXZ = P1CenterXZ;
             _kbStartSec = 0f;
             _kbEndSec = 0f;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Rect(P1CenterXZ, P1HalfExtent, P1HalfExtent));
+            if (Module is M7sEncounterScript script)
+            {
+                script.ClearArenaModifierSynced(ModIdNeoCutouts);
+                script.ClearArenaModifierSynced(ModIdBridge);
+            }
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -140,13 +195,22 @@ public sealed class M7sEncounterScript : EncounterModule, IEncounterScript
             {
                 _kbActive = false;
                 _onBridge = true;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(P2CenterXZ, P2HalfWidth, P2HalfLength));
+                if (Module is M7sEncounterScript bridgeScript)
+                {
+                    bridgeScript.ClearArenaModifierSynced(ModIdNeoCutouts);
+                    var bridgeBounds = ArenaBoundsSpec.Rect(P2CenterXZ, P2HalfWidth, P2HalfLength);
+                    bridgeScript.SetArenaModifierSynced(ModIdBridge, ModPrioBridge, ArenaModifierOp.ReplaceOuter, in bridgeBounds);
+                }
             }
             else if (mapEffect.Index == 0x01)
             {
                 _kbActive = false;
                 _onBridge = false;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(P1CenterXZ, P1HalfExtent, P1HalfExtent));
+                if (Module is M7sEncounterScript p1Script)
+                {
+                    p1Script.ClearArenaModifierSynced(ModIdNeoCutouts);
+                    p1Script.ClearArenaModifierSynced(ModIdBridge);
+                }
             }
         }
 
@@ -163,7 +227,11 @@ public sealed class M7sEncounterScript : EncounterModule, IEncounterScript
             Span<ArenaCutout> cutouts = stackalloc ArenaCutout[2];
             cutouts[0] = ArenaCutout.Rect(new Vector2(83.75f, 30f), 3.75f, 50f);
             cutouts[1] = ArenaCutout.Rect(new Vector2(116.25f, 30f), 3.75f, 50f);
-            Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(new Vector2(100f, 50f), 20f, 70f, cutouts));
+            if (Module is M7sEncounterScript neoScript)
+            {
+                var neoBounds = ArenaBoundsSpec.CustomMultiDiff(new Vector2(100f, 50f), 20f, 70f, cutouts);
+                neoScript.SetArenaModifierSynced(ModIdNeoCutouts, ModPrioNeoCutouts, ArenaModifierOp.ReplaceOuter, in neoBounds);
+            }
         }
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

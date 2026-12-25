@@ -8,10 +8,21 @@ namespace AEAssist4.DutyScripts.M4s;
 /// <summary>
 /// Encounter script for AAC Light-heavyweight M4 (Savage) - Wicked Thunder (CFC 992, Territory 1232).
 /// </summary>
-public sealed class M4sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M4sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m4s";
     public const uint MapTerritoryId = 1232u;
+
+    internal const ushort ModIdTransition = 10;
+    internal const short ModPrioTransition = 10;
+    internal const ushort ModIdStampedingSplit = 15;
+    internal const short ModPrioStampedingSplit = 20;
+    internal const ushort ModIdP2Default = 20;
+    internal const short ModPrioP2Default = 30;
+    internal const ushort ModIdP2Circle = 30;
+    internal const short ModPrioP2Circle = 40;
+    internal const ushort ModIdFlameSlashSplit = 40;
+    internal const short ModPrioFlameSlashSplit = 50;
 
     public static readonly Vector2 P1CenterXZ = new(100f, 100f);
     public static readonly Vector2 P2CenterXZ = new(100f, 165f);
@@ -28,23 +39,57 @@ public sealed class M4sEncounterScript : EncounterModule, IEncounterScript
     public static readonly ArenaBoundsSpec P2CircleBounds =
         ArenaBoundsSpec.Circle(P2CenterXZ, 15f);
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M4sEncounterScript() : base(P1DefaultBounds)
     {
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(P1DefaultBounds);
+
+        b.SimpleAoe(M4sAid.BewitchingFlightAoe, HazardShape.Rect, 40f, 2.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 7f);
+        b.SimpleAoe(M4sAid.WickedSpecialCenterAoe, HazardShape.Rect, 40f, 10f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 6f);
+        b.SimpleAoe(M4sAid.WickedSpecialSidesAoe, HazardShape.Rect, 40f, 7.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 6f);
+        b.SimpleAoe(M4sAid.WickedFireAoe, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 4f);
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
         ActivatePersistentComponent(new M4sHintsAndTransitionComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, M4sAid.BewitchingFlightAoe, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 7f));
         ActivatePersistentComponent(new ElectrayComponent(this));
         ActivatePersistentComponent(new ElectrifyingWitchHuntComponent(this));
         ActivatePersistentComponent(new WideningNarrowingWitchHuntComponent(this));
@@ -54,15 +99,9 @@ public sealed class M4sEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new ElectropeTransplantComponent(this));
         ActivatePersistentComponent(new ExaflareComponent(
             this, M4sAid.SabertailFirst, M4sAid.SabertailRest, 6f, 6.5f, 0.7f, 5));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, M4sAid.WickedSpecialCenterAoe, HazardShape.Rect, 40f, 10f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6f));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, M4sAid.WickedSpecialSidesAoe, HazardShape.Rect, 40f, 7.5f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 6f));
         ActivatePersistentComponent(new MustardBombComponent(this));
         ActivatePersistentComponent(new AetherialConversionComponent(this));
         ActivatePersistentComponent(new TwilightSabbathComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, M4sAid.WickedFireAoe, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, defaultDurationSec: 4f));
         ActivatePersistentComponent(new MidnightSabbathComponent(this));
         ActivatePersistentComponent(new FlameSlashAndChainLightningComponent(this));
         ActivatePersistentComponent(new TowerComponent(
@@ -289,7 +328,12 @@ internal sealed class M4sHintsAndTransitionComponent : EncounterComponent
         _joltHits = 0;
         _cannonboltKbActive = false;
         _inP2 = false;
-        Module.SetCurrentBounds(M4sEncounterScript.P1DefaultBounds);
+        if (Module is M4sEncounterScript script)
+        {
+            script.ClearArenaModifierSynced(M4sEncounterScript.ModIdTransition);
+            script.ClearArenaModifierSynced(M4sEncounterScript.ModIdP2Default);
+            script.ClearArenaModifierSynced(M4sEncounterScript.ModIdP2Circle);
+        }
     }
 
     public override void RegisterOwnedIds(IMechanicSink sink)
@@ -314,7 +358,11 @@ internal sealed class M4sHintsAndTransitionComponent : EncounterComponent
         {
             _inP2 = true;
             _cannonboltKbActive = false;
-            Module.SetCurrentBounds(M4sEncounterScript.P2DefaultBounds);
+            if (Module is M4sEncounterScript script)
+            {
+                script.ClearArenaModifierSynced(M4sEncounterScript.ModIdTransition);
+                script.SetArenaModifierSynced(M4sEncounterScript.ModIdP2Default, M4sEncounterScript.ModPrioP2Default, ArenaModifierOp.ReplaceOuter, in M4sEncounterScript.P2DefaultBounds);
+            }
         }
     }
 
@@ -328,7 +376,11 @@ internal sealed class M4sHintsAndTransitionComponent : EncounterComponent
                 SetHint(CombatHintKind.Raidwide, cast.ActionId, caster.EntityId, 0UL, cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f, 4, "raidwide");
                 break;
             case M4sAid.WickedThunder:
-                Module.SetCurrentBounds(M4sEncounterScript.P2DefaultBounds);
+                if (Module is M4sEncounterScript wtScript)
+                {
+                    wtScript.ClearArenaModifierSynced(M4sEncounterScript.ModIdP2Circle);
+                    wtScript.SetArenaModifierSynced(M4sEncounterScript.ModIdP2Default, M4sEncounterScript.ModPrioP2Default, ArenaModifierOp.ReplaceOuter, in M4sEncounterScript.P2DefaultBounds);
+                }
                 SetHint(CombatHintKind.Raidwide, cast.ActionId, caster.EntityId, 0UL, cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f, 4, "raidwide");
                 break;
             case M4sAid.Enrage:
@@ -352,7 +404,8 @@ internal sealed class M4sHintsAndTransitionComponent : EncounterComponent
     {
         if (cast.ActionId == M4sAid.AzureThunder)
         {
-            Module.SetCurrentBounds(M4sEncounterScript.P2CircleBounds);
+            if (Module is M4sEncounterScript script)
+                script.SetArenaModifierSynced(M4sEncounterScript.ModIdP2Circle, M4sEncounterScript.ModPrioP2Circle, ArenaModifierOp.ReplaceOuter, in M4sEncounterScript.P2CircleBounds);
         }
     }
 
@@ -373,7 +426,8 @@ internal sealed class M4sHintsAndTransitionComponent : EncounterComponent
                 _cannonboltOrigin = caster.PosXZ;
                 _cannonboltStartSec = nowSec;
                 _cannonboltEndSec = nowSec + 8.5f;
-                Module.SetCurrentBounds(M4sEncounterScript.TransitionBounds);
+                if (Module is M4sEncounterScript ssScript)
+                    ssScript.SetArenaModifierSynced(M4sEncounterScript.ModIdTransition, M4sEncounterScript.ModPrioTransition, ArenaModifierOp.ReplaceOuter, in M4sEncounterScript.TransitionBounds);
                 SetHint(CombatHintKind.Raidwide, cast.ActionId, caster.EntityId, 0UL, nowSec + 1f, 4, "soulshock");
                 break;
             case M4sAid.Impact:
@@ -1500,6 +1554,8 @@ internal sealed class IonClusterComponent : EncounterComponent
         Array.Clear(_polarity, 0, _polarity.Length);
         Array.Clear(_currentStatus, 0, _currentStatus.Length);
         _currentEndSec = 0f;
+        if (Module is M4sEncounterScript script)
+            script.ClearArenaModifierSynced(M4sEncounterScript.ModIdStampedingSplit);
     }
 
     public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1523,7 +1579,8 @@ internal sealed class IonClusterComponent : EncounterComponent
     {
         if (mapEffect.Index == 0x00 && mapEffect.State is 0x00400004u or 0x00800004u)
         {
-            Module.SetCurrentBounds(M4sEncounterScript.P1DefaultBounds);
+            if (Module is M4sEncounterScript script)
+                script.ClearArenaModifierSynced(M4sEncounterScript.ModIdStampedingSplit);
         }
     }
 
@@ -1600,7 +1657,11 @@ internal sealed class IonClusterComponent : EncounterComponent
             case M4sAid.StampedingThunderFinish:
                 _stampedeActive = false;
                 var centerX = MathF.Sin(cast.RotationRad) > 0f ? 85f : 115f;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(new Vector2(centerX, 100f), 5f, 20f));
+                if (Module is M4sEncounterScript stScript)
+                {
+                    var splitBounds = ArenaBoundsSpec.Rect(new Vector2(centerX, 100f), 5f, 20f);
+                    stScript.SetArenaModifierSynced(M4sEncounterScript.ModIdStampedingSplit, M4sEncounterScript.ModPrioStampedingSplit, ArenaModifierOp.ReplaceOuter, in splitBounds);
+                }
                 break;
             case M4sAid.AxeCurrent:
                 Array.Clear(_currentStatus, 0, _currentStatus.Length);
@@ -2467,6 +2528,8 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
     {
         _slashActive = false;
         _chainCount = 0;
+        if (Module is M4sEncounterScript script)
+            script.ClearArenaModifierSynced(M4sEncounterScript.ModIdFlameSlashSplit);
     }
 
     public override void RegisterOwnedIds(IMechanicSink sink)
@@ -2496,7 +2559,11 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
             return;
         _slashActive = false;
         var center = M4sEncounterScript.P2CenterXZ;
-        Module.SetCurrentBounds(ArenaBoundsSpec.CustomDiff(center, 20f, 15f, center, 10f, 15f));
+        if (Module is M4sEncounterScript script)
+        {
+            var splitBounds = ArenaBoundsSpec.CustomDiff(center, 20f, 15f, center, 10f, 15f);
+            script.SetArenaModifierSynced(M4sEncounterScript.ModIdFlameSlashSplit, M4sEncounterScript.ModPrioFlameSlashSplit, ArenaModifierOp.ReplaceOuter, in splitBounds);
+        }
     }
 
     public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -2504,7 +2571,8 @@ internal sealed class FlameSlashAndChainLightningComponent : EncounterComponent
         if (mapEffect.Index == 17 && mapEffect.State == 0x00400001u)
         {
             _chainCount = 0;
-            Module.SetCurrentBounds(M4sEncounterScript.P2DefaultBounds);
+            if (Module is M4sEncounterScript script)
+                script.ClearArenaModifierSynced(M4sEncounterScript.ModIdFlameSlashSplit);
         }
     }
 
@@ -2670,7 +2738,8 @@ internal sealed class SunriseSabbathComponent : EncounterComponent
                 if (_cannonCasts >= 8)
                 {
                     _birdCount = 0;
-                    Module.SetCurrentBounds(M4sEncounterScript.P2DefaultBounds);
+                    if (Module is M4sEncounterScript csScript)
+                        csScript.ClearArenaModifierSynced(M4sEncounterScript.ModIdFlameSlashSplit);
                 }
                 break;
         }

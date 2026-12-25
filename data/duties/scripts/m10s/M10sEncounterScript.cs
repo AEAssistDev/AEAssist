@@ -9,13 +9,22 @@ namespace AEAssist4.DutyScripts.M10s;
 /// Encounter script for M10S The Xtremes (Territory 1323, CFC 1071).
 /// Translated from BossModReborn Dawntrail/Savage/M10STheXtremes with zero hot-path allocations.
 /// </summary>
-public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M10sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m10s";
     public const uint MapTerritoryId = 1323u;
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
     public const float ArenaHalfExtentYalms = 20f;
     public const float ArenaCircleRadiusYalms = 20f;
+
+    private const ushort TagSquareArena = 10;
+    private const ushort TagCircleArena = 11;
+
+    internal const ushort ModIdCircleArena = 10;
+    internal const short ModPrioCircleArena = 20;
+
+    public static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms);
+    public static readonly ArenaBoundsSpec CircleArena = ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaCircleRadiusYalms);
 
     public const uint OidRedHot = 0x4B57u;
     public const uint OidDeepBlue = 0x4B58u;
@@ -140,18 +149,82 @@ public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
     public const float Deg60Rad = 60f * (MathF.PI / 180f);
     public const float Deg165Rad = 165f * (MathF.PI / 180f);
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M10sEncounterScript()
-        : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms))
+        : base(DefaultArena)
     {
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(DefaultArena);
+
+        b.SimpleAoe(AidSickestTakeOff, HazardShape.Rect, 50f, 7.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidXtremeSpectacular, HazardShape.Rect, 50f, 18f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidSteamBurst, HazardShape.Circle, 9f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidBailout1, HazardShape.Circle, 15f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidBailout2, HazardShape.Circle, 15f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+
+        b.MapEffect(0x01, 0x00020001u, TagSquareArena);
+        b.MapEffect(0x01, 0x00800040u, TagCircleArena);
+
+        b.On(MechEventKind.MapEffect, TagSquareArena)
+            .ClearArenaModifier(ModIdCircleArena);
+        b.On(MechEventKind.MapEffect, TagCircleArena)
+            .SetArenaModifier(ModIdCircleArena, ModPrioCircleArena, ArenaModifierOp.ReplaceOuter, CircleArena);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDiversDareRed, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDiversDareBlue, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidFiresnaking, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidWatersnaking, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidXtremeFiresnaking, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidXtremeWatersnaking, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidScathingSteam, severity: 4, hintCode: "raidwide_orb");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidXtremeSpectacularRest, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidXtremeSpectacularLast, severity: 4, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Mitigation, actionId: AidXtremeSpectacularCastRed, severity: 3, hintCode: "raidwide_prep");
+        b.CombatHint(CombatHintKind.Mitigation, actionId: AidXtremeSpectacularCastBlue, severity: 3, hintCode: "raidwide_prep");
+        b.CombatHint(CombatHintKind.Mitigation, actionId: AidPyrotationCast, severity: 3, hintCode: "stack_prep");
+        b.CombatHint(CombatHintKind.Mitigation, actionId: AidFreakyPyrotationCast, severity: 3, hintCode: "stack_prep");
+        b.CombatHint(CombatHintKind.Mitigation, actionId: AidAlleyOopInfernoCast, severity: 2, hintCode: "spread_prep");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidImpactZoneWipe, severity: 5, hintCode: "raidwide_wipe");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidImpactZoneWipe1, severity: 5, hintCode: "raidwide_wipe");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidOverTheFallsRed, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidOverTheFallsBlue, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -170,7 +243,6 @@ public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new CutbackBlazeComponent(this, debuffs));
         ActivatePersistentComponent(new HotAerialComponent(this, debuffs));
 
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidSickestTakeOff, HazardShape.Rect, 50f, 7.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new KnockbackComponent(this, AidSickSwell1, 10f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
         ActivatePersistentComponent(new AwesomeSplashSlabComponent(this, debuffs));
         ActivatePersistentComponent(new AlleyOopWaterComponent(this, debuffs));
@@ -180,32 +252,6 @@ public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new InsaneAirComponent(this));
         ActivatePersistentComponent(new DeepAerialTetherComponent(this, debuffs));
         ActivatePersistentComponent(new TowerComponent(this, AidDeepAerial, defaultRadiusYalms: 6f, defaultMinSoakers: 2, defaultMaxSoakers: 2));
-
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidXtremeSpectacular, HazardShape.Rect, 50f, 18f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidSteamBurst, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidBailout1, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidBailout2, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDiversDareRed, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDiversDareBlue, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidFiresnaking, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidWatersnaking, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidXtremeFiresnaking, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidXtremeWatersnaking, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidScathingSteam, StatusId = 0u, Severity = 4, HintCode = "raidwide_orb" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidXtremeSpectacularRest, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidXtremeSpectacularLast, StatusId = 0u, Severity = 4, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = AidXtremeSpectacularCastRed, StatusId = 0u, Severity = 3, HintCode = "raidwide_prep" },
-            new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = AidXtremeSpectacularCastBlue, StatusId = 0u, Severity = 3, HintCode = "raidwide_prep" },
-            new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = AidPyrotationCast, StatusId = 0u, Severity = 3, HintCode = "stack_prep" },
-            new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = AidFreakyPyrotationCast, StatusId = 0u, Severity = 3, HintCode = "stack_prep" },
-            new CombatHintRule { Kind = CombatHintKind.Mitigation, ActionId = AidAlleyOopInfernoCast, StatusId = 0u, Severity = 2, HintCode = "spread_prep" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidImpactZoneWipe, StatusId = 0u, Severity = 5, HintCode = "raidwide_wipe" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidImpactZoneWipe1, StatusId = 0u, Severity = 5, HintCode = "raidwide_wipe" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidOverTheFallsRed, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidOverTheFallsBlue, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-        ]));
     }
 
     /// <summary>
@@ -421,18 +467,22 @@ public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
     /// </summary>
     private sealed class ArenaChangesComponent : EncounterComponent
     {
+        private readonly M10sEncounterScript _script;
         private bool _donutActive;
         private float _donutStartSec;
         private float _donutEndSec;
 
-        public ArenaChangesComponent(EncounterModule module) : base(module) { }
+        public ArenaChangesComponent(M10sEncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
             _donutActive = false;
             _donutStartSec = 0f;
             _donutEndSec = 0f;
-            Module.SetCurrentBounds(Module.DefaultBounds);
+            _script.ClearArenaModifierSynced(ModIdCircleArena);
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -443,7 +493,7 @@ public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
             {
                 case 0x00020001u:
                     _donutActive = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
+                    _script.ClearArenaModifierSynced(ModIdCircleArena);
                     break;
                 case 0x00200010u:
                     _donutActive = true;
@@ -452,7 +502,7 @@ public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
                     break;
                 case 0x00800040u:
                     _donutActive = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaCircleRadiusYalms));
+                    _script.SetArenaModifierSynced(ModIdCircleArena, ModPrioCircleArena, ArenaModifierOp.ReplaceOuter, in CircleArena);
                     break;
             }
         }
@@ -465,7 +515,6 @@ public sealed class M10sEncounterScript : EncounterModule, IEncounterScript
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            sink.SetArenaBounds(Module.CurrentBounds);
             if (!_donutActive)
                 return;
             sink.SubmitHazard(HazardSpec.Donut(

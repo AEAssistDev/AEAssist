@@ -9,7 +9,7 @@ namespace AEAssist4.DutyScripts.M2s;
 /// AAC Light-heavyweight M2 (Savage) - Honey B. Lovely (M2S).
 /// Territory 1228, CFC 988. Complete zero-alloc mechanics translated from BossModReborn.
 /// </summary>
-public sealed class M2sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M2sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m2s";
     public const uint MapTerritoryId = 1228u;
@@ -108,8 +108,8 @@ public sealed class M2sEncounterScript : EncounterModule, IEncounterScript
     // Tether IDs
     public const uint TetherRottenHeart = 224u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M2sEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
@@ -117,9 +117,26 @@ public sealed class M2sEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+
+        b.SimpleAoe(AidLoveseekerAoe, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidHeartStruck, HazardShape.Circle, 6f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidCallMeHoney, severity: 3, hintCode: "call_me_honey");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidHoneyBFinale, severity: 3, hintCode: "honey_b_finale");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidSheerHeartAttack, severity: 5, hintCode: "sheer_heart_attack_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidSheerHeartAttackEnrage, severity: 5, hintCode: "sheer_heart_attack_enrage_hit");
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -137,19 +154,10 @@ public sealed class M2sEncounterScript : EncounterModule, IEncounterScript
 
         ActivatePersistentComponent(new SharedTankbusterComponent(this, 6f, actionId: AidKillerStingAoe, iconId: IconKillerSting));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 50f, 45f * DegToRad, actionId: AidStingingSlashAoe, iconId: IconStingingSlash, tetherId: 0u, isTankBuster: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidLoveseekerAoe, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new SpreadFromIconComponent(this, IconHeartsore, 6f, durationSec: 7.1f, clearActionId: AidHeartsore));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidHeartStruck, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new VoidzoneComponent(this, 6f, entityDataId: OidPoisonStingVoidzone, dropActionId: 0u));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: AidPoisonStingAoe, iconId: IconPoisonSting, tetherId: 0u, isTankBuster: false));
         ActivatePersistentComponent(new StackWithCastComponent(this, AidBeeStingAoe, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-        ActivatePersistentComponent(new CombatHintsComponent(this,
-        [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidCallMeHoney, StatusId = 0u, Severity = 3, HintCode = "call_me_honey" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidHoneyBFinale, StatusId = 0u, Severity = 3, HintCode = "honey_b_finale" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSheerHeartAttack, StatusId = 0u, Severity = 5, HintCode = "sheer_heart_attack_enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSheerHeartAttackEnrage, StatusId = 0u, Severity = 5, HintCode = "sheer_heart_attack_enrage_hit" },
-        ]));
     }
 
     internal static bool IsSupport(JobRole role) => role is JobRole.Tank or JobRole.Healer;

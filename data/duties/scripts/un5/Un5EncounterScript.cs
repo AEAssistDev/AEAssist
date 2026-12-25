@@ -9,7 +9,7 @@ namespace AEAssist4.DutyScripts.Un5;
 /// Full zero-alloc mechanics script for Unreal Shinryu (CFC 1118, Territory 1372).
 /// Ported from BossModReborn Dawntrail/Unreal/Un5Shinryu.
 /// </summary>
-public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
+public sealed class Un5EncounterScript : EcsEncounterModule
 {
     public const string Key = "un5";
     public const uint MapTerritoryId = 1372u;
@@ -95,8 +95,15 @@ public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
     private const float QuarterPi = 0.78539816f;
     private const float ThirtyDegRad = 0.52359878f;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdP1BrokenTiles = 10;
+    internal const short ModPrioP1BrokenTiles = 20;
+    internal const ushort ModIdP2Platform = 20;
+    internal const short ModPrioP2Platform = 30;
+    internal const ushort ModIdP3Arena = 30;
+    internal const short ModPrioP3Arena = 40;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public Un5EncounterScript()
         : base(ArenaBoundsSpec.Rect(Vector2.Zero, 30f, 30f))
@@ -104,9 +111,73 @@ public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(Vector2.Zero, 30f, 30f));
+
+        b.SimpleAoe(AidEarthenFurySmash, HazardShape.Rect, 20f, 10f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidTailSlap1, HazardShape.Rect, 40f, 10f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidTailSlap2, HazardShape.Rect, 40f, 10f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidSpikesicle, HazardShape.Rect, 64.5f, 5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidDragonfistAoe, HazardShape.Circle, 16f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidGyreCharge, HazardShape.Rect, 100f, 30f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidMeteorImpact, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidMeteorImpact2, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidTouchdownAoe, HazardShape.Circle, 14f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidFireball, HazardShape.Circle, 4f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidBlazingTrail, HazardShape.Rect, 15f, 5.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidTailSpitSmall, HazardShape.Circle, 5f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidAetherialRay, HazardShape.Rect, 100f, 1.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidWormwail, HazardShape.Donut, 50f, 10f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidBenightingBreath, HazardShape.Cone, 50f, QuarterPi, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidLevinboltAoe, HazardShape.Circle, 5f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidTeraSlash, severity: 4, hintCode: "un5_tera_slash");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidDeathSentence, severity: 4, hintCode: "un5_death_sentence");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidSpikedTail, severity: 4, hintCode: "un5_spiked_tail");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidEarthenFury, severity: 3, hintCode: "un5_earthen_fury");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidHellfire, severity: 3, hintCode: "un5_hellfire");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidJudgmentBolt, severity: 3, hintCode: "un5_judgment_bolt");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDiamondDust, severity: 3, hintCode: "un5_diamond_dust");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidIceStormVisual, severity: 3, hintCode: "un5_ice_storm");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidIceStormVisualP3, severity: 3, hintCode: "un5_ice_storm_p3");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarkMatter, severity: 3, hintCode: "un5_dark_matter");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidProtostar, severity: 3, hintCode: "un5_protostar");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidTailSpit, severity: 3, hintCode: "un5_tail_spit");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidTidalWaveEnrage, severity: 5, hintCode: "un5_enrage_tidal");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidJudgmentBoltEnrage, severity: 5, hintCode: "un5_enrage_judgment");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidHellfireEnrage, severity: 5, hintCode: "un5_enrage_hellfire");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -124,43 +195,6 @@ public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
 
         // Built-in Thin Ice (Diamond Dust).
         ActivatePersistentComponent(new ThinIceComponent(this, SidThinIce, slideDistanceYalms: 30f));
-
-        // Cast-based spatial AoEs.
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidEarthenFurySmash, HazardShape.Rect, 20f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidTailSlap1, HazardShape.Rect, 40f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidTailSlap2, HazardShape.Rect, 40f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidSpikesicle, HazardShape.Rect, 64.5f, 5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidDragonfistAoe, HazardShape.Circle, 16f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidGyreCharge, HazardShape.Rect, 100f, 30f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidMeteorImpact, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidMeteorImpact2, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidTouchdownAoe, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidFireball, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidBlazingTrail, HazardShape.Rect, 15f, 5.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidTailSpitSmall, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidAetherialRay, HazardShape.Rect, 100f, 1.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidWormwail, HazardShape.Donut, 50f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidBenightingBreath, HazardShape.Cone, 50f, QuarterPi, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidLevinboltAoe, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-
-        // Raidwides, tankbusters, and enrages.
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidTeraSlash, StatusId = 0u, Severity = 4, HintCode = "un5_tera_slash" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidDeathSentence, StatusId = 0u, Severity = 4, HintCode = "un5_death_sentence" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidSpikedTail, StatusId = 0u, Severity = 4, HintCode = "un5_spiked_tail" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidEarthenFury, StatusId = 0u, Severity = 3, HintCode = "un5_earthen_fury" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidHellfire, StatusId = 0u, Severity = 3, HintCode = "un5_hellfire" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidJudgmentBolt, StatusId = 0u, Severity = 3, HintCode = "un5_judgment_bolt" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDiamondDust, StatusId = 0u, Severity = 3, HintCode = "un5_diamond_dust" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidIceStormVisual, StatusId = 0u, Severity = 3, HintCode = "un5_ice_storm" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidIceStormVisualP3, StatusId = 0u, Severity = 3, HintCode = "un5_ice_storm_p3" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDarkMatter, StatusId = 0u, Severity = 3, HintCode = "un5_dark_matter" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidProtostar, StatusId = 0u, Severity = 3, HintCode = "un5_protostar" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidTailSpit, StatusId = 0u, Severity = 3, HintCode = "un5_tail_spit" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidTidalWaveEnrage, StatusId = 0u, Severity = 5, HintCode = "un5_enrage_tidal" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidJudgmentBoltEnrage, StatusId = 0u, Severity = 5, HintCode = "un5_enrage_judgment" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidHellfireEnrage, StatusId = 0u, Severity = 5, HintCode = "un5_enrage_hellfire" },
-        ]));
     }
 
     private sealed class Un5ArenaComponent : EncounterComponent
@@ -173,7 +207,12 @@ public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
         private float _phase1StartSec;
         private bool _phase1Started;
 
-        public Un5ArenaComponent(EncounterModule module) : base(module) { }
+        private readonly Un5EncounterScript _script;
+
+        public Un5ArenaComponent(Un5EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
@@ -183,6 +222,9 @@ public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
             _lastBrokenMask = 0;
             _phase1StartSec = 0f;
             _phase1Started = false;
+            _script.ClearArenaModifierSynced(ModIdP3Arena);
+            _script.ClearArenaModifierSynced(ModIdP2Platform);
+            _script.ClearArenaModifierSynced(ModIdP1BrokenTiles);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -239,10 +281,17 @@ public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
                 {
                     _arena = arena;
                     _lastBrokenMask = brokenMask;
-                    var bounds = brokenCount > 0
-                        ? ArenaBoundsSpec.CustomMultiDiff(Vector2.Zero, 30f, 30f, cutouts.Slice(0, brokenCount))
-                        : ArenaBoundsSpec.Rect(Vector2.Zero, 30f, 30f);
-                    Module.SetCurrentBounds(bounds);
+                    _script.ClearArenaModifierSynced(ModIdP3Arena);
+                    _script.ClearArenaModifierSynced(ModIdP2Platform);
+                    if (brokenCount > 0)
+                    {
+                        var bounds = ArenaBoundsSpec.CustomMultiDiff(Vector2.Zero, 30f, 30f, cutouts.Slice(0, brokenCount));
+                        _script.SetArenaModifierSynced(ModIdP1BrokenTiles, ModPrioP1BrokenTiles, ArenaModifierOp.ReplaceOuter, in bounds);
+                    }
+                    else
+                    {
+                        _script.ClearArenaModifierSynced(ModIdP1BrokenTiles);
+                    }
                 }
                 return;
             }
@@ -252,10 +301,19 @@ public sealed class Un5EncounterScript : EncounterModule, IEncounterScript
 
             _arena = arena;
             _lastBrokenMask = 0;
+            _script.ClearArenaModifierSynced(ModIdP1BrokenTiles);
             if (arena == 1)
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(new Vector2(0f, -70f), 30f, 30f));
+            {
+                _script.ClearArenaModifierSynced(ModIdP3Arena);
+                var p2Bounds = ArenaBoundsSpec.Rect(new Vector2(0f, -70f), 30f, 30f);
+                _script.SetArenaModifierSynced(ModIdP2Platform, ModPrioP2Platform, ArenaModifierOp.ReplaceOuter, in p2Bounds);
+            }
             else
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(Vector2.Zero, 40f, 40f));
+            {
+                _script.ClearArenaModifierSynced(ModIdP2Platform);
+                var p3Bounds = ArenaBoundsSpec.Rect(Vector2.Zero, 40f, 40f);
+                _script.SetArenaModifierSynced(ModIdP3Arena, ModPrioP3Arena, ArenaModifierOp.ReplaceOuter, in p3Bounds);
+            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
