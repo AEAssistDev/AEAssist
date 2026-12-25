@@ -484,7 +484,7 @@ public sealed class CombatScheduler
         }
         if (_pendingMobility is { IsSurvivalMandatory: true } mobility
             && mobility.IsInHardPonrWindow(frame.Header.SampledAtMs)
-            && IsMobilityActionReadyForSchedule(in mobility, frame.Header.SampledAtMs))
+            && IsMobilityActionReadyForSchedule(in mobility, frame.Header.SampledAtMs, in frame))
         {
             return true;
         }
@@ -1427,25 +1427,27 @@ public sealed class CombatScheduler
         return true;
     }
 
-    private bool IsMobilityActionReadyForSchedule(in MobilityScheduleRequest request, long nowMs)
+    private bool IsMobilityInFlight(uint actionId, long nowMs) =>
+        (_inFlightMobilityActionId == actionId && nowMs < _inFlightMobilityLockUntilMs)
+        || _attempts.HasSubmittedAction(actionId);
+
+    private bool IsMobilityActionReadyForSchedule(in MobilityScheduleRequest request, long nowMs, in CombatFrame frame)
     {
-        if (request.ActionId == 0u || !request.IsAuthorizedByPolicy())
+        if (request.ActionId == 0u || !request.IsAuthorizedByPolicy() || IsMobilityInFlight(request.ActionId, nowMs))
             return false;
 
-        if ((_inFlightMobilityActionId == request.ActionId && nowMs < _inFlightMobilityLockUntilMs)
-            || _attempts.HasSubmittedAction(request.ActionId))
-        {
-            return false;
-        }
-
+        // 预约可能早于开关变更或手动突进，按本帧保留要求重新检查，只有强制救命可用最后一层。
+        var reserveDash = request.ActionId == frame.ReservedDashActionId && !request.IsSurvivalMandatory;
         if (_actions is null)
-            return true;
+            return !reserveDash || JobMobilityProfile.HasSpareDashCharge(in frame);
 
         var actionId = request.ActionId;
         if (!_actions.IsUnlocked(actionId) || !_actions.IsLevelEnough(actionId))
             return false;
 
         var charges = _actions.CurrentCharges(actionId);
+        if (reserveDash && charges <= 1u)
+            return false;
         if (charges > 0u)
         {
             var reserveFloor = (request.IsSurvivalMandatory || request.AllowLastCharge)
@@ -1480,7 +1482,7 @@ public sealed class CombatScheduler
             return false;
         }
 
-        if (!IsMobilityActionReadyForSchedule(in req, nowMs))
+        if (!IsMobilityActionReadyForSchedule(in req, nowMs, in frame))
             return false;
 
         var targetId = req.TargetObjectId != 0UL ? req.TargetObjectId : frame.Player.ObjectId;
@@ -1939,6 +1941,12 @@ public sealed class CombatScheduler
         var frozen = decision.FrozenAction ?? decision.PrioritySource?.Frozen ?? host.Freeze(intent, frame);
         if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
             return Fail(frozen.ErrorCode, intent);
+        // ACR 输出突进不经过机制预约。冻结后按实际技能与原生充能复核，手动和时间轴请求不受影响。
+        if (frame.ReservedDashActionId != 0 && frozen.ActualId == frame.ReservedDashActionId
+            && decision.Source is DecisionSource.Resolver or DecisionSource.Pull
+            && (IsMobilityInFlight(frozen.ActualId, state.NowMs)
+                || (_actions is null ? !JobMobilityProfile.HasSpareDashCharge(in frame) : _actions.CurrentCharges(frozen.ActualId) <= 1u)))
+            return Fail(ContractErrorCode.ActionUnavailable, intent);
         // 优先请求排队期间瞬发状态可能改变，提交门和确认超时共用当前读条时长。
         var castTimeMs = decision.FrozenAction?.ExpectedCastTimeMs;
         if (decision.PrioritySource is not null || castGate.IsRestricted)

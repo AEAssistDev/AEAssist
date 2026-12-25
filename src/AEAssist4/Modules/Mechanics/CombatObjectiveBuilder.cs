@@ -980,6 +980,9 @@ public sealed class CombatObjectiveBuilder
         ref MobilityOptionBuffer buffer)
     {
         var spec = candidate.Spec;
+        // 充能未知时最多按一层估计，仍允许求解器为强制救命规划这次位移。
+        if (frame.ReservedDashActionId == spec.ActionId && candidate.AvailableCharges <= 1)
+            isSurvivalOnly = true;
         var kinematics = spec.Kinematics == MobilityKinematicsKind.Blink
             ? MobilityEdgeKinematics.Blink
             : MobilityEdgeKinematics.SlideDash;

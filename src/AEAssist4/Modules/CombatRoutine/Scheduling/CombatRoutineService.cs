@@ -922,6 +922,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         var initialBurstDisabled = BurstDisabledAt(publishedFrame.Header.SampledAtMs);
         var aoeDisabled = AoeDisabledAt();
+        var reservedDash = JobMobilityProfile.ResolveReservedDashActionId(publishedFrame.Player.JobId, _rotation?.Rotation);
         var overriddenEncounter = ApplyDutyModeOverride(publishedFrame.Encounter, _configuration.CombatRoutine.EffectiveDutyMode);
         var effectivePartyPosition = ResolveEffectivePartyPosition(publishedFrame.Player.JobId, publishedFrame.Player.Role);
         var overriddenPlayer = publishedFrame.Player.PartyPosition == effectivePartyPosition
@@ -929,10 +930,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             : publishedFrame.Player with { PartyPosition = effectivePartyPosition };
         var frame = publishedFrame.BurstDisabled == initialBurstDisabled
             && publishedFrame.AoeDisabled == aoeDisabled
+            && publishedFrame.ReservedDashActionId == reservedDash
             && overriddenEncounter == publishedFrame.Encounter
             && overriddenPlayer == publishedFrame.Player
             ? publishedFrame
-            : publishedFrame with { BurstDisabled = initialBurstDisabled, AoeDisabled = aoeDisabled, Encounter = overriddenEncounter, Player = overriddenPlayer };
+            : publishedFrame with
+            {
+                BurstDisabled = initialBurstDisabled,
+                AoeDisabled = aoeDisabled,
+                ReservedDashActionId = reservedDash,
+                Encounter = overriddenEncounter,
+                Player = overriddenPlayer
+            };
         ObserveCombatLogStartAndScope(in frame);
         EmitFrameEventsAndLoss(in frame);
         ObserveCountdownLog(in frame);
