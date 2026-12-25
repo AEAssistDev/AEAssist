@@ -400,6 +400,72 @@ public sealed class MechWorldAndPipelineTests
         Assert.Equal(ArenaShape.Rect, module.CurrentBounds.Shape);
     }
 
+    [Fact]
+    public void EcsEncounterModule_WithArenaObstacleTracker_RetainsUpdatesAndResetsRockCutouts()
+    {
+        var module = new SampleObstacleEcsModule();
+        var view = new EncounterWorldView
+        {
+            NowSec = 1.0f,
+            Player = new EncounterActor { EntityId = 1UL, PositionYalms = new Vector3(Center.X, 0f, Center.Y) },
+            RunState = module.RunState
+        };
+
+        // 初始激活后保持 2 个岩石挖空洞且跨 Update 不被覆写。
+        Assert.Equal(ArenaShape.CustomDiff, module.CurrentBounds.Shape);
+        Assert.Equal((byte)2, module.CurrentBounds.CutoutCount);
+        module.Update(in view);
+        Assert.Equal(ArenaShape.CustomDiff, module.CurrentBounds.Shape);
+        Assert.Equal((byte)2, module.CurrentBounds.CutoutCount);
+
+        // 击碎 1 块岩石 -> 仅剩 1 洞。
+        module.DispatchMapEffect(new MapEffectEvent { Index = 0x10, State = 0x00020001u, ObservedAtSec = 2f });
+        module.Update(in view);
+        Assert.Equal(ArenaShape.CustomDiff, module.CurrentBounds.Shape);
+        Assert.Equal((byte)1, module.CurrentBounds.CutoutCount);
+
+        // 击碎最后 1 块岩石 -> 清除 modifier 回退 BaseArena 圆形。
+        module.DispatchMapEffect(new MapEffectEvent { Index = 0x11, State = 0x00020001u, ObservedAtSec = 3f });
+        module.Update(in view);
+        Assert.Equal(ArenaShape.Circle, module.CurrentBounds.Shape);
+
+        // ResetRun 恢复 2 洞初始状态。
+        module.ResetRun();
+        Assert.Equal(ArenaShape.CustomDiff, module.CurrentBounds.Shape);
+        Assert.Equal((byte)2, module.CurrentBounds.CutoutCount);
+    }
+
+    private sealed class SampleObstacleEcsModule : EcsEncounterModule
+    {
+        private static readonly ArenaBoundsSpec BaseCircle = ArenaBoundsSpec.Circle(Center, 20f);
+        private static readonly ArenaObstacleCutoutDef[] Rocks =
+        [
+            ArenaObstacleCutoutDef.Rock(0x10, Center + new Vector2(-5f, 0f), 2.5f, 0x00020001u),
+            ArenaObstacleCutoutDef.Rock(0x11, Center + new Vector2(5f, 0f), 2.5f, 0x00020001u)
+        ];
+
+        public SampleObstacleEcsModule() : base(BaseCircle)
+        {
+            RegisterComponents();
+        }
+
+        public override string DutyKey => "sample_obstacle_ecs";
+        public override uint TerritoryId => 9998u;
+
+        protected override void BuildBlueprint(DutyEcsBuilder builder) { }
+
+        protected override void OnInitializeComponents()
+        {
+            base.OnInitializeComponents();
+            RegisterComponents();
+        }
+
+        private void RegisterComponents()
+        {
+            ActivatePersistentComponent(new ArenaObstacleTracker(this, BaseCircle, [1234u], Rocks));
+        }
+    }
+
     private sealed class SampleEcsModule : EcsEncounterModule
     {
         private static readonly ArenaBoundsSpec BaseRect = ArenaBoundsSpec.Rect(Center, 18f, 15f);

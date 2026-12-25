@@ -186,6 +186,8 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
 {
     private const uint VoidzoneIdBase = 0x7100_0000u;
     private const uint WarnIdBase = 0x7100_1000u;
+    private const ushort TileGridArenaModifierId = 0x7002;
+    private const short TileGridArenaModifierPriority = 18;
 
     private readonly TileGridMapEffectConfig _config;
     private readonly float[] _warnUntilSec = new float[TileGridMapEffectConfig.MaxCells];
@@ -228,7 +230,7 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
         _boundsDirty = false;
         _ownsActiveBounds = false;
         _emitRestoreBoundsOnce = false;
-        Module.SetCurrentBounds(_config.BaseBounds);
+        ResetOrClearArenaModifier();
     }
 
     /// <inheritdoc />
@@ -370,7 +372,7 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
                 _ownsActiveBounds = false;
                 _emitRestoreBoundsOnce = true;
             }
-            Module.SetCurrentBounds(_config.BaseBounds);
+            ResetOrClearArenaModifier();
             return;
         }
 
@@ -417,8 +419,30 @@ public sealed class TileGridMapEffectComponent : EncounterComponent
 
         _ownsActiveBounds = true;
         _emitRestoreBoundsOnce = false;
-        Module.SetCurrentBounds(nextBounds);
+        Module.SetArenaModifier(TileGridArenaModifierId, TileGridArenaModifierPriority, ArenaModifierOp.ReplaceOuter, in nextBounds);
     }
+
+    private void ResetOrClearArenaModifier()
+    {
+        var baseBounds = _config.BaseBounds;
+        var defaultBounds = Module.DefaultBounds;
+        if (BoundsHeaderEqual(in baseBounds, in defaultBounds))
+            Module.ClearArenaModifier(TileGridArenaModifierId);
+        else
+            Module.SetArenaModifier(TileGridArenaModifierId, TileGridArenaModifierPriority, ArenaModifierOp.ReplaceOuter, in baseBounds);
+    }
+
+    private static bool BoundsHeaderEqual(in ArenaBoundsSpec a, in ArenaBoundsSpec b) =>
+        a.Shape == b.Shape
+        && a.CenterXZ == b.CenterXZ
+        && a.HalfWidthOrRadius == b.HalfWidthOrRadius
+        && a.HalfLength == b.HalfLength
+        && a.RotationRad == b.RotationRad
+        && a.CutoutCount == b.CutoutCount
+        && a.VertexCount == b.VertexCount
+        && a.CutoutRadiusOrHalfWidth == b.CutoutRadiusOrHalfWidth
+        && a.CutoutHalfLength == b.CutoutHalfLength
+        && a.CutoutCenterXZ == b.CutoutCenterXZ;
 
     private static bool ContainsState(ImmutableArray<uint> states, uint value)
     {

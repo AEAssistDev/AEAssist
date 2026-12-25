@@ -24,8 +24,11 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
     }
 
     /// <summary>Boss 1: Treno Catoblepas (square arena with 13 destructible rocks and LoS protection).</summary>
-    private sealed class D121TrenoCatoblepasModule : EncounterModule
+    private sealed class D121TrenoCatoblepasModule : EcsEncounterModule
     {
+        public override string DutyKey => Key;
+        public override uint TerritoryId => MapTerritoryId;
+
         private static readonly Vector2 ArenaCenterXZ = new(84f, 370f);
         private static readonly ArenaBoundsSpec BaseOuterBounds = ArenaBoundsSpec.Rect(ArenaCenterXZ, 19.5f, 19.5f);
         private static readonly uint[] RockDataIds = [0x4851u, 0x4843u, 0x4842u];
@@ -53,7 +56,22 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
             RegisterComponents();
         }
 
-        protected override void OnInitializeComponents() => RegisterComponents();
+        protected override void BuildBlueprint(DutyEcsBuilder b)
+        {
+            b.BaseArena(BaseOuterBounds);
+            // ThunderIIAOE (43332): range 5 ground circles
+            b.SimpleAoe(43332u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
+            // Petribreath (43335): range 30 120-degree cone (half-angle 60 deg)
+            b.SimpleAoe(43335u, HazardShape.Cone, 30f, 60f * (MathF.PI / 180f), 0f, AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 43327u, severity: 3, hintCode: "d121_earthquake");
+            b.CombatHint(CombatHintKind.TankBuster, actionId: 43329u, severity: 4, hintCode: "d121_thunder_iii");
+        }
+
+        protected override void OnInitializeComponents()
+        {
+            base.OnInitializeComponents();
+            RegisterComponents();
+        }
 
         private void RegisterComponents()
         {
@@ -70,15 +88,6 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
                 safeInsideHitbox: false,
                 blockersImpassable: true,
                 defaultDurationSec: 7f));
-
-            // ThunderIIAOE (43332): range 5 ground circles
-            ActivatePersistentComponent(new SimpleAoeComponent(
-                this,
-                actionId: 43332u,
-                shape: HazardShape.Circle,
-                param1: 5f,
-                originSource: AoeOriginSource.CastLocation,
-                defaultDurationSec: 5f));
 
             // ThunderIISpread (43333): range 5 spread, suppress duplicate headmarker 641, protect uncovered rocks
             ActivatePersistentComponent(new SpreadFromCastComponent(
@@ -112,21 +121,6 @@ public sealed class D12MistwakeEncounterScript : MultiBossEncounterScript
                 durationSec: 6.2f,
                 protectObstacleDataIds: RockDataIds,
                 castActionId: 44825u));
-
-            // Petribreath (43335): range 30 120-degree cone (half-angle 60 deg)
-            ActivatePersistentComponent(new SimpleAoeComponent(
-                this,
-                actionId: 43335u,
-                shape: HazardShape.Cone,
-                param1: 30f,
-                param2: 60f * (MathF.PI / 180f),
-                originSource: AoeOriginSource.CastLocation,
-                defaultDurationSec: 5f));
-
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 43327u, Severity = 3, HintCode = "d121_earthquake" },
-                new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 43329u, Severity = 4, HintCode = "d121_thunder_iii" },
-            ]));
         }
     }
 
