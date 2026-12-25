@@ -48,8 +48,6 @@ internal sealed class SettingsDrawer
     private const float RowSpacing = 6f;
     private const float ModWidth = 3f;
     private const float ResetSide = 26f;
-    private const float SubMinLogicalSize = 13f;
-    private const float SubRatio = 12f / 14f;
     private const float StackGap = 8f;
     private const string Ellipsis = "\u2026";
 
@@ -443,8 +441,7 @@ internal sealed class SettingsDrawer
 
         var hasSub = !string.IsNullOrEmpty(sub);
         var titleHeight = ImGui.GetTextLineHeight();
-        // 说明文字按设计稿的比例（12 : 14）缩小，但不小于 13，免得缩小后的字发虚看不清。
-        var subSize = MathF.Min(ImGui.GetFontSize(), MathF.Max(SubMinLogicalSize * scale, ImGui.GetFontSize() * SubRatio));
+        var subSize = UiFont.SmallSize;
         // 说明文字放不下一行就折成两行（再长才裁掉，完整内容在悬停提示里），不再一律截成一行加省略号。
         var rowLeft = ImGui.GetCursorScreenPos().X;
         var rowRight = rowLeft + ImGui.GetContentRegionAvail().X - RowPadX * scale;

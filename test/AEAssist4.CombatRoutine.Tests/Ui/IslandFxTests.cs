@@ -384,14 +384,17 @@ public sealed class IslandFxTests
         Assert.Equal(1f, UiAnim.FollowStep(0.3f, 1f, 0.016f, 0f), 3);
     }
 
-    // 选字号：想要的字号有单独烘焙的字体就按它的原尺寸画（清晰），不把大字体缩小；都没有时才缩。
     [Fact]
-    public void SmallTextUsesAFontBakedAtThatSizeInsteadOfShrinkingTheBodyFont()
+    public void SmallTextKeepsRequestedSizeBetweenBakedFonts()
     {
         Assert.Equal(0, UiFont.PickFont(17f, 17f, 13f, 11f, out var size));
         Assert.Equal(17f, size);
-        Assert.Equal(1, UiFont.PickFont(14.4f, 17f, 13f, 11f, out size));
-        Assert.Equal(13f, size);
+        Assert.Equal(0, UiFont.PickFont(14.4f, 17f, 13f, 11f, out size));
+        Assert.Equal(14.4f, size);
+        Assert.Equal(0, UiFont.PickFont(27f, 32f, 19.5f, 16.5f, out size));
+        Assert.Equal(27f, size);
+        Assert.Equal(1, UiFont.PickFont(18f, 32f, 19.5f, 16.5f, out size));
+        Assert.Equal(18f, size);
         Assert.Equal(1, UiFont.PickFont(13f, 17f, 13f, 11f, out size));
         Assert.Equal(13f, size);
         Assert.Equal(2, UiFont.PickFont(11f, 17f, 13f, 11f, out size));

@@ -256,7 +256,9 @@ public static class SettingRow
             var descPos = new Vector2(startScreen.X + leftInset, rowBottomScreenY);
             var descColor = ImGui.GetColorU32(modified ? UiColors.Mix(UiColors.Accent(), UiColors.TextPrimary, 0.35f) : UiColors.IslandGrip);
             var width = availW - leftInset;
-            var height = UiFont.DrawWrappedCaption(ImGui.GetWindowDrawList(), descPos, descColor, description, width);
+            var fontSize = UiFont.CaptionSize;
+            var height = UiFont.MeasureWrapped(description, fontSize, width).Y;
+            UiFont.DrawWrapped(ImGui.GetWindowDrawList(), descPos, descColor, description, fontSize, width);
             ImGui.SetCursorScreenPos(descPos);
             ImGui.Dummy(new Vector2(width, height));
             rowBottomScreenY = ImGui.GetItemRectMax().Y;

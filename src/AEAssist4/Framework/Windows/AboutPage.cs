@@ -398,13 +398,25 @@ internal sealed class AboutPage
 
     private void DrawContributorGrid(float availW, float scale)
     {
-        var grid = AboutLayout.ComputeContributorGrid(availW, scale, _viewModels.Length);
         var origin = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
         var tileRounding = 10f * scale;
         var avatarSide = MathF.Floor(AvatarLogicalSize * scale);
         var avatarRadius = avatarSide * 0.5f;
         var smallSize = UiFont.SmallSize;
+        var textPadX = 8f * scale;
+        var avatarTop = 12f * scale;
+        var nameGap = 8f * scale;
+        var commitsGap = 3f * scale;
+        var bottomPad = 4f * scale;
+        var longestCount = string.Empty;
+        foreach (var vm in _viewModels)
+            if (vm.CommitsText.Length > longestCount.Length)
+                longestCount = vm.CommitsText;
+        var countSize = UiFont.Measure(longestCount, smallSize);
+        var grid = AboutLayout.ComputeContributorGrid(availW, scale, _viewModels.Length,
+            countSize.X + 2f * textPadX,
+            avatarTop + avatarSide + nameGap + ImGui.GetTextLineHeight() + commitsGap + countSize.Y + bottomPad);
         var line = MathF.Max(1f, scale);
 
         for (var i = 0; i < _viewModels.Length; i++)
@@ -443,7 +455,7 @@ internal sealed class AboutPage
             drawList.AddRectFilled(drawMin, drawMax, ImGui.GetColorU32(bg), tileRounding);
             drawList.AddRect(drawMin, drawMax, ImGui.GetColorU32(border), tileRounding, ImDrawFlags.None, line);
 
-            var avatarCenter = new Vector2(MathF.Floor((tileMin.X + tileMax.X) * 0.5f), MathF.Floor(tileMin.Y + 12f * scale + avatarRadius));
+            var avatarCenter = new Vector2(MathF.Floor((tileMin.X + tileMax.X) * 0.5f), MathF.Floor(tileMin.Y + avatarTop + avatarRadius));
             var avatarMin = avatarCenter - new Vector2(avatarRadius, avatarRadius);
             var avatarMax = avatarCenter + new Vector2(avatarRadius, avatarRadius);
 
@@ -473,9 +485,8 @@ internal sealed class AboutPage
             var ringColor = UiColors.Mix(UiColors.IslandBorder, UiColors.Accent(), hover);
             drawList.AddCircle(avatarCenter, avatarRadius, ImGui.GetColorU32(ringColor), 32, (1.25f + 0.9f * hover) * scale);
 
-            var textPadX = 8f * scale;
             var innerW = MathF.Max(1f, grid.TileWidth - textPadX * 2f);
-            var nameY = avatarMax.Y + 8f * scale;
+            var nameY = avatarMax.Y + nameGap;
             var nameSize = ImGui.CalcTextSize(vm.Login);
             var nameX = nameSize.X <= innerW
                 ? tileMin.X + (grid.TileWidth - nameSize.X) * 0.5f
@@ -486,12 +497,12 @@ internal sealed class AboutPage
                 UiFont.Text(drawList, new Vector2(nameX, nameY), ImGui.GetColorU32(nameColor), vm.Login);
             }
 
-            var commitsY = nameY + nameSize.Y + 3f * scale;
+            var commitsY = nameY + nameSize.Y + commitsGap;
             var commitsSize = UiFont.Measure(vm.CommitsText, smallSize);
             var commitsX = commitsSize.X <= innerW
                 ? tileMin.X + (grid.TileWidth - commitsSize.X) * 0.5f
                 : tileMin.X + textPadX;
-            using (new ClipRectScope(drawList, new Vector2(tileMin.X + textPadX, commitsY), new Vector2(tileMax.X - textPadX, tileMax.Y - 4f * scale)))
+            using (new ClipRectScope(drawList, new Vector2(tileMin.X + textPadX, commitsY), new Vector2(tileMax.X - textPadX, tileMax.Y - bottomPad)))
             {
                 UiFont.Draw(drawList, new Vector2(commitsX, commitsY), ImGui.GetColorU32(UiColors.TextMuted()), vm.CommitsText, smallSize);
             }
