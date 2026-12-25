@@ -957,6 +957,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                     WaveId = _mechanicKind == 1 ? AidCyclonicBreakSinsmoke : AidCyclonicBreakSinsmite,
                     StatusId = _mechanicKind == 1 ? AidCyclonicBreakBossStack : AidCyclonicBreakBossSpread,
                     AffectedPartyMask = PartyBitMask.All8,
+                    TargetXZ = center,
                     RadiusYalms = 6f,
                     ResolveAtSec = _spreadStackResolveSec,
                     RequiresStack = _mechanicKind == 1,
@@ -1173,6 +1174,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                     WaveId = _mechanicKind == 1 ? AidBmrSinboundFire : AidBmrSinboundThunder,
                     StatusId = _mechanicKind == 1 ? AidBmrUtopianSkyStack : AidBmrUtopianSkySpread,
                     AffectedPartyMask = PartyBitMask.All8,
+                    TargetXZ = center,
                     RadiusYalms = _mechanicKind == 1 ? 6f : 5f,
                     ResolveAtSec = _resolveSec > nowSec ? _resolveSec : nowSec + 6f,
                     RequiresStack = _mechanicKind == 1,
@@ -2048,6 +2050,11 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                         _heavenlyStrikeActive = false;
                     }
                     break;
+                case AidHeavenlyStrike:
+                    _heavenlyStrikeActive = true;
+                    _heavenlyStrikeStartSec = nowSec;
+                    _heavenlyStrikeEndSec = endSec;
+                    break;
                 case AidSinboundHoly:
                     _sinboundHolyActive = true;
                     _sinboundHolyHits = 0;
@@ -2251,6 +2258,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                     WaveId = AidSinboundHolyAoe,
                     StatusId = AidSinboundHoly,
                     AffectedPartyMask = PartyBitMask.All8,
+                    TargetXZ = center,
                     RadiusYalms = 6f,
                     ResolveAtSec = _sinboundHolyEndSec,
                     RequiresStack = true
@@ -2545,6 +2553,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                     WaveId = _banishKind == 1 ? AidBanishStackAoe : AidBanishSpreadAoe,
                     StatusId = _banishKind == 1 ? AidBanishStack : AidBanishSpread,
                     AffectedPartyMask = PartyBitMask.All8,
+                    TargetXZ = center,
                     RadiusYalms = 5f,
                     ResolveAtSec = _banishResolveSec,
                     RequiresStack = _banishKind == 1,
@@ -2799,6 +2808,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                     WaveId = AidPowerfulLight,
                     StatusId = SidWeightOfLight,
                     AffectedPartyMask = PartyBitMask.All8,
+                    TargetXZ = center,
                     RadiusYalms = 5f,
                     ResolveAtSec = _weightEndSec,
                     RequiresStack = true
@@ -3722,6 +3732,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                             WaveId = AidDarkWater + (uint)_waterOrder[i],
                             StatusId = SidDarkWater,
                             AffectedPartyMask = PartyBitMask.All8,
+                            TargetXZ = ArenaCenterXZ,
                             RadiusYalms = 6f,
                             ResolveAtSec = exp,
                             RequiresStack = true
@@ -4190,6 +4201,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
 
         private struct TidalLine
         {
+            public ulong CasterId;
             public Vector2 NextPosXZ;
             public Vector2 DirXZ;
             public float FacingRad;
@@ -4281,16 +4293,29 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
                 case AidTidalLightAoeFirst:
                     if (_tidalCount < _tidalLines.Length)
                     {
-                        var dir = MechanicsMath.DirectionFromFacing(cast.RotationRad);
-                        _tidalLines[_tidalCount++] = new TidalLine
+                        var dup = false;
+                        for (var i = 0; i < _tidalCount; i++)
                         {
-                            NextPosXZ = caster.PosXZ,
-                            DirXZ = dir,
-                            FacingRad = cast.RotationRad,
-                            NextHitSec = endSec,
-                            StepsLeft = 4
-                        };
-                        _tidalOffsetSum += caster.PosXZ - ArenaCenterXZ;
+                            if (_tidalLines[i].CasterId == caster.EntityId && MathF.Abs(_tidalLines[i].NextHitSec - endSec) <= 0.5f)
+                            {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup)
+                        {
+                            var dir = MechanicsMath.DirectionFromFacing(cast.RotationRad);
+                            _tidalLines[_tidalCount++] = new TidalLine
+                            {
+                                CasterId = caster.EntityId,
+                                NextPosXZ = caster.PosXZ,
+                                DirXZ = dir,
+                                FacingRad = cast.RotationRad,
+                                NextHitSec = endSec,
+                                StepsLeft = 4
+                            };
+                            _tidalOffsetSum += caster.PosXZ - ArenaCenterXZ;
+                        }
                     }
                     break;
                 case AidCrystallizeTimeHallowedWingsAoe:
@@ -4429,13 +4454,16 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             for (var i = 0; i < _tidalCount; i++)
             {
                 ref readonly var tl = ref _tidalLines[i];
+                var activeActionId = tl.StepsLeft == 4 ? AidTidalLightAoeFirst : AidTidalLightAoeRest;
                 sink.SubmitHazard(HazardSpec.Rect(tl.NextPosXZ, tl.FacingRad, 10f, 20f,
-                    MathF.Max(nowSec, tl.NextHitSec - 0.35f), tl.NextHitSec, id: AidTidalLightAoeFirst + (uint)i, dangerWeight: 4f));
-                if (tl.StepsLeft > 1)
+                    nowSec, tl.NextHitSec, id: activeActionId + (uint)i, dangerWeight: 4f, actionId: activeActionId));
+                var futureSteps = Math.Min(2, tl.StepsLeft - 1);
+                for (var f = 1; f <= futureSteps; f++)
                 {
-                    var nextHit = tl.NextHitSec + 2.1f;
-                    var fut = HazardSpec.Rect(tl.NextPosXZ + (tl.DirXZ * 10f), tl.FacingRad, 10f, 20f,
-                        MathF.Max(nowSec, nextHit - 0.35f), nextHit, id: AidTidalLightAoeRest + (uint)i, dangerWeight: 3f);
+                    var futStart = tl.NextHitSec + ((f - 1) * 2.1f);
+                    var futEnd = tl.NextHitSec + (f * 2.1f);
+                    var fut = HazardSpec.Rect(tl.NextPosXZ + (tl.DirXZ * (10f * f)), tl.FacingRad, 10f, 20f,
+                        futStart, futEnd, id: AidTidalLightAoeRest + (uint)(i * 2 + f), dangerWeight: 3f, actionId: AidTidalLightAoeRest);
                     sink.SubmitFutureHazard(in fut);
                 }
             }

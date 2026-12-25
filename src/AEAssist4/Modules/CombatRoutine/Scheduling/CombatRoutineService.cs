@@ -58,6 +58,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly ICombatFrameConsumer[] _frameConsumers;
     private readonly MeleePositionalSnapshotChannel? _positionalChannel;
     private readonly ICasterMoveCommitmentChannel? _moveCommitment;
+    private readonly IMobilityLeaseChannel? _mobilityLeaseChannel;
     private readonly AEAssist4.Movement.IMicroMovementSource? _microMovement;
     private readonly AEAssist4.Movement.MovementArbiter? _movementArbiter;
     private readonly MechanicsActuationCoordinator? _mechanicsActuation;
@@ -180,9 +181,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         AEAssist4.Movement.MovementArbiter? movementArbiter = null,
         MechanicsActuationCoordinator? mechanicsActuation = null,
         IEnumerable<IPreTargetFrameConsumer>? preTargetFrameConsumers = null,
-        MeleePositionalSnapshotChannel? positionalChannel = null)
+        MeleePositionalSnapshotChannel? positionalChannel = null,
+        IMobilityLeaseChannel? mobilityLeaseChannel = null)
     {
         _moveCommitment = moveCommitment;
+        _mobilityLeaseChannel = mobilityLeaseChannel;
         _microMovement = microMovement;
         _movementArbiter = movementArbiter;
         _mechanicsActuation = mechanicsActuation;
@@ -686,6 +689,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _externalNoCastingUntilMs = long.MinValue;
             _externalCombatSuppressed = false;
             _movementCastHoldUntilMs = long.MinValue;
+            _mobilityLeaseChannel?.ClearAcrLease();
             ClearDesiredPositional();
             ClearActivityState();
             FaceAwayController.Stop();
@@ -745,6 +749,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _externalNoCastingUntilMs = long.MinValue;
                 _externalCombatSuppressed = false;
                 _movementCastHoldUntilMs = long.MinValue;
+                _mobilityLeaseChannel?.ClearAcrLease();
                 ClearDesiredPositional();
                 ClearActivityState();
                 FaceAwayController.Stop();
@@ -1077,6 +1082,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _burstSuppressedUntilMs = long.MinValue;
             _movementCastHoldUntilMs = long.MinValue;
             _moveCommitment?.Clear();
+            _mobilityLeaseChannel?.ClearAcrLease();
             _execution.SetStopFlushState(false);
             if (scopeChanged || leftCombat)
                 _externalCombatSuppressed = false;
@@ -2334,6 +2340,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _movementCastHoldUntilMs = long.MinValue;
         _rotation = null;
         _lastTimelineInterpreter = null;
+        _mobilityLeaseChannel?.ClearAcrLease();
         _execution.UnloadPublication();
         PositionalHint = null;
         PositionalGuides = null;
@@ -2371,6 +2378,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         // rotation 切换是 publication 边界：先去掉旧包状态，才能允许其 session 关闭和 ALC 回收。
         _execution.UnloadPublication();
         _moveCommitment?.Clear();
+        _mobilityLeaseChannel?.ClearAcrLease();
         _execution.SetStopFlushState(false);
         ResetCastTracking();
         _targetOutlineController?.Clear();
@@ -2381,7 +2389,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _execution.MarkEntered(false);
         _rotation = rotation;
         if (rotation?.Rotation is PackageRotationProxy proxy)
+        {
             proxy.AttachActions(_actions, _observeLineOfSightBlocked, _execution.RangeChecks);
+            proxy.AttachMobilityLeaseSink(_mobilityLeaseChannel as IMobilityLeaseSink);
+        }
         // 换 rotation 就是换会话：服务侧的门控一起清掉，否则"每个 key 只报一次"这类会跨会话串。
         ResetGates();
         // 没有这条日志就分不清"没选中 ACR"与"选中了但一个动作都不出"——后者是调度器直接返回。

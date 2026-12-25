@@ -401,13 +401,14 @@ public sealed class TriEngineReplayRunner
             var activePriorityAdds = new HashSet<ulong>();
             var currentTickPriorityAdds = new HashSet<ulong>();
             var endedPriorityAddsBuf = new List<ulong>(8);
-            var previousHazards = new List<(HazardPrimitive Primitive, uint ActionId)>(32);
+            var previousHazards = new List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)>(32);
             var activeStatuses = new Dictionary<(ulong Target, uint StatusId), (ulong Source, uint StatusId, long ExpireAtMs, byte Stacks, ushort ExtraParam)>();
             var activeRaidBuffKeys = new HashSet<(ulong Target, uint StatusId)>();
             var activeSelfMitExpireMs = new Dictionary<uint, long>();
             var lastMitUseLogCursor = 0;
             var worldStatusCopyBuf = new StatusSnapshot[SimulatedCombatWorld.StatusCapacity];
             var activeCasts = new Dictionary<ulong, List<ActiveCastEntry>>();
+            var activeModelStates = new Dictionary<ulong, byte>();
             var completedCastSnapshots = new Dictionary<(ulong SourceObjId, uint ActionId), CompletedCastSnapshot>();
             var lastKnownActorPosXZ = new Dictionary<ulong, Vector2>(64);
             var lastKnownActorFacing = new Dictionary<ulong, float>(64);
@@ -612,6 +613,11 @@ public sealed class TriEngineReplayRunner
 
                         case ReplayTimelineEventKind.NpcYell:
                             downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.NpcYell, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
+                            break;
+
+                        case ReplayTimelineEventKind.PlayActionTimeline:
+                            activeModelStates[srcObjId] = (byte)(te.AuxValue & 0xFFu);
+                            downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.PlayActionTimeline, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             break;
 
                         case ReplayTimelineEventKind.WeatherChanged:
@@ -987,6 +993,7 @@ public sealed class TriEngineReplayRunner
                             {
                                 IsBoss = wt.Kind == ReplayEntityKind.Boss,
                                 ObjectKind = wt.Kind == ReplayEntityKind.EventObj ? EntityObjectKind.EventObj : EntityObjectKind.BattleNpc,
+                                ModelState = activeModelStates.TryGetValue(wt.ObjectId, out var wtModelState) ? wtModelState : null,
                                 CastLocation = item.IsCasting && item.CastLocationXZ is { } cl
                                     ? new Vector3(cl.X, 0f, cl.Y)
                                     : null,
@@ -1157,12 +1164,12 @@ public sealed class TriEngineReplayRunner
                         }
                         else if (previousHazards.Count > 0)
                         {
-                            EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                            EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, estimatedArenaRadius, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
                         }
                     }
                     else if (previousHazards.Count > 0)
                     {
-                        EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                        EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, estimatedArenaRadius, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
                     }
 
                     if (!mitChecked && ae.IsUnavoidable)
@@ -1470,7 +1477,7 @@ public sealed class TriEngineReplayRunner
                     if (coordinator.TryGetSnapshot(out var radarSnap))
                     {
                         for (var h = 0; h < radarSnap.HazardCount; h++)
-                            previousHazards.Add((radarSnap.Hazards[h].Primitive, radarSnap.Hazards[h].ActionId));
+                            previousHazards.Add((radarSnap.Hazards[h].Primitive, radarSnap.Hazards[h].ActionId, radarSnap.Hazards[h].RuleId));
                     }
                 }
 
@@ -1746,24 +1753,45 @@ public sealed class TriEngineReplayRunner
     private static void EvaluateHazardHit(
         MechanicAdjudicator adjudicator,
         FourAxisMetricsTracker fourAxis,
-        List<(HazardPrimitive Primitive, uint ActionId)> hazards,
+        List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)> hazards,
         IMemApiData actionData,
         ClientPositionPacketQuantizer quantizer,
         long simNowMs,
         long elapsedMs,
         float nowSec,
+        float estimatedArenaRadius,
         string? phaseId,
         ReplayTimelineEvent ae,
         Vector2 serverPosXZ,
         Vector2 ghostXZ)
     {
         // 单体平砍/普攻（CastType=1 且 EffectRange<=0.5）绝不当作场地 AoE 机制受击判定。
-        if (ae.ActionId != 0u
-            && actionData.TryGetActionGeometry(ae.ActionId, out var aeGeom)
-            && aeGeom.CastType == 1
-            && aeGeom.EffectRange <= 0.5f)
-        {
+        ActionGeometryInfo aeGeom = default;
+        var hasAeGeom = ae.ActionId != 0u && actionData.TryGetActionGeometry(ae.ActionId, out aeGeom);
+        if (hasAeGeom && aeGeom.CastType == 1 && aeGeom.EffectRange <= 0.5f)
             return;
+
+        // 判断是否为全屏/非空间 AoE，避免未绑定 ActionId 的临时危险原语误匹配到全屏伤害或普攻。
+        var fullArenaThreshold = MathF.Max(30f, estimatedArenaRadius * 1.45f);
+        var isNonSpatialOrRaidwide = hasAeGeom
+            && (aeGeom.CastType is not (2 or 3 or 4 or 5 or 8 or 10 or 11 or 12 or 13)
+                || aeGeom.EffectRange <= 0.5f
+                || (aeGeom.CastType is 2 or 5 && aeGeom.EffectRange >= fullArenaThreshold));
+
+        var hasExplicitActionMatch = false;
+        if (ae.ActionId != 0u)
+        {
+            for (var h = 0; h < hazards.Count; h++)
+            {
+                var item = hazards[h];
+                if (IsKnockbackPreImageHazard(item.Primitive, item.RuleId))
+                    continue;
+                if (item.ActionId == ae.ActionId)
+                {
+                    hasExplicitActionMatch = true;
+                    break;
+                }
+            }
         }
 
         // 仅评估与当前结算时间窗重叠且 ActionId 匹配（或未绑定 ActionId 且临近结算）的有效危险原语，并按当前时刻采样移动/旋转几何。
@@ -1776,9 +1804,11 @@ public sealed class TriEngineReplayRunner
             {
                 var item = hazards[h];
                 var hz = item.Primitive;
+                if (IsKnockbackPreImageHazard(hz, item.RuleId))
+                    continue;
                 var match = item.ActionId != 0u
                     ? ae.ActionId == item.ActionId && nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.40f && (hz.EndSec - nowSec) <= 0.55f
-                    : nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.20f && (hz.EndSec - nowSec) <= 0.55f;
+                    : !hasExplicitActionMatch && !isNonSpatialOrRaidwide && nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.20f && (hz.EndSec - nowSec) <= 0.55f;
                 if (!match)
                     continue;
                 var evalHz = hz.IsMovingOrRotating ? hz.AtTime(nowSec) : hz;
@@ -1797,6 +1827,8 @@ public sealed class TriEngineReplayRunner
         {
             var item = hazards[h];
             var hz = item.Primitive;
+            if (IsKnockbackPreImageHazard(hz, item.RuleId))
+                continue;
             bool match;
             if (item.ActionId != 0u)
             {
@@ -1807,7 +1839,9 @@ public sealed class TriEngineReplayRunner
             }
             else
             {
-                match = nowSec >= hz.StartSec - 0.15f
+                match = !hasExplicitActionMatch
+                    && !isNonSpatialOrRaidwide
+                    && nowSec >= hz.StartSec - 0.15f
                     && nowSec <= hz.EndSec + 0.20f
                     && (hz.EndSec - nowSec) <= 0.55f;
             }
@@ -2334,11 +2368,17 @@ public sealed class TriEngineReplayRunner
                 Alt: false);
     }
 
-    private static bool IsInsideActiveHazard(List<(HazardPrimitive Primitive, uint ActionId)> hazards, float nowSec, Vector2 posXZ)
+    private static bool IsKnockbackPreImageHazard(in HazardPrimitive primitive, uint ruleId) =>
+        primitive.Kind == HazardKind.KnockbackPreImage || (ruleId & 0xFFFF_0000u) == 0x4B42_0000u;
+
+    private static bool IsInsideActiveHazard(List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)> hazards, float nowSec, Vector2 posXZ)
     {
         for (var h = 0; h < hazards.Count; h++)
         {
-            var hz = hazards[h].Primitive;
+            var item = hazards[h];
+            var hz = item.Primitive;
+            if (IsKnockbackPreImageHazard(hz, item.RuleId))
+                continue;
             if (nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.15f)
             {
                 var evalHz = hz.IsMovingOrRotating ? hz.AtTime(nowSec) : hz;
@@ -2436,7 +2476,7 @@ public sealed class TriEngineReplayRunner
 
     private static void EvaluateIndependentGroundTruthHit(
         MechanicAdjudicator adjudicator,
-        List<(HazardPrimitive Primitive, uint ActionId)> previousHazards,
+        List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)> previousHazards,
         IMemApiData actionData,
         Dictionary<long, ReplayActorTrack> actorById,
         Dictionary<ulong, Vector2> lastKnownActorPosXZ,
@@ -2538,6 +2578,8 @@ public sealed class TriEngineReplayRunner
         for (var h = 0; h < previousHazards.Count; h++)
         {
             var item = previousHazards[h];
+            if (IsKnockbackPreImageHazard(item.Primitive, item.RuleId))
+                continue;
             if (item.ActionId == ae.ActionId
                 && nowSec >= item.Primitive.StartSec - 0.50f
                 && nowSec <= item.Primitive.EndSec + 0.50f)

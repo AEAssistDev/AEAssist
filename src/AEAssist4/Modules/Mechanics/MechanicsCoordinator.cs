@@ -60,9 +60,11 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private readonly CombatObjectiveBuilder _objectiveBuilder;
     private readonly TacticalPlannerRuntime _plannerRuntime;
     private readonly TacticalActuationBridge _actuationBridge;
+    private readonly IMobilityLeaseChannel? _mobilityLeaseChannel;
     private readonly bool _ownsPlannerRuntime;
 
     private MobilityLease _mobilityLease;
+    private bool _hasManualMobilityLeaseOverride;
     private bool _wasActive;
     private bool _wasControllingMovement;
     private bool _disposed;
@@ -91,10 +93,12 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         EncounterPerceptionPipeline? perceptionPipeline = null,
         CombatObjectiveBuilder? objectiveBuilder = null,
         TacticalPlannerRuntime? plannerRuntime = null,
-        TacticalActuationBridge? actuationBridge = null)
+        TacticalActuationBridge? actuationBridge = null,
+        IMobilityLeaseChannel? mobilityLeaseChannel = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
+        _mobilityLeaseChannel = mobilityLeaseChannel;
         ArgumentNullException.ThrowIfNull(hazardSensor);
         ArgumentNullException.ThrowIfNull(solveDispatcher);
         ArgumentNullException.ThrowIfNull(hintsChannel);
@@ -162,8 +166,12 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     internal void SetCombatSchedulerForTest(CombatScheduler? scheduler)
         => _actuationBridge.SetCombatSchedulerForTest(scheduler);
 
-    /// <summary>设置当前帧生效的 ACR 位移租约（供宿主桥接或回归测试使用）。</summary>
-    public void SetMobilityLease(in MobilityLease lease) => _mobilityLease = lease;
+    /// <summary>设置当前帧生效的 ACR 位移租约（显式覆写通道仲裁，供宿主桥接或回归测试使用）。</summary>
+    public void SetMobilityLease(in MobilityLease lease)
+    {
+        _mobilityLease = lease;
+        _hasManualMobilityLeaseOverride = true;
+    }
 
     /// <summary>最近一帧向战斗调度器提交的冲刺预约请求（无预约时为 null）。</summary>
     public SprintScheduleRequest? LastSprintRequest => _actuationBridge.LastSprintRequest;
@@ -320,6 +328,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         }
 
         // 2. 目标与约束层：基于当帧已确认目标构造 HardConstraintBuffer + CombatValueField + KnockbackArbitrator + MobilityOptionBuffer。
+        var effectiveLease = _hasManualMobilityLeaseOverride
+            ? _mobilityLease
+            : (_mobilityLeaseChannel?.ResolveEffectiveLease(frame.Header.SampledAtMs) ?? default);
         var objective = _objectiveBuilder.Build(
             in frame,
             _perception,
@@ -327,7 +338,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             isCombatPaused,
             isCombatStopped,
             _actuationBridge.IsCombatRoutineEnabled(),
-            in _mobilityLease);
+            in effectiveLease);
 
         // 3. 求解运行时层：合并 FutureHazards 并驱动同步/异步多层求解器。
         var solveOut = _plannerRuntime.Solve(
@@ -398,6 +409,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     {
         _wasActive = false;
         _wasControllingMovement = false;
+        _mobilityLease = default;
+        _hasManualMobilityLeaseOverride = false;
         _perception.DeactivateAndRelease();
         _objectiveBuilder.Reset();
         _actuationBridge.DeactivateAndRelease();

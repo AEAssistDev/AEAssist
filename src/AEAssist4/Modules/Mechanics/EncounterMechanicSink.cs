@@ -357,8 +357,20 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         }
 
         _hazards[_hazardCount] = prim;
-        _hazardMeta[_hazardCount] = new HazardMetadata(0u, spec.Id, _activeSource);
+        _hazardMeta[_hazardCount] = new HazardMetadata(MatchRegisteredActionId(spec.Id), spec.Id, _activeSource);
         _hazardCount++;
+    }
+
+    private uint MatchRegisteredActionId(uint ruleId)
+    {
+        if (ruleId == 0u)
+            return 0u;
+        for (var i = 0; i < _engineOwnedActionIdCount; i++)
+        {
+            if (_engineOwnedActionIds[i] == ruleId)
+                return ruleId;
+        }
+        return 0u;
     }
 
     /// <summary>Registers a non-zero encounter-owned ActionId for per-ID suppression in Layer A sensing.</summary>
@@ -564,7 +576,8 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
             return;
 
         _hazards[_hazardCount] = hazard.ToPrimitive();
-        _hazardMeta[_hazardCount] = new HazardMetadata(0u, hazard.Id, _activeSource);
+        var actionId = hazard.ActionId != 0u ? hazard.ActionId : MatchRegisteredActionId(hazard.Id);
+        _hazardMeta[_hazardCount] = new HazardMetadata(actionId, hazard.Id, _activeSource);
         _hazardCount++;
     }
 
@@ -861,7 +874,8 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
                 id: unchecked(shifted.WaveId + (uint)k),
                 dangerWeight: 1f,
                 isTrailingWave: true,
-                actionEffectConfirmedAtSec: confirmedSec));
+                actionEffectConfirmedAtSec: confirmedSec,
+                actionId: shifted.ActionId));
         }
     }
 

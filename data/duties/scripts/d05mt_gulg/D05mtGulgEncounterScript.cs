@@ -21,7 +21,7 @@ public sealed class D05mtGulgEncounterScript : MultiBossEncounterScript
         RegisterBoss(new D053ForgivenWhimsyModule(), [0x27CCu]);
         RegisterBoss(new D055ForgivenObscenityModule(), [0x27CEu]);
         RegisterBoss(new D052ForgivenApathyModule(), [0x28F0u]);
-        RegisterBoss(new D050ForgivenPrejudiceModule(), [0x28F2u, 0x28EEu, 0x28EFu, 0x28F1u]);
+        RegisterBoss(new D050ForgivenPrejudiceModule(), [0x28F2u, 0x28EEu, 0x28EFu, 0x28F1u, 0x28F0u]);
         RegisterBoss(new D054ForgivenRevelryModule(), [0x28F3u]);
     }
 

@@ -28,7 +28,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         RegisterBoss(new V08YawningMawModule(), [0x4AB2u]);
     }
 
-    // ─────────────────────────── Shared Helpers ───────────────────────────
+    // --- Shared Helpers ---
 
     private static float RayCircleExitDistance(Vector2 rayOrigin, Vector2 dirUnit, Vector2 circleCenter, float radius)
     {
@@ -59,7 +59,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         return false;
     }
 
-    // ─────────────────────────── Boss 1: V10Rukhkh ───────────────────────────
+    // --- Boss 1: V10Rukhkh ---
 
     private sealed class V10RukhkhModule : EncounterModule
     {
@@ -514,7 +514,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         }
     }
 
-    // ─────────────────────────── Boss 2: V11Genie ───────────────────────────
+    // --- Boss 2: V11Genie ---
 
     private sealed class V11GenieModule : EncounterModule
     {
@@ -717,7 +717,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         }
     }
 
-    // ─────────────────────────── Boss 3: V12PariOfPlenty ───────────────────────────
+    // --- Boss 3: V12PariOfPlenty ---
 
     private sealed class V12PariOfPlentyModule : EncounterModule
     {
@@ -1277,7 +1277,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         }
     }
 
-    // ─────────────────────────── Boss 4: V13DaryaTheSeamaid ───────────────────────────
+    // --- Boss 4: V13DaryaTheSeamaid ---
 
     private sealed class V13DaryaTheSeamaidModule : EncounterModule
     {
@@ -1896,7 +1896,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         }
     }
 
-    // ─────────────────────────── Boss 5: V14LoneSwordmaster ───────────────────────────
+    // --- Boss 5: V14LoneSwordmaster ---
 
     private sealed class V14LoneSwordmasterModule : EncounterModule
     {
@@ -2879,7 +2879,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         }
     }
 
-    // ─────────────────────────── Boss 6: V15DeadlyDandan ───────────────────────────
+    // --- Boss 6: V15DeadlyDandan ---
 
     private sealed class V15DeadlyDandanModule : EncounterModule
     {
@@ -3219,7 +3219,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         }
     }
 
-    // ─────────────────────────── Boss 7: V07StonePuppet ───────────────────────────
+    // --- Boss 7: V07StonePuppet ---
 
     private sealed class V07StonePuppetModule : EncounterModule
     {
@@ -3436,7 +3436,7 @@ public sealed class V1merchantstaleEncounterScript : MultiBossEncounterScript
         }
     }
 
-    // ─────────────────────────── Boss 8: V08YawningMaw ───────────────────────────
+    // --- Boss 8: V08YawningMaw ---
 
     private sealed class V08YawningMawModule : EncounterModule
     {
