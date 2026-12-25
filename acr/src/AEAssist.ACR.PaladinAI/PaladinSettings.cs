@@ -11,6 +11,7 @@ internal static class PaladinSettings
     public const string HoldInterveneWhileMoving = "hold-intervene-moving";
     public const string AutoClemency = "auto-clemency";
     public const string AutoInvuln = "auto-invuln";
+    public const string ReserveOath = "reserve-oath";
     private const string ShirkOtherTank = "shirk-other-tank";
     private const string HotkeyReprisal = "mit.party.reprisal";
     private const string HotkeyDivineVeil = "mit.party.divine_veil";
@@ -63,6 +64,12 @@ internal static class PaladinSettings
                 defaultValue: false,
                 sectionKey: "ai.pld.section.combat", // 战斗控制
                 descriptionKey: "ai.pld.auto_clemency_hint")
+            .AddToggleSetting(
+                ReserveOath,
+                "ai.pld.reserve_oath", // 保留 50 忠义
+                defaultValue: false,
+                sectionKey: "ai.pld.section.combat", // 战斗控制
+                descriptionKey: "ai.pld.reserve_oath_hint")
             .AddOverlayHotkey(
                 ShirkOtherTank,
                 "ai.pld.hotkey.shirk_other_tank", // 退避给另一名坦克
