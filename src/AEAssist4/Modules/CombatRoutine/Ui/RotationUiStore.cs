@@ -345,6 +345,8 @@ public sealed partial class RotationUiService
                     CapsuleVisible = shared.Visible, CapsuleCompact = shared.Compact,
                     CapsuleCompactHidesOverlays = shared.CompactHidesOverlays,
                     CapsuleActivityVisible = shared.ActivityCapsuleVisible,
+                    CapsuleScale = shared.Scale,
+                    CapsuleBackgroundAlpha = shared.BackgroundAlpha,
                 };
             }
             else if (_overlayRecovered || _overlayDirty)
@@ -397,6 +399,8 @@ public sealed partial class RotationUiService
                 CapsuleVisible = OverlayLayoutLimits.DefaultCapsuleVisible, CapsuleCompact = false,
                 CapsuleCompactHidesOverlays = false,
                 CapsuleActivityVisible = OverlayLayoutLimits.DefaultCapsuleActivityVisible,
+                CapsuleScale = OverlayLayoutLimits.DefaultCapsuleScale,
+                CapsuleBackgroundAlpha = OverlayLayoutLimits.DefaultCapsuleBackgroundAlpha,
             }, revision);
         }
         // 没有存档时的新值取自宿主设置里的默认样式；用户在外观页调过的值一律保留存档原样。

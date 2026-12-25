@@ -147,6 +147,9 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
 
     public void Dispose() => FlushCapsuleSettings();
 
+    internal bool ApplyCapsulePreview(OverlayLayout mutated)
+        => _current is Session active && active.ApplyOverlayLayoutPreview(mutated);
+
     private void UpdateCapsule(OverlayLayout layout)
     {
         var settings = new StatusCapsuleSettings
@@ -155,6 +158,8 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             Visible = layout.CapsuleVisible, Compact = layout.CapsuleCompact,
             CompactHidesOverlays = layout.CapsuleCompactHidesOverlays,
             ActivityCapsuleVisible = layout.CapsuleActivityVisible,
+            Scale = layout.CapsuleScale,
+            BackgroundAlpha = layout.CapsuleBackgroundAlpha,
         }.Normalize();
         if (_configuration.StatusCapsule == settings)
             return;

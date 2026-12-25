@@ -65,6 +65,9 @@ internal sealed class InterfaceModule : IModule
 
     private string? _cachedButtonLang;
     private string _glassResetLabel = string.Empty;
+    private string _capsuleScaleLabel = string.Empty;
+    private string _capsuleBackgroundAlphaLabel = string.Empty;
+    private string _capsuleResetStyleLabel = string.Empty;
     private string _capsuleResetLabel = string.Empty;
     private string _capsulePreviewLabel = string.Empty;
     private string _overlayResetLabel = string.Empty;
@@ -186,6 +189,9 @@ internal sealed class InterfaceModule : IModule
 
         _cachedButtonLang = lang;
         _glassResetLabel = $"{App.Loc("config.glass_reset")}##cfg-glass-reset"; // 恢复默认
+        _capsuleScaleLabel = $"{App.Loc("interface.capsule_scale")}##interface-capsule-scale"; // 胶囊大小
+        _capsuleBackgroundAlphaLabel = $"{App.Loc("interface.capsule_background_alpha")}##interface-capsule-bg-alpha"; // 背景不透明度
+        _capsuleResetStyleLabel = $"{App.Loc("interface.capsule_reset_style")}##interface-capsule-reset-style"; // 恢复默认外观
         _capsuleResetLabel = $"{App.Loc("interface.capsule_reset_position")}##interface-capsule-reset"; // 重置胶囊位置
         _capsulePreviewLabel = $"{App.Loc("interface.capsule_activity_preview")}##interface-capsule-activity-preview"; // 预览决策提示
         _overlayResetLabel = $"{App.Loc("config.overlay_style_reset")}##cfg-style-reset"; // 恢复内置默认
@@ -412,6 +418,37 @@ internal sealed class InterfaceModule : IModule
         }
         UiTooltip.ForLast(App.Loc("interface.capsule_activity_visible_hint")); // 有宿主或 ACR 内部操作时，在状态胶囊下方短暂弹出提示（无操作时自动收起）。
 
+        var capsuleScale = StatusCapsuleSettings.NormalizeScale(session?.OverlayLayout.CapsuleScale ?? shared?.Scale ?? StatusCapsuleSettings.DefaultScale);
+        var scalePercent = capsuleScale * 100f;
+        if (UiInput.SliderFloat(_capsuleScaleLabel, ref scalePercent,
+                StatusCapsuleSettings.MinScale * 100f, StatusCapsuleSettings.MaxScale * 100f, "%.0f%%")) // 胶囊大小
+        {
+            var nextScale = StatusCapsuleSettings.NormalizeScale(scalePercent / 100f);
+            UpdateCapsule(
+                layout => OverlayLayoutEdit.SetCapsuleScale(layout, nextScale),
+                settings => settings with { Scale = nextScale },
+                saveNow: false);
+        }
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            FlushCapsuleSave();
+        UiTooltip.ForLast(App.Loc("interface.capsule_scale_hint")); // 按比例缩放状态胶囊与实时决策提示，不影响快捷与设置面板。
+
+        var bgAlpha = StatusCapsuleSettings.NormalizeBackgroundAlpha(
+            session?.OverlayLayout.CapsuleBackgroundAlpha ?? shared?.BackgroundAlpha ?? StatusCapsuleSettings.DefaultBackgroundAlpha);
+        var bgAlphaPercent = bgAlpha * 100f;
+        if (UiInput.SliderFloat(_capsuleBackgroundAlphaLabel, ref bgAlphaPercent,
+                StatusCapsuleSettings.MinBackgroundAlpha * 100f, StatusCapsuleSettings.MaxBackgroundAlpha * 100f, "%.0f%%")) // 背景不透明度
+        {
+            var nextAlpha = StatusCapsuleSettings.NormalizeBackgroundAlpha(bgAlphaPercent / 100f);
+            UpdateCapsule(
+                layout => OverlayLayoutEdit.SetCapsuleBackgroundAlpha(layout, nextAlpha),
+                settings => settings with { BackgroundAlpha = nextAlpha },
+                saveNow: false);
+        }
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            FlushCapsuleSave();
+        UiTooltip.ForLast(App.Loc("interface.capsule_background_alpha_hint")); // 调节状态胶囊与实时决策提示的背景不透明度，0% 为全透明背景。
+
         if (ScaledButton.Draw(_capsuleResetLabel))
         {
             UpdateCapsule(
@@ -419,6 +456,21 @@ internal sealed class InterfaceModule : IModule
                 static settings => settings with { X = null, Y = null });
         }
         UiTooltip.ForLast(App.Loc("interface.capsule_reset_position_hint")); // 恢复到屏幕顶部居中。
+
+        UiLayout.SameLine();
+        if (ScaledButton.Draw(_capsuleResetStyleLabel))
+        {
+            UpdateCapsule(
+                static layout => OverlayLayoutEdit.SetCapsuleBackgroundAlpha(
+                    OverlayLayoutEdit.SetCapsuleScale(layout, StatusCapsuleSettings.DefaultScale),
+                    StatusCapsuleSettings.DefaultBackgroundAlpha),
+                static settings => settings with
+                {
+                    Scale = StatusCapsuleSettings.DefaultScale,
+                    BackgroundAlpha = StatusCapsuleSettings.DefaultBackgroundAlpha,
+                });
+        }
+        UiTooltip.ForLast(App.Loc("interface.capsule_reset_style_hint")); // 将胶囊大小与背景不透明度恢复为默认值。
 
         if (_combatRoutine is not null)
         {
@@ -431,17 +483,37 @@ internal sealed class InterfaceModule : IModule
 
     private void UpdateCapsule(
         Func<OverlayLayout, OverlayLayout> mutateLayout,
-        Func<StatusCapsuleSettings, StatusCapsuleSettings> mutateSettings)
+        Func<StatusCapsuleSettings, StatusCapsuleSettings> mutateSettings,
+        bool saveNow = true)
     {
         if (_rotationUiService?.Current is { } session)
         {
-            session.ApplyOverlayLayout(mutateLayout(session.OverlayLayout));
+            var mutated = mutateLayout(session.OverlayLayout);
+            if (!saveNow && _rotationUiService is RotationUiService concrete)
+            {
+                concrete.ApplyCapsulePreview(mutated);
+                return;
+            }
+
+            session.ApplyOverlayLayout(mutated);
             _rotationUiService.FlushCapsuleSettings();
             return;
         }
 
         var current = _configuration.StatusCapsule ?? new StatusCapsuleSettings();
         _configuration.StatusCapsule = mutateSettings(current).Normalize();
+        if (saveNow)
+            _configuration.Save(_pluginInterface);
+    }
+
+    private void FlushCapsuleSave()
+    {
+        if (_rotationUiService?.Current is not null)
+        {
+            _rotationUiService.FlushCapsuleSettings();
+            return;
+        }
+
         _configuration.Save(_pluginInterface);
     }
 

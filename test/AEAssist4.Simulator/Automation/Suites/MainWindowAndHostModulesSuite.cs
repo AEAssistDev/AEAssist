@@ -560,11 +560,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             // Tab 0：常规与效果
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##interface-tabs-0").Click();
             session.StepFrame(16);
-            session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("config.language_section")).ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##sr-cb-iface-language").ExpectVisible();
 
-            session.Locate(MainWin, UiWidgetRole.SliderInt, label: App.Loc("config.dock_icon_size")).SetSlider("64"); // 悬浮图标大小
+            session.Locate(MainWin, UiWidgetRole.SliderInt, idContains: "##sr-si-iface-dock-size").SetSlider("64"); // 悬浮图标大小
+            session.StepFrame(2);
             Require(session.Configuration.DockIconSize == 64, "Dock icon size did not change");
-            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("config.dock_icon_reset")).Click(); // 重置大小
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##sr-rst-iface-dock-size").Click(); // 重置大小
             Require(session.Configuration.DockIconSize == 48, "Dock icon size did not reset to 48");
 
             var cr = session.Configuration.CombatRoutine;
@@ -682,6 +683,22 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##interface-capsule-reset").Click();
             Require(session.Configuration.StatusCapsule?.X is null && session.Configuration.StatusCapsule?.Y is null,
                 "Reset capsule position should clear saved X/Y");
+
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, idContains: "##interface-capsule-scale").SetSlider("120");
+            session.StepFrame(3);
+            Require(MathF.Abs((session.Configuration.StatusCapsule?.Scale ?? 0f) - 1.2f) < 0.02f,
+                $"StatusCapsule.Scale should be ~1.2, got {session.Configuration.StatusCapsule?.Scale}");
+
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, idContains: "##interface-capsule-bg-alpha").SetSlider("40");
+            session.StepFrame(3);
+            Require(MathF.Abs((session.Configuration.StatusCapsule?.BackgroundAlpha ?? -1f) - 0.4f) < 0.02f,
+                $"StatusCapsule.BackgroundAlpha should be ~0.4, got {session.Configuration.StatusCapsule?.BackgroundAlpha}");
+
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##interface-capsule-reset-style").Click();
+            session.StepFrame(3);
+            Require(MathF.Abs((session.Configuration.StatusCapsule?.Scale ?? 0f) - StatusCapsuleSettings.DefaultScale) < 0.01f
+                    && MathF.Abs((session.Configuration.StatusCapsule?.BackgroundAlpha ?? -1f) - StatusCapsuleSettings.DefaultBackgroundAlpha) < 0.01f,
+                "Reset capsule appearance should restore default Scale and BackgroundAlpha");
 
             var overlayDefaults = session.Configuration.OverlayStyle;
             session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("combat.hub_icon_size")).SetSlider("52");

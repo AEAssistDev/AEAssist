@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 
 namespace AEAssist4.Framework.Windows;
 
@@ -83,6 +84,12 @@ public sealed record OverlayLayout(
     /// <summary>状态胶囊下方是否显示实时决策提示胶囊（默认 true）。</summary>
     public bool CapsuleActivityVisible { get; init; } = OverlayLayoutLimits.DefaultCapsuleActivityVisible;
 
+    /// <summary>状态胶囊与实时决策提示的缩放比例（0.7..1.5，默认 1.0）。</summary>
+    public float CapsuleScale { get; init; } = OverlayLayoutLimits.DefaultCapsuleScale;
+
+    /// <summary>状态胶囊与实时决策提示的背景不透明度（0.0..1.0，默认 0.78）。</summary>
+    public float CapsuleBackgroundAlpha { get; init; } = OverlayLayoutLimits.DefaultCapsuleBackgroundAlpha;
+
     /// <summary>热键 / 开关两块浮层是否在左上角显示自己的标题（默认 true）。</summary>
     public bool PaneTitles { get; init; } = OverlayLayoutLimits.DefaultPaneTitles;
 
@@ -159,6 +166,14 @@ internal static class OverlayLayoutLimits
 
     // 实时决策提示胶囊默认显示（新字段：旧存档读出来就是默认值，无需升版本号）。
     internal const bool DefaultCapsuleActivityVisible = true;
+
+    // 状态胶囊缩放比例与背景不透明度区间（新字段：旧存档读出来就是默认值，无需升版本号）。
+    internal const float MinCapsuleScale = StatusCapsuleSettings.MinScale;
+    internal const float MaxCapsuleScale = StatusCapsuleSettings.MaxScale;
+    internal const float DefaultCapsuleScale = StatusCapsuleSettings.DefaultScale;
+    internal const float MinCapsuleBackgroundAlpha = StatusCapsuleSettings.MinBackgroundAlpha;
+    internal const float MaxCapsuleBackgroundAlpha = StatusCapsuleSettings.MaxBackgroundAlpha;
+    internal const float DefaultCapsuleBackgroundAlpha = StatusCapsuleSettings.DefaultBackgroundAlpha;
 
     // 浮层标题默认显示（新字段：旧存档里没有它，读出来就是这个默认值，不需要迁移）。
     internal const bool DefaultPaneTitles = true;
