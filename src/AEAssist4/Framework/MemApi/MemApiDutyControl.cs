@@ -1,4 +1,5 @@
 using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Log;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Enums;
@@ -31,32 +32,70 @@ internal sealed unsafe class MemApiDutyControl(
     private DutyQueueOptions? _userQueueOptions;
     private DutyQueueOptions _appliedQueueOptions;
 
+    // 亲信/剧情辅助器选本重试状态：上层每 1-5 秒才重试一次（QueueRetryIntervalSec
+    // 节流、最多 12 次），每次调用推进一种索引策略即可，间隔足够原生切换落地；
+    // 一次只试一种，避免同帧连呼两次 SelectContentEntry 互相覆盖（issue #189）。
+    private DawnSelectState _trustSelectState;
+    private DawnSelectState _storySelectState;
+
+    private struct DawnSelectState
+    {
+        public uint CfcId;
+        public int Stage;
+        public bool CrossTab;
+
+        public void Reset()
+        {
+            CfcId = 0;
+            Stage = 0;
+            CrossTab = false;
+        }
+    }
+
     public bool TryQueueTrustDuty(uint contentFinderConditionId, ReadOnlySpan<byte> preferredMemberIds = default)
     {
         if (contentFinderConditionId == 0)
+        {
+            _trustSelectState.Reset();
             return false;
+        }
 
         try
         {
             var agentModule = AgentModule.Instance();
             if (agentModule == null)
+            {
+                _trustSelectState.Reset();
                 return false;
+            }
 
             var agent = (AgentDawn*)agentModule->GetAgentByInternalId(AgentId.Dawn);
             if (agent == null)
+            {
+                _trustSelectState.Reset();
                 return false;
+            }
 
             if (!EnsureDawnAgentReady(agent))
+            {
+                _trustSelectState.Reset();
                 return false;
+            }
 
             var data = agent->Data;
             if (data == null)
+            {
+                _trustSelectState.Reset();
                 return false;
+            }
 
             var entries = data->ContentData.ContentEntries;
             var count = Math.Min((int)data->ContentData.ContentEntryCount, entries.Length);
             if (count <= 0)
+            {
+                _trustSelectState.Reset();
                 return false;
+            }
 
             var matchedIndex = -1;
             for (var i = 0; i < count; i++)
@@ -69,9 +108,18 @@ internal sealed unsafe class MemApiDutyControl(
             }
 
             if (matchedIndex < 0)
+            {
+                _trustSelectState.Reset();
+                return false;
+            }
+
+            if (!SelectDawnContentEntry(agent, data, matchedIndex, contentFinderConditionId))
                 return false;
 
-            agent->SelectContentEntry((uint)matchedIndex);
+            if (AgentDawn.MemberFunctionPointers.SetupDefaultParty == null
+                || AgentDawn.MemberFunctionPointers.RegisterForDuty == null)
+                return false;
+
             agent->SetupDefaultParty();
 
             if (!preferredMemberIds.IsEmpty)
@@ -82,6 +130,7 @@ internal sealed unsafe class MemApiDutyControl(
         }
         catch (InvalidOperationException)
         {
+            _trustSelectState.Reset();
             return false;
         }
     }
@@ -89,29 +138,47 @@ internal sealed unsafe class MemApiDutyControl(
     public bool TryQueueDutySupport(uint contentFinderConditionId)
     {
         if (contentFinderConditionId == 0)
+        {
+            _storySelectState.Reset();
             return false;
+        }
 
         try
         {
             var agentModule = AgentModule.Instance();
             if (agentModule == null)
+            {
+                _storySelectState.Reset();
                 return false;
+            }
 
             var agent = (AgentDawnStory*)agentModule->GetAgentByInternalId(AgentId.DawnStory);
             if (agent == null)
+            {
+                _storySelectState.Reset();
                 return false;
+            }
 
             if (!EnsureDawnStoryAgentReady(agent))
+            {
+                _storySelectState.Reset();
                 return false;
+            }
 
             var data = agent->Data;
             if (data == null)
+            {
+                _storySelectState.Reset();
                 return false;
+            }
 
             var entries = data->ContentData.ContentEntries;
             var count = Math.Min((int)data->ContentData.ContentEntryCount, entries.Length);
             if (count <= 0)
+            {
+                _storySelectState.Reset();
                 return false;
+            }
 
             var matchedIndex = -1;
             for (var i = 0; i < count; i++)
@@ -124,15 +191,25 @@ internal sealed unsafe class MemApiDutyControl(
             }
 
             if (matchedIndex < 0)
+            {
+                _storySelectState.Reset();
+                return false;
+            }
+
+            if (!SelectDawnStoryContentEntry(agent, data, matchedIndex, contentFinderConditionId))
                 return false;
 
-            agent->SelectContentEntry((uint)matchedIndex);
+            if (AgentDawnStory.MemberFunctionPointers.SetupDefaultParty == null
+                || AgentDawnStory.MemberFunctionPointers.RegisterForDuty == null)
+                return false;
+
             agent->SetupDefaultParty();
             agent->RegisterForDuty();
             return true;
         }
         catch (InvalidOperationException)
         {
+            _storySelectState.Reset();
             return false;
         }
     }
@@ -659,5 +736,251 @@ internal sealed unsafe class MemApiDutyControl(
 
         if (AgentDawn.MemberFunctionPointers.UpdateAddon != null)
             agent->UpdateAddon();
+    }
+
+    // SelectContentEntry 的索引语意（ContentEntries 位置、条目自身的 Index 或
+    // 资料片页签内索引）在 ClientStructs 中未注明：每次调用只试一种并回读
+    // 确认真的切到目标副本，确认不了就回 false 让上层下一次重试（间隔 1-5 秒，
+    // 足够原生切换落地）时换下一种，绝不拿面板默认显示的副本去排队（issue #189）。
+    // 三种都试过仍未落地则从头再来一轮；成功、面板未就绪或异常路径状态
+    // 必须清零，否则同副本第二轮会从残留阶段续跑、跳过前面的策略。
+    private bool SelectDawnContentEntry(
+        AgentDawn* agent, AgentDawn.DawnData* data, int matchedIndex, uint contentFinderConditionId)
+    {
+        if (AgentDawn.MemberFunctionPointers.SelectContentEntry == null)
+        {
+            _trustSelectState.Reset();
+            return false;
+        }
+
+        var content = &data->ContentData;
+        return SelectDawnEntry(
+            ref _trustSelectState, content, () => agent->SelectedContentId, matchedIndex, contentFinderConditionId,
+            index => agent->SelectContentEntry(index),
+            () =>
+            {
+                if (AgentDawn.MemberFunctionPointers.UpdateAddon != null)
+                    agent->UpdateAddon();
+            });
+    }
+
+    private bool SelectDawnStoryContentEntry(
+        AgentDawnStory* agent, AgentDawnStory.DawnStoryData* data, int matchedIndex, uint contentFinderConditionId)
+    {
+        if (AgentDawnStory.MemberFunctionPointers.SelectContentEntry == null)
+        {
+            _storySelectState.Reset();
+            return false;
+        }
+
+        var content = &data->ContentData;
+        return SelectDawnEntry(
+            ref _storySelectState, content, () => agent->SelectedContentId, matchedIndex, contentFinderConditionId,
+            index => agent->SelectContentEntry(index),
+            () =>
+            {
+                if (AgentDawnStory.MemberFunctionPointers.UpdateAddon != null)
+                    agent->UpdateAddon();
+            });
+    }
+
+    private static bool SelectDawnEntry(
+        ref DawnSelectState state, AgentDawnInterface.DawnContentData* content, Func<byte> getSelectedContentId,
+        int matchedIndex, uint contentFinderConditionId,
+        Action<uint> selectContentEntry, Action updateAddon)
+    {
+        var dawnContentId = content->ContentEntries[matchedIndex].DawnContentId;
+        if (dawnContentId == 0)
+        {
+            state.Reset();
+            return false;
+        }
+
+        if (IsDawnContentSelected(content, getSelectedContentId(), dawnContentId, contentFinderConditionId))
+        {
+            state.Reset();
+            return true;
+        }
+
+        var hasTab = TryGetDawnTabIndex(content, dawnContentId, contentFinderConditionId, out var tabIndex, out var expansion);
+        if (state.CfcId != contentFinderConditionId)
+        {
+            state.CfcId = contentFinderConditionId;
+            state.Stage = 0;
+            // 策略顺序在本轮开始时定死：切页签后 SelectedExpansion 已等于目标，
+            // 若每轮重算顺序，attempt 与策略的对应会错位、漏试条目位置。
+            // 只要能定位页签就优先页签内索引：同页签但 ListOffset > 0 时全局
+            // 下标同样可能超出原生预期范围；失败仍会回退试位置与 Index。
+            state.CrossTab = hasTab;
+        }
+
+        // 策略顺序：目标在当前资料片页签时先试条目位置（0）、条目 Index（1），
+        // 最后切页签（2）；目标在其它资料片时先切页签用页签内索引，避免把
+        // 全局大索引盲传给可能只接受页签内索引的原生 SelectContentEntry，
+        // 也省下两次 5 秒节流等待。state.Stage 是本轮已试次数。
+        Span<int> order = state.CrossTab ? stackalloc int[] { 2, 0, 1 } : stackalloc int[] { 0, 1, 2 };
+        while (true)
+        {
+            var attempt = state.Stage;
+            state.Stage = attempt >= 2 ? 0 : attempt + 1;
+            var stage = order[attempt];
+            switch (stage)
+            {
+                case 0:
+                    if (CoreLogger.IsDebugEnabled)
+                        CoreLogger.Debug($"Dawn select stage=entry-position index={matchedIndex} cfc={contentFinderConditionId}");
+                    selectContentEntry((uint)matchedIndex);
+                    break;
+                case 1:
+                    var entryIndex = content->ContentEntries[matchedIndex].Index;
+                    if (entryIndex == matchedIndex)
+                        continue;
+                    if (CoreLogger.IsDebugEnabled)
+                        CoreLogger.Debug($"Dawn select stage=entry-index index={entryIndex} cfc={contentFinderConditionId}");
+                    selectContentEntry(entryIndex);
+                    break;
+                default:
+                    if (!hasTab)
+                        continue;
+                    if (CoreLogger.IsDebugEnabled)
+                        CoreLogger.Debug($"Dawn select stage=tab expansion={expansion} index={tabIndex} cfc={contentFinderConditionId}");
+                    var prevExpansion = content->SelectedExpansion;
+                    var prevEntry = content->SelectedContentEntry;
+                    // 面板旧选中索引与目标页签内索引相同时，原生 SelectContentEntry
+                    // 可能按「索引未变」短路而不刷新 SelectedContentId；先写哨兵
+                    // 值打破相等。若原生未消费哨兵（未覆写该字段），必须回滚，
+                    // 不能把 255 残留在原生结构里供 UI 索引。
+                    var wroteSentinel = prevEntry == tabIndex;
+                    content->SelectedExpansion = (byte)expansion;
+                    if (wroteSentinel)
+                        content->SelectedContentEntry = byte.MaxValue;
+
+                    try
+                    {
+                        selectContentEntry((uint)tabIndex);
+                    }
+                    catch
+                    {
+                        if (wroteSentinel && content->SelectedContentEntry == byte.MaxValue)
+                        {
+                            content->SelectedContentEntry = prevEntry;
+                            content->SelectedExpansion = prevExpansion;
+                        }
+
+                        throw;
+                    }
+
+                    if (wroteSentinel && content->SelectedContentEntry == byte.MaxValue)
+                    {
+                        content->SelectedContentEntry = prevEntry;
+                        content->SelectedExpansion = prevExpansion;
+                    }
+                    else
+                    {
+                        updateAddon();
+                    }
+
+                    break;
+            }
+
+            break;
+        }
+
+        // 同步生效也要清状态，否则同副本第二轮会从残留阶段续跑；
+        // SelectedContentId 在 select 后重新读取，保持严格回读。
+        if (IsDawnContentSelected(content, getSelectedContentId(), dawnContentId, contentFinderConditionId))
+        {
+            state.Reset();
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryGetDawnTabIndex(
+        AgentDawnInterface.DawnContentData* content, byte dawnContentId, uint contentFinderConditionId,
+        out int tabIndex, out int expansion)
+    {
+        tabIndex = -1;
+        expansion = -1;
+        var list = content->ContentList;
+        var listCount = Math.Min((int)content->ContentEntryCount, list.Length);
+        var expansions = content->Expansions;
+        // 按资料片分段扫描，同时比对已锁定条目的 DawnContentId 与
+        // ContentFinderConditionId，避免同 CFC 多条记录时定位到错误条目。
+        for (var e = 0; e < content->ExpansionCount && e < expansions.Length; e++)
+        {
+            var offset = (int)expansions[e].ListOffset;
+            var tabCount = (int)expansions[e].ContentEntries;
+            if (offset < 0 || offset >= listCount || tabCount <= 0)
+                continue;
+
+            var end = (int)Math.Min((long)offset + tabCount, listCount);
+            for (var pos = offset; pos < end; pos++)
+            {
+                var entry = list[pos].Value;
+                if (entry != null
+                    && entry->DawnContentId == dawnContentId
+                    && entry->ContentFinderConditionId == contentFinderConditionId)
+                {
+                    tabIndex = pos - offset;
+                    expansion = e;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDawnContentSelected(
+        AgentDawnInterface.DawnContentData* content, byte selectedContentId, byte dawnContentId,
+        uint contentFinderConditionId)
+    {
+        // SelectedContentId 是 agent 自身记录的当前选中条目，与目标条目的
+        // DawnContentId 对不上就绝不算选中，避免下标记忆解析误判（实测面板
+        // 停在 15 级本时旧版回读曾误判通过）。正常条目 DawnContentId 非 0，
+        // 为 0 说明条目异常，直接视为不可确认。
+        if (dawnContentId == 0 || selectedContentId != dawnContentId)
+            return false;
+
+        var selected = content->SelectedContentEntry;
+        var entries = content->ContentEntries;
+        if (selected < content->ContentEntryCount && selected < entries.Length
+            && entries[selected].DawnContentId == dawnContentId
+            && entries[selected].ContentFinderConditionId == contentFinderConditionId)
+            return true;
+
+        var list = content->ContentList;
+        var listCount = Math.Min((int)content->ContentEntryCount, list.Length);
+        if (selected < listCount)
+        {
+            var entry = list[selected].Value;
+            if (entry != null
+                && entry->DawnContentId == dawnContentId
+                && entry->ContentFinderConditionId == contentFinderConditionId)
+                return true;
+        }
+
+        // SelectedContentEntry 也可能是当前资料片页签内的相对索引，
+        // 按 Expansions[SelectedExpansion].ListOffset 偏移后再查；
+        // selected 必须小于当前资料片条数，否则会跨入后续资料片区间误命中。
+        var expansions = content->Expansions;
+        var expansion = content->SelectedExpansion;
+        if (expansion < content->ExpansionCount && expansion < expansions.Length
+            && selected < expansions[expansion].ContentEntries)
+        {
+            var pos = expansions[expansion].ListOffset + selected;
+            if (pos >= 0 && pos < listCount)
+            {
+                var entry = list[pos].Value;
+                if (entry != null
+                    && entry->DawnContentId == dawnContentId
+                    && entry->ContentFinderConditionId == contentFinderConditionId)
+                    return true;
+            }
+        }
+
+        return false;
     }
 }
