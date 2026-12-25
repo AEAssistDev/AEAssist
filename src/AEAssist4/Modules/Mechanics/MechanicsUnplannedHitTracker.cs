@@ -62,6 +62,8 @@ public readonly ref struct UnplannedHitContext
     public ReadOnlySpan<HazardMetadata> ActiveHazardMeta { get; init; }
     /// <summary>脚本/引擎已声明归属的 ActionId 列表。</summary>
     public ReadOnlySpan<uint> EngineOwnedActionIds { get; init; }
+    /// <summary>脚本/引擎已声明全屏伤害（Raidwide）的 ActionId 列表。</summary>
+    public ReadOnlySpan<uint> KnownRaidwideActionIds { get; init; }
 }
 
 /// <summary>
@@ -335,6 +337,17 @@ public sealed class MechanicsUnplannedHitTracker
         var actionId = ev.ActionId;
         var sourceEntityId = ev.ActorObjectId;
 
+        var coverage = ClassifyCoverage(in context, actionId, playerXZ, hasCastTelegraph, out var matchingHazardCount, out var nearestHazardSdf);
+        // 已声明为全屏伤害（Raidwide）的技能在非危险区内部命中（如普通全屏或线性衰减核心外）属预期承伤，不记为意外受击；
+        // 若命中时玩家仍处于该技能活跃危险核内部（*_hit_inside，如 44535 5y 十字高伤核），仍须照常记录防漏报。
+        if (!string.Equals(hitKind, "status_applied", StringComparison.Ordinal)
+            && ContainsActionId(context.KnownRaidwideActionIds, actionId)
+            && !string.Equals(coverage, "script_active_hit_inside", StringComparison.Ordinal)
+            && !string.Equals(coverage, "auto_active_hit_inside", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         _recent[_writeIndex] = new UnplannedHitRecord(
             frame.Header.SampledAtMs,
             actionId,
@@ -373,8 +386,6 @@ public sealed class MechanicsUnplannedHitTracker
                 : context.PlayerThoughtSafe
                     ? "thought_safe"
                     : "moving_not_arrived";
-
-        var coverage = ClassifyCoverage(in context, actionId, playerXZ, hasCastTelegraph, out var matchingHazardCount, out var nearestHazardSdf);
 
         var extra = new List<CombatLogField>(36)
         {

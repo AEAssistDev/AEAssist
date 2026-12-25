@@ -484,6 +484,16 @@ public sealed class HybridAvoidanceSolver
                 hysteresisBonus: 0f,
                 out _);
 
+            var isPlayerThreatenedAtHardMargin = IsPlayerThreatenedAtHardMargin(
+                workspace,
+                in domain,
+                in goal,
+                in hardConstraints,
+                useLayeredObjective,
+                in player,
+                nowSec,
+                in hardMobilityCfg);
+
             if (MobilityEdgePlanner.TryPlan(
                 workspace,
                 in domain,
@@ -501,6 +511,7 @@ public sealed class HybridAvoidanceSolver
                 speed,
                 effectiveGcdSec,
                 in hardMobilityCfg,
+                isPlayerThreatenedAtHardMargin,
                 out var plannedMob,
                 out var mobMinSdf,
                 out var mobCtg,
@@ -512,7 +523,11 @@ public sealed class HybridAvoidanceSolver
                     var rescuedFromUnavoidable = finalResult.Tier == SolveTier.Unavoidable;
                     var distToLanding = Vector2.Distance(player.Position, plannedMob.LandingPosXZ);
                     var arrRel = MathF.Max(0.05f, distToLanding / MathF.Max(speed, 1f));
-                    var walkLineClear = IsWalkLineClearForMobilityFallback(
+                    // 队友瞬移（TargetAlly Evade）与魔纹步回锚（AnchorReturn）在技能真正触发前绝不用远距目标点覆盖步行航点，
+                    // 防止等待插技期间朝移动队友/远点直线跑偏或提前拉断已排队读条。
+                    var preserveWalkFallback = plannedMob.EdgeKind == PlannedMobilityEdgeKind.AnchorReturn
+                        || (plannedMob.EdgeKind == PlannedMobilityEdgeKind.Evade && plannedMob.TargetEntityId != 0UL);
+                    var walkLineClear = !preserveWalkFallback && IsWalkLineClearForMobilityFallback(
                         workspace,
                         in domain,
                         player.Position,
@@ -546,8 +561,8 @@ public sealed class HybridAvoidanceSolver
                     }
                     else
                     {
-                        // 瞬移（Blink）路径穿越当前或即将生效的致命危险时，保留原安全步行/站桩回退结果，
-                        // 绝不用对岸落点覆盖 NextWaypoint，避免去重/插技等待期间直线走进危险圈。
+                        // 瞬移（Blink）路径穿越致命危险，或队友/回锚位移待触发时，保留原安全步行/站桩回退结果，
+                        // 绝不用远点覆盖 NextWaypoint，避免等待插技期间跑偏或拉断读条。
                         finalResult = finalResult with
                         {
                             Tier = rescuedFromUnavoidable ? SolveTier.L0Analytic : finalResult.Tier,
@@ -684,7 +699,10 @@ public sealed class HybridAvoidanceSolver
         return goal.EntryRadiusYalms > 0f && goal.ComputeInnerPullPenalty(pos) > 0.05f;
     }
 
-    private static bool IsCombatValueSatisfiedAtSelf(in CombatValueField combatValue, Vector2 selfPos)
+    private static bool IsCombatValueSatisfiedAtSelf(
+        in CombatValueField combatValue,
+        Vector2 selfPos,
+        bool includeSoftDrift = true)
     {
         if (!combatValue.IsActive)
             return true;
@@ -692,11 +710,49 @@ public sealed class HybridAvoidanceSolver
             return false;
         if (combatValue.HasDirectionalParry && combatValue.IsInsideDirectionalParry(selfPos))
             return false;
-        if (combatValue.ValueZones.ComputeTotalLeavePenalty(selfPos, combatValue.TrueNorthAvailableWeight, 0f) > 0.01f)
+        var zonePenalty = includeSoftDrift
+            ? combatValue.ValueZones.ComputeTotalLeavePenalty(selfPos, combatValue.TrueNorthAvailableWeight, 0f)
+            : combatValue.ValueZones.ComputeAnchorPenalty(selfPos, 0f);
+        if (zonePenalty > 0.01f)
             return false;
         if (combatValue.ComputeEffectivePositionalWeight() > 1.2f && !combatValue.IsWithinPositionalSector(selfPos))
             return false;
         return true;
+    }
+
+    private static bool IsPlayerThreatenedAtHardMargin(
+        SolverWorkspace workspace,
+        in WalkableDomain domain,
+        in GoalSpec goal,
+        in HardConstraintBuffer hardConstraints,
+        bool useLayeredObjective,
+        in SolverPlayerState player,
+        float nowSec,
+        in SolverConfig hardCfg)
+    {
+        if (!domain.Arena.IsUnbounded && !domain.Arena.ContainsPlayer(player.Position))
+            return true;
+
+        if (useLayeredObjective)
+        {
+            for (var i = 0; i < hardConstraints.Count; i++)
+            {
+                var entry = hardConstraints[i];
+                if (entry.Priority < HardConstraintPriority.High)
+                    continue;
+                if (entry.Goal.Kind != GoalKind.None && !entry.Goal.IsSatisfiedAt(player.Position, player.HasActiveStationAnchor))
+                    return true;
+            }
+        }
+        else if (goal.Kind is GoalKind.SoakDisk or GoalKind.SoakCorridor or GoalKind.StayOutside
+            && !goal.IsSatisfiedAt(player.Position, player.HasActiveStationAnchor))
+        {
+            return true;
+        }
+
+        // 独立复查硬安全裕度：不修改 workspace 已有航点与活跃威胁状态。
+        var stayMinSdf = EvaluateHorizonMinSdf(workspace, player.Position, nowSec, hardCfg.L0HorizonSafeSec, in hardCfg, out _);
+        return float.IsNaN(stayMinSdf) || stayMinSdf < 0f;
     }
 
     private static bool CanStayAtHardMargin(
@@ -716,7 +772,7 @@ public sealed class HybridAvoidanceSolver
         var hardOk = useLayeredObjective
             ? hardConstraints.IsAllSatisfiedAt(player.Position, player.HasActiveStationAnchor, nowSec)
             : goal.IsSatisfiedAt(player.Position, player.HasActiveStationAnchor);
-        if (!hardOk || !IsCombatValueSatisfiedAtSelf(in combatValue, player.Position))
+        if (!hardOk || !IsCombatValueSatisfiedAtSelf(in combatValue, player.Position, includeSoftDrift: false))
             return false;
 
         workspace.BeginFrame();
@@ -793,7 +849,8 @@ public sealed class HybridAvoidanceSolver
         var goalSatisfiedAtSelf = useLayeredObjective
             ? hardConstraints.IsAllSatisfiedAt(player.Position, player.HasActiveStationAnchor, nowSec)
             : goal.IsSatisfiedAt(player.Position, player.HasActiveStationAnchor);
-        var combatValueSatisfiedAtSelf = IsCombatValueSatisfiedAtSelf(in combatValue, player.Position);
+        // 活跃威胁存在时软漂移区仅用于寻路代价打分，不破坏已安全站位的 L0Stay 判定。
+        var combatValueSatisfiedAtSelf = IsCombatValueSatisfiedAtSelf(in combatValue, player.Position, includeSoftDrift: activeCount == 0);
 
         // L0 Stay：原地通过 Horizon-Safe 闸门且同时满足所有硬约束与输出价值要求。
         // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针否定玩家当前物理站位，避免贴墙/拐角时误触发避险抢占。

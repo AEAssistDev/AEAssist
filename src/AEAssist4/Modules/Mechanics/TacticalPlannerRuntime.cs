@@ -375,6 +375,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
             ActiveHazards = activeHazards,
             ActiveHazardMeta = mergedMeta,
             EngineOwnedActionIds = sink.EngineOwnedActionIds,
+            KnownRaidwideActionIds = sink.KnownRaidwideActionIds,
         };
         _unplannedHits.ObserveFrame(in frame, in hitCtx);
 

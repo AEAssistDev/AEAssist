@@ -107,6 +107,8 @@ public readonly struct CombatObjectiveFrameOutput
     public byte ChoreographyBranchMask { get; init; }
     /// <summary>当前帧是否仅因近战存在已授权返场位移技能而开启求解价值场（无活跃机制威胁、无硬约束、非步行贴近）。</summary>
     public bool IsMobilityReEngageOnly { get; init; }
+    /// <summary>调度器最近是否提交了任意主动位移技（含 ACR 发起的以太步/魔纹步，用于滑行期间抑制非生存疾跑）。</summary>
+    public bool HasRecentMobilityAction { get; init; }
 }
 
 /// <summary>
@@ -155,6 +157,11 @@ public sealed class CombatObjectiveBuilder
     private int _slotDebugCount;
     private int _nextStageSlotCount;
     private int _forbiddenArcCount;
+    private long _schedulerHintsSampledAtMs = long.MinValue;
+    private bool _hasPendingQueuedHardcast;
+    private long _pendingQueuedCastTotalMs;
+    private long _pendingQueuedCastRemainingMs;
+    private bool _hasRecentMobilityAction;
 
     /// <summary>构造选敌后战斗目标与约束构造器。</summary>
     public CombatObjectiveBuilder(
@@ -271,6 +278,11 @@ public sealed class CombatObjectiveBuilder
         LastEffectiveGoal = GoalSpec.None();
         LastAntiKnockbackPlan = AntiKnockbackPlanMode.None;
         LastChoreographyEvaluation = default;
+        _schedulerHintsSampledAtMs = long.MinValue;
+        _hasPendingQueuedHardcast = false;
+        _pendingQueuedCastTotalMs = 0L;
+        _pendingQueuedCastRemainingMs = 0L;
+        _hasRecentMobilityAction = false;
     }
 
     /// <summary>在跳帧或不可执行帧快速清空瞬态计数与目标状态。</summary>
@@ -287,6 +299,26 @@ public sealed class CombatObjectiveBuilder
         LastEffectiveGoal = GoalSpec.None();
         LastAntiKnockbackPlan = AntiKnockbackPlanMode.None;
         LastChoreographyEvaluation = default;
+        _schedulerHintsSampledAtMs = long.MinValue;
+        _hasPendingQueuedHardcast = false;
+        _pendingQueuedCastTotalMs = 0L;
+        _pendingQueuedCastRemainingMs = 0L;
+        _hasRecentMobilityAction = false;
+    }
+
+    /// <summary>同步当帧战斗调度器的原生排队读条与近期位移提交快照（零堆分配，严格按帧时间戳生效）。</summary>
+    internal void UpdateSchedulerRuntimeHints(
+        long sampledAtMs,
+        bool hasPendingQueuedHardcast,
+        long pendingCastTotalMs,
+        long pendingCastRemainingMs,
+        bool hasRecentMobilityAction)
+    {
+        _schedulerHintsSampledAtMs = sampledAtMs;
+        _hasPendingQueuedHardcast = hasPendingQueuedHardcast && pendingCastRemainingMs > 0L;
+        _pendingQueuedCastTotalMs = Math.Max(0L, pendingCastTotalMs);
+        _pendingQueuedCastRemainingMs = Math.Max(0L, pendingCastRemainingMs);
+        _hasRecentMobilityAction = hasRecentMobilityAction;
     }
 
     /// <summary>基于当帧已确认目标与感知快照，统一构造硬约束、输出价值场、防击退仲裁与可用离散位移能力（零堆分配）。</summary>
@@ -316,6 +348,13 @@ public sealed class CombatObjectiveBuilder
         var isCasting = frame.Player.IsCasting == true;
         var castRemainingMs = frame.Player.CastRemainingMs;
         var remainingCastSec = castRemainingMs is { } rem && rem > 0 ? rem / 1000f : 0f;
+        var hasSchedulerHintsForFrame = _schedulerHintsSampledAtMs == nowMs;
+        var hasPendingQueuedHardcast = !isCasting && hasSchedulerHintsForFrame && _hasPendingQueuedHardcast && _pendingQueuedCastRemainingMs > 0L;
+        var effectiveIsCasting = isCasting || hasPendingQueuedHardcast;
+        var effectiveRemainingCastSec = isCasting
+            ? remainingCastSec
+            : (hasPendingQueuedHardcast ? _pendingQueuedCastRemainingMs / 1000f : 0f);
+        var hasRecentMobilityAction = hasSchedulerHintsForFrame && _hasRecentMobilityAction;
         var effectiveGcdSec = frame.ExecutionWindow.GcdDurationMs is { } gcdMs && gcdMs > 100
             ? gcdMs / 1000f
             : 2.5f;
@@ -586,36 +625,67 @@ public sealed class CombatObjectiveBuilder
         var goal = sink.HasGoal ? sink.Goal : GoalSpec.None(settings.Coop.SoftMarginYalms);
         var goalIsMandatory = sink.GoalIsMandatory;
         var goalDeadlineSec = sink.HasGoal ? sink.GoalDeadlineSec : float.PositiveInfinity;
+        var hasSoftSinkAnchor = false;
 
         if (sink.HasGoal)
         {
-            // 动态移动分摊：仅在玩家当前不在分摊圆内且被点名队友明显移动时，沿其速度方向适度提前量（严限在当前分摊圆内以防骤停过冲）。
-            if (goal.Kind == GoalKind.SoakDisk
-                && goal.EntryRadiusYalms > 0f
-                && goal.TargetEntityId != 0UL
-                && !goal.IsSatisfiedAt(playerXZ, perception.ValueZones.IsInsideAnyGoalRelaxingZone(playerXZ, nowSec))
-                && perceptionPipeline.AllyKinematics.TryGetKinematics(goal.TargetEntityId, out var stackAllyKin)
-                && stackAllyKin.HasValidVelocity
-                && stackAllyKin.Speed >= 1.0f)
+            // 非强制的软锚点提示（如青之连波潮 stayNear PointAnchor / FollowNpc）绝不写入 HardConstraintBuffer，
+            // 避免与活跃硬威胁冲突时破坏 CanStayAtHardMargin / EarliestDeadlineSec 进而误触生存必选 HardMobility。
+            var isSoftAdvisorySinkGoal = !sink.GoalIsMandatory
+                && !goal.HasIslandOrStateRequirement
+                && goal.Kind is GoalKind.PointAnchor or GoalKind.NpcOracleGoal;
+            if (isSoftAdvisorySinkGoal)
             {
-                var remainingSec = float.IsFinite(goalDeadlineSec) ? MathF.Max(0f, goalDeadlineSec - nowSec) : 3.0f;
-                var leadSec = Math.Clamp(MathF.Min(0.55f, remainingSec * 0.35f), 0f, 0.55f);
-                var rawLead = stackAllyKin.Velocity * leadSec;
-                var maxLead = MathF.Max(0f, goal.MaxRangeYalms * 0.60f);
-                var rawLeadLen = rawLead.Length();
-                var clampedLead = rawLeadLen > maxLead && rawLeadLen > 1e-4f
-                    ? (rawLead / rawLeadLen) * maxLead
-                    : rawLead;
-                var predictedCenter = domain.ClampWalkable(goal.TargetPosition + clampedLead, nowSec);
-                if (Vector2.Distance(predictedCenter, goal.TargetPosition) <= goal.MaxRangeYalms * 0.70f
-                    && !IsPointInsideAnyHazard(activeHazards, predictedCenter, nowSec, settings.Coop.SafetyMarginYalms))
+                goalDeadlineSec = float.PositiveInfinity;
+                if (effectiveCombatValue.IsActive)
                 {
-                    goal = goal with { TargetPosition = predictedCenter };
+                    var softRadius = goal.DeadbandYalms > 0.05f
+                        ? goal.DeadbandYalms
+                        : (goal.MaxRangeYalms > 0.05f ? goal.MaxRangeYalms : 0.35f);
+                    var softWeight = Math.Clamp(goal.UptimeWeight > 0f ? goal.UptimeWeight : 1.0f, 0.25f, 2.0f);
+                    effectiveCombatValue = effectiveCombatValue.WithSoftDriftZone(
+                        JobZoneTags.ChoreographySoftDrift + 1u,
+                        goal.TargetPosition,
+                        softRadius,
+                        slopeWeight: softWeight);
+                    goal = GoalSpec.None(settings.Coop.SoftMarginYalms);
+                    hasSoftSinkAnchor = true;
+                }
+                else
+                {
+                    goal = goal with { DeadlineSec = 0f };
                 }
             }
+            else
+            {
+                // 动态移动分摊：仅在玩家当前不在分摊圆内且被点名队友明显移动时，沿其速度方向适度提前量（严限在当前分摊圆内以防骤停过冲）。
+                if (goal.Kind == GoalKind.SoakDisk
+                    && goal.EntryRadiusYalms > 0f
+                    && goal.TargetEntityId != 0UL
+                    && !goal.IsSatisfiedAt(playerXZ, perception.ValueZones.IsInsideAnyGoalRelaxingZone(playerXZ, nowSec))
+                    && perceptionPipeline.AllyKinematics.TryGetKinematics(goal.TargetEntityId, out var stackAllyKin)
+                    && stackAllyKin.HasValidVelocity
+                    && stackAllyKin.Speed >= 1.0f)
+                {
+                    var remainingSec = float.IsFinite(goalDeadlineSec) ? MathF.Max(0f, goalDeadlineSec - nowSec) : 3.0f;
+                    var leadSec = Math.Clamp(MathF.Min(0.55f, remainingSec * 0.35f), 0f, 0.55f);
+                    var rawLead = stackAllyKin.Velocity * leadSec;
+                    var maxLead = MathF.Max(0f, goal.MaxRangeYalms * 0.60f);
+                    var rawLeadLen = rawLead.Length();
+                    var clampedLead = rawLeadLen > maxLead && rawLeadLen > 1e-4f
+                        ? (rawLead / rawLeadLen) * maxLead
+                        : rawLead;
+                    var predictedCenter = domain.ClampWalkable(goal.TargetPosition + clampedLead, nowSec);
+                    if (Vector2.Distance(predictedCenter, goal.TargetPosition) <= goal.MaxRangeYalms * 0.70f
+                        && !IsPointInsideAnyHazard(activeHazards, predictedCenter, nowSec, settings.Coop.SafetyMarginYalms))
+                    {
+                        goal = goal with { TargetPosition = predictedCenter };
+                    }
+                }
 
-            var sinkPriority = sink.GoalIsMandatory ? HardConstraintPriority.Critical : HardConstraintPriority.Normal;
-            hardConstraints.TryAddGoal(in goal, sinkPriority, id: 1u);
+                var sinkPriority = sink.GoalIsMandatory ? HardConstraintPriority.Critical : HardConstraintPriority.Normal;
+                hardConstraints.TryAddGoal(in goal, sinkPriority, id: 1u);
+            }
         }
 
         if (hasSlotGoal)
@@ -772,7 +842,7 @@ public sealed class CombatObjectiveBuilder
         var movementSuppressedNow = stillnessEnforcedNow
             || sink.ImminentSpecialMode is WorldSpecialMode.NoMovement or WorldSpecialMode.Pyretic;
         var slidecastWindowActive = isCasting && castRemainingMs is > 0 and <= SlidecastWindowMaxMs;
-        var isCastingOutsideSlidecast = isCasting && !slidecastWindowActive;
+        var isCastingOutsideSlidecast = effectiveIsCasting && !slidecastWindowActive;
 
         // 按 MechanicsSettings.MobilityPolicy（默认 Conservative）+ MobilityLease 1:1 映射零分配 MobilityOptionBuffer。
         // 先于战斗步行贴近求值，确保已授权近战返场突进（如金刚极意/带租约晓天）优先执行而不被步行目标覆盖。
@@ -791,7 +861,8 @@ public sealed class CombatObjectiveBuilder
                 settings.MobilityPolicy,
                 hasActiveAvoidanceContext,
                 in mobilityLease,
-                _actions);
+                _actions,
+                perceptionPipeline.AllyKinematics);
 
         var needsReEngageMobility = effectiveCombatValue.IsActive
             && effectiveCombatValue.IsMelee
@@ -824,10 +895,14 @@ public sealed class CombatObjectiveBuilder
             && !isCastingOutsideSlidecast
             && holdPolicyMode != TimelineTurretHoldMode.PreferStay;
 
-        var needsSoftDriftCheck = choreography.Stage == ChoreographyStage.SoftDrift
-            && (effectiveCombatValue.IsActive && effectiveCombatValue.ValueZones.TryGetSoftDriftZone(out var softDriftZone)
-                ? !softDriftZone.Contains(playerXZ)
-                : Vector2.Distance(playerXZ, choreography.ResolvedAnchorXZ) > choreography.ToleranceYalms + 0.02f);
+        var needsSoftDriftCheck = (choreography.Stage == ChoreographyStage.SoftDrift
+                && (effectiveCombatValue.IsActive && effectiveCombatValue.ValueZones.TryGetSoftDriftZone(out var softDriftZone)
+                    ? !softDriftZone.Contains(playerXZ)
+                    : Vector2.Distance(playerXZ, choreography.ResolvedAnchorXZ) > choreography.ToleranceYalms + 0.02f))
+            || (hasSoftSinkAnchor
+                && effectiveCombatValue.IsActive
+                && effectiveCombatValue.ValueZones.TryGetSoftDriftZone(out var sinkSoftZone)
+                && !sinkSoftZone.Contains(playerXZ));
         var isSoftChoreographyDrift = !hasActiveAvoidanceContext
             && settings.Enabled
             && settings.ControlMovement
@@ -930,6 +1005,8 @@ public sealed class CombatObjectiveBuilder
         var castTotalSec = 0f;
         if (isCasting && FrameQuery.TryFindEntity(frame, frame.Player.ObjectId, out var selfEnt) && selfEnt.CastTotalMs is { } totMs && totMs > 0)
             castTotalSec = totMs / 1000f;
+        else if (hasPendingQueuedHardcast && _pendingQueuedCastTotalMs > 0L)
+            castTotalSec = _pendingQueuedCastTotalMs / 1000f;
 
         var traversalState = BuildTraversalStateSnapshot(
             in frame,
@@ -942,8 +1019,8 @@ public sealed class CombatObjectiveBuilder
         {
             Position = playerXZ,
             MoveSpeedYalmsPerSec = moveSpeed,
-            IsCasting = isCasting,
-            RemainingCastSec = remainingCastSec,
+            IsCasting = effectiveIsCasting,
+            RemainingCastSec = effectiveRemainingCastSec,
             SlidecastWindowActive = slidecastWindowActive,
             HasObservedAntiKnockbackImmunity = perception.HasAntiKnockbackImmunity,
             AntiKnockbackImmunityRemainingSec = perception.AntiKnockbackRemainingSec,
@@ -1026,7 +1103,8 @@ public sealed class CombatObjectiveBuilder
             HasChoreographyBranchRegions = hasChoreographyBranchRegions,
             ChoreographyBranchRegions = choreographyBranchRegions,
             ChoreographyBranchMask = choreographyBranchMask,
-            IsMobilityReEngageOnly = isMobilityReEngageOnly
+            IsMobilityReEngageOnly = isMobilityReEngageOnly,
+            HasRecentMobilityAction = hasRecentMobilityAction
         };
     }
 
@@ -1059,7 +1137,8 @@ public sealed class CombatObjectiveBuilder
         MobilityExecutionPolicy policy,
         bool hasAvoidanceContext,
         in MobilityLease lease,
-        IMemApiAction? actions)
+        IMemApiAction? actions,
+        AllyKinematicsTracker? allyKinematics = null)
     {
         if (policy == MobilityExecutionPolicy.Disabled
             || frame.Player.JobId is not { } job
@@ -1090,7 +1169,7 @@ public sealed class CombatObjectiveBuilder
             var runtimeCount = PopulateMobilityRuntimes(jobAbilities, playerLevel, frameStates, actions, runtimes);
             Span<uint> activeStatuses = stackalloc uint[32];
             var statusCount = CollectPlayerStatusIds(in frame, activeStatuses);
-            var env = BuildMobilityEnvironment(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin);
+            var env = BuildMobilityEnvironment(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, allyKinematics);
 
             normalCount = JobMobilityProfile.QueryAvailable(
                 job, playerLevel, nowMs, MobilityUsageFlags.All, policy, normalUrgency, in lease,
@@ -1113,14 +1192,14 @@ public sealed class CombatObjectiveBuilder
         var buffer = MobilityOptionBuffer.Empty;
 
         for (var i = 0; i < normalCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in normalBuf[i], isSurvivalOnly: false, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in normalBuf[i], isSurvivalOnly: false, allyKinematics, ref buffer);
 
         for (var i = 0; i < emergencyCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
         {
             var cand = emergencyBuf[i];
             if (ContainsActionId(normalBuf, normalCount, cand.Spec.ActionId))
                 continue;
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in cand, isSurvivalOnly: true, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in cand, isSurvivalOnly: true, allyKinematics, ref buffer);
         }
 
         return buffer;
@@ -1136,6 +1215,7 @@ public sealed class CombatObjectiveBuilder
         in MobilityLease lease,
         in JobMobilityAbilityCandidate candidate,
         bool isSurvivalOnly,
+        AllyKinematicsTracker? allyKinematics,
         ref MobilityOptionBuffer buffer)
     {
         var spec = candidate.Spec;
@@ -1250,24 +1330,37 @@ public sealed class CombatObjectiveBuilder
                 break;
 
             case MobilityTargetMode.TargetAlly:
-                if (TrySelectBestAllyForMobility(in frame, playerXZ, maxRange, in domain, activeHazards, nowSec, safetyMargin, out var allyId, out var allyPos))
+            {
+                // 与魔纹步 7419 对齐：黑魔以太步 155 未获显式 MobilityLease 授权时，常规输出位移交由 BlackMageAI 统一决策，
+                // 宿主求解器仅在致命生存避险（IsSurvivalOnly）时越权触发，消除宿主与 ACR 双管线抢占。
+                var explicitAllyLease = lease.IsActive
+                    && (lease.ActionId == 0u || lease.ActionId == spec.ActionId)
+                    && (lease.AllowedUsage & (MobilityUsageFlags.Evade | MobilityUsageFlags.AllySnap)) != 0;
+                var effectiveSurvivalOnly = isSurvivalOnly || (spec.ActionId == 155u && !explicitAllyLease);
+                var minAllyDist = effectiveSurvivalOnly ? 1.5f : 5.0f;
+                Span<ulong> allyIds = stackalloc ulong[3];
+                Span<Vector2> allyPositions = stackalloc Vector2[3];
+                var allyCount = CollectSafeAlliesForMobility(
+                    in frame, playerXZ, minAllyDist, maxRange, in domain, activeHazards, nowSec, safetyMargin, allyKinematics, allyIds, allyPositions);
+                for (var ai = 0; ai < allyCount && buffer.Count < MobilityOptionBuffer.MaxOptions; ai++)
                 {
                     buffer.TryAdd(new MobilityEdgeOption
                     {
                         ActionId = spec.ActionId,
-                        TargetEntityId = allyId,
-                        FixedTargetPosXZ = allyPos,
+                        TargetEntityId = allyIds[ai],
+                        FixedTargetPosXZ = allyPositions[ai],
                         TargetMode = MobilityEdgeTargetMode.TargetAlly,
                         KinematicsKind = kinematics,
                         MaxRangeYalms = maxRange,
                         AnimationLockSec = animLockSec,
-                        UsageCostPenaltyYalms = costPenalty,
+                        UsageCostPenaltyYalms = effectiveSurvivalOnly ? MathF.Max(costPenalty, 6.0f) : costPenalty,
                         CanBreakCast = false,
-                        IsSurvivalOnly = isSurvivalOnly,
+                        IsSurvivalOnly = effectiveSurvivalOnly,
                         UsageFlags = usageFlags
                     });
                 }
                 break;
+            }
 
             case MobilityTargetMode.TargetEnemyOrAlly:
                 if (TryGetCurrentAttackableTarget(in frame, out var dualEnemyId, out var dualEnemyPos, out var dualEnemyHitbox))
@@ -1289,23 +1382,30 @@ public sealed class CombatObjectiveBuilder
                     });
                 }
 
-                if (buffer.Count < MobilityOptionBuffer.MaxOptions
-                    && TrySelectBestAllyForMobility(in frame, playerXZ, maxRange, in domain, activeHazards, nowSec, safetyMargin, out var dualAllyId, out var dualAllyPos))
+                if (buffer.Count < MobilityOptionBuffer.MaxOptions)
                 {
-                    buffer.TryAdd(new MobilityEdgeOption
+                    var minDualAllyDist = isSurvivalOnly ? 1.5f : 5.0f;
+                    Span<ulong> dualAllyIds = stackalloc ulong[3];
+                    Span<Vector2> dualAllyPositions = stackalloc Vector2[3];
+                    var dualCount = CollectSafeAlliesForMobility(
+                        in frame, playerXZ, minDualAllyDist, maxRange, in domain, activeHazards, nowSec, safetyMargin, allyKinematics, dualAllyIds, dualAllyPositions);
+                    for (var ai = 0; ai < dualCount && buffer.Count < MobilityOptionBuffer.MaxOptions; ai++)
                     {
-                        ActionId = spec.ActionId,
-                        TargetEntityId = dualAllyId,
-                        FixedTargetPosXZ = dualAllyPos,
-                        TargetMode = MobilityEdgeTargetMode.TargetAlly,
-                        KinematicsKind = kinematics,
-                        MaxRangeYalms = maxRange,
-                        AnimationLockSec = animLockSec,
-                        UsageCostPenaltyYalms = costPenalty,
-                        CanBreakCast = false,
-                        IsSurvivalOnly = isSurvivalOnly,
-                        UsageFlags = usageFlags
-                    });
+                        buffer.TryAdd(new MobilityEdgeOption
+                        {
+                            ActionId = spec.ActionId,
+                            TargetEntityId = dualAllyIds[ai],
+                            FixedTargetPosXZ = dualAllyPositions[ai],
+                            TargetMode = MobilityEdgeTargetMode.TargetAlly,
+                            KinematicsKind = kinematics,
+                            MaxRangeYalms = maxRange,
+                            AnimationLockSec = animLockSec,
+                            UsageCostPenaltyYalms = costPenalty,
+                            CanBreakCast = false,
+                            IsSurvivalOnly = isSurvivalOnly,
+                            UsageFlags = usageFlags
+                        });
+                    }
                 }
                 break;
         }
@@ -1449,12 +1549,15 @@ public sealed class CombatObjectiveBuilder
         in WalkableDomain domain,
         ReadOnlySpan<HazardPrimitive> activeHazards,
         float nowSec,
-        float safetyMargin)
+        float safetyMargin,
+        AllyKinematicsTracker? allyKinematics = null)
     {
         var entities = frame.Entities.Span;
         var playerId = frame.Player.ObjectId;
         var hasEnemy = TryGetCurrentAttackableTarget(in frame, out _, out _, out _);
-        var hasSafeAlly = TrySelectBestAllyForMobility(in frame, playerXZ, 25f, in domain, activeHazards, nowSec, safetyMargin, out _, out _);
+        Span<ulong> probeIds = stackalloc ulong[1];
+        Span<Vector2> probePos = stackalloc Vector2[1];
+        var hasSafeAlly = CollectSafeAlliesForMobility(in frame, playerXZ, 1.5f, 25f, in domain, activeHazards, nowSec, safetyMargin, allyKinematics, probeIds, probePos) > 0;
         var hasSelfStationAnchor = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.LeyLinesAnchorDataId, out _);
         var hasHellsGate = TryFindOwnedEntityPosition(entities, playerId, JobStationCatalog.HellsGateAnchorDataId, out _);
         var hasLotd = false;
@@ -1536,51 +1639,88 @@ public sealed class CombatObjectiveBuilder
         return true;
     }
 
-    private static bool TrySelectBestAllyForMobility(
+    private static int CollectSafeAlliesForMobility(
         in CombatFrame frame,
         Vector2 playerXZ,
+        float minRangeYalms,
         float maxRangeYalms,
         in WalkableDomain domain,
         ReadOnlySpan<HazardPrimitive> activeHazards,
         float nowSec,
         float safetyMargin,
-        out ulong bestAllyId,
-        out Vector2 bestAllyPosXZ)
+        AllyKinematicsTracker? allyKinematics,
+        Span<ulong> outIds,
+        Span<Vector2> outPositions)
     {
-        bestAllyId = 0UL;
-        bestAllyPosXZ = Vector2.Zero;
+        const float AllyLeadSec = 0.5f;
+        const float AllySafeHorizonSec = 4.0f;
+        var cap = Math.Min(outIds.Length, outPositions.Length);
+        if (cap <= 0)
+            return 0;
+
         var playerId = frame.Player.ObjectId;
+        var minRangeSq = minRangeYalms * minRangeYalms;
         var maxRangeSq = maxRangeYalms * maxRangeYalms;
-        var bestScore = float.NegativeInfinity;
         var party = frame.Party.Span;
+        Span<float> scores = stackalloc float[4];
+        var count = 0;
+        var maxSlots = Math.Min(cap, scores.Length);
 
         for (var i = 0; i < party.Length; i++)
         {
             ref readonly var m = ref party[i];
-            if (m.ObjectId == 0UL || m.ObjectId == playerId || m.IsDead == true || m.PositionYalms is not { } pos3D)
+            if (m.ObjectId == 0UL || m.ObjectId == playerId || m.IsDead == true || m.IsTargetable == false || m.PositionYalms is not { } pos3D)
                 continue;
 
-            var pos = new Vector2(pos3D.X, pos3D.Z);
-            var distSq = Vector2.DistanceSquared(playerXZ, pos);
-            if (distSq < 2.25f || distSq > maxRangeSq)
-                continue;
-            if (!domain.ContainsWalkable(pos, nowSec))
+            var rawPos = new Vector2(pos3D.X, pos3D.Z);
+            var rawDistSq = Vector2.DistanceSquared(playerXZ, rawPos);
+            if (rawDistSq > maxRangeSq)
                 continue;
 
-            var minSdf = EvaluateMinHazardSdfAtTime(activeHazards, pos, nowSec);
-            if (minSdf < safetyMargin)
-                continue;
-
-            var score = MathF.Min(minSdf, 6.0f) + (MathF.Sqrt(distSq) * 0.15f);
-            if (score > bestScore)
+            var predPos = rawPos;
+            if (allyKinematics is not null
+                && allyKinematics.TryGetKinematics(m.ObjectId, out var kin)
+                && kin.HasValidVelocity
+                && !kin.IsIncapacitated)
             {
-                bestScore = score;
-                bestAllyId = m.ObjectId;
-                bestAllyPosXZ = pos;
+                predPos = rawPos + (kin.Velocity * AllyLeadSec);
             }
+
+            var distSq = Vector2.DistanceSquared(playerXZ, predPos);
+            if (distSq < minRangeSq || distSq > maxRangeSq)
+                continue;
+            if (!domain.ContainsWalkable(predPos, nowSec) || !domain.ContainsWalkable(predPos, nowSec + AllySafeHorizonSec))
+                continue;
+
+            var minSdf = WorldHintsAndEdgeLogSystem.EvaluateMinHazardSdfOverWindow(
+                activeHazards, predPos, nowSec, nowSec + AllySafeHorizonSec, safetyMargin);
+            if (minSdf < 0f)
+                continue;
+
+            // 以安全裕度为主、轻微偏好更近的安全队友（严禁奖励超远对岸队友），并保留多个候选供 MobilityEdgePlanner 按综合代价择优。
+            var score = MathF.Min(minSdf, 6.0f) - (MathF.Sqrt(distSq) * 0.05f);
+            var insertAt = count;
+            while (insertAt > 0 && score > scores[insertAt - 1])
+                insertAt--;
+
+            if (insertAt >= maxSlots)
+                continue;
+
+            var end = Math.Min(count, maxSlots - 1);
+            for (var s = end; s > insertAt; s--)
+            {
+                scores[s] = scores[s - 1];
+                outIds[s] = outIds[s - 1];
+                outPositions[s] = outPositions[s - 1];
+            }
+            scores[insertAt] = score;
+            outIds[insertAt] = m.ObjectId;
+            outPositions[insertAt] = predPos;
+            if (count < maxSlots)
+                count++;
         }
 
-        return bestAllyId != 0UL;
+        return count;
     }
 
     private static bool TryFindOwnedEntityPosition(
