@@ -95,8 +95,14 @@ public sealed class CombatReplayOptions
     /// <summary>是否执行稳态 0 B 堆分配探针。</summary>
     public bool MeasureSteadyStateAllocations { get; init; } = true;
 
+    /// <summary>是否启用机制避险接管移动控制（默认 true；设 false 退化为纯视觉辅助）。</summary>
+    public bool ControlMovement { get; init; } = true;
+
+    /// <summary>可选本地 FFXIV sqpack 目录（供离线填充真实 Lumina 敌方动作几何）。</summary>
+    public string? LuminaSqpackPath { get; init; }
+
     /// <summary>稳态堆分配探针前的预热帧数。</summary>
-    public int SteadyStateWarmupIterations { get; init; } = 8;
+    public int SteadyStateWarmupIterations { get; init; } = 64;
 }
 
 /// <summary>单次 Boss 技能结算受击或惊险擦边判定记录。</summary>

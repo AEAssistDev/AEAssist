@@ -544,9 +544,13 @@ public static class Program
             JobTimelineJson = args.GetValueOrDefault("job-timeline"),
             ModuleKey = args.GetValueOrDefault("module") ?? encounterKey,
             DutiesDirectory = ResolveDutiesDirectory(args.GetValueOrDefault("packs")),
+            LuminaSqpackPath = args.GetValueOrDefault("lumina-sqpack"),
+            MobilityPolicy = ParseMobilityPolicy(args.GetValueOrDefault("mobility-policy")),
+            EnableDutyFlowApproach = args.ContainsKey("dutyflow-approach"),
             StrategyPresetId = strategy,
             DisableWaymarks = disableWaymarks,
             HighFidelity = args.ContainsKey("high-fidelity"),
+            AsyncSolverEnabled = args.ContainsKey("async-solver"),
             AdjudicationMode = string.Equals(args.GetValueOrDefault("mode"), "strict", StringComparison.OrdinalIgnoreCase)
                 ? AdjudicationMode.StrictWipeOnFatal
                 : AdjudicationMode.ContinueAndPenalize,
@@ -618,9 +622,13 @@ public static class Program
                 JobTimelineJson = jobTimeline,
                 ModuleKey = encounterKey,
                 DutiesDirectory = dutiesDir,
+                LuminaSqpackPath = args.GetValueOrDefault("lumina-sqpack"),
+                MobilityPolicy = ParseMobilityPolicy(args.GetValueOrDefault("mobility-policy")),
+                EnableDutyFlowApproach = args.ContainsKey("dutyflow-approach"),
                 StrategyPresetId = s,
                 DisableWaymarks = disableWaymarks,
                 HighFidelity = args.ContainsKey("high-fidelity"),
+            AsyncSolverEnabled = args.ContainsKey("async-solver"),
                 MaxSimDurationMs = maxMs,
                 CaptureFrameTrace = false,
             })).ToList();
@@ -774,9 +782,13 @@ public static class Program
                 JobTimelineJson = args.GetValueOrDefault("job-timeline"),
                 ModuleKey = encounterKey,
                 DutiesDirectory = ResolveDutiesDirectory(args.GetValueOrDefault("packs")),
+                LuminaSqpackPath = args.GetValueOrDefault("lumina-sqpack"),
+                MobilityPolicy = ParseMobilityPolicy(args.GetValueOrDefault("mobility-policy")),
+                EnableDutyFlowApproach = args.ContainsKey("dutyflow-approach"),
                 StrategyPresetId = strategy,
                 DisableWaymarks = args.ContainsKey("no-waymarks"),
                 HighFidelity = args.ContainsKey("high-fidelity"),
+            AsyncSolverEnabled = args.ContainsKey("async-solver"),
                 MaxSimDurationMs = args.TryGetValue("max-ms", out var maxMsStr) && long.TryParse(maxMsStr, out var mm) ? mm : 0L,
                 Perturbation = pert,
                 CaptureFrameTrace = false,
@@ -908,6 +920,7 @@ public static class Program
             PerspectivePosition = pos,
             ModuleKey = moduleKey,
             DutiesDirectory = dutiesDir,
+            LuminaSqpackPath = args.GetValueOrDefault("lumina-sqpack"),
             StrategyPresetId = args.GetValueOrDefault("strategy"),
             CaptureFrameTrace = args.ContainsKey("out-trace") || args.ContainsKey("out-report"),
         };
@@ -967,6 +980,7 @@ public static class Program
             PerspectivePosition = posA,
             ModuleKey = moduleKey,
             DutiesDirectory = dutiesDir,
+            LuminaSqpackPath = args.GetValueOrDefault("lumina-sqpack"),
             StrategyPresetId = stratA,
             CaptureFrameTrace = false,
         };
@@ -975,6 +989,7 @@ public static class Program
             PerspectivePosition = posB,
             ModuleKey = moduleKey,
             DutiesDirectory = dutiesDir,
+            LuminaSqpackPath = args.GetValueOrDefault("lumina-sqpack"),
             StrategyPresetId = stratB,
             CaptureFrameTrace = false,
         };
@@ -991,6 +1006,15 @@ public static class Program
             $"moveDelta={diff.TotalMoveDistanceDeltaYalms:F2}y marginDelta={diff.MinSafetyMarginYalmsDelta:F2}y");
 
         return 0;
+    }
+
+    private static MobilityExecutionPolicy? ParseMobilityPolicy(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        return Enum.TryParse<MobilityExecutionPolicy>(raw.Trim(), ignoreCase: true, out var policy)
+            ? policy
+            : throw new ArgumentException($"Invalid --mobility-policy value '{raw}'. Expected conservative, aggressive, or disabled.");
     }
 
     private static string? ResolveDutiesDirectory(string? explicitDir) =>
@@ -1067,12 +1091,12 @@ public static class Program
               fetch                 --report <url|code:fightId> | --encounter <id> [--realm cn|global] [--out-dir <dir>] [--force]
               fetch-cohort          --encounter <id> [--encounter-key <slug>] [--realm cn|global] [--count >=20] [--train-ratio 0.70] [--max-per-report 2] [--require-zero-death-role <role>] [--out-dir <dir>] [--manifest <path>] [--credentials <path>] [--resume] [--force]
               mine-turret-analysis  --cohort <cohort.json> --split train --encounter <slug> --encounter-timeline <path> --out <turret-analysis.json> [--job <JobId>] [--bucket-ms 1000] [--no-waymarks]
-              tri-replay            --fflogs <path> | --combat-log <path> [--encounter <key>] [--job <JobId>] [--strategy <id>] [--no-waymarks] [--high-fidelity] [--acr-dir <dir>] [--out-report <path>] [--out-four-axis <path>] [--print-four-axis]
-              matrix                (--fflogs <path> | --cohort <cohort.json>) [--mode standard|train-holdout|cv] [--folds 5] [--encounter <key>] [--strategies game8,cn-pug,naur] [--expand-perspectives] [--with-perturbations] [--high-fidelity] [--workers <N>] [--worker-single] [--out <path>]
+              tri-replay            --fflogs <path> | --combat-log <path> [--encounter <key>] [--job <JobId>] [--strategy <id>] [--lumina-sqpack <path>] [--mobility-policy conservative|aggressive|disabled] [--dutyflow-approach] [--no-waymarks] [--high-fidelity] [--acr-dir <dir>] [--out-report <path>] [--out-four-axis <path>] [--print-four-axis]
+              matrix                (--fflogs <path> | --cohort <cohort.json>) [--mode standard|train-holdout|cv] [--folds 5] [--encounter <key>] [--strategies game8,cn-pug,naur] [--lumina-sqpack <path>] [--mobility-policy conservative|aggressive|disabled] [--dutyflow-approach] [--expand-perspectives] [--with-perturbations] [--high-fidelity] [--workers <N>] [--worker-single] [--out <path>]
               waymarks              --encounter <key> [--strategy <id>]
-              replay                --fflogs <path> [--augment <path>] [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-log <path>] [--out-trace <path>] [--out-four-axis <path>] [--print-four-axis]
+              replay                --fflogs <path> [--augment <path>] [--module <key>] [--pos D1] [--strategy game8] [--lumina-sqpack <path>] [--out-report <path>] [--out-log <path>] [--out-trace <path>] [--out-four-axis <path>] [--print-four-axis]
               replay-log            --combat-log <path> [--module <key>] [--pos D1] [--strategy game8] [--out-report <path>] [--out-trace <path>] [--out-four-axis <path>] [--print-four-axis]
-              compare               --fflogs <path> [--strat-a game8] [--strat-b moogle] [--pos D1] [--out <path>]
+              compare               --fflogs <path> [--strat-a game8] [--strat-b moogle] [--pos D1] [--lumina-sqpack <path>] [--out <path>]
               four-axis-bench       [--scenario <S1..S5|id>] [--out <path>] [--json] [--quiet]
             """);
     }

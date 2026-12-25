@@ -42,6 +42,11 @@ public sealed class TriEngineReplayRunner
     private const uint ActionRetrace = 36988u;
     private const uint ActionBetweenTheLines = 7419u;
     private const uint ActionAetherialManipulation = 155u;
+    private const uint ActionHellsIngress = 24401u;
+    private const uint ActionHellsEgress = 24402u;
+    private const uint ActionRegress = 24403u;
+    private const long HellsGateDurationMs = 10_000L;
+    private const ulong HellsGateVirtualObjectId = 0x5000_0002UL;
     private const uint StatusLeyLines = 737u;
     private const uint StatusCircleOfPower = 738u;
     private const uint StatusPotion = 49u;
@@ -276,8 +281,13 @@ public sealed class TriEngineReplayRunner
             });
 
             // 填充真实/离线动作几何表到 DI 的 MockMemApiData。
-            if (App.Resolve<IMemApiData>() is MockMemApiData mockData && dutyCatalog.Count > 0)
-                ReplayActionGeometryFactory.PopulateFromCatalog(mockData, dutyCatalog, timeline.TerritoryId);
+            var actionData = App.Resolve<IMemApiData>();
+            if (actionData is MockMemApiData mockData)
+            {
+                if (dutyCatalog.Count > 0)
+                    ReplayActionGeometryFactory.PopulateFromCatalog(mockData, dutyCatalog, timeline.TerritoryId);
+                ReplayActionGeometryFactory.PopulateFromLuminaSqpack(mockData, options.LuminaSqpackPath);
+            }
 
             // 注入可选场地标点。
             if (App.Resolve<IMemApiFieldMarkers>() is MockMemApiFieldMarkers mockMarkers)
@@ -296,6 +306,18 @@ public sealed class TriEngineReplayRunner
             config.Mechanics.AsyncSolverEnabled = options.AsyncSolverEnabled;
             config.Mechanics.Radar.Enabled = options.EnableTrust; // 供回放帧读取合并后危险快照。
             config.Mechanics.Coop.ForceHumanPartyMode = true;
+            if (options.MobilityPolicy is { } mobPolicy)
+                config.Mechanics.MobilityPolicy = mobPolicy;
+            if (options.EnableDutyFlowApproach)
+            {
+                // 启动并立即暂停 DutyFlow 周期：既保持 DutyFlow.Enabled=true 供 CombatObjectiveBuilder 贴近攻击环，
+                // 又让 DutyFlowService 每帧在 IsPaused 处 O(1) 早退，避免反复调用 StartCycle/LoadCatalog。
+                var dutyFlow = App.Resolve<AEAssist4.DutyFlow.DutyFlowService>();
+                dutyFlow.StartCycle();
+                dutyFlow.PauseCycle();
+                config.DutyFlow.Enabled = true;
+                config.DutyFlow.EnableNonBossCombatMovement = true;
+            }
             config.Mechanics.CustomDutiesDirectory = effectiveDutiesDir ?? string.Empty;
             config.Mechanics.ActiveStrategyProfileId = NormalizeGlobalStrategyId(effectivePresetId);
             if (effectiveSelection is not null && !string.IsNullOrWhiteSpace(resolvedModuleKey))
@@ -365,13 +387,14 @@ public sealed class TriEngineReplayRunner
             var activePriorityAdds = new HashSet<ulong>();
             var currentTickPriorityAdds = new HashSet<ulong>();
             var endedPriorityAddsBuf = new List<ulong>(8);
-            var previousHazards = new List<HazardPrimitive>(32);
+            var previousHazards = new List<(HazardPrimitive Primitive, uint ActionId)>(32);
             var activeStatuses = new Dictionary<(ulong Target, uint StatusId), (ulong Source, uint StatusId, long ExpireAtMs, byte Stacks, ushort ExtraParam)>();
             var activeRaidBuffKeys = new HashSet<(ulong Target, uint StatusId)>();
             var activeSelfMitExpireMs = new Dictionary<uint, long>();
             var lastMitUseLogCursor = 0;
             var worldStatusCopyBuf = new StatusSnapshot[SimulatedCombatWorld.StatusCapacity];
-            var activeCasts = new Dictionary<ulong, (uint ActionId, long EndAtMs)>();
+            var activeCasts = new Dictionary<ulong, List<ActiveCastEntry>>();
+            uint nextCastSeq = 0u;
             var downlinkQueue = new List<(long DeliverAtMs, ulong Sequence, CombatEvent Event)>(32);
             var bossTrack = worldTracks.FirstOrDefault(static t => t.Kind == ReplayEntityKind.Boss);
 
@@ -383,7 +406,7 @@ public sealed class TriEngineReplayRunner
             var substituteCastBars = new List<GanttBarItem>(256);
 
             var eventCursor = 0;
-            var lastUseTargetLogCursor = 0;
+            var lastUseDetailLogCursor = 0;
             var lastMoveInterruptCount = 0;
             var displacementActionsApplied = 0;
             var wastedDisplacements = 0;
@@ -409,6 +432,7 @@ public sealed class TriEngineReplayRunner
             var committedGcdActiveMs = 0.0;
             var slidecastSteps = 0L;
             var leyLines = default(LeyLinesFieldState);
+            var hellsGate = default(HellsGateFieldState);
             long tickIndex = 0L;
             bool wipedEarly = false;
             long? wipedAtMs = null;
@@ -428,6 +452,10 @@ public sealed class TriEngineReplayRunner
                 bool IsCasting,
                 uint CastActionId,
                 long CastEndAtMs,
+                long CastTotalMs,
+                Vector2? CastLocationXZ,
+                float? CastRotationRad,
+                ulong? CastTargetObjectId,
                 bool IsHostile,
                 bool InCombat,
                 int Tier)>(Math.Min(worldTracks.Count, 64));
@@ -466,7 +494,17 @@ public sealed class TriEngineReplayRunner
                             if (!IsExcludedNonHostileSource(te.SourceActorId, te.SourceDataId, actorById))
                             {
                                 var dur = te.CastDurationMs ?? 3_000L;
-                                activeCasts[srcObjId] = (te.ActionId, te.AtMs + dur);
+                                Vector2? castLocXZ = te.X.HasValue && te.Z.HasValue ? new Vector2(te.X.Value, te.Z.Value) : null;
+                                var entry = new ActiveCastEntry(te.ActionId, te.AtMs, te.AtMs + dur, dur, castLocXZ, te.FacingRad, tgtObjId, ++nextCastSeq);
+                                if (!activeCasts.TryGetValue(srcObjId, out var castList))
+                                {
+                                    castList = new List<ActiveCastEntry>(2);
+                                    activeCasts[srcObjId] = castList;
+                                }
+                                var insertAt = castList.Count;
+                                while (insertAt > 0 && castList[insertAt - 1].EndAtMs > entry.EndAtMs)
+                                    insertAt--;
+                                castList.Insert(insertAt, entry);
                                 bossTrackBars.Add(new GanttBarItem(te.AtMs, te.AtMs + dur, te.Label ?? $"Cast {te.ActionId}", te.ActionId, "boss-cast"));
                                 downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.CastStarted, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId)));
                             }
@@ -475,9 +513,47 @@ public sealed class TriEngineReplayRunner
                         case ReplayTimelineEventKind.ActionEffect:
                             if (!IsExcludedNonHostileSource(te.SourceActorId, te.SourceDataId, actorById))
                             {
-                                if (activeCasts.TryGetValue(srcObjId, out var activeCast) && activeCast.ActionId == te.ActionId)
-                                    activeCasts.Remove(srcObjId);
-                                frameActionEffects.Add(te);
+                                var isDup = false;
+                                for (var di = 0; di < frameActionEffects.Count; di++)
+                                {
+                                    var prev = frameActionEffects[di];
+                                    if (prev.AtMs == te.AtMs && prev.SourceActorId == te.SourceActorId && prev.ActionId == te.ActionId)
+                                    {
+                                        isDup = true;
+                                        break;
+                                    }
+                                }
+                                if (!isDup)
+                                {
+                                    if (activeCasts.TryGetValue(srcObjId, out var castList))
+                                    {
+                                        // 仅移除接近完成且已走完大部分读条时间的同名读条，防止延迟到达的上一波 ActionEffect 误杀下一波重叠读条。
+                                        var removeIdx = -1;
+                                        var bestEndDiff = long.MaxValue;
+                                        for (var ci = 0; ci < castList.Count; ci++)
+                                        {
+                                            var entry = castList[ci];
+                                            if (entry.ActionId != te.ActionId)
+                                                continue;
+                                            var minCompleteAt = entry.StartAtMs + Math.Max(200L, (long)(entry.TotalMs * 0.55));
+                                            if (elapsedMs < entry.EndAtMs - 600L || elapsedMs < minCompleteAt)
+                                                continue;
+                                            var endDiff = Math.Abs(elapsedMs - entry.EndAtMs);
+                                            if (endDiff < bestEndDiff)
+                                            {
+                                                bestEndDiff = endDiff;
+                                                removeIdx = ci;
+                                            }
+                                        }
+                                        if (removeIdx >= 0)
+                                        {
+                                            castList.RemoveAt(removeIdx);
+                                            if (castList.Count == 0)
+                                                activeCasts.Remove(srcObjId);
+                                        }
+                                    }
+                                    frameActionEffects.Add(te);
+                                }
                                 downlinkQueue.Add((deliverAtMs, seq, new CombatEvent(CombatEventKind.ActionEffect, srcObjId, te.ActionId, simNowMs, ++ordinal, seq, tgtObjId, AuxiliaryValue: te.AuxValue)));
                             }
                             break;
@@ -674,6 +750,39 @@ public sealed class TriEngineReplayRunner
                     traceActors?.Add(new ReplayActorFramePose(ally.ActorId, "Player", ally.PartyPosition.ToString(), axz.X, axz.Y, afacing, !dead));
                 }
 
+                if (hellsGate.Active && elapsedMs >= hellsGate.ExpiresAtMs)
+                    hellsGate.Active = false;
+
+                if (hellsGate.Active && simEntities.Count < MaxReplaySimEntities)
+                {
+                    simEntities.Add(new SimEntity(
+                        new EntitySnapshot(
+                            ObjectId: HellsGateVirtualObjectId,
+                            DataId: JobMobilityProfile.HellsGateAnchorDataId,
+                            Category: CombatEntityCategory.Friendly,
+                            PositionYalms: new Vector3(hellsGate.CenterXZ.X, 0f, hellsGate.CenterXZ.Y),
+                            HitboxRadiusYalms: 0.5f,
+                            FacingRadians: 0f,
+                            IsMoving: false,
+                            IsCasting: false,
+                            CastActionId: null,
+                            CastRemainingMs: null,
+                            IsTargetable: false,
+                            IsHostile: false,
+                            IsDead: false,
+                            InCombat: false,
+                            CurrentHp: null,
+                            MaxHp: null,
+                            CurrentMp: null,
+                            MaxMp: null,
+                            CurrentTargetObjectId: null)
+                        {
+                            ObjectKind = EntityObjectKind.EventObj,
+                            OwnerObjectId = selfObjectId,
+                        },
+                        "Hell's Gate"));
+                }
+
                 if (leyLines.Active && simEntities.Count < MaxReplaySimEntities)
                 {
                     simEntities.Add(new SimEntity(
@@ -734,11 +843,24 @@ public sealed class TriEngineReplayRunner
                         primaryHostile = wt;
                     }
 
-                    var isCasting = activeCasts.TryGetValue(wt.ObjectId, out var castInfo) && castInfo.EndAtMs > elapsedMs;
-                    var isHostile = wt.Kind != ReplayEntityKind.EventObj;
+                    var isCasting = false;
+                    ActiveCastEntry castInfo = default;
+                    if (activeCasts.TryGetValue(wt.ObjectId, out var activeCastList))
+                    {
+                        for (var ci = 0; ci < activeCastList.Count; ci++)
+                        {
+                            if (activeCastList[ci].EndAtMs > elapsedMs)
+                            {
+                                castInfo = activeCastList[ci];
+                                isCasting = true;
+                                break;
+                            }
+                        }
+                    }
+                    var isHostile = wt.Kind != ReplayEntityKind.EventObj && !wt.IsFriendlyNpc;
                     var inCombat = wt.Kind == ReplayEntityKind.Boss
                         ? (aliveAndTargetable || isCasting)
-                        : (wt.Kind != ReplayEntityKind.EventObj && (aliveAndTargetable || isCasting));
+                        : (isHostile && (aliveAndTargetable || isCasting));
                     var tier = wt.Kind == ReplayEntityKind.Boss && inCombat
                         ? 0
                         : (isHostile && inCombat ? 1 : 2);
@@ -753,6 +875,10 @@ public sealed class TriEngineReplayRunner
                         isCasting,
                         isCasting ? castInfo.ActionId : 0u,
                         isCasting ? castInfo.EndAtMs : 0L,
+                        isCasting ? castInfo.TotalMs : 0L,
+                        isCasting ? castInfo.LocationXZ : null,
+                        isCasting ? castInfo.RotationRad : null,
+                        isCasting ? castInfo.TargetObjectId : null,
                         isHostile,
                         inCombat,
                         tier));
@@ -809,7 +935,7 @@ public sealed class TriEngineReplayRunner
                             new EntitySnapshot(
                                 ObjectId: wt.ObjectId,
                                 DataId: wt.DataId,
-                                Category: wt.Kind == ReplayEntityKind.EventObj ? CombatEntityCategory.Friendly : CombatEntityCategory.Hostile,
+                                Category: (wt.Kind == ReplayEntityKind.EventObj || wt.IsFriendlyNpc) ? CombatEntityCategory.Friendly : CombatEntityCategory.Hostile,
                                 PositionYalms: new Vector3(item.PositionXZ.X, 0f, item.PositionXZ.Y),
                                 HitboxRadiusYalms: wt.HitboxRadiusYalms,
                                 FacingRadians: item.Facing,
@@ -829,8 +955,59 @@ public sealed class TriEngineReplayRunner
                             {
                                 IsBoss = wt.Kind == ReplayEntityKind.Boss,
                                 ObjectKind = wt.Kind == ReplayEntityKind.EventObj ? EntityObjectKind.EventObj : EntityObjectKind.BattleNpc,
+                                CastLocation = item.IsCasting && item.CastLocationXZ is { } cl
+                                    ? new Vector3(cl.X, 0f, cl.Y)
+                                    : null,
+                                CastRotation = item.IsCasting ? item.CastRotationRad : null,
+                                CastTotalMs = item.IsCasting ? item.CastTotalMs : null,
+                                CastTargetObjectId = item.IsCasting ? item.CastTargetObjectId : null,
                             },
                             wt.Name));
+
+                        if (activeCasts.TryGetValue(wt.ObjectId, out var wtCasts) && wtCasts.Count > 1)
+                        {
+                            for (var ci = 1; ci < wtCasts.Count && simEntities.Count < MaxReplaySimEntities && hostileInCombatCount < MaxReplayHostileInCombat; ci++)
+                            {
+                                var extra = wtCasts[ci];
+                                if (extra.EndAtMs <= elapsedMs)
+                                    continue;
+                                var extraPosXZ = extra.LocationXZ ?? item.PositionXZ;
+                                var extraObjId = 0x6000_0000UL | ((wt.ObjectId & 0xFFFFUL) << 16) | (extra.CastSeq & 0xFFFFUL);
+                                hostileInCombatCount++;
+                                simEntities.Add(new SimEntity(
+                                    new EntitySnapshot(
+                                        ObjectId: extraObjId,
+                                        DataId: wt.DataId,
+                                        Category: CombatEntityCategory.Hostile,
+                                        PositionYalms: new Vector3(extraPosXZ.X, 0f, extraPosXZ.Y),
+                                        HitboxRadiusYalms: wt.HitboxRadiusYalms,
+                                        FacingRadians: extra.RotationRad ?? item.Facing,
+                                        IsMoving: false,
+                                        IsCasting: true,
+                                        CastActionId: extra.ActionId,
+                                        CastRemainingMs: Math.Max(0L, extra.EndAtMs - elapsedMs),
+                                        IsTargetable: false,
+                                        IsHostile: true,
+                                        IsDead: false,
+                                        InCombat: true,
+                                        CurrentHp: wt.MaxHp,
+                                        MaxHp: wt.MaxHp,
+                                        CurrentMp: null,
+                                        MaxMp: null,
+                                        CurrentTargetObjectId: null)
+                                    {
+                                        IsBoss = false,
+                                        ObjectKind = EntityObjectKind.BattleNpc,
+                                        CastLocation = extra.LocationXZ is { } ecl
+                                            ? new Vector3(ecl.X, 0f, ecl.Y)
+                                            : null,
+                                        CastRotation = extra.RotationRad,
+                                        CastTotalMs = extra.TotalMs,
+                                        CastTargetObjectId = extra.TargetObjectId,
+                                    },
+                                    wt.Name));
+                            }
+                        }
                     }
                 }
 
@@ -888,7 +1065,8 @@ public sealed class TriEngineReplayRunner
                 }
 
                 // 结算本帧敌方 ActionEffect（完整支持显式形状/踩圈/击退/不可规避与移动/旋转危险）。
-                var nowSec = simNowMs * 0.001f;
+                // radarSnap.Hazards / previousHazards 以 frame.Header.SampledAtMs（即 elapsedMs）为基准；simNowMs 含 BaseSimTimeMs=1000ms 仅用于 quantizer。
+                var nowSec = elapsedMs * 0.001f;
                 for (var i = 0; i < frameActionEffects.Count; i++)
                 {
                     var ae = frameActionEffects[i];
@@ -947,12 +1125,12 @@ public sealed class TriEngineReplayRunner
                         }
                         else if (previousHazards.Count > 0)
                         {
-                            EvaluateHazardHit(adjudicator, fourAxis, previousHazards, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                            EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
                         }
                     }
                     else if (previousHazards.Count > 0)
                     {
-                        EvaluateHazardHit(adjudicator, fourAxis, previousHazards, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                        EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
                     }
 
                     if (!mitChecked && ae.IsUnavoidable)
@@ -1004,11 +1182,13 @@ public sealed class TriEngineReplayRunner
                     customWeightedPotency += deltaSelfWeighted * frameRaidBuffMult * framePotionMult;
                 prevWorldWeightedPotency = world.TotalWeightedPotency;
 
-                // (d) 统计 ACR 动作（基于 JobCatalog 真实 GCD 判定）、黑魔纹空间账本与位移回写。
+                // (d) 统计 ACR 动作（基于 JobCatalog 真实 GCD 判定）、黑魔纹/地狱之门空间账本与位移回写。
                 var usedActionThisTick = false;
-                while (lastUseTargetLogCursor < world.UseTargetLog.Count)
+                while (lastUseDetailLogCursor < world.UseActionDetailLog.Count)
                 {
-                    var (_, usedActionId, targetObjectId) = world.UseTargetLog[lastUseTargetLogCursor++];
+                    var useRec = world.UseActionDetailLog[lastUseDetailLogCursor++];
+                    var usedActionId = useRec.ActionId;
+                    var targetObjectId = useRec.TargetObjectId;
                     usedActionThisTick = true;
                     if (targetObjectId != 0UL)
                         fourAxis.RecordPlayerActionHitOnTarget(targetObjectId, elapsedMs);
@@ -1048,20 +1228,68 @@ public sealed class TriEngineReplayRunner
                     {
                         leyLines.CenterXZ = curXZ;
                     }
+                    else if (usedActionId is ActionHellsIngress or ActionHellsEgress)
+                    {
+                        hellsGate.Active = true;
+                        hellsGate.CenterXZ = curXZ;
+                        hellsGate.ExpiresAtMs = elapsedMs + HellsGateDurationMs;
+                    }
 
                     if (ActionDisplacementCatalog.TryGet(usedActionId, out var dispSpec))
                     {
                         Vector2 nextXZ;
-                        if (dispSpec.Kind == DisplacementKind.GapCloseToAlly)
+                        if (dispSpec.Kind == DisplacementKind.GroundTarget)
+                        {
+                            Vector2? groundXZ = useRec.HasTargetLocation
+                                ? new Vector2(useRec.TargetLocation.X, useRec.TargetLocation.Z)
+                                : null;
+                            nextXZ = ActionDisplacementCatalog.ApplyGroundTargetDisplacement(dispSpec, curXZ, groundXZ, playerFacing);
+                        }
+                        else if (dispSpec.Kind == DisplacementKind.GapCloseToAlly)
                         {
                             Vector2? allyXZ = allyLiveXZ.TryGetValue(targetObjectId, out var foundAlly) ? foundAlly : null;
                             nextXZ = ActionDisplacementCatalog.ApplyAllyOrLeyLinesDisplacement(dispSpec, curXZ, allyXZ, leyLinesCenterXZ: null);
+                        }
+                        else if (dispSpec.Kind == DisplacementKind.GapCloseToEnemyOrAlly)
+                        {
+                            if (allyLiveXZ.TryGetValue(targetObjectId, out var foundAlly))
+                            {
+                                var allySpec = dispSpec with { Kind = DisplacementKind.GapCloseToAlly };
+                                nextXZ = ActionDisplacementCatalog.ApplyAllyOrLeyLinesDisplacement(in allySpec, curXZ, foundAlly, leyLinesCenterXZ: null);
+                            }
+                            else if (TryResolveSimEntityTarget(simEntities, targetObjectId, out var targetXZ, out var targetHitbox))
+                            {
+                                nextXZ = ActionDisplacementCatalog.ApplyDisplacement(dispSpec, curXZ, playerFacing, targetXZ, targetHitbox);
+                            }
+                            else
+                            {
+                                nextXZ = ActionDisplacementCatalog.ApplyDisplacement(dispSpec, curXZ, playerFacing, bossPosXZ, bossHitbox);
+                            }
+                        }
+                        else if (dispSpec.Kind == DisplacementKind.GapCloseToTarget)
+                        {
+                            if (TryResolveSimEntityTarget(simEntities, targetObjectId, out var targetXZ, out var targetHitbox))
+                                nextXZ = ActionDisplacementCatalog.ApplyDisplacement(dispSpec, curXZ, playerFacing, targetXZ, targetHitbox);
+                            else
+                                nextXZ = ActionDisplacementCatalog.ApplyDisplacement(dispSpec, curXZ, playerFacing, bossPosXZ, bossHitbox);
                         }
                         else if (dispSpec.Kind == DisplacementKind.TeleportToLeyLines)
                         {
                             nextXZ = leyLines.Active
                                 ? ActionDisplacementCatalog.ApplyAllyOrLeyLinesDisplacement(dispSpec, curXZ, allyXZ: null, leyLines.CenterXZ)
                                 : curXZ;
+                        }
+                        else if (dispSpec.Kind == DisplacementKind.TeleportToAnchor)
+                        {
+                            if (usedActionId == ActionRegress && hellsGate.Active)
+                            {
+                                nextXZ = ActionDisplacementCatalog.ApplyAllyOrLeyLinesDisplacement(dispSpec, curXZ, allyXZ: null, hellsGate.CenterXZ);
+                                hellsGate.Active = false;
+                            }
+                            else
+                            {
+                                nextXZ = curXZ;
+                            }
                         }
                         else if (dispSpec.Kind == DisplacementKind.RelocateLeyLines)
                         {
@@ -1185,13 +1413,13 @@ public sealed class TriEngineReplayRunner
                     if (coordinator.TryGetSnapshot(out var radarSnap))
                     {
                         for (var h = 0; h < radarSnap.HazardCount; h++)
-                            previousHazards.Add(radarSnap.Hazards[h].Primitive);
+                            previousHazards.Add((radarSnap.Hazards[h].Primitive, radarSnap.Hazards[h].ActionId));
                     }
                 }
 
                 for (var h = 0; h < previousHazards.Count; h++)
                 {
-                    var hz = previousHazards[h];
+                    var hz = previousHazards[h].Primitive;
                     if (nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.15f)
                     {
                         hazardActiveFrames++;
@@ -1301,7 +1529,7 @@ public sealed class TriEngineReplayRunner
                     var traceHazards = new List<ReplayHazardTraceItem>(previousHazards.Count);
                     for (var h = 0; h < previousHazards.Count; h++)
                     {
-                        var hz = previousHazards[h];
+                        var hz = previousHazards[h].Primitive;
                         traceHazards.Add(new ReplayHazardTraceItem(hz.Id, hz.Kind.ToString(), hz.Origin.X, hz.Origin.Y, hz.Param1, hz.Param2, hz.FacingRadians));
                     }
 
@@ -1461,7 +1689,8 @@ public sealed class TriEngineReplayRunner
     private static void EvaluateHazardHit(
         MechanicAdjudicator adjudicator,
         FourAxisMetricsTracker fourAxis,
-        List<HazardPrimitive> hazards,
+        List<(HazardPrimitive Primitive, uint ActionId)> hazards,
+        IMemApiData actionData,
         ClientPositionPacketQuantizer quantizer,
         long simNowMs,
         long elapsedMs,
@@ -1471,17 +1700,72 @@ public sealed class TriEngineReplayRunner
         Vector2 serverPosXZ,
         Vector2 ghostXZ)
     {
-        // 仅评估与当前结算时间窗重叠的有效危险原语（ID 匹配也必须满足时间窗），并按当前时刻采样移动/旋转几何。
+        // 单体平砍/普攻（CastType=1 且 EffectRange<=0.5）绝不当作场地 AoE 机制受击判定。
+        if (ae.ActionId != 0u
+            && actionData.TryGetActionGeometry(ae.ActionId, out var aeGeom)
+            && aeGeom.CastType == 1
+            && aeGeom.EffectRange <= 0.5f)
+        {
+            return;
+        }
+
+        // 仅评估与当前结算时间窗重叠且 ActionId 匹配（或未绑定 ActionId 且临近结算）的有效危险原语，并按当前时刻采样移动/旋转几何。
+        var hasFacingFilter = ae.FacingRad.HasValue;
+        var hasAlignedDirectional = false;
+        if (hasFacingFilter)
+        {
+            var aeFacing = ae.FacingRad!.Value;
+            for (var h = 0; h < hazards.Count; h++)
+            {
+                var item = hazards[h];
+                var hz = item.Primitive;
+                var match = item.ActionId != 0u
+                    ? ae.ActionId == item.ActionId && nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.40f && (hz.EndSec - nowSec) <= 0.55f
+                    : nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.20f && (hz.EndSec - nowSec) <= 0.55f;
+                if (!match)
+                    continue;
+                var evalHz = hz.IsMovingOrRotating ? hz.AtTime(nowSec) : hz;
+                if (evalHz.Kind is HazardKind.Cone or HazardKind.Rect
+                    && MathF.Abs(MathF.IEEERemainder(evalHz.FacingRadians - aeFacing, MathF.Tau)) <= 0.40f)
+                {
+                    hasAlignedDirectional = true;
+                    break;
+                }
+            }
+        }
+
         var worstSdf = float.MaxValue;
         HazardPrimitive worst = default;
         for (var h = 0; h < hazards.Count; h++)
         {
-            var hz = hazards[h];
-            var windowMatch = nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.15f;
-            if (!windowMatch)
+            var item = hazards[h];
+            var hz = item.Primitive;
+            bool match;
+            if (item.ActionId != 0u)
+            {
+                match = ae.ActionId == item.ActionId
+                    && nowSec >= hz.StartSec - 0.15f
+                    && nowSec <= hz.EndSec + 0.40f
+                    && (hz.EndSec - nowSec) <= 0.55f;
+            }
+            else
+            {
+                match = nowSec >= hz.StartSec - 0.15f
+                    && nowSec <= hz.EndSec + 0.20f
+                    && (hz.EndSec - nowSec) <= 0.55f;
+            }
+
+            if (!match)
                 continue;
 
             var evalHz = hz.IsMovingOrRotating ? hz.AtTime(nowSec) : hz;
+            if (hasAlignedDirectional
+                && evalHz.Kind is HazardKind.Cone or HazardKind.Rect
+                && MathF.Abs(MathF.IEEERemainder(evalHz.FacingRadians - ae.FacingRad!.Value, MathF.Tau)) > 0.40f)
+            {
+                continue;
+            }
+
             var sdf = evalHz.SignedDistance(serverPosXZ);
             if (sdf < worstSdf)
             {
@@ -1774,7 +2058,7 @@ public sealed class TriEngineReplayRunner
     }
 
     private static void PruneExpired(
-        Dictionary<ulong, (uint ActionId, long EndAtMs)> casts,
+        Dictionary<ulong, List<ActiveCastEntry>> casts,
         Dictionary<(ulong Target, uint StatusId), (ulong Source, uint StatusId, long ExpireAtMs, byte Stacks, ushort ExtraParam)> statuses,
         long elapsedMs,
         SimulatedCombatWorld world)
@@ -1782,7 +2066,13 @@ public sealed class TriEngineReplayRunner
         List<ulong>? expiredCasts = null;
         foreach (var kv in casts)
         {
-            if (kv.Value.EndAtMs <= elapsedMs)
+            var list = kv.Value;
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                if (list[i].EndAtMs <= elapsedMs)
+                    list.RemoveAt(i);
+            }
+            if (list.Count == 0)
                 (expiredCasts ??= []).Add(kv.Key);
         }
 
@@ -1858,11 +2148,11 @@ public sealed class TriEngineReplayRunner
                 Alt: false);
     }
 
-    private static bool IsInsideActiveHazard(List<HazardPrimitive> hazards, float nowSec, Vector2 posXZ)
+    private static bool IsInsideActiveHazard(List<(HazardPrimitive Primitive, uint ActionId)> hazards, float nowSec, Vector2 posXZ)
     {
         for (var h = 0; h < hazards.Count; h++)
         {
-            var hz = hazards[h];
+            var hz = hazards[h].Primitive;
             if (nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.15f)
             {
                 var evalHz = hz.IsMovingOrRotating ? hz.AtTime(nowSec) : hz;
@@ -1874,6 +2164,41 @@ public sealed class TriEngineReplayRunner
         return false;
     }
 
+    private static bool TryResolveSimEntityTarget(
+        List<SimEntity> simEntities,
+        ulong targetObjectId,
+        out Vector2 posXZ,
+        out float hitboxRadius)
+    {
+        posXZ = default;
+        hitboxRadius = 0f;
+        if (targetObjectId == 0UL)
+            return false;
+
+        for (var i = 0; i < simEntities.Count; i++)
+        {
+            var snap = simEntities[i].Snapshot;
+            if (snap.ObjectId == targetObjectId && snap.PositionYalms is { } pos3D)
+            {
+                posXZ = new Vector2(pos3D.X, pos3D.Z);
+                hitboxRadius = snap.HitboxRadiusYalms ?? 0f;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private readonly record struct ActiveCastEntry(
+        uint ActionId,
+        long StartAtMs,
+        long EndAtMs,
+        long TotalMs,
+        Vector2? LocationXZ,
+        float? RotationRad,
+        ulong? TargetObjectId,
+        uint CastSeq);
+
     private struct LeyLinesFieldState
     {
         public bool Active;
@@ -1883,6 +2208,13 @@ public sealed class TriEngineReplayRunner
         public bool HasSeenStatus;
         public long TotalActiveMs;
         public long TotalHasteInCircleMs;
+    }
+
+    private struct HellsGateFieldState
+    {
+        public bool Active;
+        public Vector2 CenterXZ;
+        public long ExpiresAtMs;
     }
 
     private sealed class ReplayComputeClock : AEAssist4.Mechanics.IComputeClock

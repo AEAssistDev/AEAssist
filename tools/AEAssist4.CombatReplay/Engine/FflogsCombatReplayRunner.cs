@@ -83,11 +83,13 @@ public sealed class FflogsCombatReplayRunner
         var mockData = new MockMemApiData();
         if (dutyCatalog.Count > 0)
             ReplayActionGeometryFactory.PopulateFromCatalog(mockData, dutyCatalog, territoryId);
+        ReplayActionGeometryFactory.PopulateFromLuminaSqpack(mockData, options.LuminaSqpackPath);
 
         var quantizer = new ClientPositionPacketQuantizer(options.NetworkProfile);
 
         var config = new Configuration();
         config.Mechanics.Enabled = true;
+        config.Mechanics.ControlMovement = options.ControlMovement;
         config.Mechanics.AsyncSolverEnabled = options.AsyncSolverEnabled;
         config.Mechanics.Radar.Enabled = true;
         config.Mechanics.Coop.ForceHumanPartyMode = true;
