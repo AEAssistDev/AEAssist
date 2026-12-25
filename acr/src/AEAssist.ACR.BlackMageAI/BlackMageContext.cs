@@ -216,8 +216,11 @@ internal readonly ref struct BlackMageContext
     public bool Thunderhead => (PlayerBuffs & BlackMagePolicy.BuffThunderhead) != 0;
     public bool Firestarter => (PlayerBuffs & BlackMagePolicy.BuffFirestarter) != 0;
 
+    public bool HardcastRepeatedlyCancelled => TrackerSnapshot.IsHardcastRepeatedlyCancelled(Frame);
+
     public bool CannotHardcast =>
         IsForecastLosslessInstant
+        || HardcastRepeatedlyCancelled
         || (IgnoreWorldMaxCastTime
             ? (Moving || Frame.HoldCasts)
             : (Frame.WorldHints.CasterMobility.IsAvailable
@@ -572,6 +575,57 @@ internal readonly ref struct BlackMageContext
         && !PendingEffectQuery.IsActionOnDebounce(Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
         && BlackMagePolicy.Ready(Frame, Transpose);
 
+    public bool ShouldTransposeIceExitWithFirestarter
+    {
+        get
+        {
+            if (!HasTarget
+                || !InCombat
+                || PrecombatEngaging
+                || AoeOrCleave
+                || Level < FireIIILevel
+                || Level < TransposeLevel
+                || !Gauge.InUmbralIce
+                || !(EffectiveIceMp >= 9_000 || IceMpPending)
+                || (Level >= ParadoxLevel && Gauge.IsParadoxActive)
+                || !Firestarter
+                || PendingEffectQuery.IsActionOnDebounce(Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
+                || !BlackMagePolicy.Ready(Frame, Transpose))
+            {
+                return false;
+            }
+
+            var mini = MiniState;
+            var fullIceReady = Gauge.UmbralIceStacks >= ElementStackCap
+                && (Level < BlizzardIVLevel
+                    || Gauge.UmbralHearts >= UmbralHeartCap
+                    || IceHeartsPending
+                    || BlackMageMicroRollout.ShouldLeaveIceEarlyWithoutBlizzardIV(in mini));
+            var incompleteIceReady = Gauge.UmbralIceStacks < ElementStackCap
+                && BlackMageMicroRollout.ShouldTransposeIncompleteIceWithFirestarter(in mini);
+            return fullIceReady || incompleteIceReady;
+        }
+    }
+
+    public bool HasZeroClipFirestarterTransposeFiller
+    {
+        get
+        {
+            if (!ShouldTransposeIceExitWithFirestarter)
+                return false;
+
+            if (Thunderhead && !DotBlacklisted && !SkipDotForDyingTrash
+                && DotRemainingMs <= 6_000
+                && ThunderAction is { } th && CanUse(th))
+                return true;
+
+            var polyFloor = Math.Max(TrackerSnapshot.TurretLease.CachedPolyFloor, SavePolyglotEnabled ? 1 : 0);
+            return Gauge.PolyglotStacks > Math.Max(0, polyFloor)
+                && PolyglotAction is { } poly
+                && CanCast(poly);
+        }
+    }
+
     public bool HasZeroClipCleaveTransposeFiller
     {
         get
@@ -702,6 +756,8 @@ internal readonly ref struct BlackMageContext
                 if (Gauge.InUmbralIce
                     && (TransposePending
                         || ShouldTransposeIceExitWithoutFirestarter
+                        || (ShouldTransposeIceExitWithFirestarter
+                            && (Frame.ExecutionWindow.CanSubmitOgcd || !HasZeroClipFirestarterTransposeFiller))
                         || ((IceReadyToLeave || (!PrecombatEngaging && (FightEnding || GcdDowntimeImminent)))
                             && Cleave2 && ShouldAoETranspose
                             && (Frame.ExecutionWindow.CanSubmitOgcd || !HasZeroClipCleaveTransposeFiller))
