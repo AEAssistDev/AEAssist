@@ -201,7 +201,7 @@ internal static class BlackMageGcdRules
         var deferToExitIceFirst = gauge.InUmbralIce
             && (ctx.IceReadyToLeave || ctx.TransposePending)
             && ctx.RaidBuffLeftMs > ctx.GcdMs * 2L
-            && !(ctx.Ready(LeyLines) && !ctx.LeyLinesActive && !ctx.Moving && !gauge.IsParadoxActive);
+            && !((ctx.AutoLeyLinesEnabled || ctx.TrackerSnapshot.TurretLease.LeyLinesRequested) && ctx.Ready(LeyLines) && !ctx.LeyLinesActive && !ctx.Moving && !gauge.IsParadoxActive);
         var deferToReachAf3First = gauge.InAstralFire
             && gauge.AstralFireStacks < ElementStackCap
             && !ctx.AoeOrCleave
@@ -263,7 +263,7 @@ internal static class BlackMageGcdRules
             && !(ctx.Level >= AmplifierLevel && ctx.Ready(Amplifier))
             && !BlackMageOgcdRules.NeedsUrgentWeaveSlotInFire(in ctx);
 
-        var polyFloor = ctx.TrackerSnapshot.TurretLease.CachedPolyFloor;
+        var polyFloor = Math.Max(ctx.TrackerSnapshot.TurretLease.CachedPolyFloor, ctx.SavePolyglotEnabled ? (byte)1 : (byte)0);
         var bypassPolyReserve = inHighBuff
             || polyOvercapping
             || ampOvercap
@@ -443,7 +443,8 @@ internal static class BlackMageGcdRules
                 && ctx.CanCast(Flare))
                 return Hit(Flare);
 
-            var saveParadoxForLl2Weave = ctx.LeyLinesActive
+            var saveParadoxForLl2Weave = ctx.AutoLeyLinesEnabled
+                && ctx.LeyLinesActive
                 && ctx.FightRemainingMs > 20_000
                 && FrameQuery.Action(ctx.Frame, LeyLines.Key) is { CurrentCharges: >= 1 };
             var earlyParadoxForUrgentWeave = !ctx.InstantReady

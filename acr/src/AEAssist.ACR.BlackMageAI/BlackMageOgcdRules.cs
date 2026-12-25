@@ -89,10 +89,12 @@ internal static class BlackMageOgcdRules
         }
 
         var lease = ctx.TrackerSnapshot.TurretLease;
+        if (!ctx.AutoMobilityEnabled && !lease.BtlRequested)
+            return ResolverResult.NoDecision;
         if (!lease.BtlRequested && (ctx.Moving || ctx.Frame.WorldHints.ForbiddenDirectionsActive))
             return ResolverResult.NoDecision;
 
-        var retraceReady = ctx.Level >= RetraceLevel && ctx.Ready(Retrace);
+        var retraceReady = ctx.AutoRetraceEnabled && ctx.Level >= RetraceLevel && ctx.Ready(Retrace);
         if (lease.RetraceRequested
             || (lease.RetraceMode == BlmRetraceMode.PreferMove && retraceReady && !lease.BtlRequested))
         {
@@ -144,7 +146,8 @@ internal static class BlackMageOgcdRules
     // 0.2. 以太步：规划瞬发/紧急逃生且推荐安全队友净收益达标时飞跃队友（凝视/禁用/不安全绝不触发）。
     private static ResolverResult AetherialManipulationRule(in BlackMageContext ctx)
     {
-        if (ctx.Level < AetherialManipulationLevel
+        if (!ctx.AutoMobilityEnabled
+            || ctx.Level < AetherialManipulationLevel
             || ctx.Frame.WorldHints.ForbiddenDirectionsActive
             || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, AetherialManipulation.Key, 1_500)
             || !ctx.Ready(AetherialManipulation))
@@ -194,6 +197,8 @@ internal static class BlackMageOgcdRules
         }
 
         var lease = ctx.TrackerSnapshot.TurretLease;
+        if (!ctx.AutoRetraceEnabled && !lease.RetraceRequested)
+            return ResolverResult.NoDecision;
         if (lease.RetraceMode is BlmRetraceMode.Hold or BlmRetraceMode.Disabled)
             return ResolverResult.NoDecision;
 
@@ -620,6 +625,8 @@ internal static class BlackMageOgcdRules
         }
 
         var lease = ctx.TrackerSnapshot.TurretLease;
+        if (!ctx.AutoLeyLinesEnabled && !lease.LeyLinesRequested)
+            return ResolverResult.NoDecision;
         if (lease.LeyLinesHeld && !(lease.LeyLinesRequested && lease.LeyLinesForceOverHold))
             return ResolverResult.NoDecision;
 
@@ -632,7 +639,7 @@ internal static class BlackMageOgcdRules
         var llAction = FrameQuery.Action(ctx.Frame, LeyLines.Key);
         var willCap = WillCap(ctx.Frame, LeyLines, capGuardMs);
         var endDump = ctx.FightRemainingMs <= endFightDumpMs;
-        var retraceReady = ctx.Level >= RetraceLevel && ctx.Ready(Retrace);
+        var retraceReady = ctx.AutoRetraceEnabled && ctx.Level >= RetraceLevel && ctx.Ready(Retrace);
         var bypassStochasticGate = willCap || endDump || ((llAction?.CurrentCharges ?? 0) >= 2 && retraceReady);
         var mob = ctx.Frame.WorldHints.CasterMobility;
         if (!bypassStochasticGate && mob.IsAvailable)
@@ -1116,6 +1123,7 @@ internal static class BlackMageOgcdRules
             && !ctx.IsUntimedDungeonBossFinish
             && !ctx.LeyLinesActive
             && !(llLease.LeyLinesHeld && !(llLease.LeyLinesRequested && llLease.LeyLinesForceOverHold))
+            && (ctx.AutoLeyLinesEnabled || llLease.LeyLinesRequested)
             && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, LeyLines.Key, 1_500)
             && !ctx.Moving
             && !FrameQuery.IsPositionUnsafe(ctx.Frame)
