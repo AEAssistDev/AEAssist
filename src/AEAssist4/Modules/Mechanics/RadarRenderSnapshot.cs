@@ -80,6 +80,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>单帧 2D 雷达最多绘制的离散平台岛屿数量。</summary>
     public const int MaxIslands = 8;
 
+    /// <summary>单帧 2D 雷达最多绘制的动态物理阻断格数量。</summary>
+    public const int MaxDynamicBlockedCells = 256;
+
     /// <summary>Hazard buffer.</summary>
     public readonly RadarHazardItem[] Hazards = new RadarHazardItem[MaxHazards];
 
@@ -104,6 +107,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>预分配离散平台岛屿轮廓缓冲（供多岛 2D 雷达渲染使用）。</summary>
     public readonly RadarIslandFootprint[] Islands = new RadarIslandFootprint[MaxIslands];
 
+    /// <summary>预分配动态物理阻断格中心缓冲（XZ，供 2D 雷达绘制破洞/悬崖阻断区）。</summary>
+    public readonly Vector2[] DynamicBlockedCells = new Vector2[MaxDynamicBlockedCells];
+
     /// <summary>Valid hazard count.</summary>
     public int HazardCount { get; set; }
 
@@ -127,6 +133,12 @@ public sealed class RadarRenderSnapshot
 
     /// <summary>有效离散平台岛屿数量。</summary>
     public int IslandCount { get; set; }
+
+    /// <summary>有效动态物理阻断格数量。</summary>
+    public int DynamicBlockedCellCount { get; set; }
+
+    /// <summary>动态物理阻断格边长（雅尔姆）。</summary>
+    public float DynamicFloorCellSizeYalms { get; set; } = DynamicFloorGrid.CellSizeYalms;
 
     /// <summary>当前可执行阶段是否包含活跃非平面过渡动作（供 3D 场景与 2D 雷达在原地特殊技能/交互时仍保持渲染）。</summary>
     public bool HasActiveTransitionAction { get; set; }
@@ -253,6 +265,8 @@ public sealed class RadarRenderSnapshot
         SippCorridorCount = 0;
         TrajectorySegmentCount = 0;
         IslandCount = 0;
+        DynamicBlockedCellCount = 0;
+        DynamicFloorCellSizeYalms = DynamicFloorGrid.CellSizeYalms;
         HasActiveTransitionAction = false;
         ActiveTransitionSegment = default;
         NeedsMove = false;

@@ -246,6 +246,22 @@ public sealed class MechanicsRadarOverlayRenderer : IUiOverlayRenderer
             DrawRadarBoundsDeck(drawList, in transform, snapshot.Arena, arenaFillCol, arenaOutlineCol);
         }
 
+        if (radarSettings?.ShowCorridorWalls != false && snapshot.DynamicBlockedCellCount > 0)
+        {
+            var halfCell = (snapshot.DynamicFloorCellSizeYalms > 0.05f ? snapshot.DynamicFloorCellSizeYalms : DynamicFloorGrid.CellSizeYalms) * 0.5f;
+            var blockedFillCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.45f, 0.14f, 0.16f, 0.42f));
+            var blockedCount = Math.Clamp(snapshot.DynamicBlockedCellCount, 0, RadarRenderSnapshot.MaxDynamicBlockedCells);
+            for (var i = 0; i < blockedCount; i++)
+            {
+                var c = snapshot.DynamicBlockedCells[i];
+                var p0 = transform.WorldToScreen(new Vector2(c.X - halfCell, c.Y - halfCell));
+                var p1 = transform.WorldToScreen(new Vector2(c.X + halfCell, c.Y - halfCell));
+                var p2 = transform.WorldToScreen(new Vector2(c.X + halfCell, c.Y + halfCell));
+                var p3 = transform.WorldToScreen(new Vector2(c.X - halfCell, c.Y + halfCell));
+                drawList.AddQuadFilled(p0, p1, p2, p3, blockedFillCol);
+            }
+        }
+
         // 极淡战术十字准线与 5y / 10y 同心距离参考环（随 CameraUp 模式同步旋转）。
         var gridCol = ImGui.ColorConvertFloat4ToU32(UiColors.IslandText with { W = 0.08f });
         var worldCenter = transform.WorldCenter;

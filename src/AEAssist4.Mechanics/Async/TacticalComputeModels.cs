@@ -262,6 +262,8 @@ public readonly struct TacticalArenaSummary
     public ArenaBounds Arena { get; init; }
     /// <summary>是否有走廊滚动补丁。</summary>
     public bool HasCorridorPatch { get; init; }
+    /// <summary>是否有动态地面物理拓扑网格。</summary>
+    public bool HasFloorGrid { get; init; }
 }
 
 /// <summary>轨迹采样结果。</summary>
@@ -443,6 +445,8 @@ public sealed class TacticalInputSlot
     public TacticalArenaSummary ArenaSummary;
     /// <summary>可选走廊滚动可行走位图快照（预分配复用，避免跨线程争用）。</summary>
     public readonly RollingWalkablePatch CorridorPatch = new();
+    /// <summary>可选动态地面物理拓扑网格快照（预分配复用，避免跨线程争用）。</summary>
+    public readonly DynamicFloorGrid FloorGrid = new();
     /// <summary>静止/热病时间窗。</summary>
     public StillnessWindowSpec StillnessWindow;
     /// <summary>队友位姿缓冲。</summary>
@@ -509,10 +513,12 @@ public sealed class TacticalInputSlot
         const ulong prime = 1099511628211UL;
         var h = basis;
 
-        // 1. 完整场地几何摘要（含中心、尺寸、旋转、凸多边形顶点、所有洞几何与走廊补丁标志）。
+        // 1. 完整场地几何摘要（含中心、尺寸、旋转、凸多边形顶点、所有洞几何、走廊补丁标志与动态地面拓扑指纹）。
         var arena = ArenaSummary.Arena;
         h = (h ^ (ulong)arena.Kind) * prime;
         h = (h ^ (ArenaSummary.HasCorridorPatch ? 1UL : 0UL)) * prime;
+        h = (h ^ (ArenaSummary.HasFloorGrid ? 1UL : 0UL)) * prime;
+        h = (h ^ (ArenaSummary.HasFloorGrid ? FloorGrid.TopologyHash : 0UL)) * prime;
         if (!arena.IsUnbounded)
         {
             h = (h ^ PackQuantized2(arena.Center.X, arena.Center.Y, 2f)) * prime;
@@ -723,6 +729,7 @@ public sealed class TacticalInputSlot
         Goal = GoalSpec.None(); HardConstraints = HardConstraintBuffer.Empty; CombatValue = CombatValueField.None; MobilityOptions = MobilityOptionBuffer.Empty; GoalDeadlineSec = float.PositiveInfinity; LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
         ArenaSummary = new TacticalArenaSummary { Arena = ArenaBounds.CreateUnbounded() };
         CorridorPatch.Reset();
+        FloorGrid.Reset();
         StillnessWindow = default;
         AllyCount = 0; HazardCount = 0; FutureHazardCount = 0; NextStageSlotCount = 0; ForbiddenArcCount = 0;
         BranchRegions = default; ActiveBranchMask = 0; HasResolvedBranch = false; ResolvedBranchId = 0;

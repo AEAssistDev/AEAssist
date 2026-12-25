@@ -72,6 +72,19 @@ public readonly struct PerceptionFrameSnapshot
     public Vector2 LeyLinesCenterXZ { get; init; }
 }
 
+/// <summary>动态物理地面采样与脚本交叉验证只读诊断快照。</summary>
+public readonly record struct DynamicFloorDebugInfo(
+    bool Available,
+    bool HasData,
+    int WalkableCells,
+    int BlockedCells,
+    int ReachableCells,
+    int DisconnectedCells,
+    uint TopologyVersion,
+    int LastFrameRays,
+    int MismatchCount,
+    string LastMismatchKind);
+
 /// <summary>
 /// 选敌前置机制感知管线（严格零循环依赖、单线程零堆分配）：
 /// 实现 <see cref="IPreTargetFrameConsumer"/> 在 <c>CombatRoutineService.ApplyTargetSelection</c> 之前同帧推进
@@ -100,6 +113,8 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
     private readonly ICondition? _condition;
     private readonly IMemApiAura? _auras;
     private readonly MovementArbiter? _movementArbiter;
+    private readonly DynamicFloorSampler? _dynamicFloorSampler;
+    private readonly ArenaPhysicsValidator? _arenaPhysicsValidator;
 
     private readonly EncounterMechanicSink _sink = new();
     private readonly BossArenaGate _arenaGate = new();
@@ -142,7 +157,9 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         RollingPatchSampler? patchSampler = null,
         ICondition? condition = null,
         IMemApiAura? auras = null,
-        MovementArbiter? movementArbiter = null)
+        MovementArbiter? movementArbiter = null,
+        DynamicFloorSampler? dynamicFloorSampler = null,
+        ArenaPhysicsValidator? arenaPhysicsValidator = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
@@ -153,6 +170,8 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         _condition = condition;
         _auras = auras;
         _movementArbiter = movementArbiter;
+        _dynamicFloorSampler = dynamicFloorSampler;
+        _arenaPhysicsValidator = arenaPhysicsValidator;
     }
 
     /// <inheritdoc />
@@ -199,6 +218,32 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
 
     /// <summary>最近一次已执行的机制感知帧输出快照。</summary>
     public PerceptionFrameSnapshot LastSnapshot => _lastSnapshot;
+
+    /// <summary>关联的动态地面物理采样器（未注入时为 null）。</summary>
+    internal DynamicFloorSampler? DynamicFloorSampler => _dynamicFloorSampler;
+
+    /// <summary>关联的脚本与物理地面交叉验证器（未注入时为 null）。</summary>
+    internal ArenaPhysicsValidator? ArenaPhysicsValidator => _arenaPhysicsValidator;
+
+    /// <summary>获取动态地面采样与脚本交叉验证的只读诊断快照。</summary>
+    public DynamicFloorDebugInfo GetDynamicFloorDebugInfo()
+    {
+        if (_dynamicFloorSampler is null)
+            return default;
+
+        var grid = _dynamicFloorSampler.Grid;
+        return new DynamicFloorDebugInfo(
+            Available: _dynamicFloorSampler.IsCollisionAvailable,
+            HasData: grid.HasData,
+            WalkableCells: grid.WalkableCellCount,
+            BlockedCells: grid.BlockedCellCount,
+            ReachableCells: grid.ReachableCellCount,
+            DisconnectedCells: grid.DisconnectedWalkableCellCount,
+            TopologyVersion: grid.TopologyVersion,
+            LastFrameRays: _dynamicFloorSampler.LastFrameStats.RaysIssued,
+            MismatchCount: _arenaPhysicsValidator?.MismatchCount ?? 0,
+            LastMismatchKind: _arenaPhysicsValidator?.LastMismatchKind ?? string.Empty);
+    }
 
     /// <summary>本帧是否已通过 <see cref="OnPreTargetFrame"/> 提前完成机制感知且尚未被后续消费。</summary>
     internal bool HasUnconsumedPreTargetPerception => !_preTargetConsumed;
@@ -334,6 +379,8 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         LastHasNearbyHostiles = false;
         _arenaGate.Reset();
         _allyKinematics.Reset();
+        _dynamicFloorSampler?.Reset();
+        _arenaPhysicsValidator?.Reset();
         _sink.BeginFrame(0f);
         _hazardSensor.ResetTransientEvents();
         _encounterHost.ReleaseAll();
@@ -461,7 +508,8 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         _sink.BeginFrame(nowSec);
         var hasEncounterEngine = _encounterHost.EvaluateFrame(in frame, nowSec, unchecked((long)frame.Header.RuntimeSessionId), _sink);
         var curStageId = inCombat && _arenaGate.IsBossEngaged ? _encounterHost.ActiveStageId : string.Empty;
-        if (!string.Equals(curStageId, _lastStageId, StringComparison.Ordinal))
+        var stageChanged = !string.Equals(curStageId, _lastStageId, StringComparison.Ordinal);
+        if (stageChanged)
         {
             if (!string.IsNullOrEmpty(curStageId))
                 CombatLog.TrustPhase(_lastStageId.Length == 0 ? null : _lastStageId, curStageId, trigger: "stage_change", src: nameof(MechanicsCoordinator));
@@ -530,8 +578,9 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         _lastPlayerXZ = playerXZ;
         _hasLastPlayerPos = true;
 
-        // 5. 场地边界门控与走廊滚动补丁按需预热。
-        var arena = _sink.HasArenaBounds ? _sink.ArenaBounds : ArenaBounds.CreateUnbounded();
+        // 5. 场地边界门控、动态物理地面采样与走廊滚动补丁按需预热。
+        var rawArena = _sink.HasArenaBounds ? _sink.ArenaBounds : ArenaBounds.CreateUnbounded();
+        var arena = rawArena;
         if (!_arenaGate.Allows(in arena, playerXZ))
             arena = ArenaBounds.CreateUnbounded();
         _lastArenaBounds = arena;
@@ -573,8 +622,33 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         var activeCorridorPatch = arena.IsUnbounded && corridorPatch is { HasAnchor: true }
             ? corridorPatch
             : null;
-        var domain = new WalkableDomain(arena, activeCorridorPatch);
+        _dynamicFloorSampler?.UpdateFrame(
+            in frame,
+            in arena,
+            playerPos3D,
+            nowSec,
+            _encounterHost.ActiveDutyKey,
+            curStageId,
+            didResetRun,
+            stageChanged);
+        var activeFloorGrid = _dynamicFloorSampler is { Grid.HasData: true }
+            ? _dynamicFloorSampler.Grid
+            : null;
+        var domain = new WalkableDomain(arena, activeCorridorPatch, activeFloorGrid);
         _lastDomain = domain;
+
+        if (activeFloorGrid is not null)
+        {
+            _arenaPhysicsValidator?.Observe(
+                in rawArena,
+                activeFloorGrid,
+                playerXZ,
+                nowSec,
+                inCombat,
+                _arenaGate.IsBossEngaged,
+                _encounterHost.ActiveDutyKey,
+                curStageId);
+        }
 
         // 6. 读取玩家免疫/冲刺/黑魔纹状态与队友运动学快照。
         ReadPlayerMobilityStatuses(

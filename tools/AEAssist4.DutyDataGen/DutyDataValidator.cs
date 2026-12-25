@@ -554,6 +554,7 @@ public static partial class DutyDataValidator
         };
 
         var errors = new ConcurrentQueue<string>();
+        var warnings = new ConcurrentQueue<string>();
         var compiledCount = 0;
         var cachedCount = 0;
         var safetyFailCount = 0;
@@ -650,6 +651,9 @@ public static partial class DutyDataValidator
                         if (instance.TerritoryId != manEntry.TerritoryId)
                             errors.Enqueue($"[script:{group.GroupKey}] Script TerritoryId {instance.TerritoryId} != manifest {manEntry.TerritoryId}.");
                     }
+
+                    ArenaScriptInvariantChecker.CheckRuntimeInstance(group.GroupKey, instance, errors.Enqueue, warnings.Enqueue);
+                    ArenaScriptInvariantChecker.CheckSyntaxTrees(group.GroupKey, sources, errors.Enqueue, warnings.Enqueue);
                 }
                 catch (Exception ex)
                 {
@@ -670,6 +674,10 @@ public static partial class DutyDataValidator
         var sortedErrors = errors.ToArray();
         Array.Sort(sortedErrors, StringComparer.Ordinal);
         report.Errors.AddRange(sortedErrors);
+
+        var sortedWarnings = warnings.ToArray();
+        Array.Sort(sortedWarnings, StringComparer.Ordinal);
+        report.Warnings.AddRange(sortedWarnings);
     }
 
     private static void ValidateFlowScripts(string flowScriptsDir, HashSet<string> referencedScripts, DutyDataValidationReport report)

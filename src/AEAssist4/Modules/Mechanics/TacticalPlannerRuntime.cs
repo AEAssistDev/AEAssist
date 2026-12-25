@@ -231,7 +231,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
                 if (blockedVec.LengthSquared() > 1e-4f)
                     _patchSampler.RecordBlockedDirection(playerXZ, blockedVec, nowSec);
 
-                domain = new WalkableDomain(arena, _patchSampler.Patch);
+                domain = new WalkableDomain(arena, _patchSampler.Patch, perception.Domain.FloorGrid);
                 perceptionPipeline.UpdateLastDomain(in domain);
                 _solveDispatcher.ResetTransientAndInvalidateEpoch();
                 result = _solveDispatcher.SolveFrame(
@@ -391,6 +391,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
                 objective.Choreography,
                 perception.PlayerPos3D,
                 in arena,
+                perception.Domain.FloorGrid,
                 rawHazards,
                 activeHazards,
                 mergedMeta,
@@ -523,6 +524,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
         in PhaseChoreographyEvaluation choreography,
         Vector3 playerPos3D,
         in ArenaBounds arena,
+        DynamicFloorGrid? floorGrid,
         ReadOnlySpan<HazardPrimitive> rawHazards,
         ReadOnlySpan<HazardPrimitive> resolvedHazards,
         ReadOnlySpan<HazardMetadata> hazardMeta,
@@ -677,6 +679,11 @@ public sealed class TacticalPlannerRuntime : IDisposable
         }
 
         snap.EntityCount = ec;
+        if (floorGrid is { HasData: true })
+        {
+            snap.DynamicBlockedCellCount = floorGrid.CopyBlockedCellCenters(snap.DynamicBlockedCells);
+            snap.DynamicFloorCellSizeYalms = DynamicFloorGrid.CellSizeYalms;
+        }
         _readRadarIndex = writeIdx;
         _hasRadarSnapshot = true;
     }

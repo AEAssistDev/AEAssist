@@ -246,7 +246,10 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         // no melee re-engage mobility opportunity, no forbidden arcs, no stillness window, no unresolved stochastic branch,
         // and no multi-island/affordance/state requirement.
         // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针破坏安全空转判定，避免贴墙/拐角时不断触发异步求解并抢占寻路。
+        // 动态物理地面仅在玩家明确站在已证实 Blocked 格时退出安全空转（不因 Unknown 格打断）。
         var playerWithinArena = domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(player.Position);
+        var playerOnBlockedFloor = domain.FloorGrid is { HasData: true }
+            && domain.FloorGrid.GetCellState(player.Position) == DynamicFloorCellState.Blocked;
         var needsReEngageMobility = combatValue.IsActive
             && combatValue.IsMelee
             && combatValue.HasCombatTarget
@@ -265,7 +268,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             && activeBranchMask == 0
             && forbiddenArcs.IsEmpty
             && !stillnessWindow.IsActive
-            && playerWithinArena;
+            && playerWithinArena
+            && !playerOnBlockedFloor;
 
         if (!_configuration.Mechanics.AsyncSolverEnabled || _asyncHost is null)
         {
@@ -831,11 +835,21 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         in MobilityOptionBuffer mobilityOptions)
     {
         var hasCorridorPatch = domain.CorridorPatch is { HasAnchor: true };
-        slot.ArenaSummary = new TacticalArenaSummary { Arena = arena, HasCorridorPatch = hasCorridorPatch };
+        var hasFloorGrid = domain.FloorGrid is { HasData: true };
+        slot.ArenaSummary = new TacticalArenaSummary
+        {
+            Arena = arena,
+            HasCorridorPatch = hasCorridorPatch,
+            HasFloorGrid = hasFloorGrid
+        };
         if (hasCorridorPatch)
             slot.CorridorPatch.CopyFrom(domain.CorridorPatch!);
         else
             slot.CorridorPatch.Reset();
+        if (hasFloorGrid)
+            slot.FloorGrid.CopyFrom(domain.FloorGrid!);
+        else
+            slot.FloorGrid.Reset();
 
         slot.Goal = goal;
         slot.HardConstraints = hardConstraints;

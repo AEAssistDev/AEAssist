@@ -245,6 +245,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     /// <summary>Read-only access to the encounter host diagnostics.</summary>
     public EncounterDebugInfo GetEncounterDebugInfo() => _encounterHost.GetDebugInfo();
 
+    /// <summary>获取动态物理地面采样与脚本交叉验证只读诊断快照。</summary>
+    public DynamicFloorDebugInfo GetDynamicFloorDebugInfo() => _perception.GetDynamicFloorDebugInfo();
+
     /// <summary>Read-only access to the solve dispatcher diagnostics.</summary>
     public SolveDispatchStats GetSolveStats() => _plannerRuntime.GetSolveStats();
 

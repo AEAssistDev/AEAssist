@@ -189,6 +189,12 @@ internal static class MobilityEdgePlanner
                 var dispDist = Vector2.Distance(startPos, landing);
                 if (dispDist <= 0.25f)
                     continue;
+                if (opt.TargetMode == MobilityEdgeTargetMode.AnchorReturn
+                    && !isSurvivalMandatory
+                    && !float.IsFinite(earliestThreatSec))
+                {
+                    continue;
+                }
                 if (!isSurvivalMandatory && isFixedDirectionDash && !walkViolatesHard && !walkDamagesOutput
                     && dispDist > (walkDist * 1.8f) + 2.0f)
                 {
@@ -201,6 +207,16 @@ internal static class MobilityEdgePlanner
                     out var landSec, out var dashDurSec, out var landingMinSdf))
                 {
                     continue;
+                }
+
+                // 步行已满足硬约束时，禁止位移边缘（含 AnchorReturn 魔纹步）把玩家带出必踩塔/分摊/硬约束区域。
+                if (!walkViolatesHard)
+                {
+                    var landingViolatesHard = useLayeredObjective
+                        ? !hardConstraints.IsAllSatisfiedAt(landing, player.HasActiveLeyLines, landSec)
+                        : (legacyGoal.Kind != GoalKind.None && !legacyGoal.IsSatisfiedAt(landing, player.HasActiveLeyLines));
+                    if (landingViolatesHard)
+                        continue;
                 }
 
                 var ctg = ws.ActiveFutureHazardCount > 0
@@ -503,14 +519,26 @@ internal static class MobilityEdgePlanner
             return false;
         }
 
-        // 1. 落点必须位于可行走台面内（禁止跳入空洞或死亡墙外）。
-        if (!domain.ContainsWalkable(landing, landSec))
+        // 1. 落点必须位于可行走台面内（禁止跳入空洞或死亡墙外）；纯瞬移允许越过断崖或落到孤岛实体地面。
+        var landingOk = opt.KinematicsKind == MobilityEdgeKinematics.Blink
+            ? domain.ContainsLandingFloor(landing, landSec)
+            : domain.ContainsWalkable(landing, landSec);
+        if (!landingOk)
             return false;
 
-        // 2. 落点在驻留/威胁视界内必须严格安全。
-        var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > landSec
-            ? MathF.Max(cfg.L0MinDwellSec, (earliestThreatSec - landSec) + 0.1f)
+        // 2. 落点在驻留/威胁视界内必须严格安全（AnchorReturn / 非紧急避险必须对齐 L0HorizonSafeSec，
+        //    避免玩家在魔纹外安全站位时 evalHorizon 塌缩至 1.5s 而跳入 2-6s 后结算的 Boss 机制）。
+        var minSafeHorizon = opt.TargetMode == MobilityEdgeTargetMode.AnchorReturn
+            ? MathF.Max(cfg.L0MinDwellSec, cfg.L0HorizonSafeSec)
             : MathF.Max(0.8f, cfg.L0MinDwellSec);
+        var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > landSec
+            ? MathF.Max(minSafeHorizon, (earliestThreatSec - landSec) + 0.1f)
+            : minSafeHorizon;
+        var horizonEndOk = opt.KinematicsKind == MobilityEdgeKinematics.Blink
+            ? domain.ContainsLandingFloor(landing, landSec + evalHorizon)
+            : domain.ContainsWalkable(landing, landSec + evalHorizon);
+        if (!horizonEndOk)
+            return false;
         landingMinSdf = EvaluateHorizonMinSdfLocal(ws, landing, landSec, evalHorizon, in cfg);
         if (float.IsNaN(landingMinSdf) || landingMinSdf < 0f)
             return false;
