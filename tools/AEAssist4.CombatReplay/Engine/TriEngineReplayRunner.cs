@@ -1538,7 +1538,8 @@ public sealed class TriEngineReplayRunner
                             harnessSuppressedMoveFrames++;
                         }
                     }
-                    else if (micro.LockedFacingRad is { } lockFacing)
+
+                    if (micro.LockedFacingRad is { } lockFacing)
                     {
                         playerFacing = lockFacing;
                     }
