@@ -474,12 +474,12 @@ internal sealed class DutyFlowModule : IModule
             var searchWidth = MathF.Max(160f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X);
             IslandSearchBox.Draw("##df-duty-search", _cachedSearchHint, ref _dutySearchQuery, searchWidth);
 
-            SettingSearch.Mark("dutyflow.filter_with_flow");
             ConfigCheckbox.Draw(_cachedFilterFlowLabel, ref _filterOnlyWithFlow);
+            SettingSearch.MarkLastItem("dutyflow.filter_with_flow");
             if (CanPlaceNextCheckboxOnSameLine(_cachedFilterModeLabel))
                 UiLayout.SameLine();
-            SettingSearch.Mark("dutyflow.filter_match_mode");
             ConfigCheckbox.Draw(_cachedFilterModeLabel, ref _filterMatchEntryMode);
+            SettingSearch.MarkLastItem("dutyflow.filter_match_mode");
 
             // 仅在数据源、筛选条件、搜索词或语言变更时重建缓存列表
             byte? filterExpansion = _selectedExpansionTabIndex > 0 ? (byte)(_selectedExpansionTabIndex - 1) : null;

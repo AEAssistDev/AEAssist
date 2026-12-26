@@ -86,11 +86,12 @@ internal sealed partial class RotationPanel
 
             UiLayout.SameLine(() =>
             {
-                if (ScaledButton.Draw(SettingSearch.Label("combat.reload_acr"))) // 重载指定 ACR
+                if (ScaledButton.Draw(App.Loc("combat.reload_acr"))) // 重载指定 ACR
                 {
                     _rotationManager.Reload(_reloadFolderName);
                     reloadRequested = true;
                 }
+                SettingSearch.MarkLastItem("combat.reload_acr");
             });
 
             UiLayout.SameLine(DrawReloadFolderInput);
@@ -121,14 +122,16 @@ internal sealed partial class RotationPanel
     private void DrawDiagnostics(IRotationUiSession? ui, CombatRoutineSnapshot snapshot)
     {
         var expanded = _configuration.CombatRoutine.AuthoringDiagnosticsExpanded;
-        ConfigCheckbox.Draw(SettingSearch.Label("combat.authoring_diagnostics_enabled"), expanded, value => // 显示开发诊断
+        ConfigCheckbox.Draw(App.Loc("combat.authoring_diagnostics_enabled"), expanded, value => // 显示开发诊断
         {
             expanded = value;
             _configuration.CombatRoutine.AuthoringDiagnosticsExpanded = value;
             SaveConfiguration();
         });
+        SettingSearch.MarkLastItem("combat.authoring_diagnostics_enabled");
 
-        UiLayout.SameLine(() => ConfigCheckbox.Draw(SettingSearch.Label("combat.verbose_log"), _configuration.CombatRoutine.VerboseLog, value => // 详细日志（含 Debug 级）
+        UiLayout.SameLine();
+        ConfigCheckbox.Draw(App.Loc("combat.verbose_log"), _configuration.CombatRoutine.VerboseLog, value => // 详细日志（含 Debug 级）
         {
             _configuration.CombatRoutine.VerboseLog = value;
             SaveConfiguration();
@@ -137,7 +140,8 @@ internal sealed partial class RotationPanel
             else
                 CoreLogger.ResetMinimumLevel();
             CoreLogger.Info($"ACR verbose log: {(value ? "on" : "off")}");
-        }));
+        });
+        SettingSearch.MarkLastItem("combat.verbose_log");
 
         DrawCombatLogToolsRow();
 

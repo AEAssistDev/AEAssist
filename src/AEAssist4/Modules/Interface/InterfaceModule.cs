@@ -685,21 +685,23 @@ internal sealed class InterfaceModule : IModule
         }
 
         var paneTitles = defaults.PaneTitles;
-        if (ConfigCheckbox.Draw(SettingSearch.Label("combat.hub_pane_titles"), ref paneTitles)) // 显示浮层标题
+        if (ConfigCheckbox.Draw(App.Loc("combat.hub_pane_titles"), ref paneTitles)) // 显示浮层标题
         {
             defaults.PaneTitles = paneTitles;
             _rotationUiService?.SyncCurrentOverlay();
             _configuration.Save(_pluginInterface);
         }
+        SettingSearch.MarkLastItem("combat.hub_pane_titles");
 
         UiLayout.SameLine(); // 显示浮层标题与鼠标穿透同一行
         var clickthrough = defaults.Clickthrough;
-        if (ConfigCheckbox.Draw(SettingSearch.Label("combat.overlay_clickthrough"), ref clickthrough)) // 鼠标穿透
+        if (ConfigCheckbox.Draw(App.Loc("combat.overlay_clickthrough"), ref clickthrough)) // 鼠标穿透
         {
             defaults.Clickthrough = clickthrough;
             _rotationUiService?.SyncCurrentOverlay();
             _configuration.Save(_pluginInterface);
         }
+        SettingSearch.MarkLastItem("combat.overlay_clickthrough");
         UiTooltip.ForLast(App.Loc("combat.overlay_clickthrough_hint")); // 开启后鼠标直接穿透浮层，按钮无法点击、窗格无法拖动；调整位置前请先关闭。
 
         if (ScaledButton.Draw(_overlayResetLabel))

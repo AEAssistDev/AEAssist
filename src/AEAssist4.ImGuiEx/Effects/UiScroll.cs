@@ -126,6 +126,9 @@ public static class UiScroll
 
     private static void MeasureClippedChildren(ImGuiWindowPtr window)
     {
+        if (window.IsNull)
+            return;
+
         ref var children = ref window.DC.ChildWindows;
         for (var i = 0; i < children.Size; i++)
         {

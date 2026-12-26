@@ -23,6 +23,7 @@ internal static class GlobalSearchSuite
             var input = session.Locate(SearchWin, UiWidgetRole.TextInput, idContains: "##global-search-input");
             var config = session.Configuration;
             var initialGlass = config.GlassEffect;
+            var initialTitles = config.OverlayStyle.PaneTitles;
             var initialClickthrough = config.OverlayStyle.Clickthrough;
             var style = config.CombatRoutine.MeleePositionalStyle;
             var initialDistance = style.GibbonRangeExtraDistance;
@@ -41,9 +42,12 @@ internal static class GlobalSearchSuite
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.home")).ExpectChecked(true);
 
             Jump(glass, 0, UiWidgetRole.Checkbox);
+            Jump("combat.hub_pane_titles", 1, UiWidgetRole.Checkbox);
+            session.CaptureWindow(MainWin, "08_global_search_inline.png");
             Jump(clickthrough, 1, UiWidgetRole.Checkbox);
             Jump(distance, 2, UiWidgetRole.SliderFloat);
-            if (config.GlassEffect != initialGlass || config.OverlayStyle.Clickthrough != initialClickthrough
+            if (config.GlassEffect != initialGlass || config.OverlayStyle.PaneTitles != initialTitles
+                || config.OverlayStyle.Clickthrough != initialClickthrough
                 || style.AttackRange.Enabled || style.GibbonRange.Enabled || style.GibbonRangeExtraDistance != initialDistance)
                 throw new InvalidOperationException("Search navigation modified a setting or its prerequisites");
             session.CaptureWindow(MainWin, "08_global_search_target.png");

@@ -172,10 +172,11 @@ internal sealed partial class RotationPanel
             ApplyControlState(combatRoutine, next);
 
         ImGui.SameLine(0f, 6f * ImGuiHelpers.GlobalScale);
-        var label = SettingSearch.Label("combat.proactive_attack"); // 主动攻击
+        var label = App.Loc("combat.proactive_attack"); // 主动攻击
         var enabled = combatRoutine.IsProactiveAttackEnabled;
         if (PillToggle.Draw("##proactive-attack", label, enabled, UiColors.StateRunning, PillToggle.MeasureScreen(label, height, 12f)))
             combatRoutine.IsProactiveAttackEnabled = !enabled;
+        SettingSearch.MarkLastItem("combat.proactive_attack");
         UiTooltip.ForLast(App.Loc("combat.proactive_attack_hint")); // 主动攻击仅在调度运行时生效
     }
 
@@ -223,9 +224,9 @@ internal sealed partial class RotationPanel
             var label = App.Loc("combat.launcher_hotkeys"); // 热键面板
             var size = PillToggle.MeasureScreen(label, LauncherPillHeight, LauncherPillPadding);
             PlaceButton(size.X);
-            SettingSearch.Mark("combat.launcher_hotkeys");
             if (PillToggle.Draw("##launch-hotkeys", label, hotkeysOn, accent, size))
                 ui.ApplyOverlayLayout(TogglePaneKindVisible(layout, ui.Panes, OverlayPaneKind.Hotkeys));
+            SettingSearch.MarkLastItem("combat.launcher_hotkeys");
         }
 
         if (hasControlsPane)
@@ -234,19 +235,18 @@ internal sealed partial class RotationPanel
             var label = App.Loc("combat.launcher_controls"); // 开关面板
             var size = PillToggle.MeasureScreen(label, LauncherPillHeight, LauncherPillPadding);
             PlaceButton(size.X);
-            SettingSearch.Mark("combat.launcher_controls");
             if (PillToggle.Draw("##launch-controls", label, controlsOn, accent, size))
                 ui.ApplyOverlayLayout(TogglePaneKindVisible(ui.OverlayLayout, ui.Panes, OverlayPaneKind.Controls));
+            SettingSearch.MarkLastItem("combat.launcher_controls");
         }
 
         var hubOn = ui.OverlayLayout.HubOpen;
         var hubLabel = App.Loc("combat.launcher_hub"); // ACR 总览
         var hubSize = PillToggle.MeasureScreen(hubLabel, LauncherPillHeight, LauncherPillPadding);
         PlaceButton(hubSize.X);
-        SettingSearch.Mark("combat.launcher_hub");
         if (PillToggle.Draw("##launch-hub", hubLabel, hubOn, accent, hubSize))
             ui.ApplyOverlayLayout(OverlayLayoutEdit.SetHubOpen(ui.OverlayLayout, !hubOn));
-
+        SettingSearch.MarkLastItem("combat.launcher_hub");
 
         var standalonePanels = current.Rotation.StandalonePanels;
         for (var i = 0; i < standalonePanels.Count; i++)
@@ -256,9 +256,10 @@ internal sealed partial class RotationPanel
             var panelLabel = App.Loc(panel.TitleKey); // 独立面板标题（由 ACR 声明）
             var panelSize = PillToggle.MeasureScreen(panelLabel, LauncherPillHeight, LauncherPillPadding);
             PlaceButton(panelSize.X);
-            CombatSearchItems.MarkDynamic("panel:", panel.PanelKey);
             if (PillToggle.Draw($"##launch-panel-{panel.PanelKey}", panelLabel, panelShown, accent, panelSize))
                 ui.ApplyOverlayLayout(ToggleStandalonePanelLauncher(ui.OverlayLayout, panel));
+            if (CombatSearchItems.MatchDynamic("panel:", panel.PanelKey) is { } target)
+                SettingSearch.MarkLastItem(target);
         }
 
         // 状态胶囊排在最后，右侧附带 HUD 编辑入口；「禁用 PVP」已迁入宿主执行策略规则区。
@@ -266,9 +267,9 @@ internal sealed partial class RotationPanel
         var capsuleLabel = App.Loc("combat.launcher_capsule"); // 状态胶囊
         var capsuleSize = PillToggle.MeasureScreen(capsuleLabel, LauncherPillHeight, LauncherPillPadding);
         PlaceButton(capsuleSize.X);
-        SettingSearch.Mark("combat.launcher_capsule");
         if (PillToggle.Draw("##launch-capsule", capsuleLabel, capsuleOn, accent, capsuleSize))
             ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleVisible(ui.OverlayLayout, !capsuleOn));
+        SettingSearch.MarkLastItem("combat.launcher_capsule");
 
         if (_hudEditMode is not null)
         {
@@ -570,7 +571,6 @@ internal sealed partial class RotationPanel
         if (room >= labelWidth + Math.Clamp(previewWidth, 140f * ImGuiHelpers.GlobalScale, 260f * ImGuiHelpers.GlobalScale))
             ImGui.SameLine();
         var width = (ImGui.GetContentRegionAvail().X - labelWidth) / ImGuiHelpers.GlobalScale;
-        SettingSearch.Mark("combat.select_rotation");
         UiLayout.Width(Math.Clamp(width, 80f, 260f), () =>
         {
             UiSelect.Combo(label, preview, () =>
@@ -589,6 +589,7 @@ internal sealed partial class RotationPanel
                 }
             });
         });
+        SettingSearch.MarkLastItem("combat.select_rotation");
 
         // 有手选记录但当前不是记录项：说明正在用回退循环，同时告诉玩家原选择没有被覆盖。
         if (rememberedKey is not null && !currentIsRemembered && !rememberedIsAvailable)

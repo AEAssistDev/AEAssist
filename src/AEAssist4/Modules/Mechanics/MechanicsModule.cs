@@ -280,24 +280,25 @@ internal sealed class MechanicsModule : IModule
         using (UiLayout.Indent())
         {
             var cameraUp = settings.Radar.Orientation == RadarOrientationMode.CameraUp;
-            var cameraLabel = SettingSearch.Label("mechanics.radar_camera_up"); // 镜头朝上
+            var cameraLabel = _localization.Translate("mechanics.radar_camera_up"); // 镜头朝上
             if (ConfigCheckbox.Draw(cameraLabel, ref cameraUp))
             {
                 settings.Radar.Orientation = cameraUp ? RadarOrientationMode.CameraUp : RadarOrientationMode.NorthUp;
                 _changed = true;
             }
+            SettingSearch.MarkLastItem("mechanics.radar_camera_up");
             UiTooltip.ForLast(_localization.Translate("mechanics.radar_camera_up_hint")); // 雷达随游戏镜头朝向旋转（前方朝上）；关闭时固定正北朝上。
 
             var bossRingsLabel = _localization.Translate("mechanics.radar_show_boss_hitbox_rings"); // 显示首领判定圈
             if (CanPlaceNextCheckboxOnSameLine(bossRingsLabel))
                 UiLayout.SameLine();
-            SettingSearch.Mark("mechanics.radar_show_boss_hitbox_rings");
             var showBossRings = settings.Radar.ShowBossHitboxRings;
             if (ConfigCheckbox.Draw(bossRingsLabel, ref showBossRings))
             {
                 settings.Radar.ShowBossHitboxRings = showBossRings;
                 _changed = true;
             }
+            SettingSearch.MarkLastItem("mechanics.radar_show_boss_hitbox_rings");
             UiTooltip.ForLast(_localization.Translate("mechanics.radar_show_boss_hitbox_rings_hint")); // 在 2D 战术雷达上显示首领与精英目标的判定范围圈。
         }
 
