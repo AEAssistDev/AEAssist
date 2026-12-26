@@ -488,7 +488,7 @@ internal sealed class KnuckleSandwichComponent : EncounterComponent
                 HazardCertainty.AllyOwnedDynamic,
                 _targetId,
                 M3sAid.KnuckleSandwich,
-                dangerWeight: 4f));
+                dangerWeight: 4f, actionId: M3sAid.KnuckleSandwich));
         }
     }
 }
@@ -591,8 +591,8 @@ internal sealed class LariatComponent : EncounterComponent
             origin = src.PosXZ;
 
         var primary = _isDonut
-            ? HazardSpec.Donut(origin, CircleDonutRadius, DonutOuterRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f)
-            : HazardSpec.Circle(origin, CircleDonutRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f);
+            ? HazardSpec.Donut(origin, CircleDonutRadius, DonutOuterRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId)
+            : HazardSpec.Circle(origin, CircleDonutRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId);
         sink.SubmitHazard(in primary);
 
         var halfAngle = _isPairs ? PairHalfAngleRad : SpreadHalfAngleRad;
@@ -611,14 +611,14 @@ internal sealed class LariatComponent : EncounterComponent
                 {
                     sink.SubmitHazard(HazardSpec.Cone(
                         origin, dir, ConeRange, halfAngle, _startSec, _endSec + 0.8f,
-                        HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatPair, dangerWeight: 2f));
+                        HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatPair, dangerWeight: 2f, actionId: M3sAid.BlazingLariatPair));
                 }
             }
             else
             {
                 sink.SubmitHazard(HazardSpec.Cone(
                     origin, dir, ConeRange, halfAngle, _startSec, _endSec + 0.8f,
-                    HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatSpread, dangerWeight: 2f));
+                    HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatSpread, dangerWeight: 2f, actionId: M3sAid.BlazingLariatSpread));
             }
         }
     }
@@ -749,7 +749,7 @@ internal sealed class DiveboomComponent : EncounterComponent
             else
             {
                 sink.SubmitHazard(HazardSpec.Circle(
-                    _originXZ, ProximityRadius, _startSec, _diveEndSec, id: _diveAid, dangerWeight: 3f));
+                    _originXZ, ProximityRadius, _startSec, _diveEndSec, id: _diveAid, dangerWeight: 3f, actionId: _diveAid));
             }
         }
 
@@ -783,7 +783,7 @@ internal sealed class DiveboomComponent : EncounterComponent
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
                         member.PosXZ, SpreadStackRadius, _startSec, _resolveEndSec,
-                        HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.DiveboomPair, dangerWeight: 2f));
+                        HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.DiveboomPair, dangerWeight: 2f, actionId: M3sAid.DiveboomPair));
                 }
             }
         }
@@ -796,7 +796,7 @@ internal sealed class DiveboomComponent : EncounterComponent
                     continue;
                 sink.SubmitHazard(HazardSpec.Circle(
                     member.PosXZ, SpreadStackRadius, _startSec, _resolveEndSec,
-                    HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.DiveboomSpread, dangerWeight: 2f));
+                    HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.DiveboomSpread, dangerWeight: 2f, actionId: M3sAid.DiveboomSpread));
             }
         }
     }
@@ -1074,13 +1074,13 @@ internal sealed class BarbarousBarrageLariatComboComponent : EncounterComponent
 
         ref readonly var cur = ref _rects[0];
         sink.SubmitHazard(HazardSpec.Rect(
-            cur.OriginXZ, cur.FacingRad, RectLength, RectHalfWidth, cur.StartSec, cur.EndSec, id: cur.Id, dangerWeight: 3f));
+            cur.OriginXZ, cur.FacingRad, RectLength, RectHalfWidth, cur.StartSec, cur.EndSec, id: cur.Id, dangerWeight: 3f, actionId: cur.Id));
 
         if (_count > 1)
         {
             ref readonly var next = ref _rects[1];
             sink.SubmitFutureHazard(HazardSpec.Rect(
-                next.OriginXZ, next.FacingRad, RectLength, RectHalfWidth, next.StartSec, next.EndSec, id: next.Id, dangerWeight: 3f));
+                next.OriginXZ, next.FacingRad, RectLength, RectHalfWidth, next.StartSec, next.EndSec, id: next.Id, dangerWeight: 3f, actionId: next.Id));
         }
     }
 
@@ -1313,7 +1313,7 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
         {
             sink.SubmitHazard(HazardSpec.Cone(
                 _mistOrigin, _mistFacing, MistRange, MistHalfAngleRad, _mistStartSec, _mistEndSec,
-                id: M3sAid.FusesOfFuryMurderousMist, dangerWeight: 3f));
+                id: M3sAid.FusesOfFuryMurderousMist, dangerWeight: 3f, actionId: M3sAid.FusesOfFuryMurderousMist));
         }
 
         if (_aoeCount <= 0)
@@ -1357,7 +1357,7 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
             {
                 sink.SubmitHazard(HazardSpec.Rect(
                     aoe.OriginXZ, aoe.FacingRad, RectLength, RectHalfWidth, aoe.StartSec, aoe.EndSec,
-                    id: aoe.Id, dangerWeight: 3f));
+                    id: aoe.Id, dangerWeight: 3f, actionId: aoe.Id));
             }
         }
     }
@@ -1500,12 +1500,12 @@ internal sealed class FinalFusedownComponent : EncounterComponent
         for (var i = 0; i < activeBombs; i++)
         {
             ref readonly var b = ref _bombs[i];
-            sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, BombRadius, b.StartSec, b.EndSec, id: b.Id, dangerWeight: 3f));
+            sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, BombRadius, b.StartSec, b.EndSec, id: b.Id, dangerWeight: 3f, actionId: b.Id));
         }
         for (var i = 4; i < _bombCount && i < 8; i++)
         {
             ref readonly var b = ref _bombs[i];
-            sink.SubmitFutureHazard(HazardSpec.Circle(b.PosXZ, BombRadius, b.StartSec, b.EndSec, id: b.Id, dangerWeight: 3f));
+            sink.SubmitFutureHazard(HazardSpec.Circle(b.PosXZ, BombRadius, b.StartSec, b.EndSec, id: b.Id, dangerWeight: 3f, actionId: b.Id));
         }
 
         if (_spreadWaveIndex == 1)
@@ -1529,7 +1529,7 @@ internal sealed class FinalFusedownComponent : EncounterComponent
                 continue;
             sink.SubmitHazard(HazardSpec.Circle(
                 target.PosXZ, SpreadRadius, s.StartSec, s.EndSec,
-                HazardCertainty.AllyOwnedDynamic, s.TargetId, s.Id, dangerWeight: 2f));
+                HazardCertainty.AllyOwnedDynamic, s.TargetId, s.Id, dangerWeight: 2f, actionId: s.Id));
         }
     }
 
@@ -1692,7 +1692,7 @@ internal sealed class FusefieldComponent : EncounterComponent
         if (_previewActive)
         {
             sink.SubmitHazard(HazardSpec.Circle(
-                M3sEncounterScript.ArenaCenterXZ, 5f, _previewStartSec, _previewEndSec, id: M3sAid.Fusefield, dangerWeight: 4f));
+                M3sEncounterScript.ArenaCenterXZ, 5f, _previewStartSec, _previewEndSec, id: M3sAid.Fusefield, dangerWeight: 4f, actionId: M3sAid.Fusefield));
         }
 
         if (!_voidzoneActive || _sparkCount == 0)
@@ -1734,7 +1734,7 @@ internal sealed class FusefieldComponent : EncounterComponent
             {
                 sink.SubmitHazard(HazardSpec.Circle(
                     spark.PosXZ, 2.5f, world.NowSec, world.NowSec + 2f,
-                    HazardCertainty.DeterministicStatic, s.SparkId, M3sAid.ManaExplosionKill, dangerWeight: 3f));
+                    HazardCertainty.DeterministicStatic, s.SparkId, M3sAid.ManaExplosionKill, dangerWeight: 3f, actionId: M3sAid.ManaExplosionKill));
             }
         }
     }
@@ -1876,26 +1876,52 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
 
     public override void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
+        var earliestEnd = float.PositiveInfinity;
+        var earliestKind = 0; // 1 = out, 2 = in, 3 = kb
+        if (_outActive && _outEnd < earliestEnd) { earliestEnd = _outEnd; earliestKind = 1; }
+        if (_inActive && _inEnd < earliestEnd) { earliestEnd = _inEnd; earliestKind = 2; }
+        if (_kbActive && _kbEnd < earliestEnd) { earliestEnd = _kbEnd; earliestKind = 3; }
+
         if (_outActive)
-            sink.SubmitHazard(HazardSpec.Circle(_outOrigin, 10f, _outStart, _outEnd, id: _outId, dangerWeight: 3f));
+        {
+            var spec = HazardSpec.Circle(_outOrigin, 10f, _outStart, _outEnd, id: _outId, dangerWeight: 3f, actionId: _outId);
+            if (earliestKind == 1)
+                sink.SubmitHazard(in spec);
+            else
+                sink.SubmitFutureHazard(in spec);
+        }
 
         if (_inActive)
-            sink.SubmitHazard(HazardSpec.Donut(_inOrigin, 6f, 40f, _inStart, _inEnd, id: _inId, dangerWeight: 3f));
+        {
+            var spec = HazardSpec.Donut(_inOrigin, 6f, 40f, _inStart, _inEnd, id: _inId, dangerWeight: 3f, actionId: _inId);
+            if (earliestKind == 2)
+                sink.SubmitHazard(in spec);
+            else
+                sink.SubmitFutureHazard(in spec);
+        }
 
         if (_kbActive)
         {
-            sink.SubmitHazard(HazardSpec.Circle(_kbOrigin, 8f, _kbStart, _kbEnd, id: M3sAid.BombarianSpecialAoe, dangerWeight: 3f));
-            sink.SubmitKinematicsOverride(new KinematicsSpec
+            var spec = HazardSpec.Circle(_kbOrigin, 8f, _kbStart, _kbEnd, id: M3sAid.BombarianSpecialAoe, dangerWeight: 3f, actionId: M3sAid.BombarianSpecialAoe);
+            if (earliestKind == 3)
+                sink.SubmitHazard(in spec);
+            else
+                sink.SubmitFutureHazard(in spec);
+
+            if (earliestKind == 3 || _kbEnd - world.NowSec <= 4.5f)
             {
-                Kind = KinematicsKind.Knockback,
-                OriginXZ = _kbOrigin,
-                DistanceYalms = 10f,
-                StartSec = _kbStart,
-                EndSec = _kbEnd,
-                IsRadial = true,
-                ImmuneCanNegate = true,
-                TargetPartyMask = PartyBitMask.All8
-            });
+                sink.SubmitKinematicsOverride(new KinematicsSpec
+                {
+                    Kind = KinematicsKind.Knockback,
+                    OriginXZ = _kbOrigin,
+                    DistanceYalms = 10f,
+                    StartSec = _kbStart,
+                    EndSec = _kbEnd,
+                    IsRadial = true,
+                    ImmuneCanNegate = true,
+                    TargetPartyMask = PartyBitMask.All8
+                });
+            }
         }
 
         if (!_spreadPairActive)
@@ -1929,14 +1955,14 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
                         member.PosXZ, 5f, _spreadPairStart, _spreadPairEnd,
-                        HazardCertainty.AllyOwnedDynamic, member.EntityId, aid, dangerWeight: 2f));
+                        HazardCertainty.AllyOwnedDynamic, member.EntityId, aid, dangerWeight: 2f, actionId: aid));
                 }
             }
             else if (_mechanic == MechSpread)
             {
                 sink.SubmitHazard(HazardSpec.Circle(
                     member.PosXZ, 5f, _spreadPairStart, _spreadPairEnd,
-                    HazardCertainty.AllyOwnedDynamic, member.EntityId, aid, dangerWeight: 2f));
+                    HazardCertainty.AllyOwnedDynamic, member.EntityId, aid, dangerWeight: 2f, actionId: aid));
             }
         }
     }
@@ -2078,7 +2104,7 @@ internal sealed class FuseOrFoeComponent : EncounterComponent
             var curStart = MathF.Max(world.NowSec, _spinNextSec - 0.5f);
             sink.SubmitHazard(HazardSpec.Cone(
                 _spinOrigin, _spinFacing, SpinRange, SpinHalfAngleRad, curStart, _spinNextSec,
-                id: M3sAid.InfernalSpinFirstAoe, dangerWeight: 3f));
+                id: M3sAid.InfernalSpinFirstAoe, dangerWeight: 3f, actionId: M3sAid.InfernalSpinFirstAoe));
 
             var futureSteps = _spinLeft - 1;
             if (futureSteps > 2) futureSteps = 2;
@@ -2087,7 +2113,7 @@ internal sealed class FuseOrFoeComponent : EncounterComponent
                 var hitAt = _spinNextSec + s * SpinIntervalSec;
                 sink.SubmitFutureHazard(HazardSpec.Cone(
                     _spinOrigin, _spinFacing + s * _spinStep, SpinRange, SpinHalfAngleRad,
-                    hitAt - 0.5f, hitAt, id: M3sAid.InfernalSpinRestAoe, dangerWeight: 3f));
+                    hitAt - 0.5f, hitAt, id: M3sAid.InfernalSpinRestAoe, dangerWeight: 3f, actionId: M3sAid.InfernalSpinRestAoe));
             }
         }
 
@@ -2136,8 +2162,8 @@ internal sealed class FuseOrFoeComponent : EncounterComponent
     private static HazardSpec BuildRainHazard(Vector2 center, int stage, float startSec, float endSec, uint id) =>
         stage switch
         {
-            0 => HazardSpec.Circle(center, 8f, startSec, endSec, id: id, dangerWeight: 2f),
-            1 => HazardSpec.Donut(center, 8f, 16f, startSec, endSec, id: id, dangerWeight: 2f),
-            _ => HazardSpec.Donut(center, 16f, 24f, startSec, endSec, id: id, dangerWeight: 2f)
+            0 => HazardSpec.Circle(center, 8f, startSec, endSec, id: id, dangerWeight: 2f, actionId: id),
+            1 => HazardSpec.Donut(center, 8f, 16f, startSec, endSec, id: id, dangerWeight: 2f, actionId: id),
+            _ => HazardSpec.Donut(center, 16f, 24f, startSec, endSec, id: id, dangerWeight: 2f, actionId: id)
         };
 }

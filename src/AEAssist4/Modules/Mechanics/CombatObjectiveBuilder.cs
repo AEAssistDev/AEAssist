@@ -136,6 +136,7 @@ public sealed class CombatObjectiveBuilder
     private const uint GazeConstraintIdBase = 0x475A_0000u;
     private const float BossFacingJitterThresholdRad = 0.2617994f;
     private const long BossFacingJitterSustainMs = 150L;
+    private const long CornerSwitchDwellMs = 700L;
     private const float BossRelocationSpeedThresholdYps = 2.5f;
     private const long BossSpinDoubleTurnWindowMs = 300L;
     private const long BossMotionTransientHoldMs = 250L;
@@ -187,6 +188,7 @@ public sealed class CombatObjectiveBuilder
     private float _pendingFacingRad;
     private long _pendingFacingSinceMs = long.MinValue;
     private int _preferredCornerSign;
+    private long _preferredCornerSignSinceMs = long.MinValue;
     private ulong _bossMotionTargetId;
     private Vector2 _lastBossPosXZ;
     private long _lastBossSampleMs = long.MinValue;
@@ -350,6 +352,7 @@ public sealed class CombatObjectiveBuilder
         _pendingFacingRad = 0f;
         _pendingFacingSinceMs = long.MinValue;
         _preferredCornerSign = 0;
+        _preferredCornerSignSinceMs = long.MinValue;
         _bossMotionTargetId = 0UL;
         _lastBossPosXZ = Vector2.Zero;
         _lastBossSampleMs = long.MinValue;
@@ -1009,8 +1012,32 @@ public sealed class CombatObjectiveBuilder
                 in positionalPlan,
                 _preferredCornerSign,
                 in traversalState);
-            if (feasibility.BestCornerSign != 0)
-                _preferredCornerSign = feasibility.BestCornerSign;
+            var nextCornerSign = feasibility.BestCornerSign;
+            if (nextCornerSign != 0)
+            {
+                if (_preferredCornerSign == 0)
+                {
+                    _preferredCornerSign = nextCornerSign;
+                    _preferredCornerSignSinceMs = nowMs;
+                }
+                else if (nextCornerSign != _preferredCornerSign)
+                {
+                    var heldCornerFeasible = _preferredCornerSign < 0
+                        ? feasibility.LeftCornerFeasible
+                        : feasibility.RightCornerFeasible;
+                    var nextCornerFeasible = nextCornerSign < 0
+                        ? feasibility.LeftCornerFeasible
+                        : feasibility.RightCornerFeasible;
+                    var dwellExpired = _preferredCornerSignSinceMs == long.MinValue
+                        || nowMs < _preferredCornerSignSinceMs
+                        || nowMs - _preferredCornerSignSinceMs >= CornerSwitchDwellMs;
+                    if ((!heldCornerFeasible && nextCornerFeasible) || dwellExpired)
+                    {
+                        _preferredCornerSign = nextCornerSign;
+                        _preferredCornerSignSinceMs = nowMs;
+                    }
+                }
+            }
 
             var secondaryPositional = PositionalSide.Any;
             var secondaryWeight = 0f;
@@ -2408,6 +2435,7 @@ public sealed class CombatObjectiveBuilder
             _pendingFacingRad = rawFacingRad;
             _pendingFacingSinceMs = long.MinValue;
             _preferredCornerSign = 0;
+            _preferredCornerSignSinceMs = long.MinValue;
             return rawFacingRad;
         }
 

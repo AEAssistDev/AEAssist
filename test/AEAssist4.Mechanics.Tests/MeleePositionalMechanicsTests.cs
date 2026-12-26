@@ -657,4 +657,117 @@ public sealed class MeleePositionalMechanicsTests
         Assert.True(ampleRes.SlackToDeadlineSec > 0f);
         Assert.Equal(CasterMovementRegime.PlannedInstant, ampleRes.Regime);
     }
+
+    [Fact]
+    public void FeasibilityEvaluatorCornerHysteresisHoldsPreferredCornerAndReportsFeasibility()
+    {
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var plan = MeleePositionalPlan.FromSingleSide(
+            targetObjectId: 1UL,
+            requiredSide: JobActionPositional.Rear,
+            etaMs: 1200,
+            missedPotency: 50);
+
+        // 玩家略偏右翼（-X 方向 0.30y），距右翼背面角点仅略近于左翼；双方均可安全站位时应受加强后的拐角迟滞保护维持左翼（-1）。
+        var bothFeasible = MeleePositionalFeasibilityEvaluator.Evaluate(
+            in domain,
+            ReadOnlySpan<HazardPrimitive>.Empty,
+            ReadOnlySpan<HazardPrimitive>.Empty,
+            HardConstraintBuffer.Empty,
+            bossPosXZ: Vector2.Zero,
+            bossFacingRad: 0f,
+            combinedHitboxYalms: 2.0f,
+            meleeReachYalms: 3.0f,
+            playerPosXZ: new Vector2(-0.30f, -3.5f),
+            moveSpeedYps: 6.0f,
+            nowSec: 10.0f,
+            safetyMarginYalms: 0.25f,
+            snapshotCushionSec: 0.45f,
+            bossIsOmnidirectional: false,
+            in plan,
+            preferredCornerSign: -1);
+
+        Assert.True(bothFeasible.LeftCornerFeasible);
+        Assert.True(bothFeasible.RightCornerFeasible);
+        Assert.Equal(-1, bothFeasible.BestCornerSign);
+
+        // 左翼背面角点 (+X, -Z) 被危险圆完全封锁时，即使偏好左翼也必须立即切向右翼（+1）。
+        ReadOnlySpan<HazardPrimitive> blockLeft =
+        [
+            HazardPrimitive.CreateCircle(new Vector2(2.2f, -3.0f), radiusYalms: 3.2f, startSec: 10.0f, endSec: 13.0f, id: 910u)
+        ];
+        var leftBlocked = MeleePositionalFeasibilityEvaluator.Evaluate(
+            in domain,
+            blockLeft,
+            ReadOnlySpan<HazardPrimitive>.Empty,
+            HardConstraintBuffer.Empty,
+            bossPosXZ: Vector2.Zero,
+            bossFacingRad: 0f,
+            combinedHitboxYalms: 2.0f,
+            meleeReachYalms: 3.0f,
+            playerPosXZ: new Vector2(-0.30f, -3.5f),
+            moveSpeedYps: 6.0f,
+            nowSec: 10.0f,
+            safetyMarginYalms: 0.25f,
+            snapshotCushionSec: 0.45f,
+            bossIsOmnidirectional: false,
+            in plan,
+            preferredCornerSign: -1);
+
+        Assert.False(leftBlocked.LeftCornerFeasible);
+        Assert.True(leftBlocked.RightCornerFeasible);
+        Assert.Equal(1, leftBlocked.BestCornerSign);
+    }
+
+    [Fact]
+    public void HybridAvoidanceSolver_ReversalHysteresisHoldsChosenSideUnderBossHeadingJitter()
+    {
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var cfg = SolverConfig.Default;
+
+        // 首帧站在 Boss 背面正中 180° (0, -3.5)，偏好左翼 (-1) 要求侧面，求解器选择向 +X 左翼移动。
+        var self = SolverPlayerState.Standing(new Vector2(0f, -3.5f), 6.0f);
+        var fieldLeft = CombatValueField.CreateMelee(
+            Vector2.Zero, targetHitboxRadiusYalms: 2.0f, targetFacingRad: 0f,
+            desiredPositional: PositionalSide.Flank, preferredCornerSign: -1);
+        var first = solver.Solve(ws, in domain, ReadOnlySpan<HazardPrimitive>.Empty, HardConstraintBuffer.Empty, in fieldLeft, in self, nowSec: 0f, in cfg);
+        Assert.True(first.NeedsMove);
+        Assert.True(first.TargetPoint.X > 0f);
+
+        // 次帧 Boss 朝向轻微右抖 (-6°)，且偏好仍未翻转（由宿主 700ms 驻留锁保持）时，求解器必须继续留在 +X 左翼而不反向折返。
+        var jittered = CombatValueField.CreateMelee(
+            Vector2.Zero, targetHitboxRadiusYalms: 2.0f, targetFacingRad: -0.105f,
+            desiredPositional: PositionalSide.Flank, preferredCornerSign: -1);
+        var second = solver.Solve(ws, in domain, ReadOnlySpan<HazardPrimitive>.Empty, HardConstraintBuffer.Empty, in jittered, in self, nowSec: 0.1f, in cfg);
+        Assert.True(second.TargetPoint.X > 0f,
+            $"Expected reversal hysteresis to keep target on +X left flank under -6 deg facing jitter, got {second.TargetPoint}.");
+    }
+
+    [Fact]
+    public void HybridAvoidanceSolver_CalmLegalStayBandSuppressesSubDeadbandMicroChasing()
+    {
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
+        var domain = WalkableDomain.FromArena(arena);
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var cfg = SolverConfig.Default;
+
+        // 站在 140° 背面（合法 3° 保持带内，距 144.7° 目标角点约 0.28y <= ArrivalDeadbandYalms 0.35y）不应收紧到 0.08y 反复微追。
+        var angle140 = 140f * (MathF.PI / 180f);
+        var pt140 = new Vector2(MathF.Sin(angle140) * 3.0f, MathF.Cos(angle140) * 3.0f);
+        var field = CombatValueField.CreateMelee(
+            Vector2.Zero, targetHitboxRadiusYalms: 2.0f, targetFacingRad: 0f,
+            desiredPositional: PositionalSide.Rear, preferredCornerSign: -1);
+        Assert.True(field.IsWithinLegalPositionalSector(pt140));
+        Assert.False(field.IsWithinPositionalSector(pt140));
+
+        var cfgWithDeadband = cfg with { ArrivalDeadbandYalms = 0.35f };
+        var res140 = solver.Solve(ws, in domain, ReadOnlySpan<HazardPrimitive>.Empty, HardConstraintBuffer.Empty, in field, SolverPlayerState.Standing(pt140, 6.0f), nowSec: 0f, in cfgWithDeadband);
+        Assert.False(res140.PlanNeedsMove,
+            $"Expected calm stay inside 3-deg legal band within arrival deadband, got move to {res140.TargetPoint}.");
+    }
 }

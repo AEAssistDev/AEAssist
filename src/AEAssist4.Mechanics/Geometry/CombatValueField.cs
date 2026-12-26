@@ -530,7 +530,7 @@ public readonly struct CombatValueField
                     if (candCornerSign != PreferredCornerSign)
                     {
                         var effR = MathF.Min(EffectiveMaxAttackRangeYalms, MathF.Max(2.5f, deltaCand.Length()));
-                        posCost += Math.Clamp(effR * PositionalCornerHysteresisRad, 0.45f, 1.40f);
+                        posCost += Math.Clamp(effR * PositionalCornerHysteresisRad, 0.65f, 1.65f);
                     }
                 }
             }

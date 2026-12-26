@@ -41,6 +41,12 @@ public readonly record struct MeleePositionalFeasibilityResult
     /// </summary>
     public int BestCornerSign { get; init; }
 
+    /// <summary>目标左翼（<see cref="BestCornerSign"/> = -1）±135° 拐角候选在评估时刻是否可行安全。</summary>
+    public bool LeftCornerFeasible { get; init; }
+
+    /// <summary>目标右翼（<see cref="BestCornerSign"/> = +1）±135° 拐角候选在评估时刻是否可行安全。</summary>
+    public bool RightCornerFeasible { get; init; }
+
     /// <summary>下一个实际身位落点（<see cref="HorizonPositionalEtaMs"/>）处各身位扇区安全可达掩码。</summary>
     public PositionalSectorMask SafeSectorsAtHorizonMask { get; init; }
 
@@ -131,6 +137,8 @@ public static class MeleePositionalFeasibilityEvaluator
                 HorizonRecommendedSide = JobActionPositional.None,
                 IsWallOrGeometricallyOmni = true,
                 BestCornerSign = normPreferredSign,
+                LeftCornerFeasible = true,
+                RightCornerFeasible = true,
                 HorizonNextPosStepIndex = -1,
                 TimeToReachHorizonRequiredMs = 0,
                 TimeToReachHorizonAlternateMs = -1
@@ -245,7 +253,8 @@ public static class MeleePositionalFeasibilityEvaluator
             in domain, activeHazards, futureHazards, in hardConstraints,
             bossPosXZ, bossFacingRad, radiiSlice, playerPosXZ,
             nowSec, evalCornerTargetSec, margin, cushion, in traversalState,
-            evalCornerSide, pairedOppositeSide, pairedOppositeSec, normPreferredSign);
+            evalCornerSide, pairedOppositeSide, pairedOppositeSec, normPreferredSign,
+            out var leftCornerFeasible, out var rightCornerFeasible);
 
         // 5. 归因当前锁定原因：优先报告主身位受限原因，其次挂墙判定。
         var lockReason = PositionalLockReason.None;
@@ -307,7 +316,9 @@ public static class MeleePositionalFeasibilityEvaluator
             RecommendedSide = recommendedSide,
             HorizonRecommendedSide = horizonRecommendedSide,
             IsWallOrGeometricallyOmni = isWallOrOmni,
-            BestCornerSign = bestCornerSign
+            BestCornerSign = bestCornerSign,
+            LeftCornerFeasible = leftCornerFeasible,
+            RightCornerFeasible = rightCornerFeasible
         };
     }
 
@@ -747,7 +758,9 @@ public static class MeleePositionalFeasibilityEvaluator
         byte side,
         byte pairedOppositeSide,
         float pairedOppositeSec,
-        int preferredCornerSign)
+        int preferredCornerSign,
+        out bool leftFeasible,
+        out bool rightFeasible)
     {
         var absAngle = side == JobActionPositional.Flank ? FlankCornerAngleRad : RearCornerAngleRad;
         var hasPaired = pairedOppositeSide is JobActionPositional.Rear or JobActionPositional.Flank && float.IsFinite(pairedOppositeSec);
@@ -755,11 +768,11 @@ public static class MeleePositionalFeasibilityEvaluator
         var leftScore = EvaluateCornerSideScore(
             in domain, activeHazards, futureHazards, in hardConstraints,
             bossPosXZ, bossFacingRad, radii, playerPosXZ, nowSec, targetSec, safetyMargin, snapshotCushionSec, in traversalState,
-            relAngle: +absAngle, hasPaired, pairedRelAngle: +pairedAbsAngle, pairedOppositeSec, out var leftFeasible);
+            relAngle: +absAngle, hasPaired, pairedRelAngle: +pairedAbsAngle, pairedOppositeSec, out leftFeasible);
         var rightScore = EvaluateCornerSideScore(
             in domain, activeHazards, futureHazards, in hardConstraints,
             bossPosXZ, bossFacingRad, radii, playerPosXZ, nowSec, targetSec, safetyMargin, snapshotCushionSec, in traversalState,
-            relAngle: -absAngle, hasPaired, pairedRelAngle: -pairedAbsAngle, pairedOppositeSec, out var rightFeasible);
+            relAngle: -absAngle, hasPaired, pairedRelAngle: -pairedAbsAngle, pairedOppositeSec, out rightFeasible);
 
         if (leftFeasible && !rightFeasible)
             return -1;
@@ -776,7 +789,7 @@ public static class MeleePositionalFeasibilityEvaluator
         }
 
         var refR = radii.Length > 0 ? radii[0] : 3.5f;
-        var hystMargin = Math.Clamp(refR * CombatValueField.PositionalCornerHysteresisRad, 0.45f, 1.40f);
+        var hystMargin = Math.Clamp(refR * CombatValueField.PositionalCornerHysteresisRad, 0.75f, 1.85f);
         if (preferredCornerSign < 0)
             return rightScore + hystMargin < leftScore ? 1 : -1;
         if (preferredCornerSign > 0)

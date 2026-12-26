@@ -104,6 +104,7 @@ public sealed class MechanicsCoreUpgradesTests
         var spec = new LineOfSightShelterSpec
         {
             Id = 27836u,
+            ActionId = 37836u,
             Mode = LineOfSightMode.Rect,
             OriginXZ = new Vector2(0f, -20f),
             FacingRad = 0f, // +Z direction
@@ -115,6 +116,8 @@ public sealed class MechanicsCoreUpgradesTests
             BlockersImpassable = true,
             BlockerCount = 1
         };
+        Assert.Equal(27836u, spec.Id);
+        Assert.Equal(37836u, spec.ActionId);
         var blockers = default(LineOfSightBlockerBuffer16);
         blockers[0] = new LineOfSightBlocker(new Vector2(5f, 0f), 2.5f);
         spec = spec with { Blockers = blockers };

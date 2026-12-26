@@ -392,7 +392,8 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         }
 
         _hazards[_hazardCount] = prim;
-        _hazardMeta[_hazardCount] = new HazardMetadata(MatchRegisteredActionId(spec.Id), spec.Id, _activeSource);
+        var actionId = spec.ActionId != 0u ? spec.ActionId : MatchRegisteredActionId(spec.Id);
+        _hazardMeta[_hazardCount] = new HazardMetadata(actionId, spec.Id, _activeSource);
         _hazardCount++;
     }
 

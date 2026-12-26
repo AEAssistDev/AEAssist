@@ -239,7 +239,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new AbsoluteAuthorityComponent(this));
         ActivatePersistentComponent(new KnockbackComponent(this, AidAbsoluteAuthorityKnockback, 30f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
         ActivatePersistentComponent(new StackWithCastComponent(this, AidAeroquell, 5f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-        ActivatePersistentComponent(new VoidzoneComponent(this, 5f, entityDataId: OidTwister, dropActionId: 0u));
+        ActivatePersistentComponent(new TwisterVoidzoneComponent(this));
         ActivatePersistentComponent(new TetherComponent(this, TetherMissingLink, TetherMechanicKind.Chains, distanceYalms: 25f));
         ActivatePersistentComponent(new WindOfChangeComponent(this));
         ActivatePersistentComponent(new VirtualShiftEarthComponent(this));
@@ -247,6 +247,38 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidRadicalShiftAoe, 5f));
         ActivatePersistentComponent(new DimensionalDistortionComponent(this));
         ActivatePersistentComponent(new P2MechanicsComponent(this));
+    }
+
+    private sealed class TwisterVoidzoneComponent : EncounterComponent
+    {
+        public TwisterVoidzoneComponent(EncounterModule module) : base(module) { }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            for (var i = 0; i < world.Actors.Length; i++)
+            {
+                ref readonly var a = ref world.Actors[i];
+                if (a.DataId != OidTwister || a.IsDead || a.RenderFlags != 0u || a.EventState == 7 || a.EventState == 4)
+                    continue;
+                var pos = a.PosXZ;
+                if (pos.LengthSquared() <= 4f && world.Arena.CenterXZ.LengthSquared() > 25f)
+                    continue;
+                var maxHalfX = (world.Arena.HalfWidthOrRadius > 0f ? world.Arena.HalfWidthOrRadius : ArenaHalfExtent) + 5f;
+                var maxHalfZ = (world.Arena.HalfLength > 0f ? world.Arena.HalfLength : maxHalfX) + 5f;
+                if (world.Arena.Shape != ArenaShape.Unbounded &&
+                    (MathF.Abs(pos.X - world.Arena.CenterXZ.X) > maxHalfX || MathF.Abs(pos.Y - world.Arena.CenterXZ.Y) > maxHalfZ))
+                    continue;
+                var id = OidTwister ^ unchecked((uint)a.EntityId) ^ unchecked((uint)(a.EntityId >> 32)) ^ ((uint)i << 20);
+                sink.SubmitHazard(HazardSpec.Circle(
+                    pos,
+                    5f,
+                    world.NowSec,
+                    world.NowSec + 1.0f,
+                    id: id,
+                    dangerWeight: 1.5f,
+                    actionId: OidTwister));
+            }
+        }
     }
 
     internal static bool IsOnEarthPlatform(Vector2 pos)
@@ -504,7 +536,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                         continue;
                     sink.SubmitHazard(HazardSpec.Rect(
                         BridgeCenters[i], 0f, 2f, 3f, world.NowSec, _unsafeBridgeEndSec,
-                        backLengthYalms: 2f, id: (uint)(71010 + i), dangerWeight: 4f));
+                        backLengthYalms: 2f, id: (uint)(71010 + i), dangerWeight: 4f, actionId: AidVirtualShiftIce));
                 }
             }
 
@@ -515,32 +547,32 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             if (_previewPlatform == PlatformEarth)
             {
                 // Safe: X in [88,96] and [104,112], Z in [86,102]
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(84f, 100f), 0f, 20f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71020u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(116f, 100f), 0f, 20f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71021u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 100f), 0f, 20f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71022u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 83f), 0f, 3f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 3f, id: 71023u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 111f), 0f, 9f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 9f, id: 71024u, dangerWeight: 5f));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(84f, 100f), 0f, 20f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71020u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(116f, 100f), 0f, 20f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71021u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 100f), 0f, 20f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71022u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 83f), 0f, 3f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 3f, id: 71023u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 111f), 0f, 9f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 9f, id: 71024u, dangerWeight: 5f, actionId: AidRadicalShift));
             }
             else if (_previewPlatform == PlatformIce)
             {
                 // Safe: outer strips [84..92, 80..110], [108..116, 80..110], center [98..102, 90..110] and bridges
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(82f, 100f), 0f, 20f, 2f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71030u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(118f, 100f), 0f, 20f, 2f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71031u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 115f), 0f, 5f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 5f, id: 71032u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(95f, 87f), 0f, 7f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 7f, id: 71033u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(105f, 87f), 0f, 7f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 7f, id: 71034u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 85f), 0f, 5f, 2f, world.NowSec, _previewEndSec, backLengthYalms: 5f, id: 71035u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(95f, 100f), 0f, 2f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 2f, id: 71036u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(105f, 100f), 0f, 2f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 2f, id: 71037u, dangerWeight: 5f));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(82f, 100f), 0f, 20f, 2f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71030u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(118f, 100f), 0f, 20f, 2f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71031u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 115f), 0f, 5f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 5f, id: 71032u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(95f, 87f), 0f, 7f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 7f, id: 71033u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(105f, 87f), 0f, 7f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 7f, id: 71034u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 85f), 0f, 5f, 2f, world.NowSec, _previewEndSec, backLengthYalms: 5f, id: 71035u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(95f, 100f), 0f, 2f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 2f, id: 71036u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(105f, 100f), 0f, 2f, 3f, world.NowSec, _previewEndSec, backLengthYalms: 2f, id: 71037u, dangerWeight: 5f, actionId: AidRadicalShift));
             }
             else if (_previewPlatform == PlatformWind)
             {
                 // Safe: North/South bars and central X cross within [87.5..112.5, 80..105]
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(83.75f, 100f), 0f, 20f, 3.75f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71040u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(116.25f, 100f), 0f, 20f, 3.75f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71041u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 112.5f), 0f, 7.5f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 7.5f, id: 71042u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(91.5f, 92.5f), 0f, 4.5f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 4.5f, id: 71043u, dangerWeight: 5f));
-                sink.SubmitHazard(HazardSpec.Rect(new Vector2(108.5f, 92.5f), 0f, 4.5f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 4.5f, id: 71044u, dangerWeight: 5f));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(83.75f, 100f), 0f, 20f, 3.75f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71040u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(116.25f, 100f), 0f, 20f, 3.75f, world.NowSec, _previewEndSec, backLengthYalms: 20f, id: 71041u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(100f, 112.5f), 0f, 7.5f, 20f, world.NowSec, _previewEndSec, backLengthYalms: 7.5f, id: 71042u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(91.5f, 92.5f), 0f, 4.5f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 4.5f, id: 71043u, dangerWeight: 5f, actionId: AidRadicalShift));
+                sink.SubmitHazard(HazardSpec.Rect(new Vector2(108.5f, 92.5f), 0f, 4.5f, 4f, world.NowSec, _previewEndSec, backLengthYalms: 4.5f, id: 71044u, dangerWeight: 5f, actionId: AidRadicalShift));
             }
         }
 
@@ -701,7 +733,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 var origin = _coneOriginXZ != Vector2.Zero ? _coneOriginXZ : new Vector2(100f, 80f);
                 sink.SubmitHazard(HazardSpec.Cone(
                     origin, _coneFacingRad, 100f, 35f * DegToRad,
-                    world.NowSec, _coneEndSec, id: 71100u, dangerWeight: 4f));
+                    world.NowSec, _coneEndSec, id: 71100u, dangerWeight: 4f, actionId: AidAethertitheAoeC));
             }
 
             if (_retributeActive && world.HasPrimaryBoss)
@@ -863,7 +895,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Rect(
                         src.PosXZ, facing, 60f, 2.5f, world.NowSec, _baitEnds[i],
                         certainty: dst.EntityId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                        ownerEntityId: dst.EntityId, id: (uint)(71200 + i), dangerWeight: 3f));
+                        ownerEntityId: dst.EntityId, id: (uint)(71200 + i), dangerWeight: 3f, actionId: AidDivideAndConquerBait));
                 }
             }
 
@@ -872,7 +904,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 ref readonly var a = ref _aoes[i];
                 if (!a.Active)
                     continue;
-                var h = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 60f, 2.5f, world.NowSec, a.EndSec, id: (uint)(71220 + i), dangerWeight: 4f);
+                var h = HazardSpec.Rect(a.OriginXZ, a.FacingRad, 60f, 2.5f, world.NowSec, a.EndSec, id: (uint)(71220 + i), dangerWeight: 4f, actionId: AidDivideAndConquerAoe);
                 if (i == 0)
                     sink.SubmitHazard(in h);
                 else
@@ -946,11 +978,11 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         {
             if (_count <= 0)
                 return;
-            var first = HazardSpec.Rect(_aoes[0].OriginXZ, _aoes[0].FacingRad, 60f, 15f, world.NowSec, _aoes[0].EndSec, id: 71300u, dangerWeight: 5f);
+            var first = HazardSpec.Rect(_aoes[0].OriginXZ, _aoes[0].FacingRad, 60f, 15f, world.NowSec, _aoes[0].EndSec, id: 71300u, dangerWeight: 5f, actionId: AidLegitimateForceFirstR);
             sink.SubmitHazard(in first);
             if (_count >= 2)
             {
-                var second = HazardSpec.Rect(_aoes[1].OriginXZ, _aoes[1].FacingRad, 60f, 15f, _aoes[0].EndSec, _aoes[1].EndSec, id: 71301u, dangerWeight: 4f);
+                var second = HazardSpec.Rect(_aoes[1].OriginXZ, _aoes[1].FacingRad, 60f, 15f, _aoes[0].EndSec, _aoes[1].EndSec, id: 71301u, dangerWeight: 4f, actionId: AidLegitimateForceSecondR);
                 sink.SubmitFutureHazard(in second);
             }
         }
@@ -1057,7 +1089,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 ref readonly var g = ref _groups[i];
                 sink.SubmitHazard(HazardSpec.Rect(
                     g.SourcePosXZ, g.SourceFacingRad, 100f, 6f,
-                    world.NowSec, _endSec, id: (uint)(71350 + i), dangerWeight: 5f));
+                    world.NowSec, _endSec, id: (uint)(71350 + i), dangerWeight: 5f, actionId: AidRuthlessRegalia));
 
                 if (g.LeftPartnerId == selfId || g.RightPartnerId == selfId)
                 {
@@ -1187,7 +1219,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                         sink.SubmitHazard(HazardSpec.Circle(
                             m.PosXZ, 15f, world.NowSec, _flareEnd[slot],
                             certainty: HazardCertainty.AllyOwnedDynamic, ownerEntityId: m.EntityId,
-                            id: (uint)(71400 + slot), dangerWeight: 4f));
+                            id: (uint)(71400 + slot), dangerWeight: 4f, actionId: AidAbsoluteAuthorityExpansion));
                     }
                     else
                     {
@@ -1626,7 +1658,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Circle(
                     p.PosXZ, 10f, world.NowSec, p.EndSec,
                     certainty: p.TargetId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                    ownerEntityId: p.TargetId, id: (uint)(71520 + i), dangerWeight: 4f));
+                    ownerEntityId: p.TargetId, id: (uint)(71520 + i), dangerWeight: 4f, actionId: AidGravityPillar));
             }
 
             if (_rayCount > 0 && world.HasPrimaryBoss)
@@ -1638,7 +1670,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Cone(
                         bossPos, facing, 50f, 30f * DegToRad, world.NowSec, _rayEndSec,
                         certainty: _rays[i].TargetId == world.Player.EntityId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                        ownerEntityId: _rays[i].TargetId, id: (uint)(71540 + i), dangerWeight: 4f));
+                        ownerEntityId: _rays[i].TargetId, id: (uint)(71540 + i), dangerWeight: 4f, actionId: AidGravityRay));
                 }
             }
 
@@ -1955,7 +1987,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 ref readonly var r = ref _rushes[i];
                 if (!r.Tethered)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(r.SourcePosXZ, 8f, world.NowSec, r.EndSec, id: (uint)(71600 + i), dangerWeight: 4f));
+                    sink.SubmitHazard(HazardSpec.Circle(r.SourcePosXZ, 8f, world.NowSec, r.EndSec, id: (uint)(71600 + i), dangerWeight: 4f, actionId: AidRushFirstAoe));
                 }
                 else
                 {
@@ -1963,7 +1995,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Rect(
                         r.SourcePosXZ, facing, 80f, 2f, world.NowSec, r.EndSec,
                         certainty: r.TargetId == selfId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                        ownerEntityId: r.TargetId, id: (uint)(71600 + i), dangerWeight: 4f));
+                        ownerEntityId: r.TargetId, id: (uint)(71600 + i), dangerWeight: 4f, actionId: AidRushFirstAoe));
 
                     if (r.TargetId == selfId)
                     {
@@ -1987,7 +2019,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Circle(
                     dartTarget.PosXZ, 16f, world.NowSec, _iceDartEndSec,
                     certainty: _iceDartTargetId == selfId ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                    ownerEntityId: _iceDartTargetId, id: 71620u, dangerWeight: 4f));
+                    ownerEntityId: _iceDartTargetId, id: 71620u, dangerWeight: 4f, actionId: AidIceDart));
             }
 
             if (_raisedTributeSourceId != 0UL && world.TryFindActor(_raisedTributeTargetId, out var rtTarget))
@@ -2112,16 +2144,16 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var line = ref _lines[i];
-                var h0 = HazardSpec.Circle(line.NextPosXZ, 6f, world.NowSec, line.NextSec, id: (uint)(71700 + i), dangerWeight: 4f, isTrailingWave: true);
+                var h0 = HazardSpec.Circle(line.NextPosXZ, 6f, world.NowSec, line.NextSec, id: (uint)(71700 + i), dangerWeight: 4f, isTrailingWave: true, actionId: AidDimensionalDistortionFirst);
                 sink.SubmitHazard(in h0);
                 if (line.ExplosionsLeft >= 2)
                 {
-                    var h1 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ, 6f, line.NextSec, line.NextSec + 1.1f, id: (uint)(71720 + i), dangerWeight: 3f, isTrailingWave: true);
+                    var h1 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ, 6f, line.NextSec, line.NextSec + 1.1f, id: (uint)(71720 + i), dangerWeight: 3f, isTrailingWave: true, actionId: AidDimensionalDistortionRest);
                     sink.SubmitFutureHazard(in h1);
                 }
                 if (line.ExplosionsLeft >= 3)
                 {
-                    var h2 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ * 2f, 6f, line.NextSec + 1.1f, line.NextSec + 2.2f, id: (uint)(71740 + i), dangerWeight: 2f, isTrailingWave: true);
+                    var h2 = HazardSpec.Circle(line.NextPosXZ + line.AdvanceXZ * 2f, 6f, line.NextSec + 1.1f, line.NextSec + 2.2f, id: (uint)(71740 + i), dangerWeight: 2f, isTrailingWave: true, actionId: AidDimensionalDistortionRest);
                     sink.SubmitFutureHazard(in h2);
                 }
             }

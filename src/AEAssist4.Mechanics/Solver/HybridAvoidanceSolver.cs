@@ -39,7 +39,7 @@ public sealed class HybridAvoidanceSolver
     private const float SafeTargetHysteresisMatchRadiusYalms = 0.75f;
     private const float SafeTargetHysteresisFadeRadiusYalms = 3.0f;
     private const float SafeTargetHysteresisDirBonusYalms = 0.45f;
-    private const float SafeTargetHysteresisReversalPenaltyYalms = 0.95f;
+    private const float SafeTargetHysteresisReversalPenaltyYalms = 1.25f;
     private const float SafeTargetHysteresisWindowSec = 1.5f;
 
     private static float ComputeSafeTargetHysteresisBonus(
@@ -64,13 +64,13 @@ public sealed class HybridAvoidanceSolver
         var candVec = candidate - selfPos;
         var prevLenSq = prevVec.LengthSquared();
         var candLenSq = candVec.LengthSquared();
-        if (prevLenSq > 0.25f && candLenSq > 0.25f)
+        if (prevLenSq > 0.04f && candLenSq > 0.04f)
         {
             var invNorm = 1f / MathF.Sqrt(prevLenSq * candLenSq);
             var cos = Vector2.Dot(prevVec, candVec) * invNorm;
             if (cos >= 0.35f)
                 bonus += SafeTargetHysteresisDirBonusYalms * cos;
-            else if (cos < -0.50f)
+            else if (cos < -0.40f)
                 bonus -= SafeTargetHysteresisReversalPenaltyYalms;
         }
 
@@ -1208,7 +1208,7 @@ public sealed class HybridAvoidanceSolver
                                 && combatValue.HasCombatTarget
                                 && !combatValue.IsWithinAttackRange(player.Position);
                             var needPositionalMicroStep = combatValue.ComputeEffectivePositionalWeight() > 0.5f
-                                && !(activeCount > 0 ? combatValue.IsWithinLegalPositionalSector(player.Position) : combatValue.IsWithinPositionalSector(player.Position));
+                                && !combatValue.IsWithinLegalPositionalSector(player.Position);
                             var moveThreshold = stayMinSdf < 0f
                                 ? UnsafeMoveThresholdYalms
                                 : ((outOfAttackRange || needPositionalMicroStep) ? 0.08f : config.ArrivalDeadbandYalms);
@@ -1249,7 +1249,7 @@ public sealed class HybridAvoidanceSolver
                 && combatValue.HasCombatTarget
                 && !combatValue.IsWithinAttackRange(player.Position);
             var needPositionalMicroStep = combatValue.ComputeEffectivePositionalWeight() > 0.5f
-                && !(activeCount > 0 ? combatValue.IsWithinLegalPositionalSector(player.Position) : combatValue.IsWithinPositionalSector(player.Position));
+                && !combatValue.IsWithinLegalPositionalSector(player.Position);
             var moveThreshold = stayMinSdf < 0f
                 ? UnsafeMoveThresholdYalms
                 : ((outOfAttackRange || needPositionalMicroStep) ? 0.08f : config.ArrivalDeadbandYalms);

@@ -261,19 +261,19 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                     case AidTemptingTwistBeatAoe:
                         sink.SubmitHazard(HazardSpec.Donut(
                             s.OriginXZ, 7f, 30f, s.StartSec, s.EndSec,
-                            HazardCertainty.DeterministicStatic, 0UL, s.ActionId, dangerWeight: 1f));
+                            HazardCertainty.DeterministicStatic, 0UL, s.ActionId, dangerWeight: 1f, actionId: s.ActionId));
                         break;
                     case AidHoneyBeelineAoe:
                     case AidHoneyBeelineBeatAoe:
                         sink.SubmitHazard(HazardSpec.Rect(
                             s.OriginXZ, s.FacingRad, 60f, 7f, s.StartSec, s.EndSec,
-                            backLengthYalms: 0f, HazardCertainty.DeterministicStatic, 0UL, s.ActionId, dangerWeight: 1f));
+                            backLengthYalms: 0f, HazardCertainty.DeterministicStatic, 0UL, s.ActionId, dangerWeight: 1f, actionId: s.ActionId));
                         break;
                     case AidPoisonCloudSplinter:
                     case AidSweetheartSplinter:
                         sink.SubmitHazard(HazardSpec.Circle(
                             s.OriginXZ, 8f, s.StartSec, s.EndSec,
-                            HazardCertainty.DeterministicStatic, 0UL, s.ActionId, dangerWeight: 1f));
+                            HazardCertainty.DeterministicStatic, 0UL, s.ActionId, dangerWeight: 1f, actionId: s.ActionId));
                         break;
                 }
             }
@@ -374,7 +374,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                         continue;
                     sink.SubmitHazard(HazardSpec.Circle(
                         p.PosXZ, 6f, world.NowSec, _activationSec,
-                        HazardCertainty.AllyOwnedDynamic, p.EntityId, AidSplashOfVenomAoe, dangerWeight: 0.9f));
+                        HazardCertainty.AllyOwnedDynamic, p.EntityId, AidSplashOfVenomAoe, dangerWeight: 0.9f, actionId: AidSplashOfVenomAoe));
                 }
             }
             else if (_next == PendingMechanic.Pairs)
@@ -386,7 +386,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                         continue;
                     sink.SubmitHazard(HazardSpec.Circle(
                         p.PosXZ, 6f, world.NowSec, _activationSec,
-                        HazardCertainty.AllyOwnedDynamic, p.EntityId, AidDropOfVenomAoe, dangerWeight: 0.6f));
+                        HazardCertainty.AllyOwnedDynamic, p.EntityId, AidDropOfVenomAoe, dangerWeight: 0.6f, actionId: AidDropOfVenomAoe));
                 }
             }
         }
@@ -482,20 +482,42 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 return;
 
             var firstAt = _entries[0].EndSec;
+            var matchedIdx = -1;
+            var fallbackConeIdx = -1;
             for (var i = 0; i < _count; i++)
             {
                 var e = _entries[i];
-                if (e.Shape == matchShape.Value && MathF.Abs(e.EndSec - firstAt) < 0.25f)
+                if (e.Shape != matchShape.Value)
+                    continue;
+                var dt = MathF.Abs(e.EndSec - firstAt);
+                if (dt < 0.25f && (e.Shape != StageShape.Cone || AngleClose(e.FacingRad, caster.FacingRad)))
                 {
-                    if (e.Shape != StageShape.Cone || AngleClose(e.FacingRad, caster.FacingRad))
-                    {
-                        for (var j = i + 1; j < _count; j++)
-                            _entries[j - 1] = _entries[j];
-                        _entries[--_count] = default;
-                        break;
-                    }
+                    matchedIdx = i;
+                    break;
                 }
+                if (e.Shape == StageShape.Cone && fallbackConeIdx < 0 && dt < 0.35f)
+                    fallbackConeIdx = i;
             }
+            var popIdx = matchedIdx >= 0 ? matchedIdx : fallbackConeIdx;
+            if (popIdx >= 0)
+            {
+                for (var j = popIdx + 1; j < _count; j++)
+                    _entries[j - 1] = _entries[j];
+                _entries[--_count] = default;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            var write = 0;
+            for (var i = 0; i < _count; i++)
+            {
+                if (world.NowSec <= _entries[i].EndSec + 0.5f)
+                    _entries[write++] = _entries[i];
+            }
+            for (var i = write; i < _count; i++)
+                _entries[i] = default;
+            _count = write;
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -512,16 +534,16 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 {
                     StageShape.Circle => HazardSpec.Circle(
                         ArenaCenterXZ, 7f, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f),
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId),
                     StageShape.Donut => HazardSpec.Donut(
                         ArenaCenterXZ, 7f, 30f, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f),
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId),
                     StageShape.Cross => HazardSpec.Cross(
                         ArenaCenterXZ, e.FacingRad, 30f, 7f, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f),
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId),
                     _ => HazardSpec.Cone(
                         ArenaCenterXZ, e.FacingRad, 30f, 22.5f * DegToRad, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f)
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId)
                 };
                 if (isCurrent)
                     sink.SubmitHazard(in spec);
@@ -647,7 +669,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
                         a.PosXZ, 1.5f, world.NowSec, world.NowSec + 1f,
-                        HazardCertainty.DeterministicStatic, a.EntityId, AidSweetheartTouch, dangerWeight: 0.7f));
+                        HazardCertainty.DeterministicStatic, a.EntityId, AidSweetheartTouch, dangerWeight: 0.7f, actionId: AidSweetheartTouch));
                 }
             }
         }
@@ -803,7 +825,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                         continue;
                     sink.SubmitHazard(HazardSpec.Circle(
                         p.PosXZ, 14f, world.NowSec, endSec,
-                        HazardCertainty.AllyOwnedDynamic, p.EntityId, AidHoneyBLiveBeat3BigBurst, dangerWeight: 1f));
+                        HazardCertainty.AllyOwnedDynamic, p.EntityId, AidHoneyBLiveBeat3BigBurst, dangerWeight: 1f, actionId: AidHoneyBLiveBeat3BigBurst));
                 }
             }
 
@@ -963,7 +985,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Circle(
                     target.PosXZ, 6f, world.NowSec, _endSec,
                     HazardCertainty.AllyOwnedDynamic, target.EntityId, AidHeartsick,
-                    dangerWeight: 0.6f, targetPartyMask: allowed));
+                    dangerWeight: 0.6f, targetPartyMask: allowed, actionId: AidHeartsick));
             }
         }
     }
@@ -1049,7 +1071,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 }
                 sink.SubmitHazard(HazardSpec.Rect(
                     l.OriginXZ, l.FacingRad, l.Length, l.HalfWidth, l.StartSec, l.EndSec,
-                    backLengthYalms: 0f, HazardCertainty.DeterministicStatic, 0UL, l.ActionId, dangerWeight: 1f));
+                    backLengthYalms: 0f, HazardCertainty.DeterministicStatic, 0UL, l.ActionId, dangerWeight: 1f, actionId: l.ActionId));
             }
         }
 
