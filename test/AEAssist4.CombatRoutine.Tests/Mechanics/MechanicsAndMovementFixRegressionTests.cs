@@ -625,7 +625,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
         Assert.Equal(actionId, meta[0].ActionId);
         Assert.Equal(HazardSourceKind.AutoCast, meta[0].Source);
         Assert.Equal(HazardKind.Rect, line.Kind);
-        Assert.Equal(50f, line.Param1);
+        Assert.Equal(51f, line.Param1);
         Assert.Equal(4f, line.Param2);
         Assert.InRange(25.083f, line.StartSec, line.EndSec);
         Assert.InRange(line.SignedDistance(hit), -3.30f, -3.27f);
@@ -641,7 +641,7 @@ public sealed class MechanicsAndMovementFixRegressionTests
     [InlineData(4, 0, 8, 2, true, 0)]
     [InlineData(4, 50, 0, 2, true, 0)]
     [InlineData(4, 50, 50, 2, true, 0)]
-    [InlineData(11, 50, 8, 2, true, 0)]
+    [InlineData(11, 50, 8, 2, true, 1)]
     [InlineData(2, 50, 0, 2, true, 0)]
     [InlineData(2, 35, 0, 0, false, 0)]
     public void AutoHazardSensorAdmitsOnlyMarkedOrListedNarrowLinesBeyondTheRadiusLimit(
@@ -697,15 +697,18 @@ public sealed class MechanicsAndMovementFixRegressionTests
         Assert.Equal(101UL, dest[0].OwnerEntityId);
         Assert.Equal(7001u, meta[0].ActionId);
         Assert.Equal(HazardSourceKind.AutoCast, meta[0].Source);
-        // CastType 12: bidirectional rect (forward=15, back=15, halfWidth=3)
+        // CastType 12: forward-only rect by default (forward=15, back=0, halfWidth=3)
         Assert.Equal(HazardKind.Rect, dest[1].Kind);
         Assert.Equal(15f, dest[1].Param1);
         Assert.Equal(3f, dest[1].Param2);
-        Assert.Equal(15f, dest[1].Param3);
-        // CastType 8: charge capsule from caster (0,0) to ally (12,3)
-        Assert.Equal(HazardKind.Capsule, dest[2].Kind);
+        Assert.Equal(0f, dest[1].Param3);
+        // CastType 8: charge rect from caster (0,0) to ally (12,3)
+        Assert.Equal(HazardKind.Rect, dest[2].Kind);
         Assert.Equal(Vector2.Zero, dest[2].Origin);
-        Assert.Equal(new Vector2(12f, 3f), dest[2].SecondaryPoint);
+        Assert.Equal(Vector2.Distance(Vector2.Zero, new Vector2(12f, 3f)), dest[2].Param1, precision: 4);
+        Assert.Equal(2f, dest[2].Param2);
+        Assert.Equal(0f, dest[2].Param3);
+        Assert.Equal(MathF.Atan2(12f, 3f), dest[2].FacingRadians, precision: 4);
         Assert.Equal(Ally1Id, dest[2].OwnerEntityId);
         // CastType 2 non-ground target-centered: centered on ally (12,3), NOT caster (-10,-10)
         Assert.Equal(HazardKind.Circle, dest[3].Kind);

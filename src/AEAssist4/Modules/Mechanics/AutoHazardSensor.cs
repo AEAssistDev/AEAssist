@@ -16,10 +16,11 @@ namespace AEAssist4.Mechanics;
 /// </summary>
 public sealed class AutoHazardSensor
 {
-    private const float AutoAoeMaxRadiusYalms = 44f;
+    private const float MaxAutoCircleRadiusYalms = 50f;
     private const float UnmarkedRaidwideMinRadiusYalms = 35f;
     private const float CastSettlementWindowSec = 0.35f;
-    private const float DefaultConeHalfAngleRad = MathF.PI / 4f;
+    private const float DefaultConeHalfAngleRad = MathF.PI / 2f;
+    private const float DefaultTriangleHalfAngleRad = MathF.PI / 4f;
     private const float DefaultHeadmarkerRadiusYalms = 5.0f;
     private const float DefaultHeadmarkerDurationSec = 5.0f;
     private const float DefaultTetherHalfWidthYalms = 2.0f;
@@ -643,29 +644,42 @@ public sealed class AutoHazardSensor
 
     private static bool ShouldEmitAutoGeometry(in ActionGeometryInfo geom, bool isOnlineAoe)
     {
-        if (geom.EffectRange == 0)
+        if (geom.CastType is not (2 or 3 or 4 or 5 or 7 or 8 or 10 or 11 or 12 or 13 or 14))
             return false;
 
-        // 长条和冲锋能否侧移躲开，取决于半宽。
-        if (geom.EffectRange > AutoAoeMaxRadiusYalms)
-            return geom.CastType is 4 or 8 or 12
-                && (geom.OmenId != 0 || isOnlineAoe)
-                && geom.XAxisModifier > 0
-                && geom.XAxisModifier * 0.5f <= EncounterPerceptionPipeline.UnboundedAutoRaidwideEdgeEscapeReachYalms;
+        // CastType 8（矩形至目标）在游戏 Action 表中 EffectRange 恒为 0，仅依赖 XAxisModifier 定义宽度。
+        if (geom.CastType == 8)
+            return (geom.XAxisModifier > 0 && geom.XAxisModifier * 0.5f <= EncounterPerceptionPipeline.UnboundedAutoRaidwideEdgeEscapeReachYalms)
+                || (geom.EffectRange > 0.5f && geom.EffectRange <= 44f);
 
-        if (!isOnlineAoe
-            && geom.CastType == 2
-            && geom.OmenId == 0
-            && !geom.TargetArea
-            && geom.EffectRange >= UnmarkedRaidwideMinRadiusYalms)
+        if (geom.EffectRange <= 0.5f)
+            return false;
+
+        if (geom.CastType is 2 or 5 or 7)
         {
-            return false;
+            if (geom.EffectRange >= MaxAutoCircleRadiusYalms)
+                return false;
+
+            if (!isOnlineAoe
+                && geom.CastType is 2 or 5
+                && geom.OmenId == 0
+                && !geom.HasOmenPath
+                && !geom.TargetArea
+                && geom.EffectRange >= UnmarkedRaidwideMinRadiusYalms)
+            {
+                return false;
+            }
         }
 
-        if (isOnlineAoe)
-            return true;
+        // 超长直线与十字能否侧移躲开取决于半宽，且须具备预警 Omen 或在线白名单依据。
+        if (geom.CastType is 4 or 11 or 12 && geom.EffectRange > 44f)
+        {
+            return (geom.OmenId != 0 || geom.HasOmenPath || isOnlineAoe)
+                && geom.XAxisModifier > 0
+                && geom.XAxisModifier * 0.5f <= EncounterPerceptionPipeline.UnboundedAutoRaidwideEdgeEscapeReachYalms;
+        }
 
-        return geom.CastType is 2 or 3 or 4 or 5 or 7 or 8 or 10 or 11 or 12 or 13;
+        return true;
     }
 
     private static bool TryBuildGeometryHazard(
@@ -681,63 +695,282 @@ public sealed class AutoHazardSensor
         out HazardPrimitive hazard)
     {
         hazard = default;
-        var resolvedTargetId = caster.CastTargetObjectId ?? caster.CurrentTargetObjectId ?? 0UL;
+        var hasCasterPos = caster.PositionYalms is not null;
+        var casterPosXZ = caster.PositionYalms is { } cp ? new Vector2(cp.X, cp.Z) : Vector2.Zero;
+        var hitboxRadius = caster.HitboxRadiusYalms is { } hr && float.IsFinite(hr) && hr > 0f ? hr : 0f;
+
+        var explicitCastTargetId = caster.CastTargetObjectId is { } ct && ct != 0UL ? ct : 0UL;
+        var resolvedTargetId = explicitCastTargetId != 0UL
+            ? explicitCastTargetId
+            : (caster.CurrentTargetObjectId ?? 0UL);
         var hasCastLoc = caster.CastLocation is { } castLoc && (geom.TargetArea || castLoc.LengthSquared() > 1e-4f);
-        var isTargetCenteredCircle = geom.CastType == 2 && geom.Range > 0 && !geom.TargetArea && !hasCastLoc;
+        var castLocXZ = hasCastLoc ? new Vector2(caster.CastLocation!.Value.X, caster.CastLocation.Value.Z) : Vector2.Zero;
 
-        Vector2 origin;
-        if (hasCastLoc)
-        {
-            origin = new Vector2(caster.CastLocation!.Value.X, caster.CastLocation.Value.Z);
-        }
-        else if (isTargetCenteredCircle && resolvedTargetId != 0UL
-            && TryResolveEntityPos(resolvedTargetId, playerId, entities, party, in player, out var targetOrigin))
-        {
-            origin = targetOrigin;
-        }
-        else if (caster.PositionYalms is { } pos)
-        {
-            origin = new Vector2(pos.X, pos.Z);
-        }
-        else
-        {
-            return false;
-        }
-
-        var facing = caster.CastRotation ?? caster.FacingRadians ?? 0f;
-        var certainty = DetermineCastCertainty(in caster, in geom, hasCastLoc, isTargetCenteredCircle, playerId, entities, party);
-        // 自身携带的动态圆无法通过走离自身来躲避，不作为自身避险障碍输出。
-        if (certainty == HazardCertainty.SelfOwnedDynamic)
-            return false;
-
-        var ownerEntityId = certainty == HazardCertainty.AllyOwnedDynamic && resolvedTargetId != 0UL
-            ? resolvedTargetId
-            : caster.ObjectId;
         var startSec = nowSec + MathF.Max(0f, castRemainingSec - CastSettlementWindowSec);
         var endSec = nowSec + MathF.Max(0.15f, castRemainingSec);
         var id = ComputeStableId(0x4341_0000u, actionId, caster.ObjectId);
         var range = (float)geom.EffectRange;
         var halfWidth = MathF.Max(1.0f, geom.XAxisModifier * 0.5f);
+        var facing = caster.CastRotation ?? caster.FacingRadians ?? 0f;
 
-        if (geom.CastType == 8
-            && resolvedTargetId != 0UL
-            && TryResolveEntityPos(resolvedTargetId, playerId, entities, party, in player, out var chargeEnd)
-            && Vector2.DistanceSquared(origin, chargeEnd) > 1e-4f)
+        // CastType 8：从施法者指向目标实体或落点的定向矩形（不加半圆帽、不误用 CastLocation 作起点）。
+        if (geom.CastType == 8)
         {
-            hazard = HazardPrimitive.CreateCapsule(origin, chargeEnd, halfWidth, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
-            return true;
+            if (!hasCasterPos)
+                return false;
+
+            var chargeTargetId = explicitCastTargetId != 0UL && explicitCastTargetId != caster.ObjectId
+                ? explicitCastTargetId
+                : (resolvedTargetId != 0UL && resolvedTargetId != caster.ObjectId ? resolvedTargetId : 0UL);
+
+            var chargeCertainty = chargeTargetId != 0UL && IsAllyTarget(chargeTargetId, playerId, entities, party)
+                ? HazardCertainty.AllyOwnedDynamic
+                : HazardCertainty.DeterministicStatic;
+            var chargeOwnerId = chargeCertainty == HazardCertainty.AllyOwnedDynamic ? chargeTargetId : caster.ObjectId;
+
+            Vector2 chargeEnd = default;
+            var hasChargeEnd = false;
+            if (chargeTargetId != 0UL
+                && TryResolveEntityPos(chargeTargetId, playerId, entities, party, in player, out var resolvedEnd))
+            {
+                chargeEnd = resolvedEnd;
+                hasChargeEnd = true;
+            }
+            else if (hasCastLoc)
+            {
+                chargeEnd = castLocXZ;
+                hasChargeEnd = true;
+            }
+
+            if (hasChargeEnd)
+            {
+                var delta = chargeEnd - casterPosXZ;
+                var dist = delta.Length();
+                if (dist > 0.01f)
+                {
+                    hazard = HazardPrimitive.CreateRect(
+                        casterPosXZ,
+                        MathF.Atan2(delta.X, delta.Y),
+                        dist,
+                        halfWidth,
+                        backLengthYalms: 0f,
+                        startSec,
+                        endSec,
+                        chargeCertainty,
+                        ownerEntityId: chargeOwnerId,
+                        id: id);
+                    return true;
+                }
+            }
+
+            if (range > 0.5f)
+            {
+                hazard = HazardPrimitive.CreateRect(
+                    casterPosXZ, facing, range, halfWidth, backLengthYalms: 0f,
+                    startSec, endSec, chargeCertainty, ownerEntityId: chargeOwnerId, id: id);
+                return true;
+            }
+
+            return false;
         }
 
-        hazard = geom.CastType switch
+        Vector2 origin;
+        var certainty = HazardCertainty.DeterministicStatic;
+        var ownerEntityId = caster.ObjectId;
+
+        switch (geom.CastType)
         {
-            3 or 13 => HazardPrimitive.CreateCone(origin, facing, range, DefaultConeHalfAngleRad, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id),
-            4 or 8 => HazardPrimitive.CreateRect(origin, facing, range, halfWidth, 0f, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id),
-            12 => HazardPrimitive.CreateRect(origin, facing, range, halfWidth, range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id),
-            10 => HazardPrimitive.CreateDonut(origin, MathF.Min(range * 0.45f, MathF.Max(2f, geom.XAxisModifier)), range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id),
-            11 => HazardPrimitive.CreateCross(origin, facing, range, halfWidth, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id),
-            _ => HazardPrimitive.CreateCircle(origin, range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id)
-        };
-        return true;
+            case 2:
+            {
+                // 仅当 Range > 0 且非 TargetArea 时才是以非自身目标为圆心的圆形 AoE；Range == 0 是施法者自身中心 PBAoE。
+                var isTargetCenteredCircle = !geom.TargetArea
+                    && geom.Range > 0
+                    && resolvedTargetId != 0UL
+                    && resolvedTargetId != caster.ObjectId;
+
+                if (geom.TargetArea)
+                {
+                    if (hasCastLoc)
+                        origin = castLocXZ;
+                    else if (hasCasterPos)
+                        origin = casterPosXZ;
+                    else
+                        return false;
+                }
+                else if (isTargetCenteredCircle
+                    && TryResolveEntityPos(resolvedTargetId, playerId, entities, party, in player, out var targetOrigin))
+                {
+                    if (playerId != 0UL && resolvedTargetId == playerId)
+                        return false;
+
+                    origin = targetOrigin;
+                    if (IsAllyTarget(resolvedTargetId, playerId, entities, party))
+                    {
+                        certainty = HazardCertainty.AllyOwnedDynamic;
+                        ownerEntityId = resolvedTargetId;
+                    }
+                }
+                else if (hasCastLoc)
+                {
+                    origin = castLocXZ;
+                }
+                else if (hasCasterPos)
+                {
+                    origin = casterPosXZ;
+                }
+                else
+                {
+                    return false;
+                }
+
+                hazard = HazardPrimitive.CreateCircle(origin, range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                return true;
+            }
+            case 5:
+            {
+                if (geom.TargetArea && hasCastLoc)
+                    origin = castLocXZ;
+                else if (hasCasterPos)
+                    origin = casterPosXZ;
+                else
+                    return false;
+
+                range += hitboxRadius;
+                hazard = HazardPrimitive.CreateCircle(origin, range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                return true;
+            }
+            case 7:
+            {
+                if (hasCastLoc)
+                    origin = castLocXZ;
+                else if (resolvedTargetId != 0UL
+                    && resolvedTargetId != caster.ObjectId
+                    && TryResolveEntityPos(resolvedTargetId, playerId, entities, party, in player, out var targetOrigin))
+                    origin = targetOrigin;
+                else if (hasCasterPos)
+                    origin = casterPosXZ;
+                else
+                    return false;
+
+                hazard = HazardPrimitive.CreateCircle(origin, range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                return true;
+            }
+            default:
+            {
+                // CastType 3/4/10/11/12/13/14：非定点且明确瞄准非自身目标时以施法者为原点，避免 CastLocation 偏移。
+                if (geom.TargetArea && hasCastLoc)
+                    origin = castLocXZ;
+                else if (explicitCastTargetId != 0UL && explicitCastTargetId != caster.ObjectId)
+                {
+                    if (hasCasterPos)
+                        origin = casterPosXZ;
+                    else if (hasCastLoc)
+                        origin = castLocXZ;
+                    else
+                        return false;
+                }
+                else if (hasCastLoc)
+                    origin = castLocXZ;
+                else if (hasCasterPos)
+                    origin = casterPosXZ;
+                else
+                    return false;
+
+                // 若服务端未填 CastRotation 且有明确非自身目标，按施法者指向目标方向推导朝向。
+                if (!caster.CastRotation.HasValue
+                    && explicitCastTargetId != 0UL
+                    && explicitCastTargetId != caster.ObjectId
+                    && TryResolveEntityPos(explicitCastTargetId, playerId, entities, party, in player, out var aimTargetPos))
+                {
+                    var aimDelta = aimTargetPos - origin;
+                    if (aimDelta.LengthSquared() > 1e-4f)
+                        facing = MathF.Atan2(aimDelta.X, aimDelta.Y);
+                }
+
+                // 对齐 NyaDraw ProcessShapeSpecifics：CastType 3（扇形）与 4（前向矩形）叠加施法者碰撞体半径。
+                if (geom.CastType is 3 or 4)
+                    range += hitboxRadius;
+
+                break;
+            }
+        }
+
+        switch (geom.CastType)
+        {
+            case 3 or 13:
+            {
+                var halfAngle = geom.ConeHalfAngleRad > 0f ? geom.ConeHalfAngleRad : DefaultConeHalfAngleRad;
+                if (geom.DonutInnerRatio is > 0f and < 1f)
+                {
+                    hazard = HazardPrimitive.CreateDonutSector(
+                        origin, facing, range * geom.DonutInnerRatio, range, halfAngle,
+                        startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                }
+                else if (halfAngle >= MathF.PI - 1e-3f)
+                {
+                    hazard = HazardPrimitive.CreateCircle(
+                        origin, range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                }
+                else
+                {
+                    hazard = HazardPrimitive.CreateCone(
+                        origin, facing, range, halfAngle, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                }
+                return true;
+            }
+            case 10:
+            {
+                float innerRadius;
+                if (geom.DonutInnerRatio is > 0f and < 1f)
+                    innerRadius = range * geom.DonutInnerRatio;
+                else if (geom.XAxisModifier > 0 && geom.XAxisModifier < range)
+                    innerRadius = MathF.Min(range * 0.45f, geom.XAxisModifier);
+                else
+                    innerRadius = range > 2f
+                        ? Math.Clamp(range * 0.35f, 2f, range - 1f)
+                        : MathF.Max(0.5f, range * 0.45f);
+
+                if (geom.ConeHalfAngleRad is > 0f and < MathF.PI - 1e-3f)
+                {
+                    hazard = HazardPrimitive.CreateDonutSector(
+                        origin, facing, innerRadius, range, geom.ConeHalfAngleRad,
+                        startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                }
+                else
+                {
+                    hazard = HazardPrimitive.CreateDonut(
+                        origin, innerRadius, range, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                }
+                return true;
+            }
+            case 4 or 12:
+            {
+                var backLength = geom.IsBidirectionalRect ? range : 0f;
+                hazard = HazardPrimitive.CreateRect(
+                    origin, facing, range, halfWidth, backLength,
+                    startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                return true;
+            }
+            case 11:
+            {
+                hazard = HazardPrimitive.CreateCross(
+                    origin, facing, range, halfWidth, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                return true;
+            }
+            case 14:
+            {
+                var halfAngle = geom.ConeHalfAngleRad > 0f ? geom.ConeHalfAngleRad : DefaultTriangleHalfAngleRad;
+                Span<Vector2> tri = stackalloc Vector2[3];
+                tri[0] = origin;
+                tri[1] = origin + (range * MechanicsMath.DirectionFromFacing(facing + halfAngle));
+                tri[2] = origin + (range * MechanicsMath.DirectionFromFacing(facing - halfAngle));
+                hazard = HazardPrimitive.CreatePolygon(
+                    tri, startSec, endSec, certainty, ownerEntityId: ownerEntityId, id: id);
+                return true;
+            }
+            default:
+                return false;
+        }
     }
 
     private static bool TryMaterializeEventHazard(
@@ -792,34 +1025,16 @@ public sealed class AutoHazardSensor
         return true;
     }
 
-    private static HazardCertainty DetermineCastCertainty(
-        in EntitySnapshot caster,
-        in ActionGeometryInfo geom,
-        bool hasCastLoc,
-        bool isTargetCenteredCircle,
+    private static bool IsAllyTarget(
+        ulong targetId,
         ulong playerId,
         ReadOnlySpan<EntitySnapshot> entities,
         ReadOnlySpan<PartyMemberSnapshot> party)
     {
-        // 地面定点落点 AoE 在地面固定位置结算，不随目标移动。
-        if (hasCastLoc || geom.TargetArea)
-            return HazardCertainty.DeterministicStatic;
-
-        var resolvedTargetId = caster.CastTargetObjectId ?? caster.CurrentTargetObjectId;
-        if (resolvedTargetId is not { } targetId || targetId == 0)
-            return HazardCertainty.DeterministicStatic;
-        if (targetId == caster.ObjectId)
-            return HazardCertainty.DeterministicStatic;
-        if (playerId != 0UL && targetId == playerId)
-        {
-            // 仅以自身为圆心跟随移动的点名圆才是 SelfOwnedDynamic；首领原地朝向自身的扇形/直线属于可躲避的静态判定。
-            return isTargetCenteredCircle ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.DeterministicStatic;
-        }
-        // 首领瞄准队友释放的非跟随类技能（正面扇形、直线、PBAoE、月环、十字）属于固定几何危险，绝不可误判为队友动态归属。
-        if (!isTargetCenteredCircle && geom.CastType != 8)
-            return HazardCertainty.DeterministicStatic;
+        if (targetId == 0UL || (playerId != 0UL && targetId == playerId))
+            return false;
         if (IsPartyObject(targetId, party))
-            return HazardCertainty.AllyOwnedDynamic;
+            return true;
         for (var i = 0; i < entities.Length; i++)
         {
             ref readonly var entity = ref entities[i];
@@ -828,11 +1043,11 @@ public sealed class AutoHazardSensor
                     || entity.ObjectKind == EntityObjectKind.Player
                     || entity.IsPlayerCharacter == true))
             {
-                return HazardCertainty.AllyOwnedDynamic;
+                return true;
             }
         }
 
-        return HazardCertainty.DeterministicStatic;
+        return false;
     }
 
     private static bool TryResolveEntityPos(
