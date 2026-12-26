@@ -22,6 +22,33 @@ namespace AEAssist4.CombatRoutine.Tests.DutyFlow;
 /// <summary>DutyFlow 审计缺陷、T1208 转场修复、首领回退、团灭恢复与宿主集成行为测试。</summary>
 public sealed class DutyFlowAuditFixesTests
 {
+    [Fact]
+    public void DutySupport_OnlyRecoversOnceForUnacknowledgedSubmission()
+    {
+        var retry = new MemApiDutyControl.StoryQueueRetry();
+        Assert.False(retry.TryRecover(42));
+        retry.Submitted(42);
+        retry.Observe(AEAssist4.Framework.MemApi.DutyQueueState.Idle);
+        Assert.False(retry.TryRecover(43));
+        Assert.True(retry.TryRecover(42));
+        retry.Submitted(42);
+        Assert.False(retry.TryRecover(42));
+        retry.Observe(AEAssist4.Framework.MemApi.DutyQueueState.Entering);
+        Assert.False(retry.TryRecover(42));
+        retry.Submitted(42);
+        Assert.True(retry.TryRecover(42));
+    }
+
+    [Fact]
+    public void DutySupport_AcceptedQueueDoesNotReopenOnNextRun()
+    {
+        var retry = new MemApiDutyControl.StoryQueueRetry();
+        retry.Submitted(42);
+        retry.Observe(AEAssist4.Framework.MemApi.DutyQueueState.Queued);
+        retry.Observe(AEAssist4.Framework.MemApi.DutyQueueState.Idle);
+        Assert.False(retry.TryRecover(42));
+    }
+
     private sealed class StubFlowPort : IDutyFlowPort
     {
         public List<(ulong ObjectId, uint DataId, DutyInteractableKind Kind)> InteractCalls { get; } = [];
