@@ -68,8 +68,8 @@ public sealed class DutyFlowAuditFixesTests
 
     private sealed class StubCyclePort : IDutyCyclePort
     {
-        public uint? TrialConditionId { get; init; }
-        public bool? IsTrial(uint contentFinderConditionId) => TrialConditionId == contentFinderConditionId ? true : null;
+        public HashSet<uint> LevelingDungeons { get; } = [];
+        public bool IsLevelingDungeon(uint contentFinderConditionId) => LevelingDungeons.Contains(contentFinderConditionId);
         public int ConfirmCalls { get; private set; }
         public int QueueCalls { get; private set; }
         public FlowQueueState QueueState { get; set; } = FlowQueueState.Idle;
@@ -802,10 +802,41 @@ public sealed class DutyFlowAuditFixesTests
     }
 
     [Fact]
+    public void AutoByLevelAllowsHalataliAtLevelTwenty()
+    {
+        // 日影地尚无随包流程，仅用真实副本信息和一个占位节点验证选本。
+        var dir = Directory.CreateTempSubdirectory("ae4-halatali-");
+        try
+        {
+            File.WriteAllText(Path.Combine(dir.FullName, "1245.flow.json"), """
+                {
+                  "schemaVersion": 1, "territoryId": 1245, "contentFinderConditionId": 7,
+                  "dutyKey": "d_w1d2_1245", "minLevel": 20, "supportsDutyFinder": true,
+                  "nodes": [{ "id": "start", "kind": "PullAnchor", "position": { "x": 0, "y": 1, "z": 0 } }]
+                }
+                """);
+            var catalog = new DutyFlowCatalog();
+            Assert.Equal(1, catalog.LoadFromDirectory(dir.FullName));
+            var port = new StubCyclePort();
+            var orch = new DutyCycleOrchestrator(catalog, port,
+                new PrepAndRecoveryPlanner(new StubPrepPort()), new DutyFlowEngine(new StubFlowPort()));
+            var plan = new DutyCyclePlan { EntryMode = DutyEntryMode.DutyFinder };
+            Assert.False(orch.TrySelectDutyForLevel(plan, 20, out _, out _));
+            port.LevelingDungeons.Add(7);
+            Assert.True(orch.TrySelectDutyForLevel(plan, 20, out _, out var conditionId));
+            Assert.Equal(7u, conditionId);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void AutoByLevelFiltersLevelingDutiesButKeepsPortaDecumanaAndManualSelection()
     {
         var catalog = LoadDutySubset(1042, 1047, 1048, 1062, 1367, 1144, 822, 884, 1193, 1195);
-        var orch = new DutyCycleOrchestrator(catalog, new StubCyclePort { TrialConditionId = 832 },
+        var orch = new DutyCycleOrchestrator(catalog, new StubCyclePort { LevelingDungeons = { 11, 235, 241, 659, 824 } },
             new PrepAndRecoveryPlanner(new StubPrepPort()), new DutyFlowEngine(new StubFlowPort()));
         var plan = new DutyCyclePlan { EntryMode = DutyEntryMode.DutySupport };
         uint Select(byte level)
@@ -822,7 +853,8 @@ public sealed class DutyFlowAuditFixesTests
         // 等级段指定艳翼蛇鸟歼灭战时，自动模式仍回退到同级沃刻佐莫山。
         plan.LevelBandRules.Add(new DutyLevelBandRule { MinLevel = 93, MaxLevel = 100, TerritoryId = 1195 });
         Assert.Equal(1193u, Select(93));
-        Assert.False(orch.TrySelectDutyForLevel(plan, 100, out _, out _));
+        Assert.False(orch.TrySelectDutyForLevel(plan, 100, 0, null, out _, out _, out var detail));
+        Assert.NotEmpty(detail);
         plan.SelectionMode = DutySelectionMode.SpecificDuty;
         plan.TargetTerritoryId = 1195;
         Assert.Equal(1195u, Select(100));
@@ -868,7 +900,7 @@ public sealed class DutyFlowAuditFixesTests
     public void AutoByLevelSkipsDutiesAbovePlayerItemLevel()
     {
         var catalog = LoadDutySubset(978, 1208);
-        var orch = new DutyCycleOrchestrator(catalog, new StubCyclePort(),
+        var orch = new DutyCycleOrchestrator(catalog, new StubCyclePort { LevelingDungeons = { 786, 825 } },
             new PrepAndRecoveryPlanner(new StubPrepPort()), new DutyFlowEngine(new StubFlowPort()));
         var plan = new DutyCyclePlan { EntryMode = DutyEntryMode.DutySupport };
         // ContentFinderCondition.ItemLevelRequired：寻因星晶镜 520，创生设施 650。
@@ -903,7 +935,7 @@ public sealed class DutyFlowAuditFixesTests
             var catalog = new DutyFlowCatalog();
             Assert.Equal(2, catalog.LoadFromDirectory(tempDir));
 
-            var cyclePort = new StubCyclePort { QueueState = FlowQueueState.ConfirmOpen };
+            var cyclePort = new StubCyclePort { QueueState = FlowQueueState.ConfirmOpen, LevelingDungeons = { 90001, 100001 } };
             var prepPlanner = new PrepAndRecoveryPlanner(new StubPrepPort { Durability = new DutyDurabilitySnapshot(12, 100, 0, false) });
             var orch = new DutyCycleOrchestrator(catalog, cyclePort, prepPlanner, new DutyFlowEngine(new StubFlowPort()));
 

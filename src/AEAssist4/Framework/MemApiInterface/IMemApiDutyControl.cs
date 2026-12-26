@@ -116,8 +116,8 @@ public interface IMemApiDutyControl
     /// <summary>读取副本需求装等（<c>ContentFinderCondition.ItemLevelRequired</c>）；无需求或不可读时返回 0。</summary>
     int GetDutyItemLevelRequired(uint contentFinderConditionId) => 0;
 
-    /// <summary>查询是否为讨伐歼灭战，副本类型不可读时返回 null。</summary>
-    bool? IsTrial(uint contentFinderConditionId) => null;
+    /// <summary>查询是否为练级随机中的迷宫，数据不可读时返回 false。</summary>
+    bool IsLevelingDungeon(uint contentFinderConditionId) => false;
 
     /// <summary>尝试执行自身修理已装备物品；不可用或修理失败返回 false。</summary>
     bool TrySelfRepairEquipped();

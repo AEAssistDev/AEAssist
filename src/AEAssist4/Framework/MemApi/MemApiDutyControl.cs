@@ -575,14 +575,14 @@ internal sealed unsafe class MemApiDutyControl(
     }
 
     /// <inheritdoc />
-    public bool? IsTrial(uint contentFinderConditionId)
+    public bool IsLevelingDungeon(uint contentFinderConditionId)
     {
-        const uint trialContentType = 4;
-        if (dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>() is { } sheet
-            && sheet.TryGetRow(contentFinderConditionId, out var row) && row.ContentType.IsValid)
-            return row.ContentType.RowId == trialContentType;
-
-        return null;
+        // 练级随机也包含低等级讨伐战，需同时确认副本类型为迷宫。
+        const uint dungeonContentType = 2;
+        return contentFinderConditionId != 0
+            && dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>() is { } sheet
+            && sheet.TryGetRow(contentFinderConditionId, out var row)
+            && row.LevelingRoulette && row.ContentType.RowId == dungeonContentType && row.ContentType.IsValid;
     }
 
     public int ReadAverageItemLevel()

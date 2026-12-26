@@ -246,8 +246,8 @@ public enum DutyCycleState : byte
 /// <summary>进退本外层循环宿主端口契约。</summary>
 public interface IDutyCyclePort
 {
-    /// <summary>查询是否为讨伐歼灭战，离线或数据不可用时返回 null。</summary>
-    bool? IsTrial(uint contentFinderConditionId) => null;
+    /// <summary>仅当确认是练级随机中的迷宫时返回 true。</summary>
+    bool IsLevelingDungeon(uint contentFinderConditionId) => false;
 
     /// <summary>打开指定入口模式的副本面板。</summary>
     DutyFlowPortResult OpenDutyPanel(DutyEntryMode entryMode);
@@ -664,6 +664,7 @@ public sealed class DutyCycleOrchestrator
         {
             document = null!;
             conditionId = 0u;
+            errorDetail = $"Automatic leveling stops at the level cap (player level {playerLevel}).";
             return false;
         }
 
@@ -1358,11 +1359,7 @@ public sealed class DutyCycleOrchestrator
         // 究极神兵破坏作战是练级保留的 50 级四人讨伐战。
         if (doc.TerritoryId == 1048u && conditionId == 830u)
             return true;
-        if (doc.MinLevel % 10 == 0 || doc.MinLevel is >= 50 and < 67)
-            return false;
-
-        // 游戏数据不可读时，随包讨伐战仍可通过生成器的 t_ 前缀识别。
-        return !(_port.IsTrial(conditionId) ?? doc.DutyKey.StartsWith("t_", StringComparison.OrdinalIgnoreCase));
+        return doc.MinLevel is not (>= 50 and < 67) && _port.IsLevelingDungeon(conditionId);
     }
 
     private static bool SupportsEntryMode(DutyFlowDocument doc, DutyEntryMode mode) => mode switch

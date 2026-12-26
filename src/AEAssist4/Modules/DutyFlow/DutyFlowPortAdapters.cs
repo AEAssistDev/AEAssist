@@ -330,7 +330,7 @@ internal sealed class HostDutyCyclePort : IDutyCyclePort
     }
 
     /// <inheritdoc />
-    public bool? IsTrial(uint contentFinderConditionId) => _dutyControl.IsTrial(contentFinderConditionId);
+    public bool IsLevelingDungeon(uint contentFinderConditionId) => _dutyControl.IsLevelingDungeon(contentFinderConditionId);
 
     /// <inheritdoc />
     public DutyFlowPortResult QueueDuty(
