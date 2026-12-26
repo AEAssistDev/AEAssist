@@ -400,6 +400,8 @@ public sealed class AstrologianCombatRunTests
         var placed = place(frame, emptyCtx);
         Assert.Equal("earthly-star", placed.Intent.ActionKey.Value);
         Assert.Equal(ActionTarget.ForLocation(new Vector3(8, 0, 0)), placed.Intent.Target);
+        var invincible = frame with { Entities = new[] { frame.Entities.Span[0] with { IsInvincible = true } } };
+        Assert.Equal(placed.Intent.Target, place(invincible, emptyCtx).Intent.Target);
         var linked = new NamedCommandContext(0, default,
             new Dictionary<string, SettingValue> { ["divination_star"] = SettingValue.FromBool(true) });
         Assert.Equal(NamedCommandResult.Rejected, place(frame, linked));

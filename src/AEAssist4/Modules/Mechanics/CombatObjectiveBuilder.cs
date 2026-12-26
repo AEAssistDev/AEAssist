@@ -491,7 +491,7 @@ public sealed class CombatObjectiveBuilder
             && IsPointInsideDirectionalArc(playerXZ, parrySourceXZ, parryCenterAngleRad, parryHalfAngleRad);
 
         // 4. 基于当帧已确认目标构造连续战斗输出价值场（复用 MeleePositionalSnapshotChannel 与真北可用度）。
-        var hasValidTarget = FrameQuery.HasAttackableTarget(in frame);
+        var hasValidTarget = FrameQuery.HasAttackableTarget(in frame, includeInvincible: true);
         var hasAttackableHostile = hasValidTarget || HasAnyAttackableHostile(entities);
         var currentlyUntargetable = inCombat && !hasAttackableHostile;
         var targetabilityFlags = TargetabilityFlags.None;
@@ -973,7 +973,8 @@ public sealed class CombatObjectiveBuilder
             && effectiveCombatValue.IsActive
             && effectiveCombatValue.IsMelee
             && frame.CurrentTarget.ObjectId is > 0UL and var posTargetId
-            && FrameQuery.TryFindEntity(in frame, posTargetId, out var posTarget))
+            && FrameQuery.TryFindEntity(in frame, posTargetId, out var posTarget)
+            && !posTarget.IsInvincible)
         {
             var rawTargetFacing = posTarget.FacingRadians is { } tf && float.IsFinite(tf) ? tf : 0f;
             var bossMotionTransient = UpdateBossMotionTransient(
@@ -2243,7 +2244,7 @@ public sealed class CombatObjectiveBuilder
                 {
                     desiredSide = PositionalSide.Rear;
                 }
-                else if (!isOmni)
+                else if (!isOmni && !target.IsInvincible)
                 {
                     var posByte = ResolveDesiredPositionalByte(in frame, targetId, positionalChannel, out var hasTrueNorthBuff);
                     desiredSide = posByte switch

@@ -73,7 +73,7 @@ internal static class AstrologianCommands
 
         if (!ActionReadyQuery.IsOffCooldownForCommand(frame, EarthlyStar)
             || FrameQuery.Action(frame, EarthlyStar.Key)?.ResolvedId != EarthlyStar.CanonicalId
-            || AstrologianStar.TargetPosition(frame, waitOnTrash) is not { } pos)
+            || AstrologianStar.TargetPosition(frame, waitOnTrash, forHealing: true) is not { } pos)
             return NamedCommandResult.Rejected;
 
         return NamedCommandResult.Execute(IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(pos)).Intent with { AllowIdleOgcd = true });

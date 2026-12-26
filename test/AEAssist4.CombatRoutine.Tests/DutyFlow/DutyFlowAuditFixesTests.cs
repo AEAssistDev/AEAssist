@@ -1314,7 +1314,7 @@ public sealed class DutyFlowAuditFixesTests
         Assert.NotNull(flowsDir);
 
         var files = Directory.GetFiles(flowsDir!, "*.flow.json");
-        Assert.Equal(49, files.Length);
+        Assert.Equal(76, files.Length);
 
         var docs = new Dictionary<uint, DutyFlowDocument>();
         var populatedBossCount = 0;
@@ -1335,8 +1335,8 @@ public sealed class DutyFlowAuditFixesTests
             }
         }
 
-        // 131 BossArenas total: 128 populated (only 1039 b1/b2 & 1200 multi-phase remain 0).
-        Assert.True(populatedBossCount >= 128, $"Expected >=128 populated BossArena primaryBossDataIds, got {populatedBossCount}.");
+        // 214 BossArenas total across all 76 DawnContent flows: 211 populated (only 1039 b1/b2 & 1200 multi-phase remain 0).
+        Assert.True(populatedBossCount >= 211, $"Expected >=211 populated BossArena primaryBossDataIds, got {populatedBossCount}.");
 
         // 关键回归点核验：T1208 全部 3 个 Boss 与高差修复、T884 3 Boss 重建、T1038 升降梯与 2001531、T1167 3 段梯子、T1292 路线1->2传送。
         var d1208 = docs[1208u];

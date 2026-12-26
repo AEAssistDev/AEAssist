@@ -37,8 +37,15 @@ public sealed class M02nhoneyblovelyEncounterScript : EcsEncounterModule
         b.SimpleAoe(39739u, HazardShape.Rect, 60f, 7f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(39738u, HazardShape.Donut, 30f, 7f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(39740u, HazardShape.Donut, 30f, 7f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        // Splinter poison cloud puddle spawn visual and 8y circle resolve
+        b.Action(37229u, 100, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation);
+        b.SimpleAoe(37230u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        // Heart stack statuses restricting Fracture tower soaks
+        b.Status(3918u, 200);
+        b.Status(3919u, 201);
         b.CombatHint(CombatHintKind.Raidwide, actionId: 37243u, statusId: 0u, severity: 3, hintCode: "raidwide");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 37234u, statusId: 0u, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: 39550u, statusId: 0u, severity: 3, hintCode: "raidwide");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 37220u, statusId: 0u, severity: 3, hintCode: "raidwide");
     }
 
@@ -56,5 +63,6 @@ public sealed class M02nhoneyblovelyEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new StackWithCastComponent(this, 39821u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, 37242u, 6f));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 40f, 0.262f, actionId: 37224u, iconId: 230u, tetherId: 0u, isTankBuster: false));
+        ActivatePersistentComponent(new VoidzoneComponent(this, 1f, entityDataId: 0x422Cu, dropActionId: 37244u));
     }
 }

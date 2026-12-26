@@ -61,6 +61,38 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             // Source: Dawntrail/Alliance/A21FaithboundKirin/A21FaithboundKirin.cs
             b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(-850f, 780f), 29.5f));
             b.Oid(0x493Cu, 10, isBoss: true);
+            b.SimpleAoe(44416u, HazardShape.Rect, 60f, 9f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44417u, HazardShape.Rect, 60f, 9f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44418u, HazardShape.Rect, 60f, 9f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44419u, HazardShape.Cone, 60f, 0.785f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44424u, HazardShape.Donut, 60f, 12f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44337u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+            b.SimpleAoe(44434u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44450u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44445u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44461u, HazardShape.Circle, 14f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44439u, HazardShape.Donut, 30f, 14f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44455u, HazardShape.Donut, 30f, 14f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44435u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44436u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44451u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44452u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44446u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44447u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44462u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44463u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44438u, HazardShape.Rect, 60f, 5f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44449u, HazardShape.Rect, 60f, 5f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44454u, HazardShape.Rect, 60f, 5f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44464u, HazardShape.Rect, 60f, 5f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44441u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44442u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44457u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44458u, HazardShape.Circle, 30f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44443u, HazardShape.Rect, 60f, 16f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44444u, HazardShape.Rect, 60f, 16f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44459u, HazardShape.Rect, 60f, 16f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44460u, HazardShape.Rect, 60f, 16f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(44421u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44422u, HazardShape.Circle, 9f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44794u, HazardShape.Circle, 15f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
@@ -74,7 +106,11 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             b.SimpleAoe(45045u, HazardShape.Cone, 30f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.CombatHint(CombatHintKind.Raidwide, actionId: 44490u, statusId: 0u, severity: 3, hintCode: "raidwide");
             b.CombatHint(CombatHintKind.Raidwide, actionId: 44420u, statusId: 0u, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 44480u, statusId: 0u, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 44477u, statusId: 0u, severity: 5, hintCode: "enrage");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 44478u, statusId: 0u, severity: 5, hintCode: "enrage");
             b.CombatHint(CombatHintKind.TankBuster, actionId: 44491u, statusId: 0u, severity: 4, hintCode: "tankbuster");
+            b.CombatHint(CombatHintKind.TankBuster, actionId: 44479u, statusId: 0u, severity: 4, hintCode: "tankbuster");
         }
 
         protected override void OnInitializeComponents()
@@ -127,6 +163,15 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             // Source: Dawntrail/Alliance/A22UltimaOmega/A22UltimaOmega.cs
             b.BaseArena(ArenaBoundsSpec.Rect(new Vector2(800f, 800f), 20f, 23.5f, 0f));
             b.Oid(0x4919u, 10, isBoss: true);
+            b.SimpleAoe(44338u, HazardShape.Rect, 40f, 8f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44298u, HazardShape.Rect, 40f, 8f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44299u, HazardShape.Rect, 40f, 8f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44300u, HazardShape.Rect, 48f, 10f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44301u, HazardShape.Rect, 48f, 10f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44312u, HazardShape.Rect, 48f, 5f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44329u, HazardShape.Cone, 50f, 1.571f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44330u, HazardShape.Cone, 50f, 1.571f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(45174u, HazardShape.Rect, 12f, 10f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(44324u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44303u, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44335u, HazardShape.Circle, 25f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
@@ -169,6 +214,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             // Source: Dawntrail/Alliance/A20Trash/A20Kraken.cs
             b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(-846.53f, -851.815f), 28.04f));
             b.Oid(0x4885u, 10, isBoss: true);
+            b.SimpleAoe(43792u, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(43567u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(43568u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(43562u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
@@ -206,6 +252,8 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             // Source: Dawntrail/Alliance/A23Kam'lanaut/A23Kam'lanaut.cs
             b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f));
             b.Oid(0x48F8u, 10, isBoss: true);
+            b.SimpleAoe(44204u, HazardShape.Rect, 40f, 2.5f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(45065u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(44209u, HazardShape.Cone, 80f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44205u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44206u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
@@ -241,6 +289,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             b.CombatHint(CombatHintKind.Raidwide, actionId: 44221u, statusId: 0u, severity: 3, hintCode: "raidwide");
             b.CombatHint(CombatHintKind.Raidwide, actionId: 44211u, statusId: 0u, severity: 3, hintCode: "raidwide");
             b.CombatHint(CombatHintKind.Raidwide, actionId: 44212u, statusId: 0u, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 44213u, statusId: 0u, severity: 3, hintCode: "raidwide");
         }
 
         protected override void OnInitializeComponents()
@@ -274,6 +323,12 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             // Source: Dawntrail/Alliance/A24Eald'narche/A24Eald'narche.cs
             b.BaseArena(ArenaBoundsSpec.Rect(new Vector2(800f, -800f), 24f, 24f));
             b.Oid(0x460Fu, 10, isBoss: true);
+            b.SimpleAoe(44372u, HazardShape.Rect, 4f, 12f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44373u, HazardShape.Rect, 4f, 12f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44375u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44376u, HazardShape.Rect, 70f, 35f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44406u, HazardShape.Rect, 16f, 8f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(44408u, HazardShape.Rect, 16f, 8f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(44385u, HazardShape.Rect, 70f, 3f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44341u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(44384u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
@@ -291,6 +346,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             b.CombatHint(CombatHintKind.Cleanse, actionId: 0u, statusId: 3463u, severity: 4, hintCode: "cleanse");
             b.CombatHint(CombatHintKind.Cleanse, actionId: 0u, statusId: 3466u, severity: 4, hintCode: "cleanse");
             b.CombatHint(CombatHintKind.Raidwide, actionId: 44397u, statusId: 0u, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 44399u, statusId: 0u, severity: 3, hintCode: "raidwide");
         }
 
         protected override void OnInitializeComponents()
@@ -308,6 +364,7 @@ public sealed class A20detectorEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SpreadFromIconComponent(this, 466u, 6f, durationSec: 5.1f, clearActionId: 44381u));
             ActivatePersistentComponent(new SpreadFromCastComponent(this, 44400u, 5f));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 44370u, iconId: 0u, tetherId: 0u, isTankBuster: true));
+            ActivatePersistentComponent(new ConcentricAoeComponent(this, [44391u, 44392u, 44393u, 44394u], [0f, 8f, 16f, 24f], [8f, 16f, 24f, 36f], intervalSec: 2f));
         }
     }
 }

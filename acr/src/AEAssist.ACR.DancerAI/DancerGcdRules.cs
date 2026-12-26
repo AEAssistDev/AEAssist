@@ -162,12 +162,12 @@ internal static class DancerGcdRules
             ? SelfGcd(StandardStep)
             : ResolverResult.NoDecision;
 
-    // 零堆分配扫描：只要场上还有 25 米内可选中存活敌对目标，就视为仍可输出，不得抢起标准舞步。
     private static bool HasAttackableHostileInRange(in DancerGcdContext ctx)
     {
         foreach (ref readonly var entity in ctx.Frame.Entities.Span)
         {
             if (entity.IsHostile == true
+                && !entity.IsInvincible
                 && entity.IsDead != true
                 && entity.IsTargetable != false
                 && FrameQuery.HitboxDistanceYalms(ctx.Frame.Player, entity) is not > AttackRange)

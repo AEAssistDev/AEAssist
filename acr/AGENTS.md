@@ -29,6 +29,8 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 
 ## 统一代码范式
 
+输出使用 `TargetQuery.TryAttackTarget`，需要敌方目标的治疗、减伤等功能使用 `TryHostileTarget`。仅当自动动作的效果不依赖伤害时（如挑衅、治疗用途的魂灵风息），才可设置 `ActionIntent.AllowInvincibleTarget`。
+
 全仓 23 个生产 ACR 包（以及外部模板 `templates/ExternalAcr/StarterAcr/`）统一采用分层模态路由范式（`<Job>Context.cs` / `<Job>GcdRules.cs` / `<Job>OgcdRules.cs` / `<Job>Policy.cs` / 可选 `<Job>Tracker.cs` + `<Job>PackageEntry.cs`，`BardAI` 兼容保留 `Core/`、`Rules/` 子目录命名）：规则层使用 `PriorityPhase<TContext>` 与 `PriorityChain.EvaluatePhases` 组合分层模态路由，以 `static` 无捕获委托编写规则并以 `"<job>.<lane>.<rule>"` 写入 `AcrDebugMonitor<TMetrics>`（内置 `DecisionTraceRing`）；帧上下文采用轻量帧核加按需 `readonly ref struct` 延迟求值，跨帧状态隔离在纯标量追踪器 `<Job>Tracker`（观测与纯函数前瞻分离）；同帧高频查询与 GCD 前瞻分别复用 `FrameSliceMemo` 与 `GcdForecastMemo`（`GcdEvalMode`），公共逻辑优先组合 `AEAssist4.ACR.Common` 原语（`SelfBurstCadenceTracker`、`BurstWindowSnapshot`、`TankDungeonEnmity`、`HealerPartySnapshot`、`MeleePositionalQuery`、`AoeTargetingHelper`、`AcrResolverRouter`、`AcrCommonCommands`、`AcrStandardUiBuilder`）。
 
 ## 引用与输出约定

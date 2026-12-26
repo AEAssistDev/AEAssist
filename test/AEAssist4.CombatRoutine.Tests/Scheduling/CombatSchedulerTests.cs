@@ -67,6 +67,58 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(ActionAttemptState.Confirmed, scheduler.Attempts[0].State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvincibilityBlocksRotationAttacksButAllowsUtilityOnTheSameTarget(bool dungeonTrash)
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.Entities[0] = harness.Entities[0] with { IsHostile = true, IsInvincible = true };
+        var scheduler = new CombatScheduler();
+        var host = new HarnessExecutionHost();
+        var intent = Intent(10) with { Target = ActionTarget.ForObjectId(7), DungeonTrash = dungeonTrash };
+        using var rotation = new TestRotation(intent);
+
+        var blocked = harness.Execute(scheduler, host, rotation, harness.OpenState() with { ActorId = 1 });
+        Assert.Equal(ContractErrorCode.TargetUnavailable, blocked.ErrorCode);
+        Assert.Equal(0, host.Requests);
+        Assert.Empty(scheduler.Attempts);
+
+        harness.NowMs += 50;
+        Assert.True(scheduler.RequestUtility(intent).Succeeded);
+        harness.Execute(scheduler, host, rotation, harness.OpenState() with { ActorId = 1 });
+        Assert.Equal(1, host.Requests);
+        Assert.Equal(7UL, host.Target.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(CombatEntityCategory.Friendly, ActionTargetCompatibility.Hostile, false, false)]
+    [InlineData(CombatEntityCategory.Friendly, ActionTargetCompatibility.Friendly, false, true)]
+    [InlineData(CombatEntityCategory.PartyMember, ActionTargetCompatibility.Friendly, false, true)]
+    [InlineData(CombatEntityCategory.Hostile, ActionTargetCompatibility.Hostile, true, true)]
+    public void InvincibilityRespectsTargetCompatibilityAndExplicitUtility(
+        CombatEntityCategory category, ActionTargetCompatibility compatibility, bool allowInvincible, bool submits)
+    {
+        var harness = new HeadlessCombatHarness();
+        harness.Entities[0] = harness.Entities[0] with
+        {
+            Category = category, BattleNpcNameId = 1804, IsHostile = category == CombatEntityCategory.Hostile, IsInvincible = true
+        };
+        var scheduler = new CombatScheduler();
+        var host = new HarnessExecutionHost();
+        var intent = Intent(10) with
+        {
+            Target = ActionTarget.ForObjectId(7), DungeonTrash = category == CombatEntityCategory.Hostile,
+            AllowInvincibleTarget = allowInvincible
+        };
+        var catalog = new ActionCatalog([new(intent.ActionKey, intent.Kind, 10, compatibility, false)]);
+        using var rotation = new SettlementAreaRotation(intent, catalog);
+
+        var result = harness.Execute(scheduler, host, rotation, harness.OpenState() with { ActorId = 1 });
+        Assert.Equal(submits ? ContractErrorCode.None : ContractErrorCode.TargetUnavailable, result.ErrorCode);
+        Assert.Equal(submits ? 1 : 0, host.Requests);
+    }
+
     [Fact]
     public void HostReceivesFrozenLocationTarget()
     {

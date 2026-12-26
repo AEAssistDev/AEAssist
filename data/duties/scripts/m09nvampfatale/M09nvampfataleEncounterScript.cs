@@ -42,6 +42,11 @@ public sealed class M09nvampfataleEncounterScript : EcsEncounterModule
         b.SimpleAoe(45913u, HazardShape.Cone, 64f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(45908u, HazardShape.Cone, 64f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         b.SimpleAoe(45909u, HazardShape.Cone, 64f, 1.571f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        // FinaleFatale outer donuts (20-40)
+        b.SimpleAoe(45890u, HazardShape.Donut, 40f, 20f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(45891u, HazardShape.Donut, 40f, 20f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        b.CombatHint(CombatHintKind.Raidwide, actionId: 45875u, statusId: 0u, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Interrupt, actionId: 45885u, statusId: 0u, severity: 4, hintCode: "kill_add");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 45892u, statusId: 0u, severity: 3, hintCode: "raidwide");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 45886u, statusId: 0u, severity: 3, hintCode: "raidwide");
         b.CombatHint(CombatHintKind.Raidwide, actionId: 45888u, statusId: 0u, severity: 3, hintCode: "raidwide");
@@ -60,6 +65,9 @@ public sealed class M09nvampfataleEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new VoidzoneComponent(this, 3f, entityDataId: 19174u, dropActionId: 0u));
         ActivatePersistentComponent(new VoidzoneComponent(this, 3f, entityDataId: 19173u, dropActionId: 0u));
         ActivatePersistentComponent(new TowerComponent(this, 45883u, defaultRadiusYalms: 3f, defaultMinSoakers: 1, defaultMaxSoakers: 1));
+        ActivatePersistentComponent(new StackWithIconComponent(this, 305u, 45920u, 6f, durationSec: 6f));
+        ActivatePersistentComponent(new AddsPriorityComponent(this, [0x4ADEu], priority: 2));
+        ActivatePersistentComponent(new AddsPriorityComponent(this, [0x4ADDu], priority: 1));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, 45896u, 6f));
         ActivatePersistentComponent(new StackWithCastComponent(this, 45925u, 5f, isDonutStack: false, donutInnerRadiusYalms: 0f));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, 45923u, 5f));

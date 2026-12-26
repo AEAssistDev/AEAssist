@@ -159,6 +159,115 @@ public sealed class CrossDutySensorAndScriptRegressionTests
     }
 
     [Fact]
+    public void ChortReturnsAnOuterRingPullToSafetyBeforeBleeding()
+    {
+        using var loaded = CompileDutyScript("data/duties/scripts/d13the_clyteum/D13theClyteumEncounterScript.cs", out var cache);
+        try
+        {
+            var script = Assert.IsAssignableFrom<MultiBossEncounterScript>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var gate = new BossArenaGate();
+            var solver = new HybridAvoidanceSolver();
+            var workspace = new SolverWorkspace();
+            var center = new Vector2(660f, -141f);
+            var entrance = new Vector2(659.998f, -123.003f);
+
+            SolverResult Advance(long now, Vector2 position, uint wallState = 0, bool casting = false,
+                uint bleed = 0, bool inCombat = true, bool? bossInCombat = null)
+            {
+                if (!inCombat)
+                {
+                    // A non-wipe combat end preserves the active boss script.
+                    tracker.Reset();
+                    gate.Reset();
+                }
+
+                CombatEvent[] events = wallState == 0 ? [] :
+                    [new(CombatEventKind.MapEffect, 0UL, wallState, now, 2, (ulong)now, AuxiliaryValue: 0x0Bu)];
+                var boss = MakeBoss(BossId, 19519u, new Vector3(center.X, -15f, center.Y));
+                var frame = new CombatFrame
+                {
+                    Header = new CombatFrameHeader(now, 1345u, 1UL),
+                    Player = MakePlayer(new Vector3(position.X, -15f, position.Y)) with { InCombat = inCombat },
+                    Entities = new[] { boss with { InCombat = bossInCombat ?? inCombat } },
+                    Statuses = bleed != 0
+                        ? new[] { new StatusSnapshot(LocalPlayerId, bleed, 0UL, 14973L, null) }
+                        : ReadOnlyMemory<StatusSnapshot>.Empty,
+                    Events = new CombatEventBatch(now - 16, now, new EventLoss(EventLossKind.Complete, null), events)
+                };
+                gate.Observe(in frame);
+                var world = tracker.ProcessFrame(in frame, script.SyncActiveBoss(in frame));
+                sink.BeginFrame(world.NowSec);
+                script.Update(in world);
+                script.Emit(in world, sink);
+                Assert.Equal(inCombat, gate.Allows(sink.ArenaBounds, position));
+                if (!inCombat)
+                    return default;
+
+                var player = new SolverPlayerState
+                {
+                    Position = position,
+                    MoveSpeedYalmsPerSec = 6f,
+                    IsCasting = casting,
+                    RemainingCastSec = casting ? 2f : 0f,
+                    EffectiveGcdSec = 2.5f
+                };
+                return solver.Solve(workspace, WalkableDomain.FromArena(sink.ArenaBounds), sink.Hazards,
+                    GoalSpec.None(), player, world.NowSec, SolverConfig.CasterTurret);
+            }
+
+            var pull = Advance(1000, entrance);
+            Assert.True(pull.MovePermittedNow);
+            Assert.True(Vector2.Distance(pull.TargetPoint, center) < 15f);
+            Assert.False(Advance(1016, entrance, casting: true).MustInterruptCast);
+
+            var wall = Advance(9779, entrance, 0x00020001u, casting: true);
+            Assert.True(wall.MovePermittedNow);
+            Assert.True(wall.MustInterruptCast);
+            Assert.True(Vector2.Distance(wall.TargetPoint, center) < 15f);
+            Assert.True(Vector2.Distance(wall.NextWaypoint, center) < Vector2.Distance(entrance, center));
+            Assert.False(Advance(20026, new Vector2(663.703f, -127.253f), bleed: 3078u).PlanNeedsMove);
+
+            Advance(135342, center, 0x00080004u);
+            gate.Reset();
+            Assert.True(Advance(135500, entrance).MovePermittedNow);
+
+            script.ResetRun();
+            gate.Reset();
+            Assert.True(Advance(136000, entrance, 0x00020001u).MovePermittedNow);
+            Assert.True(Advance(136016, entrance, casting: true).MustInterruptCast);
+
+            script.ResetRun();
+            gate.Reset();
+            Assert.True(Advance(137000, entrance, bleed: 3077u).MovePermittedNow);
+            Assert.True(Advance(137016, entrance, casting: true, bleed: 3077u).MustInterruptCast);
+
+            Advance(138000, entrance, 0x00080004u, inCombat: false);
+            Assert.True(Advance(139000, entrance, 0x00020001u).MovePermittedNow);
+            Assert.True(Advance(139016, entrance, casting: true).MustInterruptCast);
+
+            // The party is still fighting. Re-enter the active ring without another map event.
+            Advance(140000, entrance, inCombat: false, bossInCombat: true);
+            Assert.True(Advance(141000, entrance).MovePermittedNow);
+            Assert.True(Advance(141016, entrance, casting: true).MustInterruptCast);
+
+            // Chort also disengaged, but no ring removal event arrived.
+            Advance(142000, entrance, inCombat: false);
+            Assert.True(Advance(143000, entrance).MovePermittedNow);
+            Assert.False(Advance(143016, entrance, casting: true).MustInterruptCast);
+
+            Advance(144000, entrance, inCombat: false);
+            Assert.True(Advance(145000, entrance, bleed: 3077u).MovePermittedNow);
+            Assert.True(Advance(145016, entrance, casting: true, bleed: 3077u).MustInterruptCast);
+        }
+        finally
+        {
+            TryDeleteTempDir(cache);
+        }
+    }
+
+    [Fact]
     public void YolAimsTheConeAtTheMarkedAllyUntilTheActionResolves()
     {
         using var loaded = CompileDutyScript("data/duties/scripts/d03bardams_mettle/D03bardamsMettleEncounterScript.cs", out var cache);
