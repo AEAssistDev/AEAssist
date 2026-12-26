@@ -216,7 +216,7 @@ public sealed partial class CombatSchedulerTests
                 MaximumCharges = (byte)charges, IsOffCooldown = true, CastTimeMs = 0
             }
         ];
-        // Both sources submit the same intent, including its diagnostic source text.
+        // 两种调度来源提交相同的意图，连诊断用的来源文本也相同。
         void Submit(long now, int gcd, int cycle)
         {
             if (cycle == utilityCycle)

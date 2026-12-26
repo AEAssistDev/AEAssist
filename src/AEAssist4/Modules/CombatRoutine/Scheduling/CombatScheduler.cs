@@ -688,8 +688,8 @@ public sealed class CombatScheduler
 
     private void RetireMissedOgcd(in ActionAttempt replacement, in CombatFrame frame, IRotationCallbackHost? rotation)
     {
-        // A ready single-charge action could not have spent its long recast in the previous cycle.
-        // Keep FIFO when either dispatch or charge evidence allows both attempts to be real.
+        // 单充能长冷却技能跨周期仍就绪时，旧请求可能没有发出。
+        // 有本地发送记录或技能支持多充能时，仍按提交顺序确认。
         if (replacement.ActionKind != ActionKind.Ogcd || replacement.Lane != ActionLane.Ogcd
             || replacement.ConfirmPolicy != ConfirmPolicy.AwaitServer || replacement.ExpectedCastTimeMs > 0
             || replacement.TargetObjectId is null
