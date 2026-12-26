@@ -159,6 +159,78 @@ public sealed class CrossDutySensorAndScriptRegressionTests
     }
 
     [Fact]
+    public void YolAimsTheConeAtTheMarkedAllyUntilTheActionResolves()
+    {
+        using var loaded = CompileDutyScript("data/duties/scripts/d03bardams_mettle/D03bardamsMettleEncounterScript.cs", out var cache);
+        try
+        {
+            var script = Assert.IsAssignableFrom<MultiBossEncounterScript>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var player = new Vector3(37.712f, 0f, -484.104f);
+            var ally = new Vector3(16.22f, 0f, -479.912f);
+            var yol = MakeBoss(BossId, 6822u, new Vector3(23.972f, 0f, -475.517f)) with { IsTargetable = false };
+            var add = MakeBoss(CloneId, 0x1AA7u, new Vector3(24f, 0f, -470f));
+
+            void Advance(long now, EntitySnapshot enemy, params CombatEvent[] events)
+            {
+                var frame = new CombatFrame
+                {
+                    Header = new CombatFrameHeader(now, 1143u, 1UL),
+                    Player = MakePlayer(player),
+                    Entities = new[] { enemy, MakeAllyEntity(Ally1Id, ally, JobRole.Healer) },
+                    Party = new[]
+                    {
+                        MakePartyMember(1, LocalPlayerId, player, JobId.BlackMage, JobRole.MagicDps),
+                        MakePartyMember(2, Ally1Id, ally, JobId.WhiteMage, JobRole.Healer)
+                    },
+                    Events = new CombatEventBatch(now - 16, now, new EventLoss(EventLossKind.Complete, null), events)
+                };
+                var module = script.SyncActiveBoss(in frame);
+                var world = tracker.ProcessFrame(in frame, module);
+                sink.BeginFrame(world.NowSec);
+                script.Update(in world);
+                script.Emit(in world, sink);
+            }
+
+            var mark = new CombatEvent(CombatEventKind.Headmarker, Ally1Id, 16u, 1000, 2, 1, TargetObjectId: Ally1Id);
+            Advance(1000, yol, mark);
+            var cone = Assert.Single(sink.Hazards.ToArray());
+            Assert.Equal(7951u, sink.HazardMeta[0].ActionId);
+            Assert.Equal(HazardKind.Cone, cone.Kind);
+            Assert.Equal(HazardCertainty.AllyOwnedDynamic, cone.Certainty);
+            Assert.Equal(Ally1Id, cone.OwnerEntityId);
+            Assert.Equal(new Vector2(23.972f, -475.517f), cone.Origin);
+            Assert.True(cone.SignedDistance(new Vector2(ally.X, ally.Z)) < 0f);
+            Assert.True(cone.SignedDistance(new Vector2(player.X, player.Z)) > 0f);
+            Assert.InRange(5.328f, cone.StartSec, cone.EndSec);
+
+            ally = new Vector3(35.463f, 0f, -487.634f);
+            Advance(6313, yol, new CombatEvent(CombatEventKind.ActionEffect, CloneId, 7951u, 6313, 2, 2, LocalPlayerId));
+            cone = Assert.Single(sink.Hazards.ToArray());
+            Assert.InRange(cone.FacingRadians, 2.38f, 2.39f);
+            Assert.True(cone.SignedDistance(new Vector2(player.X, player.Z)) < 0f);
+            Advance(6328, yol, new CombatEvent(CombatEventKind.ActionEffect, BossId, 7951u, 6328, 2, 3, LocalPlayerId));
+            Assert.True(sink.Hazards.IsEmpty);
+
+            Advance(7000, yol, new CombatEvent(CombatEventKind.Headmarker, LocalPlayerId, 16u, 7000, 2, 4, LocalPlayerId));
+            Assert.True(sink.Hazards.IsEmpty);
+            Advance(8000, add, mark with { ObservedAtMs = 8000, SourceSequence = 5 });
+            Assert.True(sink.Hazards.IsEmpty);
+            Advance(8100, yol);
+            Assert.Single(sink.Hazards.ToArray());
+            Advance(8200, add);
+            Assert.True(sink.Hazards.IsEmpty);
+            Advance(14000, yol);
+            Assert.True(sink.Hazards.IsEmpty);
+        }
+        finally
+        {
+            TryDeleteTempDir(cache);
+        }
+    }
+
+    [Fact]
     public void UnscriptedMultiAllyHeadmarkerSpreadsPromoteImmediatelyThroughCooperativeHazardResolver()
     {
         var sensor = new AutoHazardSensor(CreateEmptyActionGeometryData());

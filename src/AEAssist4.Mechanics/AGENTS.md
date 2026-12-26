@@ -11,7 +11,7 @@
 - `Components/` — BMR 对齐零分配机制组件库：
   - 基础与场地：`SimpleAoeComponent`、`LineOfSightAoeComponent`、`ArenaObstacleTracker`、`ObstacleProtectionHelper`、`TileGridMapEffectComponent`、`Voidzone` / `VoidzoneComponent`
   - 分散与分摊：`SpreadFromCastComponent`、`SpreadFromIconComponent`、`StackWithCastComponent`、`StackWithIconComponent`、`LineStackComponent`、`BaitAwayComponent`、`SharedTankbusterComponent`、`Cleave` / `CleaveComponent`、`Protean`、`WildChargeComponent`
-  - 运动学与控场：`Knockback` / `KnockbackComponent`（支持 `SplitLeftRight`）、`ForcedMarch` / `ForcedMarchComponent`（最优安全朝向求解）、`Gaze`、`StayMoveComponent`（`Pyretic`/`NoMovement`/`Freezing`）、`ThinIceComponent`、`MisdirectionComponent`
+  - 运动学与控场：`Knockback` / `KnockbackComponent`（支持 `SplitLeftRight`）、`ForcedMarch` / `ForcedMarchComponent`（最优安全朝向求解）、`Gaze`（`KinematicsSpec.ActionId` 与 `SourceEntityId` 标识凝视来源）、`StayMoveComponent`（`Pyretic`/`NoMovement`/`Freezing`）、`ThinIceComponent`、`MisdirectionComponent`
   - 连线/塔/序列波：`Towers` / `TowerComponent`、`Chains`、`TetherComponent`、`TankSwap`、`ExaflareComponent` / `ConcentricAoeComponent` / `RotatingAoeComponent` / `ChasingAoeComponent` / `TwisterComponent`（多波组件经 `IMechanicSink.SubmitFutureHazard` 发射后续 1~2 波威胁）
   - 提示与转火：`AddsPriorityComponent`、`InvincibleStatusComponent`、`DirectionalParryComponent`、`CombatHintsComponent`
 - `Declarative/` — `DutyManifest`（仅含元数据/攻略/标点/脚本目录索引）、`DutyDataCatalog`（急切加载 `manifest.json` + `metadata/duties.json`，懒加载 `strategies`/`waymarks`，提供 `ValidateAllAssets`）、`DutyMetadataModels` / `DutyStrategyModels` / `DutyWaymarkModels`、`MechanicsJsonContext`（`System.Text.Json` 源生成）。
@@ -26,7 +26,7 @@
 
 - **动态地面与寻路精化**：`DynamicFloorGrid` 超界场地滚动锚点钳制在玩家邻域，先垂向寻地校准高程，场外起步按有界距离做 BFS 寻种；`CoarseSippPlanner` 按场地跨度缩放栅格分辨率；`AnalyticRefiner` 执行跨坑线段阻断与场地边缘内缩护栏。
 - **硬软目标与迟滞**：`GoalSpec`（含 `SoakCorridor` / `StayOutside` 与内拉迟滞）仅在 `IsMandatory == true` 时进入 `HardConstraintBuffer`；非强制软目标仅入 `SpatialValueZoneSet`（`SoftDrift`），禁止污染 `EarliestDeadlineSec` 或触发 `MobilityEdgePlanner` 的 `isSurvivalMandatory`。
-- **延迟快照与 SRD 分流**：瞬时判定 AoE 采用 `StartSec = Max(nowSec, endSec - 0.35f)`，仅持续地面障碍用 `StartSec == nowSec`；`CooperativeHazardResolver` 仅对局部坦克圆形死刑（`ownerIsTank && HazardKind.Circle`）、多队友并发点名（`multiAllySimultaneous`）与归属缺失立即升格 `DeterministicStatic`，定向坦克扇形/直线死刑（`Cone`/`Rect`/`DonutSector`）须保持 `AllyOwnedDynamic` + `ownerEntityId` 走 SRD 与 `AllyKinematicsTracker`（`predictedClear == true` 穿心让位期保持 `TrustOwner`）；`BaitAwayComponent` 同步按 `IsTankBuster && Shape == Circle` 分流。
+- **延迟快照与 SRD 分流**：瞬时判定 AoE 采用 `StartSec = Max(nowSec, endSec - 0.35f)`，仅持续地面障碍用 `StartSec == nowSec`；`CooperativeHazardResolver` 仅对局部坦克圆形死刑（`ownerIsTank && HazardKind.Circle`）、多队友并发点名（`multiAllySimultaneous`）与归属缺失立即升格 `DeterministicStatic`，定向坦克扇形/直线死刑（`Cone`/`Rect`/`DonutSector`）须保持 `AllyOwnedDynamic` + `ownerEntityId` 走 SRD 与 `AllyKinematicsTracker`（`predictedClear == true` 穿心让位期保持 `TrustOwner`）；`BaitAwayComponent` 按 `IsTankBuster && Shape == Circle` 分流，头标仅指向队员时可用 `IconSourceDataId` 绑定施法者。
 - **炮台与位移边界**：`HybridAvoidanceSolver` 严格分离 `TimeUntilMandatoryMoveSec` 与 `EarliestThreatSec`，配合 `SubmitFutureHazard` 多波前瞻控制 `MaxCastTimeMs`；`MobilityEdgePlanner` 须真实硬边距威胁才启用 `isSurvivalMandatory`，非救命位移校验步距与净省步距门限。
 - **近战贴缝身位与异步边沿**：`CombatValueField.CreateMelee` 仅在 `trueNorthSuppressed == true`（真北增益生效或规划器已承诺交出）时将身位权重归零，不因真北充能就绪而放弃走位；`HybridAvoidanceSolver` 在平稳无危帧按 3° 合法保持带 + 7.5° 目标内缩驱动贴缝微步与 `Slot[1]` 软预站位（严格让位于存活、硬约束与读条），同步回退与冷启动经 `SyncRealtimeGuard.AdoptSyncPlan` 接入活跃轨迹防往返跳变，`TacticalComputeModels.ComputePreemptionEdgeHash` 纳入身位字段与 15° 量化 `TargetFacingRad`。
 
