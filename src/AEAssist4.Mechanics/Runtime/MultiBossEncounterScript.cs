@@ -247,7 +247,7 @@ public abstract class MultiBossEncounterScript : IEncounterScript
             }
         }
 
-        // A boss may disappear mid-fight. Retire its targeting rules only after leaving the arena between pulls.
+        // 首领可能在战斗中暂时消失，脱战并离开场地后才释放禁打规则。
         if (outOfCombat && _activeIndex >= 0 && _stages[_activeIndex].HasTriggerBounds)
         {
             _stages[_activeIndex].Module.ResetRun();
