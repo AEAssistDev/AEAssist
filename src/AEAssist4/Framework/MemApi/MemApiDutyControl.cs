@@ -42,13 +42,13 @@ internal sealed unsafe class MemApiDutyControl(
     {
         public uint CfcId;
         public int Stage;
-        public bool CrossTab;
+        public bool PreferTabFirst;
 
         public void Reset()
         {
             CfcId = 0;
             Stage = 0;
-            CrossTab = false;
+            PreferTabFirst = false;
         }
     }
 
@@ -62,6 +62,13 @@ internal sealed unsafe class MemApiDutyControl(
 
         try
         {
+            if (AgentDawn.MemberFunctionPointers.SetupDefaultParty == null
+                || AgentDawn.MemberFunctionPointers.RegisterForDuty == null)
+            {
+                _trustSelectState.Reset();
+                return false;
+            }
+
             var agentModule = AgentModule.Instance();
             if (agentModule == null)
             {
@@ -116,10 +123,6 @@ internal sealed unsafe class MemApiDutyControl(
             if (!SelectDawnContentEntry(agent, data, matchedIndex, contentFinderConditionId))
                 return false;
 
-            if (AgentDawn.MemberFunctionPointers.SetupDefaultParty == null
-                || AgentDawn.MemberFunctionPointers.RegisterForDuty == null)
-                return false;
-
             agent->SetupDefaultParty();
 
             if (!preferredMemberIds.IsEmpty)
@@ -145,6 +148,13 @@ internal sealed unsafe class MemApiDutyControl(
 
         try
         {
+            if (AgentDawnStory.MemberFunctionPointers.SetupDefaultParty == null
+                || AgentDawnStory.MemberFunctionPointers.RegisterForDuty == null)
+            {
+                _storySelectState.Reset();
+                return false;
+            }
+
             var agentModule = AgentModule.Instance();
             if (agentModule == null)
             {
@@ -197,10 +207,6 @@ internal sealed unsafe class MemApiDutyControl(
             }
 
             if (!SelectDawnStoryContentEntry(agent, data, matchedIndex, contentFinderConditionId))
-                return false;
-
-            if (AgentDawnStory.MemberFunctionPointers.SetupDefaultParty == null
-                || AgentDawnStory.MemberFunctionPointers.RegisterForDuty == null)
                 return false;
 
             agent->SetupDefaultParty();
@@ -807,18 +813,18 @@ internal sealed unsafe class MemApiDutyControl(
         {
             state.CfcId = contentFinderConditionId;
             state.Stage = 0;
-            // 策略顺序在本轮开始时定死：切页签后 SelectedExpansion 已等于目标，
-            // 若每轮重算顺序，attempt 与策略的对应会错位、漏试条目位置。
-            // 只要能定位页签就优先页签内索引：同页签但 ListOffset > 0 时全局
-            // 下标同样可能超出原生预期范围；失败仍会回退试位置与 Index。
-            state.CrossTab = hasTab;
+            // 策略顺序在本轮开始时定死，避免跨次重试期间页签状态变化导致
+            // attempt 与策略的对应错位、漏试或重复策略。只要能定位页签就优先
+            // 页签内索引：同页签但 ListOffset > 0 时全局下标同样可能超出原生
+            // 预期范围；失败仍会回退试位置与 Index。
+            state.PreferTabFirst = hasTab;
         }
 
-        // 策略顺序：目标在当前资料片页签时先试条目位置（0）、条目 Index（1），
-        // 最后切页签（2）；目标在其它资料片时先切页签用页签内索引，避免把
-        // 全局大索引盲传给可能只接受页签内索引的原生 SelectContentEntry，
-        // 也省下两次 5 秒节流等待。state.Stage 是本轮已试次数。
-        Span<int> order = state.CrossTab ? stackalloc int[] { 2, 0, 1 } : stackalloc int[] { 0, 1, 2 };
+        // 策略顺序：能定位到资料片页签时优先切页签用页签内索引（2），避免把
+        // 全局大索引盲传给可能只接受页签内索引的原生 SelectContentEntry，失败再
+        // 依次回退试条目位置（0）与条目 Index（1）；定位不到页签时按 0→1→2 试
+        // 探（页签仍不可用时自动跳过 2）。state.Stage 是本轮已试次数。
+        Span<int> order = state.PreferTabFirst ? stackalloc int[] { 2, 0, 1 } : stackalloc int[] { 0, 1, 2 };
         while (true)
         {
             var attempt = state.Stage;
@@ -848,8 +854,10 @@ internal sealed unsafe class MemApiDutyControl(
                     var prevEntry = content->SelectedContentEntry;
                     // 面板旧选中索引与目标页签内索引相同时，原生 SelectContentEntry
                     // 可能按「索引未变」短路而不刷新 SelectedContentId；先写哨兵
-                    // 值打破相等。若原生未消费哨兵（未覆写该字段），必须回滚，
-                    // 不能把 255 残留在原生结构里供 UI 索引。
+                    // 值打破相等。若原生未消费（哨兵未被覆写，或非哨兵路径下选中
+                    // 下标未变且 SelectedContentId 仍非目标）或抛异常，必须回滚
+                    // SelectedExpansion 与哨兵值，且跳过 UpdateAddon，不把脏状态
+                    // 留在原生结构里。
                     var wroteSentinel = prevEntry == tabIndex;
                     content->SelectedExpansion = (byte)expansion;
                     if (wroteSentinel)
@@ -862,17 +870,18 @@ internal sealed unsafe class MemApiDutyControl(
                     catch
                     {
                         if (wroteSentinel && content->SelectedContentEntry == byte.MaxValue)
-                        {
                             content->SelectedContentEntry = prevEntry;
-                            content->SelectedExpansion = prevExpansion;
-                        }
-
+                        content->SelectedExpansion = prevExpansion;
                         throw;
                     }
 
-                    if (wroteSentinel && content->SelectedContentEntry == byte.MaxValue)
+                    var unconsumed = wroteSentinel
+                        ? content->SelectedContentEntry == byte.MaxValue
+                        : content->SelectedContentEntry == prevEntry && getSelectedContentId() != dawnContentId;
+                    if (unconsumed)
                     {
-                        content->SelectedContentEntry = prevEntry;
+                        if (wroteSentinel)
+                            content->SelectedContentEntry = prevEntry;
                         content->SelectedExpansion = prevExpansion;
                     }
                     else
