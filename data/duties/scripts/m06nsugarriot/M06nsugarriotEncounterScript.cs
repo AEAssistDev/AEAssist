@@ -1,0 +1,46 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Mechanics;
+
+namespace AEAssist4.DutyScripts.M06nsugarriot;
+
+/// <summary>
+/// Generated ECS encounter script from BossModReborn CFC 1021 for duty 'm06nsugarriot' (Territory 1258).
+/// </summary>
+public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
+{
+    public const string Key = "m06nsugarriot";
+    public const uint MapTerritoryId = 1258u;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
+
+    public M06nsugarriotEncounterScript()
+        : base(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f))
+    {
+        RegisterComponents();
+    }
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        // Source: Dawntrail/Raid/M06NSugarRiot/M06NSugarRiot.cs
+        b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(0f, 0f), 20f));
+        b.Oid(0x4799u, 10, isBoss: true);
+        b.SimpleAoe(42597u, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(42603u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+        b.CombatHint(CombatHintKind.Raidwide, actionId: 42607u, statusId: 0u, severity: 3, hintCode: "raidwide");
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
+
+    private void RegisterComponents()
+    {
+        ActivatePersistentComponent(new SpreadFromCastComponent(this, 42590u, 6f));
+        ActivatePersistentComponent(new StackWithCastComponent(this, 42588u, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
+        ActivatePersistentComponent(new SpreadFromCastComponent(this, 42613u, 6f));
+    }
+}

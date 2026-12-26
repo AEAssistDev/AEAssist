@@ -714,4 +714,34 @@ public sealed class HostMechanicsWiringTests
         Assert.True(hints.IsTeleportLandingSafe);
         Assert.True(hints.TeleportGainYalms >= 8.0f, $"Expected rescue gain >= 8.0y, got {hints.TeleportGainYalms:F2}.");
     }
+
+    [Fact]
+    public void AutoHazardSensorSuppressesLineStackHeadmarker719WhileKeepingUnknownHeadmarkerActive()
+    {
+        var data = new StubGeometryData();
+        var sensor = new AutoHazardSensor(data);
+        var ally = new PartyMemberSnapshot(1, AllyId, JobId.Paladin, 100, 100_000u, 100_000u, 10_000u, 10_000u, false)
+        {
+            PositionYalms = new Vector3(88.5f, 0f, 96.2f),
+            IsTargetable = true
+        };
+        var frame = new CombatFrame
+        {
+            Header = new CombatFrameHeader(10_000L, 1361u, 1UL),
+            Player = new PlayerSnapshot(LocalPlayerId, JobId.BlackMage, 100, new Vector3(99f, 0f, 100f), 0f, 100_000u, 100_000u, 10_000u, 10_000u, InCombat: true),
+            Party = new[] { ally },
+            Events = new CombatEventBatch(9_984L, 10_000L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.Headmarker, BossId, 719u, 10_000L, 1, 1, TargetObjectId: AllyId),
+                new(CombatEventKind.Headmarker, BossId, 558u, 10_000L, 1, 2, TargetObjectId: AllyId)
+            })
+        };
+
+        var hazards = new HazardPrimitive[8];
+        Span<HazardMetadata> meta = stackalloc HazardMetadata[8];
+        var count = sensor.SenseHazards(in frame, hazards, meta, nowSec: 10.0f);
+
+        Assert.Equal(1, count);
+        Assert.Equal(558u, meta[0].ActionId);
+    }
 }
