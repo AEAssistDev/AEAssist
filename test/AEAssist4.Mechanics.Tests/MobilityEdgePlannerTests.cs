@@ -332,15 +332,21 @@ public sealed class MobilityEdgePlannerTests
     }
 
     [Theory]
-    [InlineData(0f)]
-    [InlineData(1f)]
-    public void DelayedReEngageUsesTheWaitPointBeforeWalkingBackIntoMeleeRange(float extraClearance)
+    [InlineData(0f, 10f, false)]
+    [InlineData(1f, 10f, false)]
+    [InlineData(0f, 0.3f, true)]
+    [InlineData(0f, 10f, true)]
+    public void DelayedReEngageUsesTheWaitPointBeforeWalkingBackIntoMeleeRange(
+        float extraClearance, float nowSec, bool followUpDonut)
     {
         var domain = WalkableDomain.FromArena(ArenaBounds.CreateRect(Vector2.Zero, 15f, 15f));
         var cfg = SolverConfig.Default with { ExtraSafetyClearanceYalms = extraClearance, ArrivalDeadbandYalms = 0.30f };
         var combat = CombatValueField.CreateMelee(Vector2.Zero, targetHitboxRadiusYalms: 2f, meleeReachYalms: 2.85f);
         var player = SolverPlayerState.Standing(new Vector2(11f, 0f), 6f);
-        var hazard = HazardPrimitive.CreateCircle(Vector2.Zero, 8f, startSec: 10f, endSec: 11.2f);
+        var hazard = HazardPrimitive.CreateCircle(Vector2.Zero, 8f, startSec: nowSec, endSec: nowSec + 1.2f);
+        ReadOnlySpan<HazardPrimitive> hazards = followUpDonut
+            ? [hazard, HazardPrimitive.CreateDonut(Vector2.Zero, 5.5f, 22f, startSec: nowSec + 3.2f, endSec: nowSec + 4.2f)]
+            : [hazard];
         var options = MobilityOptionBuffer.Empty;
         options.TryAdd(new MobilityEdgeOption
         {
@@ -357,14 +363,14 @@ public sealed class MobilityEdgePlannerTests
         });
 
         var result = new HybridAvoidanceSolver().Solve(
-            new SolverWorkspace(), in domain, [hazard], HardConstraintBuffer.Empty, in combat,
-            in player, 10f, in cfg, ReadOnlySpan<HazardPrimitive>.Empty, in options, new StubComputeClock());
+            new SolverWorkspace(), in domain, hazards, HardConstraintBuffer.Empty, in combat,
+            in player, nowSec, in cfg, ReadOnlySpan<HazardPrimitive>.Empty, in options, new StubComputeClock());
 
         Assert.True(result.HasSippWait);
         Assert.True(hazard.SignedDistance(result.WaitPoint) >= cfg.SafetyMarginYalms);
         Assert.True(result.PlannedMobility.HasAction);
         Assert.Equal(PlannedMobilityEdgeKind.ReEngage, result.PlannedMobility.EdgeKind);
-        Assert.Equal(11.28f, result.PlannedMobility.ExecuteAtSec, precision: 2);
+        Assert.Equal(nowSec + 1.28f, result.PlannedMobility.ExecuteAtSec, precision: 3);
         Assert.Equal(result.WaitPoint.Length() - combat.EffectiveMaxAttackRangeYalms,
             result.PlannedMobility.NetSavedWalkYalms, precision: 2);
     }

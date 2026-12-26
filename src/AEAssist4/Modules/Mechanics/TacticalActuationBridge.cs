@@ -732,10 +732,6 @@ public sealed class TacticalActuationBridge
                 raw, dstXZ, _probeSampledSec, landingToSec, _probeSafetyMargin, _probeSnapshotCushionSec) >= 0f;
     }
 
-    private bool IsProbeLandingWalkable(Vector2 landing, float landingToSec, bool isBlink) =>
-        WorldHintsAndEdgeLogSystem.IsLandingWalkable(in _probeDomain, landing, _probeSampledSec, isBlink)
-        && WorldHintsAndEdgeLogSystem.IsLandingWalkable(in _probeDomain, landing, landingToSec, isBlink);
-
     private bool ProbeGuardIsDashSafe(Vector3 from, Vector3 to)
     {
         var fromXZ = new Vector2(from.X, from.Z);
@@ -743,7 +739,7 @@ public sealed class TacticalActuationBridge
         var landingToSec = _probeSampledSec + SafetyProbeHorizonSec;
         var raw = _probeObjectiveBuilder is null ? ReadOnlySpan<HazardPrimitive>.Empty : _probeObjectiveBuilder.MergedHazards;
         if (raw.IsEmpty)
-            return IsProbeLandingWalkable(toXZ, landingToSec, isBlink: false);
+            return true; // ProbeDashCore 始终检查地形。
 
         return WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
             in _probeDomain,
@@ -771,9 +767,6 @@ public sealed class TacticalActuationBridge
         var landingToSec = _probeSampledSec + SafetyProbeHorizonSec;
         var resolved = _probeObjectiveBuilder is null ? ReadOnlySpan<HazardPrimitive>.Empty : _probeObjectiveBuilder.ResolvedHazards;
         var future = _probePlannerRuntime is not null ? _probePlannerRuntime.LastFutureHazards : ReadOnlySpan<HazardPrimitive>.Empty;
-        if (resolved.IsEmpty && future.IsEmpty)
-            return IsProbeLandingWalkable(toXZ, landingToSec, isBlink);
-
         // 修复 P1 #5 与 Blink 豁免：直线滑行采用短穿越窗 + 1.5s 落点驻留窗，Blink 瞬移（缩地/回归）豁免中间段地面危险。
         return WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
             in _probeDomain,

@@ -437,6 +437,16 @@ public sealed class Wave2MobilityClosedLoopTests : IDisposable
         Assert.False(hints.IsDashSafe(in frame, player, landing, isBlink: false));
         grid.SetCellState(landingXZ, DynamicFloorCellState.Walkable);
         Assert.True(hints.IsDashSafe(in frame, player, landing, isBlink: false));
+
+        Assert.True(grid.TryWorldToCell(new Vector2(5f, 0f), out var x, out var z));
+        Assert.True(grid.SetBarrierBetween(x, z, x + 1, z, blocked: true));
+        Assert.True(hints.IsDashSafe(in frame, player, landing, isBlink: true));
+        Assert.False(hints.IsDashSafe(in frame, player, landing, isBlink: false));
+
+        Assert.True(grid.SetBarrierBetween(x, z, x + 1, z, blocked: false));
+        grid.SetCellState(x, z, DynamicFloorCellState.Blocked);
+        Assert.True(hints.IsDashSafe(in frame, player, landing, isBlink: true));
+        Assert.False(hints.IsDashSafe(in frame, player, landing, isBlink: false));
     }
 
     private static void TickTargetedMobility(

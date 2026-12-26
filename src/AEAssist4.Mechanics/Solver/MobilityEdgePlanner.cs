@@ -350,13 +350,13 @@ internal static class MobilityEdgePlanner
         var useWalkTarget = walkResult.PlanNeedsMove && !combatValue.IsWithinAttackRange(walkResult.TargetPoint);
         var anchorPos = useWalkTarget ? walkResult.TargetPoint : player.Position;
         var anchorReadySec = useWalkTarget ? nowSec + MathF.Max(0f, walkResult.EstimatedTravelSec) : nowSec;
-        var anchorDepartSec = float.PositiveInfinity;
+        var anchorDepartOffsetSec = float.PositiveInfinity;
         var hasAnchor = true;
         if (walkResult.HasSippWait)
         {
             // 路径终点在危险消退后才可到达，返场位移从此前的等待点起步。
             anchorPos = walkResult.WaitPoint;
-            hasAnchor = TryGetWaitWindow(ws, player.Position, anchorPos, speed, nowSec, out anchorReadySec, out anchorDepartSec);
+            hasAnchor = TryGetWaitWindow(ws, player.Position, anchorPos, speed, nowSec, out anchorReadySec, out anchorDepartOffsetSec);
         }
         var anchorDistToBoss = Vector2.Distance(anchorPos, bossPos);
         var anchorOutOfRange = hasAnchor && anchorDistToBoss > meleeMaxR + 0.5f;
@@ -390,7 +390,8 @@ internal static class MobilityEdgePlanner
                     continue;
 
                 var tExec = MathF.Max(anchorReadySec, h.EndSec + MultiWaveLookahead.AftermathClearanceBufferSec);
-                if (walkResult.HasSippWait && (tExec > anchorDepartSec || !domain.ContainsWalkable(anchorPos, tExec)))
+                // 路径记录的是相对时间，转回绝对时间时舍入可能让同一时刻越过窗口。
+                if (walkResult.HasSippWait && (tExec - nowSec > anchorDepartOffsetSec || !domain.ContainsWalkable(anchorPos, tExec)))
                     continue;
                 var dup = false;
                 for (var k = 0; k < execCount; k++)
@@ -531,10 +532,10 @@ internal static class MobilityEdgePlanner
 
     private static bool TryGetWaitWindow(
         SolverWorkspace ws, Vector2 start, Vector2 waitPoint, float speed, float nowSec,
-        out float readySec, out float departSec)
+        out float readySec, out float departOffsetSec)
     {
         readySec = nowSec;
-        departSec = nowSec;
+        departOffsetSec = 0f;
         for (var i = 0; i < ws.WaypointCount; i++)
         {
             var point = ws.Waypoints[i];
@@ -544,8 +545,8 @@ internal static class MobilityEdgePlanner
             readySec = MathF.Max(readySec + Vector2.Distance(start, point) / speed, nowSec + arrival);
             if (departure - arrival > 0.05f || ws.WaypointModes[i] == TrajectoryMoveMode.Wait)
             {
-                departSec = nowSec + departure;
-                return point == waitPoint && float.IsFinite(departSec) && readySec < departSec;
+                departOffsetSec = departure;
+                return point == waitPoint && float.IsFinite(departOffsetSec) && readySec < nowSec + departOffsetSec;
             }
             start = point;
         }
