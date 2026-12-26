@@ -182,7 +182,7 @@ public sealed class FflogsV2Client : IDisposable
             return new FflogsFightRef(code, fightId, realm);
         }
 
-        var colon = trimmed.IndexOf(':');
+        var colon = trimmed.LastIndexOf(':');
         if (colon <= 0 || colon == trimmed.Length - 1)
             throw new FormatException($"Invalid report ref '{raw}'; expected code:fightId or FFLogs URL.");
 
@@ -194,15 +194,26 @@ public sealed class FflogsV2Client : IDisposable
         return new FflogsFightRef(reportCode, fId, defaultRealm);
     }
 
-    /// <summary>校验 FFLogs 报告代码仅包含 ASCII 字母、数字、连字符与下划线（防止路径穿越）。</summary>
+    /// <summary>校验 FFLogs 报告代码仅包含可选匿名 <c>a:</c> 前缀及 ASCII 字母、数字、连字符与下划线（防止路径穿越）。</summary>
     public static void ValidateReportCode(string? reportCode)
     {
-        if (string.IsNullOrWhiteSpace(reportCode) || reportCode.Length > 64)
+        if (string.IsNullOrWhiteSpace(reportCode))
             throw new FormatException($"Invalid FFLogs report code '{reportCode}': expected 1..64 ASCII alphanumeric, '-' or '_' characters.");
 
-        for (var i = 0; i < reportCode.Length; i++)
+        var body = reportCode.AsSpan();
+        var maxBodyLen = 64;
+        if (body.StartsWith("a:", StringComparison.Ordinal))
         {
-            var ch = reportCode[i];
+            body = body[2..];
+            maxBodyLen = 62;
+        }
+
+        if (body.Length == 0 || body.Length > maxBodyLen)
+            throw new FormatException($"Invalid FFLogs report code '{reportCode}': expected optional 'a:' prefix followed by 1..{maxBodyLen} ASCII alphanumeric, '-' or '_' characters.");
+
+        for (var i = 0; i < body.Length; i++)
+        {
+            var ch = body[i];
             if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch is '-' or '_'))
                 throw new FormatException($"Invalid FFLogs report code '{reportCode}': disallowed character.");
         }
@@ -221,7 +232,8 @@ public sealed class FflogsV2Client : IDisposable
         var rootWithSep = rootFull.EndsWith(Path.DirectorySeparatorChar)
             ? rootFull
             : rootFull + Path.DirectorySeparatorChar;
-        var fileName = $"{fightRef.Realm.ToString().ToLowerInvariant()}_{fightRef.ReportCode}_{fightRef.FightId}.fflogs.json";
+        var safeReportCode = fightRef.ReportCode.Replace(':', '_');
+        var fileName = $"{fightRef.Realm.ToString().ToLowerInvariant()}_{safeReportCode}_{fightRef.FightId}.fflogs.json";
         var candidate = Path.GetFullPath(Path.Combine(rootFull, fileName));
         if (!candidate.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Resolved FFLogs cache path escapes cache directory '{cacheDir}'.");
@@ -632,6 +644,10 @@ public sealed class FflogsV2Client : IDisposable
                     startTime
                     endTime
                     kill
+                    gameZone {
+                      id
+                      name
+                    }
                     phaseTransitions {
                       id
                       startTime
@@ -667,6 +683,14 @@ public sealed class FflogsV2Client : IDisposable
 
         var fightEl = fightsEl[0];
         var encounterId = fightEl.TryGetProperty("encounterID", out var encEl) && encEl.TryGetInt32(out var eid) ? eid : 0;
+        var fightName = TryGetString(fightEl, "name");
+        var gameZoneId = fightEl.TryGetProperty("gameZone", out var gzEl)
+            && gzEl.ValueKind == JsonValueKind.Object
+            && gzEl.TryGetProperty("id", out var gzIdEl)
+            && gzIdEl.TryGetInt32(out var gzId)
+            && gzId > 0
+            ? gzId
+            : 0;
         if (!fightEl.TryGetProperty("startTime", out var startTimeEl) || !startTimeEl.TryGetInt64(out var startTime)
             || !fightEl.TryGetProperty("endTime", out var endTimeEl) || !endTimeEl.TryGetInt64(out var endTime))
         {
@@ -723,6 +747,9 @@ public sealed class FflogsV2Client : IDisposable
         var bundle = new FflogsCachedFightBundle
         {
             EncounterId = encounterId,
+            EncounterName = string.IsNullOrWhiteSpace(fightName) ? null : fightName,
+            ZoneId = gameZoneId > 0 ? gameZoneId : null,
+            TerritoryId = gameZoneId > 0 ? (uint)gameZoneId : null,
             ReportCode = fightRef.ReportCode,
             FightId = fightRef.FightId,
             StartTime = startTime,
