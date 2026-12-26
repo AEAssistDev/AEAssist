@@ -15,6 +15,7 @@ public static class BardOgcdRules
     private const long HeartbreakPoolBeforeBurstMs = 36_000;
     private const long HeartbreakNearCapMs = 3_000;
     private const long PreCutFlushLeadMs = 3_000;
+    private const long StandardSongMs = BardJobFacts.SongDurationMs - BardRuntimeState.StandardSongCutLeadMs;
     private const long OpeningPhaseDurationMs = 15_000;
     private const long TwoStackPpTickRiskMs = 1_200;
     private const long HeartbreakHoldPreBurstGcdMs = 1_500;
@@ -231,7 +232,7 @@ public static class BardOgcdRules
         var imminentExpiry = ctx.SongRemainingMs <= PreCutFlushLeadMs;
         var imminentCut = ctx.Control.SongMode == BardSongMode.Auto
             && !ctx.Timeline.IsDowntimeAt(ctx.TimelineNowMs)
-            && ctx.Runtime.IsSongCutDue(ctx.ActiveSong, ctx.SongRemainingMs, ctx.SampledAtMs, ctx.Control, extraLeadMs: 800);
+            && IsCycleCutDue(in ctx, extraLeadMs: 800);
         var imminentDowntime = ctx.NextDowntimeInMs <= 2_500;
         var fightEnding = ctx.FightRemainingMs <= 2_500;
 
@@ -282,11 +283,11 @@ public static class BardOgcdRules
             && ctx.FightRemainingMs > 12_000
             && (ctx.RagingRemainingMs > 0 || ctx.TimeToNextBurstMs <= 3_000);
 
-        if (!earlyBurstCut && !ctx.Runtime.IsSongCutDue(ctx.ActiveSong, ctx.SongRemainingMs, ctx.SampledAtMs, ctx.Control))
+        if (!earlyBurstCut && !IsCycleCutDue(in ctx))
             return ResolverResult.NoDecision;
 
         // 军神起唱偏晚时，要等到接下来两首战歌能覆盖它的剩余冷却。
-        const long nextPaeonMs = 2 * (BardJobFacts.SongDurationMs - BardRuntimeState.StandardSongCutLeadMs);
+        const long nextPaeonMs = 2 * StandardSongMs;
         if (ctx.ActiveSong == BardSong.ArmysPaeon
             && !ctx.Control.HasCustomSongDurations
             && ctx.SongRemainingMs > BardRuntimeState.ArmysSongCutLeadMs
@@ -315,6 +316,19 @@ public static class BardOgcdRules
         return ResolverResult.NoDecision;
     }
 
+    private static bool IsCycleCutDue(in BardContext ctx, long extraLeadMs = 0)
+    {
+        if (!ctx.Runtime.IsSongCutDue(ctx.ActiveSong, ctx.SongRemainingMs, ctx.SampledAtMs, ctx.Control, extraLeadMs))
+            return false;
+
+        // 小幅偏移沿用原周期锚点，切入贤者前仍需覆盖军神的实际剩余冷却。
+        return ctx.ActiveSong != BardSong.WanderersMinuet
+            || ctx.Control.HasCustomSongDurations
+            || ctx.FightRemainingMs <= StandardSongMs
+            || ctx.SongRemainingMs <= BardRuntimeState.StandardSongCutLeadMs + extraLeadMs
+            || ctx.CooldownRemainingMs(BardAction.ArmysPaeon, 0) <= StandardSongMs + extraLeadMs;
+    }
+
     private static bool NeedsMinuetForCurrentWindow(in BardContext ctx, long waitMs)
     {
         if (ctx.Control.BurstMode != BardBurstMode.StrictWm
@@ -323,14 +337,14 @@ public static class BardOgcdRules
             || ctx.Timeline.CurrentAllowedBurstEndMs(ctx.TimelineNowMs) is not { } endMs)
             return false;
 
-        // 放浪神占用一个插槽，本轮放不下猛者时要算到下个 GCD 后。
+        // 放浪神占用一个插槽，安全余量只在本轮最后一插预留一次。
         var window = ctx.Frame.ExecutionWindow;
-        var slotMs = Math.Max(1L, window.WeaveLockBudgetMs ?? 600)
-            + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
+        var lockMs = Math.Max(1L, window.WeaveLockBudgetMs ?? 600) + Math.Max(0L, window.EstimatedLatencyMs ?? 0);
+        var tailMs = lockMs + Math.Max(0L, window.SafetyMarginMs ?? 0);
         var gcdMs = window.GcdRemainingMs ?? ctx.GcdDurationMs;
-        var earliestMs = Math.Max(slotMs, ctx.TimeToNextBurstMs);
-        if (window.RemainingWeaveCapacity < 2 || (gcdMs > 0 && earliestMs > gcdMs - slotMs))
-            earliestMs = Math.Max(earliestMs, gcdMs + slotMs);
+        var earliestMs = Math.Max(lockMs, ctx.TimeToNextBurstMs);
+        if (window.RemainingWeaveCapacity < 2 || (gcdMs > 0 && earliestMs > gcdMs - tailMs))
+            earliestMs = Math.Max(earliestMs, gcdMs + lockMs);
 
         var latestMs = endMs - ctx.TimelineNowMs - BurstWindowMinTailMs;
         return earliestMs <= latestMs && latestMs < waitMs + ctx.GcdDurationMs;
