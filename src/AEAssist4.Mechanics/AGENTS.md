@@ -11,7 +11,7 @@
 - `Components/` — BMR 对齐零分配机制组件库：
   - 基础与场地：`SimpleAoeComponent`、`LineOfSightAoeComponent`、`ArenaObstacleTracker`、`ObstacleProtectionHelper`、`TileGridMapEffectComponent`、`Voidzone` / `VoidzoneComponent`
   - 分散与分摊：`SpreadFromCastComponent`、`SpreadFromIconComponent`、`StackWithCastComponent`、`StackWithIconComponent`、`LineStackComponent`、`BaitAwayComponent`、`SharedTankbusterComponent`、`Cleave` / `CleaveComponent`、`Protean`、`WildChargeComponent`
-  - 运动学与控场：`Knockback` / `KnockbackComponent`（支持 `SplitLeftRight`）、`ForcedMarch` / `ForcedMarchComponent`（最优安全朝向求解）、`Gaze`、`StayMoveComponent`（`Pyretic`/`NoMovement`/`Freezing`）、`ThinIceComponent`、`MisdirectionComponent`
+  - 运动学与控场：`Knockback` / `KnockbackComponent`（支持 `SplitLeftRight`）、`ForcedMarch` / `ForcedMarchComponent`（最优安全朝向求解）、`Gaze`（`KinematicsSpec.ActionId` 与 `SourceEntityId` 标识凝视来源）、`StayMoveComponent`（`Pyretic`/`NoMovement`/`Freezing`）、`ThinIceComponent`、`MisdirectionComponent`
   - 连线/塔/序列波：`Towers` / `TowerComponent`、`Chains`、`TetherComponent`、`TankSwap`、`ExaflareComponent` / `ConcentricAoeComponent` / `RotatingAoeComponent` / `ChasingAoeComponent` / `TwisterComponent`（多波组件经 `IMechanicSink.SubmitFutureHazard` 发射后续 1~2 波威胁）
   - 提示与转火：`AddsPriorityComponent`、`InvincibleStatusComponent`、`DirectionalParryComponent`、`CombatHintsComponent`
 - `Declarative/` — `DutyManifest`（仅含元数据/攻略/标点/脚本目录索引）、`DutyDataCatalog`（急切加载 `manifest.json` + `metadata/duties.json`，懒加载 `strategies`/`waymarks`，提供 `ValidateAllAssets`）、`DutyMetadataModels` / `DutyStrategyModels` / `DutyWaymarkModels`、`MechanicsJsonContext`（`System.Text.Json` 源生成）。

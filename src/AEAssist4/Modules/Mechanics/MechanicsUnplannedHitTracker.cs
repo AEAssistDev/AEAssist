@@ -60,7 +60,7 @@ public readonly ref struct UnplannedHitContext
     public ReadOnlySpan<HazardPrimitive> ActiveHazards { get; init; }
     /// <summary>与活跃危险原语成对的元数据。</summary>
     public ReadOnlySpan<HazardMetadata> ActiveHazardMeta { get; init; }
-    /// <summary>Scripted gaze casts in the frame clock domain.</summary>
+    /// <summary>已换算到战斗帧时钟的凝视读条。</summary>
     public ReadOnlySpan<KinematicsSpec> ActiveGazes { get; init; }
     /// <summary>脚本/引擎已声明归属的 ActionId 列表。</summary>
     public ReadOnlySpan<uint> EngineOwnedActionIds { get; init; }
@@ -271,7 +271,7 @@ public sealed class MechanicsUnplannedHitTracker
     /// </summary>
     public void ObserveFrame(in CombatFrame frame, in UnplannedHitContext context)
     {
-        // CastFinished can clear the gaze component before the effect arrives.
+        // 技能效果到达前，CastFinished 可能已经清掉凝视组件。
         foreach (ref readonly var gaze in context.ActiveGazes)
         {
             if (gaze.Kind != KinematicsKind.Gaze || gaze.ActionId == 0 || gaze.SourceEntityId == 0)
@@ -349,7 +349,7 @@ public sealed class MechanicsUnplannedHitTracker
 
     private static bool IsAvoidedGaze(in CombatFrame frame, in CombatEvent ev, in KinematicsSpec gaze)
     {
-        // Zero damage alone does not prove a gaze penalty. StatusApplied is tracked separately.
+        // 零伤害效果本身无法证明凝视命中，负面状态由 StatusApplied 单独记录。
         if (gaze.Kind != KinematicsKind.Gaze || gaze.SourceEntityId != ev.ActorObjectId
             || gaze.ActionId != ev.ActionId || !float.IsFinite(gaze.EndSec)
             || MathF.Abs(ev.ObservedAtMs / 1000f - gaze.EndSec) > 0.5f

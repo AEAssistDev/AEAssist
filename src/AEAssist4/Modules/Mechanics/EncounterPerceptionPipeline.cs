@@ -700,7 +700,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
 
         if (activeFloorGrid is not null)
         {
-            // A rejected duty default may describe a different boss during script prewarm.
+            // 脚本预热时，未生效的默认场地可能属于另一位首领。
             ref readonly var validationArena = ref (hasEncounterEngine ? ref rawArena : ref arena);
             _arenaPhysicsValidator?.Observe(
                 in validationArena,

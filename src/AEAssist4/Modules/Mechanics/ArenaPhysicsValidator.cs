@@ -293,7 +293,7 @@ public sealed class ArenaPhysicsValidator
 
     private static bool HasConnectedTriple(ReadOnlySpan<bool> blocked)
     {
-        // Every connected group of at least three cells has a cell with two edge neighbors.
+        // 至少三个格子共边连通时，必有一个格子与其中两个共边。
         const int side = DynamicFloorGrid.GridSide;
         for (var i = 0; i < blocked.Length; i++)
         {
