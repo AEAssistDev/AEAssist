@@ -30,6 +30,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 {
     private const int SnapshotSchemaVersion = 7;
     private const long BossModCancelCastCooldownMs = 200;
+    private const long CastVisualTailMs = 500;
     private const long MovementCastHoldTakeoffMs = 800;
     private static readonly FrozenSet<uint> RaiseActionIds = CollectRaiseActionIds();
     private readonly CombatActivityFeed _activity = new();
@@ -118,6 +119,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private long _trackedCastEndsAtMs;
     private bool _trackedCastSawMovement;
     private bool _trackedCastConfirmed;
+    private bool _trackedCastTargetWasDead;
     private JobId? _trackedCastJob;
     private CastCancelReason? _pendingHostCancelReason;
     private uint _pendingHostCancelActionId;
@@ -1905,48 +1907,23 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return (isAnyCasting, false);
         }
 
-        // 同 ActionId 背靠背连读且中间未采样到空读条帧时，按剩余读条时间回跳识别新读条并重置确认态，避免旧确认吞掉新读条强断。
+        // A target change or a cast timer restart can mark a new cast without an idle frame.
+        var castTargetId = combatCast is { } observedCast ? ResolveCastTargetId(in frame, in observedCast) : 0UL;
         var currentCastEndsAtMs = combatCast is not null && frame.Player.CastRemainingMs is { } currentCastRemMs
             ? nowMs + Math.Max(0L, currentCastRemMs)
             : long.MaxValue;
         var restartedSameActionCast = combatCast is { } activeForRestart
             && _trackedCastActionId == activeForRestart.ActionId
-            && _trackedCastEndsAtMs != long.MaxValue
-            && currentCastEndsAtMs != long.MaxValue
-            && currentCastEndsAtMs > _trackedCastEndsAtMs + 250L;
+            && ((_trackedCastTargetId != 0 && castTargetId != 0 && _trackedCastTargetId != castTargetId)
+                || (_trackedCastEndsAtMs != long.MaxValue && currentCastEndsAtMs != long.MaxValue
+                    && currentCastEndsAtMs > _trackedCastEndsAtMs + 250L));
         if (restartedSameActionCast)
-        {
-            _trackedCastConfirmed = false;
-            _trackedCastSawMovement = false;
-            _lastBossModCancelCastMs = long.MinValue;
-            _pendingHostCancelReason = null;
-            _pendingHostCancelActionId = 0;
-        }
-
-        if (_trackedCastActionId != 0 && !_trackedCastConfirmed)
-        {
-            foreach (ref readonly var evt in frame.Events.Events.Span)
-            {
-                if (evt.Kind == CombatEventKind.ActionEffect
-                    && evt.ErrorCode == Contracts.ErrorCode.None
-                    && evt.ActorObjectId == frame.Player.ObjectId
-                    && ActionConfirmationRules.MatchesActionEffectId(_trackedCastActionId, evt.ActionId))
-                {
-                    _trackedCastConfirmed = true;
-                    break;
-                }
-            }
-        }
+            ResetCastTracking(clearHold: false);
 
         // 上一帧的战斗读条已结束或切换为另一动作时，判断是否因移动被提前打断。
         if (_trackedCastActionId != 0 && (combatCast is null || combatCast.Value.ActionId != _trackedCastActionId))
         {
-            if (_pendingHostCancelReason is not null && _pendingHostCancelActionId == _trackedCastActionId)
-            {
-                _pendingHostCancelReason = null;
-                _pendingHostCancelActionId = 0;
-            }
-            else
+            if (_pendingHostCancelReason is null || _pendingHostCancelActionId != _trackedCastActionId)
             {
                 var hasCastCancelledEvent = false;
                 var hasActionEffectEvent = false;
@@ -1956,9 +1933,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                         continue;
                     if (evt.Kind == CombatEventKind.CastCancelled && evt.ActionId == _trackedCastActionId)
                         hasCastCancelledEvent = true;
-                    else if (evt.Kind == CombatEventKind.ActionEffect
-                        && evt.ErrorCode == Contracts.ErrorCode.None
-                        && ActionConfirmationRules.MatchesActionEffectId(_trackedCastActionId, evt.ActionId))
+                    else if (MatchesCastEffect(in frame, in evt, _trackedCastActionId, _trackedCastTargetId))
                         hasActionEffectEvent = true;
                 }
 
@@ -1971,25 +1946,35 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 if (interrupted)
                 {
                     var moved = frame.Player.IsMoving == true || (hasCastCancelledEvent && _trackedCastSawMovement);
-                    var reason = moved ? CastCancelReason.Movement : CastCancelReason.ManualOrOther;
-                    if (moved && _configuration.CombatRoutine.EffectiveCastSettleHoldMs > 0)
+                    var reason = _trackedCastTargetWasDead
+                        ? CastCancelReason.TargetDead
+                        : moved ? CastCancelReason.Movement : CastCancelReason.ManualOrOther;
+                    if (reason == CastCancelReason.Movement && _configuration.CombatRoutine.EffectiveCastSettleHoldMs > 0)
                         _castSettleHoldUntilMs = nowMs + _configuration.CombatRoutine.EffectiveCastSettleHoldMs;
                     _execution.NotifyCastCancelled(reason, _trackedCastActionId, _trackedCastTargetId, nowMs,
                         in frame, _rotation?.Rotation, deliver: true);
                 }
             }
 
-            _trackedCastActionId = 0;
-            _trackedCastTargetId = 0;
-            _trackedCastEndsAtMs = 0;
-            _trackedCastSawMovement = false;
-            _trackedCastConfirmed = false;
-            _lastBossModCancelCastMs = long.MinValue;
+            ResetCastTracking(clearHold: false);
         }
 
         if (combatCast is { } currentCast)
         {
-            var castTargetId = ResolveCastTargetId(in frame, in currentCast);
+            var sameTrackedCast = _trackedCastActionId == currentCast.ActionId;
+            if (!_trackedCastConfirmed && !restartedSameActionCast
+                && (sameTrackedCast || frame.Player.CastRemainingMs is <= CastVisualTailMs))
+            {
+                foreach (ref readonly var evt in frame.Events.Events.Span)
+                {
+                    if (MatchesCastEffect(in frame, in evt, currentCast.ActionId, castTargetId))
+                    {
+                        _trackedCastConfirmed = true;
+                        break;
+                    }
+                }
+            }
+
             CastCancelReason? cancelReason = null;
             if (forceCancelCast)
             {
@@ -2011,12 +1996,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
             if (cancelReason is { } reason)
             {
-                // 本读条已收到服务器 ActionEffect 确认（仅剩客户端读条视觉尾段）时不再重复触发 BossModForceCancelCast 断条噪声。
-                var alreadyConfirmedVisualTail = reason == CastCancelReason.BossModForceCancelCast
+                // The target can die one frame before the server effect reaches the scheduler.
+                var waitForEffect = reason == CastCancelReason.TargetDead
+                    && sameTrackedCast && !_trackedCastTargetWasDead
+                    && frame.Player.CastRemainingMs is <= CastVisualTailMs;
+                var alreadyConfirmedVisualTail = reason is CastCancelReason.BossModForceCancelCast or CastCancelReason.TargetDead
                     && _trackedCastConfirmed
-                    && _trackedCastActionId == currentCast.ActionId
-                    && frame.Player.CastRemainingMs is null or <= 500L;
-                if (!alreadyConfirmedVisualTail
+                    && frame.Player.CastRemainingMs is null or <= CastVisualTailMs;
+                if (!alreadyConfirmedVisualTail && !waitForEffect
                     && (_lastBossModCancelCastMs == long.MinValue
                         || nowMs < _lastBossModCancelCastMs
                         || nowMs - _lastBossModCancelCastMs >= BossModCancelCastCooldownMs))
@@ -2039,14 +2026,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 }
             }
 
-            var sameTrackedCast = _trackedCastActionId == currentCast.ActionId;
-            if (!sameTrackedCast)
-                _trackedCastConfirmed = false;
+            _trackedCastTargetWasDead = cancelReason == CastCancelReason.TargetDead;
             _trackedCastActionId = currentCast.ActionId;
             _trackedCastTargetId = castTargetId;
-            _trackedCastEndsAtMs = frame.Player.CastRemainingMs is { } remainingMs
-                ? nowMs + Math.Max(0L, remainingMs)
-                : long.MaxValue;
+            _trackedCastEndsAtMs = currentCastEndsAtMs;
             _trackedCastSawMovement = sameTrackedCast
                 ? _trackedCastSawMovement || frame.Player.IsMoving == true
                 : frame.Player.IsMoving == true;
@@ -2184,6 +2167,27 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _execution.SetStopFlushState(false);
     }
 
+    private bool MatchesCastEffect(in CombatFrame frame, in CombatEvent evt, uint actionId, ulong targetId)
+    {
+        if (evt.Kind != CombatEventKind.ActionEffect || evt.ErrorCode != Contracts.ErrorCode.None
+            || evt.ActorObjectId != frame.Player.ObjectId || !ActionConfirmationRules.MatchesActionEffectId(actionId, evt.ActionId))
+            return false;
+        if (targetId == 0 || targetId == frame.Player.ObjectId || evt.TargetObjectId is null or 0)
+            return true;
+        if (_eventCapture is IActionEffectTargetSource source)
+        {
+            var hits = source.GetActionEffectTargets(in evt, out var animationTargetId);
+            if (hits.Length >= 2 && hits[0] == evt.TargetObjectId)
+            {
+                if (animationTargetId != 0 && hits.Contains(animationTargetId)
+                    && FrameQuery.TryFindEntity(in frame, targetId, out var target) && target.IsHostile == true)
+                    return animationTargetId == targetId;
+                return hits.Contains(targetId);
+            }
+        }
+        return evt.TargetObjectId == targetId;
+    }
+
     private void ResetCastTracking(bool clearHold = true)
     {
         _trackedCastActionId = 0;
@@ -2191,6 +2195,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _trackedCastEndsAtMs = 0;
         _trackedCastSawMovement = false;
         _trackedCastConfirmed = false;
+        _trackedCastTargetWasDead = false;
         _lastBossModCancelCastMs = long.MinValue;
         _pendingHostCancelReason = null;
         _pendingHostCancelActionId = 0;
