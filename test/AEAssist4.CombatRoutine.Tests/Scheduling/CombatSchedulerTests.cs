@@ -196,6 +196,47 @@ public sealed partial class CombatSchedulerTests
         Assert.Single(scheduler.Diagnostics, x => x.StartsWith("Confirmed:", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(1, false, true, null)]
+    [InlineData(2, false, false, null)]
+    [InlineData(1, true, false, null)]
+    [InlineData(1, false, false, 209)]
+    [InlineData(1, false, false, 210)]
+    public void OnlyUndispatchedSingleChargeOgcdIsSupersededOnReadyResubmission(
+        int charges, bool dispatched, bool superseded, int? utilityCycle)
+    {
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var arrow = Intent(3558) with { ConfirmPolicy = ConfirmPolicy.AwaitServer };
+        ActionStateSnapshot[] ready =
+        [
+            ItemState(arrow.ActionKey, 0) with
+            {
+                ResolvedId = 3558, CanonicalId = 3558, CooldownDurationMs = 15_000,
+                MaximumCharges = (byte)charges, IsOffCooldown = true, CastTimeMs = 0
+            }
+        ];
+        // Both sources submit the same intent, including its diagnostic source text.
+        void Submit(long now, int gcd, int cycle)
+        {
+            if (cycle == utilityCycle)
+                Assert.True(scheduler.RequestUtility(arrow).Succeeded);
+            WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = ready },
+                State(now, gcd: gcd, cycle: cycle), host, cycle == utilityCycle ? null : new TestRotation(arrow), true, false), nowMs: now);
+        }
+
+        Submit(100, 1198, 209);
+        if (dispatched)
+            WithFrame(frame => scheduler.ExecuteFrame(frame, State(120, cycle: 209), host, null, true, false),
+                [new CombatEvent(CombatEventKind.RequestAccepted, 7, 3558, 120, 2, 1, 7)], 120);
+        Submit(1922, 1886, 210);
+        Assert.Equal(2, scheduler.Attempts.Count);
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(2067, cycle: 210), host, null, true, false),
+            [new CombatEvent(CombatEventKind.ActionEffect, 7, 3558, 2067, 2, 2, 7)], 2067);
+        Assert.Equal(superseded ? ActionAttemptState.Cancelled : ActionAttemptState.Confirmed, scheduler.Attempts[0].State);
+        Assert.Equal(superseded ? ActionAttemptState.Confirmed : ActionAttemptState.Submitted, scheduler.Attempts[1].State);
+    }
+
     [Fact]
     public void WindowsRespectQueueCastingAnimationLockAndReservations()
     {
