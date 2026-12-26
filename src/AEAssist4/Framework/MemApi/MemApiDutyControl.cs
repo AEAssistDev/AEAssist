@@ -574,6 +574,17 @@ internal sealed unsafe class MemApiDutyControl(
         return 0;
     }
 
+    /// <inheritdoc />
+    public bool IsLevelingDungeon(uint contentFinderConditionId)
+    {
+        // 练级随机也包含低等级讨伐战，需同时确认副本类型为迷宫。
+        const uint dungeonContentType = 2;
+        return contentFinderConditionId != 0
+            && dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>() is { } sheet
+            && sheet.TryGetRow(contentFinderConditionId, out var row)
+            && row.LevelingRoulette && row.ContentType.RowId == dungeonContentType && row.ContentType.IsValid;
+    }
+
     public int ReadAverageItemLevel()
     {
         // 选本上下文每帧都会读，缓存约 60 次调用再重算，避免逐帧查表；
