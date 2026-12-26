@@ -1,6 +1,7 @@
 using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Bard;
 
 namespace AEAssist.ACR.BardAI.Rules;
 
@@ -284,6 +285,19 @@ public static class BardOgcdRules
         if (!earlyBurstCut && !ctx.Runtime.IsSongCutDue(ctx.ActiveSong, ctx.SongRemainingMs, ctx.SampledAtMs, ctx.Control))
             return ResolverResult.NoDecision;
 
+        // A late Paeon must be ready again after the next Minuet and Ballad.
+        const long nextPaeonMs = 2 * (BardJobFacts.SongDurationMs - BardRuntimeState.StandardSongCutLeadMs);
+        if (ctx.ActiveSong == BardSong.ArmysPaeon
+            && !ctx.Control.HasCustomSongDurations
+            && ctx.SongRemainingMs > BardRuntimeState.ArmysSongCutLeadMs
+            && ctx.FightRemainingMs > nextPaeonMs)
+        {
+            var waitMs = Math.Min(ctx.CooldownRemainingMs(BardAction.ArmysPaeon, 0) - nextPaeonMs,
+                ctx.SongRemainingMs - BardRuntimeState.ArmysSongCutLeadMs);
+            if (waitMs > 0 && !(earlyBurstCut && NeedsMinuetForCurrentWindow(in ctx, waitMs)))
+                return ResolverResult.NoDecision;
+        }
+
         var nextSong = NextSongInCycle(ctx.ActiveSong);
         var nextAction = ToSongAction(nextSong);
         if (ctx.IsReady(nextAction))
@@ -299,6 +313,27 @@ public static class BardOgcdRules
         }
 
         return ResolverResult.NoDecision;
+    }
+
+    private static bool NeedsMinuetForCurrentWindow(in BardContext ctx, long waitMs)
+    {
+        if (ctx.Control.BurstMode != BardBurstMode.StrictWm
+            || ctx.RagingRemainingMs > 0 || ctx.BattleVoiceRemainingMs > 0
+            || !ctx.Timeline.HasBurstWindows
+            || ctx.Timeline.CurrentAllowedBurstEndMs(ctx.TimelineNowMs) is not { } endMs)
+            return false;
+
+        // Raging Strikes must fit after Minuet, or after the next GCD if this weave is full.
+        var window = ctx.Frame.ExecutionWindow;
+        var slotMs = Math.Max(1L, window.WeaveLockBudgetMs ?? 600)
+            + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
+        var gcdMs = window.GcdRemainingMs ?? ctx.GcdDurationMs;
+        var earliestMs = Math.Max(slotMs, ctx.TimeToNextBurstMs);
+        if (window.RemainingWeaveCapacity < 2 || (gcdMs > 0 && earliestMs > gcdMs - slotMs))
+            earliestMs = Math.Max(earliestMs, gcdMs + slotMs);
+
+        var latestMs = endMs - ctx.TimelineNowMs - BurstWindowMinTailMs;
+        return earliestMs <= latestMs && latestMs < waitMs + ctx.GcdDurationMs;
     }
 
     internal static ResolverResult TryExplicitSongCut(in BardContext ctx)

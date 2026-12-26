@@ -666,6 +666,100 @@ public sealed class BardPriorityRuleTests
     }
 
     [Fact]
+    public void LatePaeonIgnoresStaleCycleAnchorButHonorsExplicitCut()
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        var entry = new BardAiRotationEntry();
+        var control = new BardControl();
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 45_000, 0, 0,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+        _ = EvaluateOnce(world, publisher, entry, control);
+
+        world.Advance(120_000);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.ArmysPaeon, 29_000, 4, 20,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.Army)));
+        world.PutOnRecast(BardActionIds.ArmysPaeon, 16_000);
+        world.PutOnRecast(BardActionIds.RagingStrikes, 30_000);
+        var minuet = BardActions.Of(BardAction.WanderersMinuet).Key;
+        Assert.NotEqual(minuet, EvaluateOnce(world, publisher, entry, control).Ogcd.Intent.ActionKey);
+
+        control.RequestSongCut(BardSong.WanderersMinuet, BardSong.ArmysPaeon, 2_000, world.MonotonicTimeMs);
+        world.Advance(100);
+        Assert.Equal(minuet, EvaluateOnce(world, publisher, entry, control).Ogcd.Intent.ActionKey);
+    }
+
+    [Theory]
+    [InlineData(10_000, 0)]
+    [InlineData(8_800, 800)]
+    public void StrictMinuetUsesAShortAllowedBurstWindowBeforeLatePaeonCanFinish(int windowMs, int ragingCooldownMs)
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        var entry = new BardAiRotationEntry();
+        entry.Timeline.Refresh(new StaticTimeline(new TimelineSchedule(
+            300_000, [], [], [], [new TimelineBurstWindow(120_000, 120_000 + windowMs, TimelineBurstMode.Allowed)])));
+        var control = new BardControl();
+        control.SetBurstMode(BardBurstMode.StrictWm);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 120_000 });
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.ArmysPaeon, 29_000, 4, 20,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.Army)));
+        world.PutOnRecast(BardActionIds.ArmysPaeon, 16_000);
+
+        if (ragingCooldownMs > 0)
+            world.PutOnRecast(BardActionIds.RagingStrikes, 120_000 - ragingCooldownMs);
+
+        var window = OpenWindow() with { GcdRemainingMs = 1_600, CanSubmitGcd = false };
+        var cut = EvaluateOnce(world, publisher, entry, control, window).Ogcd;
+        Assert.Equal(BardActions.Of(BardAction.WanderersMinuet).Key, cut.Intent.ActionKey);
+
+        world.Advance(800);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 120_800 });
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 44_200, 0, 20,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.Army)));
+        var burst = EvaluateOnce(world, publisher, entry, control).Ogcd;
+        Assert.Equal(BardActions.Of(BardAction.RagingStrikes).Key, burst.Intent.ActionKey);
+    }
+
+    [Theory]
+    [InlineData(BardBurstMode.Standard, 10_000, 0, 2)]
+    [InlineData(BardBurstMode.StrictWm, 0, 0, 2)]
+    [InlineData(BardBurstMode.StrictWm, 7_999, 0, 2)]
+    [InlineData(BardBurstMode.StrictWm, 8_000, 0, 2)]
+    [InlineData(BardBurstMode.StrictWm, 8_799, 800, 2)]
+    [InlineData(BardBurstMode.StrictWm, 10_000, 1_100, 2)]
+    [InlineData(BardBurstMode.StrictWm, 10_000, 2_900, 2)]
+    [InlineData(BardBurstMode.StrictWm, 10_000, 0, 1)]
+    [InlineData(BardBurstMode.StrictWm, 35_000, 0, 2)]
+    public void LatePaeonWaitsOutsideAnUrgentStrictMinuetWindow(
+        BardBurstMode mode, int windowMs, int ragingCooldownMs, int weaves)
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        var entry = new BardAiRotationEntry();
+        if (windowMs > 0)
+            entry.Timeline.Refresh(new StaticTimeline(new TimelineSchedule(
+                300_000, [], [], [], [new TimelineBurstWindow(120_000, 120_000 + windowMs, TimelineBurstMode.Allowed)])));
+        var control = new BardControl();
+        control.SetBurstMode(mode);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 120_000 });
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.ArmysPaeon, 29_000, 4, 20,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.Army)));
+        world.PutOnRecast(BardActionIds.ArmysPaeon, 16_000);
+
+        if (ragingCooldownMs > 0)
+            world.PutOnRecast(BardActionIds.RagingStrikes, 120_000 - ragingCooldownMs);
+
+        var window = OpenWindow() with { GcdRemainingMs = 1_600, RemainingWeaveCapacity = weaves, CanSubmitGcd = false };
+        var ogcd = EvaluateOnce(world, publisher, entry, control, window).Ogcd;
+        Assert.NotEqual(BardActions.Of(BardAction.WanderersMinuet).Key, ogcd.Intent.ActionKey);
+        if (mode == BardBurstMode.Standard)
+            Assert.Equal(BardActions.Of(BardAction.RagingStrikes).Key, ogcd.Intent.ActionKey);
+    }
+
+    [Fact]
     public void FightEndWithinThreeSecondsSkipsZeroPotencySongCutAndFourTargetsSkipsFreshDots()
     {
         // 1. 终战剩余 <= 3s 时跳过 0 威力切歌，避免抢占收尾能力技插槽。
@@ -791,13 +885,14 @@ public sealed class BardPriorityRuleTests
         SimulatedCombatWorld world,
         CombatFramePublisher publisher,
         BardAiRotationEntry entry,
-        BardControl control)
+        BardControl control,
+        ExecutionWindow? window = null)
     {
         ResolverResult gcd = ResolverResult.NoDecision;
         ResolverResult ogcd = ResolverResult.NoDecision;
         Assert.True(publisher.TryPublish(frame =>
         {
-            var openFrame = frame with { ExecutionWindow = OpenWindow() };
+            var openFrame = frame with { ExecutionWindow = window ?? OpenWindow() };
             gcd = entry.ResolveGcd(openFrame, null, control);
             ogcd = entry.ResolveOgcd(openFrame, null, control);
         }));
