@@ -1478,6 +1478,8 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.home")).Click();
             session.StepFrame(4);
         });
+
+        GlobalSearchSuite.Run(session);
     }
 
     private static void ExpectFullyVisible(UiLocator locator)

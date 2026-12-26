@@ -4,8 +4,9 @@
 
 ## 本目录顶层类型
 
-- `CombatRoutineModule` — 三态控制条（`SegmentedStateBar`）、浮窗发射器与 `SegmentedTabs` 页签（概览与时间轴 / ACR 仓库 / 时间轴仓库 / 开发者）；`Update()` 为空实现，热键录制超时由 `RotationOverlayRenderer` 驱动。
-- `RotationPanel` — 4 个 `partial`：`RotationPanel.cs`（状态卡片、概览/时间轴与执行策略）、`RotationPanel.Repositories.cs`（外部 ACR 仓库）、`RotationPanel.TimelineRepositories.cs`（外部时间轴仓库）、`RotationPanel.Developer.cs`（加载清单、热重载与诊断树）。
+- `CombatRoutineModule` — 三态条（`SegmentedStateBar`）、浮窗发射器与 `SegmentedTabs`（概览与时间轴 / 当前 ACR / 仓库管理 / 开发者）。`Update()` 为空，热键录制超时由 `RotationOverlayRenderer` 驱动。
+- `CombatSearchItems` — 战斗设置、时间轴、热键与面板的搜索目标。
+- `RotationPanel` — 状态、执行策略与当前 ACR，分文件管理仓库（`Repositories` / `TimelineRepositories`）及加载清单、热重载与诊断树（`Developer`）。
 - `AcrComponentRenderer` — `internal static` 声明式控件渲染器（`DrawComponentsInCards` / `DrawWidgetOnly` / `DrawOne`）。
 - `HotkeyFormatter` — `internal static` 键位格式化（`Format` 缩写 `C`/`S`/`A`、`Describe` 全称、`KeyName`）。
 

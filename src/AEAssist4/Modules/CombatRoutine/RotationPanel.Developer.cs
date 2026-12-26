@@ -1,8 +1,10 @@
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
+using Dalamud.Bindings.ImGui;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -26,6 +28,8 @@ internal sealed partial class RotationPanel
 
         // ── ACR 信息与重载 ──
         var reloadRequested = false;
+        if (SettingSearch.Seeking && SettingSearch.IsTarget("combat.reload_acr"))
+            ImGui.SetNextItemOpen(true);
         UiLayout.TreeNode(App.Loc("combat.dev_acr_info"), () => // ACR 信息
         {
             UiText.Label(App.Loc("combat.acr_root", snapshot.AcrRootDirectory)); // ACR 目录：{0}
@@ -82,7 +86,7 @@ internal sealed partial class RotationPanel
 
             UiLayout.SameLine(() =>
             {
-                if (ScaledButton.Draw(App.Loc("combat.reload_acr"))) // 重载指定 ACR
+                if (ScaledButton.Draw(SettingSearch.Label("combat.reload_acr"))) // 重载指定 ACR
                 {
                     _rotationManager.Reload(_reloadFolderName);
                     reloadRequested = true;
@@ -117,14 +121,14 @@ internal sealed partial class RotationPanel
     private void DrawDiagnostics(IRotationUiSession? ui, CombatRoutineSnapshot snapshot)
     {
         var expanded = _configuration.CombatRoutine.AuthoringDiagnosticsExpanded;
-        ConfigCheckbox.Draw(App.Loc("combat.authoring_diagnostics_enabled"), expanded, value => // 显示开发诊断
+        ConfigCheckbox.Draw(SettingSearch.Label("combat.authoring_diagnostics_enabled"), expanded, value => // 显示开发诊断
         {
             expanded = value;
             _configuration.CombatRoutine.AuthoringDiagnosticsExpanded = value;
             SaveConfiguration();
         });
 
-        UiLayout.SameLine(() => ConfigCheckbox.Draw(App.Loc("combat.verbose_log"), _configuration.CombatRoutine.VerboseLog, value => // 详细日志（含 Debug 级）
+        UiLayout.SameLine(() => ConfigCheckbox.Draw(SettingSearch.Label("combat.verbose_log"), _configuration.CombatRoutine.VerboseLog, value => // 详细日志（含 Debug 级）
         {
             _configuration.CombatRoutine.VerboseLog = value;
             SaveConfiguration();
