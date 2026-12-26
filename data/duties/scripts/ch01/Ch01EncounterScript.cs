@@ -2655,7 +2655,6 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
     private sealed class ActivePivotComponent : EncounterComponent
     {
         private bool _active;
-        private bool _preCast;
         private Vector2 _originXZ;
         private float _facingRad;
         private float _stepRad;
@@ -2667,7 +2666,6 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
         public override void Reset()
         {
             _active = false;
-            _preCast = false;
             _remaining = 0;
         }
 
@@ -2690,10 +2688,10 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
                 return;
 
             _active = true;
-            _preCast = true;
             _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
             _facingRad = cast.RotationRad;
-            _nextActSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 14f) + 0.65f;
+            // First center pivot 40471 fires ~2.55s after 40467/40469 begincast end (~2.25s after EventCast).
+            _nextActSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 14f) + 2.55f;
             _remaining = 5;
         }
 
@@ -2702,21 +2700,29 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
             if (!_active || (cast.ActionId != AidActivePivotParticleBeamCw && cast.ActionId != AidActivePivotParticleBeamCcw))
                 return;
 
-            _preCast = false;
             _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
             _facingRad = cast.RotationRad;
-            _nextActSec = nowSec + 0.65f;
+            // OnCastFinished can fire ~0.29s before EventCast in replays; keep 2.55s until EventCast resyncs to 2.30s.
+            _nextActSec = nowSec + 2.55f;
         }
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (!_active || cast.ActionId != AidActivePivotParticleBeamAoe)
+            if (!_active)
+                return;
+            if (cast.ActionId == AidActivePivotParticleBeamCw || cast.ActionId == AidActivePivotParticleBeamCcw)
+            {
+                _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                _facingRad = cast.RotationRad;
+                _nextActSec = MathF.Max(_nextActSec, nowSec + 2.30f);
+                return;
+            }
+            if (cast.ActionId != AidActivePivotParticleBeamAoe)
                 return;
             // Ignore outer-ring Stygian Shadow 40471 casts so they do not prematurely rotate the center pivot.
             var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
             if (Vector2.DistanceSquared(pos, _originXZ) > 9f)
                 return;
-            _preCast = false;
             _remaining--;
             if (_remaining <= 0)
             {
@@ -2730,25 +2736,13 @@ public sealed class Ch01EncounterScript : EcsEncounterModule
         public override void Update(in EncounterWorldView world)
         {
             if (_active && world.NowSec > _nextActSec + 2.5f)
-            {
                 _active = false;
-                _preCast = false;
-            }
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
             if (!_active || _remaining <= 0)
                 return;
-
-            // Before 40467/40469 finishes (when facing may still be absent in replays), clear the guaranteed-fatal
-            // 9.5y core circle around the pivot center so players are already outside the 9y half-width beam edge.
-            if (_preCast && world.NowSec >= _nextActSec - 3.5f)
-            {
-                var coreStart = MathF.Max(world.NowSec, _nextActSec - 3.5f);
-                var core = HazardSpec.Circle(_originXZ, 9.5f, coreStart, _nextActSec, id: AidActivePivotParticleBeamAoe + 16u, dangerWeight: 4.5f, actionId: AidActivePivotParticleBeamAoe);
-                sink.SubmitHazard(in core);
-            }
 
             var maxLookahead = Math.Min(_remaining, 3);
             for (var step = 0; step < maxLookahead; step++)

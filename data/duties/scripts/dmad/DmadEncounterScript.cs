@@ -667,7 +667,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 if (cast.TargetEntityId != 0UL)
                     _ruin1TargetId = cast.TargetEntityId;
                 _ruinStartSec = nowSec;
-                _ruin1EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.0f) + 0.5f;
+                _ruin1EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.0f;
                 _ruin2EndSec = _ruin1EndSec + 3.2f;
             }
             else if (cast.ActionId == AidP1LightOfJudgment)

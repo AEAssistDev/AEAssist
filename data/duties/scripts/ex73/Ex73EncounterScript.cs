@@ -1009,7 +1009,8 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var e = ref _entries[i];
-                var startSec = MathF.Max(world.NowSec, e.EndSec - 0.5f);
+                var leadSec = (i == 0 || e.EndSec <= _entries[0].EndSec + 0.25f) ? 3.5f : 1.0f;
+                var startSec = MathF.Max(world.NowSec, e.EndSec - leadSec);
                 var spec = HazardSpec.Rect(
                     e.OriginXZ, e.FacingRad, 100f, e.HalfWidth, startSec, e.EndSec,
                     id: e.ActionId ^ (uint)(i + 1), dangerWeight: 3f, actionId: e.ActionId);
@@ -1022,18 +1023,22 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
 
         private void TryAddLast(float facingRad, float endSec)
         {
-            if (_count == 2)
+            if (_count == 0 || _count >= _entries.Length)
+                return;
+            for (var i = 0; i < _count; i++)
             {
-                var bias = _offset > 0f ? 1f : -1f;
-                _entries[_count++] = new CleaveEntry
-                {
-                    OriginXZ = new Vector2(100f + _offset + bias, 85f),
-                    FacingRad = facingRad,
-                    HalfWidth = 12f,
-                    EndSec = endSec,
-                    ActionId = AidExistentialDread
-                };
+                if (_entries[i].ActionId == AidExistentialDread)
+                    return;
             }
+            var bias = _offset > 0f ? 1f : -1f;
+            _entries[_count++] = new CleaveEntry
+            {
+                OriginXZ = new Vector2(100f + _offset + bias, 85f),
+                FacingRad = facingRad,
+                HalfWidth = 12f,
+                EndSec = endSec,
+                ActionId = AidExistentialDread
+            };
         }
     }
 
@@ -1425,7 +1430,7 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
                 if (a.PendingCast)
                     continue;
                 var isFirstWave = MathF.Abs(a.EndSec - firstEnd) < 0.25f;
-                var startSec = MathF.Max(world.NowSec, a.EndSec - 0.5f);
+                var startSec = MathF.Max(world.NowSec, a.EndSec - (isFirstWave ? 3.5f : 1.5f));
                 var hazardId = AidAetherblightCircle ^ (uint)(i + 1) ^ ((uint)a.Kind << 16);
                 var spec = BuildSpec(in a, startSec, a.EndSec, hazardId);
                 if (isFirstWave)

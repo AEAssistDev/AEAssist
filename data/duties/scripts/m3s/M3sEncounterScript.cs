@@ -616,15 +616,17 @@ internal sealed class LariatComponent : EncounterComponent
 
         if (_primaryActive)
         {
+            var primaryStart = MathF.Max(world.NowSec, _endSec - 3.5f);
             var primary = _isDonut
-                ? HazardSpec.Donut(origin, CircleDonutRadius, DonutOuterRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId)
-                : HazardSpec.Circle(origin, CircleDonutRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId);
+                ? HazardSpec.Donut(origin, CircleDonutRadius, DonutOuterRadius, primaryStart, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId)
+                : HazardSpec.Circle(origin, CircleDonutRadius, primaryStart, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId);
             sink.SubmitHazard(in primary);
         }
 
         if (!_conesActive)
             return;
 
+        var coneStart = MathF.Max(world.NowSec, _conesEndSec - 3.5f);
         var halfAngle = _isPairs ? PairHalfAngleRad : SpreadHalfAngleRad;
         var playerIsSupport = M3sHelpers.IsSupport(world.Player.Role);
         var party = world.Party;
@@ -640,14 +642,14 @@ internal sealed class LariatComponent : EncounterComponent
                 if (M3sHelpers.IsSupport(member.Role) == playerIsSupport)
                 {
                     sink.SubmitHazard(HazardSpec.Cone(
-                        origin, dir, ConeRange, halfAngle, _startSec, _conesEndSec,
+                        origin, dir, ConeRange, halfAngle, coneStart, _conesEndSec,
                         HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatPair, dangerWeight: 2f, actionId: M3sAid.BlazingLariatPair));
                 }
             }
             else
             {
                 sink.SubmitHazard(HazardSpec.Cone(
-                    origin, dir, ConeRange, halfAngle, _startSec, _conesEndSec,
+                    origin, dir, ConeRange, halfAngle, coneStart, _conesEndSec,
                     HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatSpread, dangerWeight: 2f, actionId: M3sAid.BlazingLariatSpread));
             }
         }
@@ -2139,6 +2141,31 @@ internal sealed class FuseOrFoeComponent : EncounterComponent
         }
     }
 
+    public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+    {
+        switch (cast.ActionId)
+        {
+            case M3sAid.ExplosiveRain11:
+                AdvanceRain(ref _rain1, 0, nowSec, M3sAid.ExplosiveRain12);
+                break;
+            case M3sAid.ExplosiveRain12:
+                AdvanceRain(ref _rain1, 1, nowSec, M3sAid.ExplosiveRain13);
+                break;
+            case M3sAid.ExplosiveRain13:
+                _rain1.Active = false;
+                break;
+            case M3sAid.ExplosiveRain21:
+                AdvanceRain(ref _rain2, 0, nowSec, M3sAid.ExplosiveRain22);
+                break;
+            case M3sAid.ExplosiveRain22:
+                AdvanceRain(ref _rain2, 1, nowSec, M3sAid.ExplosiveRain23);
+                break;
+            case M3sAid.ExplosiveRain23:
+                _rain2.Active = false;
+                break;
+        }
+    }
+
     public override void Update(in EncounterWorldView world)
     {
         if (_spinActive && world.NowSec > _spinNextSec + 2.0f)
@@ -2214,8 +2241,8 @@ internal sealed class FuseOrFoeComponent : EncounterComponent
     private static HazardSpec BuildRainHazard(Vector2 center, int stage, float startSec, float endSec, uint id) =>
         stage switch
         {
-            0 => HazardSpec.Circle(center, 8f, startSec, endSec, id: id, dangerWeight: 2f, actionId: id),
-            1 => HazardSpec.Donut(center, 8f, 16f, startSec, endSec, id: id, dangerWeight: 2f, actionId: id),
-            _ => HazardSpec.Donut(center, 16f, 24f, startSec, endSec, id: id, dangerWeight: 2f, actionId: id)
+            0 => HazardSpec.Circle(center, 8f, startSec, endSec, id: id, dangerWeight: 3f, actionId: id),
+            1 => HazardSpec.Donut(center, 8f, 16f, startSec, endSec, id: id, dangerWeight: 3f, actionId: id),
+            _ => HazardSpec.Donut(center, 16f, 24f, startSec, endSec, id: id, dangerWeight: 3f, actionId: id)
         };
 }

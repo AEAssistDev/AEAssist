@@ -453,9 +453,9 @@ public sealed class M2sEncounterScript : EcsEncounterModule
             var lastAid = isCenter ? AidLacerationOut : AidLacerationIn;
             var baseRot = isCenter ? 0f : 45f * DegToRad;
 
-            var firstAt = cast.EndSec + 1.2f;
-            var midAt = cast.EndSec + 4.2f;
-            var lastAt = cast.EndSec + 7.5f;
+            var firstAt = cast.EndSec + 1.5f;
+            var midAt = cast.EndSec + 4.5f;
+            var lastAt = cast.EndSec + 7.8f;
 
             Push(firstShape, MathF.PI, nowSec, firstAt, firstAid);
             for (var i = 0; i < 4; i++)
@@ -504,6 +504,43 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 for (var j = popIdx + 1; j < _count; j++)
                     _entries[j - 1] = _entries[j];
                 _entries[--_count] = default;
+            }
+
+            // Resync subsequent combo waves to observed EventCast timing so delayed Cross/Wave 3 never release early.
+            if (matchShape.Value is StageShape.Circle or StageShape.Donut)
+            {
+                var hasCrossQueued = false;
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_entries[i].Shape == StageShape.Cross)
+                    {
+                        hasCrossQueued = true;
+                        break;
+                    }
+                }
+                if (hasCrossQueued)
+                {
+                    for (var i = 0; i < _count; i++)
+                    {
+                        if (_entries[i].Shape == StageShape.Cross)
+                        {
+                            _entries[i].StartSec = MathF.Min(_entries[i].StartSec, nowSec);
+                            _entries[i].EndSec = MathF.Max(_entries[i].EndSec, nowSec + 3.05f);
+                        }
+                        else if (_entries[i].EndSec > nowSec + 4.0f)
+                        {
+                            _entries[i].EndSec = MathF.Max(_entries[i].EndSec, nowSec + 6.30f);
+                        }
+                    }
+                }
+            }
+            else if (matchShape.Value == StageShape.Cross)
+            {
+                for (var i = 0; i < _count; i++)
+                {
+                    _entries[i].StartSec = MathF.Min(_entries[i].StartSec, nowSec);
+                    _entries[i].EndSec = MathF.Max(_entries[i].EndSec, nowSec + 3.30f);
+                }
             }
         }
 

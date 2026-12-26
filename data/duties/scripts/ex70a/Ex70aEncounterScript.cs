@@ -600,6 +600,38 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
             }
         }
 
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is >= 36853u and <= 36857u)
+            {
+                var shapeIdx = (byte)(cast.ActionId - 36853u);
+                var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                for (var i = 0; i < _spikeCount; i++)
+                {
+                    if (_spikes[i].ShapeIdx == shapeIdx
+                        && (Vector2.DistanceSquared(_spikes[i].OriginXZ, origin) < 9f || _spikes[i].EndSec <= nowSec + 0.15f))
+                    {
+                        RemoveSpikeAt(i);
+                        return;
+                    }
+                }
+            }
+            else if (cast.ActionId == 39261u)
+            {
+                var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                for (var i = 0; i < _boulderCount; i++)
+                {
+                    if (_boulders[i].EntityId == caster.EntityId
+                        || Vector2.DistanceSquared(_boulders[i].OriginXZ, origin) < 4f
+                        || _boulders[i].EndSec <= nowSec + 0.15f)
+                    {
+                        RemoveBoulderAt(i);
+                        return;
+                    }
+                }
+            }
+        }
+
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId is >= 36853u and <= 36857u)
@@ -673,12 +705,12 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
 
             for (var i = _spikeCount - 1; i >= 0; i--)
             {
-                if (world.NowSec > _spikes[i].EndSec + 1.0f)
+                if (world.NowSec > _spikes[i].EndSec + 0.05f)
                     RemoveSpikeAt(i);
             }
             for (var i = _boulderCount - 1; i >= 0; i--)
             {
-                if (world.NowSec > _boulders[i].EndSec + 1.0f)
+                if (world.NowSec > _boulders[i].EndSec + 0.05f)
                     RemoveBoulderAt(i);
             }
             SortSpikes();
@@ -694,9 +726,9 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
                 for (var i = 0; i < spikeEmit; i++)
                 {
                     ref readonly var s = ref _spikes[i];
-                    // Only treat the immediate resolving wave as active so future adjacent donut rings do not block exits.
-                    var isCurrentSpike = s.EndSec <= earliestSpike + 0.5f;
-                    if (!isCurrentSpike && s.EndSec > earliestSpike + 2.4f)
+                    // Expose adjacent overlapping 1.2s spike waves together so the solver avoids stepping into the next ring.
+                    var isCurrentSpike = s.EndSec <= earliestSpike + 1.3f;
+                    if (!isCurrentSpike && s.EndSec > earliestSpike + 2.6f)
                         continue;
                     var startSec = MathF.Max(world.NowSec, s.EndSec - (isCurrentSpike ? 2.6f : 1.4f));
                     var spec = BuildSpikeHazard(in s, startSec, isCurrentSpike ? 4.0f : 2.0f);

@@ -723,7 +723,7 @@ internal sealed class ElectrifyingWitchHuntComponent : EncounterComponent
         if (_burstActive)
         {
             sink.SubmitHazard(HazardSpec.Rect(
-                _burstOrigin, _burstFacing, 40f, 8f, _burstStart, _burstEnd,
+                _burstOrigin, _burstFacing, 40f, 4f, _burstStart, _burstEnd,
                 id: M4sAid.ElectrifyingWitchHuntBurst, dangerWeight: 3f, actionId: M4sAid.ElectrifyingWitchHuntBurst));
         }
 

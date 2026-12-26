@@ -1011,10 +1011,12 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
     private sealed class Dsw2IntermissionComponent : EncounterComponent
     {
         private bool _active;
+        private float _activeUntilSec;
         private int _brightwingCasts;
         private readonly ulong[] _baitedIds = new ulong[8];
         private int _baitedCount;
         private PartyBitMask _skyblindMask;
+        private readonly float[] _skyblindUntil = new float[8];
         private readonly Vector2[] _puddlePos = new Vector2[8];
         private readonly float[] _puddleEnd = new float[8];
         private int _puddleCount;
@@ -1026,9 +1028,11 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         public override void Reset()
         {
             _active = false;
+            _activeUntilSec = 0f;
             _brightwingCasts = 0;
             _baitedCount = 0;
             _skyblindMask = PartyBitMask.Empty;
+            Array.Clear(_skyblindUntil);
             _puddleCount = 0;
         }
 
@@ -1044,6 +1048,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             if (cast.ActionId == AidPureOfHeart || cast.ActionId == AidSpearOfTheFuryIntermission)
             {
                 _active = true;
+                _activeUntilSec = nowSec + 40f;
                 _brightwingCasts = 0;
                 _baitedCount = 0;
             }
@@ -1065,6 +1070,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             if (cast.ActionId == AidPlanarPrison)
             {
                 _active = true;
+                _activeUntilSec = nowSec + 40f;
                 _brightwingCasts = 0;
                 _baitedCount = 0;
             }
@@ -1074,11 +1080,19 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                 if (cast.TargetEntityId != 0UL && !IsBaited(cast.TargetEntityId) && _baitedCount < _baitedIds.Length)
                     _baitedIds[_baitedCount++] = cast.TargetEntityId;
                 if (_brightwingCasts >= 8)
+                {
                     _active = false;
+                    _activeUntilSec = 0f;
+                }
+                else
+                {
+                    _activeUntilSec = MathF.Max(_activeUntilSec, nowSec + 10f);
+                }
             }
             else if (cast.ActionId == AidPureOfHeart)
             {
                 _active = false;
+                _activeUntilSec = 0f;
             }
         }
 
@@ -1095,7 +1109,10 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 var slot = ResolveSlot(in actor);
                 if ((uint)slot < 8u)
+                {
                     _skyblindMask = _skyblindMask.With(slot);
+                    _skyblindUntil[slot] = nowSec + 12f;
+                }
             }
         }
 
@@ -1105,12 +1122,28 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             {
                 var slot = ResolveSlot(in actor);
                 if ((uint)slot < 8u)
+                {
                     _skyblindMask = _skyblindMask.Without(slot);
+                    _skyblindUntil[slot] = 0f;
+                }
             }
         }
 
         public override void Update(in EncounterWorldView world)
         {
+            if (_active && (_brightwingCasts >= 8 || world.NowSec > _activeUntilSec))
+            {
+                _active = false;
+                _activeUntilSec = 0f;
+            }
+            for (var s = 0; s < 8; s++)
+            {
+                if (((_skyblindMask.Bits >> s) & 1UL) != 0UL && world.NowSec > _skyblindUntil[s])
+                {
+                    _skyblindMask = _skyblindMask.Without(s);
+                    _skyblindUntil[s] = 0f;
+                }
+            }
             for (var i = _puddleCount - 1; i >= 0; i--)
             {
                 if (world.NowSec > _puddleEnd[i] + 0.1f)
