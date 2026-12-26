@@ -965,7 +965,10 @@ public sealed class HybridAvoidanceSolver
             && (useLayeredObjective
                 ? float.IsFinite(hardConstraints.EarliestDeadlineSec) && hardConstraints.EarliestDeadlineSec < nowSec + config.L0HorizonSafeSec
                 : goal.Kind is GoalKind.SoakDisk or GoalKind.SoakCorridor or GoalKind.StayOutside && float.IsFinite(goalDeadlineSec) && goalDeadlineSec < nowSec + config.L0HorizonSafeSec);
-        var enforceStayHorizon = stayMinSdf >= 0f && !hasUrgentUnsatisfiedHardGoal;
+        // 首轮（allowWave0Relaxation=true）在无紧迫未满足硬目标时始终强制联合视界（nowSec + L0HorizonSafeSec），
+        // 防止身处短读条 Wave 0 时遮蔽重叠的长读条 Wave 1 致死 AoE（如 15814+15822、15819+15815）；
+        // 若确实无联合安全区，则自然跌落 TryBuildWave0RelaxedPass（allowWave0Relaxation=false）并借 FutureHazards Cost-to-Go 脱困。
+        var enforceJointHorizon = (stayMinSdf >= 0f || allowWave0Relaxation) && !hasUrgentUnsatisfiedHardGoal;
 
         for (var i = 0; i < candCount; i++)
         {
@@ -973,8 +976,8 @@ public sealed class HybridAvoidanceSolver
             var c = domain.ClampWalkable(candidates[i], nowSec);
             var dist = Vector2.Distance(player.Position, c);
             var arriveSec = nowSec + (dist / speed);
-            // L0 候选至少须跨过迫使离场的 earliestThreatSec，且原地已安全时（含旧 GoalSpec.MeleeTargetRing 反射路径）不得迁入 L0HorizonSafeSec 内会变危险的位置。
-            var staySafetyFloorSec = enforceStayHorizon
+            // L0 候选至少须跨过迫使离场的 earliestThreatSec，且首轮/原地已安全时不得迁入 L0HorizonSafeSec 内会变危险的位置。
+            var staySafetyFloorSec = enforceJointHorizon
                 ? MathF.Max(config.L0MinDwellSec, (nowSec + config.L0HorizonSafeSec) - arriveSec)
                 : config.L0MinDwellSec;
             var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
@@ -1083,6 +1086,7 @@ public sealed class HybridAvoidanceSolver
                 workspace, in domain, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective,
                 nowSec, speed, earliestThreatSec, stage0RefEndSec, in config,
                 anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap, useSafeHysteresis, _lastSafeTarget,
+                enforceJointHorizon,
                 ref evaluated, ref bestValid, ref bestCost, ref bestPt, ref bestSdf, ref bestPathLen,
                 ref bestCtg, ref bestCombatCost, ref bestFromAftermath, ref bestWaitPt, ref bestWaitDur);
         }
@@ -1122,7 +1126,8 @@ public sealed class HybridAvoidanceSolver
                     workspace, in domain, player.Position, in goal, in hardConstraints, in combatValue,
                     useLayeredObjective, player.HasActiveStationAnchor, speed, nowSec, config,
                     out var goalNode, out var expanded, earliestThreatSec,
-                    hasPrevTarget: useSafeHysteresis, prevTarget: _lastSafeTarget))
+                    hasPrevTarget: useSafeHysteresis, prevTarget: _lastSafeTarget,
+                    enforceJointHorizon: enforceJointHorizon))
                 {
                     expandedTotal += expanded;
                     break;
@@ -1133,28 +1138,37 @@ public sealed class HybridAvoidanceSolver
                 var wpCount = AnalyticRefiner.RefineCorridor(
                     workspace, in domain, player.Position, in goal, in hardConstraints, in combatValue,
                     useLayeredObjective, player.HasActiveStationAnchor, speed, nowSec, config,
-                    out var failedNarrow, out var failFrom, out var failTo, earliestThreatSec);
+                    out var failedNarrow, out var failFrom, out var failTo, earliestThreatSec,
+                    minHorizonEndSec: enforceJointHorizon ? nowSec + config.L0HorizonSafeSec : float.NegativeInfinity);
 
                 if (!failedNarrow && wpCount > 0)
                 {
                     var nextWp = workspace.Waypoints[0];
                     var finalPt = workspace.Waypoints[wpCount - 1];
                     var pathLen = 0f;
+                    var totalWaitRel = 0f;
                     var prevWp = player.Position;
                     for (var wi = 0; wi < wpCount; wi++)
                     {
                         pathLen += Vector2.Distance(prevWp, workspace.Waypoints[wi]);
+                        totalWaitRel += MathF.Max(0f, workspace.WaypointDepartTimes[wi] - workspace.WaypointArriveTimes[wi]);
                         prevWp = workspace.Waypoints[wi];
                     }
-                    var arriveSec = nowSec + MathF.Max(workspace.CorridorArrivalTimes[workspace.CorridorLength - 1], pathLen / speed);
-                    var l2FloorSec = enforceStayHorizon
+                    var lastWpArriveRel = workspace.WaypointArriveTimes[wpCount - 1];
+                    var arriveSec = nowSec + MathF.Max(
+                        MathF.Max(workspace.CorridorArrivalTimes[workspace.CorridorLength - 1], lastWpArriveRel),
+                        totalWaitRel + (pathLen / speed));
+                    var l2FloorSec = enforceJointHorizon
                         ? MathF.Max(MathF.Max(0.1f, config.TerminalDwellSec), (nowSec + config.L0HorizonSafeSec) - arriveSec)
                         : MathF.Max(0.1f, config.TerminalDwellSec);
                     var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
                         ? MathF.Max(l2FloorSec, (earliestThreatSec - arriveSec) + 0.1f)
                         : l2FloorSec;
                     var finalSdf = EvaluateHorizonMinSdf(workspace, finalPt, arriveSec, evalHorizon, config, out _);
-                    if (finalSdf >= 0f)
+                    var l2ArrivedAfterEarliestThreat = float.IsFinite(earliestThreatSec)
+                        && earliestThreatSec > nowSec + 0.05f
+                        && arriveSec > earliestThreatSec + 0.05f;
+                    if (finalSdf >= 0f && !l2ArrivedAfterEarliestThreat)
                     {
                         var hasWait = false;
                         var waitDur = 0f;
@@ -1171,20 +1185,22 @@ public sealed class HybridAvoidanceSolver
                             }
                         }
 
+                        var alreadyMissedSnapshot = stayMinSdf < 0f
+                            && float.IsFinite(earliestThreatSec)
+                            && earliestThreatSec <= nowSec + config.SnapshotCushionSec + 1e-4f;
+                        // 已错失快照窗口且计划要求原地等待时，拒绝该原地罚站计划，交由 ComputeEmergencyEscapePoint 立即向外逃生。
+                        if (alreadyMissedSnapshot && hasWait && Vector2.Distance(player.Position, waitPt) <= UnsafeMoveThresholdYalms)
+                            break;
+
                         var l2Ctg = workspace.ActiveFutureHazardCount > 0
                             ? MultiWaveLookahead.ComputeTwoStepCostToGo(workspace, in domain, finalPt, arriveSec, stage0RefEndSec, in combatValue, in config)
                             : 0f;
                         var l2HystBonus = ComputeSafeTargetHysteresisBonus(finalPt, player.Position, _lastSafeTarget, useSafeHysteresis);
-                        var l2LatePenalty = float.IsFinite(earliestThreatSec)
-                            && earliestThreatSec > nowSec + 0.05f
-                            && arriveSec > earliestThreatSec + 0.05f
-                            ? 200f
-                            : 0f;
                         var l2Cost = MultiWaveLookahead.EvaluateUnifiedCost(
                             finalPt, player.Position, pathLen, waitDur, finalSdf, l2Ctg,
                             in goal, in hardConstraints, in combatValue, useLayeredObjective,
                             in domain, in player, in config, nowSec, anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap,
-                            hysteresisBonus: l2HystBonus, out var l2CombatCost) + l2LatePenalty;
+                            hysteresisBonus: l2HystBonus, out var l2CombatCost);
 
                         // 跨层迟滞防抖：抑制 L0Analytic 与 L2AnalyticRefined 在代价接近的边界帧间高频来回切换。
                         var l2SwitchMargin = 0.05f;
@@ -1213,9 +1229,6 @@ public sealed class HybridAvoidanceSolver
                                 ? UnsafeMoveThresholdYalms
                                 : ((outOfAttackRange || needPositionalMicroStep) ? 0.08f : config.ArrivalDeadbandYalms);
                             var planNeedsMove = pathLen > moveThreshold || Vector2.Distance(player.Position, finalPt) > moveThreshold;
-                            var alreadyMissedSnapshot = stayMinSdf < 0f
-                                && float.IsFinite(earliestThreatSec)
-                                && earliestThreatSec <= nowSec + config.SnapshotCushionSec + 1e-4f;
                             var l2Tier = alreadyMissedSnapshot && planNeedsMove
                                 ? SolveTier.Unavoidable
                                 : (!planNeedsMove && stayMinSdf >= 0f && stayWithinArena && goalSatisfiedAtSelf ? SolveTier.L0Stay : SolveTier.L2AnalyticRefined);
@@ -1672,6 +1685,7 @@ public sealed class HybridAvoidanceSolver
         float maxRatchetCap,
         bool useSafeHysteresis,
         Vector2 lastSafeTarget,
+        bool enforceJointHorizon,
         ref int evaluated,
         ref bool bestValid,
         ref float bestCost,
@@ -1756,9 +1770,12 @@ public sealed class HybridAvoidanceSolver
                 if (!AnalyticRefiner.IsSegmentClear(ws, in domain, waitPt, c, departSec, arriveSec, cfg))
                     continue;
 
-                var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
-                    ? MathF.Max(cfg.L0MinDwellSec, (earliestThreatSec - arriveSec) + 0.1f)
+                var afterFloorSec = enforceJointHorizon
+                    ? MathF.Max(cfg.L0MinDwellSec, (nowSec + cfg.L0HorizonSafeSec) - arriveSec)
                     : cfg.L0MinDwellSec;
+                var evalHorizon = float.IsFinite(earliestThreatSec) && earliestThreatSec > arriveSec
+                    ? MathF.Max(afterFloorSec, (earliestThreatSec - arriveSec) + 0.1f)
+                    : afterFloorSec;
                 var minSdf = EvaluateHorizonMinSdf(ws, c, arriveSec, evalHorizon, cfg, out _);
                 if (float.IsNaN(minSdf) || minSdf < 0f)
                     continue;

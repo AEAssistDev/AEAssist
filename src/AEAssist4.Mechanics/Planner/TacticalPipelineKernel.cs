@@ -352,6 +352,18 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
             }
         }
 
+        // 确保携带离散位移计划（如 TargetAlly 以太步救命或 AnchorReturn）的短距轨迹不会因 EndSec 过短在下一帧被护栏提前过期清除。
+        if (res.PlannedMobility.HasAction && segCount > 0)
+        {
+            var minMobilityEndSec = MathF.Max(startSec + 0.5f, res.PlannedMobility.ExecuteAtSec + 0.5f);
+            if (output.Segments[segCount - 1].DepartAtSec < minMobilityEndSec)
+            {
+                output.Segments[segCount - 1] = output.Segments[segCount - 1] with { DepartAtSec = minMobilityEndSec };
+                if (curSec < minMobilityEndSec)
+                    curSec = minMobilityEndSec;
+            }
+        }
+
         // 多段链式前瞻（Stage +1 / +2）：仅在 4.8s 视野内存在后续威胁、延迟序列波、次阶段槽位或击退落点时触发。
         segCount = AppendFutureLookaheadStages(
             input,

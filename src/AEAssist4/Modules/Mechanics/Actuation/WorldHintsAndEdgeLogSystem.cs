@@ -176,6 +176,7 @@ internal static class WorldHintsAndEdgeLogSystem
             && result.SlackToDeadlineSec < 0f
             && (result.RequiredMoveDistanceYalms / SprintMoveSpeedYalmsPerSec) > remainingToThreatSec;
 
+        var isWalkUnavoidable = result.Tier == SolveTier.Unavoidable;
         var recAllyId = 0UL;
         var teleportGain = 0f;
         var teleportSafe = false;
@@ -183,7 +184,7 @@ internal static class WorldHintsAndEdgeLogSystem
             && !gate.MovementProhibited
             && (activeHazards.Length > 0 || objective.GoalIsMandatory)
             && result.Regime is CasterMovementRegime.PlannedInstant or CasterMovementRegime.EmergencyBreak
-            && (result.RequiredMoveDistanceYalms >= MinTeleportTriggerDistYalms || wouldMissSprintDeadline))
+            && (result.RequiredMoveDistanceYalms >= MinTeleportTriggerDistYalms || wouldMissSprintDeadline || isWalkUnavoidable))
         {
             var partyRoster = perception.PartyRoster;
             var preferredAmHint = objective.PreferredAmHint;
@@ -207,7 +208,8 @@ internal static class WorldHintsAndEdgeLogSystem
                 objective.HasPreferredAm,
                 in preferredAmHint,
                 out recAllyId,
-                out teleportGain);
+                out teleportGain,
+                isWalkUnavoidable);
         }
 
         var hasStationAnchor = perception.HasActiveStationAnchor;
@@ -844,7 +846,8 @@ internal static class WorldHintsAndEdgeLogSystem
         bool hasPreferredMask,
         in PreferredAmAlliesHint preferredHint,
         out ulong bestAllyId,
-        out float bestGainYalms)
+        out float bestGainYalms,
+        bool isWalkUnavoidable = false)
     {
         bestAllyId = 0UL;
         bestGainYalms = 0f;
@@ -859,6 +862,8 @@ internal static class WorldHintsAndEdgeLogSystem
             ? MathF.Min(MathF.Max(timeUntilMandatoryMoveSec + 0.5f, effectiveHorizon), MathF.Max(solverHorizonSec, effectiveHorizon))
             : effectiveHorizon;
         var dwellEndSec = MathF.Max(landingSec + TeleportLandingDwellSec, nowSec + threatCoverSec);
+        var targetUnsafe = isWalkUnavoidable
+            && EvaluateMinHazardSdfOverWindow(resolvedHazards, targetXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f;
         var playerId = frame.Player.ObjectId;
         var party = frame.Party.Span;
 
@@ -898,10 +903,15 @@ internal static class WorldHintsAndEdgeLogSystem
                 ? Vector2.Dot(allyVel, toAllyFromTarget / remDist)
                 : 0f;
 
-            var gain = walkDist
-                - remDist
-                - TeleportCastOverheadPenaltyYalms
-                - (movingAwaySpeed > TeleportMovingAwaySpeedThresholdYps ? TeleportMovingAwayPenaltyYalms : 0f);
+            var movingAwayPenalty = movingAwaySpeed > TeleportMovingAwaySpeedThresholdYps ? TeleportMovingAwayPenaltyYalms : 0f;
+            var gain = targetUnsafe
+                ? MathF.Max(MinTeleportGainYalms, Vector2.Distance(playerXZ, landingXZ))
+                    - TeleportCastOverheadPenaltyYalms
+                    - movingAwayPenalty
+                : walkDist
+                    - remDist
+                    - TeleportCastOverheadPenaltyYalms
+                    - movingAwayPenalty;
 
             var resolvedPos = partyRoster.GetPosition(m.ObjectId);
             if (resolvedPos == PartyPosition.None)
@@ -926,8 +936,13 @@ internal static class WorldHintsAndEdgeLogSystem
         var rescuesTimeout = wouldMissSprintDeadline
             && bestGainYalms > 0f
             && (TeleportLandingLeadSec + (Vector2.Distance(bestLandingXZ, targetXZ) / MathF.Max(0.1f, moveSpeed))) <= timeUntilMandatoryMoveSec;
-        if (bestGainYalms >= MinTeleportGainYalms || rescuesTimeout)
+        var rescuesUnavoidable = targetUnsafe && bestAllyId != 0UL;
+        if (bestGainYalms >= MinTeleportGainYalms || rescuesTimeout || rescuesUnavoidable)
+        {
+            if (rescuesUnavoidable)
+                bestGainYalms = MathF.Max(bestGainYalms, MathF.Max(MinTeleportGainYalms, 8.0f));
             return true;
+        }
 
         bestAllyId = 0UL;
         bestGainYalms = 0f;
