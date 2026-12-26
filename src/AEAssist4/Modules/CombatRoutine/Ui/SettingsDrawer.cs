@@ -239,7 +239,9 @@ internal sealed class SettingsDrawer
 
         IslandButton.Metrics(IslandButtonKind.Primary, out _, out var footerPadY, out _);
         var footerHeight = ImGui.GetTextLineHeight() + footerPadY * 2f * scale;
-        var bodyHeight = MathF.Max(40f * scale, ImGui.GetContentRegionAvail().Y - footerHeight - Gap * scale);
+        var wrapReset = NeedsResetRow(ImGui.GetContentRegionAvail().X, scale);
+        var footerSpace = (footerHeight + Gap * scale) * (wrapReset ? 2 : 1);
+        var bodyHeight = MathF.Max(40f * scale, ImGui.GetContentRegionAvail().Y - footerSpace);
         // 热键、外观这几页里的内容可能比面板宽（游戏窗口很窄时），给一条横向滚动条兜底，不直接裁掉。
         var bodyFlags = UiScroll.Flags | (_tab == TabRotation ? ImGuiWindowFlags.None : ImGuiWindowFlags.HorizontalScrollbar);
         using (var body = ImRaii.Child("##drawer-body", new Vector2(0f, bodyHeight), false, bodyFlags))
@@ -271,7 +273,7 @@ internal sealed class SettingsDrawer
             }
         }
 
-        DrawFooter(session, footerHeight, scale);
+        DrawFooter(session, footerHeight, scale, wrapReset);
     }
 
     private void SetOpen(bool open)
@@ -304,7 +306,10 @@ internal sealed class SettingsDrawer
             Close();
         UiTooltip.ForLast(closeLabel);
 
-        _tabLabels[TabRotation] = App.Loc("combat.drawer_tab_rotation");   // 循环
+        var rotationLabel = App.Loc("combat.drawer_tab_rotation"); // 循环
+        if (_tabLabels[TabRotation] != rotationLabel)
+            _filterLabelCount = -1;
+        _tabLabels[TabRotation] = rotationLabel;
         _tabLabels[TabHotkeys] = App.Loc("combat.drawer_tab_hotkeys");     // 面板
         _tabLabels[TabStyle] = App.Loc("combat.drawer_tab_style");         // 外观
         _tabLabels[TabChangelog] = App.Loc("combat.drawer_tab_changelog"); // 日志
@@ -333,7 +338,11 @@ internal sealed class SettingsDrawer
         if (modified == 0)
             _onlyModified = false;
         var filterSize = IslandButton.Measure(_filterLabel, IslandButtonKind.Bordered);
-        ImGui.SameLine(ImGui.GetContentRegionMax().X - filterSize.X, 0f);
+        var filterX = ImGui.GetContentRegionMax().X - filterSize.X;
+        if (ImGui.GetItemRectSize().X + 8f * scale + filterSize.X <= available)
+            ImGui.SameLine(filterX, 0f);
+        else
+            ImGui.SetCursorPosX(MathF.Max(ImGui.GetCursorPosX(), filterX));
         if (IslandButton.Draw("##drawer-only-modified", _filterLabel, IslandButtonKind.Bordered, _accent, isOn: _onlyModified, enabled: modified > 0))
             _onlyModified = !_onlyModified;
     }
@@ -564,7 +573,22 @@ internal sealed class SettingsDrawer
         UiFont.Draw(drawList, new Vector2(clipRight, position.Y), ink, Ellipsis, fontSize);
     }
 
-    private void DrawFooter(IRotationUiSession session, float rowHeight, float scale)
+    // 按两次点击中较宽的文案预留空间，确认时按钮保持在同一行。
+    private bool NeedsResetRow(float available, float scale)
+    {
+        if (_tab != TabRotation || _hostWindows is null)
+            return false;
+
+        var left = _hostWindows.CanOpenMain
+            ? IslandButton.Measure(App.Loc("combat.drawer_open_main"), IslandButtonKind.Bordered).X : 0f; // 主界面
+        if (_hostWindows.CanOpenConfig)
+            left += (left > 0f ? 6f * scale : 0f) + IslandButton.Measure(App.Loc("combat.drawer_open_config"), IslandButtonKind.Ghost).X; // 宿主设置
+        var reset = IslandButton.Measure(App.Loc("combat.reset_defaults"), IslandButtonKind.Bordered).X; // 恢复本页默认值
+        var confirm = IslandButton.Measure(App.Loc("combat.reset_defaults_confirm"), IslandButtonKind.Bordered).X; // 再点一次确认恢复默认
+        return left > 0f && left + 8f * scale + MathF.Max(reset, confirm) > available;
+    }
+
+    private void DrawFooter(IRotationUiSession session, float rowHeight, float scale, bool wrapReset)
     {
         // 左下角：降级为 Ghost / Bordered 次级入口，避免视觉权重压过设置主体。
         var any = false;
@@ -596,10 +620,10 @@ internal sealed class SettingsDrawer
             ? App.Loc("combat.reset_defaults_confirm") // 再点一次确认恢复默认
             : App.Loc("combat.reset_defaults");        // 恢复本页默认值
         var resetSize = IslandButton.Measure(resetLabel, IslandButtonKind.Bordered);
-        if (any)
+        if (any && !wrapReset)
             ImGui.SameLine(ImGui.GetContentRegionMax().X - resetSize.X, 0f);
         else
-            ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - resetSize.X);
+            ImGui.SetCursorPosX(MathF.Max(ImGui.GetCursorPosX(), ImGui.GetContentRegionMax().X - resetSize.X));
 
         if (IslandButton.Draw("##drawer-reset-all", resetLabel, IslandButtonKind.Bordered, _accent, isOn: armed, rowHeight: rowHeight))
         {

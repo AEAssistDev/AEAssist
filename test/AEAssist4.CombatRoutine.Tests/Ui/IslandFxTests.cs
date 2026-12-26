@@ -583,6 +583,33 @@ public sealed class IslandFxTests
         Assert.InRange(slow, 99f, 101f);
     }
 
+    // 页签先收紧留白，再整枚换行。换行后的总高度需包含可点击的末行。
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void TabsKeepEveryLabelWithinTheAvailableWidth(float scale)
+    {
+        float[] labels = [100f * scale, 110f * scale, 120f * scale];
+        var lefts = new float[3];
+        var tops = new float[3];
+        var widths = labels.ToArray();
+        var full = SegmentedTabs.Arrange(widths, lefts, tops, 500f * scale, 32f * scale, scale);
+        Assert.Equal(new Vector2(414f, 32f) * scale, full);
+
+        labels.CopyTo(widths, 0);
+        var compact = SegmentedTabs.Arrange(widths, lefts, tops, 390f * scale, 32f * scale, scale);
+        Assert.Equal(new Vector2(390f, 32f) * scale, compact);
+        Assert.Equal(136f * scale, widths[2]);
+
+        labels.CopyTo(widths, 0);
+        var wrapped = SegmentedTabs.Arrange(widths, lefts, tops, 300f * scale, 32f * scale, scale);
+        Assert.Equal(new Vector2(264f, 70f) * scale, wrapped);
+        Assert.Equal(0f, lefts[2]);
+        Assert.Equal(38f * scale, tops[2]);
+        for (var i = 0; i < labels.Length; i++)
+            Assert.InRange(widths[i], labels[i], 300f * scale - lefts[i]);
+    }
+
     // 页签高亮块：停在某个页签上时正好盖住它；在两个页签之间时左右端各自插值；回弹越过首尾时整体往外多走一点。
     [Fact]
     public void TheTabHighlightCoversTheSelectedTabAndInterpolatesBetweenTabs()

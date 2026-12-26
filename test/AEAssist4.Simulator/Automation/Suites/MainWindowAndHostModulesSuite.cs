@@ -104,8 +104,9 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
         {
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-quick-actions").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-query-waymark-peers").ExpectVisible();
-            session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
+            var enablePeers = session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("home.action_enable_waymark_peers")); // 开启同队查询
+            enablePeers.ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##ready-health").ExpectVisible();
             var attack = session.Locate(MainWin, UiWidgetRole.PillToggle, idContains: "##proactive-attack");
             var before = session.CombatRoutine.IsProactiveAttackEnabled;
             attack.ExpectChecked(before);
@@ -121,14 +122,37 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
             session.StepFrame(16);
             session.CaptureWindow(MainWin, "01_home_dashboard.png");
+            session.ArrangeWindow(MainWin, 40f, 40f, 680f, 760f);
+            session.StepFrame(16);
+            ExpectFullyVisible(session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-goto-acr"));
+            ExpectFullyVisible(session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-hud-edit"));
+            ExpectFullyVisible(enablePeers);
+            session.CaptureWindow(MainWin, "01_home_narrow.png");
+            session.ArrangeWindow(MainWin, 40f, 40f, 920f, 760f);
+            session.StepFrame(4);
 
-            // 主窗导航底栏的按钮把右侧切到宿主设置页，再点一次回到模块页
-            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
+            enablePeers.Click();
+            session.StepFrame(16);
+            var peerDiscovery = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("config.waymark_peers_enabled")); // 启用查询与自动应答
+            peerDiscovery.ExpectChecked(false);
+            peerDiscovery.Click();
+            peerDiscovery.ExpectChecked(true);
+            var home = session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.home")); // 首页
+            home.Click();
+            session.StepFrame(16);
+            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("home.action_query_waymark_peers")).ExpectVisible(); // 查询同队AE用户
+
+            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("home.action_open_settings")).Click(); // 打开宿主设置
+            session.StepFrame(16);
+            Require(session.MainWindow.SettingsShowing, "Home shortcut should show the host settings page");
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##system-data-tabs-0").ExpectChecked(true);
+            peerDiscovery.Click();
+            peerDiscovery.ExpectChecked(false);
+            home.Click();
             session.StepFrame(2);
-            Require(session.MainWindow.SettingsShowing, "Footer settings button should show the host settings page");
-            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
-            Require(!session.MainWindow.SettingsShowing, "Footer settings button should return to the module page");
-            session.StepFrame(2);
+            Require(!session.MainWindow.SettingsShowing, "Home navigation should close the host settings page");
+            enablePeers.ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
         });
 
         session.RecordStep("ActionsModule categorized cards, checkboxes, sliders, potions, and raise-scope combo", () =>
@@ -469,16 +493,21 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 
         session.RecordStep("OnlineDataModule tabs and source switcher", () =>
         {
-            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.online_data")).Click();
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.system")).Click(); // 系统与数据
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##system-data-tabs-1").Click(); // 在线数据
+            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##system-data-tabs-1").ExpectChecked(true);
 
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##online-data-tabs-1").Click();
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##online-data-tabs-2").Click();
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##online-data-tabs-3").Click();
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##online-data-tabs-0").Click();
 
-            session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##OnlineActionSource")
-                .SelectCombo(App.Loc("online_data.tank_death_sentence"));
-
+            var source = session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##OnlineActionSource");
+            var tankActions = App.Loc("online_data.tank_death_sentence"); // 坦克死刑
+            source.SelectCombo(tankActions);
+            Require(source.ExpectVisible().ValueText == tankActions, "Tank action source was not selected");
+            session.Input.MoveMouse(new Vector2(1400f, 880f));
+            session.StepFrame(16);
             session.CaptureWindow(MainWin, "05_online_data.png");
         });
 
@@ -670,6 +699,21 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.StepFrame(12);
             session.CaptureWindow(MainWin, "06a_interface_general.png");
 
+            session.ArrangeWindow(MainWin, 40f, 10f, 680f, 870f);
+            session.StepFrame(16);
+            ExpectFullyVisible(session.Locate(MainWin, UiWidgetRole.Button, idContains: "##interface-hud-edit"));
+            for (var i = 0; i < 3; i++)
+            {
+                var tab = session.Locate(MainWin, UiWidgetRole.Tab, idContains: $"##interface-tabs-{i}");
+                ExpectFullyVisible(tab);
+                tab.Click();
+                session.StepFrame(16);
+                tab.ExpectChecked(true);
+            }
+            session.CaptureWindow(MainWin, "06a_interface_narrow.png");
+            session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
+            session.StepFrame(4);
+
             // Tab 1：浮层与胶囊
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##interface-tabs-1").Click();
             session.StepFrame(20);
@@ -735,6 +779,8 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 
             var overlayDefaults = session.Configuration.OverlayStyle;
             var activeUi = session.Rotations.Snapshot.CurrentRotation?.Ui;
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "interface-overlay-style").ExpectVisible();
+            session.StepFrame(2);
             session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("combat.hub_icon_size")).SetSlider("52");
             Require(overlayDefaults.IconSize == 52f, $"Expected OverlayStyle.IconSize=52, got {overlayDefaults.IconSize}");
             if (activeUi is not null)
@@ -1352,13 +1398,13 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var releaseNotesNode = session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("main.release_notes")).ExpectVisible();
             var aboutLocator = session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("main.about"));
             var aboutNode = aboutLocator.ExpectVisible();
-            var settingsNode = session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").ExpectVisible();
+            var rail = session.RequireWindow(aboutNode.OwnerWindowName);
             Require(releaseNotesNode.Min.Y > interfaceNode.Max.Y + 40f,
                 $"Release notes nav item should be pinned to bottom below interface module (releaseNotes={releaseNotesNode.Min.Y}, interface={interfaceNode.Max.Y})");
             Require(aboutNode.Min.Y >= releaseNotesNode.Max.Y && aboutNode.Min.Y - releaseNotesNode.Max.Y < 10f,
                 $"Release notes nav item should sit directly above about nav item (releaseNotesMax={releaseNotesNode.Max.Y}, aboutMin={aboutNode.Min.Y})");
-            Require(settingsNode.Min.Y >= aboutNode.Max.Y && settingsNode.Min.Y - aboutNode.Max.Y < 20f,
-                $"About nav item should sit directly above footer settings button (aboutMax={aboutNode.Max.Y}, settingsMin={settingsNode.Min.Y})");
+            Require(rail.InnerMax.Y >= aboutNode.Max.Y && rail.InnerMax.Y - aboutNode.Max.Y < 20f,
+                $"About nav item should sit at the bottom of the navigation rail (aboutMax={aboutNode.Max.Y}, railBottom={rail.InnerMax.Y})");
             aboutLocator.Click();
             session.StepFrame(18);
 
@@ -1381,10 +1427,24 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
             session.StepFrame(16);
             session.CaptureWindow(MainWin, "07_about_page.png");
+            session.ArrangeWindow(MainWin, 40f, 40f, 680f, 760f);
+            session.StepFrame(16);
+            ExpectFullyVisible(session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("about.tagline"))); // 项目简介
+            session.CaptureWindow(MainWin, "07_about_narrow.png");
+            session.ArrangeWindow(MainWin, 40f, 40f, 920f, 760f);
+            session.StepFrame(4);
 
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.home")).Click();
             session.StepFrame(4);
         });
+    }
+
+    private static void ExpectFullyVisible(UiLocator locator)
+    {
+        var node = locator.ExpectVisible();
+        Require(node.Min.X >= node.ClipMin.X && node.Max.X <= node.ClipMax.X
+            && node.Min.Y >= node.ClipMin.Y && node.Max.Y <= node.ClipMax.Y,
+            $"{node.RawId} clipped at minimum width: {node.Min}..{node.Max}, clip {node.ClipMin}..{node.ClipMax}");
     }
 
     // 模拟插件接口会缓存原对象，从隔离的配置文件重新读取才能验证交互是否真正落盘。

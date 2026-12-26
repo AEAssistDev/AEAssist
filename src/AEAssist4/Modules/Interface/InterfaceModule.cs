@@ -130,7 +130,8 @@ internal sealed class InterfaceModule : IModule
             App.Loc("module.interface"), // 界面与 HUD
             App.Loc("interface.subtitle"), // 界面语言、毛玻璃效果、战斗浮层与身位辅助。
             _drawHudEditAction,
-            rightActionWidthLogical: _drawHudEditAction is null ? 0f : 140f);
+            rightActionWidthLogical: _drawHudEditAction is null ? 0f
+                : IslandButton.Measure(HudEditLabel, IslandButtonKind.Primary).X / ImGuiHelpers.GlobalScale);
 
         _tabLabels[0] = App.Loc("interface.tab_general");    // 常规与效果
         _tabLabels[1] = App.Loc("interface.tab_overlay");    // 浮层与胶囊
@@ -164,13 +165,16 @@ internal sealed class InterfaceModule : IModule
             SavePendingPositional();
     }
 
+    private string HudEditLabel => _hudEditMode?.IsActive == true
+        ? App.Loc("hud_edit.done") // 完成并锁定
+        : App.Loc("hud_edit.enter"); // HUD 布局编辑
+
     private void DrawHudEditHeaderAction()
     {
         if (_hudEditMode is null)
             return;
 
-        var label = _hudEditMode.IsActive ? App.Loc("hud_edit.done") : App.Loc("hud_edit.enter"); // 完成并锁定 / HUD 布局编辑
-        if (IslandButton.Draw("##interface-hud-edit", label, IslandButtonKind.Primary, UiColors.Accent()))
+        if (IslandButton.Draw("##interface-hud-edit", HudEditLabel, IslandButtonKind.Primary, UiColors.Accent()))
             _hudEditMode.Toggle();
     }
 

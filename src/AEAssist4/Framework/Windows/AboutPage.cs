@@ -13,7 +13,6 @@ using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
-using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
 
 namespace AEAssist4.Framework.Windows;
@@ -212,13 +211,7 @@ internal sealed class AboutPage
 
         ImGui.SetCursorScreenPos(new Vector2(rightX, ImGui.GetCursorScreenPos().Y + 2f * scale));
         using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
-        using (ImRaii.TextWrapPos(rightX + rightW))
-        {
-            ImGui.TextUnformatted(_taglineText);
-        }
-
-        if (UiAutomationProbe.Enabled)
-            UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, _taglineText, valueText: _taglineText, stripId: false);
+            UiText.Wrapped(_taglineText);
 
         var buttonTop = ImGui.GetCursorScreenPos().Y + 8f * scale;
         ImGui.SetCursorScreenPos(new Vector2(rightX, buttonTop));
