@@ -267,28 +267,42 @@ internal static class CoarseSippPlanner
             var hysteresisBonus = hasPrevTarget && Vector2.Distance(curCenter, prevTarget) <= hysteresisRadius ? 0.35f : 0f;
             if (!arrivedAfterEarliestThreat && dwellOk && ws.Cells[cur.CellIndex].IsWalkable)
             {
-                var ctg = ws.ActiveFutureHazardCount > 0
-                    ? MultiWaveLookahead.ComputeTwoStepCostToGo(ws, in domain, curCenter, arrivalAbsSec, stage0RefEndSec, in combatValue, in cfg)
-                    : 0f;
                 var goalSatisfied = useLayeredObjective
                     ? hardConstraints.IsAllSatisfiedAt(curCenter, inActiveStationAnchor, arrivalAbsSec)
                     : (goal.Kind == GoalKind.None || goal.IsSatisfiedAt(curCenter, inActiveStationAnchor));
                 var fullySatisfied = goalSatisfied
                     && (!combatValue.IsActive || combatValue.IsWithinAttackRange(curCenter));
 
-                float score;
-                if (useLayeredObjective || combatValue.IsActive)
+                var hardPen = useLayeredObjective || combatValue.IsActive
+                    ? hardConstraints.EvaluatePenalty(curCenter, inActiveStationAnchor, arrivalAbsSec)
+                    : 0f;
+                var baseScore = useLayeredObjective || combatValue.IsActive
+                    ? hardPen + (combatValue.IsActive
+                        ? combatValue.EvaluateCost(curCenter, startPos, minSdf, stage1CostToGo: 0f, pathLengthOverrideYalms: cur.GCost)
+                        : cur.GCost) - hysteresisBonus
+                    : cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf, extraPenalty: 0f) + (goalSatisfied ? 0f : 2f) - hysteresisBonus;
+
+                var score = baseScore;
+                // 已验证 CombatValueField.EvaluateCost 与 GoalSpec.EvaluateCost 对 ctg >= 0 单调非减；
+                // 若乐观下界（ctg = 0）已无法超越当前最优解，直接跳过昂贵的双步前瞻计算。
+                if (ws.ActiveFutureHazardCount > 0 && !(bestGoalNode >= 0 && baseScore >= bestGoalScore))
                 {
-                    var hardPen = hardConstraints.EvaluatePenalty(curCenter, inActiveStationAnchor, arrivalAbsSec);
-                    var cvCost = combatValue.IsActive
-                        ? combatValue.EvaluateCost(curCenter, startPos, minSdf, ctg, pathLengthOverrideYalms: cur.GCost)
-                        : cur.GCost + (MultiWaveLookahead.DefaultStage1CostToGoWeight * ctg);
-                    score = hardPen + cvCost - hysteresisBonus;
-                }
-                else
-                {
-                    var ctgPenalty = ctg > 0f ? MultiWaveLookahead.DefaultStage1CostToGoWeight * ctg : 0f;
-                    score = cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf, ctgPenalty) + (goalSatisfied ? 0f : 2f) - hysteresisBonus;
+                    var ctg = MultiWaveLookahead.ComputeTwoStepCostToGo(ws, in domain, curCenter, arrivalAbsSec, stage0RefEndSec, in combatValue, in cfg);
+                    if (ctg > 0f && float.IsFinite(ctg))
+                    {
+                        if (useLayeredObjective || combatValue.IsActive)
+                        {
+                            var cvCost = combatValue.IsActive
+                                ? combatValue.EvaluateCost(curCenter, startPos, minSdf, ctg, pathLengthOverrideYalms: cur.GCost)
+                                : cur.GCost + (MultiWaveLookahead.DefaultStage1CostToGoWeight * ctg);
+                            score = hardPen + cvCost - hysteresisBonus;
+                        }
+                        else
+                        {
+                            var ctgPenalty = MultiWaveLookahead.DefaultStage1CostToGoWeight * ctg;
+                            score = cur.GCost + goal.EvaluateCost(curCenter, startPos, minSdf, ctgPenalty) + (goalSatisfied ? 0f : 2f) - hysteresisBonus;
+                        }
+                    }
                 }
 
                 if (score < bestGoalScore)

@@ -114,7 +114,7 @@ public sealed class DeterministicDelayedTacticalExecutor : ITacticalComputeExecu
     }
 
     /// <inheritdoc />
-    public TacticalInputSlot BeginSubmit() { _writeSlot.Clear(); return _writeSlot; }
+    public TacticalInputSlot BeginSubmit() { _writeSlot.ClearForReuse(); return _writeSlot; }
 
     /// <inheritdoc />
     public long CommitSubmit(ComputeTriggerPriority priority, long sampledAtMs, float nowSec)

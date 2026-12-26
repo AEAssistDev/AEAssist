@@ -119,6 +119,9 @@ public sealed class MechanicsSolveDispatcher : IDisposable
     /// <summary>当前调度器持有的唯一权威应急逃生目标坐标 XZ。</summary>
     internal Vector2 CommittedEmergencyTargetXZ => _committedEmergencyTargetXZ;
 
+    /// <summary>同步求解预分配输入槽（仅供回归测试核验地形缓存复用与清理行为）。</summary>
+    internal TacticalInputSlot? SyncInputSlot => _syncInputSlot;
+
     /// <summary>Refined waypoints produced on the last solve (zero allocation).</summary>
     public ReadOnlySpan<Vector2> LastWaypoints => _lastWaypoints.AsSpan(0, _lastWaypointCount);
 
@@ -806,13 +809,17 @@ public sealed class MechanicsSolveDispatcher : IDisposable
 
         // M-04: 使用顺序无关边沿哈希，且仅在安全->危险上升沿/拓扑边沿/熔断边沿触发 P0Critical，
         // 持续逃离期走 P1Cooperative 避免每帧抢占取消在途异步求解。
-        var edgeHash = slot.ComputePreemptionEdgeHash();
+        var fullEdgeHash = slot.ComputePreemptionEdgeHash(includeFloorGrid: true);
+        var coreEdgeHash = slot.ComputePreemptionEdgeHash(includeFloorGrid: false);
+        slot.PrecomputedEdgeHash = fullEdgeHash;
+        slot.PrecomputedCoreEdgeHash = coreEdgeHash;
+        slot.HasPrecomputedEdgeHash = true;
         var enteredDangerEdge = playerInDangerHint && !_prevPlayerInDanger;
         _prevPlayerInDanger = playerInDangerHint;
-        var priority = (edgeHash != _lastEdgeHash || enteredDangerEdge || forceP0Edge)
+        var priority = (fullEdgeHash != _lastEdgeHash || enteredDangerEdge || forceP0Edge)
             ? ComputeTriggerPriority.P0Critical
             : (playerInDangerHint ? ComputeTriggerPriority.P1Cooperative : ComputeTriggerPriority.P2Periodic);
-        _lastEdgeHash = edgeHash;
+        _lastEdgeHash = fullEdgeHash;
         LastSubmittedPriority = priority;
         _asyncHost.CommitSubmit(priority, sampledAtMs, nowSec);
     }
@@ -854,25 +861,37 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             HasFloorGrid = hasFloorGrid
         };
         if (hasCorridorPatch)
-            slot.CorridorPatch.CopyFrom(domain.CorridorPatch!);
-        else
+        {
+            var srcPatch = domain.CorridorPatch!;
+            if (slot.CachedCorridorPatchVersion != srcPatch.Version
+                || !slot.CorridorPatch.HasAnchor
+                || slot.CorridorPatch.OriginMin != srcPatch.OriginMin)
+            {
+                slot.CorridorPatch.CopyFrom(srcPatch);
+                slot.CachedCorridorPatchVersion = srcPatch.Version;
+            }
+        }
+        else if (slot.CachedCorridorPatchVersion != int.MinValue || slot.CorridorPatch.HasAnchor)
+        {
             slot.CorridorPatch.Reset();
+            slot.CachedCorridorPatchVersion = int.MinValue;
+        }
         if (hasFloorGrid)
         {
             var srcFloor = domain.FloorGrid!;
             var srcVer = (ulong)srcFloor.TopologyVersion;
             var srcHash = srcFloor.TopologyHash;
-            var epochChanged = slot.Epoch != (_asyncHost?.CurrentEpoch ?? slot.Epoch);
-            if (epochChanged
-                || slot.CachedFloorTopologyVersion != srcVer
-                || slot.CachedFloorTopologyHash != srcHash)
+            if (slot.CachedFloorTopologyVersion != srcVer
+                || slot.CachedFloorTopologyHash != srcHash
+                || !slot.FloorGrid.HasData
+                || slot.FloorGrid.CenterXZ != srcFloor.CenterXZ)
             {
                 slot.FloorGrid.CopyFrom(srcFloor);
                 slot.CachedFloorTopologyVersion = srcVer;
                 slot.CachedFloorTopologyHash = srcHash;
             }
         }
-        else
+        else if (slot.CachedFloorTopologyVersion != ulong.MaxValue || slot.FloorGrid.HasData)
         {
             slot.FloorGrid.Reset();
             slot.CachedFloorTopologyVersion = ulong.MaxValue;
@@ -988,7 +1007,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
     {
         var budget = new LatencyBudgetModel(_configuration.Mechanics.NetworkLatencyCapMs, hasRttSample: true);
         var slot = _syncInputSlot!;
-        slot.Clear();
+        slot.ClearForReuse();
         PopulateInputSlot(
             slot,
             in domain,

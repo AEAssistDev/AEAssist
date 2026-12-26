@@ -633,18 +633,43 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         var activeCorridorPatch = arena.IsUnbounded && corridorPatch is { HasAnchor: true }
             ? corridorPatch
             : null;
-        _dynamicFloorSampler?.UpdateFrame(
-            in frame,
-            in arena,
-            playerPos3D,
-            nowSec,
-            _encounterHost.ActiveDutyKey,
-            curStageId,
-            didResetRun,
-            stageChanged);
-        var activeFloorGrid = _dynamicFloorSampler is { Grid.HasData: true }
-            ? _dynamicFloorSampler.Grid
-            : null;
+        var inDuty = frame.Encounter.DutyState == DutyState.InProgress
+            || frame.Encounter.InMission == true
+            || frame.Encounter.InDeepDungeon == true
+            || frame.Encounter.IsDutyStarted == true
+            || frame.Encounter.IsDungeon == true
+            || frame.Encounter.InBossBattle == true
+            || frame.Encounter.IsHighEndDuty == true
+            || (frame.Encounter.ContentId is > 0u)
+            || (_condition is not null && (_condition[ConditionFlag.BoundByDuty]
+                || _condition[ConditionFlag.BoundByDuty56]
+                || _condition[ConditionFlag.BoundByDuty95]));
+        var shouldSampleDynamicFloor = inCombat
+            || baseCount > 0
+            || !arena.IsUnbounded
+            || hasEncounterEngine
+            || inDuty;
+
+        DynamicFloorGrid? activeFloorGrid = null;
+        if (shouldSampleDynamicFloor)
+        {
+            _dynamicFloorSampler?.UpdateFrame(
+                in frame,
+                in arena,
+                playerPos3D,
+                nowSec,
+                _encounterHost.ActiveDutyKey,
+                curStageId,
+                didResetRun,
+                stageChanged);
+            activeFloorGrid = _dynamicFloorSampler is { Grid.HasData: true }
+                ? _dynamicFloorSampler.Grid
+                : null;
+        }
+        else if (_dynamicFloorSampler is { Grid.HasAnchor: true } or { Grid.HasData: true })
+        {
+            _dynamicFloorSampler.Reset();
+        }
         var domain = new WalkableDomain(arena, activeCorridorPatch, activeFloorGrid);
         _lastDomain = domain;
 

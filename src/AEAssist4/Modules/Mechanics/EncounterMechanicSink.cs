@@ -346,6 +346,9 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     /// <summary>本帧发射的任意禁止朝向弧段集合（零堆分配）。</summary>
     public ReadOnlySpan<ForbiddenFacingArc> ForbiddenFacingArcs => _forbiddenFacingArcs.AsSpan(0, _forbiddenFacingArcCount);
 
+    private bool _hasCachedArenaBounds;
+    private ArenaBoundsSpec _cachedArenaBoundsSpec;
+    private ArenaBounds _cachedArenaBounds = ArenaBounds.CreateUnbounded();
     private float _nowSec;
     private float _timeOffsetSec;
 
@@ -736,7 +739,17 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     public void SetArenaBounds(in ArenaBoundsSpec bounds)
     {
         HasArenaBounds = true;
-        ArenaBounds = bounds.ToArenaBounds();
+        if (_hasCachedArenaBounds && _cachedArenaBoundsSpec.GeometricallyEquals(in bounds))
+        {
+            ArenaBounds = _cachedArenaBounds;
+            return;
+        }
+
+        var built = bounds.ToArenaBounds();
+        _cachedArenaBoundsSpec = bounds;
+        _cachedArenaBounds = built;
+        _hasCachedArenaBounds = true;
+        ArenaBounds = built;
     }
 
     /// <inheritdoc />

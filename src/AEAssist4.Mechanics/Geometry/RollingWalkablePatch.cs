@@ -56,9 +56,23 @@ public sealed class RollingWalkablePatch : IWalkableDomain
     private int _hullCount;
     private float _hullExpandRadius = 1.5f;
     private int _softObstacleHead;
+    private bool _hasNavexSupport = true;
+
+    /// <summary>内容变更递增版本号（供异步输入槽跳过重复全量拷贝）。</summary>
+    public int Version { get; private set; }
 
     /// <summary>是否处于 Navex 接入模式。</summary>
-    public bool HasNavexSupport { get; set; } = true;
+    public bool HasNavexSupport
+    {
+        get => _hasNavexSupport;
+        set
+        {
+            if (_hasNavexSupport == value)
+                return;
+            _hasNavexSupport = value;
+            Version++;
+        }
+    }
     /// <summary>当前生效的会话纪元。</summary>
     public ulong SessionEpoch => _sessionEpoch;
     /// <summary>当前锚点记录的垂直高度 Y（未记录时为 0）。</summary>
@@ -88,6 +102,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
         _hullCount = 0;
         Array.Clear(_softObstacles);
         _softObstacleHead = 0;
+        Version++;
     }
 
     /// <summary>原地拷贝另一份局部可行走位图（零堆分配，供异步求解输入槽跨线程快照复用）。</summary>
@@ -112,7 +127,8 @@ public sealed class RollingWalkablePatch : IWalkableDomain
         _hullCount = source._hullCount;
         _hullExpandRadius = source._hullExpandRadius;
         _softObstacleHead = source._softObstacleHead;
-        HasNavexSupport = source.HasNavexSupport;
+        _hasNavexSupport = source._hasNavexSupport;
+        Version++;
     }
 
     /// <summary>更新滚动锚点；纪元变化时整块清零。</summary>
@@ -138,14 +154,23 @@ public sealed class RollingWalkablePatch : IWalkableDomain
             && _hasAnchorElevation
             && MathF.Abs(elevationY - _anchorElevationY) > FloorElevationResetThresholdYalms;
         var invalidated = epochInvalidated || elevationInvalidated;
+        var changed = false;
         if (invalidated)
+        {
             Reset();
+            changed = true;
+        }
 
-        _sessionEpoch = sessionEpoch;
-        if (hasElevationY)
+        if (_sessionEpoch != sessionEpoch)
+        {
+            _sessionEpoch = sessionEpoch;
+            changed = true;
+        }
+        if (hasElevationY && (!_hasAnchorElevation || _anchorElevationY != elevationY))
         {
             _anchorElevationY = elevationY;
             _hasAnchorElevation = true;
+            changed = true;
         }
 
         var desiredX = (int)MathF.Floor(playerPos.X / CellSizeYalms) - (GridSide / 2);
@@ -155,13 +180,18 @@ public sealed class RollingWalkablePatch : IWalkableDomain
             _anchorCellX = desiredX;
             _anchorCellZ = desiredZ;
             _hasAnchor = true;
+            Version++;
             return invalidated;
         }
 
         var shiftX = desiredX - _anchorCellX;
         var shiftZ = desiredZ - _anchorCellZ;
         if (shiftX == 0 && shiftZ == 0)
+        {
+            if (changed)
+                Version++;
             return invalidated;
+        }
 
         Span<WalkableCellState> scratch = stackalloc WalkableCellState[CellCount];
         scratch.Clear();
@@ -180,6 +210,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
         scratch.CopyTo(_cells);
         _anchorCellX = desiredX;
         _anchorCellZ = desiredZ;
+        Version++;
         return invalidated;
     }
 
@@ -189,11 +220,18 @@ public sealed class RollingWalkablePatch : IWalkableDomain
         if (!_hasAnchor || waypoints.Length == 0)
             return 0;
         if (waypoints.Length == 1)
-            return StampCapsule(waypoints[0], waypoints[0], capsuleRadiusYalms);
+        {
+            var single = StampCapsule(waypoints[0], waypoints[0], capsuleRadiusYalms);
+            if (single > 0)
+                Version++;
+            return single;
+        }
 
         var marked = 0;
         for (var i = 0; i < waypoints.Length - 1; i++)
             marked += StampCapsule(waypoints[i], waypoints[i + 1], capsuleRadiusYalms);
+        if (marked > 0)
+            Version++;
         return marked;
     }
 
@@ -269,6 +307,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
         _footprintHead = (_footprintHead + 1) % FootprintCapacity;
         if (_footprintCount < FootprintCapacity)
             _footprintCount++;
+        Version++;
     }
 
     /// <summary>降级模式下基于实体位置更新保守凸包。</summary>
@@ -279,6 +318,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
         if (n == 0)
         {
             _hullCount = 0;
+            Version++;
             return 0;
         }
 
@@ -308,6 +348,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
             for (var i = 0; i < unique; i++)
                 _hullVertices[i] = _hullWork[i];
             _hullCount = unique;
+            Version++;
             return _hullCount;
         }
 
@@ -326,6 +367,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
             _hullVertices[k++] = _hullWork[i];
         }
         _hullCount = Math.Max(0, k - 1);
+        Version++;
         return _hullCount;
     }
 
@@ -337,6 +379,7 @@ public sealed class RollingWalkablePatch : IWalkableDomain
             return;
         _softObstacles[_softObstacleHead] = new SoftBlockedDirection(originPos, blockedDir / len, nowSec + MathF.Max(0.1f, durationSec));
         _softObstacleHead = (_softObstacleHead + 1) % SoftObstacleCapacity;
+        Version++;
     }
 
     /// <summary>判断某次移动是否命中未过期的受阻方向软障碍。</summary>
@@ -488,7 +531,11 @@ public sealed class RollingWalkablePatch : IWalkableDomain
     {
         if (!TryWorldToCell(worldPos, out var gx, out var gz))
             return false;
-        _cells[(gz * GridSide) + gx] = state;
+        var idx = (gz * GridSide) + gx;
+        if (_cells[idx] == state)
+            return true;
+        _cells[idx] = state;
+        Version++;
         return true;
     }
 
@@ -639,8 +686,7 @@ public readonly struct WalkableDomain : IWalkableDomain
         (Arena.IsUnbounded || Arena.ContainsPlayer(point, extraMargin)) &&
         (CorridorPatch is null || CorridorPatch.ContainsWalkable(point, nowSec, extraMargin)) &&
         (FloorGrid is not { HasData: true }
-            || (FloorGrid.ContainsConfirmedPhysicalFloor(point, Arena.IsUnbounded, extraMargin)
-                && FloorGrid.ContainsReachableWalkable(point, Arena.IsUnbounded, extraMargin)));
+            || FloorGrid.ContainsConfirmedReachableWalkable(point, Arena.IsUnbounded, extraMargin));
 
     /// <summary>乐观判断粗格是否与可行走域相交。</summary>
     public bool CellIntersectsWalkable(Vector2 cellCenter, float cellRadius, float nowSec)
