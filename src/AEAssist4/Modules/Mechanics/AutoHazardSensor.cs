@@ -646,7 +646,7 @@ public sealed class AutoHazardSensor
         if (geom.EffectRange == 0)
             return false;
 
-        // For long lines and charges, the escape distance is the half-width.
+        // 长条和冲锋能否侧移躲开，取决于半宽。
         if (geom.EffectRange > AutoAoeMaxRadiusYalms)
             return geom.CastType is 4 or 8 or 12
                 && (geom.OmenId != 0 || isOnlineAoe)

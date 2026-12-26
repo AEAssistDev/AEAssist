@@ -61,7 +61,7 @@ public sealed class BaitAwayComponent : EncounterComponent
     public uint ActionId { get; }
     /// <summary>触发头顶标点 ID。</summary>
     public uint IconId { get; }
-    /// <summary>Optional caster DataId for markers that only identify the bait target.</summary>
+    /// <summary>头标只标明引导目标时，用这个 DataId 查找施法者。</summary>
     public uint IconSourceDataId { get; init; }
     /// <summary>触发连线 ID。</summary>
     public uint TetherId { get; }
@@ -122,7 +122,7 @@ public sealed class BaitAwayComponent : EncounterComponent
         if (IconSourceDataId == 0u || ActionId == 0u || cast.ActionId != ActionId)
             return;
 
-        // The effect may name a collateral victim instead of the marked target.
+        // 结算事件可能指向被波及的队员，按施法者清除引导。
         for (var i = _count - 1; i >= 0; i--)
         {
             var sourceId = _baits[i].SourceId;
@@ -164,7 +164,7 @@ public sealed class BaitAwayComponent : EncounterComponent
             if (IconSourceDataId == 0u || bait.SourceId != 0UL)
                 continue;
 
-            // Bind once, including untargetable casters during add phases.
+            // 只绑定一次，小怪阶段无法选中的首领也能施法。
             foreach (ref readonly var actor in world.Actors)
             {
                 if (actor.DataId != IconSourceDataId || !actor.IsAlive)
