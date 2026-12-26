@@ -97,7 +97,7 @@ public readonly struct MobilityEdgeOption
     internal bool IsEnemyBackstep => TargetMode == MobilityEdgeTargetMode.TargetEnemy
         && (UsageFlags & MobilityEdgeUsageFlags.Backstep) != 0;
 
-    /// <summary>Check cast range against the target center before computing the actual displacement.</summary>
+    /// <summary>按目标中心和碰撞半径检查射程，再按位移方向计算落点。</summary>
     public bool TryGetTargetLanding(Vector2 player, out Vector2 landing)
     {
         landing = default;

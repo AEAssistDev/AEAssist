@@ -354,7 +354,7 @@ internal static class MobilityEdgePlanner
         var hasAnchor = true;
         if (walkResult.HasSippWait)
         {
-            // The route ends after the hazard clears. Launch from the preceding wait instead.
+            // 路径终点在危险消退后才可到达，返场位移从此前的等待点起步。
             anchorPos = walkResult.WaitPoint;
             hasAnchor = TryGetWaitWindow(ws, player.Position, anchorPos, speed, nowSec, out anchorReadySec, out anchorDepartSec);
         }
@@ -540,7 +540,7 @@ internal static class MobilityEdgePlanner
             var point = ws.Waypoints[i];
             var arrival = ws.WaypointArriveTimes[i];
             var departure = ws.WaypointDepartTimes[i];
-            // Match the minimum travel time used when emitting the trajectory.
+            // 与生成轨迹时采用的最短步行时间保持一致。
             readySec = MathF.Max(readySec + Vector2.Distance(start, point) / speed, nowSec + arrival);
             if (departure - arrival > 0.05f || ws.WaypointModes[i] == TrajectoryMoveMode.Wait)
             {
@@ -574,7 +574,7 @@ internal static class MobilityEdgePlanner
             return false;
 
         var dist = Vector2.Distance(startPos, landing);
-        // Targeted actions already checked cast range against the entity.
+        // 对目标施放的动作已按实体距离检查过射程。
         if (opt.TargetMode is not (MobilityEdgeTargetMode.TargetEnemy or MobilityEdgeTargetMode.TargetAlly)
             && !opt.IsWithinRange(dist))
             return false;

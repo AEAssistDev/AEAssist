@@ -353,7 +353,7 @@ internal static class MobilityFsmSystem
             if ((option.IsSurvivalOnly && !planned.IsSurvivalMandatory) || !option.TryGetTargetLanding(player, out landing))
                 return false;
 
-            // A retreat must still lead to the planned escape side.
+            // 目标移动后，后跳仍须落在计划的逃生方向一侧。
             return (option.UsageFlags & MobilityEdgeUsageFlags.Backstep) == 0
                 || Vector2.Dot(planned.LandingPosXZ - player, landing - player) > 0f;
         }

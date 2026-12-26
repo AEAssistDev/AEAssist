@@ -271,7 +271,7 @@ public sealed class Wave2MobilityClosedLoopTests : IDisposable
         }
         else
         {
-            // A stale solver result must pass the same checks as a restored plan.
+            // 过期的求解结果与缓存的延迟计划要经过相同检查。
             Tick(10_210L, playerX, targetId, plan, hazards);
             Assert.Null(state.LastRequest);
         }
@@ -412,7 +412,7 @@ public sealed class Wave2MobilityClosedLoopTests : IDisposable
         var builder = new CombatObjectiveBuilder(config, host);
         var bridge = new TacticalActuationBridge(config, host, hints);
 
-        // A change in elevation shifts the resolved landing across a floor cell boundary.
+        // 高差会让实际落点移到相邻的地面格。
         var player = new Vector3(8f, 0f, 0f);
         var target = new Vector3(0f, 3f, 0f);
         const float hitbox = 2.6f;
