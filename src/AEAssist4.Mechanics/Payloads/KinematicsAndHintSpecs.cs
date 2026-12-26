@@ -29,6 +29,10 @@ public readonly struct KinematicsSpec
     /// <summary>运动学机制类型。</summary>
     public KinematicsKind Kind { get; init; }
 
+    /// <summary>Originating cast and actor, when known.</summary>
+    public uint ActionId { get; init; }
+    public ulong SourceEntityId { get; init; }
+
     /// <summary>机制原点（凝视/径向击退源）。</summary>
     public Vector2 OriginXZ { get; init; }
 

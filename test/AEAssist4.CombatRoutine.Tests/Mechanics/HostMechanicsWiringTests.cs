@@ -559,6 +559,79 @@ public sealed class HostMechanicsWiringTests
         Assert.Equal(2, tracker.TotalHitCount);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AvoidedGazeIgnoresOnlyMatchingZeroDamageEffect(bool inverted, bool forensic)
+    {
+        const uint action = 7949u;
+        var tracker = new MechanicsUnplannedHitTracker();
+        var sink = new EncounterMechanicSink();
+        var gaze = new Gaze(new T1314Boss1Module(), action, invertLookAt: inverted);
+        var caster = new EncounterActor { EntityId = BossId, PositionYalms = new Vector3(23.941f, -167.5f, -483.543f) };
+        var cast = new ActorCastInfo { ActionId = action, EndSec = 49.6f };
+        gaze.OnCastStarted(in caster, in cast, 45.2f);
+        sink.BeginFrame(3_103.418f);
+        sink.SetEncounterTimeOffset(3_054.082f);
+        gaze.Emit(default, sink);
+
+        var frame = new CombatFrame
+        {
+            Header = new CombatFrameHeader(3_103_418L, 1143u, 1UL),
+            Player = new PlayerSnapshot
+            {
+                ObjectId = LocalPlayerId, PositionYalms = new Vector3(31.644f, -167.614f, -465.561f),
+                FacingRadians = inverted ? -2.737f : 0.405f, InCombat = true
+            },
+            Events = new CombatEventBatch(3_099_247L, 3_103_418L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                new(CombatEventKind.CastStarted, BossId, action, 3_099_247L, 1, 1),
+                new(CombatEventKind.CastStarted, BossId, 43330u, 3_099_247L, 1, 2)
+            })
+        };
+        var context = new UnplannedHitContext { PlayerThoughtSafe = true, ActiveGazes = sink.Gazes };
+        tracker.ObserveFrame(in frame, in context);
+        gaze.OnCastFinished(in caster, in cast, 49.59f);
+        sink.BeginFrame(3_103.673f);
+        context = new UnplannedHitContext { PlayerThoughtSafe = true, ActiveGazes = sink.Gazes };
+        var effect = new CombatEvent(CombatEventKind.ActionEffect, BossId, action, 3_103_673L, 1, 3,
+            TargetObjectId: AllyId) { TargetsLocalPlayer = true };
+        var resolved = frame with
+        {
+            Header = new CombatFrameHeader(3_103_673L, 1143u, 1UL),
+            Events = new CombatEventBatch(3_103_418L, 3_103_673L, new EventLoss(EventLossKind.Complete, null), new[] { effect })
+        };
+        if (forensic)
+            tracker.ObserveFrame(in resolved, in context);
+        else
+            tracker.ObserveFrame(in resolved, playerThoughtSafe: true);
+        Assert.Equal(0, tracker.TotalHitCount);
+
+        var confirmed = resolved with
+        {
+            Header = new CombatFrameHeader(3_103_689L, 1143u, 1UL),
+            Events = new CombatEventBatch(3_103_673L, 3_103_689L, new EventLoss(EventLossKind.Complete, null), new CombatEvent[]
+            {
+                effect with { SourceSequence = 4, ActionId = 43330u },
+                effect with { SourceSequence = 5, AuxiliaryValue = 800u },
+                new(CombatEventKind.StatusApplied, BossId, 5058u, 3_103_689L, 1, 6, TargetObjectId: LocalPlayerId)
+            })
+        };
+        tracker.ObserveFrame(in confirmed, in context);
+        Assert.Equal(3, tracker.TotalHitCount);
+
+        var unsafeFacing = resolved with
+        {
+            Player = resolved.Player with { FacingRadians = inverted ? 0.405f : -2.737f },
+            Header = new CombatFrameHeader(3_103_705L, 1143u, 1UL),
+            Events = new CombatEventBatch(3_103_689L, 3_103_705L, new EventLoss(EventLossKind.Complete, null),
+                new[] { effect with { SourceSequence = 7, ObservedAtMs = 3_103_705L } })
+        };
+        tracker.ObserveFrame(in unsafeFacing, in context);
+        Assert.Equal(4, tracker.TotalHitCount);
+    }
+
     [Fact]
     public void BuildHintsContextRecommendsSafeTeleportAllyWhenWalkIsUnavoidableWithShortEmergencyTarget()
     {

@@ -19,6 +19,7 @@
 ### 1.3 场地边界 / 空洞失配
 - **现象特征**：贴边或跨平台时求解器把玩家引向虚空或误判场地外。
 - **日志信号**：`trust.arena_mismatch`（`script_walkable_but_floor_missing` 或 `script_outside_but_floor_solid`）。
+- **地面缺失**　场内至少 3 个阻挡格共边连通，或玩家脚下单格被阻挡时告警。`insideBlockedCells` 是场内计入的总格数，`playerX/Z` 是玩家位置。孤立阻挡格仍参与寻路判定。脚本预热期间仅校验生效的场地。
 - **核查不变量**：多腔体/岛屿场地避免用跨虚空的大矩形替代；动态挖空或切换阶段需对齐场地边界与 `BossArenaGate`。
 
 ### 1.4 脚本缺少归因标识
@@ -94,6 +95,10 @@
 - **核查不变量**：
   - 仅按 `OwnerObjectId` 归属玩家/小队、`Category == PartyMember` 与 `IMemApiData.GetStatusCategory(statusId) == 1`（有益 Buff）过滤。
   - `MechanicsUnplannedHitTracker` 存在**两个** `ObserveFrame` 重载（旧版与复盘版），任何过滤规则修改必须两边同步更新。
+
+### 6.2 成功回避凝视后仍记录受击
+- **日志信号**　`trust.hit.unplanned` 记录零伤害效果，结算时玩家朝向安全。
+- **核查不变量**　按施法者、动作和结算时间匹配凝视，区分正视与背对要求。`CastFinished` 可能早于效果回执。实际伤害与负面状态独立记录。
 
 ---
 
