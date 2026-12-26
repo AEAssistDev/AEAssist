@@ -1,8 +1,10 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Mechanics;
 using AEAssist4.Simulator.Mocks;
+using AEAssist4.TargetSelector;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Mechanics;
@@ -206,6 +208,69 @@ public sealed class CrossDutySensorAndScriptRegressionTests
         Assert.Equal(2, output.ResolvedHazardCount);
         Assert.Equal(HazardCertainty.DeterministicStatic, resolved[0].Certainty);
         Assert.Equal(HazardCertainty.DeterministicStatic, resolved[1].Certainty);
+    }
+
+    [Fact]
+    public void BardamTrialReleasesForbiddenTargetsBeforeTheNextTrashPull()
+    {
+        using var loaded = CompileDutyScript("data/duties/scripts/d03bardams_mettle/D03bardamsMettleEncounterScript.cs", out var cache);
+        try
+        {
+            var script = Assert.IsAssignableFrom<MultiBossEncounterScript>(loaded.Script);
+            var tracker = new EncounterWorldTracker();
+            var sink = new EncounterMechanicSink();
+            var targets = DispatchProxyStub.Create<IMemApiTarget>((method, _) =>
+                method.Name == nameof(IMemApiTarget.TrySetHostileTarget) ? true : DispatchProxyStub.Default(method.ReturnType));
+            var selector = new TargetSelectorService(
+                new Configuration { TargetSelector = new() { Enabled = true, KeepCurrentTarget = true } },
+                targets, [], priorityTargetSource: sink);
+
+            CombatFrame Advance(long now, Vector3 position, bool inCombat, params EntitySnapshot[] enemies)
+            {
+                var frame = new CombatFrame
+                {
+                    Header = new CombatFrameHeader(now, 1143u, 1UL),
+                    Encounter = new EncounterSnapshot(inCombat, now, null, 1143, 240, DutyState.InProgress, 1, false, true, false, 66),
+                    Player = MakePlayer(position) with { InCombat = inCombat, JobId = JobId.Bard, Role = JobRole.RangedDps },
+                    Entities = enemies,
+                    EnemyList = new EnemyListSnapshot(Availability.Available, enemies.Select(e => new EnemyListEntry(e.ObjectId, 1)).ToArray())
+                };
+                var module = script.SyncActiveBoss(in frame);
+                var world = tracker.ProcessFrame(in frame, module);
+                sink.BeginFrame(world.NowSec);
+                script.Update(in world);
+                script.Emit(in world, sink);
+                return frame;
+            }
+
+            var center = new Vector3(-28.5f, 0, -14.2f);
+            var trial = Advance(1000, center, true, MakeBoss(BossId, 6821, center));
+            Assert.True(sink.ForbidAllTargets);
+            Assert.False(selector.TrySelectTarget(in trial, out _));
+            Advance(2000, center, true);
+            Assert.True(sink.ForbidAllTargets);
+            Advance(2500, new Vector3(-44.331f, 0, -206.875f), true);
+            Assert.True(sink.ForbidAllTargets);
+            Advance(3000, new Vector3(-26.499f, 0, -31.821f), false);
+            Assert.True(sink.ForbidAllTargets);
+            Advance(5000, new Vector3(-44.331f, 0, -206.875f), false);
+            Assert.False(sink.ForbidAllTargets);
+
+            var trash = MakeBoss(CloneId, 7016, new Vector3(25.409f, 0, -346.637f)) with { IsBoss = false };
+            var pull = Advance(6000, new Vector3(25.751f, 0, -326.593f), true, trash);
+            Assert.True(selector.TrySelectTarget(in pull, out var selected));
+            Assert.Equal(CloneId, selected);
+            Assert.False(sink.ForbidAllTargets);
+
+            var yol = new Vector3(24, 0, -475.7f);
+            Advance(8000, yol, true, MakeBoss(BossId, 6822, yol));
+            Assert.True(sink.HasArenaBounds);
+            Assert.Equal(new Vector2(24, -475.7f), sink.ArenaBounds.Center);
+        }
+        finally
+        {
+            TryDeleteTempDir(cache);
+        }
     }
 
     [Fact]
