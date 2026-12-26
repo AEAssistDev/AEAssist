@@ -264,6 +264,8 @@ public readonly struct TacticalArenaSummary
     public bool HasCorridorPatch { get; init; }
     /// <summary>是否有动态地面物理拓扑网格。</summary>
     public bool HasFloorGrid { get; init; }
+    /// <summary>运行时在线学习的逻辑即死边界（默认 Unbounded）。</summary>
+    public ArenaBounds LearnedDeathwall { get; init; }
 }
 
 /// <summary>轨迹采样结果。</summary>
@@ -531,6 +533,14 @@ public sealed class TacticalInputSlot
         {
             h = (h ^ (ArenaSummary.HasFloorGrid ? 1UL : 0UL)) * prime;
             h = (h ^ (ArenaSummary.HasFloorGrid ? FloorGrid.TopologyHash : 0UL)) * prime;
+        }
+        var learned = ArenaSummary.LearnedDeathwall;
+        h = (h ^ (ulong)learned.Kind) * prime;
+        if (!learned.IsUnbounded)
+        {
+            h = (h ^ PackQuantized2(learned.Center.X, learned.Center.Y, 2f)) * prime;
+            h = (h ^ PackQuantized2(learned.Param1, learned.Param2, 2f)) * prime;
+            h = (h ^ Quantize(learned.RotationRadians, 5f)) * prime;
         }
         if (!arena.IsUnbounded)
         {
@@ -801,7 +811,11 @@ public sealed class TacticalInputSlot
         EffectiveGcdSec = 2.5f; ValueZones = SpatialValueZoneSet.Empty;
         CurrentCastTotalSec = 0f; NextCastDurationSec = null; StopFlushMarginSec = 0f;
         Goal = GoalSpec.None(); HardConstraints = HardConstraintBuffer.Empty; CombatValue = CombatValueField.None; MobilityOptions = MobilityOptionBuffer.Empty; GoalDeadlineSec = float.PositiveInfinity; LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
-        ArenaSummary = new TacticalArenaSummary { Arena = ArenaBounds.CreateUnbounded() };
+        ArenaSummary = new TacticalArenaSummary
+        {
+            Arena = ArenaBounds.CreateUnbounded(),
+            LearnedDeathwall = ArenaBounds.CreateUnbounded()
+        };
         HasPrecomputedEdgeHash = false;
         PrecomputedEdgeHash = 0UL;
         PrecomputedCoreEdgeHash = 0UL;

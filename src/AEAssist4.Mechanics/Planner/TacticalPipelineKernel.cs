@@ -102,8 +102,9 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         {
             var corridor = input.ArenaSummary.HasCorridorPatch && input.CorridorPatch.HasAnchor ? input.CorridorPatch : null;
             var floorGrid = input.ArenaSummary.HasFloorGrid && input.FloorGrid.HasData ? input.FloorGrid : null;
-            domain = corridor is not null || floorGrid is not null
-                ? new WalkableDomain(input.ArenaSummary.Arena, corridor, floorGrid)
+            var learned = input.ArenaSummary.LearnedDeathwall;
+            domain = corridor is not null || floorGrid is not null || !learned.IsUnbounded
+                ? new WalkableDomain(input.ArenaSummary.Arena, corridor, floorGrid, learned)
                 : WalkableDomain.FromArena(input.ArenaSummary.Arena);
         }
         else

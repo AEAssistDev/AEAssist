@@ -858,7 +858,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         {
             Arena = arena,
             HasCorridorPatch = hasCorridorPatch,
-            HasFloorGrid = hasFloorGrid
+            HasFloorGrid = hasFloorGrid,
+            LearnedDeathwall = domain.LearnedDeathwall
         };
         if (hasCorridorPatch)
         {
