@@ -634,14 +634,31 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             {
                 if (cast.ActionId != AidMortalSlayer1 && cast.ActionId != AidMortalSlayer2)
                     return;
+                var isPurple = cast.ActionId == AidMortalSlayer2;
                 for (var i = 0; i < _orbCount; i++)
                 {
                     if (_orbs[i].EntityId == caster.EntityId && !_orbs[i].Baited)
                     {
                         _orbs[i].Baited = true;
-                        break;
+                        return;
                     }
                 }
+                var castPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var bestIdx = -1;
+                var bestDistSq = 16f;
+                for (var i = 0; i < _orbCount; i++)
+                {
+                    if (_orbs[i].Baited || _orbs[i].IsPurple != isPurple)
+                        continue;
+                    var d = Vector2.DistanceSquared(_orbs[i].PosXZ, castPos);
+                    if (d < bestDistSq)
+                    {
+                        bestDistSq = d;
+                        bestIdx = i;
+                    }
+                }
+                if (bestIdx >= 0)
+                    _orbs[bestIdx].Baited = true;
             }
 
             public override void Update(in EncounterWorldView world)
@@ -879,6 +896,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             }
             private const uint OidBloodVessel = 0x4AFFu;
             private const uint AidSkinsplitter0 = 46268u;
+            private const uint AidSkinsplitterEnd = 46269u;
             private const uint AidConstrictor3 = 46274u;
             private const uint SidBondsOfFleshBeta = 4754u;
             private const uint SidUnbreakableFleshBeta = 4755u;
@@ -897,6 +915,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
                 sink.RegisterOwnedActionId(AidSkinsplitter0);
+                sink.RegisterOwnedActionId(AidSkinsplitterEnd);
                 sink.RegisterOwnedActionId(AidConstrictor3);
             }
 
@@ -956,6 +975,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                         _rotationCount++;
                         if (_rotationCount >= 6 && !_constrictorActive)
                         {
+                            _coilActive = false;
                             _constrictorActive = true;
                             _constrictorEndSec = mapEffect.ObservedAtSec + 3f;
                         }
@@ -967,8 +987,9 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             {
                 if (cast.ActionId == AidConstrictor3)
                 {
+                    _coilActive = false;
                     _constrictorActive = true;
-                    _constrictorEndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 0.7f;
+                    _constrictorEndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.0f;
                 }
             }
 
@@ -977,6 +998,15 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 if (cast.ActionId == AidSkinsplitter0)
                 {
                     _coilActive = false;
+                }
+                else if (cast.ActionId == AidSkinsplitterEnd)
+                {
+                    _coilActive = false;
+                    if (_act2Active && !_constrictorActive)
+                    {
+                        _constrictorActive = true;
+                        _constrictorEndSec = nowSec + 1.1f;
+                    }
                 }
                 else if (cast.ActionId == AidConstrictor3)
                 {
@@ -1011,7 +1041,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                if (_coilActive)
+                if (_coilActive && !_constrictorActive)
                 {
                     sink.SubmitHazard(HazardSpec.Donut(ArenaCenterXZ, 8.75f, 14.25f, world.NowSec, world.NowSec + 1.5f, id: AidSkinsplitter0, actionId: AidSkinsplitter0));
                 }
@@ -1971,6 +2001,8 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             private float _sobatEndSec;
             private bool _esotericPending;
             private float _esotericEndSec;
+            private float _esotericFutureStartSec;
+            private float _esotericFutureEndSec;
 
             public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -1995,6 +2027,8 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 _sobatEndSec = 0f;
                 _esotericPending = false;
                 _esotericEndSec = 0f;
+                _esotericFutureStartSec = 0f;
+                _esotericFutureEndSec = 0f;
             }
 
             public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
@@ -2025,6 +2059,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 }
                 if (_castCount >= MaxCasts)
                     return;
+                var castEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4.5f;
                 _casts[_castCount++] = new CastEntry
                 {
                     CasterId = caster.EntityId,
@@ -2035,8 +2070,13 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     Param1 = p1,
                     Param2 = p2,
                     StartSec = nowSec,
-                    EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 4.5f
+                    EndSec = castEnd
                 };
+                if (cast.ActionId == AidDoubleSobatRepeat)
+                {
+                    _esotericFutureStartSec = castEnd;
+                    _esotericFutureEndSec = castEnd + 2.5f;
+                }
             }
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2050,6 +2090,8 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 {
                     _esotericPending = true;
                     _esotericEndSec = nowSec + 2.5f;
+                    _esotericFutureStartSec = 0f;
+                    _esotericFutureEndSec = 0f;
                 }
             }
 
@@ -2067,6 +2109,8 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     case AidEsotericFinisher:
                         _esotericPending = false;
                         _esotericEndSec = 0f;
+                        _esotericFutureStartSec = 0f;
+                        _esotericFutureEndSec = 0f;
                         break;
                 }
             }
@@ -2082,6 +2126,11 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     _sobatTargetId = 0UL;
                 if (_esotericPending && world.NowSec > _esotericEndSec + 1f)
                     _esotericPending = false;
+                if (_esotericFutureEndSec > 0f && world.NowSec > _esotericFutureEndSec + 1f)
+                {
+                    _esotericFutureStartSec = 0f;
+                    _esotericFutureEndSec = 0f;
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -2105,20 +2154,26 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                         HazardCertainty.AllyOwnedDynamic, ownerEntityId: _sobatTargetId, id: AidDoubleSobatBuster1, actionId: AidDoubleSobatBuster1));
                 }
 
-                if (_esotericPending)
+                if (_esotericPending || _esotericFutureEndSec > world.NowSec)
                 {
-                    var end = MathF.Max(_esotericEndSec, world.NowSec + 0.3f);
+                    var isFuture = !_esotericPending;
+                    var start = isFuture ? _esotericFutureStartSec : world.NowSec;
+                    var end = isFuture ? _esotericFutureEndSec : MathF.Max(_esotericEndSec, world.NowSec + 0.3f);
                     for (var i = 0; i < world.Party.Length; i++)
                     {
                         ref readonly var m = ref world.Party[i];
                         if (m.EntityId == 0UL || m.IsDead || m.Role != JobRole.Tank)
                             continue;
                         var isSelf = m.EntityId == world.Player.EntityId;
-                        sink.SubmitHazard(HazardSpec.Circle(
-                            m.PosXZ, 10f, world.NowSec, end,
+                        var spec = HazardSpec.Circle(
+                            m.PosXZ, 10f, start, end,
                             isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                            ownerEntityId: m.EntityId, id: AidEsotericFinisher, actionId: AidEsotericFinisher));
-                        if (isSelf)
+                            ownerEntityId: m.EntityId, id: AidEsotericFinisher, actionId: AidEsotericFinisher);
+                        if (isFuture)
+                            sink.SubmitFutureHazard(in spec);
+                        else
+                            sink.SubmitHazard(in spec);
+                        if (isSelf && !isFuture)
                         {
                             sink.SubmitCombatHint(new CombatHintSpec
                             {
@@ -3509,12 +3564,28 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     _lightVulnMask = _lightVulnMask.With(slot);
                 else if (status.StatusId == SidDoom && (uint)slot < 8u)
                     _doomMask = _doomMask.With(slot);
-                else if ((status.StatusId == SidFarawayPortent || status.StatusId == SidNearbyPortent) && _portentCount < 8)
+                else if (status.StatusId == SidFarawayPortent || status.StatusId == SidNearbyPortent)
                 {
-                    _portentSources[_portentCount] = actor.EntityId;
-                    _portentFar[_portentCount] = status.StatusId == SidFarawayPortent;
-                    _portentExpiry[_portentCount] = nowSec + MathF.Max(0.5f, status.RemainingSec);
-                    _portentCount++;
+                    var isFar = status.StatusId == SidFarawayPortent;
+                    var exp = nowSec + MathF.Max(0.5f, status.RemainingSec);
+                    var found = false;
+                    for (var i = 0; i < _portentCount; i++)
+                    {
+                        if (_portentSources[i] == actor.EntityId)
+                        {
+                            _portentFar[i] = isFar;
+                            _portentExpiry[i] = exp;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found && _portentCount < 8)
+                    {
+                        _portentSources[_portentCount] = actor.EntityId;
+                        _portentFar[_portentCount] = isFar;
+                        _portentExpiry[_portentCount] = exp;
+                        _portentCount++;
+                    }
                 }
             }
 
@@ -3688,6 +3759,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     sink.SubmitHazard(HazardSpec.Cone(
                         src.PosXZ, MathF.Atan2(d.X, d.Y), 60f, 15f * MathF.PI / 180f,
                         world.NowSec, MathF.Max(_portentExpiry[i], world.NowSec + 0.3f),
+                        HazardCertainty.AllyOwnedDynamic, ownerEntityId: tgt.EntityId,
                         id: AidLindwurmsThunderII, actionId: AidLindwurmsThunderII));
                 }
             }

@@ -892,20 +892,54 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
+            if (_pattern == null)
+                return;
             if (cast.ActionId is AidWyvernsRadianceRect1 or AidWyvernsRadianceRect2 or AidWyvernsRadianceRect3)
             {
-                if (_pattern != null)
+                AdvanceToTime(nowSec + 0.05f);
+            }
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (_pattern == null)
+                return;
+            if (cast.ActionId == AidWyvernsRadianceRect1 && _numCasts < 2)
+            {
+                _baseEndSec = nowSec;
+                _numCasts = 2;
+            }
+            else if (cast.ActionId == AidWyvernsRadianceRect2)
+            {
+                // Resync base timeline to wave cast without double-advancing on duplicate packets or missing begincasts.
+                var expectedIdx = _numCasts;
+                if (expectedIdx < _pattern.Length)
                 {
-                    _numCasts++;
-                    if (_numCasts >= _pattern.Length)
-                        _pattern = null;
+                    var expectedHit = _baseEndSec + StepDelays[expectedIdx];
+                    if (MathF.Abs(nowSec - expectedHit) < 0.6f)
+                        _baseEndSec += (nowSec - expectedHit) * 0.5f;
                 }
+                AdvanceToTime(nowSec + 0.05f);
             }
         }
 
         public override void Update(in EncounterWorldView world)
         {
+            if (_pattern == null)
+                return;
+            AdvanceToTime(world.NowSec);
             if (_pattern != null && world.NowSec > _baseEndSec + 40f)
+                _pattern = null;
+        }
+
+        private void AdvanceToTime(float nowSec)
+        {
+            var pat = _pattern;
+            if (pat == null)
+                return;
+            while (_numCasts < pat.Length && nowSec > _baseEndSec + StepDelays[_numCasts] + 0.12f)
+                _numCasts++;
+            if (_numCasts >= pat.Length)
                 _pattern = null;
         }
 
@@ -918,19 +952,19 @@ public sealed class ExMhEncounterScript : EcsEncounterModule
             var maxWindow = _numCasts == 0 ? 6 : 8;
             var count = Math.Min(maxWindow, pat.Length - _numCasts);
             var endIdx = _numCasts + count;
-            var lastTime = _baseEndSec + StepDelays[endIdx - 1];
             var firstTime = _baseEndSec + StepDelays[_numCasts];
 
             for (var i = _numCasts; i < endIdx; i++)
             {
                 var hitAt = _baseEndSec + StepDelays[i];
                 var halfW = i < 2 ? 4f : 2f;
-                var startSec = MathF.Max(world.NowSec, hitAt - 0.5f);
+                var isCurrentWave = hitAt <= firstTime + 0.15f;
+                var startSec = MathF.Max(world.NowSec, hitAt - (isCurrentWave ? 1.8f : 0.6f));
                 var spec = HazardSpec.Rect(
                     pat[i].PosXZ, pat[i].FacingRad, 40f, halfW, startSec, hitAt,
-                    id: AidWyvernsRadianceRect2 ^ (uint)(i + 1), dangerWeight: 2f, actionId: AidWyvernsRadianceRect2);
+                    id: AidWyvernsRadianceRect2 ^ (uint)(i + 1), dangerWeight: isCurrentWave ? 3.5f : 2f, actionId: AidWyvernsRadianceRect2);
 
-                if (hitAt < lastTime - 0.05f || MathF.Abs(lastTime - firstTime) < 0.05f)
+                if (isCurrentWave)
                     sink.SubmitHazard(in spec);
                 else
                     sink.SubmitFutureHazard(in spec);

@@ -396,6 +396,31 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         return d.LengthSquared() > 1e-6f ? MechanicsMath.FacingFromDirection(d) : 0f;
     }
 
+    private sealed class EventObjTtlTracker
+    {
+        private readonly ulong[] _ids = new ulong[32];
+        private readonly float[] _firstSeen = new float[32];
+        private int _count;
+
+        public void Clear() => _count = 0;
+
+        public bool IsActive(ulong entityId, float nowSec, float ttlSec)
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_ids[i] == entityId)
+                    return nowSec - _firstSeen[i] <= ttlSec;
+            }
+            if (_count < _ids.Length)
+            {
+                _ids[_count] = entityId;
+                _firstSeen[_count] = nowSec;
+                _count++;
+            }
+            return true;
+        }
+    }
+
     /// <summary>Dynamic square/circle arena switching and cross-phase raidwide/TB/interrupt/enrage hints.</summary>
     private sealed class Dsw2ArenaAndHintsComponent : EncounterComponent
     {
@@ -584,6 +609,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private float _tetherEndSec;
         private readonly ulong[] _chainPartners = new ulong[8];
         private float _chainEndSec;
+        private readonly EventObjTtlTracker _tearTtl = new();
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -593,6 +619,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         {
             Array.Clear(_shapes, 0, _shapes.Length);
             Array.Clear(_laserTargetIds, 0, _laserTargetIds.Length);
+            _tearTtl.Clear();
             _laserCount = 0;
             _laserEndSec = 0f;
             Array.Clear(_playStationIcons, 0, _playStationIcons.Length);
@@ -663,7 +690,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
         {
             if (actor.DataId == OidBrightsphere)
-                AddShape(AidBrightFlare, HazardShape.Circle, actor.PosXZ, 0f, 9f, 0f, nowSec, nowSec + 5.0f, actor.EntityId);
+                AddShape(AidBrightFlare, HazardShape.Circle, actor.PosXZ, 0f, 9f, 0f, nowSec, nowSec + 6.0f, actor.EntityId);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -689,7 +716,16 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _faithEndSec = ResolveEndSec(in cast, nowSec, 4.0f);
                     break;
                 case AidBrightFlare:
-                    AddShape(AidBrightFlare, HazardShape.Circle, origin, 0f, 9f, 0f, nowSec, ResolveEndSec(in cast, nowSec, 1.0f), caster.EntityId);
+                    var bfStart = nowSec;
+                    for (var i = 0; i < _shapes.Length; i++)
+                    {
+                        if (_shapes[i].Active && _shapes[i].Id == AidBrightFlare && _shapes[i].OwnerId == caster.EntityId)
+                        {
+                            bfStart = _shapes[i].StartSec;
+                            break;
+                        }
+                    }
+                    AddShape(AidBrightFlare, HazardShape.Circle, origin, 0f, 9f, 0f, bfStart, ResolveEndSec(in cast, nowSec, 1.0f), caster.EntityId);
                     break;
                 case AidHeavensflame:
                     _heavensflameEndSec = ResolveEndSec(in cast, nowSec, 7.0f);
@@ -752,6 +788,10 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                 case AidHeavensflameAoe:
                     _heavensflameEndSec = 0f;
                     Array.Clear(_playStationIcons, 0, _playStationIcons.Length);
+                    break;
+                case AidReappear:
+                case AidUltimateEndAoe:
+                    _tearTtl.Clear();
                     break;
             }
         }
@@ -821,8 +861,16 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             var now = world.NowSec;
             for (var i = 0; i < _shapes.Length; i++)
             {
-                if (_shapes[i].Active && now > _shapes[i].EndSec + 0.15f)
+                if (!_shapes[i].Active)
+                    continue;
+                if (now > _shapes[i].EndSec + 0.15f)
+                {
                     _shapes[i].Active = false;
+                }
+                else if (_shapes[i].Id == AidBrightFlare && _shapes[i].OwnerId != 0UL && world.TryFindActor(_shapes[i].OwnerId, out var sphere))
+                {
+                    _shapes[i].Origin = sphere.PosXZ;
+                }
             }
             if (_faithActive && now > _faithEndSec + 0.2f)
                 _faithActive = false;
@@ -869,7 +917,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var a = ref world.Actors[i];
-                if (a.DataId == OidAetherialTear && !a.IsDead)
+                if (a.DataId == OidAetherialTear && !a.IsDead && _tearTtl.IsActive(a.EntityId, now, 45.0f))
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 9f, now, now + 0.5f, ownerEntityId: a.EntityId, id: OidAetherialTear, actionId: OidAetherialTear));
             }
 
@@ -1135,6 +1183,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private Vector2 _mercyOrigin;
         private float _mercyFacing;
         private float _mercyEndSec;
+        private float _mightWarnEndSec;
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -1145,6 +1194,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             Array.Clear(_swings, 0, _swings.Length);
             _swingCount = 0;
             _mercyActive = false;
+            _mightWarnEndSec = 0f;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1166,6 +1216,10 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                 _mercyFacing = cast.RotationRad;
                 _mercyEndSec = ResolveEndSec(in cast, nowSec, 1.5f);
             }
+            else if (cast.ActionId == AidAscalonsMight)
+            {
+                _mightWarnEndSec = ResolveEndSec(in cast, nowSec, 0.8f);
+            }
             else if (cast.ActionId == AidBroadSwingRl || cast.ActionId == AidBroadSwingLr)
             {
                 var rot = cast.ActionId == AidBroadSwingRl ? -MathF.PI / 3f : MathF.PI / 3f;
@@ -1181,6 +1235,8 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         {
             if (cast.ActionId == AidAscalonsMercyConcealedAoe)
                 _mercyActive = false;
+            else if (cast.ActionId == AidAscalonsMight)
+                _mightWarnEndSec = nowSec + 0.6f;
             else if (cast.ActionId == AidBroadSwingAoe && _swingCount > 0)
             {
                 for (var i = 0; i < _swingCount - 1; i++)
@@ -1215,8 +1271,8 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                 else sink.SubmitFutureHazard(in h);
             }
 
-            // Ascalon's Might tank cleave cone warning for non-tanks.
-            if (world.Player.Role != JobRole.Tank)
+            // Ascalon's Might tank cleave cone warning for non-tanks (gated on active cast/cleave window).
+            if (world.Player.Role != JobRole.Tank && now <= _mightWarnEndSec)
             {
                 for (var i = 0; i < world.Actors.Length; i++)
                 {
@@ -1224,7 +1280,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     if ((a.DataId == OidBossP2 || a.DataId == OidBossP5) && a.IsTargetable && !a.IsDead && a.TargetId != 0UL)
                     {
                         if (world.TryFindActor(a.TargetId, out var mt))
-                            sink.SubmitHazard(HazardSpec.Cone(a.PosXZ, FacingTo(a.PosXZ, mt.PosXZ), 50f, MathF.PI / 6f, now, now + 0.5f, ownerEntityId: a.EntityId, id: AidAscalonsMight, actionId: AidAscalonsMight));
+                            sink.SubmitHazard(HazardSpec.Cone(a.PosXZ, FacingTo(a.PosXZ, mt.PosXZ), 50f, MathF.PI / 6f, now, _mightWarnEndSec, ownerEntityId: a.EntityId, id: AidAscalonsMight, actionId: AidAscalonsMight));
                     }
                 }
             }
@@ -1525,6 +1581,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private float _towersEndSec;
         private int _towerCount;
         private uint _towerActionId;
+        private readonly EventObjTtlTracker _voidzoneTtl = new();
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -1543,6 +1600,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             _hiemalActive = false;
             _towerCount = 0;
             _towerActionId = 0u;
+            _voidzoneTtl.Clear();
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1614,6 +1672,12 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                 case AidHolyComet:
                     _hiemalActive = true;
                     _hiemalEndSec = ResolveEndSec(in cast, nowSec, 7.0f);
+                    break;
+                case AidUltimateEnd:
+                case AidFinalChorus:
+                case AidResentment:
+                case AidSurrender:
+                    _voidzoneTtl.Clear();
                     break;
             }
         }
@@ -1745,7 +1809,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var a = ref world.Actors[i];
-                if ((a.DataId == OidVoidzoneFire || a.DataId == OidVoidzoneIce) && a.EventState != 7)
+                if ((a.DataId == OidVoidzoneFire || a.DataId == OidVoidzoneIce) && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 35.0f))
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 7f, now, now + 1.0f, ownerEntityId: a.EntityId, id: a.DataId, actionId: a.DataId));
                 else if (a.DataId == OidHolyComet && !a.IsDead)
                     sink.SubmitRadarMarker(new RadarMarkerSpec { Id = 0x968250u, Kind = RadarMarkerKind.CircleRing, PosXZ = a.PosXZ, RadiusYalms = 5f, Label = "COMET", ExpiresAtSec = now + 1.0f });
@@ -2380,6 +2444,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private readonly float[] _cleanseEnd = new float[4];
         private int _cleanseCount;
         private ulong _cauterizeBaitId;
+        private readonly EventObjTtlTracker _voidzoneTtl = new();
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -2399,6 +2464,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             _doomMask = PartyBitMask.Empty;
             _cleanseCount = 0;
             _cauterizeBaitId = 0UL;
+            _voidzoneTtl.Clear();
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -2446,6 +2512,10 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     _mercyActive = true;
                     _mercyOrigin = pos;
                     _mercyEnd = ResolveEndSec(in cast, nowSec, 1.5f);
+                    break;
+                case AidDreadWyrmsbreathNormal:
+                case AidDreadWyrmsbreathGlow:
+                    _voidzoneTtl.Clear();
                     break;
                 case AidAltarFlareAoe:
                     if (_altarCount < 4)
@@ -2634,9 +2704,9 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var a = ref world.Actors[i];
-                if (a.DataId == OidVoidzoneTwister && a.EventState != 7)
+                if (a.DataId == OidVoidzoneTwister && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 12.0f))
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 2f, now, now + 1.0f, ownerEntityId: a.EntityId, id: OidVoidzoneTwister, actionId: OidVoidzoneTwister));
-                else if (a.DataId == OidVoidzoneLiquidHeaven && a.EventState != 7)
+                else if (a.DataId == OidVoidzoneLiquidHeaven && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 25.0f))
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, now, now + 1.0f, ownerEntityId: a.EntityId, id: OidVoidzoneLiquidHeaven, actionId: AidLiquidHeaven));
                 else if (a.DataId == OidMeteorCircle && !a.IsDead)
                     sink.SubmitPriorityTarget(new PriorityTargetSpec { EntityId = a.EntityId, DataId = a.DataId, Kind = PriorityTargetKind.FocusAdd, Priority = 90, ReasonCode = "dsw2_p5_meteor" });
@@ -2655,10 +2725,12 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private float _wingsFacing;
         private float _wingsEnd;
         private bool _cauterizeNActive;
+        private ulong _cauterizeNCasterId;
         private Vector2 _cauterizeNOrigin;
         private float _cauterizeNFacing;
         private float _cauterizeNEnd;
         private bool _cauterizeHActive;
+        private ulong _cauterizeHCasterId;
         private Vector2 _cauterizeHOrigin;
         private float _cauterizeHFacing;
         private float _cauterizeHEnd;
@@ -2736,12 +2808,14 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     break;
                 case AidCauterizeN:
                     _cauterizeNActive = true;
+                    _cauterizeNCasterId = caster.EntityId;
                     _cauterizeNOrigin = pos;
                     _cauterizeNFacing = cast.RotationRad;
                     _cauterizeNEnd = ResolveEndSec(in cast, nowSec, 5.0f);
                     break;
                 case AidCauterizeH:
                     _cauterizeHActive = true;
+                    _cauterizeHCasterId = caster.EntityId;
                     _cauterizeHOrigin = pos;
                     _cauterizeHFacing = cast.RotationRad;
                     _cauterizeHEnd = ResolveEndSec(in cast, nowSec, 5.0f);
@@ -2792,7 +2866,11 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             if (_swirlingActive && now > _swirlingEnd + 0.5f) _swirlingActive = false;
             if (_wingsActive && now > _wingsEnd + 0.5f) _wingsActive = false;
             if (_cauterizeNActive && now > _cauterizeNEnd + 0.5f) _cauterizeNActive = false;
+            else if (_cauterizeNActive && _cauterizeNCasterId != 0UL && world.TryFindActor(_cauterizeNCasterId, out var cn) && cn.PosXZ.LengthSquared() > 1f)
+                _cauterizeNOrigin = cn.PosXZ;
             if (_cauterizeHActive && now > _cauterizeHEnd + 0.5f) _cauterizeHActive = false;
+            else if (_cauterizeHActive && _cauterizeHCasterId != 0UL && world.TryFindActor(_cauterizeHCasterId, out var ch) && ch.PosXZ.LengthSquared() > 1f)
+                _cauterizeHOrigin = ch.PosXZ;
             if (_akhAfahActive && now > _akhAfahEnd + 0.5f) _akhAfahActive = false;
             if (_breathCount > 0 && now > _breathEnd + 0.5f) _breathCount = 0;
         }
@@ -2851,6 +2929,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         private PartyBitMask _boilingMask;
         private PartyBitMask _freezingMask;
         private float _pyreticEndSec;
+        private readonly EventObjTtlTracker _voidzoneTtl = new();
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -2871,6 +2950,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             _boilingMask = PartyBitMask.Empty;
             _freezingMask = PartyBitMask.Empty;
             _pyreticEndSec = 0f;
+            _voidzoneTtl.Clear();
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -2952,6 +3032,10 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                     break;
                 case AidTouchdownAoe:
                     _touchdownActive = false;
+                    break;
+                case AidShockwaveP7:
+                case AidAlternativeEnd:
+                    _voidzoneTtl.Clear();
                     break;
             }
         }
@@ -3037,7 +3121,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var a = ref world.Actors[i];
-                if (a.DataId == OidVoidzoneAkhMorn && a.EventState != 7)
+                if (a.DataId == OidVoidzoneAkhMorn && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 30.0f))
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, now, now + 1.0f, ownerEntityId: a.EntityId, id: OidVoidzoneAkhMorn, actionId: OidVoidzoneAkhMorn));
             }
 

@@ -188,7 +188,7 @@ public sealed class TacticalActuationBridge
         _actuationCoordinator?.Reset();
     }
 
-    /// <summary>执行单帧双通道战术输出。</summary>
+    /// <summary>执行单帧双通道战术输出（无状态兼容重载）。</summary>
     public TacticalActuationFrameResult Execute(
         in CombatFrame frame,
         EncounterPerceptionPipeline perceptionPipeline,
@@ -200,6 +200,35 @@ public sealed class TacticalActuationBridge
         bool controlMove,
         bool isCombatPaused,
         bool isCombatStopped)
+    {
+        var freezingPreferredDir = Vector2.Zero;
+        return Execute(
+            in frame,
+            perceptionPipeline,
+            in perception,
+            objectiveBuilder,
+            in objective,
+            plannerRuntime,
+            in solveOut,
+            controlMove,
+            isCombatPaused,
+            isCombatStopped,
+            ref freezingPreferredDir);
+    }
+
+    /// <summary>执行单帧双通道战术输出（支持持久化冻结防冻移动方向）。</summary>
+    public TacticalActuationFrameResult Execute(
+        in CombatFrame frame,
+        EncounterPerceptionPipeline perceptionPipeline,
+        in PerceptionFrameSnapshot perception,
+        CombatObjectiveBuilder objectiveBuilder,
+        in CombatObjectiveFrameOutput objective,
+        TacticalPlannerRuntime plannerRuntime,
+        in TacticalSolveFrameOutput solveOut,
+        bool controlMove,
+        bool isCombatPaused,
+        bool isCombatStopped,
+        ref Vector2 freezingPreferredDir)
     {
         var settings = _configuration.Mechanics;
         var sink = perceptionPipeline.Sink;
@@ -281,6 +310,8 @@ public sealed class TacticalActuationBridge
             nowSec,
             in latencyBudget,
             _movementArbiter);
+        if (gate.EffectiveSpecialMode != WorldSpecialMode.Freezing)
+            freezingPreferredDir = Vector2.Zero;
 
         // System 2：离散位移状态机系统。
         var effectiveLockedFacingRad = solveOut.EffectiveLockedFacingRad;
@@ -396,7 +427,8 @@ public sealed class TacticalActuationBridge
             mobilityRequestedPreFacing,
             holdPositionForPreFacing,
             effectiveLockedFacingRad,
-            settings.Coop.SafetyMarginYalms);
+            settings.Coop.SafetyMarginYalms,
+            ref freezingPreferredDir);
 
         // System 5：日志边沿记录与世界提示发布系统。
         WorldHintsAndEdgeLogSystem.LogMoveAndContextEdges(

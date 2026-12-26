@@ -585,6 +585,18 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
+            if (cast.ActionId == AidGazeOfTheVoid2)
+            {
+                for (var i = 0; i < MaxCones; i++)
+                {
+                    if (_cones[i].Active &&
+                        (_cones[i].CasterId == caster.EntityId ||
+                         (MathF.Abs(MechanicsMath.WrapAngleRad(_cones[i].FacingRad - cast.RotationRad)) < 0.05f &&
+                          MathF.Abs(_cones[i].EndSec - nowSec) < 1.0f)))
+                        _cones[i].Active = false;
+                }
+                return;
+            }
             if (cast.ActionId != AidBurst && cast.ActionId != AidViolentBurst)
                 return;
 
@@ -656,21 +668,39 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
+            // Wave-gate staggered 50005 cones so overlapping 45-degree wedges never lock out 360 degrees at once.
+            var earliestConeEnd = float.MaxValue;
             for (var i = 0; i < MaxCones; i++)
             {
-                if (!_cones[i].Active)
-                    continue;
-                ref readonly var c = ref _cones[i];
-                sink.SubmitHazard(HazardSpec.Cone(
-                    c.OriginXZ,
-                    c.FacingRad,
-                    40f,
-                    ConeHalfAngleRad,
-                    c.StartSec,
-                    c.EndSec,
-                    id: AidGazeOfTheVoid2 + (uint)i,
-                    dangerWeight: 2.0f,
-                    actionId: AidGazeOfTheVoid2));
+                if (_cones[i].Active && _cones[i].EndSec < earliestConeEnd)
+                    earliestConeEnd = _cones[i].EndSec;
+            }
+            if (earliestConeEnd < float.MaxValue)
+            {
+                for (var i = 0; i < MaxCones; i++)
+                {
+                    if (!_cones[i].Active)
+                        continue;
+                    ref readonly var c = ref _cones[i];
+                    if (c.EndSec > earliestConeEnd + 2.2f)
+                        continue;
+                    var isCurrent = c.EndSec <= earliestConeEnd + 1.0f;
+                    var startSec = MathF.Max(world.NowSec, c.EndSec - (isCurrent ? 1.8f : 1.0f));
+                    var spec = HazardSpec.Cone(
+                        c.OriginXZ,
+                        c.FacingRad,
+                        40f,
+                        ConeHalfAngleRad,
+                        startSec,
+                        c.EndSec,
+                        id: AidGazeOfTheVoid2 + (uint)i,
+                        dangerWeight: isCurrent ? 4.5f : 2.5f,
+                        actionId: AidGazeOfTheVoid2);
+                    if (isCurrent)
+                        sink.SubmitHazard(in spec);
+                    else
+                        sink.SubmitFutureHazard(in spec);
+                }
             }
 
             var playerIsTank = world.Player.Role == JobRole.Tank;

@@ -604,13 +604,64 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
         {
             if (cast.ActionId is >= 36853u and <= 36857u)
             {
-                if (_spikeCount > 0)
-                    RemoveSpikeAt(0);
+                if (_spikeCount <= 0)
+                    return;
+                var shapeIdx = (byte)(cast.ActionId - 36853u);
+                var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var remIdx = -1;
+                var bestDistSq = 9f;
+                for (var i = 0; i < _spikeCount; i++)
+                {
+                    if (_spikes[i].ShapeIdx != shapeIdx)
+                        continue;
+                    var dSq = Vector2.DistanceSquared(_spikes[i].OriginXZ, origin);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        remIdx = i;
+                    }
+                }
+                if (remIdx < 0)
+                {
+                    for (var i = 0; i < _spikeCount; i++)
+                    {
+                        if (_spikes[i].ShapeIdx == shapeIdx)
+                        {
+                            remIdx = i;
+                            break;
+                        }
+                    }
+                }
+                RemoveSpikeAt(remIdx >= 0 ? remIdx : 0);
             }
             else if (cast.ActionId == 39261u)
             {
-                if (_boulderCount > 0)
-                    RemoveBoulderAt(0);
+                if (_boulderCount <= 0)
+                    return;
+                var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var remIdx = -1;
+                for (var i = 0; i < _boulderCount; i++)
+                {
+                    if (_boulders[i].EntityId == caster.EntityId)
+                    {
+                        remIdx = i;
+                        break;
+                    }
+                }
+                if (remIdx < 0)
+                {
+                    var bestDistSq = 4f;
+                    for (var i = 0; i < _boulderCount; i++)
+                    {
+                        var dSq = Vector2.DistanceSquared(_boulders[i].OriginXZ, origin);
+                        if (dSq < bestDistSq)
+                        {
+                            bestDistSq = dSq;
+                            remIdx = i;
+                        }
+                    }
+                }
+                RemoveBoulderAt(remIdx >= 0 ? remIdx : 0);
             }
         }
 
@@ -630,39 +681,88 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
                 if (world.NowSec > _boulders[i].EndSec + 1.0f)
                     RemoveBoulderAt(i);
             }
+            SortSpikes();
+            SortBoulders();
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            var spikeEmit = _spikeCount > 3 ? 3 : _spikeCount;
-            for (var i = 0; i < spikeEmit; i++)
+            if (_spikeCount > 0)
             {
-                var spec = BuildSpikeHazard(in _spikes[i]);
-                if (i == 0)
-                    sink.SubmitHazard(in spec);
-                else
-                    sink.SubmitFutureHazard(in spec);
+                var earliestSpike = _spikes[0].EndSec;
+                var spikeEmit = _spikeCount > 4 ? 4 : _spikeCount;
+                for (var i = 0; i < spikeEmit; i++)
+                {
+                    ref readonly var s = ref _spikes[i];
+                    // Only treat the immediate resolving wave as active so future adjacent donut rings do not block exits.
+                    var isCurrentSpike = s.EndSec <= earliestSpike + 0.5f;
+                    if (!isCurrentSpike && s.EndSec > earliestSpike + 2.4f)
+                        continue;
+                    var startSec = MathF.Max(world.NowSec, s.EndSec - (isCurrentSpike ? 2.6f : 1.4f));
+                    var spec = BuildSpikeHazard(in s, startSec, isCurrentSpike ? 4.0f : 2.0f);
+                    if (isCurrentSpike)
+                        sink.SubmitHazard(in spec);
+                    else
+                        sink.SubmitFutureHazard(in spec);
+                }
             }
 
-            var boulderEmit = _boulderCount > 3 ? 3 : _boulderCount;
-            for (var i = 0; i < boulderEmit; i++)
+            if (_boulderCount > 0)
             {
-                ref readonly var b = ref _boulders[i];
-                var spec = HazardSpec.Circle(b.OriginXZ, 13f, b.StartSec, b.EndSec, id: b.Id, dangerWeight: 2.0f, actionId: 39261u);
-                if (i == 0)
-                    sink.SubmitHazard(in spec);
-                else
-                    sink.SubmitFutureHazard(in spec);
+                var earliestBoulder = _boulders[0].EndSec;
+                var boulderEmit = _boulderCount > 4 ? 4 : _boulderCount;
+                for (var i = 0; i < boulderEmit; i++)
+                {
+                    ref readonly var b = ref _boulders[i];
+                    // Start warning 4.2s before detonation so the player clears the entire rolling 13y boulder line cleanly.
+                    var startSec = MathF.Max(world.NowSec, b.EndSec - 4.2f);
+                    var isCurrentBoulder = b.EndSec <= earliestBoulder + 3.6f;
+                    var spec = HazardSpec.Circle(b.OriginXZ, 13f, startSec, b.EndSec, id: b.Id, dangerWeight: isCurrentBoulder ? 4.0f : 2.0f, actionId: 39261u);
+                    if (isCurrentBoulder)
+                        sink.SubmitHazard(in spec);
+                    else
+                        sink.SubmitFutureHazard(in spec);
+                }
             }
         }
 
-        private static HazardSpec BuildSpikeHazard(in SpikeEntry s) => s.ShapeIdx switch
+        private void SortSpikes()
         {
-            0 => HazardSpec.Donut(s.OriginXZ, 20f, 25f, s.StartSec, s.EndSec, id: s.Id, dangerWeight: 2.0f, actionId: 36853u + s.ShapeIdx),
-            1 => HazardSpec.Donut(s.OriginXZ, 25f, 30f, s.StartSec, s.EndSec, id: s.Id, dangerWeight: 2.0f, actionId: 36853u + s.ShapeIdx),
-            2 => HazardSpec.Donut(s.OriginXZ, 30f, 35f, s.StartSec, s.EndSec, id: s.Id, dangerWeight: 2.0f, actionId: 36853u + s.ShapeIdx),
-            3 => HazardSpec.Donut(s.OriginXZ, 35f, 40f, s.StartSec, s.EndSec, id: s.Id, dangerWeight: 2.0f, actionId: 36853u + s.ShapeIdx),
-            _ => HazardSpec.Rect(s.OriginXZ, 0f, 40f, 2.5f, s.StartSec, s.EndSec, backLengthYalms: 0f, id: s.Id, dangerWeight: 2.0f, actionId: 36853u + s.ShapeIdx)
+            for (var i = 1; i < _spikeCount; i++)
+            {
+                var key = _spikes[i];
+                var j = i - 1;
+                while (j >= 0 && _spikes[j].EndSec > key.EndSec)
+                {
+                    _spikes[j + 1] = _spikes[j];
+                    j--;
+                }
+                _spikes[j + 1] = key;
+            }
+        }
+
+        private void SortBoulders()
+        {
+            for (var i = 1; i < _boulderCount; i++)
+            {
+                var key = _boulders[i];
+                var j = i - 1;
+                while (j >= 0 && _boulders[j].EndSec > key.EndSec)
+                {
+                    _boulders[j + 1] = _boulders[j];
+                    j--;
+                }
+                _boulders[j + 1] = key;
+            }
+        }
+
+        private static HazardSpec BuildSpikeHazard(in SpikeEntry s, float startSec, float dangerWeight) => s.ShapeIdx switch
+        {
+            0 => HazardSpec.Donut(s.OriginXZ, 20f, 25f, startSec, s.EndSec, id: s.Id, dangerWeight: dangerWeight, actionId: 36853u + s.ShapeIdx),
+            1 => HazardSpec.Donut(s.OriginXZ, 25f, 30f, startSec, s.EndSec, id: s.Id, dangerWeight: dangerWeight, actionId: 36853u + s.ShapeIdx),
+            2 => HazardSpec.Donut(s.OriginXZ, 30f, 35f, startSec, s.EndSec, id: s.Id, dangerWeight: dangerWeight, actionId: 36853u + s.ShapeIdx),
+            3 => HazardSpec.Donut(s.OriginXZ, 35f, 40f, startSec, s.EndSec, id: s.Id, dangerWeight: dangerWeight, actionId: 36853u + s.ShapeIdx),
+            _ => HazardSpec.Rect(s.OriginXZ, 0f, 40f, 2.5f, startSec, s.EndSec, backLengthYalms: 0f, id: s.Id, dangerWeight: dangerWeight, actionId: 36853u + s.ShapeIdx)
         };
 
         private void RemoveSpikeAt(int idx)
@@ -876,14 +976,15 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
             {
                 var hazard = _stanceActionId switch
                 {
-                    36808u => HazardSpec.Cone(_stanceOriginXZ, _stanceFacingRad, 50f, 40f * DegToRad, _stanceStartSec, _stanceEndSec, id: 70400u, dangerWeight: 2.5f, actionId: 36808u),
-                    36812u => HazardSpec.Cone(_stanceOriginXZ, _stanceFacingRad, 24f, 90f * DegToRad, _stanceStartSec, _stanceEndSec, id: 70401u, dangerWeight: 2.5f, actionId: 36812u),
-                    _ => HazardSpec.Donut(_stanceOriginXZ, 8f, 30f, _stanceStartSec, _stanceEndSec, id: 70402u, dangerWeight: 2.5f, actionId: _stanceActionId)
+                    36808u => HazardSpec.Cone(_stanceOriginXZ, _stanceFacingRad, 50f, 40f * DegToRad, _stanceStartSec, _stanceEndSec, id: 70400u, dangerWeight: 4.5f, actionId: 36808u),
+                    36812u => HazardSpec.Cone(_stanceOriginXZ, _stanceFacingRad, 24.8f, 90f * DegToRad, _stanceStartSec, _stanceEndSec, id: 70401u, dangerWeight: 4.5f, actionId: 36812u),
+                    _ => HazardSpec.Donut(_stanceOriginXZ, 8f, 30f, _stanceStartSec, _stanceEndSec, id: 70402u, dangerWeight: 4.5f, actionId: _stanceActionId)
                 };
                 sink.SubmitHazard(in hazard);
             }
 
-            if (_charringActive && world.NowSec >= _stanceEndSec - 1.0f)
+            // Wait until the stance cleave/donut finishes before pulling players toward support stacks.
+            if (_charringActive && !_stanceActive)
             {
                 var selfIsSupport = world.Player.Role is JobRole.Tank or JobRole.Healer;
                 if (selfIsSupport)

@@ -504,20 +504,25 @@ internal sealed class LariatComponent : EncounterComponent
     private const float SpreadHalfAngleRad = 22.5f * (MathF.PI / 180f);
     private const float PairHalfAngleRad = 10f * (MathF.PI / 180f);
 
-    private bool _active;
+    private bool _primaryActive;
+    private bool _conesActive;
     private bool _isDonut;
     private bool _isPairs;
+    private bool _originLocked;
     private ulong _sourceId;
     private Vector2 _originXZ;
     private float _startSec;
     private float _endSec;
+    private float _conesEndSec;
     private uint _aoeId;
 
     public LariatComponent(EncounterModule module) : base(module) { }
 
     public override void Reset()
     {
-        _active = false;
+        _primaryActive = false;
+        _conesActive = false;
+        _originLocked = false;
         _sourceId = 0UL;
         _aoeId = 0u;
     }
@@ -554,46 +559,71 @@ internal sealed class LariatComponent : EncounterComponent
                 break;
             case M3sAid.OctupleLariatOutAoe:
             case M3sAid.QuadrupleLariatOutAoe:
+                _primaryActive = true;
                 _isDonut = false;
                 _aoeId = cast.ActionId;
                 _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                _originLocked = cast.HasLocation;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : _endSec;
+                if (!_conesActive) _conesEndSec = _endSec;
                 break;
             case M3sAid.OctupleLariatInAoe:
             case M3sAid.QuadrupleLariatInAoe:
+                _primaryActive = true;
                 _isDonut = true;
                 _aoeId = cast.ActionId;
                 _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                _originLocked = cast.HasLocation;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : _endSec;
+                if (!_conesActive) _conesEndSec = _endSec;
                 break;
         }
     }
 
     public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
     {
-        if (cast.ActionId is M3sAid.BlazingLariatSpread or M3sAid.BlazingLariatPair)
-            _active = false;
+        switch (cast.ActionId)
+        {
+            case M3sAid.OctupleLariatOutAoe:
+            case M3sAid.OctupleLariatInAoe:
+            case M3sAid.QuadrupleLariatOutAoe:
+            case M3sAid.QuadrupleLariatInAoe:
+                _primaryActive = false;
+                break;
+            case M3sAid.BlazingLariatSpread:
+            case M3sAid.BlazingLariatPair:
+                _conesActive = false;
+                break;
+        }
     }
 
     public override void Update(in EncounterWorldView world)
     {
-        if (_active && world.NowSec > _endSec + 1.2f)
-            _active = false;
+        if (_primaryActive && world.NowSec > _endSec + 1.2f)
+            _primaryActive = false;
+        if (_conesActive && world.NowSec > _conesEndSec + 1.2f)
+            _conesActive = false;
     }
 
     public override void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
-        if (!_active)
+        if (!_primaryActive && !_conesActive)
             return;
 
         var origin = _originXZ;
-        if (_sourceId != 0UL && world.TryFindActor(_sourceId, out var src) && !src.IsDead)
+        if (!_originLocked && _sourceId != 0UL && world.TryFindActor(_sourceId, out var src) && !src.IsDead)
             origin = src.PosXZ;
 
-        var primary = _isDonut
-            ? HazardSpec.Donut(origin, CircleDonutRadius, DonutOuterRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId)
-            : HazardSpec.Circle(origin, CircleDonutRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId);
-        sink.SubmitHazard(in primary);
+        if (_primaryActive)
+        {
+            var primary = _isDonut
+                ? HazardSpec.Donut(origin, CircleDonutRadius, DonutOuterRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId)
+                : HazardSpec.Circle(origin, CircleDonutRadius, _startSec, _endSec, id: _aoeId, dangerWeight: 3f, actionId: _aoeId);
+            sink.SubmitHazard(in primary);
+        }
+
+        if (!_conesActive)
+            return;
 
         var halfAngle = _isPairs ? PairHalfAngleRad : SpreadHalfAngleRad;
         var playerIsSupport = M3sHelpers.IsSupport(world.Player.Role);
@@ -610,14 +640,14 @@ internal sealed class LariatComponent : EncounterComponent
                 if (M3sHelpers.IsSupport(member.Role) == playerIsSupport)
                 {
                     sink.SubmitHazard(HazardSpec.Cone(
-                        origin, dir, ConeRange, halfAngle, _startSec, _endSec + 0.8f,
+                        origin, dir, ConeRange, halfAngle, _startSec, _conesEndSec,
                         HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatPair, dangerWeight: 2f, actionId: M3sAid.BlazingLariatPair));
                 }
             }
             else
             {
                 sink.SubmitHazard(HazardSpec.Cone(
-                    origin, dir, ConeRange, halfAngle, _startSec, _endSec + 0.8f,
+                    origin, dir, ConeRange, halfAngle, _startSec, _conesEndSec,
                     HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.BlazingLariatSpread, dangerWeight: 2f, actionId: M3sAid.BlazingLariatSpread));
             }
         }
@@ -625,13 +655,16 @@ internal sealed class LariatComponent : EncounterComponent
 
     private void Begin(in EncounterActor caster, in ActorCastInfo cast, float nowSec, bool isDonut, bool isPairs, uint aoeId)
     {
-        _active = true;
+        _primaryActive = true;
+        _conesActive = true;
         _isDonut = isDonut;
         _isPairs = isPairs;
+        _originLocked = cast.HasLocation;
         _sourceId = caster.EntityId;
         _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
         _startSec = nowSec;
         _endSec = cast.EndSec > nowSec ? cast.EndSec + 0.8f : nowSec + 7f;
+        _conesEndSec = _endSec;
         _aoeId = aoeId;
     }
 }
@@ -710,7 +743,7 @@ internal sealed class DiveboomComponent : EncounterComponent
             case M3sAid.QuadroboomDiveProximityAoe:
             case M3sAid.QuadroboomDiveKnockbackAoe:
                 _diveFinished = true;
-                _resolveEndSec = nowSec + 3.3f;
+                _resolveEndSec = nowSec + 4.3f;
                 break;
             case M3sAid.DiveboomSpread:
             case M3sAid.DiveboomPair:
@@ -753,6 +786,7 @@ internal sealed class DiveboomComponent : EncounterComponent
             }
         }
 
+        var spreadStart = _diveFinished ? _startSec : _diveEndSec;
         var party = world.Party;
         var playerIsSupport = M3sHelpers.IsSupport(world.Player.Role);
         if (_isPairs)
@@ -775,14 +809,14 @@ internal sealed class DiveboomComponent : EncounterComponent
                         TargetEntityId = member.EntityId,
                         TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8,
                         Weight = 2f,
-                        StartSec = _startSec,
+                        StartSec = spreadStart,
                         EndSec = _resolveEndSec
                     });
                 }
                 else
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
-                        member.PosXZ, SpreadStackRadius, _startSec, _resolveEndSec,
+                        member.PosXZ, SpreadStackRadius, spreadStart, _resolveEndSec,
                         HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.DiveboomPair, dangerWeight: 2f, actionId: M3sAid.DiveboomPair));
                 }
             }
@@ -795,7 +829,7 @@ internal sealed class DiveboomComponent : EncounterComponent
                 if (member.IsDead || member.EntityId == world.Player.EntityId)
                     continue;
                 sink.SubmitHazard(HazardSpec.Circle(
-                    member.PosXZ, SpreadStackRadius, _startSec, _resolveEndSec,
+                    member.PosXZ, SpreadStackRadius, spreadStart, _resolveEndSec,
                     HazardCertainty.AllyOwnedDynamic, member.EntityId, M3sAid.DiveboomSpread, dangerWeight: 2f, actionId: M3sAid.DiveboomSpread));
             }
         }
@@ -810,7 +844,7 @@ internal sealed class DiveboomComponent : EncounterComponent
         _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
         _startSec = nowSec;
         _diveEndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 8f;
-        _resolveEndSec = _diveEndSec + 3.3f;
+        _resolveEndSec = _diveEndSec + 4.3f;
         _diveAid = aoeId;
     }
 }
@@ -1762,6 +1796,11 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
     private float _inEnd;
     private uint _inId;
 
+    private bool _aoeActive;
+    private Vector2 _aoeOrigin;
+    private float _aoeStart;
+    private float _aoeEnd;
+
     private bool _kbActive;
     private Vector2 _kbOrigin;
     private float _kbStart;
@@ -1778,6 +1817,7 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
         _mechanic = MechNone;
         _outActive = false;
         _inActive = false;
+        _aoeActive = false;
         _kbActive = false;
         _spreadPairActive = false;
     }
@@ -1824,6 +1864,11 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
                 _inId = cast.ActionId;
                 break;
             case M3sAid.BombarianSpecialAoe:
+                _aoeActive = true;
+                _aoeOrigin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                _aoeStart = nowSec;
+                _aoeEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + 26.5f;
+                break;
             case M3sAid.BombarianSpecialKnockback:
                 _kbActive = true;
                 _kbOrigin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
@@ -1845,13 +1890,16 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
             case M3sAid.SpecialBombarianSpecialIn:
                 _inActive = false;
                 break;
+            case M3sAid.BombarianSpecialAoe:
+                _aoeActive = false;
+                break;
             case M3sAid.BombarianSpecialKnockback:
                 _kbActive = false;
                 if (_mechanic != MechNone)
                 {
                     _spreadPairActive = true;
                     _spreadPairStart = nowSec;
-                    _spreadPairEnd = nowSec + 3.6f;
+                    _spreadPairEnd = nowSec + 3.8f;
                 }
                 break;
             case M3sAid.BombariboomSpread:
@@ -1866,6 +1914,7 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
     {
         if (_outActive && world.NowSec > _outEnd + 0.5f) _outActive = false;
         if (_inActive && world.NowSec > _inEnd + 0.5f) _inActive = false;
+        if (_aoeActive && world.NowSec > _aoeEnd + 0.5f) _aoeActive = false;
         if (_kbActive && world.NowSec > _kbEnd + 0.5f) _kbActive = false;
         if (_spreadPairActive && world.NowSec > _spreadPairEnd + 1.0f)
         {
@@ -1877,10 +1926,10 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
     public override void Emit(in EncounterWorldView world, IMechanicSink sink)
     {
         var earliestEnd = float.PositiveInfinity;
-        var earliestKind = 0; // 1 = out, 2 = in, 3 = kb
+        var earliestKind = 0; // 1 = out, 2 = in, 3 = aoe
         if (_outActive && _outEnd < earliestEnd) { earliestEnd = _outEnd; earliestKind = 1; }
         if (_inActive && _inEnd < earliestEnd) { earliestEnd = _inEnd; earliestKind = 2; }
-        if (_kbActive && _kbEnd < earliestEnd) { earliestEnd = _kbEnd; earliestKind = 3; }
+        if (_aoeActive && _aoeEnd < earliestEnd) { earliestEnd = _aoeEnd; earliestKind = 3; }
 
         if (_outActive)
         {
@@ -1893,35 +1942,38 @@ internal sealed class BombarianSpecialComponent : EncounterComponent
 
         if (_inActive)
         {
-            var spec = HazardSpec.Donut(_inOrigin, 6f, 40f, _inStart, _inEnd, id: _inId, dangerWeight: 3f, actionId: _inId);
+            var inStart = _outActive ? _outEnd : _inStart;
+            var spec = HazardSpec.Donut(_inOrigin, 6f, 40f, inStart, _inEnd, id: _inId, dangerWeight: 3f, actionId: _inId);
             if (earliestKind == 2)
                 sink.SubmitHazard(in spec);
             else
                 sink.SubmitFutureHazard(in spec);
         }
 
-        if (_kbActive)
+        if (_aoeActive)
         {
-            var spec = HazardSpec.Circle(_kbOrigin, 8f, _kbStart, _kbEnd, id: M3sAid.BombarianSpecialAoe, dangerWeight: 3f, actionId: M3sAid.BombarianSpecialAoe);
+            var aoeStart = _inActive ? _inEnd : (_outActive ? _outEnd : _aoeStart);
+            var spec = HazardSpec.Circle(_aoeOrigin, 8f, aoeStart, _aoeEnd, id: M3sAid.BombarianSpecialAoe, dangerWeight: 3f, actionId: M3sAid.BombarianSpecialAoe);
             if (earliestKind == 3)
                 sink.SubmitHazard(in spec);
             else
                 sink.SubmitFutureHazard(in spec);
+        }
 
-            if (earliestKind == 3 || _kbEnd - world.NowSec <= 4.5f)
+        if (_kbActive && (earliestKind == 3 || _kbEnd - world.NowSec <= 4.5f))
+        {
+            var kbStart = _inActive ? _inEnd : (_outActive ? _outEnd : _kbStart);
+            sink.SubmitKinematicsOverride(new KinematicsSpec
             {
-                sink.SubmitKinematicsOverride(new KinematicsSpec
-                {
-                    Kind = KinematicsKind.Knockback,
-                    OriginXZ = _kbOrigin,
-                    DistanceYalms = 10f,
-                    StartSec = _kbStart,
-                    EndSec = _kbEnd,
-                    IsRadial = true,
-                    ImmuneCanNegate = true,
-                    TargetPartyMask = PartyBitMask.All8
-                });
-            }
+                Kind = KinematicsKind.Knockback,
+                OriginXZ = _kbOrigin,
+                DistanceYalms = 10f,
+                StartSec = kbStart,
+                EndSec = _kbEnd,
+                IsRadial = true,
+                ImmuneCanNegate = true,
+                TargetPartyMask = PartyBitMask.All8
+            });
         }
 
         if (!_spreadPairActive)

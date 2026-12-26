@@ -155,7 +155,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new SharedTankbusterComponent(this, 6f, actionId: AidKillerStingAoe, iconId: IconKillerSting));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Cone, 50f, 45f * DegToRad, actionId: AidStingingSlashAoe, iconId: IconStingingSlash, tetherId: 0u, isTankBuster: false));
         ActivatePersistentComponent(new SpreadFromIconComponent(this, IconHeartsore, 6f, durationSec: 7.1f, clearActionId: AidHeartsore));
-        ActivatePersistentComponent(new VoidzoneComponent(this, 6f, entityDataId: OidPoisonStingVoidzone, dropActionId: 0u));
+        ActivatePersistentComponent(new M2sPoisonStingVoidzoneComponent(this));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: AidPoisonStingAoe, iconId: IconPoisonSting, tetherId: 0u, isTankBuster: false));
         ActivatePersistentComponent(new StackWithCastComponent(this, AidBeeStingAoe, 6f, isDonutStack: false, donutInnerRadiusYalms: 0f));
     }
@@ -530,20 +530,21 @@ public sealed class M2sEncounterScript : EcsEncounterModule
             {
                 var e = _entries[i];
                 var isCurrent = e.EndSec < firstEnd + 1f;
+                var weight = isCurrent ? 3f : 1.5f;
                 var spec = e.Shape switch
                 {
                     StageShape.Circle => HazardSpec.Circle(
                         ArenaCenterXZ, 7f, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId),
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, weight, actionId: e.ActionId),
                     StageShape.Donut => HazardSpec.Donut(
                         ArenaCenterXZ, 7f, 30f, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId),
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, weight, actionId: e.ActionId),
                     StageShape.Cross => HazardSpec.Cross(
                         ArenaCenterXZ, e.FacingRad, 30f, 7f, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId),
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, weight, actionId: e.ActionId),
                     _ => HazardSpec.Cone(
                         ArenaCenterXZ, e.FacingRad, 30f, 22.5f * DegToRad, e.StartSec, e.EndSec,
-                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, isCurrent ? 1f : 0.6f, actionId: e.ActionId)
+                        HazardCertainty.DeterministicStatic, 0UL, e.ActionId, weight, actionId: e.ActionId)
                 };
                 if (isCurrent)
                     sink.SubmitHazard(in spec);
@@ -584,6 +585,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
 
         public readonly int[] Hearts = new int[8];
         public int CurrentBeat;
+        private float _beatStartSec;
 
         public M2sHoneyBLiveHeartsComponent(EncounterModule module) : base(module) { }
 
@@ -591,6 +593,7 @@ public sealed class M2sEncounterScript : EcsEncounterModule
         {
             Array.Clear(Hearts);
             CurrentBeat = 0;
+            _beatStartSec = 0f;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -610,20 +613,35 @@ public sealed class M2sEncounterScript : EcsEncounterModule
             {
                 case AidHoneyBLiveBeat1:
                     CurrentBeat = 1;
+                    _beatStartSec = nowSec;
                     break;
                 case AidHoneyBLiveBeat2:
                     CurrentBeat = 2;
+                    _beatStartSec = nowSec;
                     break;
                 case AidHoneyBLiveBeat3:
                     CurrentBeat = 3;
+                    _beatStartSec = nowSec;
                     break;
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidHoneyBFinale)
+            {
+                CurrentBeat = 0;
+                _beatStartSec = 0f;
             }
         }
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId == AidHoneyBFinale)
+            {
                 CurrentBeat = 0;
+                _beatStartSec = 0f;
+            }
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -642,6 +660,11 @@ public sealed class M2sEncounterScript : EcsEncounterModule
 
         public override void Update(in EncounterWorldView world)
         {
+            if (CurrentBeat > 0 && _beatStartSec > 0f && world.NowSec > _beatStartSec + 125f)
+            {
+                CurrentBeat = 0;
+                _beatStartSec = 0f;
+            }
             for (var i = 0; i < world.Party.Length; i++)
             {
                 var p = world.Party[i];
@@ -661,11 +684,12 @@ public sealed class M2sEncounterScript : EcsEncounterModule
             if (CurrentBeat == 0)
                 return;
 
+            var maxDistSq = (ArenaRadiusYalms + 2f) * (ArenaRadiusYalms + 2f);
             var actors = world.Actors;
             for (var i = 0; i < actors.Length; i++)
             {
                 var a = actors[i];
-                if (a.DataId == OidSweetheart && !a.IsDead)
+                if (a.DataId == OidSweetheart && !a.IsDead && Vector2.DistanceSquared(a.PosXZ, ArenaCenterXZ) <= maxDistSq)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(
                         a.PosXZ, 1.5f, world.NowSec, world.NowSec + 1f,
@@ -808,6 +832,17 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 _spreadIconMask = 0;
                 _spreadIconCount = 0;
                 Array.Clear(_spreadIconEntityIds);
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_burstActive)
+            {
+                var targetOrder = _burstCasts == 0 ? 1 : 2;
+                var exp = _burstExpirySec[targetOrder - 1];
+                if (exp > 0f && world.NowSec > exp + 2.0f)
+                    _burstActive = false;
             }
         }
 
@@ -1089,6 +1124,120 @@ public sealed class M2sEncounterScript : EcsEncounterModule
                 EndSec = endSec,
                 ActionId = aid
             };
+        }
+    }
+
+    /// <summary>
+    /// Tracks Poison Sting EventObj voidzones with phase clear and TTL safeguards for missing despawn events.
+    /// </summary>
+    private sealed class M2sPoisonStingVoidzoneComponent : EncounterComponent
+    {
+        private const int MaxZones = 24;
+        private const float VoidzoneTtlSec = 60f;
+
+        private struct ZoneEntry
+        {
+            public ulong EntityId;
+            public Vector2 PosXZ;
+            public float FirstSeenSec;
+            public bool Active;
+            public bool Expired;
+        }
+
+        private readonly ZoneEntry[] _zones = new ZoneEntry[MaxZones];
+        private int _count;
+
+        public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
+
+        public M2sPoisonStingVoidzoneComponent(EncounterModule module) : base(module) { }
+
+        public override void Reset()
+        {
+            _count = 0;
+            Array.Clear(_zones);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId == AidHoneyBLiveBeat3)
+            {
+                for (var i = 0; i < _count; i++)
+                    _zones[i].Expired = true;
+            }
+        }
+
+        public override void OnActorCreated(in EncounterActor actor, float nowSec)
+        {
+            if (actor.DataId != OidPoisonStingVoidzone)
+                return;
+            for (var i = 0; i < _count; i++)
+            {
+                if (_zones[i].EntityId == actor.EntityId)
+                    return;
+            }
+            if (_count < MaxZones)
+            {
+                _zones[_count++] = new ZoneEntry
+                {
+                    EntityId = actor.EntityId,
+                    PosXZ = actor.PosXZ,
+                    FirstSeenSec = nowSec,
+                    Active = true,
+                    Expired = false
+                };
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            var actors = world.Actors;
+            for (var i = 0; i < actors.Length; i++)
+            {
+                ref readonly var a = ref actors[i];
+                if (a.DataId != OidPoisonStingVoidzone || a.IsDead)
+                    continue;
+                var found = false;
+                for (var j = 0; j < _count; j++)
+                {
+                    if (_zones[j].EntityId == a.EntityId)
+                    {
+                        _zones[j].PosXZ = a.PosXZ;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found && _count < MaxZones)
+                {
+                    _zones[_count++] = new ZoneEntry
+                    {
+                        EntityId = a.EntityId,
+                        PosXZ = a.PosXZ,
+                        FirstSeenSec = world.NowSec,
+                        Active = true,
+                        Expired = false
+                    };
+                }
+            }
+
+            for (var i = 0; i < _count; i++)
+            {
+                if (_zones[i].Active && !_zones[i].Expired && world.NowSec > _zones[i].FirstSeenSec + VoidzoneTtlSec)
+                    _zones[i].Expired = true;
+            }
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                ref readonly var z = ref _zones[i];
+                if (!z.Active || z.Expired)
+                    continue;
+                sink.SubmitHazard(HazardSpec.Circle(
+                    z.PosXZ, 6f, world.NowSec, world.NowSec + 1f,
+                    HazardCertainty.DeterministicStatic, z.EntityId, AidPoisonStingAoe,
+                    dangerWeight: 1f, actionId: AidPoisonStingAoe));
+            }
         }
     }
 

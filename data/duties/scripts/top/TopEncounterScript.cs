@@ -1702,7 +1702,7 @@ public sealed class TopEncounterScript : EcsEncounterModule
             }
 
             if (_laserActive)
-                sink.SubmitHazard(HazardSpec.Rect(_laserOrigin, _laserFacing, 100f, 8f, _laserStartSec, _laserEndSec, id: AidOpticalLaser, dangerWeight: 2.5f, actionId: AidOpticalLaser));
+                sink.SubmitHazard(HazardSpec.Rect(_laserOrigin, _laserFacing, 100f, 8f, _laserStartSec, _laserEndSec, id: AidOpticalLaser, dangerWeight: 3.5f, actionId: AidOpticalLaser));
 
             if (_fireEndSec > nowSec)
             {
@@ -2125,7 +2125,7 @@ public sealed class TopEncounterScript : EcsEncounterModule
         {
             if (cast.ActionId == AidWaveRepeater1)
             {
-                var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var pos = cast.HasLocation ? cast.LocationXZ : ArenaCenterXZ;
                 if (_ringCount < _rings.Length)
                     _rings[_ringCount++] = new RingSeq { CenterXZ = pos, Step = 0, NextHitSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f };
             }
@@ -2242,12 +2242,26 @@ public sealed class TopEncounterScript : EcsEncounterModule
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, nowSec, nowSec + 1.0f, id: OidP3IntermissionVoidzone ^ (uint)a.EntityId, dangerWeight: 2.0f, actionId: OidP3IntermissionVoidzone));
             }
 
-            // Colossal Blow arms (show up to 3 imminent).
+            // Colossal Blow arms (show up to 3 earliest-ending blows).
             var emitted = 0;
-            for (var i = 0; i < _blowCount && emitted < 3; i++)
+            var prevEnd = -1f;
+            for (var pick = 0; pick < 3 && pick < _blowCount; pick++)
             {
-                var b = _blows[i];
-                sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, 11f, b.StartSec, b.EndSec, id: AidColossalBlow * 16u + (uint)i, dangerWeight: 2.2f, actionId: AidColossalBlow));
+                var bestIdx = -1;
+                var bestEnd = float.MaxValue;
+                for (var i = 0; i < _blowCount; i++)
+                {
+                    if (_blows[i].EndSec < bestEnd && (_blows[i].EndSec > prevEnd || (_blows[i].EndSec == prevEnd && i > pick)))
+                    {
+                        bestEnd = _blows[i].EndSec;
+                        bestIdx = i;
+                    }
+                }
+                if (bestIdx < 0)
+                    break;
+                prevEnd = bestEnd;
+                var b = _blows[bestIdx];
+                sink.SubmitHazard(HazardSpec.Circle(b.PosXZ, 11f, b.StartSec, b.EndSec, id: AidColossalBlow * 16u + (uint)emitted, dangerWeight: 3.5f, actionId: AidColossalBlow));
                 emitted++;
             }
 
@@ -2952,7 +2966,7 @@ public sealed class TopEncounterScript : EcsEncounterModule
                 return;
             var nowSec = world.NowSec;
             if (done == 0 && cur.EntityId != world.Player.EntityId)
-                SubmitCircleSpreadHazard(sink, in world, in cur, 8f, nowSec, MathF.Max(nowSec + 0.5f, firstAct), idBase, 2.0f);
+                SubmitCircleSpreadHazard(sink, in world, in cur, 8f, nowSec, MathF.Max(nowSec + 0.5f, firstAct), idBase, 2.5f, actionId: isNear ? AidHelloNearWorld : AidHelloDistantWorld);
 
             var prevId = curId;
             for (var step = 1; step <= 2; step++)
@@ -2965,7 +2979,7 @@ public sealed class TopEncounterScript : EcsEncounterModule
                 if (nextSlot < 0 || !world.TryGetPartyMember(nextSlot, out var next))
                     break;
                 if (next.EntityId != world.Player.EntityId)
-                    SubmitCircleSpreadHazard(sink, in world, in next, 4f, nowSec, MathF.Max(nowSec + 0.5f, firstAct + step), idBase + (uint)step, 1.8f);
+                    SubmitCircleSpreadHazard(sink, in world, in next, 4f, nowSec, MathF.Max(nowSec + 0.5f, firstAct + step), idBase + (uint)step, 2.8f, actionId: isNear ? AidHelloNearWorldJump : AidHelloDistantWorldJump);
                 prevId = cur.EntityId;
                 cur = next;
             }

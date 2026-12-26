@@ -385,6 +385,15 @@ internal static class AnalyticRefiner
                 startOccSdf[i] = sdf0;
                 prevOccSdf[i] = sdf0;
             }
+            else if (activeAtStart && h.EndSec > startTimeSec && h.EndSec < endTimeSec && endTimeSec > startTimeSec + 1e-4f)
+            {
+                // 防止均匀采样步长（约 0.35y / 58ms）跳过即将结束的活跃危险区，导致提前跨入其安全边距（如剩 50ms 的 AoE）。
+                var tEnd = (h.EndSec - startTimeSec) / (endTimeSec - startTimeSec);
+                var pAtEnd = Vector2.Lerp(a, b, tEnd);
+                var sdfAtEnd = h.SignedDistanceAt(pAtEnd, h.EndSec - 1e-4f) - cfg.SafetyMarginYalms;
+                if (sdfAtEnd < ClearThreshold)
+                    return false;
+            }
         }
 
         var activeOccupiedMask = startOccupiedMask;

@@ -416,7 +416,17 @@ internal static class CoarseSippPlanner
                 for (byte iv = 0; iv < intervalCount; iv++)
                 {
                     var safeIv = GetInterval(ws, nextCell, iv);
-                    var earliestDepart = MathF.Max(cur.ArrivalTimeSec, safeIv.StartSec - moveSec);
+                    // 当前处于安全格（IntervalId != 255）时：
+                    // - 若当前格安全区间足够等待至 safeIv.StartSec（safeIv.StartSec <= maxDepart），须等到 safeIv.StartSec 再出发，
+                    //   避免提前跨入仍在结算的危险边界（Armadillo 15592 / Demon Tome 3989）；
+                    // - 若当前格在 safeIv.StartSec 前就会失效（紧凑交替机制，如 m8s/m5s/m4s 38378），
+                    //   保留 safeIv.StartSec - moveSec 以衔接逃生，不被整条剪枝；
+                    // - 自身已身处危险格（IntervalId == 255）脱困时同样保留 safeIv.StartSec - moveSec。
+                    var earliestDepart = cur.IntervalId == 255
+                        ? MathF.Max(cur.ArrivalTimeSec, safeIv.StartSec - moveSec)
+                        : (safeIv.StartSec <= maxDepart
+                            ? MathF.Max(cur.ArrivalTimeSec, safeIv.StartSec)
+                            : MathF.Max(cur.ArrivalTimeSec, safeIv.StartSec - moveSec));
                     if (earliestDepart > maxDepart)
                         continue;
 

@@ -2596,7 +2596,7 @@ public sealed class FruEncounterScript : EcsEncounterModule
                     ref readonly var a = ref world.Actors[i];
                     if ((uint)a.PartySlot >= 8u || a.IsDead || a.EntityId == selfId) continue;
                     var facing = MechanicsMath.FacingBetween(_bossProteanOrigin, a.PosXZ);
-                    sink.SubmitHazard(HazardSpec.Cone(_bossProteanOrigin, facing, 60f, 30f * DegToRad,
+                    sink.SubmitHazard(HazardSpec.Cone(_bossProteanOrigin, facing, 60f, 15f * DegToRad,
                         nowSec, _bossProteanEndSec, HazardCertainty.AllyOwnedDynamic, a.EntityId,
                         AidHouseOfLightBossAoe + (uint)a.PartySlot, dangerWeight: 3f, actionId: AidHouseOfLightBossAoe));
                 }
@@ -3735,7 +3735,7 @@ public sealed class FruEncounterScript : EcsEncounterModule
                 {
                     ref readonly var a = ref world.Actors[i];
                     if ((uint)a.PartySlot >= 8u || a.IsDead || a.EntityId == selfId) continue;
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5.5f, nowSec, _spiritTakerEndSec,
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5f, nowSec, _spiritTakerEndSec,
                         HazardCertainty.AllyOwnedDynamic, a.EntityId, AidSpiritTakerAoe + (uint)a.PartySlot, dangerWeight: 4f, actionId: AidSpiritTakerAoe));
                 }
             }

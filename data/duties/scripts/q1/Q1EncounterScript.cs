@@ -335,7 +335,7 @@ public sealed class Q1EncounterScript : EcsEncounterModule
                     shape = HazardShape.Circle;
                     p1 = 3f;
                     p2 = 0f;
-                    useCastLoc = false;
+                    useCastLoc = true;
                     break;
                 case Aid.BladeOfFirstLight1:
                 case Aid.BladeOfFirstLight2:
@@ -398,9 +398,10 @@ public sealed class Q1EncounterScript : EcsEncounterModule
             for (var i = 0; i < _count; i++)
             {
                 ref readonly var e = ref _entries[i];
+                var weight = e.ActionId == Aid.BoundsOfSin ? 4.0f : 1.0f;
                 var hazard = e.Shape == HazardShape.Rect
-                    ? HazardSpec.Rect(e.OriginXZ, e.FacingRad, e.Param1, e.Param2, e.StartSec, e.EndSec, id: e.HazardId, actionId: e.ActionId)
-                    : HazardSpec.Circle(e.OriginXZ, e.Param1, e.StartSec, e.EndSec, id: e.HazardId, actionId: e.ActionId);
+                    ? HazardSpec.Rect(e.OriginXZ, e.FacingRad, e.Param1, e.Param2, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: weight, actionId: e.ActionId)
+                    : HazardSpec.Circle(e.OriginXZ, e.Param1, e.StartSec, e.EndSec, id: e.HazardId, dangerWeight: weight, actionId: e.ActionId);
                 sink.SubmitHazard(in hazard);
             }
         }
@@ -1470,7 +1471,19 @@ public sealed class Q1EncounterScript : EcsEncounterModule
             if (cast.ActionId != Aid.SearingChains || _count == 0)
                 return;
 
-            // Remove oldest bait on resolution; position matching is unavailable without world view here.
+            // Match by target entity ID so duplicate or out-of-order 44144 resolutions do not drop active crosses early.
+            if (cast.TargetEntityId != 0UL)
+            {
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_baits[i].TargetId == cast.TargetEntityId)
+                    {
+                        RemoveAt(i);
+                        return;
+                    }
+                }
+                return;
+            }
             RemoveAt(0);
         }
 
@@ -1509,7 +1522,9 @@ public sealed class Q1EncounterScript : EcsEncounterModule
                     selfAffected = true;
                     continue;
                 }
-                var cross = HazardSpec.Cross(target.PosXZ, 0f, 50f, 3f, b.StartSec, b.EndSec, HazardCertainty.AllyOwnedDynamic, target.EntityId, id: 0x60000u + (uint)i, actionId: Aid.SearingChains);
+                // Gate cross warning to 1.8s before snapshot so moving allies do not cause 5.6s of arena-wide oscillation.
+                var startSec = MathF.Max(world.NowSec, b.EndSec - 1.8f);
+                var cross = HazardSpec.Cross(target.PosXZ, 0f, 50f, 3f, startSec, b.EndSec, HazardCertainty.AllyOwnedDynamic, target.EntityId, id: 0x60000u + (uint)i, dangerWeight: 3.5f, actionId: Aid.SearingChains);
                 sink.SubmitHazard(in cross);
             }
 

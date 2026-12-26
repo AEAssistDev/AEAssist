@@ -63,6 +63,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     public const uint AidPulseWave = 47785u;
     public const uint AidBlizzardIIIBlowout = 47774u;
     public const uint AidBlizzardIIIBlowout1 = 47768u;
+    public const uint AidBlizzardIIIBlowout2 = 47771u;
     public const uint AidFlagrantFireIIIStack = 47779u;
     public const uint AidFlagrantFireIIISpread = 47778u;
     public const uint AidWaveCannon = 47784u;
@@ -70,6 +71,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     public const uint AidDoubleTroubleTrap = 47782u;
     public const uint AidDoubleTroubleTrapStack = 47783u;
     public const uint AidThrummingThunderIII = 47775u;
+    public const uint AidThrummingThunderIII2 = 47776u;
     public const uint AidThrummingThunderIII1 = 47777u;
     public const uint AidP1LightOfJudgment = 50722u;
     public const uint AidHyperdrive = 49739u;
@@ -665,7 +667,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 if (cast.TargetEntityId != 0UL)
                     _ruin1TargetId = cast.TargetEntityId;
                 _ruinStartSec = nowSec;
-                _ruin1EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.0f;
+                _ruin1EndSec = (cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.0f) + 0.5f;
                 _ruin2EndSec = _ruin1EndSec + 3.2f;
             }
             else if (cast.ActionId == AidP1LightOfJudgment)
@@ -883,7 +885,9 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         {
             sink.RegisterOwnedActionId(AidBlizzardIIIBlowout);
             sink.RegisterOwnedActionId(AidBlizzardIIIBlowout1);
+            sink.RegisterOwnedActionId(AidBlizzardIIIBlowout2);
             sink.RegisterOwnedActionId(AidThrummingThunderIII);
+            sink.RegisterOwnedActionId(AidThrummingThunderIII2);
             sink.RegisterOwnedActionId(AidThrummingThunderIII1);
             sink.RegisterOwnedActionId(AidFlagrantFireIIISpread);
             sink.RegisterOwnedActionId(AidFlagrantFireIIIStack);
@@ -1021,11 +1025,11 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
-            if (cast.ActionId is AidBlizzardIIIBlowout or AidBlizzardIIIBlowout1)
+            if (cast.ActionId is AidBlizzardIIIBlowout or AidBlizzardIIIBlowout1 or AidBlizzardIIIBlowout2)
             {
                 AddAoe(cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, endSec, false);
             }
-            else if (cast.ActionId is AidThrummingThunderIII or AidThrummingThunderIII1)
+            else if (cast.ActionId is AidThrummingThunderIII or AidThrummingThunderIII2 or AidThrummingThunderIII1)
             {
                 AddAoe(cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, endSec, true);
             }
@@ -1066,6 +1070,24 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     _fireKind = 0;
                     _fireTruth = 0;
                     break;
+                case AidBlizzardIIIBlowout:
+                case AidBlizzardIIIBlowout1:
+                case AidBlizzardIIIBlowout2:
+                case AidThrummingThunderIII:
+                case AidThrummingThunderIII2:
+                case AidThrummingThunderIII1:
+                    var castPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    for (var i = _aoeCount - 1; i >= 0; i--)
+                    {
+                        if (_aoes[i].ActionId == cast.ActionId && Vector2.DistanceSquared(_aoes[i].Origin, castPos) <= 2.25f)
+                        {
+                            _aoeCount--;
+                            _aoes[i] = _aoes[_aoeCount];
+                            _aoes[_aoeCount] = default;
+                            break;
+                        }
+                    }
+                    break;
                 case AidWaveCannon:
                     _wcActive = false;
                     break;
@@ -1105,13 +1127,14 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
+                var id = a.ActionId * 16u + (uint)i;
                 if (a.IsRect)
                 {
-                    sink.SubmitHazard(HazardSpec.Rect(a.Origin, a.Facing, 40f, 5f, a.StartSec, a.EndSec, id: a.ActionId, dangerWeight: 2f, actionId: a.ActionId));
+                    sink.SubmitHazard(HazardSpec.Rect(a.Origin, a.Facing, 40f, 5f, a.StartSec, a.EndSec, backLengthYalms: 40f, id: id, dangerWeight: 2.5f, actionId: a.ActionId));
                 }
                 else
                 {
-                    sink.SubmitHazard(HazardSpec.Cone(a.Origin, a.Facing, 40f, 45f * DegToRad, a.StartSec, a.EndSec, id: a.ActionId, dangerWeight: 2f, actionId: a.ActionId));
+                    sink.SubmitHazard(HazardSpec.Cone(a.Origin, a.Facing, 40f, 45f * DegToRad, a.StartSec, a.EndSec, id: id, dangerWeight: 2.5f, actionId: a.ActionId));
                 }
             }
 
@@ -2376,7 +2399,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _wingCount; i++)
             {
                 ref readonly var w = ref _wings[i];
-                sink.SubmitHazard(HazardSpec.Rect(w.Origin, w.Facing, 80f, 20f, w.StartSec, w.EndSec, id: w.ActionId, dangerWeight: 3f, actionId: w.ActionId));
+                sink.SubmitHazard(HazardSpec.Rect(w.Origin, w.Facing, 80f, 20f, w.StartSec, w.EndSec, id: w.ActionId * 16u + (uint)i, dangerWeight: 3f, actionId: w.ActionId));
             }
 
             if (_wingsTbActive && world.TryFindActor(_wingsTbCasterId, out var boss))
@@ -4201,6 +4224,28 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             }
         }
 
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            switch (cast.ActionId)
+            {
+                case AidStrayFlamesP4Puddle:
+                case AidStrayFlamesP4Donut:
+                case AidStraySprayP4Puddle:
+                case AidStraySprayP4Donut:
+                    var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    for (var i = _aoeCount - 1; i >= 0; i--)
+                    {
+                        if (_aoes[i].ActionId == cast.ActionId && Vector2.DistanceSquared(_aoes[i].PosXZ, pos) <= 2.25f)
+                        {
+                            _aoeCount--;
+                            _aoes[i] = _aoes[_aoeCount];
+                            break;
+                        }
+                    }
+                    break;
+            }
+        }
+
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId == AidGrandCross)
@@ -4226,10 +4271,11 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _aoeCount; i++)
             {
                 ref readonly var a = ref _aoes[i];
+                var id = a.ActionId * 16u + (uint)i;
                 if (a.IsDonut)
-                    sink.SubmitHazard(HazardSpec.Donut(a.PosXZ, 6f, 40f, a.StartSec, a.EndSec, id: a.ActionId, dangerWeight: 2.5f, actionId: a.ActionId));
+                    sink.SubmitHazard(HazardSpec.Donut(a.PosXZ, 6f, 40f, a.StartSec, a.EndSec, id: id, dangerWeight: 2.5f, actionId: a.ActionId));
                 else
-                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, a.StartSec, a.EndSec, id: a.ActionId, dangerWeight: 2.5f, actionId: a.ActionId));
+                    sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6f, a.StartSec, a.EndSec, id: id, dangerWeight: 2.5f, actionId: a.ActionId));
             }
 
             for (var s = 0; s < 8; s++)
@@ -4266,6 +4312,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct RectAoe
         {
+            public uint Seq;
             public Vector2 Origin;
             public float Facing;
             public float StartSec;
@@ -4301,6 +4348,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private readonly RectAoe[] _floods = new RectAoe[12];
         private int _floodCount;
+        private uint _floodSeq = 1u;
         private bool _floodStackActive;
         private ulong _floodStackTarget;
         private float _floodStackEnd;
@@ -4529,17 +4577,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     _floodStackCasts = 0;
                     break;
                 case AidChaoticFloodAOEDisplay:
-                    if (_floodCount < _floods.Length)
-                    {
-                        _floods[_floodCount++] = new RectAoe
-                        {
-                            Origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
-                            Facing = cast.RotationRad,
-                            StartSec = nowSec,
-                            EndSec = endSec + 2.5f,
-                            Displayed = true
-                        };
-                    }
+                    AddOrUpdateFlood(cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, endSec + 4.8f);
                     break;
                 case AidMaddeningOrchestra:
                     _maddeningActive = true;
@@ -4551,7 +4589,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     _choiceIsQuake = cast.ActionId == AidCatastrophicChoiceQuake;
                     _choiceOrigin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                     _choiceStartSec = nowSec;
-                    _choiceEndSec = endSec + 0.7f;
+                    _choiceEndSec = endSec + 0.9f;
                     break;
                 case AidStrayApocalypseExaFlareCast:
                     if (_exaCount < _exas.Length)
@@ -4607,10 +4645,34 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     if (_floodStackCasts >= 4)
                         _floodStackActive = false;
                     break;
+                case AidChaoticFloodAOEDisplay:
+                    AddOrUpdateFlood(cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, nowSec + 4.8f);
+                    break;
                 case AidChaoticFloodAOE:
-                    if (_floodCount > 0)
+                    var floodPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    var removeIdx = -1;
+                    var bestDist = 4.0f;
+                    for (var i = 0; i < _floodCount; i++)
                     {
+                        var dSq = Vector2.DistanceSquared(_floods[i].Origin, floodPos);
+                        if (dSq <= bestDist)
+                        {
+                            bestDist = dSq;
+                            removeIdx = i;
+                        }
+                    }
+                    if (removeIdx < 0 && _floodCount > 0)
+                    {
+                        removeIdx = 0;
                         for (var i = 1; i < _floodCount; i++)
+                        {
+                            if (_floods[i].EndSec < _floods[removeIdx].EndSec)
+                                removeIdx = i;
+                        }
+                    }
+                    if (removeIdx >= 0)
+                    {
+                        for (var i = removeIdx + 1; i < _floodCount; i++)
                             _floods[i - 1] = _floods[i];
                         _floodCount--;
                     }
@@ -4660,6 +4722,19 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     break;
                 case AidStrayEntropySpread:
                     _entropyActive = false;
+                    break;
+                case AidForsakenGround:
+                case AidForsakenAOEBait:
+                    var fgPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                    for (var i = _forsakenCount - 1; i >= 0; i--)
+                    {
+                        if (_forsakenCircles[i].ActionId == cast.ActionId && Vector2.DistanceSquared(_forsakenCircles[i].PosXZ, fgPos) <= 2.25f)
+                        {
+                            _forsakenCount--;
+                            _forsakenCircles[i] = _forsakenCircles[_forsakenCount];
+                            break;
+                        }
+                    }
                     break;
                 case AidForsakenBonds:
                     _forsakenStackActive = false;
@@ -4741,14 +4816,15 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 });
             }
 
-            // Chaotic Flood rects (current + future wave)
+            // Chaotic Flood rects (emit up to 4 active rects with unique IDs).
             for (var i = 0; i < _floodCount; i++)
             {
                 ref readonly var fl = ref _floods[i];
-                var h = HazardSpec.Rect(fl.Origin, fl.Facing, 20f, 5f, fl.StartSec, fl.EndSec, backLengthYalms: 20f, id: AidChaoticFloodAOE, dangerWeight: 2.5f, actionId: AidChaoticFloodAOE);
-                if (i < 2)
+                var id = AidChaoticFloodAOE * 16u + (fl.Seq & 15u);
+                var h = HazardSpec.Rect(fl.Origin, fl.Facing, 20f, 5f, fl.StartSec, fl.EndSec, backLengthYalms: 20f, id: id, dangerWeight: 3.0f, actionId: AidChaoticFloodAOE);
+                if (i < 4)
                     sink.SubmitHazard(in h);
-                else if (i < 4)
+                else if (i < 6)
                     sink.SubmitFutureHazard(in h);
             }
             if (_floodStackActive && world.TryFindActor(_floodStackTarget, out var fTgt) && !fTgt.IsDead && fTgt.EntityId != world.Player.EntityId)
@@ -4891,7 +4967,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             for (var i = 0; i < _forsakenCount; i++)
             {
                 ref readonly var c = ref _forsakenCircles[i];
-                sink.SubmitHazard(HazardSpec.Circle(c.PosXZ, 8f, c.StartSec, c.EndSec, id: c.ActionId, dangerWeight: 2.5f, actionId: c.ActionId));
+                sink.SubmitHazard(HazardSpec.Circle(c.PosXZ, 8f, c.StartSec, c.EndSec, id: c.ActionId * 16u + (uint)i, dangerWeight: 5.0f, actionId: c.ActionId));
             }
             if (_forsakenStackActive && world.TryFindActor(_forsakenStackTarget, out var fStack) && !fStack.IsDead && fStack.EntityId != world.Player.EntityId)
             {
@@ -4899,14 +4975,42 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                 {
                     Kind = GoalHintKind.StackOnAlly,
                     TargetXZ = fStack.PosXZ,
-                    RadiusYalms = 5.0f,
+                    RadiusYalms = 3.0f,
                     TargetEntityId = fStack.EntityId,
                     TargetPartyMask = PartyBitMask.All8,
-                    Weight = 4f,
+                    Weight = 2.5f,
                     StartSec = now,
                     EndSec = _forsakenStackEnd,
-                    IsMandatory = true
+                    IsMandatory = false
                 });
+            }
+        }
+
+        private void AddOrUpdateFlood(Vector2 origin, float facing, float startSec, float endSec)
+        {
+            for (var i = 0; i < _floodCount; i++)
+            {
+                if (Vector2.DistanceSquared(_floods[i].Origin, origin) <= 1.0f
+                    && MathF.Abs(MechanicsMath.NormalizeSignedAngle(_floods[i].Facing - facing)) <= 0.1f)
+                {
+                    _floods[i].Origin = origin;
+                    _floods[i].Facing = facing;
+                    if (endSec > _floods[i].EndSec)
+                        _floods[i].EndSec = endSec;
+                    return;
+                }
+            }
+            if (_floodCount < _floods.Length)
+            {
+                _floods[_floodCount++] = new RectAoe
+                {
+                    Seq = _floodSeq++,
+                    Origin = origin,
+                    Facing = facing,
+                    StartSec = startSec,
+                    EndSec = endSec,
+                    Displayed = true
+                };
             }
         }
     }

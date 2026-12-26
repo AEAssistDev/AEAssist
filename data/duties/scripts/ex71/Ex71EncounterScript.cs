@@ -18,6 +18,9 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
     public const float ArenaHalfExtent = 20f;
     private const float DegToRad = MathF.PI / 180f;
 
+    internal float LegitimateForceFirstEndSec;
+    internal bool LegitimateForceFirstRight;
+
     // -------------------------------------------------------------------------
     // Object IDs (Ex3QueenEternalEnums.cs)
     // -------------------------------------------------------------------------
@@ -925,12 +928,20 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             public float EndSec;
         }
 
+        private readonly Ex71EncounterScript _script;
         private readonly CleaveEntry[] _aoes = new CleaveEntry[2];
         private int _count;
 
-        public LegitimateForceComponent(EncounterModule module) : base(module) { }
+        public LegitimateForceComponent(Ex71EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
-        public override void Reset() => _count = 0;
+        public override void Reset()
+        {
+            _count = 0;
+            _script.LegitimateForceFirstEndSec = 0f;
+        }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
@@ -945,18 +956,26 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             if (cast.ActionId is not (AidLegitimateForceFirstR or AidLegitimateForceFirstL))
                 return;
             var rightFirst = cast.ActionId == AidLegitimateForceFirstR;
-            var rightOffset = new Vector2(-15f, -10f);
-            var leftOffset = new Vector2(15f, -10f);
+            var localRight = new Vector2(-15f, -10f);
+            var localLeft = new Vector2(15f, -10f);
+            var cos = MathF.Cos(cast.RotationRad);
+            var sin = MathF.Sin(cast.RotationRad);
+            var rightOffset = new Vector2(localRight.X * cos + localRight.Y * sin, -localRight.X * sin + localRight.Y * cos);
+            var leftOffset = new Vector2(localLeft.X * cos + localLeft.Y * sin, -localLeft.X * sin + localLeft.Y * cos);
             var end = cast.EndSec > nowSec ? cast.EndSec : nowSec + 8f;
             _aoes[0] = new CleaveEntry { OriginXZ = caster.PosXZ + (rightFirst ? rightOffset : leftOffset), FacingRad = cast.RotationRad, EndSec = end };
             _aoes[1] = new CleaveEntry { OriginXZ = caster.PosXZ + (rightFirst ? leftOffset : rightOffset), FacingRad = cast.RotationRad, EndSec = end + 3.1f };
             _count = 2;
+            _script.LegitimateForceFirstEndSec = end;
+            _script.LegitimateForceFirstRight = rightFirst;
         }
 
         public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId is AidLegitimateForceFirstR or AidLegitimateForceFirstL or AidLegitimateForceSecondR or AidLegitimateForceSecondL)
             {
+                if (cast.ActionId is AidLegitimateForceFirstR or AidLegitimateForceFirstL)
+                    _script.LegitimateForceFirstEndSec = 0f;
                 if (_count > 0)
                 {
                     _count--;
@@ -972,17 +991,22 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
                 _count--;
                 _aoes[0] = _aoes[1];
             }
+            if (_script.LegitimateForceFirstEndSec > 0f && world.NowSec > _script.LegitimateForceFirstEndSec + 0.25f)
+                _script.LegitimateForceFirstEndSec = 0f;
         }
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
             if (_count <= 0)
                 return;
-            var first = HazardSpec.Rect(_aoes[0].OriginXZ, _aoes[0].FacingRad, 60f, 15f, world.NowSec, _aoes[0].EndSec, id: 71300u, dangerWeight: 5f, actionId: AidLegitimateForceFirstR);
+            var firstAid = _script.LegitimateForceFirstRight ? AidLegitimateForceFirstR : AidLegitimateForceFirstL;
+            var secondAid = _script.LegitimateForceFirstRight ? AidLegitimateForceSecondL : AidLegitimateForceSecondR;
+            // Add +0.5y seam buffer and keep future second cleave lower-weight so the solver clears X=100 cleanly.
+            var first = HazardSpec.Rect(_aoes[0].OriginXZ, _aoes[0].FacingRad, 60f, 15.5f, world.NowSec, _aoes[0].EndSec, id: 71300u, dangerWeight: 5.5f, actionId: firstAid);
             sink.SubmitHazard(in first);
             if (_count >= 2)
             {
-                var second = HazardSpec.Rect(_aoes[1].OriginXZ, _aoes[1].FacingRad, 60f, 15f, _aoes[0].EndSec, _aoes[1].EndSec, id: 71301u, dangerWeight: 4f, actionId: AidLegitimateForceSecondR);
+                var second = HazardSpec.Rect(_aoes[1].OriginXZ, _aoes[1].FacingRad, 60f, 15f, _aoes[0].EndSec + 0.35f, _aoes[1].EndSec, id: 71301u, dangerWeight: 2.0f, actionId: secondAid);
                 sink.SubmitFutureHazard(in second);
             }
         }
@@ -1387,6 +1411,7 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
             public Vector2 PosXZ;
         }
 
+        private readonly Ex71EncounterScript _script;
         private readonly bool[] _flying = new bool[8];
         private readonly Vector2[] _towers = new Vector2[MaxTowers];
         private int _towerCount;
@@ -1411,7 +1436,10 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         private bool _weightyBlowActive;
         private float _weightyBlowEndSec;
 
-        public VirtualShiftEarthComponent(EncounterModule module) : base(module) { }
+        public VirtualShiftEarthComponent(Ex71EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
@@ -1624,7 +1652,10 @@ public sealed class Ex71EncounterScript : EcsEncounterModule
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
             var selfSlot = world.PlayerSlot;
-            if (_towerCount > 0 && (selfSlot < 0 || (_towerForbiddenMask & (1 << selfSlot)) == 0))
+            // Defer tower soak slot assignment until the active LegitimateForce first half-arena cleave resolves,
+            // preventing vital tower slots on the cleaved side from pulling players into 40990/40992.
+            var cleaveActive = _script.LegitimateForceFirstEndSec > 0f && _script.LegitimateForceFirstEndSec + 0.25f > world.NowSec;
+            if (!cleaveActive && _towerCount > 0 && (selfSlot < 0 || (_towerForbiddenMask & (1 << selfSlot)) == 0))
             {
                 var slots = default(SlotCandidateBuffer8);
                 for (var i = 0; i < _towerCount && i < 8; i++)

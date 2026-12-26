@@ -550,7 +550,8 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
                 return;
 
             var facing = MechanicsMath.FacingBetween(boss.PosXZ, target.PosXZ);
-            var startSec = MathF.Max(world.NowSec, _endSec - 0.35f);
+            // 50-degree half-angle cone needs >1.5s to clear safely from melee flank; 0.35s clipped the edge on both casts.
+            var startSec = MathF.Max(world.NowSec, _endSec - 1.8f);
             sink.SubmitHazard(HazardSpec.Cone(
                 boss.PosXZ, facing, 100f, 50f * DegToRad, startSec, _endSec,
                 HazardCertainty.AllyOwnedDynamic, _targetId, AidBlueShockwave, dangerWeight: 4f, actionId: AidBlueShockwave));
@@ -806,11 +807,16 @@ public sealed class Ex73EncounterScript : EcsEncounterModule
                     }
                     if (closestSlot < 0)
                         continue;
+                    var baitTargetId = world.Party[closestSlot].EntityId;
                     var facing = MechanicsMath.FacingBetween(h.PosXZ, closestPos);
                     var startSec = MathF.Max(world.NowSec, h.BaitEndSec - 0.5f);
+                    // Bait tracks the nearest living party member; mark dynamic/owned so solver does not oscillate chasing its own shadow.
+                    var certainty = baitTargetId == world.Player.EntityId
+                        ? HazardCertainty.SelfOwnedDynamic
+                        : HazardCertainty.AllyOwnedDynamic;
                     sink.SubmitHazard(HazardSpec.Rect(
                         h.PosXZ, facing, 24f, 3f, startSec, h.BaitEndSec,
-                        certainty: HazardCertainty.DeterministicStatic, ownerEntityId: 0UL, id: AidChokingGraspBait ^ unchecked((uint)h.EntityId), actionId: AidChokingGraspBait));
+                        certainty: certainty, ownerEntityId: baitTargetId, id: AidChokingGraspBait ^ unchecked((uint)h.EntityId), actionId: AidChokingGraspBait));
                 }
             }
         }

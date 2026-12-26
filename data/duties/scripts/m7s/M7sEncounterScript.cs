@@ -591,6 +591,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                     _swingHazard = new HazardSpec
                     {
                         Id = cast.ActionId,
+                        ActionId = cast.ActionId,
                         Shape = HazardShape.DonutSector,
                         Certainty = HazardCertainty.DeterministicStatic,
                         OriginXZ = origin,
@@ -614,6 +615,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                     _swingHazard = new HazardSpec
                     {
                         Id = cast.ActionId,
+                        ActionId = cast.ActionId,
                         Shape = HazardShape.DonutSector,
                         Certainty = HazardCertainty.DeterministicStatic,
                         OriginXZ = origin,
@@ -728,7 +730,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                     for (var i = 0; i < party.Length; i++)
                     {
                         var p = party[i];
-                        if (!p.IsAlive)
+                        if (!p.IsAlive || p.EntityId == world.Player.EntityId)
                             continue;
                         var slot = p.PartySlot >= 0 ? p.PartySlot : i;
                         var mask = PartyBitMask.All8.Without(slot);
@@ -737,7 +739,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                             6f,
                             world.NowSec,
                             _spreadEndSec,
-                            HazardCertainty.DeterministicStatic,
+                            HazardCertainty.AllyOwnedDynamic,
                             p.EntityId,
                             AidElectrogeneticForce,
                             targetPartyMask: mask, actionId: AidElectrogeneticForce));
@@ -1492,7 +1494,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                     for (var i = 0; i < party.Length; i++)
                     {
                         var p = party[i];
-                        if (!p.IsAlive)
+                        if (!p.IsAlive || p.EntityId == world.Player.EntityId)
                             continue;
                         var slot = p.PartySlot >= 0 ? p.PartySlot : i;
                         var dir = p.PosXZ - origin;
@@ -1506,7 +1508,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                             15f * DegToRad,
                             _unpottedStartSec,
                             _unpottedEndSec,
-                            HazardCertainty.DeterministicStatic,
+                            HazardCertainty.AllyOwnedDynamic,
                             p.EntityId,
                             AidTheUnpotted,
                             targetPartyMask: PartyBitMask.All8.Without(slot), actionId: AidTheUnpotted));

@@ -227,6 +227,31 @@ public sealed class UcobEncounterScript : EcsEncounterModule
     private static bool IsCauterizeAid(uint aid) =>
         aid is AidCauterize1 or AidCauterize2 or AidCauterize3 or AidCauterize4 or AidCauterize5;
 
+    private sealed class EventObjTtlTracker
+    {
+        private readonly ulong[] _ids = new ulong[32];
+        private readonly float[] _firstSeen = new float[32];
+        private int _count;
+
+        public void Clear() => _count = 0;
+
+        public bool IsActive(ulong entityId, float nowSec, float ttlSec)
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                if (_ids[i] == entityId)
+                    return nowSec - _firstSeen[i] <= ttlSec;
+            }
+            if (_count < _ids.Length)
+            {
+                _ids[_count] = entityId;
+                _firstSeen[_count] = nowSec;
+                _count++;
+            }
+            return true;
+        }
+    }
+
     // =========================================================================
     // 1. Neurolink Tracker (preserved contract)
     // =========================================================================
@@ -317,6 +342,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
         private float _hatchEndSec;
         private float _twisterHintEndSec;
         private PartyBitMask _manaHyperMask;
+        private readonly EventObjTtlTracker _voidzoneTtl = new();
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -337,6 +363,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             _hatchEndSec = 0f;
             _twisterHintEndSec = 0f;
             _manaHyperMask = PartyBitMask.Empty;
+            _voidzoneTtl.Clear();
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -434,6 +461,10 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 case AidTwisterAoe:
                     _twisterCount = 0;
                     break;
+                case AidAethericProfusion:
+                case AidSeventhUmbralEra:
+                    _voidzoneTtl.Clear();
+                    break;
             }
         }
 
@@ -520,12 +551,12 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var a = ref world.Actors[i];
-                if (a.DataId == OidVoidzoneLiquidHell && a.EventState != 7)
+                if (a.DataId == OidVoidzoneLiquidHell && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 40.0f))
                 {
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 6.0f, now, now + 1.5f,
                         ownerEntityId: a.EntityId, id: AidLiquidHell, dangerWeight: 5f, actionId: AidLiquidHell));
                 }
-                else if (a.DataId == OidOviform && !a.IsDead)
+                else if (a.DataId == OidOviform && !a.IsDead && _hatchEndSec > now)
                 {
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 3.0f, now, now + 1.0f,
                         ownerEntityId: a.EntityId, id: AidHatch, dangerWeight: 6f, actionId: AidHatch));
@@ -802,6 +833,8 @@ public sealed class UcobEncounterScript : EcsEncounterModule
         private bool _pillarActive;
         private Vector2 _pillarOriginXZ;
         private float _pillarFacingRad;
+        private float _pillarEndSec;
+        private readonly EventObjTtlTracker _voidzoneTtl = new();
         private bool _favorActive;
         private float _favorEndSec;
         private bool _fireTetherActive;
@@ -835,6 +868,8 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             _ravensbeakActive = false;
             _heavensfallKbActive = false;
             _pillarActive = false;
+            _pillarEndSec = 0f;
+            _voidzoneTtl.Clear();
             _favorActive = false;
             _fireTetherActive = false;
             _fireTetherTargetId = 0UL;
@@ -985,6 +1020,10 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 case AidWingsOfSalvation:
                     _wingsCastActive = false;
                     break;
+                case AidSeventhUmbralEra:
+                    _pillarActive = false;
+                    _voidzoneTtl.Clear();
+                    break;
             }
         }
 
@@ -999,10 +1038,13 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                 _pillarActive = true;
                 _pillarOriginXZ = actor.PosXZ;
                 _pillarFacingRad = actor.FacingRad;
+                _pillarEndSec = nowSec + 15.0f;
             }
             else if (state == 0x40008000u)
             {
                 _pillarActive = false;
+            _pillarEndSec = 0f;
+            _voidzoneTtl.Clear();
             }
         }
 
@@ -1058,6 +1100,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             if (_clawActive && now > _clawEndSec) _clawActive = false;
             if (_ravensbeakActive && now > _ravensbeakEndSec) _ravensbeakActive = false;
             if (_heavensfallKbActive && now > _heavensfallKbEndSec) _heavensfallKbActive = false;
+            if (_pillarActive && now > _pillarEndSec) _pillarActive = false;
             if (_favorActive && now > _favorEndSec) _favorActive = false;
             if (_fireTetherActive && now > _fireTetherEndSec) _fireTetherActive = false;
             if (_chainLightActive && now > _chainLightEndSec) _chainLightActive = false;
@@ -1152,12 +1195,12 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var a = ref world.Actors[i];
-                if (a.DataId == OidVoidzoneHypernova && a.EventState != 7)
+                if (a.DataId == OidVoidzoneHypernova && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 20.0f))
                 {
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5.0f, now, now + 1.5f,
                         ownerEntityId: a.EntityId, id: AidHypernova, dangerWeight: 6f, actionId: AidHypernova));
                 }
-                else if (a.DataId == OidVoidzoneSalvation && a.EventState != 7 && world.PlayerSlot >= 0 && _doomMask.Has(world.PlayerSlot))
+                else if (a.DataId == OidVoidzoneSalvation && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 15.0f) && world.PlayerSlot >= 0 && _doomMask.Has(world.PlayerSlot))
                 {
                     sink.SubmitGoal(new GoalHintSpec
                     {
@@ -1259,6 +1302,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
         private float _flattenEndSec;
         private bool _gigaflareActive;
         private float _gigaflareEndSec;
+        private readonly EventObjTtlTracker _voidzoneTtl = new();
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -1272,6 +1316,7 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             _flareBreathActive = false;
             _flattenActive = false;
             _gigaflareActive = false;
+            _voidzoneTtl.Clear();
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1327,6 +1372,10 @@ public sealed class UcobEncounterScript : EcsEncounterModule
                     break;
                 case AidGigaflare:
                     _gigaflareActive = false;
+                    break;
+                case AidTeraflare:
+                case AidMornAfah:
+                    _voidzoneTtl.Clear();
                     break;
             }
         }
@@ -1422,12 +1471,12 @@ public sealed class UcobEncounterScript : EcsEncounterModule
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var a = ref world.Actors[i];
-                if (a.DataId == OidBahamutMoon && a.EventState != 7)
+                if (a.DataId == OidBahamutMoon && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 35.0f))
                 {
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 8.0f, now, now + 1.5f,
                         ownerEntityId: a.EntityId, id: AidSeventhUmbralEra, dangerWeight: 6f, actionId: AidSeventhUmbralEra));
                 }
-                else if (a.DataId == OidVoidzoneEarthShaker && a.EventState != 7)
+                else if (a.DataId == OidVoidzoneEarthShaker && a.EventState != 7 && _voidzoneTtl.IsActive(a.EntityId, now, 20.0f))
                 {
                     sink.SubmitHazard(HazardSpec.Circle(a.PosXZ, 5.0f, now, now + 1.5f,
                         ownerEntityId: a.EntityId, id: AidEarthShakerAoe, dangerWeight: 5f, actionId: AidEarthShakerAoe));

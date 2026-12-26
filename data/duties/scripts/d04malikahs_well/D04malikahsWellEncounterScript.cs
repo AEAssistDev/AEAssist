@@ -296,9 +296,21 @@ public sealed class D04malikahsWellEncounterScript : MultiBossEncounterScript
                 _active = true;
             }
 
+            public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == 15591u && _active)
+                    _endSec = nowSec + 0.9f;
+            }
+
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId == 15592u)
+                    _active = false;
+            }
+
+            public override void Update(in EncounterWorldView world)
+            {
+                if (_active && world.NowSec > _endSec + 0.5f)
                     _active = false;
             }
 
@@ -309,12 +321,13 @@ public sealed class D04malikahsWellEncounterScript : MultiBossEncounterScript
                 var spec = new HazardSpec
                 {
                     Id = 15592u,
+                    ActionId = 15592u,
                     Shape = HazardShape.Capsule,
                     Certainty = HazardCertainty.DeterministicStatic,
                     OriginXZ = _startXZ,
                     SecondaryXZ = _endXZ,
                     Param1 = 9f,
-                    StartSec = MathF.Max(world.NowSec, _endSec - 0.35f),
+                    StartSec = MathF.Max(world.NowSec, _endSec - 2.0f),
                     EndSec = _endSec,
                     DangerWeight = 2f,
                     TargetPartyMask = PartyBitMask.All8

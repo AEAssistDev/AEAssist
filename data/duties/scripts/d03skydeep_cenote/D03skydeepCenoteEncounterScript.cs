@@ -55,6 +55,9 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new SimpleAoeComponent(this, 36676u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 36666u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new DelayedCastHintComponent(this, 36711u, 36712u, 2.2f, CombatHintKind.Raidwide, 3, "raidwide"));
+            ActivatePersistentComponent(new CombatHintsComponent(this, [
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36690u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+            ]));
         }
 
         /// <summary>Matches BMR RaidwideCastDelay by holding hint until the delayed hit EventCast.</summary>
@@ -507,6 +510,7 @@ public sealed class D03skydeepCenoteEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36727u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 36739u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 38185u, StatusId = 0u, Severity = 2, HintCode = "trouble_bubbles_visual" },
             ]));
         }
 

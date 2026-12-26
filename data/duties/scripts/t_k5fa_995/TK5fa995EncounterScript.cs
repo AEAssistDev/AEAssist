@@ -148,7 +148,7 @@ public sealed class TK5fa995EncounterScript : EncounterModule, IEncounterScript
                 _shape = ShapeKind.Cross;
                 _originXZ = actor.PosXZ;
                 _facingRad = actor.FacingRad;
-                _endSec = nowSec + 4.5f;
+                _endSec = nowSec + 5.0f;
                 _timeoutSec = _endSec + 2.5f;
             }
             else if (status.StatusId == SidMantleMage)
@@ -156,7 +156,7 @@ public sealed class TK5fa995EncounterScript : EncounterModule, IEncounterScript
                 _shape = ShapeKind.Circle;
                 _originXZ = Module.CurrentBounds.CenterXZ;
                 _facingRad = 0f;
-                _endSec = nowSec + 3.7f;
+                _endSec = nowSec + 4.2f;
                 _timeoutSec = _endSec + 2.5f;
             }
             else if (status.StatusId == SidMantleDancer)
@@ -164,7 +164,7 @@ public sealed class TK5fa995EncounterScript : EncounterModule, IEncounterScript
                 _shape = ShapeKind.Donut;
                 _originXZ = Module.CurrentBounds.CenterXZ;
                 _facingRad = 0f;
-                _endSec = nowSec + 3.7f;
+                _endSec = nowSec + 4.2f;
                 _timeoutSec = _endSec + 2.5f;
             }
         }
@@ -179,6 +179,22 @@ public sealed class TK5fa995EncounterScript : EncounterModule, IEncounterScript
             _originXZ = actor.PosXZ;
             _facingRad = actor.FacingRad;
             _endSec = nowSec + 6.9f;
+            _timeoutSec = _endSec + 2.5f;
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is not (26255u or 26055u or 26056u))
+                return;
+            _shape = cast.ActionId switch
+            {
+                26055u => ShapeKind.Circle,
+                26056u => ShapeKind.Donut,
+                _ => ShapeKind.Cross
+            };
+            _originXZ = cast.HasLocation ? cast.LocationXZ : (cast.ActionId == 26255u ? caster.PosXZ : Module.CurrentBounds.CenterXZ);
+            _facingRad = cast.ActionId == 26255u ? cast.RotationRad : 0f;
+            _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 0.5f;
             _timeoutSec = _endSec + 2.5f;
         }
 

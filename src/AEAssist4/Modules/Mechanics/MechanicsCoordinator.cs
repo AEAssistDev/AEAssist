@@ -69,6 +69,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
     private MobilityLease _mobilityLease;
     private bool _hasManualMobilityLeaseOverride;
+    private Vector2 _freezingPreferredDir;
     private bool _wasActive;
     private bool _wasControllingMovement;
     private bool _disposed;
@@ -320,7 +321,10 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
         var controlMove = settings.Enabled && settings.ControlMovement;
         if (_wasControllingMovement && !controlMove)
+        {
+            _freezingPreferredDir = Vector2.Zero;
             _actuationBridge.HandleControlMovementDisabled();
+        }
         _wasControllingMovement = controlMove;
         _wasActive = true;
 
@@ -328,6 +332,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         var perception = _perception.EnsurePerceivedForFrame(in frame);
         if (perception.DidResetRun)
         {
+            _freezingPreferredDir = Vector2.Zero;
             _objectiveBuilder.Reset();
             _plannerRuntime.ResetTransientAndInvalidateEpoch(resetUnplannedHits: true);
             _actuationBridge.ResetTransient();
@@ -339,6 +344,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
         if (!perception.IsFrameExecutable)
         {
+            _freezingPreferredDir = Vector2.Zero;
             _objectiveBuilder.ClearFrameTransient();
             _plannerRuntime.ResetTransientAndInvalidateEpoch(resetUnplannedHits: false);
             _actuationBridge.ClearForUnavailableFrame(resetActuationCoordinator: false);
@@ -377,7 +383,8 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             in solveOut,
             controlMove,
             isCombatPaused,
-            isCombatStopped);
+            isCombatStopped,
+            ref _freezingPreferredDir);
 
         // 5. 吃伤观测与双缓冲雷达/3D 引导快照发布。
         _plannerRuntime.RecordAndVisualize(
@@ -397,6 +404,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     /// <inheritdoc />
     public void OnFrameUnavailable()
     {
+        _freezingPreferredDir = Vector2.Zero;
         _perception.OnFrameUnavailable();
         _objectiveBuilder.ClearFrameTransient();
         _plannerRuntime.ResetTransientAndInvalidateEpoch(resetUnplannedHits: true);
@@ -429,6 +437,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         _wasControllingMovement = false;
         _mobilityLease = default;
         _hasManualMobilityLeaseOverride = false;
+        _freezingPreferredDir = Vector2.Zero;
         _perception.DeactivateAndRelease();
         _objectiveBuilder.Reset();
         _actuationBridge.DeactivateAndRelease();

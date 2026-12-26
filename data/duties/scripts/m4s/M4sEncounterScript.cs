@@ -851,6 +851,27 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
 
     public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
     {
+        if (cast.ActionId is M4sAid.LightningVortexAoe or M4sAid.ThunderingAoe)
+        {
+            if (_stepCount > 0)
+            {
+                _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var expectDonut = cast.ActionId == M4sAid.ThunderingAoe;
+                if (_steps[0].IsDonut == expectDonut)
+                {
+                    _steps[0].StartSec = nowSec;
+                    _steps[0].EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.0f;
+                    for (var i = 1; i < _stepCount; i++)
+                    {
+                        _steps[i].StartSec = _steps[i - 1].EndSec;
+                        if (_steps[i].EndSec < _steps[i].StartSec + 1.0f)
+                            _steps[i].EndSec = _steps[i].StartSec + 3.55f;
+                    }
+                }
+            }
+            return;
+        }
+
         if (cast.ActionId is not (M4sAid.WideningWitchHunt or M4sAid.NarrowingWitchHunt))
             return;
 
@@ -864,8 +885,8 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
             _steps[i] = new StepAoe
             {
                 IsDonut = isDonut,
-                StartSec = i == 0 ? nowSec : baseEnd + 1.1f + (i - 1) * 3.5f,
-                EndSec = baseEnd + 1.1f + i * 3.5f,
+                StartSec = i == 0 ? nowSec : baseEnd + 1.1f + (i - 1) * 3.55f,
+                EndSec = baseEnd + 1.1f + i * 3.55f,
                 Id = isDonut ? M4sAid.ThunderingAoe : M4sAid.LightningVortexAoe
             };
         }
@@ -918,7 +939,7 @@ internal sealed class WideningNarrowingWitchHuntComponent : EncounterComponent
 
     public override void Update(in EncounterWorldView world)
     {
-        if (_stepCount > 0 && world.NowSec > _steps[0].EndSec + 1.5f)
+        if (_stepCount > 0 && world.NowSec > _steps[0].EndSec + 0.5f)
         {
             for (var i = 1; i < _stepCount; i++)
                 _steps[i - 1] = _steps[i];
