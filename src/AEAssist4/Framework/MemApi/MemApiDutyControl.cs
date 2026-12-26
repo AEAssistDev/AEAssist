@@ -574,6 +574,17 @@ internal sealed unsafe class MemApiDutyControl(
         return 0;
     }
 
+    /// <inheritdoc />
+    public bool? IsTrial(uint contentFinderConditionId)
+    {
+        const uint trialContentType = 4;
+        if (dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>() is { } sheet
+            && sheet.TryGetRow(contentFinderConditionId, out var row) && row.ContentType.IsValid)
+            return row.ContentType.RowId == trialContentType;
+
+        return null;
+    }
+
     public int ReadAverageItemLevel()
     {
         // 选本上下文每帧都会读，缓存约 60 次调用再重算，避免逐帧查表；
