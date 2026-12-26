@@ -1021,6 +1021,62 @@ public sealed class CombatReplayAndToolsRegressionTests
     }
 
     [Fact]
+    public void ActiveHazardEvaluation_SafeAtCastSnapshotWalksInLater_ReportsNoHit()
+    {
+        const uint aidLariat = 37866u;
+        var origin = new Vector2(100f, 100f);
+        var haz = AEAssist4.Mechanics.HazardPrimitive.CreateCircle(origin, 10f, 0.0f, 3.0f, id: aidLariat, dangerWeight: 3f);
+        var history = new List<(long AtMs, AEAssist4.Mechanics.HazardPrimitive Primitive, uint ActionId, uint RuleId)>
+        {
+            (2_950L, haz, aidLariat, 0u),
+            (3_000L, haz, aidLariat, 0u),
+        };
+        var fallback = new List<(AEAssist4.Mechanics.HazardPrimitive Primitive, uint ActionId, uint RuleId)>();
+        var selected = new List<(AEAssist4.Mechanics.HazardPrimitive Primitive, uint ActionId, uint RuleId)>();
+
+        TriEngineReplayRunner.ResolveHazardsAtCastSnapshot(history, castEndAtMs: 3_000L, aidLariat, fallback, selected);
+        Assert.Single(selected);
+
+        // 读条快照时刻（3000ms）玩家安全站在圆外 (111, 100)；+260ms 走回 (108, 100) 不得误报受击。
+        var snapPos = new Vector2(111f, 100f);
+        Assert.True(TriEngineReplayRunner.TryComputeWorstActiveHazardHit(selected, aidLariat, facingRad: null, isNonSpatialOrRaidwide: false, evalSec: 3.0f, snapPos, out _, out var sdf));
+        Assert.True(sdf >= 0f);
+    }
+
+    [Fact]
+    public void ActiveHazardEvaluation_InsideAtCastSnapshotClearedOnFinish_ReportsHit()
+    {
+        const uint aidAoE = 37864u;
+        var origin = new Vector2(100f, 100f);
+        var haz = AEAssist4.Mechanics.HazardPrimitive.CreateCircle(origin, 10f, 0.0f, 3.0f, id: aidAoE, dangerWeight: 3f);
+        // 模拟脚本在 OnCastFinished（3000ms）立即清空危险：2950ms 仍在历史中，3000ms 及 fallback 均为空。
+        var history = new List<(long AtMs, AEAssist4.Mechanics.HazardPrimitive Primitive, uint ActionId, uint RuleId)>
+        {
+            (2_950L, haz, aidAoE, 0u),
+            (3_000L, AEAssist4.Mechanics.HazardPrimitive.CreateCircle(new Vector2(150f, 150f), 2f, 0.0f, 5.0f, id: 999u), 999u, 0u),
+        };
+        var fallback = new List<(AEAssist4.Mechanics.HazardPrimitive Primitive, uint ActionId, uint RuleId)>();
+        var selected = new List<(AEAssist4.Mechanics.HazardPrimitive Primitive, uint ActionId, uint RuleId)>();
+
+        TriEngineReplayRunner.ResolveHazardsAtCastSnapshot(history, castEndAtMs: 3_000L, aidAoE, fallback, selected);
+        Assert.Contains(selected, static s => s.ActionId == aidAoE);
+
+        // 读条快照时刻站在圈内 (108, 100)，即使 3260ms 已跑出也不得漏判受击。
+        var snapPos = new Vector2(108f, 100f);
+        Assert.True(TriEngineReplayRunner.TryComputeWorstActiveHazardHit(selected, aidAoE, facingRad: null, isNonSpatialOrRaidwide: false, evalSec: 3.0f, snapPos, out _, out var sdf));
+        Assert.True(sdf < 0f);
+    }
+
+    [Fact]
+    public void SelectBestCompletedCastEndAtMs_OverlappingRapidCasts_SelectsMatchingSnapshot()
+    {
+        long[] rapidEnds = [27_356L, 28_562L, 29_765L];
+        Assert.Equal(28_562L, TriEngineReplayRunner.SelectBestCompletedCastEndAtMs(rapidEnds, elapsedMs: 28_831L));
+        Assert.Equal(27_356L, TriEngineReplayRunner.SelectBestCompletedCastEndAtMs(rapidEnds, elapsedMs: 27_630L));
+        Assert.Equal(29_765L, TriEngineReplayRunner.SelectBestCompletedCastEndAtMs(rapidEnds, elapsedMs: 30_034L));
+    }
+
+    [Fact]
     public void TriEngineReplayRunnerDeduplicatesBurstStraddling200msBoundary()
     {
         const uint fruTerritoryId = 1238u;

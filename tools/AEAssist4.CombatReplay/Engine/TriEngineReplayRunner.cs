@@ -402,9 +402,10 @@ public sealed class TriEngineReplayRunner
             var currentTickPriorityAdds = new HashSet<ulong>();
             var endedPriorityAddsBuf = new List<ulong>(8);
             var previousHazards = new List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)>(32);
+            var evalHazardsScratch = new List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)>(32);
             var hazardHistory = new List<(long AtMs, HazardPrimitive Primitive, uint ActionId, uint RuleId)>(128);
             const long BurstDeduplicationWindowMs = 250L;
-            const long HazardHistoryRetentionMs = 650L;
+            const long HazardHistoryRetentionMs = 900L;
             var activeStatuses = new Dictionary<(ulong Target, uint StatusId), (ulong Source, uint StatusId, long ExpireAtMs, byte Stacks, ushort ExtraParam)>();
             var activeRaidBuffKeys = new HashSet<(ulong Target, uint StatusId)>();
             var activeSelfMitExpireMs = new Dictionary<uint, long>();
@@ -414,7 +415,7 @@ public sealed class TriEngineReplayRunner
             var activeModelStates = new Dictionary<ulong, byte>();
             var dynamicSpawnedAt = new Dictionary<long, long>();
             var dynamicDespawnedAt = new Dictionary<long, long>();
-            var completedCastSnapshots = new Dictionary<(ulong SourceObjId, uint ActionId), CompletedCastSnapshot>();
+            var completedCastSnapshots = new Dictionary<(ulong SourceObjId, uint ActionId), List<CompletedCastSnapshot>>();
             var lastKnownActorPosXZ = new Dictionary<ulong, Vector2>(64);
             var lastKnownActorFacing = new Dictionary<ulong, float>(64);
             var arenaCenterXZ = new Vector2(tape.Calibration.TargetCenterX, tape.Calibration.TargetCenterZ);
@@ -576,13 +577,17 @@ public sealed class TriEngineReplayRunner
                                         if (removeIdx >= 0)
                                         {
                                             var removed = castList[removeIdx];
-                                            completedCastSnapshots[(srcObjId, te.ActionId)] = CaptureCompletedCastSnapshot(
+                                            RecordCompletedCastSnapshot(
+                                                completedCastSnapshots,
                                                 srcObjId,
-                                                in removed,
-                                                te,
-                                                actorById,
-                                                lastKnownActorPosXZ,
-                                                lastKnownActorFacing,
+                                                CaptureCompletedCastSnapshot(
+                                                    srcObjId,
+                                                    in removed,
+                                                    te,
+                                                    actorById,
+                                                    lastKnownActorPosXZ,
+                                                    lastKnownActorFacing,
+                                                    elapsedMs),
                                                 elapsedMs);
                                             castList.RemoveAt(removeIdx);
                                             if (castList.Count == 0)
@@ -1163,6 +1168,23 @@ public sealed class TriEngineReplayRunner
                     if (ae.ActionId != 0u && shouldEvaluateSpatial)
                         lastEvaluatedActionMs[ae.ActionId] = elapsedMs;
 
+                    // 对带读条完成快照的 ActionEffect，统一回溯至 FFXIV 服务端读条快照时刻（castSnap.EndAtMs）评估位置与历史危险区，
+                    // 避免把读条结束后 +250~300ms 才到达的 ActionEffect 误判为“提前走回危险区”或漏判“快照时站在危险内”。
+                    var aeSrcObjId = ResolveObjectId(ae.SourceActorId, actorById, selfObjectId);
+                    var hasCastSnap = TryFindCompletedCastSnapshot(completedCastSnapshots, aeSrcObjId, ae.ActionId, elapsedMs, out var castSnap);
+                    var useCastSnapshot = ShouldEvaluateGroundTruthAtCastSnapshot(hasCastSnap, elapsedMs, castSnap.EndAtMs);
+                    var evalSimNowMs = useCastSnapshot ? BaseSimTimeMs + castSnap.EndAtMs : simNowMs;
+                    var evalSec = useCastSnapshot ? castSnap.EndAtMs * 0.001f : nowSec;
+                    var evalServerPosXZ = useCastSnapshot
+                        ? ResolveCastSnapshotServerPosXZ(quantizer, evalSimNowMs, serverNowXZ)
+                        : serverNowXZ;
+                    var evalHazards = previousHazards;
+                    if (shouldEvaluateSpatial && useCastSnapshot)
+                    {
+                        ResolveHazardsAtCastSnapshot(hazardHistory, castSnap.EndAtMs, ae.ActionId, previousHazards, evalHazardsScratch);
+                        evalHazards = evalHazardsScratch;
+                    }
+
                     var mitChecked = false;
                     if (timeline.HitRules.TryGetValue(ae.ActionId, out var rule))
                     {
@@ -1213,34 +1235,24 @@ public sealed class TriEngineReplayRunner
                             if (wasHit)
                                 fourAxis.RecordUnplannedHit(isFatal: isFatalHit);
                         }
-                        else if (shouldEvaluateSpatial && previousHazards.Count > 0)
+                        else if (shouldEvaluateSpatial && evalHazards.Count > 0)
                         {
-                            EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, estimatedArenaRadius, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                            EvaluateHazardHit(adjudicator, fourAxis, evalHazards, actionData, quantizer, evalSimNowMs, elapsedMs, evalSec, estimatedArenaRadius, encounterHost.ActiveDutyKey, ae, evalServerPosXZ, ghostXZ);
                         }
                     }
-                    else if (shouldEvaluateSpatial && previousHazards.Count > 0)
+                    else if (shouldEvaluateSpatial && evalHazards.Count > 0)
                     {
-                        EvaluateHazardHit(adjudicator, fourAxis, previousHazards, actionData, quantizer, simNowMs, elapsedMs, nowSec, estimatedArenaRadius, encounterHost.ActiveDutyKey, ae, serverNowXZ, ghostXZ);
+                        EvaluateHazardHit(adjudicator, fourAxis, evalHazards, actionData, quantizer, evalSimNowMs, elapsedMs, evalSec, estimatedArenaRadius, encounterHost.ActiveDutyKey, ae, evalServerPosXZ, ghostXZ);
                     }
 
                     if (!mitChecked && ae.IsUnavoidable)
                         adjudicator.RecordMitigationCheck(elapsedMs, ae.ActionId, ae.Label, playerHasMitigation, serverNowXZ, ghostXZ);
 
-                    // 独立 Lumina 读条几何基准探针（在读条快照时刻评估服务端位置，并对照近 650ms 危险历史缓冲）。
+                    // 独立 Lumina 读条几何基准探针（在读条快照时刻评估服务端位置，并对照近 900ms 危险历史缓冲）。
                     var isExplicitlyUnavoidable = timeline.HitRules.TryGetValue(ae.ActionId, out var gtRule)
                         && gtRule.Kind == ReplayHitRuleKind.Unavoidable;
                     if (shouldEvaluateSpatial && !isExplicitlyUnavoidable && !ae.IsUnavoidable)
                     {
-                        var aeSrcObjId = ResolveObjectId(ae.SourceActorId, actorById, selfObjectId);
-                        completedCastSnapshots.TryGetValue((aeSrcObjId, ae.ActionId), out var castSnap);
-                        var hasCastSnap = castSnap.ActionId == ae.ActionId && castSnap.EndAtMs > 0L;
-                        var useCastSnapshot = ShouldEvaluateGroundTruthAtCastSnapshot(hasCastSnap, elapsedMs, castSnap.EndAtMs);
-                        var gtServerPosXZ = useCastSnapshot
-                            ? ResolveCastSnapshotServerPosXZ(quantizer, BaseSimTimeMs + castSnap.EndAtMs, serverNowXZ)
-                            : serverNowXZ;
-                        var gtEvalSec = useCastSnapshot
-                            ? castSnap.EndAtMs * 0.001f
-                            : nowSec;
                         EvaluateIndependentGroundTruthHit(
                             adjudicator,
                             hazardHistory,
@@ -1251,10 +1263,10 @@ public sealed class TriEngineReplayRunner
                             selfObjectId,
                             estimatedArenaRadius,
                             elapsedMs,
-                            gtEvalSec,
+                            evalSec,
                             ae,
                             hasCastSnap ? castSnap : null,
-                            gtServerPosXZ,
+                            evalServerPosXZ,
                             ghostXZ);
                     }
                 }
@@ -1859,94 +1871,7 @@ public sealed class TriEngineReplayRunner
                 || aeGeom.EffectRange <= 0.5f
                 || (aeGeom.CastType is 2 or 5 && aeGeom.EffectRange >= fullArenaThreshold));
 
-        var hasExplicitActionMatch = false;
-        if (ae.ActionId != 0u)
-        {
-            for (var h = 0; h < hazards.Count; h++)
-            {
-                var item = hazards[h];
-                if (IsHazardSkippedInEvaluation(in item.Primitive, item.RuleId))
-                    continue;
-                if (item.ActionId == ae.ActionId)
-                {
-                    hasExplicitActionMatch = true;
-                    break;
-                }
-            }
-        }
-
-        // 仅评估与当前结算时间窗重叠且 ActionId 匹配（或未绑定 ActionId 且临近结算）的有效危险原语，并按当前时刻采样移动/旋转几何。
-        var hasFacingFilter = ae.FacingRad.HasValue;
-        var hasAlignedDirectional = false;
-        if (hasFacingFilter)
-        {
-            var aeFacing = ae.FacingRad!.Value;
-            for (var h = 0; h < hazards.Count; h++)
-            {
-                var item = hazards[h];
-                var hz = item.Primitive;
-                if (IsHazardSkippedInEvaluation(in hz, item.RuleId))
-                    continue;
-                var match = item.ActionId != 0u
-                    ? ae.ActionId == item.ActionId && nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.40f && (hz.EndSec - nowSec) <= 0.55f
-                    : !hasExplicitActionMatch && !isNonSpatialOrRaidwide && nowSec >= hz.StartSec - 0.15f && nowSec <= hz.EndSec + 0.20f && (hz.EndSec - nowSec) <= 0.55f;
-                if (!match)
-                    continue;
-                var evalHz = hz.IsMovingOrRotating ? hz.AtTime(nowSec) : hz;
-                if (evalHz.Kind is HazardKind.Cone or HazardKind.Rect
-                    && MathF.Abs(MathF.IEEERemainder(evalHz.FacingRadians - aeFacing, MathF.Tau)) <= 0.40f)
-                {
-                    hasAlignedDirectional = true;
-                    break;
-                }
-            }
-        }
-
-        var worstSdf = float.MaxValue;
-        HazardPrimitive worst = default;
-        for (var h = 0; h < hazards.Count; h++)
-        {
-            var item = hazards[h];
-            var hz = item.Primitive;
-            if (IsHazardSkippedInEvaluation(in hz, item.RuleId))
-                continue;
-            bool match;
-            if (item.ActionId != 0u)
-            {
-                match = ae.ActionId == item.ActionId
-                    && nowSec >= hz.StartSec - 0.15f
-                    && nowSec <= hz.EndSec + 0.40f
-                    && (hz.EndSec - nowSec) <= 0.55f;
-            }
-            else
-            {
-                match = !hasExplicitActionMatch
-                    && !isNonSpatialOrRaidwide
-                    && nowSec >= hz.StartSec - 0.15f
-                    && nowSec <= hz.EndSec + 0.20f
-                    && (hz.EndSec - nowSec) <= 0.55f;
-            }
-
-            if (!match)
-                continue;
-
-            var evalHz = hz.IsMovingOrRotating ? hz.AtTime(nowSec) : hz;
-            if (hasAlignedDirectional
-                && evalHz.Kind is HazardKind.Cone or HazardKind.Rect
-                && MathF.Abs(MathF.IEEERemainder(evalHz.FacingRadians - ae.FacingRad!.Value, MathF.Tau)) > 0.40f)
-            {
-                continue;
-            }
-
-            var sdf = evalHz.SignedDistance(serverPosXZ);
-            if (sdf < worstSdf)
-            {
-                worstSdf = sdf;
-                worst = evalHz;
-            }
-        }
-
-        if (worstSdf == float.MaxValue)
+        if (!TryComputeWorstActiveHazardHit(hazards, ae.ActionId, ae.FacingRad, isNonSpatialOrRaidwide, nowSec, serverPosXZ, out var worst, out var worstSdf))
             return;
 
         var wasHit = worstSdf < 0f;
@@ -2348,7 +2273,7 @@ public sealed class TriEngineReplayRunner
         Dictionary<(ulong Target, uint StatusId), (ulong Source, uint StatusId, long ExpireAtMs, byte Stacks, ushort ExtraParam)> statuses,
         long elapsedMs,
         SimulatedCombatWorld world,
-        Dictionary<(ulong SourceObjId, uint ActionId), CompletedCastSnapshot> completedCasts,
+        Dictionary<(ulong SourceObjId, uint ActionId), List<CompletedCastSnapshot>> completedCasts,
         Dictionary<ulong, Vector2> lastKnownActorPosXZ,
         Dictionary<ulong, float> lastKnownActorFacing)
     {
@@ -2363,13 +2288,17 @@ public sealed class TriEngineReplayRunner
                     var expired = list[i];
                     var srcPos = lastKnownActorPosXZ.TryGetValue(kv.Key, out var lp) ? lp : (expired.LocationXZ ?? Vector2.Zero);
                     var srcFacing = expired.RotationRad ?? (lastKnownActorFacing.TryGetValue(kv.Key, out var lf) ? lf : 0f);
-                    completedCasts[(kv.Key, expired.ActionId)] = new CompletedCastSnapshot(
-                        expired.ActionId,
-                        srcPos,
-                        expired.LocationXZ,
-                        srcFacing,
-                        expired.TargetObjectId,
-                        expired.EndAtMs);
+                    RecordCompletedCastSnapshot(
+                        completedCasts,
+                        kv.Key,
+                        new CompletedCastSnapshot(
+                            expired.ActionId,
+                            srcPos,
+                            expired.LocationXZ,
+                            srcFacing,
+                            expired.TargetObjectId,
+                            expired.EndAtMs),
+                        elapsedMs);
                     list.RemoveAt(i);
                 }
             }
@@ -2381,6 +2310,27 @@ public sealed class TriEngineReplayRunner
         {
             foreach (var k in expiredCasts)
                 casts.Remove(k);
+        }
+
+        const long CompletedCastRetentionMs = 2_000L;
+        var minKeepSnapMs = elapsedMs - CompletedCastRetentionMs;
+        List<(ulong SourceObjId, uint ActionId)>? expiredSnapKeys = null;
+        foreach (var kv in completedCasts)
+        {
+            var snaps = kv.Value;
+            for (var i = snaps.Count - 1; i >= 0; i--)
+            {
+                if (snaps[i].EndAtMs < minKeepSnapMs)
+                    snaps.RemoveAt(i);
+            }
+            if (snaps.Count == 0)
+                (expiredSnapKeys ??= []).Add(kv.Key);
+        }
+
+        if (expiredSnapKeys is not null)
+        {
+            foreach (var k in expiredSnapKeys)
+                completedCasts.Remove(k);
         }
 
         List<(ulong Target, uint StatusId)>? expiredStatuses = null;
@@ -2485,6 +2435,264 @@ public sealed class TriEngineReplayRunner
         }
 
         return false;
+    }
+
+    /// <summary>在读条快照时刻从滑动危险历史中选择最匹配的帧快照；优先选取含目标技能且不晚于 <paramref name="castEndAtMs"/> 的最近帧。</summary>
+    public static void ResolveHazardsAtCastSnapshot(
+        IReadOnlyList<(long AtMs, HazardPrimitive Primitive, uint ActionId, uint RuleId)> hazardHistory,
+        long castEndAtMs,
+        uint actionId,
+        IReadOnlyList<(HazardPrimitive Primitive, uint ActionId, uint RuleId)> fallbackHazards,
+        List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)> output)
+    {
+        output.Clear();
+        const long BeforeWindowMs = 100L;
+        const long AfterWindowMs = 50L;
+
+        var chosenAtMs = long.MinValue;
+        var foundActionMatchBefore = false;
+        var bestAbsDiff = long.MaxValue;
+        var bestBefore = false;
+
+        for (var i = 0; i < hazardHistory.Count; i++)
+        {
+            var item = hazardHistory[i];
+            var diff = item.AtMs - castEndAtMs;
+            if (diff < -BeforeWindowMs || diff > AfterWindowMs)
+                continue;
+
+            var isBefore = diff <= 0L;
+            var absDiff = Math.Abs(diff);
+            var matchesAction = actionId != 0u && !IsHazardSkippedInEvaluation(in item.Primitive, item.RuleId) && item.ActionId == actionId;
+
+            if (matchesAction && isBefore)
+            {
+                if (!foundActionMatchBefore || item.AtMs > chosenAtMs)
+                {
+                    foundActionMatchBefore = true;
+                    chosenAtMs = item.AtMs;
+                }
+                continue;
+            }
+
+            if (foundActionMatchBefore)
+                continue;
+
+            if (absDiff < bestAbsDiff || (absDiff == bestAbsDiff && isBefore && !bestBefore))
+            {
+                bestAbsDiff = absDiff;
+                bestBefore = isBefore;
+                chosenAtMs = item.AtMs;
+            }
+        }
+
+        if (chosenAtMs != long.MinValue)
+        {
+            for (var i = 0; i < hazardHistory.Count; i++)
+            {
+                var item = hazardHistory[i];
+                if (item.AtMs == chosenAtMs)
+                    output.Add((item.Primitive, item.ActionId, item.RuleId));
+            }
+        }
+
+        if (output.Count == 0)
+        {
+            for (var i = 0; i < fallbackHazards.Count; i++)
+                output.Add(fallbackHazards[i]);
+        }
+    }
+
+    /// <summary>在给定危险列表与评估时刻下计算最差匹配危险原语及 SDF，供回放裁决与单测共用。</summary>
+    public static bool TryComputeWorstActiveHazardHit(
+        IReadOnlyList<(HazardPrimitive Primitive, uint ActionId, uint RuleId)> hazards,
+        uint actionId,
+        float? facingRad,
+        bool isNonSpatialOrRaidwide,
+        float evalSec,
+        Vector2 serverPosXZ,
+        out HazardPrimitive worst,
+        out float worstSdf)
+    {
+        var hasExplicitActionMatch = false;
+        if (actionId != 0u)
+        {
+            for (var h = 0; h < hazards.Count; h++)
+            {
+                var item = hazards[h];
+                if (IsHazardSkippedInEvaluation(in item.Primitive, item.RuleId))
+                    continue;
+                if (item.ActionId == actionId)
+                {
+                    hasExplicitActionMatch = true;
+                    break;
+                }
+            }
+        }
+
+        // 仅评估与当前结算时间窗重叠且 ActionId 匹配（或未绑定 ActionId 且临近结算）的有效危险原语，并按评估时刻采样移动/旋转几何。
+        var hasAlignedDirectional = false;
+        if (facingRad.HasValue)
+        {
+            var aeFacing = facingRad.Value;
+            for (var h = 0; h < hazards.Count; h++)
+            {
+                var item = hazards[h];
+                var hz = item.Primitive;
+                if (IsHazardSkippedInEvaluation(in hz, item.RuleId))
+                    continue;
+                var match = item.ActionId != 0u
+                    ? actionId == item.ActionId && evalSec >= hz.StartSec - 0.15f && evalSec <= hz.EndSec + 0.40f && (hz.EndSec - evalSec) <= 0.55f
+                    : !hasExplicitActionMatch && !isNonSpatialOrRaidwide && evalSec >= hz.StartSec - 0.15f && evalSec <= hz.EndSec + 0.20f && (hz.EndSec - evalSec) <= 0.55f;
+                if (!match)
+                    continue;
+                var evalHz = hz.IsMovingOrRotating ? hz.AtTime(evalSec) : hz;
+                if (evalHz.Kind is HazardKind.Cone or HazardKind.Rect
+                    && MathF.Abs(MathF.IEEERemainder(evalHz.FacingRadians - aeFacing, MathF.Tau)) <= 0.40f)
+                {
+                    hasAlignedDirectional = true;
+                    break;
+                }
+            }
+        }
+
+        worstSdf = float.MaxValue;
+        worst = default;
+        for (var h = 0; h < hazards.Count; h++)
+        {
+            var item = hazards[h];
+            var hz = item.Primitive;
+            if (IsHazardSkippedInEvaluation(in hz, item.RuleId))
+                continue;
+            bool match;
+            if (item.ActionId != 0u)
+            {
+                match = actionId == item.ActionId
+                    && evalSec >= hz.StartSec - 0.15f
+                    && evalSec <= hz.EndSec + 0.40f
+                    && (hz.EndSec - evalSec) <= 0.55f;
+            }
+            else
+            {
+                match = !hasExplicitActionMatch
+                    && !isNonSpatialOrRaidwide
+                    && evalSec >= hz.StartSec - 0.15f
+                    && evalSec <= hz.EndSec + 0.20f
+                    && (hz.EndSec - evalSec) <= 0.55f;
+            }
+
+            if (!match)
+                continue;
+
+            var evalHz = hz.IsMovingOrRotating ? hz.AtTime(evalSec) : hz;
+            if (hasAlignedDirectional
+                && evalHz.Kind is HazardKind.Cone or HazardKind.Rect
+                && MathF.Abs(MathF.IEEERemainder(evalHz.FacingRadians - facingRad!.Value, MathF.Tau)) > 0.40f)
+            {
+                continue;
+            }
+
+            var sdf = evalHz.SignedDistance(serverPosXZ);
+            if (sdf < worstSdf)
+            {
+                worstSdf = sdf;
+                worst = evalHz;
+            }
+        }
+
+        return worstSdf != float.MaxValue;
+    }
+
+    private static void RecordCompletedCastSnapshot(
+        Dictionary<(ulong SourceObjId, uint ActionId), List<CompletedCastSnapshot>> store,
+        ulong srcObjId,
+        CompletedCastSnapshot snapshot,
+        long elapsedMs)
+    {
+        var key = (srcObjId, snapshot.ActionId);
+        if (!store.TryGetValue(key, out var list))
+        {
+            list = new List<CompletedCastSnapshot>(4);
+            store[key] = list;
+        }
+
+        var minKeepMs = elapsedMs - 2_000L;
+        for (var i = list.Count - 1; i >= 0; i--)
+        {
+            if (list[i].EndAtMs < minKeepMs)
+                list.RemoveAt(i);
+        }
+
+        list.Add(snapshot);
+    }
+
+    private static bool TryFindCompletedCastSnapshot(
+        Dictionary<(ulong SourceObjId, uint ActionId), List<CompletedCastSnapshot>> store,
+        ulong srcObjId,
+        uint actionId,
+        long elapsedMs,
+        out CompletedCastSnapshot snapshot)
+    {
+        snapshot = default;
+        if (!store.TryGetValue((srcObjId, actionId), out var list) || list.Count == 0)
+            return false;
+
+        var foundInWindow = false;
+        var bestWindowEnd = long.MinValue;
+        var bestFallbackEnd = long.MinValue;
+        var fallbackFound = false;
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var s = list[i];
+            if (s.EndAtMs <= 0L || s.EndAtMs > elapsedMs)
+                continue;
+
+            if (s.EndAtMs < elapsedMs && (elapsedMs - s.EndAtMs) <= CastSnapshotEvaluationWindowMs)
+            {
+                if (!foundInWindow || s.EndAtMs > bestWindowEnd)
+                {
+                    foundInWindow = true;
+                    bestWindowEnd = s.EndAtMs;
+                    snapshot = s;
+                }
+                continue;
+            }
+
+            if (!foundInWindow && (!fallbackFound || s.EndAtMs > bestFallbackEnd))
+            {
+                fallbackFound = true;
+                bestFallbackEnd = s.EndAtMs;
+                snapshot = s;
+            }
+        }
+
+        return foundInWindow || fallbackFound;
+    }
+
+    /// <summary>在多条重叠/高频同源读条完成快照中，选取最接近且落入回溯窗口的快照结束时刻（毫秒）。</summary>
+    public static long? SelectBestCompletedCastEndAtMs(IReadOnlyList<long> candidateEndAtMs, long elapsedMs)
+    {
+        long? bestInWindow = null;
+        long? bestFallback = null;
+        for (var i = 0; i < candidateEndAtMs.Count; i++)
+        {
+            var end = candidateEndAtMs[i];
+            if (end <= 0L || end > elapsedMs)
+                continue;
+
+            if (end < elapsedMs && (elapsedMs - end) <= CastSnapshotEvaluationWindowMs)
+            {
+                if (!bestInWindow.HasValue || end > bestInWindow.Value)
+                    bestInWindow = end;
+            }
+            else if (!bestFallback.HasValue || end > bestFallback.Value)
+            {
+                bestFallback = end;
+            }
+        }
+
+        return bestInWindow ?? bestFallback;
     }
 
     private static Vector2 ResolveCastSnapshotServerPosXZ(
