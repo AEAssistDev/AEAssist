@@ -4004,6 +4004,31 @@
       }
     },
     {
+      "dutyKey": "m9n",
+      "territoryId": 1320,
+      "contentFinderConditionId": 1068,
+      "name": "AAC Heavyweight M1",
+      "localizedNames": {
+        "zh": "阿卡狄亚登天斗技场 重量级1",
+        "en": "AAC Heavyweight M1",
+        "ja": "至天の座アルカディア：ヘビー級1",
+        "de": "Arkadion - Superschwergewicht R1",
+        "fr": "Poids lourds CCA - match 1"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
       "dutyKey": "m9s",
       "territoryId": 1321,
       "contentFinderConditionId": 1069,
