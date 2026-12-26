@@ -23,7 +23,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>通过生产包加载、决策、提交与确认验收机工的单体、AoE循环和等级同步。</summary>
 [Collection("CoreLogger Dalamud sink")]
-public sealed class MachinistCombatRunTests
+public sealed partial class MachinistCombatRunTests
 {
     private const ulong DummyId = 10;
     private const string PackageFolder = "MachinistAI";
@@ -1188,6 +1188,9 @@ public sealed class MachinistCombatRunTests
         };
 
     private static void InMachinistRotation(Action<IRotationCallbackHost, string, string> run, TimelineSchedule? timeline = null)
+        => InMachinistRotation(run, timeline is null ? null : new MachinistLiveTimeline(timeline));
+
+    private static void InMachinistRotation(Action<IRotationCallbackHost, string, string> run, ICombatTimeline? timeline)
     {
         var world = new SimulatedCombatWorld();
         Seed(world);
@@ -1202,7 +1205,7 @@ public sealed class MachinistCombatRunTests
             if (timeline is not null)
             {
                 overrides.RemoveAll<ICombatTimeline>();
-                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+                overrides.AddSingleton<ICombatTimeline>(timeline);
             }
         });
 
@@ -1319,12 +1322,13 @@ public sealed class MachinistCombatRunTests
     [InlineData(20, 2_300, 20_000, true)]
     [InlineData(50, 7_000, 20_000, true)]
     [InlineData(20, 12_000, 20_000, true)]
-    [InlineData(20, 7_000, 4_000, false)]
+    [InlineData(20, 7_000, 4_000, true)]
     [InlineData(50, 12_000, 20_000, false)]
     public void ReservesFreeHyperchargeWhenSpendingItWouldDelayWildfire(
         byte heat, long wildfireCooldownMs, long freeHeatRemainingMs, bool reserve)
     {
-        var trace = Run(25_000, enableBurst: true, prepare: world =>
+        var rebuildHeat = heat < HeatCost && freeHeatRemainingMs < wildfireCooldownMs;
+        var trace = Run(rebuildHeat ? 28_000 : 25_000, enableBurst: true, prepare: world =>
         {
             var player = SimulatedPlayer.Default.ObjectId;
             world.SetStatuses([new StatusSnapshot(player, Hypercharged, player, freeHeatRemainingMs, 0)]);
@@ -1347,7 +1351,16 @@ public sealed class MachinistCombatRunTests
         }
 
         var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
-        Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+        if (rebuildHeat)
+        {
+            // 免费状态在野火前消失，需先从 20 热打完两套连击攒到 50 热。
+            Assert.Equal(6, trace.Count(x => x.Ms < wildfire.Ms && ComboActions.Contains(x.Id)));
+            Assert.InRange(wildfire.Ms, 6 * BaseGcdMs, 7 * BaseGcdMs);
+        }
+        else
+        {
+            Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+        }
         Assert.InRange(firstHeat.Ms - wildfire.Ms, 1, 1_000);
         Assert.Equal(6, trace.Count(x => x.Kind == SimulatedActionKind.Gcd
             && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
@@ -2112,8 +2125,8 @@ public sealed class MachinistCombatRunTests
         var pack = Run(120_000, enableBurst: true, prepare: world => world.SetEntities(Pack()), enableAoe: false);
         Assert.Equal(single, pack);
         Assert.Contains(pack, action => action.Id == HeatedCleanShot);
-        Assert.DoesNotContain(pack, action => action.Id is Scattergun or AutoCrossbow or Bioblaster
-            or ChainSaw or Excavator or FullMetalField or DoubleCheck or Checkmate);
+        Assert.Contains(pack, action => action.Id is DoubleCheck or Checkmate);
+        Assert.DoesNotContain(pack, action => action.Id is Scattergun or AutoCrossbow or Bioblaster);
     }
 
     [Theory]
@@ -2124,7 +2137,8 @@ public sealed class MachinistCombatRunTests
         var trace = Run(12_000, enableBurst: false, level: level, enableAoe: false);
 
         Assert.Equal(usesGauss, trace.Any(action => action.Id == GaussRound));
-        Assert.DoesNotContain(trace, action => action.Id is DoubleCheck or Ricochet or Checkmate);
+        Assert.Equal(!usesGauss, trace.Any(action => action.Id == DoubleCheck));
+        Assert.DoesNotContain(trace, action => action.Id is Scattergun or AutoCrossbow or Bioblaster);
     }
 
     [Theory]
@@ -2627,15 +2641,16 @@ public sealed class MachinistCombatRunTests
             world.PutOnRecast(Ricochet, ChargeShotRecastMs);
         }
 
-        // 1. 已知终战剩 5s：倾泻人偶、双将/将死，并允许部分过热（>=3.5s）；不开野火。
+        // 1. 已知终战剩 5s 时人偶首击来不及，保留直伤插槽，允许部分过热，不开野火。
         var fightEndSchedule = new TimelineSchedule(5_000, [], [], [], []);
         var fightEndTrace = Run(4_800, enableBurst: true, party: party, timeline: fightEndSchedule,
             prepare: w => SetupCommon(w),
             onFrame: (w, _) => w.SetEncounter(w.Encounter with { CombatElapsedMs = w.MonotonicTimeMs }));
         Assert.DoesNotContain(fightEndTrace, x => x.Id == Wildfire);
-        Assert.Contains(fightEndTrace, x => x.Id == AutomatonQueen);
+        Assert.DoesNotContain(fightEndTrace, x => x.Id == AutomatonQueen);
         Assert.Contains(fightEndTrace, x => x.Id == Hypercharge);
         Assert.Contains(fightEndTrace, x => x.Id == DoubleCheck);
+        Assert.Contains(fightEndTrace, x => x.Id == Checkmate);
 
         // 2. Boss 暂离剩 5s 但战斗继续（240s）：保留热量（<7.5s）与电量（<=7.5s），不开野火。
         var downtimeSchedule = new TimelineSchedule(240_000,
@@ -2670,6 +2685,97 @@ public sealed class MachinistCombatRunTests
             onFrame: (w, _) => w.SetEncounter(w.Encounter with { CombatElapsedMs = w.MonotonicTimeMs }));
         Assert.Contains(unknownTrace, x => x.Id == Wildfire);
         Assert.Contains(unknownTrace, x => x.Id == Hypercharge);
+    }
+
+    [Fact]
+    public void TwoTargetReassembledPrioritizesChainSawAndThreeTargetPrefersMaxChargeBioblaster()
+    {
+        // 1. 双目标携带整备且空气锚与回转飞锯同就绪时，优先整备群体回转飞锯（1155p > 660p）。
+        var twoTargetTrace = Run(3_000, enableBurst: true, enableAoe: true,
+            prepare: w =>
+            {
+                w.SetEntities([
+                    PlayerEntity(),
+                    EnemyEntity(DummyId, new Vector3(0, 0, 3)),
+                    EnemyEntity(DummyId + 1, new Vector3(0, 0, 5)),
+                ]);
+                w.SetStatuses([new StatusSnapshot(w.Player.ObjectId, Reassembled, w.Player.ObjectId, 5_000, 1)]);
+                w.PutOnRecast(BarrelStabilizer, 10_000);
+                w.PutOnRecast(Wildfire, 10_000);
+            });
+        Assert.Equal(ChainSaw, twoTargetTrace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+
+        // 2. 三目标毒菌冲击满 2/2 层时优先于空气锚出手，立即起转充能计时器。
+        var threeTargetTrace = Run(3_000, enableBurst: true, enableAoe: true,
+            prepare: w =>
+            {
+                w.SetEntities(Pack(3));
+                w.PutOnRecast(ChainSaw, 10_000);
+                w.PutOnRecast(BarrelStabilizer, 10_000);
+                w.PutOnRecast(Wildfire, 10_000);
+                w.PutOnRecast(Reassemble, 5_000);
+            });
+        Assert.Equal(Bioblaster, threeTargetTrace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+    }
+
+    [Fact]
+    public void FullMetalFieldSqueezesIntoMedicatedTailAndCountdownUsesPrePullPotion()
+    {
+        // 1. 强化药剩余 <= 2 个 GCD 时，全金属爆发（900p 必暴直）抢先于满层钻头/空气锚打出吃满药效。
+        var tailTrace = Run(3_000, enableBurst: true,
+            prepare: w =>
+            {
+                w.SetStatuses([
+                    new StatusSnapshot(w.Player.ObjectId, FullMetalMachinist, w.Player.ObjectId, 20_000, 1),
+                    new StatusSnapshot(w.Player.ObjectId, SimulatedPotions.MedicatedStatusId, w.Player.ObjectId, 3_500, 1),
+                ]);
+                w.PutOnRecast(ChainSaw, 10_000);
+                w.PutOnRecast(BarrelStabilizer, 10_000);
+                w.PutOnRecast(Wildfire, 10_000);
+                w.PutOnRecast(Reassemble, 5_000);
+            });
+        Assert.Equal(FullMetalField, tailTrace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
+
+        // 2. 倒计时开启爆发药时在 -4.5s 整备之后、开怪之前自动预喝巧力药。
+        var countdownTrace = Run(5_500, enableBurst: true, potion: true,
+            prepare: w =>
+            {
+                w.Declare(SimulatedPotions.Dexterity);
+                w.SetPotionItemId(SimulatedPotions.DexterityPotionItemId);
+                PrepareCountdown(w, 5_000);
+            },
+            onFrame: (w, elapsed) =>
+            {
+                var rem = 5_000 - elapsed;
+                if (rem > 0)
+                    w.SetEncounter(w.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = rem });
+                else if (w.Encounter.InCombat != true)
+                    w.SetEncounter(w.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
+            });
+        var potIndex = Array.FindIndex(countdownTrace, x => x.Id == SimulatedPotions.DexterityPotionItemId);
+        var pullIndex = Array.FindIndex(countdownTrace, x => x.Id == AirAnchor);
+        Assert.True(potIndex >= 0, "Expected pre-pull Dexterity Potion during countdown.");
+        Assert.True(pullIndex > potIndex, "Expected Air Anchor pull after pre-pull potion.");
+
+        // 3. 终战剩余不足 2.5s 时放弃召唤 0 收益人偶，把插槽留给双虹/将军令。
+        var fightEndShortSchedule = new TimelineSchedule(2_000, [], [], [], []);
+        var shortEndTrace = Run(1_800, enableBurst: true, timeline: fightEndShortSchedule,
+            prepare: w =>
+            {
+                w.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                {
+                    Machinist = new MachinistGauge { Battery = 100, Heat = 0 }
+                });
+                w.PutOnRecast(AirAnchor, 30_000);
+                w.PutOnRecast(Drill, 15_000);
+                w.PutOnRecast(ChainSaw, 50_000);
+                w.PutOnRecast(BarrelStabilizer, 100_000);
+                w.PutOnRecast(Wildfire, 100_000);
+                w.PutOnRecast(Reassemble, 50_000);
+            },
+            onFrame: (w, _) => w.SetEncounter(w.Encounter with { CombatElapsedMs = w.MonotonicTimeMs }));
+        Assert.DoesNotContain(shortEndTrace, x => x.Id == AutomatonQueen);
+        Assert.Contains(shortEndTrace, x => x.Id == DoubleCheck || x.Id == Checkmate);
     }
 
     // 无团辅、无野火时仍须区分暂离与终战。单层即使马上回一层也不会满，双层则看距满层是否在 15s 内。
@@ -3798,6 +3904,30 @@ public sealed class MachinistCombatRunTests
     }
 
     [Fact]
+    public void SummonAndOverdriveUseOneRecastWithoutSpendingNewBattery()
+    {
+        var world = new SimulatedCombatWorld();
+        Seed(world);
+        world.SetGauge(BatteryGauge(80));
+        world.Advance(BaseGcdMs);
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(DummyId);
+        Assert.True(world.TryUseAction(AutomatonQueen, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.Equal(QueenRecastMs, world.GetCooldownMs(QueenOverdrive));
+        world.Advance(BaseGcdMs);
+        Assert.True(world.TryUseAction(AirAnchor, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(QueenRecastMs - BaseGcdMs);
+        Assert.True(world.TryUseAction(QueenOverdrive, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        Assert.Equal(OverdriveRecastMs, world.GetCooldownMs(AutomatonQueen));
+        world.Advance(1_000);
+        Assert.True(world.TryReadGauge(out var gauge));
+        Assert.False(gauge.Machinist!.Value.IsRobotActive);
+        Assert.Equal(ToolBattery, gauge.Machinist.Value.Battery);
+        Assert.Equal(80, gauge.Machinist.Value.LastSummonBatteryPower);
+        Assert.False(world.TryUseAction(QueenOverdrive, MemActionKind.Action, enemy).Succeeded);
+    }
+
+    [Fact]
     public void JobWorldExposesPotionLookupAndUpdatedSimulationSpecs()
     {
         var pack = JobCatalog.For(JobId.Machinist)!;
@@ -4110,11 +4240,7 @@ public sealed class MachinistCombatRunTests
             var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
             saveResult = gcdHandler(framed, new ResolverContext(1, default));
 
-            var spendCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false),
-            });
-            spendResult = gcdHandler(framed, spendCtx);
+            spendResult = gcdHandler(framed with { DungeonSaveBurstDisabled = true }, new ResolverContext(1, default));
         }));
 
         Assert.Equal(ResolverOutcome.Execute, saveResult.Outcome);
@@ -4165,9 +4291,10 @@ public sealed class MachinistCombatRunTests
         Assert.Contains(ui.Presets, static p => p.Key == "preset.dungeon");
         var controlsPane = Assert.Single(ui.Panes, static p => p.Key == "controls");
         Assert.DoesNotContain("auto-interrupt", controlsPane.ItemKeys);
-        Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
-        Assert.Contains("potion", controlsPane.ItemKeys);
-        Assert.False(Assert.Single(ui.Controls, control => control.Key == "potion").DefaultValue.Bool);
+        Assert.DoesNotContain("dungeon-save-burst", controlsPane.ItemKeys);
+        Assert.DoesNotContain(ui.Controls, control => control.Key == "dungeon-save-burst");
+        Assert.DoesNotContain("potion", controlsPane.ItemKeys);
+        Assert.DoesNotContain(ui.Controls, control => control.Key == "potion");
         Assert.DoesNotContain("wildfire-boss-only", ui.Panes.SelectMany(static p => p.ItemKeys));
         Assert.True(frozen.CommandHandlers.ContainsKey("util.interrupt"));
     }
@@ -4233,17 +4360,19 @@ public sealed class MachinistCombatRunTests
         }));
     }
 
-    [Fact]
-    public void PotionCanUseFirstWeaveWhenAirAnchorPreventsWildfirePairing()
+    // 旧职业开关与宿主相反。空气锚阻止野火配对时，只有宿主开关能允许第一插喝药。
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PotionCanUseFirstWeaveWhenAirAnchorPreventsWildfirePairing(bool autoPotion)
     {
-        var scenario = new PotionScenario();
+        var scenario = new PotionScenario(legacyPotion: !autoPotion);
         scenario.PrepareWildfirePair(airAnchorRemainingMs: 3_000);
         Assert.True(scenario.Publisher.TryPublish(frame =>
         {
             var window = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
-            var result = scenario.Resolve(frame with { ExecutionWindow = window });
-            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
-            Assert.Equal("potion", result.Intent.ActionKey.Value);
+            var result = scenario.Resolve(frame with { ExecutionWindow = window }, autoPotion);
+            Assert.Equal(autoPotion, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey == MachinistActions.Potion.Key);
         }));
     }
 
@@ -4436,16 +4565,19 @@ public sealed class MachinistCombatRunTests
     {
         private readonly FrozenRotation _rotation = LoadFrozenMachinistRotation();
         private readonly ResolverCallback _ogcd;
-        private readonly ResolverContext _context = new(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["potion"] = SettingValue.FromBool(true),
-        });
+        private readonly ResolverContext _context;
 
         public SimulatedCombatWorld World { get; } = new();
         public CombatFramePublisher Publisher { get; }
 
-        public PotionScenario()
+        public PotionScenario(bool? legacyPotion = null)
         {
+            _context = legacyPotion is { } enabled
+                ? new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+                {
+                    ["potion"] = SettingValue.FromBool(enabled),
+                })
+                : new ResolverContext(1, default);
             var ogcdKey = _rotation.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
             _ogcd = _rotation.ResolverHandlers[ogcdKey];
             Seed(World);
@@ -4489,7 +4621,8 @@ public sealed class MachinistCombatRunTests
         }
 
         public void Observe(CombatFrame frame) => _rotation.Update?.Invoke(frame, new LifecycleContext(1, default));
-        public ResolverResult Resolve(CombatFrame frame) => _ogcd(frame, _context);
+        public ResolverResult Resolve(CombatFrame frame, bool autoPotion = true) =>
+            _ogcd(frame with { AutoPotionEnabled = autoPotion }, _context);
     }
 
     private static FrozenRotation LoadFrozenMachinistRotation()
@@ -4594,7 +4727,7 @@ public sealed class MachinistCombatRunTests
                         overrides.RemoveAt(i);
                 }
 
-                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+                overrides.AddSingleton<ICombatTimeline>(new MachinistLiveTimeline(timeline));
             }
         });
         try
@@ -4633,7 +4766,7 @@ public sealed class MachinistCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             Assert.True(ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(wildfireBossOnly)));
             Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(potion)));
+            config.CombatRoutine.AutoPotion = potion;
             ui.PublishFrame();
             targeting?.Invoke(targetSettings);
             combat.IsEnabled = schedulerEnabled;
@@ -4692,7 +4825,7 @@ public sealed class MachinistCombatRunTests
             config.CombatRoutine.SecondWindHpThresholdPercent = null;
             config.CombatRoutine.AutoAntiKnockback = false;
             ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
-            ui.SetControl("potion", SettingValue.FromBool(false));
+            config.CombatRoutine.AutoPotion = false;
             return trace.ToArray();
 
             void RecordAction()
@@ -4773,10 +4906,22 @@ public sealed class MachinistCombatRunTests
                 PressedKeys: NoKeys, Control: false, Shift: false, Alt: false);
     }
 
-    private sealed class StaticCombatTimeline(TimelineSchedule? current) : ICombatTimeline
+    private sealed class MachinistLiveTimeline(
+        TimelineSchedule? current, TimelineBurstState state = default, long? hpForecastMs = null) : ICombatTimeline
     {
         public TimelineSchedule? Current => current;
         public TimelinePhaseState PhaseState => default;
+        public TimelineBurstState BurstState { get; set; } = state;
+        public TimelineDowntimeForecast DowntimeForecast { get; } = hpForecastMs is { } at
+            ? new TimelineDowntimeForecast
+            {
+                IsValid = true,
+                DowntimeAtMs = at,
+                WindowFlags = TimelineWindowFlags.Untargetable,
+                Source = TimelineDowntimeForecastSource.HpThreshold,
+                TargetPhaseId = "retire",
+            }
+            : default;
     }
 
     private sealed record BmrHooks(Func<int> SpecialModeType, Func<float> SpecialModeIn, Func<float> PredictedKnockbackIn);

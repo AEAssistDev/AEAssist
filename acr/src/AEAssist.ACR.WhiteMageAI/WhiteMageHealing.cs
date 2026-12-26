@@ -153,7 +153,9 @@ internal sealed class WhiteMageHealing
         {
             if (party.WalkingDead is { } walkingDead)
             {
-                if (Ready(frame, Tetra) && !IsBenedictionPendingOn(frame, walkingDead.Id))
+                if (Ready(frame, Tetra)
+                    && !IsBenedictionPendingOn(frame, walkingDead.Id)
+                    && !PendingEffectQuery.IsActionOnDebounce(frame, Tetra.Key, 1_500, walkingDead.Id))
                     return IntentBuild.Ogcd(Tetra.Key, target: walkingDead.Target(frame));
             }
 
@@ -218,7 +220,9 @@ internal sealed class WhiteMageHealing
             && !HealerStatusQuery.HasLivingDead(frame, tbTankId))
         {
             var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
-            if (Ready(frame, Aquaveil) && !HasStatus(frame, tbTankId, AquaveilStatus))
+            if (Ready(frame, Aquaveil)
+                && !HasStatus(frame, tbTankId, AquaveilStatus)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, Aquaveil.Key, 1_500, tbTankId))
                 return IntentBuild.Ogcd(Aquaveil.Key, target: tbTarget);
             if (Ready(frame, Benison)
                 && !HasStatus(frame, tbTankId, BenisonStatus)
@@ -226,9 +230,11 @@ internal sealed class WhiteMageHealing
                 return IntentBuild.Ogcd(Benison.Key, target: tbTarget);
         }
 
-        if (mitigate && party.LowestWithoutLivingDead is { Role: JobRole.Tank, Hp: <= SingleSupportHp } tank)
+        if (mitigate && LowestSupportTank(frame, party) is { Hp: <= SingleSupportHp } tank)
         {
-            if (Ready(frame, Aquaveil) && !HasStatus(frame, tank.Id, AquaveilStatus))
+            if (Ready(frame, Aquaveil)
+                && !HasStatus(frame, tank.Id, AquaveilStatus)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, Aquaveil.Key, 1_500, tank.Id))
                 return IntentBuild.Ogcd(Aquaveil.Key, target: tank.Target(frame));
             if (Ready(frame, Benison)
                 && !HasStatus(frame, tank.Id, BenisonStatus)
@@ -236,6 +242,23 @@ internal sealed class WhiteMageHealing
                 return IntentBuild.Ogcd(Benison.Key, target: tank.Target(frame));
         }
         return null;
+    }
+
+    private static HealerAlly? LowestSupportTank(ICombatFrame frame, HealerPartySnapshot party)
+    {
+        // LowestTank 已排除行尸走肉，但仍包含死而不僵。仅在后者出现时重选常规单保目标。
+        if (party.WalkingDead is null)
+            return party.LowestTank;
+
+        HealerAlly? lowest = null;
+        foreach (ref readonly var ally in party.Allies)
+        {
+            if (ally.Role == JobRole.Tank && (lowest is not { } previous || ally.Hp < previous.Hp)
+                && !HealerStatusQuery.HasLivingDead(frame, ally.Id)
+                && !HealerStatusQuery.HasWalkingDead(frame, ally.Id, out _))
+                lowest = ally;
+        }
+        return lowest;
     }
 
     internal static ResolverResult? EmergencyBenediction(ICombatFrame frame, HealerPartySnapshot party)
@@ -251,7 +274,9 @@ internal sealed class WhiteMageHealing
     {
         if (party.LowestWithoutLivingDead is not { Hp: <= SingleSupportHp } ally || IsBenedictionPendingOn(frame, ally.Id))
             return null;
-        return Ready(frame, Tetra) ? IntentBuild.Ogcd(Tetra.Key, target: ally.Target(frame)) : null;
+        return Ready(frame, Tetra) && !PendingEffectQuery.IsActionOnDebounce(frame, Tetra.Key, 1_500, ally.Id)
+            ? IntentBuild.Ogcd(Tetra.Key, target: ally.Target(frame))
+            : null;
     }
 
     public MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
@@ -289,8 +314,10 @@ internal sealed class WhiteMageHealing
         }
 
         if (HasStatus(frame, self, ConfessionStatus, impact)
-            || HasStatus(frame, self, TemperanceStatus, impact) || HasStatus(frame, self, TemperancePartyStatus, impact))
-            return null;
+            || HasStatus(frame, self, TemperanceStatus, impact) || HasStatus(frame, self, TemperancePartyStatus, impact)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Temperance.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Plenary.Key, 1_500))
+            return LethalSelfBenison(frame, request, impact, self);
 
         // 仅明确的连续分摊在铃铛冷却时优先节制。场上已有铃铛时不额外交节制。
         var stackWithoutBell = multiStack && !HasStatus(frame, self, BellStatus) && OnCooldown(frame, Bell);
@@ -312,7 +339,21 @@ internal sealed class WhiteMageHealing
         }
         if (request.Severity != TimelineEventSeverity.Low && impact < 20_000 && Ready(frame, Temperance))
             return new(Temperance.Key, ActionTarget.Self);
-        return null;
+        return LethalSelfBenison(frame, request, impact, self);
+    }
+
+    // 宿主预测按当前减伤与护盾会致死时，给自己补神祝祷（队伍减伤仍优先走常规分支）。
+    private static MitigationAction? LethalSelfBenison(ICombatFrame frame, in MitigationRequest request, long impact, ulong self)
+    {
+        if (request.Forecast is not { Lethal: true }
+            || !Ready(frame, Benison)
+            || HasStatus(frame, self, BenisonStatus, impact)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Benison.Key, 1_500, self)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Temperance.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Plenary.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(frame, Caress.Key, 1_500))
+            return null;
+        return new(Benison.Key, ActionTarget.Self);
     }
 
     private static ResolverResult? TryDetonateBell(ICombatFrame frame, HealerPartySnapshot party, bool incomingParty, long partyImpactMs)

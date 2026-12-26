@@ -16,12 +16,23 @@ internal sealed class MemApiData : IMemApiData
     //   ItemAction.Data[2] ∈ {15, 30} 是用药场景
     private const uint ConsumableActionType = 49;
     private const int FoodRowIndex = 1;
+    // Data[0] 为 48（进食）的还有葡萄、矿泉水等食材，因此食物另按“食品”分类筛选。
+    private const uint FoodStatusId = 48;
+    private const uint MealUiCategoryId = 46;
 
     private readonly IDataManager _dataManager;
     private readonly Dictionary<uint, bool> _omnidirectionalByBaseId = new(64);
     private readonly Dictionary<JobId, IReadOnlyList<JobActionInfo>> _jobActionsByJob = new();
     private readonly Dictionary<uint, ActionTargetInfo?> _actionTargetInfoCache = new();
+    private readonly Dictionary<uint, ActionGeometryInfo?> _actionGeometryCache = new();
+    private readonly Dictionary<uint, string?> _cfcNameCache = new();
+    private readonly Dictionary<uint, string?> _territoryDutyNameCache = new();
+    private readonly Dictionary<uint, byte?> _territoryExVersionCache = new();
+    private readonly Dictionary<byte, string?> _exVersionNameCache = new();
     private IReadOnlyList<PotionItemInfo>? _potionItems;
+    private IReadOnlyList<FoodItemInfo>? _foodItems;
+    private IReadOnlyList<StatusTextInfo>? _statusTexts;
+    private IReadOnlyList<DawnDutyInfo>? _dawnSupportedDuties;
     private HashSet<(uint BaseId, uint NameId)>? _huntMarks;
     private bool _huntMarksLoaded;
 
@@ -32,18 +43,28 @@ internal sealed class MemApiData : IMemApiData
 
     public string? GetActionName(uint actionId)
     {
-        if (!_dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>().TryGetRow(actionId, out var row))
+        if (_dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>() is not { } sheet
+            || !sheet.TryGetRow(actionId, out var row))
             return null;
         return row.Name.ToString();
     }
 
-    public JobId? GetBaseJob(JobId job) =>
-        _dataManager.GetExcelSheet<ClassJob>().TryGetRow((uint)job, out var row) && row.ClassJobParent.RowId != 0
-            ? (JobId)row.ClassJobParent.RowId : null;
+    public JobId? GetBaseJob(JobId job)
+    {
+        if (_dataManager.GetExcelSheet<ClassJob>() is not { } sheet
+            || !sheet.TryGetRow((uint)job, out var row))
+            return null;
+
+        var parent = row.ClassJobParent.RowId;
+        if (parent == 0)
+            return job;
+        return Enum.IsDefined((JobId)parent) ? (JobId)parent : job;
+    }
 
     public ActionDamageType? GetActionDamageType(uint actionId)
     {
-        if (!_dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>().TryGetRow(actionId, out var row))
+        if (_dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>() is not { } sheet
+            || !sheet.TryGetRow(actionId, out var row))
             return null;
         // AttackType 表中斩、突、打、射为物理，魔法单列。吐息、音波及无分类动作不推断。
         return row.AttackType.RowId switch
@@ -55,19 +76,42 @@ internal sealed class MemApiData : IMemApiData
     }
 
     public string? GetStatusName(uint statusId) =>
-        _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.Name.ToString() : null;
+        _dataManager.GetExcelSheet<Status>() is { } sheet && sheet.TryGetRow(statusId, out var row)
+            ? row.Name.ToString() : null;
 
     public byte? GetStatusCategory(uint statusId) =>
-        _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.StatusCategory : null;
+        _dataManager.GetExcelSheet<Status>() is { } sheet && sheet.TryGetRow(statusId, out var row)
+            ? row.StatusCategory : null;
 
     public bool? GetStatusCanDispel(uint statusId) =>
-        _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.CanDispel : null;
+        _dataManager.GetExcelSheet<Status>() is { } sheet && sheet.TryGetRow(statusId, out var row)
+            ? row.CanDispel : null;
+
+    // 状态说明只在这里读一次：目标选择器据此推断「未持有某状态则免伤」之类的通用限制。
+    public IReadOnlyList<StatusTextInfo> GetStatusTexts()
+    {
+        if (_statusTexts is not null)
+            return _statusTexts;
+        if (_dataManager.GameData?.GetExcelSheet<Status>() is not { } sheet)
+            return [];
+
+        var list = new List<StatusTextInfo>(sheet.Count);
+        foreach (var row in sheet)
+        {
+            var name = row.Name.ToString();
+            if (name.Length == 0)
+                continue;
+            list.Add(new StatusTextInfo(row.RowId, name, row.Description.ToString(), row.Icon));
+        }
+        _statusTexts = list;
+        return list;
+    }
 
     public bool? IsHuntMark(uint baseId, uint nameId)
     {
         if (!_huntMarksLoaded)
         {
-            // 直接走 Lumina 的可空入口，表缺失或列版本不匹配时仍能发布战斗帧。
+            // 直接走 Lumina 的可空入口，表缺失或列版本不匹配时仍能发布战斗帧（不固化失败结果）。
             if (_dataManager.GameData?.GetExcelSheet<NotoriousMonster>() is { } sheet)
             {
                 var marks = new HashSet<(uint, uint)>();
@@ -76,8 +120,8 @@ internal sealed class MemApiData : IMemApiData
                     if (row is { Rank: >= 1 and <= 3, BNpcBase.RowId: > 0, BNpcName.RowId: > 0 })
                         marks.Add((row.BNpcBase.RowId, row.BNpcName.RowId));
                 _huntMarks = marks;
+                _huntMarksLoaded = true;
             }
-            _huntMarksLoaded = true;
         }
         return _huntMarks?.Contains((baseId, nameId));
     }
@@ -95,12 +139,20 @@ internal sealed class MemApiData : IMemApiData
         return value;
     }
 
+    public string? GetBnpcName(uint bnpcNameId)
+    {
+        if (bnpcNameId == 0 || _dataManager.GameData?.GetExcelSheet<BNpcName>() is not { } sheet)
+            return null;
+        return sheet.TryGetRow(bnpcNameId, out var row) ? row.Singular.ToString() : null;
+    }
+
     public bool TryGetActionText(uint actionId, out string name, out string description, out string macro)
     {
         name = string.Empty;
         description = string.Empty;
         macro = string.Empty;
-        if (!_dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>().TryGetRow(actionId, out var row))
+        if (_dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>() is not { } sheet
+            || !sheet.TryGetRow(actionId, out var row))
             return false;
 
         name = row.Name.ToString();
@@ -115,7 +167,7 @@ internal sealed class MemApiData : IMemApiData
 
     public string? GetItemName(uint itemId)
     {
-        if (!_dataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var row))
+        if (_dataManager.GetExcelSheet<Item>() is not { } sheet || !sheet.TryGetRow(itemId, out var row))
             return null;
         return row.Name.ToString();
     }
@@ -127,8 +179,12 @@ internal sealed class MemApiData : IMemApiData
     private List<PotionItemInfo> CollectPotionItems()
     {
         var items = new List<PotionItemInfo>();
-        var foodSheet = _dataManager.GetExcelSheet<ItemFood>();
-        foreach (var item in _dataManager.GetExcelSheet<Item>())
+        if (_dataManager.GetExcelSheet<ItemFood>() is not { } foodSheet
+            || _dataManager.GetExcelSheet<Item>() is not { } itemSheet)
+        {
+            return items;
+        }
+        foreach (var item in itemSheet)
         {
             // FilterGroup 5/6 是消耗品分类，先用它挡掉绝大部分物品，避免逐条读 ItemAction。
             if (item.FilterGroup is not (5 or 6))
@@ -150,6 +206,34 @@ internal sealed class MemApiData : IMemApiData
         }
         // 品级降序：当前版本的药排在最前，过气版本沉底，用户一眼就能选到该用的那瓶。
         items.Sort((left, right) => right.ItemLevel.CompareTo(left.ItemLevel));
+        return items;
+    }
+
+    public IReadOnlyList<FoodItemInfo> GetFoodItems() => _foodItems ??= CollectFoodItems();
+
+    private List<FoodItemInfo> CollectFoodItems()
+    {
+        var items = new List<FoodItemInfo>();
+        if (_dataManager.GetExcelSheet<Item>() is not { } itemSheet)
+            return items;
+        foreach (var item in itemSheet)
+        {
+            if (item.ItemUICategory.RowId == MealUiCategoryId
+                && item.ItemAction.TryGetValue(out var itemAction)
+                && itemAction.Data[0] == FoodStatusId)
+            {
+                var name = item.Name.ToString();
+                if (name.Length == 0)
+                    continue;
+                items.Add(new FoodItemInfo(item.RowId, name, item.LevelItem.RowId));
+            }
+        }
+
+        items.Sort((left, right) =>
+        {
+            var cmp = right.ItemLevel.CompareTo(left.ItemLevel);
+            return cmp != 0 ? cmp : right.ItemId.CompareTo(left.ItemId);
+        });
         return items;
     }
 
@@ -223,6 +307,150 @@ internal sealed class MemApiData : IMemApiData
             : null;
         _actionTargetInfoCache[actionId] = info;
         return info;
+    }
+
+    public string? GetContentFinderConditionName(uint contentFinderConditionId)
+    {
+        if (contentFinderConditionId == 0)
+            return null;
+        if (_cfcNameCache.TryGetValue(contentFinderConditionId, out var cached))
+            return cached;
+
+        string? resolved = null;
+        if (_dataManager.GameData?.GetExcelSheet<ContentFinderCondition>() is { } sheet
+            && sheet.TryGetRow(contentFinderConditionId, out var row))
+        {
+            var text = row.Name.ToString();
+            if (!string.IsNullOrWhiteSpace(text))
+                resolved = text;
+        }
+
+        _cfcNameCache[contentFinderConditionId] = resolved;
+        return resolved;
+    }
+
+    public string? GetTerritoryDutyName(uint territoryId)
+    {
+        if (territoryId == 0)
+            return null;
+        if (_territoryDutyNameCache.TryGetValue(territoryId, out var cached))
+            return cached;
+
+        string? resolved = null;
+        if (_dataManager.GameData?.GetExcelSheet<TerritoryType>() is { } sheet
+            && sheet.TryGetRow(territoryId, out var row)
+            && row.ContentFinderCondition.RowId != 0)
+        {
+            resolved = GetContentFinderConditionName(row.ContentFinderCondition.RowId);
+        }
+
+        _territoryDutyNameCache[territoryId] = resolved;
+        return resolved;
+    }
+
+    public byte? GetTerritoryExVersion(uint territoryId)
+    {
+        if (territoryId == 0)
+            return null;
+        if (_territoryExVersionCache.TryGetValue(territoryId, out var cached))
+            return cached;
+        if (_dataManager.GameData?.GetExcelSheet<TerritoryType>() is not { } sheet)
+            return null;
+
+        byte? resolved = null;
+        if (sheet.TryGetRow(territoryId, out var row) && row.ExVersion.RowId <= byte.MaxValue)
+            resolved = (byte)row.ExVersion.RowId;
+
+        _territoryExVersionCache[territoryId] = resolved;
+        return resolved;
+    }
+
+    public string? GetExVersionName(byte exVersion)
+    {
+        if (_exVersionNameCache.TryGetValue(exVersion, out var cached))
+            return cached;
+        if (_dataManager.GameData?.GetExcelSheet<ExVersion>() is not { } sheet)
+            return null;
+
+        string? resolved = null;
+        if (sheet.TryGetRow(exVersion, out var row))
+        {
+            var text = row.Name.ToString();
+            if (!string.IsNullOrWhiteSpace(text))
+                resolved = text;
+        }
+
+        _exVersionNameCache[exVersion] = resolved;
+        return resolved;
+    }
+
+    public IReadOnlyList<DawnDutyInfo> GetDawnSupportedDuties() =>
+        _dawnSupportedDuties ??= CollectDawnSupportedDuties();
+
+    private List<DawnDutyInfo> CollectDawnSupportedDuties()
+    {
+        var list = new List<DawnDutyInfo>();
+        if (_dataManager.GameData?.GetExcelSheet<DawnContent>() is not { } dawnSheet
+            || _dataManager.GameData?.GetExcelSheet<ContentFinderCondition>() is not { } cfcSheet)
+        {
+            return list;
+        }
+
+        var seenCfc = new HashSet<uint>();
+        foreach (var row in dawnSheet)
+        {
+            var cfcId = row.Content.RowId;
+            if (cfcId == 0 || !seenCfc.Add(cfcId))
+                continue;
+            if (!cfcSheet.TryGetRow(cfcId, out var cfc))
+                continue;
+
+            var name = cfc.Name.ToString();
+            if (string.IsNullOrWhiteSpace(name))
+                continue;
+
+            var territoryId = cfc.TerritoryType.RowId;
+            if (territoryId == 0)
+                continue;
+
+            list.Add(new DawnDutyInfo(cfcId, territoryId, name, cfc.ClassJobLevelRequired));
+        }
+
+        list.Sort(static (left, right) =>
+        {
+            var lvl = left.MinLevel.CompareTo(right.MinLevel);
+            return lvl != 0 ? lvl : left.ContentFinderConditionId.CompareTo(right.ContentFinderConditionId);
+        });
+        return list;
+    }
+
+    public bool TryGetActionGeometry(uint actionId, out ActionGeometryInfo info)
+    {
+        if (actionId == 0)
+        {
+            info = default;
+            return false;
+        }
+
+        if (_actionGeometryCache.TryGetValue(actionId, out var cached))
+        {
+            info = cached ?? default;
+            return cached.HasValue;
+        }
+
+        ActionGeometryInfo? resolved = _dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>() is { } sheet
+            && sheet.TryGetRow(actionId, out var row)
+            ? new ActionGeometryInfo(
+                CastType: row.CastType,
+                EffectRange: row.EffectRange,
+                XAxisModifier: row.XAxisModifier,
+                Range: row.Range,
+                TargetArea: row.TargetArea,
+                OmenId: (ushort)row.Omen.RowId)
+            : null;
+        _actionGeometryCache[actionId] = resolved;
+        info = resolved ?? default;
+        return resolved.HasValue;
     }
 
     private static ActionTargetInfo CreateTargetInfo(in global::Lumina.Excel.Sheets.Action row) => new(

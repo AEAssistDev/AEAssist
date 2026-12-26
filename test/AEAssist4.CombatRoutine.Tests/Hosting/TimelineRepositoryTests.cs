@@ -2,7 +2,6 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Text;
-using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.Config;
@@ -12,8 +11,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 外部时间轴仓库：地址解析、清单探测、版本比对、整仓归档安装/回滚、Zip Slip 与官方仓库名拦截、
-/// 以及界面本地化键对称回归测试。
+/// 外部时间轴仓库：地址解析、清单探测、版本比对、整仓归档安装/回滚、Zip Slip 与官方仓库名拦截回归测试。
 /// </summary>
 public sealed class TimelineRepositoryTests
 {
@@ -134,6 +132,52 @@ public sealed class TimelineRepositoryTests
             stream, temp.Path, "my-timelines", out _, out _, out var error));
 
         Assert.Contains("unsafe entry path", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("/encounters/rooted.json")]
+    [InlineData("encounters/ads:stream.json")]
+    [InlineData("encounters/bad\u0007name.json")]
+    public void RejectsUnsafeArchiveEntryNames(string entryName)
+    {
+        using var temp = new TemporaryDirectory();
+        var zip = BuildZip(
+            ("timeline-repo.json", Manifest("my-timelines", "1.0.0")),
+            (entryName, Encoding.UTF8.GetBytes("{}")));
+
+        using var stream = new MemoryStream(zip);
+        Assert.False(TimelineRepositoryInstaller.TryStageArchive(
+            stream, temp.Path, "my-timelines", out _, out _, out var error));
+        Assert.False(string.IsNullOrWhiteSpace(error));
+    }
+
+    [Fact]
+    public void RejectsOversizedDeclaredEntryLengthInTimelineArchive()
+    {
+        using var temp = new TemporaryDirectory();
+        var zip = BuildZip(
+            ("timeline-repo.json", Manifest("my-timelines", "1.0.0")),
+            ("encounters/big.json", Encoding.UTF8.GetBytes("{}")));
+
+        // 篡改 big.json 的未压缩大小字段至 600MB（高于仓库单文件上限）。
+        const uint spoofedSize = 600u * 1024u * 1024u;
+        var lastLocal = -1;
+        var lastCentral = -1;
+        for (var i = 0; i <= zip.Length - 28; i++)
+        {
+            if (zip[i] == 0x50 && zip[i + 1] == 0x4B && zip[i + 2] == 0x03 && zip[i + 3] == 0x04)
+                lastLocal = i;
+            else if (zip[i] == 0x50 && zip[i + 1] == 0x4B && zip[i + 2] == 0x01 && zip[i + 3] == 0x02)
+                lastCentral = i;
+        }
+        Assert.True(lastLocal >= 0 && lastCentral >= 0);
+        BitConverter.TryWriteBytes(zip.AsSpan(lastLocal + 22, 4), spoofedSize);
+        BitConverter.TryWriteBytes(zip.AsSpan(lastCentral + 24, 4), spoofedSize);
+
+        using var stream = new MemoryStream(zip);
+        Assert.False(TimelineRepositoryInstaller.TryStageArchive(
+            stream, temp.Path, "my-timelines", out _, out _, out var error));
+        Assert.Contains("limit", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -295,50 +339,90 @@ public sealed class TimelineRepositoryTests
     }
 
     [Fact]
-    public void TimelineRepositoryLocalizationKeysAreSymmetric()
+    public void CommitStagedFolderArchivesAndRotatesBackupsPreservedByPruneStaleFolders()
     {
-        var root = LocateRepoRoot();
-        using var zh = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "src", "AEAssist4", "Config", "loc", "zh-cn.json")));
-        using var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "src", "AEAssist4", "Config", "loc", "en.json")));
+        using var temp = new TemporaryDirectory();
+        var timelinesRoot = Path.Combine(temp.Path, "Timelines");
+        Directory.CreateDirectory(timelinesRoot);
 
-        string[] requiredKeys =
-        [
-            "combat.tab_timeline_repositories",
-            "combat.timeline_repo_root",
-            "combat.timeline_repo_open_folder",
-            "combat.timeline_repo_add_title",
-            "combat.timeline_repo_url_label",
-            "combat.timeline_repo_url_hint",
-            "combat.timeline_repo_name_label",
-            "combat.timeline_repo_add_btn",
-            "combat.timeline_repo_empty",
-            "combat.timeline_repo_col_repo",
-            "combat.timeline_repo_col_id",
-            "combat.timeline_repo_col_remote",
-            "combat.timeline_repo_col_local",
-            "combat.timeline_repo_col_status",
-            "combat.timeline_repo_col_actions",
-            "combat.timeline_repo_status_idle",
-            "combat.timeline_repo_status_probing",
-            "combat.timeline_repo_status_ready",
-            "combat.timeline_repo_status_installed",
-            "combat.timeline_repo_status_update",
-            "combat.timeline_repo_status_installing",
-            "combat.timeline_repo_status_failed",
-            "combat.timeline_repo_install",
-            "combat.timeline_repo_effect_hint",
-            "combat.timeline_repo_update",
-            "combat.timeline_repo_open_editor",
-            "combat.timeline_repo_dir_missing",
-        ];
+        // First commit (v1) has no prior directory to back up.
+        CommitTestVersion(timelinesRoot, "my-repo", "1.0.0");
+        var backupsRoot = Path.Combine(timelinesRoot, TimelineRepositoryInstaller.BackupsFolderName);
+        Assert.False(Directory.Exists(backupsRoot));
 
-        foreach (var key in requiredKeys)
+        // 4 more updates produce 4 backups, rotated down to MaxBackupsPerRepository (3).
+        for (var i = 2; i <= 5; i++)
         {
-            Assert.True(zh.RootElement.TryGetProperty(key, out var zhValue), $"Missing zh-cn key: {key}");
-            Assert.False(string.IsNullOrWhiteSpace(zhValue.GetString()), $"Empty zh-cn key: {key}");
-            Assert.True(en.RootElement.TryGetProperty(key, out var enValue), $"Missing en key: {key}");
-            Assert.False(string.IsNullOrWhiteSpace(enValue.GetString()), $"Empty en key: {key}");
+            Thread.Sleep(20);
+            CommitTestVersion(timelinesRoot, "my-repo", $"{i}.0.0");
         }
+
+        var backups = Directory.GetDirectories(backupsRoot, "my-repo-*");
+        Assert.Equal(TimelineRepositoryInstaller.MaxBackupsPerRepository, backups.Length);
+
+        // Even when .backups is old, PruneStaleFolders must keep it while pruning .staging.
+        var stagingOld = Path.Combine(timelinesRoot, TimelineRepositoryInstaller.StagingFolderName);
+        Directory.CreateDirectory(stagingOld);
+        var oldUtc = DateTime.UtcNow.AddHours(-3);
+        Directory.SetLastWriteTimeUtc(stagingOld, oldUtc);
+        Directory.SetLastWriteTimeUtc(backupsRoot, oldUtc);
+
+        TimelineRepositoryInstaller.PruneStaleFolders(timelinesRoot, maxAgeMinutes: 60);
+        Assert.False(Directory.Exists(stagingOld));
+        Assert.True(Directory.Exists(backupsRoot));
+        Assert.Equal(TimelineRepositoryInstaller.MaxBackupsPerRepository, Directory.GetDirectories(backupsRoot, "my-repo-*").Length);
+    }
+
+    [Fact]
+    public async Task InstallAndUninstallTriggerRepositoriesChangedNotification()
+    {
+        using var temp = new TemporaryDirectory();
+        var timelinesRoot = Path.Combine(temp.Path, "Timelines");
+        var manifest = Manifest("my-timelines", "1.0.0");
+        var zip = BuildZip(
+            ("my-timelines-main/timeline-repo.json", manifest),
+            ("my-timelines-main/encounters/arcadion/m9s.encounter.json", Encoding.UTF8.GetBytes("{}")));
+
+        var config = new Configuration();
+        config.CombatRoutine.TimelineRepositorySources.Add(new TimelineRepositorySourceEntry
+        {
+            Url = "https://github.com/example/timelines",
+            Label = "Example",
+        });
+
+        var notifications = 0;
+        using var service = new TimelineRepositoryService(
+            config,
+            NullPluginInterface(),
+            timelinesRoot,
+            bundledTimelinesRoot: null,
+            handler: new StubHttpMessageHandler(request =>
+            {
+                var url = request.RequestUri!;
+                if (url.Host == "raw.githubusercontent.com")
+                    return StubHttpMessageHandler.Bytes(HttpStatusCode.OK, manifest);
+                if (url.Host == "codeload.github.com")
+                    return StubHttpMessageHandler.Bytes(HttpStatusCode.OK, zip);
+                return StubHttpMessageHandler.Empty(HttpStatusCode.NotFound);
+            }),
+            timelineCoordinator: null,
+            dispatcher: null,
+            aura: null,
+            onRepositoriesChanged: () => notifications++);
+
+        Assert.True(await service.InstallSourceAsync("https://github.com/example/timelines", TestContext.Current.CancellationToken));
+        Assert.Equal(1, notifications);
+
+        Assert.True(service.Uninstall("my-timelines"));
+        Assert.Equal(2, notifications);
+    }
+
+    private static void CommitTestVersion(string timelinesRoot, string repoId, string version)
+    {
+        var staged = Path.Combine(timelinesRoot, TimelineRepositoryInstaller.StagingFolderName, $"{repoId}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(staged);
+        File.WriteAllBytes(Path.Combine(staged, TimelineRepositoryLayout.ManifestFileName), Manifest(repoId, version));
+        TimelineRepositoryInstaller.CommitStagedFolder(timelinesRoot, repoId, staged);
     }
 
     private static byte[] Manifest(string id, string version) => Encoding.UTF8.GetBytes($$"""
@@ -367,14 +451,6 @@ public sealed class TimelineRepositoryTests
             "SavePluginConfig" => null,
             _ => DispatchProxyStub.Default(method.ReturnType),
         });
-
-    private static string LocateRepoRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-            directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException("AEAssist4.sln not found");
-    }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {

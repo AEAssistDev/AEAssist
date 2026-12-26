@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -26,6 +26,22 @@ public sealed class TimelineScriptHost : IDisposable
     /// <summary>触发性能熔断的连续超时帧数上限。</summary>
     public const int MaxConsecutiveSlowFrames = 5;
 
+    /// <summary>受控原生界面提示的最小节流间隔（毫秒）。</summary>
+    public const long NotifyCooldownMs = 2_000;
+
+    /// <summary>受控目标请求允许的最大 TTL 上限（毫秒）。</summary>
+    public const long MaxRequestedTargetTtlMs = 10_000;
+
+    /// <summary>炮台引导通道请求允许的最大 TTL 上限（毫秒）。</summary>
+    public const long MaxGuidanceTtlMs = 60_000;
+
+    /// <summary>HoldBurst 允许的最大持续时间上限（毫秒）。</summary>
+    public const long MaxHoldBurstDurationMs = 300_000;
+
+    /// <summary>SetTargetSwitchPolicy 允许的最大索敌距离上限（米）。</summary>
+    public const float MaxTargetSwitchRangeYalms = 100f;
+
+    private const int MaxCommandArgPoolRetained = 128;
     private const double LogMaxTokens = 5.0;
     private const double LogRefillPerMs = 1.0 / 1000.0;
 
@@ -40,6 +56,8 @@ public sealed class TimelineScriptHost : IDisposable
     private readonly IReadOnlySet<string> _hotkeyKeys;
     private readonly Action<string> _logInfo;
     private readonly Action<string> _logWarning;
+    private readonly Action<string, TimelineNotifyKind>? _notifySink;
+    private ITimelineBlackboardRead? _blackboard;
 
     private readonly Dictionary<string, int> _flagIndexByName;
     private readonly string[] _flagNames;
@@ -50,6 +68,9 @@ public sealed class TimelineScriptHost : IDisposable
     private readonly string[] _intNames;
     private readonly long[] _intDefaults;
     private readonly long[] _intValues;
+
+    private readonly Dictionary<string, TimelineDeclaredOption> _optionDefs;
+    private readonly Dictionary<string, string> _optionValues;
 
     private readonly Dictionary<string, TimelineValue> _variablesMirror;
 
@@ -62,6 +83,40 @@ public sealed class TimelineScriptHost : IDisposable
     private bool? _pendingBurstHold;
     private long _pendingBurstMaxDurationMs;
     private bool _pendingBurstPhaseBound;
+    private bool? _pendingAutoTargetSuspend;
+    private bool _pendingAutoTargetSuspendPhaseBound;
+    private TimelineTargetPriority? _pendingTargetPriority;
+    private bool _pendingTargetPriorityPhaseBound;
+    private ulong _pendingRequestedTargetId;
+    private long _pendingRequestedTargetTtlMs;
+    private bool _pendingTurretPrePosSet;
+    private bool _pendingTurretPrePosClear;
+    private float _pendingTurretPrePosX;
+    private float _pendingTurretPrePosZ;
+    private float _pendingTurretPrePosTolerance;
+    private float _pendingTurretPrePosMaxDetour;
+    private long _pendingTurretPrePosTtlMs;
+    private bool _pendingTurretPrePosPhaseBound;
+    private TimelineTurretHoldMode? _pendingTurretHoldMode;
+    private long _pendingTurretHoldTtlMs;
+    private bool _pendingTurretHoldPhaseBound;
+    private PartyPositionMask? _pendingAmPreferredMask;
+    private bool _pendingAmPreferClosest;
+    private long _pendingAmPreferredTtlMs;
+    private bool _pendingAmPreferredPhaseBound;
+    private TimelineTargetSwitchPolicy? _pendingTargetSwitchPolicy;
+    private float _pendingTargetSwitchMaxRangeYalms;
+    private bool _pendingTargetSwitchPhaseBound;
+    private bool _hasPendingMobilityLease;
+    private MobilityLease _pendingMobilityLease;
+    private bool _pendingMobilityLeasePhaseBound;
+    private readonly TimelineTrueNorthReservation[] _pendingTrueNorthReservations = new TimelineTrueNorthReservation[TimelinePositionalGuidanceSnapshot.MaxReservations];
+    private int _pendingTrueNorthReservationCount;
+    private readonly TimelinePositionalLockWindow[] _pendingPositionalLockWindows = new TimelinePositionalLockWindow[TimelinePositionalGuidanceSnapshot.MaxLockWindows];
+    private int _pendingPositionalLockWindowCount;
+    private TimelineTrueNorthPolicy? _pendingTrueNorthPolicy;
+    private long _pendingTrueNorthPolicyTtlMs;
+    private bool _pendingTrueNorthPolicyPhaseBound;
 
     private TimelinePhaseState _currentPhaseState;
     private ITimelineFactSource? _currentFacts;
@@ -74,12 +129,14 @@ public sealed class TimelineScriptHost : IDisposable
     private long _lastInfoLogRefillMs = long.MinValue;
     private double _warnLogTokens = LogMaxTokens;
     private long _lastWarnLogRefillMs = long.MinValue;
+    private long _lastNotifyAtMs = long.MinValue;
 
     private long _syncedRunGeneration = -1;
     private int _consecutiveExceptions;
     private int _consecutiveSlowFrames;
     private long _currentFrameTicks;
     private bool _inFrame;
+    private bool _hadExceptionThisFrame;
     private bool _tripped;
     private string? _tripReason;
     private bool _disposed;
@@ -94,7 +151,10 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null,
+        IReadOnlyDictionary<string, string>? optionOverrides = null,
+        Action<string, TimelineNotifyKind>? notifySink = null,
+        ITimelineBlackboardRead? blackboard = null)
         : this(
             compiled ?? throw new ArgumentNullException(nameof(compiled)),
             [],
@@ -105,7 +165,10 @@ public sealed class TimelineScriptHost : IDisposable
             hotkeyKeys,
             logInfo,
             logWarning,
-            commandSpecs)
+            commandSpecs,
+            optionOverrides,
+            notifySink,
+            blackboard)
     {
     }
 
@@ -118,7 +181,10 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null,
+        IReadOnlyDictionary<string, string>? optionOverrides = null,
+        Action<string, TimelineNotifyKind>? notifySink = null,
+        ITimelineBlackboardRead? blackboard = null)
         : this(
             null,
             [],
@@ -129,7 +195,10 @@ public sealed class TimelineScriptHost : IDisposable
             hotkeyKeys,
             logInfo,
             logWarning,
-            commandSpecs)
+            commandSpecs,
+            optionOverrides,
+            notifySink,
+            blackboard)
     {
     }
 
@@ -143,7 +212,10 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo,
         Action<string>? logWarning,
-        IReadOnlyDictionary<string, CommandSpec>? commandSpecs)
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs,
+        IReadOnlyDictionary<string, string>? optionOverrides = null,
+        Action<string, TimelineNotifyKind>? notifySink = null,
+        ITimelineBlackboardRead? blackboard = null)
     {
         _compiled = compiled;
         _directScripts = directScripts;
@@ -155,6 +227,8 @@ public sealed class TimelineScriptHost : IDisposable
         _hotkeyKeys = hotkeyKeys ?? throw new ArgumentNullException(nameof(hotkeyKeys));
         _logInfo = logInfo ?? CoreLogger.Info;
         _logWarning = logWarning ?? CoreLogger.Warning;
+        _notifySink = notifySink;
+        _blackboard = blackboard;
         _context = new JobContext(this);
 
         var flagCount = jobPlan?.Flags.Count ?? 0;
@@ -168,6 +242,10 @@ public sealed class TimelineScriptHost : IDisposable
         _intNames = intCount > 0 ? new string[intCount] : [];
         _intDefaults = intCount > 0 ? new long[intCount] : [];
         _intValues = intCount > 0 ? new long[intCount] : [];
+
+        var optionCount = jobPlan?.Options.Count ?? 0;
+        _optionDefs = new Dictionary<string, TimelineDeclaredOption>(optionCount, StringComparer.Ordinal);
+        _optionValues = new Dictionary<string, string>(optionCount, StringComparer.Ordinal);
 
         _variablesMirror = new Dictionary<string, TimelineValue>(flagCount + intCount, StringComparer.Ordinal);
 
@@ -192,6 +270,20 @@ public sealed class TimelineScriptHost : IDisposable
                 _intValues[i] = intState.DefaultValue;
                 _variablesMirror[intState.Name] = TimelineValue.FromInt64(intState.DefaultValue);
             }
+
+            for (var i = 0; i < optionCount; i++)
+            {
+                var option = jobPlan.Options[i];
+                _optionDefs[option.Key] = option;
+                var resolved = option.DefaultValue;
+                if (optionOverrides is not null
+                    && optionOverrides.TryGetValue(option.Key, out var persisted)
+                    && IsAllowedOptionValue(option.AllowedValues, persisted))
+                {
+                    resolved = persisted;
+                }
+                _optionValues[option.Key] = resolved;
+            }
         }
     }
 
@@ -204,18 +296,19 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null,
+        ITimelineBlackboardRead? blackboard = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         var warn = logWarning ?? CoreLogger.Warning;
         try
         {
             var script = factory();
-            return new TimelineScriptHost(null, [script], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
+            return new TimelineScriptHost(null, [script], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs, blackboard: blackboard);
         }
         catch (Exception ex)
         {
-            var host = new TimelineScriptHost(null, [], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
+            var host = new TimelineScriptHost(null, [], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs, blackboard: blackboard);
             if (CombatLog.IsActive)
             {
                 CombatLog.Error(
@@ -243,9 +336,10 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
         Action<string>? logWarning = null,
-        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null,
+        ITimelineBlackboardRead? blackboard = null)
     {
-        var host = new TimelineScriptHost(null, [], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, logWarning, commandSpecs);
+        var host = new TimelineScriptHost(null, [], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, logWarning, commandSpecs, blackboard: blackboard);
         host.Trip(reason, strikes: 1, elapsedMs: 0.0, exceptionType: null, msg: reason);
         return host;
     }
@@ -261,6 +355,12 @@ public sealed class TimelineScriptHost : IDisposable
 
     /// <summary>当前 run 标志与整数状态的只读镜像（供诊断与测试读取）。</summary>
     public IReadOnlyDictionary<string, TimelineValue> Variables => _variablesMirror;
+
+    /// <summary>当前绑定的时间轴单局跨阶段黑板只读视图（直接读取解释器绑定实例，无全局静态回退）。</summary>
+    public ITimelineBlackboardRead? Blackboard => _blackboard;
+
+    /// <summary>显式绑定或解绑时间轴单局跨阶段黑板只读视图。</summary>
+    public void AttachBlackboard(ITimelineBlackboardRead? blackboard) => _blackboard = blackboard;
 
     /// <summary>当前缓冲待执行的设置变更列表。</summary>
     public IReadOnlyList<string> PendingMutations => _pendingMutations;
@@ -282,6 +382,134 @@ public sealed class TimelineScriptHost : IDisposable
 
     /// <summary>当前缓冲爆发暂缓是否绑定阶段边界。</summary>
     public bool PendingBurstPhaseBound => _pendingBurstPhaseBound;
+
+    /// <summary>当前缓冲待更新的自动选敌暂缓状态（null 表示本帧未请求更改）。</summary>
+    public bool? PendingAutoTargetSuspend => _pendingAutoTargetSuspend;
+
+    /// <summary>当前缓冲自动选敌暂缓是否绑定阶段边界。</summary>
+    public bool PendingAutoTargetSuspendPhaseBound => _pendingAutoTargetSuspendPhaseBound;
+
+    /// <summary>当前缓冲待更新的选敌优先级覆写（null 表示本帧未请求更改）。</summary>
+    public TimelineTargetPriority? PendingTargetPriority => _pendingTargetPriority;
+
+    /// <summary>当前缓冲选敌优先级覆写是否绑定阶段边界。</summary>
+    public bool PendingTargetPriorityPhaseBound => _pendingTargetPriorityPhaseBound;
+
+    /// <summary>当前缓冲待请求的独占目标 ObjectId（0 表示本帧未请求）。</summary>
+    public ulong PendingRequestedTargetId => _pendingRequestedTargetId;
+
+    /// <summary>当前缓冲独占目标请求的 TTL（毫秒）。</summary>
+    public long PendingRequestedTargetTtlMs => _pendingRequestedTargetTtlMs;
+
+    /// <summary>本帧是否缓冲了炮台预站位锚点写入请求。</summary>
+    public bool PendingTurretPrePosSet => _pendingTurretPrePosSet;
+
+    /// <summary>本帧是否缓冲了炮台预站位锚点清除请求。</summary>
+    public bool PendingTurretPrePosClear => _pendingTurretPrePosClear;
+
+    /// <summary>当前缓冲炮台预站位锚点 X 坐标（雅尔姆）。</summary>
+    public float PendingTurretPrePosX => _pendingTurretPrePosX;
+
+    /// <summary>当前缓冲炮台预站位锚点 Z 坐标（雅尔姆）。</summary>
+    public float PendingTurretPrePosZ => _pendingTurretPrePosZ;
+
+    /// <summary>当前缓冲炮台预站位锚点容差半径（雅尔姆）。</summary>
+    public float PendingTurretPrePosTolerance => _pendingTurretPrePosTolerance;
+
+    /// <summary>当前缓冲炮台预站位锚点最大绕行距离（雅尔姆）。</summary>
+    public float PendingTurretPrePosMaxDetour => _pendingTurretPrePosMaxDetour;
+
+    /// <summary>当前缓冲炮台预站位锚点的 TTL（毫秒）。</summary>
+    public long PendingTurretPrePosTtlMs => _pendingTurretPrePosTtlMs;
+
+    /// <summary>当前缓冲炮台预站位锚点是否绑定阶段边界。</summary>
+    public bool PendingTurretPrePosPhaseBound => _pendingTurretPrePosPhaseBound;
+
+    /// <summary>当前缓冲待更新的炮台站桩/微调移动软策略（null 表示本帧未请求）。</summary>
+    public TimelineTurretHoldMode? PendingTurretHoldMode => _pendingTurretHoldMode;
+
+    /// <summary>当前缓冲炮台站桩软策略的 TTL（毫秒）。</summary>
+    public long PendingTurretHoldTtlMs => _pendingTurretHoldTtlMs;
+
+    /// <summary>当前缓冲炮台站桩软策略是否绑定阶段边界。</summary>
+    public bool PendingTurretHoldPhaseBound => _pendingTurretHoldPhaseBound;
+
+    /// <summary>当前缓冲待更新的以太步推荐队友偏好掩码（null 表示本帧未请求）。</summary>
+    public PartyPositionMask? PendingAmPreferredMask => _pendingAmPreferredMask;
+
+    /// <summary>当前缓冲以太步推荐队友偏好是否优先选择掩码内最近队友。</summary>
+    public bool PendingAmPreferClosest => _pendingAmPreferClosest;
+
+    /// <summary>当前缓冲以太步推荐队友偏好的 TTL（毫秒）。</summary>
+    public long PendingAmPreferredTtlMs => _pendingAmPreferredTtlMs;
+
+    /// <summary>当前缓冲以太步推荐队友偏好是否绑定阶段边界。</summary>
+    public bool PendingAmPreferredPhaseBound => _pendingAmPreferredPhaseBound;
+
+    /// <summary>当前缓冲待更新的自动选敌切换时机策略（null 表示本帧未请求）。</summary>
+    public TimelineTargetSwitchPolicy? PendingTargetSwitchPolicy => _pendingTargetSwitchPolicy;
+
+    /// <summary>当前缓冲自动选敌切换策略的最大射程限制（雅尔姆；0 表示默认射程）。</summary>
+    public float PendingTargetSwitchMaxRangeYalms => _pendingTargetSwitchMaxRangeYalms;
+
+    /// <summary>当前缓冲自动选敌切换策略是否绑定阶段边界。</summary>
+    public bool PendingTargetSwitchPhaseBound => _pendingTargetSwitchPhaseBound;
+
+    /// <summary>本帧是否缓冲了待下发的位移租约。</summary>
+    public bool HasPendingMobilityLease => _hasPendingMobilityLease;
+
+    /// <summary>本帧缓冲的位移租约快照。</summary>
+    public MobilityLease PendingMobilityLease => _pendingMobilityLease;
+
+    /// <summary>本帧缓冲的位移租约是否绑定阶段边界。</summary>
+    public bool PendingMobilityLeasePhaseBound => _pendingMobilityLeasePhaseBound;
+
+    /// <summary>本帧缓冲的真北充能保留约束切片（零堆分配）。</summary>
+    public ReadOnlySpan<TimelineTrueNorthReservation> PendingTrueNorthReservations =>
+        _pendingTrueNorthReservations.AsSpan(0, _pendingTrueNorthReservationCount);
+
+    /// <summary>本帧缓冲的近战身位锁定窗口切片（零堆分配）。</summary>
+    public ReadOnlySpan<TimelinePositionalLockWindow> PendingPositionalLockWindows =>
+        _pendingPositionalLockWindows.AsSpan(0, _pendingPositionalLockWindowCount);
+
+    /// <summary>本帧缓冲的真北调度软策略覆写（null 表示本帧未请求）。</summary>
+    public TimelineTrueNorthPolicy? PendingTrueNorthPolicy => _pendingTrueNorthPolicy;
+
+    /// <summary>本帧缓冲的真北调度软策略 TTL（毫秒）。</summary>
+    public long PendingTrueNorthPolicyTtlMs => _pendingTrueNorthPolicyTtlMs;
+
+    /// <summary>本帧缓冲的真北调度软策略是否绑定阶段边界。</summary>
+    public bool PendingTrueNorthPolicyPhaseBound => _pendingTrueNorthPolicyPhaseBound;
+
+    /// <summary>更新指定已声明策略选项的运行时取值（校验在允许值列表内）。</summary>
+    public bool SetOptionValue(string key, string value)
+    {
+        if (string.IsNullOrEmpty(key)
+            || !_optionDefs.TryGetValue(key, out var def)
+            || !IsAllowedOptionValue(def.AllowedValues, value))
+        {
+            return false;
+        }
+
+        _optionValues[key] = value;
+        return true;
+    }
+
+    /// <summary>读取指定策略选项当前生效值（未声明返回空字符串）。</summary>
+    public string GetOptionValue(string key)
+        => !string.IsNullOrEmpty(key) && _optionValues.TryGetValue(key, out var val) ? val : string.Empty;
+
+    private static bool IsAllowedOptionValue(IReadOnlyList<string> allowedValues, string? candidate)
+    {
+        if (string.IsNullOrEmpty(candidate))
+            return false;
+        for (var i = 0; i < allowedValues.Count; i++)
+        {
+            if (string.Equals(allowedValues[i], candidate, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>当前帧上下文实例（仅供受控回调与单元测试只读/写入）。</summary>
     internal ITimelineJobContext Context => _context;
@@ -318,6 +546,7 @@ public sealed class TimelineScriptHost : IDisposable
         }
 
         _currentPartyPosition = PartyPosition.None;
+        _lastNotifyAtMs = long.MinValue;
         ClearBufferedOutputs();
     }
 
@@ -335,6 +564,7 @@ public sealed class TimelineScriptHost : IDisposable
         _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
         _currentPartyPosition = frame.Player.PartyPosition;
         _currentFrameTicks = 0;
+        _hadExceptionThisFrame = false;
         _inFrame = true;
     }
 
@@ -345,6 +575,9 @@ public sealed class TimelineScriptHost : IDisposable
             return;
         _inFrame = false;
         _externalVariablesMirror = null;
+        if (!_hadExceptionThisFrame)
+            _consecutiveExceptions = 0;
+        _hadExceptionThisFrame = false;
         EvaluateFrameDuration(_currentFrameTicks);
     }
 
@@ -367,10 +600,13 @@ public sealed class TimelineScriptHost : IDisposable
         try
         {
             callback(in frame, _context);
-            _consecutiveExceptions = 0;
+            if (standaloneFrame)
+                _consecutiveExceptions = 0;
         }
         catch (Exception ex)
         {
+            if (!standaloneFrame)
+                _hadExceptionThisFrame = true;
             var elapsedMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
             HandleCallbackException(callback.Method.DeclaringType?.Name ?? "<script>", callback.Method.Name, ex, elapsedMs);
         }
@@ -401,11 +637,14 @@ public sealed class TimelineScriptHost : IDisposable
         try
         {
             var done = callback(in frame, _context);
-            _consecutiveExceptions = 0;
+            if (standaloneFrame)
+                _consecutiveExceptions = 0;
             return done;
         }
         catch (Exception ex)
         {
+            if (!standaloneFrame)
+                _hadExceptionThisFrame = true;
             var elapsedMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
             HandleCallbackException(callback.Method.DeclaringType?.Name ?? "<script>", callback.Method.Name, ex, elapsedMs);
             return false;
@@ -447,10 +686,48 @@ public sealed class TimelineScriptHost : IDisposable
         for (var i = 0; i < _commandArgPoolUsed; i++)
             _commandArgPool[i].Clear();
         _commandArgPoolUsed = 0;
+        if (_commandArgPool.Count > MaxCommandArgPoolRetained)
+            _commandArgPool.RemoveRange(MaxCommandArgPoolRetained, _commandArgPool.Count - MaxCommandArgPoolRetained);
         _pendingHotkeys.Clear();
         _pendingBurstHold = null;
         _pendingBurstMaxDurationMs = 0;
         _pendingBurstPhaseBound = false;
+        _pendingAutoTargetSuspend = null;
+        _pendingAutoTargetSuspendPhaseBound = false;
+        _pendingTargetPriority = null;
+        _pendingTargetPriorityPhaseBound = false;
+        _pendingRequestedTargetId = 0;
+        _pendingRequestedTargetTtlMs = 0;
+        _pendingTurretPrePosSet = false;
+        _pendingTurretPrePosClear = false;
+        _pendingTurretPrePosX = 0f;
+        _pendingTurretPrePosZ = 0f;
+        _pendingTurretPrePosTolerance = 0f;
+        _pendingTurretPrePosMaxDetour = 0f;
+        _pendingTurretPrePosTtlMs = 0;
+        _pendingTurretPrePosPhaseBound = false;
+        _pendingTurretHoldMode = null;
+        _pendingTurretHoldTtlMs = 0;
+        _pendingTurretHoldPhaseBound = false;
+        _pendingAmPreferredMask = null;
+        _pendingAmPreferClosest = false;
+        _pendingAmPreferredTtlMs = 0;
+        _pendingAmPreferredPhaseBound = false;
+        _pendingTargetSwitchPolicy = null;
+        _pendingTargetSwitchMaxRangeYalms = 0f;
+        _pendingTargetSwitchPhaseBound = false;
+        _hasPendingMobilityLease = false;
+        _pendingMobilityLease = default;
+        _pendingMobilityLeasePhaseBound = false;
+        if (_pendingTrueNorthReservationCount > 0)
+            Array.Clear(_pendingTrueNorthReservations, 0, _pendingTrueNorthReservationCount);
+        _pendingTrueNorthReservationCount = 0;
+        if (_pendingPositionalLockWindowCount > 0)
+            Array.Clear(_pendingPositionalLockWindows, 0, _pendingPositionalLockWindowCount);
+        _pendingPositionalLockWindowCount = 0;
+        _pendingTrueNorthPolicy = null;
+        _pendingTrueNorthPolicyTtlMs = 0;
+        _pendingTrueNorthPolicyPhaseBound = false;
     }
 
     /// <inheritdoc />
@@ -591,6 +868,45 @@ public sealed class TimelineScriptHost : IDisposable
         }
     }
 
+    private void NotifyRateLimited(string message, TimelineNotifyKind kind)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return;
+
+        var normalizedKind = Enum.IsDefined(kind) ? kind : TimelineNotifyKind.Toast;
+        var nowMs = _currentSampledAtMs;
+        if (_lastNotifyAtMs != long.MinValue)
+        {
+            if (nowMs < _lastNotifyAtMs)
+            {
+                _lastNotifyAtMs = nowMs;
+                return;
+            }
+            if (nowMs - _lastNotifyAtMs < NotifyCooldownMs)
+                return;
+        }
+
+        _lastNotifyAtMs = nowMs;
+        if (CombatLog.IsActive)
+        {
+            CombatLog.Info(
+                CombatLogCategory.Job,
+                "job.script.notify",
+                nameof(TimelineScriptHost),
+                message,
+                CombatLog.Field("kind", normalizedKind.ToString()));
+        }
+
+        try
+        {
+            _notifySink?.Invoke(message, normalizedKind);
+        }
+        catch (Exception ex)
+        {
+            _logWarning($"Timeline script notify sink failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
     private static bool TryConsumeToken(ref double tokens, ref long lastRefillMs, long nowMs)
     {
         if (lastRefillMs == long.MinValue)
@@ -601,6 +917,10 @@ public sealed class TimelineScriptHost : IDisposable
         else if (nowMs > lastRefillMs)
         {
             tokens = Math.Min(LogMaxTokens, tokens + (nowMs - lastRefillMs) * LogRefillPerMs);
+            lastRefillMs = nowMs;
+        }
+        else if (nowMs < lastRefillMs)
+        {
             lastRefillMs = nowMs;
         }
 
@@ -617,6 +937,7 @@ public sealed class TimelineScriptHost : IDisposable
         public TimelineSchedule? Schedule => host._schedule;
         public long CombatElapsedMs => host._currentCombatElapsedMs;
         public PartyPosition PartyPosition => host._currentPartyPosition;
+        public ITimelineBlackboardRead? Blackboard => host.Blackboard;
 
         public bool GetFlag(string name)
         {
@@ -635,6 +956,18 @@ public sealed class TimelineScriptHost : IDisposable
             host.LogRateLimited(warning: true, $"Dropped undeclared int read '{name}'.");
             return 0L;
         }
+
+        public string GetOption(string key)
+        {
+            if (!string.IsNullOrEmpty(key) && host._optionValues.TryGetValue(key, out var value))
+                return value;
+
+            host.LogRateLimited(warning: true, $"Dropped undeclared option read '{key}'.");
+            return string.Empty;
+        }
+
+        public bool GetOptionEquals(string key, string value)
+            => string.Equals(GetOption(key), value, StringComparison.Ordinal);
 
         public bool TryGetFact(string name, out TimelineValue value)
         {
@@ -674,6 +1007,17 @@ public sealed class TimelineScriptHost : IDisposable
                 host._externalVariablesMirror[name] = tv;
         }
 
+        private bool CanBufferAction(string target)
+        {
+            var total = host._pendingCommands.Count + host._pendingMutations.Count + host._pendingHotkeys.Count;
+            if (total < TimelineLimits.ActionCapacity)
+                return true;
+
+            host.LogRateLimited(warning: true, $"Dropped buffered script action '{target}': per-frame capacity {TimelineLimits.ActionCapacity} exceeded.");
+            host.EmitActionDrop(target, "action_capacity_exceeded");
+            return false;
+        }
+
         public void InvokeCommand(string commandName)
         {
             if (string.IsNullOrWhiteSpace(commandName) || !host._commandNames.Contains(commandName))
@@ -696,6 +1040,9 @@ public sealed class TimelineScriptHost : IDisposable
                     }
                 }
             }
+
+            if (!CanBufferAction(commandName))
+                return;
 
             host._pendingCommands.Add(commandName);
             host._pendingCommandCalls.Add(new TimelineScriptCommandCall(commandName));
@@ -726,6 +1073,9 @@ public sealed class TimelineScriptHost : IDisposable
                 }
             }
 
+            if (!CanBufferAction(commandName))
+                return;
+
             var args = RentCommandArgMap(1);
             args[argName] = argValue;
             host._pendingCommands.Add(commandName);
@@ -746,6 +1096,9 @@ public sealed class TimelineScriptHost : IDisposable
                 host.EmitActionDrop(commandName, "undeclared-command");
                 return;
             }
+
+            if (!CanBufferAction(commandName))
+                return;
 
             var argMap = RentCommandArgMap(args.Length);
             for (var i = 0; i < args.Length; i++)
@@ -789,6 +1142,8 @@ public sealed class TimelineScriptHost : IDisposable
                 host.EmitActionDrop(mutationKey, "undeclared-mutation");
                 return;
             }
+            if (!CanBufferAction(mutationKey))
+                return;
             host._pendingMutations.Add(mutationKey);
         }
 
@@ -800,6 +1155,8 @@ public sealed class TimelineScriptHost : IDisposable
                 host.EmitActionDrop(hotkeyKey, "undeclared-hotkey");
                 return;
             }
+            if (!CanBufferAction(hotkeyKey))
+                return;
             host._pendingHotkeys.Add(hotkeyKey);
         }
 
@@ -812,7 +1169,7 @@ public sealed class TimelineScriptHost : IDisposable
                 return;
             }
             host._pendingBurstHold = true;
-            host._pendingBurstMaxDurationMs = maxDurationMs;
+            host._pendingBurstMaxDurationMs = Math.Min(maxDurationMs, MaxHoldBurstDurationMs);
             host._pendingBurstPhaseBound = phaseBound;
         }
 
@@ -822,6 +1179,305 @@ public sealed class TimelineScriptHost : IDisposable
             host._pendingBurstMaxDurationMs = 0;
             host._pendingBurstPhaseBound = false;
         }
+
+        public void SuspendAutoTarget(bool phaseBound = true)
+        {
+            host._pendingAutoTargetSuspend = true;
+            host._pendingAutoTargetSuspendPhaseBound = phaseBound;
+        }
+
+        public void ResumeAutoTarget()
+        {
+            host._pendingAutoTargetSuspend = false;
+            host._pendingAutoTargetSuspendPhaseBound = false;
+        }
+
+        public void SetTargetSelectorPriority(TimelineTargetPriority priority, bool phaseBound = true)
+        {
+            if (!Enum.IsDefined(priority))
+            {
+                host.LogRateLimited(warning: true, $"Dropped invalid target priority '{priority}'.");
+                host.EmitActionDrop("SetTargetSelectorPriority", "invalid-priority");
+                return;
+            }
+            host._pendingTargetPriority = priority;
+            host._pendingTargetPriorityPhaseBound = phaseBound;
+        }
+
+        public void RequestTarget(ulong entityObjectId, long ttlMs = 1500)
+        {
+            if (entityObjectId == 0)
+            {
+                host.LogRateLimited(warning: true, "Dropped RequestTarget with zero ObjectId.");
+                host.EmitActionDrop("RequestTarget", "zero-object-id");
+                return;
+            }
+            if (ttlMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped RequestTarget with non-positive TTL {ttlMs}ms.");
+                host.EmitActionDrop("RequestTarget", "non-positive-ttl");
+                return;
+            }
+            host._pendingRequestedTargetId = entityObjectId;
+            host._pendingRequestedTargetTtlMs = Math.Min(ttlMs, MaxRequestedTargetTtlMs);
+        }
+
+        public void SetTurretPrePosition(float x, float z, float toleranceYalms = 1.5f, float maxDetourYalms = 0f, long ttlMs = 10_000, bool phaseBound = true)
+        {
+            if (!float.IsFinite(x) || !float.IsFinite(z) || !float.IsFinite(toleranceYalms) || !float.IsFinite(maxDetourYalms))
+            {
+                host.LogRateLimited(warning: true, "Dropped SetTurretPrePosition with non-finite coordinate or range.");
+                host.EmitActionDrop("SetTurretPrePosition", "non-finite-value");
+                return;
+            }
+            if (toleranceYalms < 0f || maxDetourYalms < 0f)
+            {
+                host.LogRateLimited(warning: true, "Dropped SetTurretPrePosition with negative tolerance or detour.");
+                host.EmitActionDrop("SetTurretPrePosition", "negative-range");
+                return;
+            }
+            if (ttlMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped SetTurretPrePosition with non-positive TTL {ttlMs}ms.");
+                host.EmitActionDrop("SetTurretPrePosition", "non-positive-ttl");
+                return;
+            }
+
+            host._pendingTurretPrePosSet = true;
+            host._pendingTurretPrePosClear = false;
+            host._pendingTurretPrePosX = x;
+            host._pendingTurretPrePosZ = z;
+            host._pendingTurretPrePosTolerance = toleranceYalms;
+            host._pendingTurretPrePosMaxDetour = maxDetourYalms;
+            host._pendingTurretPrePosTtlMs = Math.Min(ttlMs, MaxGuidanceTtlMs);
+            host._pendingTurretPrePosPhaseBound = phaseBound;
+        }
+
+        public void ClearTurretPrePosition()
+        {
+            host._pendingTurretPrePosSet = false;
+            host._pendingTurretPrePosClear = true;
+            host._pendingTurretPrePosX = 0f;
+            host._pendingTurretPrePosZ = 0f;
+            host._pendingTurretPrePosTolerance = 0f;
+            host._pendingTurretPrePosMaxDetour = 0f;
+            host._pendingTurretPrePosTtlMs = 0;
+            host._pendingTurretPrePosPhaseBound = false;
+        }
+
+        public void SetTurretHoldPolicy(TimelineTurretHoldMode mode, long ttlMs = 15_000, bool phaseBound = true)
+        {
+            if (!Enum.IsDefined(mode))
+            {
+                host.LogRateLimited(warning: true, $"Dropped invalid turret hold mode '{mode}'.");
+                host.EmitActionDrop("SetTurretHoldPolicy", "invalid-hold-mode");
+                return;
+            }
+            if (ttlMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped SetTurretHoldPolicy with non-positive TTL {ttlMs}ms.");
+                host.EmitActionDrop("SetTurretHoldPolicy", "non-positive-ttl");
+                return;
+            }
+
+            host._pendingTurretHoldMode = mode;
+            host._pendingTurretHoldTtlMs = Math.Min(ttlMs, MaxGuidanceTtlMs);
+            host._pendingTurretHoldPhaseBound = phaseBound;
+        }
+
+        public void GrantMobilityLease(
+            uint actionId = 0u,
+            int validWindowMs = 5_000,
+            byte maxChargesToConsume = 1,
+            byte minChargesToReserve = 0,
+            MobilityUsageFlags allowedUsage = MobilityUsageFlags.All,
+            bool allowEarlyDamaging = false,
+            bool allowLastCharge = false,
+            bool phaseBound = true)
+        {
+            if (validWindowMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped GrantMobilityLease with non-positive window {validWindowMs}ms.");
+                host.EmitActionDrop("GrantMobilityLease", "non-positive-window");
+                return;
+            }
+
+            var clampedWindow = (int)Math.Min(validWindowMs, MaxGuidanceTtlMs);
+            host._pendingMobilityLease = MobilityLease.Grant(
+                actionId: actionId,
+                allowedUsage: allowedUsage,
+                validWindowMs: clampedWindow,
+                issuedAtMs: host._currentSampledAtMs,
+                maxChargesToConsume: maxChargesToConsume,
+                minChargesToReserve: minChargesToReserve,
+                maxAllowedTier: MobilityTier.Tier2Damaging,
+                allowEarlyDamagingConsumption: allowEarlyDamaging,
+                allowLastCharge: allowLastCharge,
+                allowEmergencyOnly: false,
+                priority: 10);
+            host._pendingMobilityLeasePhaseBound = phaseBound;
+            host._hasPendingMobilityLease = true;
+        }
+
+        public void RevokeMobilityLease(uint actionId = 0u, int validWindowMs = 5_000, bool phaseBound = true)
+        {
+            if (validWindowMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped RevokeMobilityLease with non-positive window {validWindowMs}ms.");
+                host.EmitActionDrop("RevokeMobilityLease", "non-positive-window");
+                return;
+            }
+
+            var clampedWindow = (int)Math.Min(validWindowMs, MaxGuidanceTtlMs);
+            host._pendingMobilityLease = MobilityLease.Revoke(
+                actionId: actionId,
+                validWindowMs: clampedWindow,
+                issuedAtMs: host._currentSampledAtMs,
+                priority: byte.MaxValue);
+            host._pendingMobilityLeasePhaseBound = phaseBound;
+            host._hasPendingMobilityLease = true;
+        }
+
+        public void SetPreferredAmAllies(PartyPositionMask preferredMask, bool preferClosestInMask = true, long ttlMs = 15_000, bool phaseBound = true)
+        {
+            if (ttlMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped SetPreferredAmAllies with non-positive TTL {ttlMs}ms.");
+                host.EmitActionDrop("SetPreferredAmAllies", "non-positive-ttl");
+                return;
+            }
+
+            host._pendingAmPreferredMask = preferredMask;
+            host._pendingAmPreferClosest = preferClosestInMask;
+            host._pendingAmPreferredTtlMs = Math.Min(ttlMs, MaxGuidanceTtlMs);
+            host._pendingAmPreferredPhaseBound = phaseBound;
+        }
+
+        public void ReserveTrueNorth(byte minCharges = 1, long untilPhaseOffsetMs = 0, ushort priorityPotency = 100, bool phaseBound = true)
+        {
+            if (minCharges == 0 || minCharges > 2)
+            {
+                host.LogRateLimited(warning: true, $"Dropped ReserveTrueNorth with invalid minCharges {minCharges}.");
+                host.EmitActionDrop("ReserveTrueNorth", "invalid-min-charges");
+                return;
+            }
+            if (untilPhaseOffsetMs < 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped ReserveTrueNorth with negative untilPhaseOffsetMs {untilPhaseOffsetMs}ms.");
+                host.EmitActionDrop("ReserveTrueNorth", "negative-offset");
+                return;
+            }
+
+            var res = new TimelineTrueNorthReservation(minCharges, untilPhaseOffsetMs, priorityPotency, phaseBound);
+            if (host._pendingTrueNorthReservationCount < host._pendingTrueNorthReservations.Length)
+                host._pendingTrueNorthReservations[host._pendingTrueNorthReservationCount++] = res;
+            else
+                host._pendingTrueNorthReservations[host._pendingTrueNorthReservations.Length - 1] = res;
+        }
+
+        public void PlanTrueNorthWindow(
+            long startOffsetMs,
+            long durationMs,
+            PositionalLockMode mode = PositionalLockMode.AnyLocked,
+            byte requiredCharges = 1,
+            ushort potencyWeight = 100,
+            bool phaseBound = true)
+        {
+            if (startOffsetMs < 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped PlanTrueNorthWindow with negative startOffsetMs {startOffsetMs}ms.");
+                host.EmitActionDrop("PlanTrueNorthWindow", "negative-offset");
+                return;
+            }
+            if (durationMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped PlanTrueNorthWindow with non-positive duration {durationMs}ms.");
+                host.EmitActionDrop("PlanTrueNorthWindow", "non-positive-duration");
+                return;
+            }
+            if (!Enum.IsDefined(mode))
+            {
+                host.LogRateLimited(warning: true, $"Dropped PlanTrueNorthWindow with invalid lock mode '{mode}'.");
+                host.EmitActionDrop("PlanTrueNorthWindow", "invalid-lock-mode");
+                return;
+            }
+            if (requiredCharges == 0 || requiredCharges > 2)
+            {
+                host.LogRateLimited(warning: true, $"Dropped PlanTrueNorthWindow with invalid requiredCharges {requiredCharges}.");
+                host.EmitActionDrop("PlanTrueNorthWindow", "invalid-required-charges");
+                return;
+            }
+
+            var win = new TimelinePositionalLockWindow(startOffsetMs, durationMs, mode, requiredCharges, potencyWeight, phaseBound);
+            if (host._pendingPositionalLockWindowCount < host._pendingPositionalLockWindows.Length)
+                host._pendingPositionalLockWindows[host._pendingPositionalLockWindowCount++] = win;
+            else
+                host._pendingPositionalLockWindows[host._pendingPositionalLockWindows.Length - 1] = win;
+        }
+
+        public void SetTrueNorthPolicy(TimelineTrueNorthPolicy mode, long ttlMs = 15_000, bool phaseBound = true)
+        {
+            if (!Enum.IsDefined(mode))
+            {
+                host.LogRateLimited(warning: true, $"Dropped invalid True North policy '{mode}'.");
+                host.EmitActionDrop("SetTrueNorthPolicy", "invalid-policy");
+                return;
+            }
+            if (ttlMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped SetTrueNorthPolicy with non-positive TTL {ttlMs}ms.");
+                host.EmitActionDrop("SetTrueNorthPolicy", "non-positive-ttl");
+                return;
+            }
+
+            host._pendingTrueNorthPolicy = mode;
+            host._pendingTrueNorthPolicyTtlMs = Math.Min(ttlMs, MaxGuidanceTtlMs);
+            host._pendingTrueNorthPolicyPhaseBound = phaseBound;
+        }
+
+        public void SetTargetSwitchPolicy(TimelineTargetSwitchPolicy policy, float maxRangeYalms = 0f, bool phaseBound = true)
+        {
+            if (!Enum.IsDefined(policy))
+            {
+                host.LogRateLimited(warning: true, $"Dropped invalid target switch policy '{policy}'.");
+                host.EmitActionDrop("SetTargetSwitchPolicy", "invalid-switch-policy");
+                return;
+            }
+            if (!float.IsFinite(maxRangeYalms) || maxRangeYalms < 0f)
+            {
+                host.LogRateLimited(warning: true, $"Dropped SetTargetSwitchPolicy with invalid maxRangeYalms {maxRangeYalms}.");
+                host.EmitActionDrop("SetTargetSwitchPolicy", "invalid-range");
+                return;
+            }
+
+            host._pendingTargetSwitchPolicy = policy;
+            host._pendingTargetSwitchMaxRangeYalms = Math.Min(maxRangeYalms, MaxTargetSwitchRangeYalms);
+            host._pendingTargetSwitchPhaseBound = phaseBound;
+        }
+
+        public void FaceAway(long durationMs)
+        {
+            if (durationMs < 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped FaceAway with negative duration {durationMs}ms.");
+                host.EmitActionDrop("FaceAway", "negative-duration");
+                return;
+            }
+
+            InvokeCommand(
+                FrameworkHostCommands.FaceAway,
+                FrameworkHostCommands.FaceAwayDurationArgument,
+                TimelineValue.FromDurationMs(Math.Min(durationMs, FrameworkHostCommands.FaceAwayMaxDurationMs)));
+        }
+
+        public void StopFaceAway() =>
+            InvokeCommand(
+                FrameworkHostCommands.FaceAway,
+                FrameworkHostCommands.FaceAwayDurationArgument,
+                TimelineValue.FromDurationMs(0));
+
+        public void Notify(string message, TimelineNotifyKind kind = TimelineNotifyKind.Toast)
+            => host.NotifyRateLimited(message, kind);
 
         public void LogInfo(string message) => host.LogRateLimited(warning: false, message);
 

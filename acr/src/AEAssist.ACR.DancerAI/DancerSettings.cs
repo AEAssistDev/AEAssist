@@ -1,3 +1,4 @@
+using System.Globalization;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Dancer.DancerActions;
@@ -8,22 +9,18 @@ namespace AEAssist.ACR.DancerAI;
 /// <summary>舞者面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配开关、减伤热键、更新日志与浮层窗格。</summary>
 internal static class DancerSettings
 {
-    public const string AutoPull = DancerOpener.AutoPull;
     public const string AutoPartner = "auto-partner";
     public const string AutoImprovisation = "auto-improvisation";
-    public const string Potion = "potion";
     public const string StrongAlign = "strong-align";
-    public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string SaberDanceThreshold = "saber-dance-threshold";
+    public const string AutoThreshold = "auto";
     public const string AutoPreDance = "auto-pre-dance";
+    public const string AutoDowntimeDance = "auto-downtime-dance";
 
-    public const string MutAutoPullOn = "mut.auto_pull.on";
     public const string MutAutoPreDanceOn = "mut.auto_pre_dance.on";
     public const string MutAutoPreDanceOff = "mut.auto_pre_dance.off";
     public const string MutAutoPartnerOn = "mut.auto_partner.on";
     public const string MutAutoImprovisationOn = "mut.auto_improvisation.on";
-    public const string MutPotionOff = "mut.potion.off";
-    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
-    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
 
     public const string PresetHighEnd = "preset.high_end";
     public const string PresetDungeon = "preset.dungeon";
@@ -36,68 +33,74 @@ internal static class DancerSettings
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
 
+    // 下拉框与时间轴命令使用同一组档位。
+    public static readonly IReadOnlyList<UiOption> SaberDanceOptions =
+    [
+        new(AutoThreshold, "ai.dnc.saber_threshold.auto"), // 自动
+        new("50", "ai.dnc.saber_threshold.50"),
+        new("55", "ai.dnc.saber_threshold.55"),
+        new("60", "ai.dnc.saber_threshold.60"),
+        new("65", "ai.dnc.saber_threshold.65"),
+        new("70", "ai.dnc.saber_threshold.70"),
+        new("75", "ai.dnc.saber_threshold.75"),
+        new("80", "ai.dnc.saber_threshold.80"),
+        new("85", "ai.dnc.saber_threshold.85"),
+        new("90", "ai.dnc.saber_threshold.90"),
+    ];
+
     /// <summary>舞者声明的完整 UI、热键、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
+
+    /// <summary>未指定有效档位时沿用自动策略，手动 80 与自动 80 在技巧舞步前的行为不同。</summary>
+    public static byte? ReadSaberDanceThreshold(ICallbackContext? context) =>
+        ParseSaberDanceThreshold(SettingQuery.ReadOptionOrDefault(context, SaberDanceThreshold, AutoThreshold));
+
+    public static byte? ParseSaberDanceThreshold(string? option) =>
+        option is { Length: 2 }
+        && byte.TryParse(option, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        && value is >= EspritCost and <= DancerMicroRollout.SaberDanceCapThreshold && value % 5 == 0
+            ? value : null;
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.dnc", controlsPerRow: 4, hotkeysPerRow: 4)
-            .AddToggle(
-                AutoPull,
-                "ai.dnc.countdown_pull", // 倒计时结束双色标准舞步开怪
-                "ai.dnc.short.countdown_pull", // 倒计时开怪
-                defaultValue: true,
-                sectionKey: "ai.dnc.section.opener", // 开怪与起手
-                descriptionKey: "ai.dnc.countdown_pull_hint",
-                includeInOverlay: true)
-            .AddToggle(
+            .AddToggleSetting(
                 AutoPreDance,
-                "ai.dnc.auto_pre_dance", // 脱战自动预跳标准舞步
-                "ai.dnc.short.auto_pre_dance", // 脱战预跳
+                "ai.dnc.auto_pre_dance", // 脱战预跳
                 defaultValue: false,
                 sectionKey: "ai.dnc.section.opener", // 开怪与起手
-                descriptionKey: "ai.dnc.auto_pre_dance_hint",
-                includeInOverlay: false)
-            .AddToggle(
+                descriptionKey: "ai.dnc.auto_pre_dance_hint")
+            .AddToggleSetting(
                 AutoPartner,
-                "ai.dnc.auto_partner", // 自动指定闭式舞姿舞伴
-                "ai.dnc.short.auto_partner", // 自动舞伴
+                "ai.dnc.auto_partner", // 自动舞伴
                 defaultValue: true,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
-                descriptionKey: "ai.dnc.auto_partner_hint",
-                includeInOverlay: true)
-            .AddToggle(
+                descriptionKey: "ai.dnc.auto_partner_hint")
+            .AddToggleSetting(
                 AutoImprovisation,
-                "ai.dnc.auto_improvisation", // 自动即兴表演（120s）
-                "ai.dnc.short.auto_improvisation", // 自动即兴
+                "ai.dnc.auto_improvisation", // 自动即兴
                 defaultValue: true,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
-                descriptionKey: "ai.dnc.auto_improvisation_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                Potion,
-                "ai.dnc.potion", // 双数分钟爆发使用巧力药
-                "ai.dnc.short.potion", // 爆发药
-                defaultValue: false,
+                descriptionKey: "ai.dnc.auto_improvisation_hint")
+            .AddToggleSetting(
+                AutoDowntimeDance,
+                "ai.dnc.auto_downtime_dance", // 停手期自动标准舞步
+                defaultValue: true,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
-                descriptionKey: "ai.dnc.potion_hint",
-                includeInOverlay: true)
-            .AddToggle(
+                descriptionKey: "ai.dnc.auto_downtime_dance_hint")
+            .AddToggleSetting(
                 StrongAlign,
                 "ai.dnc.strong_align", // 强对齐
-                "ai.dnc.short.strong_align", // 强对齐
                 defaultValue: false,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
-                descriptionKey: "ai.dnc.strong_align_hint", // 技巧舞步即将就绪时，暂缓普通填充和常规剑舞。从下次可出手时算起，最多等 0.6 个 GCD（上限 1.5 秒）。
-                includeInOverlay: true)
-            .AddToggle(
-                DungeonSaveBurst,
-                "ai.dnc.dungeon_save_burst", // 副本道中保留爆发
-                "ai.dnc.short.dungeon_save_burst", // 道中留爆发
-                defaultValue: true,
+                descriptionKey: "ai.dnc.strong_align_hint")
+            .AddSelectSetting(
+                SaberDanceThreshold,
+                "ai.dnc.saber_threshold", // 剑舞阈值
+                AutoThreshold,
+                SaberDanceOptions,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
-                descriptionKey: "ai.dnc.dungeon_save_burst_hint",
-                includeInOverlay: true)
+                descriptionKey: "ai.dnc.saber_threshold_hint")
             .AddOverlayHotkey(
                 HotkeyShieldSamba,
                 "ai.dnc.hotkey.shield_samba", // 防守之桑巴
@@ -118,7 +121,6 @@ internal static class DancerSettings
                 "ai.dnc.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
                 ArmsLength.CanonicalId)
-            .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown Double Standard Finish pull")
             .AddBoolMutations(
                 MutAutoPreDanceOn,
                 MutAutoPreDanceOff,
@@ -127,27 +129,16 @@ internal static class DancerSettings
                 "Disable out-of-combat Standard Step prep")
             .AddMutation(MutAutoPartnerOn, AutoPartner, SettingValue.FromBool(true), "Enable automatic Closed Position partner selection")
             .AddMutation(MutAutoImprovisationOn, AutoImprovisation, SettingValue.FromBool(true), "Enable automatic Improvisation weave and finish")
-            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst dexterity potion")
-            .AddBoolMutations(
-                MutDungeonSaveBurstOn,
-                MutDungeonSaveBurstOff,
-                DungeonSaveBurst,
-                "Save burst dances and cooldowns on dying dungeon packs",
-                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
-                MutAutoPullOn,
                 MutAutoPreDanceOff,
                 MutAutoPartnerOn,
-                MutAutoImprovisationOn,
-                MutDungeonSaveBurstOff)
+                MutAutoImprovisationOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPreDanceOn,
                 MutAutoPartnerOn,
-                MutAutoImprovisationOn,
-                MutDungeonSaveBurstOn,
-                MutPotionOff)
+                MutAutoImprovisationOn)
             .AddChangelog(
                 "4.2.0",
                 "2026-12-15",

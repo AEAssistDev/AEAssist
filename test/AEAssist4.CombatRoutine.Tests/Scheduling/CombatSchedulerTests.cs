@@ -1,8 +1,10 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using Xunit;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
+using IMemApiAction = AEAssist4.Framework.MemApi.IMemApiAction;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
 
@@ -901,6 +903,198 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(epoch + 1, scheduler.Epoch);
         // Stop 只投 Exit，Reset 不是独立时机，所以顺序里没有它。
         Assert.Equal(["Enter", "Submitted", "Cancelled", "Exit", "Enter"], rotation.Events);
+    }
+
+    [Fact]
+    public void StopResumeAndRestartPreserveAcrSwiftcastDeclarationForVariantRaise()
+    {
+        AEAssist4.Framework.MemApi.PhantomActionSlots slots = default;
+        slots[0] = 29731u;
+        var actions = DispatchProxyStub.Create<AEAssist4.Framework.MemApi.IMemApiAction>((method, args) => method.Name switch
+        {
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.ReadPhantomActions) => slots,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.CheckActionChange) => (uint)args![0]!,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.IsReady) => true,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.IsReadyOnTarget) => true,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.IsLevelEnough) => true,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.IsUnlocked) => true,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.GetActionRange) => 30f,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.GetCooldownMs) => 0f,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.IsResourceSufficient) => true,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.CheckActionRange) => AEAssist4.Framework.MemApi.ActionRangeCheck.Ok,
+            nameof(AEAssist4.Framework.MemApi.IMemApiAction.GetCastTimeMs) => 8000L,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var duty = DispatchProxyStub.Create<AEAssist4.Framework.MemApi.IMemApiDuty>((method, _) =>
+            method.Name == nameof(AEAssist4.Framework.MemApi.IMemApiDuty.InVariantCriterionDungeon)
+                ? true
+                : DispatchProxyStub.Default(method.ReturnType));
+        var settings = new AEAssist4.Config.CombatRoutineSettings { IsEnabled = true, AutoRaise = true };
+        var variantSettings = new AEAssist4.Config.DutyActionSettings
+        {
+            AutoUseVariantActions = true,
+            VariantRaiseAllowHardcast = true,
+            VariantRaiseUseSwiftcast = true
+        };
+        var frameworkDecision = new AEAssist4.Actions.FrameworkActionDecision(settings, actions, dutyActions: variantSettings, duty: duty);
+        var scheduler = new CombatScheduler(settings, aoeActions: null, diagnosticsEnabled: false, frameworkActionDecision: frameworkDecision);
+        using var rotation = new SwiftcastDeclaringRotation();
+        scheduler.InstallPublication(rotation);
+
+        var deadMember = CombatRoutineServiceFixture.Member(2, 2) with
+        {
+            CurrentHp = 0,
+            MaxHp = 1000,
+            IsDead = true,
+            IsTargetable = true,
+            PositionYalms = new System.Numerics.Vector3(2, 0, 0)
+        };
+        var self = CombatRoutineServiceFixture.Friendly(1, 0) with
+        {
+            PositionYalms = System.Numerics.Vector3.Zero,
+            IsTargetable = true
+        };
+        var partyMember = new PartyMemberSnapshot(2, 2, JobId.WhiteMage, 100, 0, 1000, 0, 0, true)
+        {
+            IsTargetable = true,
+            Role = JobRole.Healer,
+            PositionYalms = new System.Numerics.Vector3(2, 0, 0)
+        };
+        CombatFrame VariantFrame(long nowMs) => new()
+        {
+            Header = new(nowMs, 100, 1),
+            Player = new(1, JobId.BlackMage, 100, System.Numerics.Vector3.Zero, 0, 100, 100, 10_000, 10_000,
+                IsMoving: false, IsDead: false, InCombat: true),
+            Party = new[] { partyMember },
+            Entities = new[] { self, deadMember },
+            Encounter = new() { InCombat = true, IsPvp = false }
+        };
+
+        // Stop -> Resume 不卸载包，必须保留 _acrDeclaresSwiftcast，多变复活不得抢占即刻咏唱（7561）。
+        var frame1 = VariantFrame(1_000);
+        scheduler.Stop(rotation, frame1);
+        scheduler.Resume();
+        scheduler.ExecuteFrame(frame1, State(1_000, gcd: 0, cycle: 1), new Host(), rotation, true, false);
+        Assert.Equal(29731u, Assert.Single(scheduler.Attempts).ActualId);
+
+        // Restart 同样不卸载包，仍不得提交 7561。
+        scheduler.Restart(rotation);
+        var frame2 = VariantFrame(2_000);
+        scheduler.ExecuteFrame(frame2, State(2_000, gcd: 0, cycle: 2), new Host(), rotation, true, false);
+        Assert.Equal(29731u, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Fact]
+    public void ObserveScopeClearsPendingMechanicActionAndHardPonrCancel()
+    {
+        var scheduler = new CombatScheduler();
+        var request = new MechanicActionScheduleRequest(
+            ActionId: 29732u,
+            DutyActionSlot: 0,
+            EarliestMs: 100,
+            PonrMs: 500,
+            DeadlineMs: 1_000,
+            Priority: SprintSchedulePriority.MandatoryHard);
+        Assert.True(scheduler.RequestMechanicActionScheduled(request).Succeeded);
+
+        CombatFrame ScopeFrame(long nowMs, uint territoryId, ulong runtimeSessionId, JobId jobId) => new()
+        {
+            Header = new(nowMs, territoryId, runtimeSessionId),
+            Player = new(7, jobId, 100, System.Numerics.Vector3.Zero, 0, 100, 100, 10_000, 10_000,
+                IsMoving: false, IsDead: false, InCombat: true),
+            Encounter = new() { InCombat = true, IsPvp = false }
+        };
+
+        var inPonr = ScopeFrame(400, territoryId: 100, runtimeSessionId: 1, JobId.Bard);
+        // 保持读条中（casting: true），确保本帧只进入 Hard PONR 抢救检测而不会被 TrySelectMechanicDutyAction 提交清掉，
+        // 后续切图/切职业/换会话也用 casting: true，防止提交路径掩盖 ObserveScope 未清理的回归。
+        scheduler.ExecuteFrame(inPonr, State(400, gcd: 0, cycle: 1, casting: true), new Host(), null, true, false);
+        Assert.NotNull(scheduler.PendingScheduledMechanicAction);
+        Assert.True(scheduler.RequiresHardPonrCastCancel(inPonr));
+
+        // 切地图：清空 PendingMechanicAction 并解除 Hard PONR 打断。
+        var nextTerritory = ScopeFrame(450, territoryId: 101, runtimeSessionId: 1, JobId.Bard);
+        scheduler.ExecuteFrame(nextTerritory, State(450, gcd: 0, cycle: 2, casting: true), new Host(), null, true, false);
+        Assert.Null(scheduler.PendingScheduledMechanicAction);
+        Assert.False(scheduler.RequiresHardPonrCastCancel(nextTerritory));
+
+        // 切职业：同样清空。
+        Assert.True(scheduler.RequestMechanicActionScheduled(request).Succeeded);
+        var nextJob = ScopeFrame(460, territoryId: 101, runtimeSessionId: 1, JobId.Machinist);
+        scheduler.ExecuteFrame(nextJob, State(460, gcd: 0, cycle: 3, casting: true), new Host(), null, true, false);
+        Assert.Null(scheduler.PendingScheduledMechanicAction);
+
+        // 换运行时会话：同样清空。
+        Assert.True(scheduler.RequestMechanicActionScheduled(request).Succeeded);
+        var nextSession = ScopeFrame(470, territoryId: 101, runtimeSessionId: 2, JobId.Machinist);
+        scheduler.ExecuteFrame(nextSession, State(470, gcd: 0, cycle: 4, casting: true), new Host(), null, true, false);
+        Assert.Null(scheduler.PendingScheduledMechanicAction);
+    }
+
+    [Fact]
+    public void HardPonrSprint_RespectsSlidecastWindowAndDoesNotCancelNearFinishedCast()
+    {
+        var cancelCount = 0;
+        var actionsStub = DispatchProxyStub.Create<IMemApiAction>((method, _) =>
+        {
+            if (method.Name == nameof(IMemApiAction.TryCancelCast))
+            {
+                cancelCount++;
+                return true;
+            }
+            return method.Name switch
+            {
+                nameof(IMemApiAction.IsActionOffCooldown) => true,
+                nameof(IMemApiAction.GetCooldownMs) => 0f,
+                _ => DispatchProxyStub.Default(method.ReturnType)
+            };
+        });
+
+        var scheduler = new CombatScheduler(
+            new CombatRoutineSettings { IsEnabled = true },
+            aoeActions: null,
+            diagnosticsEnabled: true,
+            actions: actionsStub);
+
+        Assert.True(scheduler.RequestSprintScheduled(new SprintScheduleRequest(
+            EarliestMs: 1_000L,
+            PonrMs: 1_000L,
+            DeadlineMs: 3_000L,
+            Priority: SprintSchedulePriority.MandatoryHard,
+            Source: "mechanics.sprint")).Succeeded);
+
+        // 1. 读条进入滑步末窗（CastRemainingMs = 300 <= 450）：Hard PONR 冲刺不得强断读条。
+        var slidecastFrame = new CombatFrame
+        {
+            Header = new(1_000L, 100u, 1UL),
+            Player = new(7, JobId.BlackMage, 100, System.Numerics.Vector3.Zero, 0, 100, 100, 10_000, 10_000,
+                IsMoving: false, IsDead: false, InCombat: true, IsCasting: true, CastActionId: 36989u, CastRemainingMs: 300L),
+            Encounter = new() { InCombat = true, IsPvp = false }
+        };
+        Assert.False(scheduler.RequiresHardPonrCastCancel(in slidecastFrame));
+        scheduler.ExecuteFrame(in slidecastFrame, State(1_000L, gcd: 300, cycle: 1, casting: true), new Host(), null, true, false);
+        Assert.Equal(0, cancelCount);
+
+        // 2. 读条尚早（CastRemainingMs = 1200 > 450）：Hard PONR 冲刺正常请求强断。
+        var midCastFrame = slidecastFrame with
+        {
+            Header = new(1_050L, 100u, 1UL),
+            Player = slidecastFrame.Player with { CastRemainingMs = 1_200L }
+        };
+        Assert.True(scheduler.RequiresHardPonrCastCancel(in midCastFrame));
+        scheduler.ExecuteFrame(in midCastFrame, State(1_050L, gcd: 1_200, cycle: 1, casting: true), new Host(), null, true, false);
+        Assert.Equal(1, cancelCount);
+    }
+
+    private sealed class SwiftcastDeclaringRotation : IRotationCallbackHost
+    {
+        public string Name => "swiftcast-test";
+        public string Author => "test";
+        public ActionCatalog ActionCatalog { get; } = new([
+            new ActionCatalogEntry(new("swiftcast"), ActionKind.Ogcd, 7561u, ActionTargetCompatibility.Self, false)
+        ]);
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
+        public void Dispose() { }
     }
 
 }

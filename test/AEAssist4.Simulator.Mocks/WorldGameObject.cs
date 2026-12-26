@@ -328,13 +328,13 @@ public static class WorldObjectReader
                 Level: 0,
                 JobRowId: 0,
                 OnlineStatusRowId: 0,
-                NameId: snapshot.IsDummy == true ? 541u : 0u,
+                NameId: snapshot.BattleNpcNameId ?? (snapshot.IsDummy == true ? 541u : 0u),
                 Name: entity.Name,
                 CurrentTargetObjectId: snapshot.CurrentTargetObjectId)
             {
                 StatusFlags = (snapshot.IsHostile == true ? StatusFlags.Hostile : StatusFlags.None)
                             | (snapshot.InCombat == true ? StatusFlags.InCombat : StatusFlags.None),
-                CastTotalMs = snapshot.IsCasting == true ? snapshot.CastRemainingMs : null,
+                CastTotalMs = snapshot.IsCasting == true ? snapshot.CastTotalMs ?? snapshot.CastRemainingMs : null,
                 IsCastInterruptible = snapshot.IsCasting == true && snapshot.IsCastInterruptible == true,
                 CastTargetObjectId = snapshot.IsCasting == true ? snapshot.CastTargetObjectId ?? 0 : 0
             };
@@ -349,7 +349,7 @@ public static class WorldObjectReader
             facts = new WorldObjectFacts(
                 DataId: 0,
                 EntityId: (uint)member.ObjectId,
-                Kind: ObjectKind.Pc,
+                Kind: member.IsNpcBuddy ? ObjectKind.BattleNpc : ObjectKind.Pc,
                 ObjectIndex: 0,
                 PositionYalms: member.PositionYalms,
                 HitboxRadiusYalms: member.HitboxRadiusYalms,

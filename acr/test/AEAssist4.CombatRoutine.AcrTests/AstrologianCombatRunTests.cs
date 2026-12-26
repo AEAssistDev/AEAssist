@@ -105,7 +105,7 @@ public sealed class AstrologianCombatRunTests
 
     [Theory]
     [InlineData(1, false)]
-    [InlineData(2, false)]
+    [InlineData(2, true)]
     [InlineData(3, true)]
     public void GravityIIRequiresThreeOrMoreTargets(int enemyCount, bool expectedGravity)
     {
@@ -135,11 +135,14 @@ public sealed class AstrologianCombatRunTests
             new StatusSnapshot(world.Player.ObjectId, DiviningStatus, world.Player.ObjectId, 20_000, 1)
         ]);
 
-        var run = Run(world, 8_000, aoeEnabled: false);
+        var run = Run(world, 12_000, aoeEnabled: false);
 
-        Assert.DoesNotContain(run, a => a.ActualId is 3615u or GravityIIId or OracleId or MinorArcanaId or EarthlyStarId or StellarDetonationId);
+        Assert.DoesNotContain(run, a => a.ActualId is 3615u or GravityIIId);
         Assert.Contains(run, a => a.ActualId == FallMaleficId && a.TargetObjectId == Enemy);
         Assert.Contains(run, a => a.ActualId == PlayIId);
+        Assert.Contains(run, a => a.ActualId == OracleId && a.TargetObjectId == Enemy);
+        Assert.Contains(run, a => a.ActualId == MinorArcanaId);
+        Assert.Contains(run, a => a.ActualId == EarthlyStarId);
     }
 
     [Fact]
@@ -787,7 +790,31 @@ public sealed class AstrologianCombatRunTests
     }
 
     [Fact]
-    public void ChannelingCollectiveUnconsciousStopsGcdAndOgcdLanes()
+    public void CollectiveUnconsciousResumesDamageWhileTheChannelStatusIsStillPresent()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        var self = Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        Assert.True(world.TryUseAction(CollectiveUnconsciousId, Framework.MemApi.NativeActionKind.Action, self).Succeeded,
+            world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(AstrologianJobFacts.CollectiveUnconsciousStatus, (uint)world.Player.ObjectId, out _));
+
+        var run = Run(world, 3_000, heal: false);
+        Assert.Contains(run, a => a.ActualId is CombustIIIId or FallMaleficId);
+        Assert.DoesNotContain(run, a => a.ActualId == CollectiveUnconsciousId);
+    }
+
+    [Theory]
+    [InlineData(848u, 1UL, 12_000L, false)]
+    [InlineData(848u, 1UL, null, false)]
+    [InlineData(849u, 1UL, 0L, false)]
+    [InlineData(956u, 1UL, 15_000L, false)]
+    [InlineData(848u, 0xE0000000UL, 0L, false)]
+    [InlineData(849u, FirstAlly, 10_000L, true)]
+    [InlineData(956u, FirstAlly, 15_000L, true)]
+    [InlineData(848u, 1UL, -1L, true)]
+    public void CollectiveUnconsciousWaitsOnlyForOurOwnEffect(uint status, ulong source, long? remainingMs, bool wait)
     {
         InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
         {
@@ -824,21 +851,63 @@ public sealed class AstrologianCombatRunTests
             Assert.NotEqual(ResolverOutcome.StopLane, normalGcd.Outcome);
             Assert.Equal(ResolverOutcome.Execute, normalOgcd.Outcome);
 
-            var channeling = baseFrame with
+            var pending = new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, AstrologianActions.CollectiveUnconscious.Key,
+                CollectiveUnconsciousId, 1, 1, null, 4_800, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+            var afterUse = baseFrame with
             {
-                Statuses = new[] { new StatusSnapshot(1, 848u, 1, 12_000, 1) }
+                ExecutionHistory = new(new[] { pending }),
+                Statuses = new[] { new StatusSnapshot(1, status, source, remainingMs, 1) }
             };
-            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(channeling, gcdKey, combat.Snapshot.Epoch).Outcome);
-            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(channeling, ogcdKey, combat.Snapshot.Epoch).Outcome);
+            Assert.Equal(wait ? ResolverOutcome.StopLane : normalGcd.Outcome, rotation.Resolve(afterUse, gcdKey, combat.Snapshot.Epoch).Outcome);
+            var nextOgcd = rotation.Resolve(afterUse, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(wait ? ResolverOutcome.StopLane : ResolverOutcome.Execute, nextOgcd.Outcome);
+            if (!wait)
+                Assert.Equal(normalOgcd.Intent.ActionKey, nextOgcd.Intent.ActionKey);
 
-            var countdownChanneling = channeling with
+            var countdown = afterUse with
             {
-                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 4_000 },
-                Statuses = new[] { new StatusSnapshot(1, 848u, 1, 12_000, 1) }
+                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 4_000 }
             };
-            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(countdownChanneling, countdownKey, combat.Snapshot.Epoch).Outcome);
+            Assert.Equal(wait, rotation.Resolve(countdown, countdownKey, combat.Snapshot.Epoch).Outcome == ResolverOutcome.StopLane);
             return true;
         }, linked: true);
+    }
+
+    [Theory]
+    [InlineData(ExecutionHistoryState.Submitted, 1_199, true)]
+    [InlineData(ExecutionHistoryState.Submitted, 1_201, false)]
+    [InlineData(ExecutionHistoryState.Confirmed, 100, false)]
+    [InlineData(ExecutionHistoryState.Rejected, 100, false)]
+    [InlineData(ExecutionHistoryState.TimedOut, 100, false)]
+    [InlineData(ExecutionHistoryState.Cancelled, 100, false)]
+    public void CollectiveUnconsciousReleasesOnConfirmationOrExpirationWithoutStatus(
+        ExecutionHistoryState state, int elapsedMs, bool wait)
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var pending = new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, AstrologianActions.CollectiveUnconscious.Key,
+                CollectiveUnconsciousId, 1, 1, null, 1_000, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+            var latest = pending with
+            {
+                Sequence = 2, State = state, OccurredAtMs = 1_000 + elapsedMs,
+                Evidence = state switch
+                {
+                    ExecutionHistoryState.Confirmed => ExecutionEvidenceKind.ActionEffect,
+                    ExecutionHistoryState.TimedOut => ExecutionEvidenceKind.HostTimeout,
+                    _ => ExecutionEvidenceKind.HostCancellation,
+                }
+            };
+            var frame = BuildAstrologianResolveFrame(rotation.ActionCatalog, false, [], [Hostile(Enemy, 8, dummy: true).Snapshot],
+                [], new AstrologianGauge(AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianDraw.Astral),
+                canSubmitGcd: true, canSubmitOgcd: false) with
+            {
+                Header = new(1_000 + elapsedMs, 1, 1),
+                ExecutionHistory = new(state == ExecutionHistoryState.Submitted ? new[] { pending } : new[] { pending, latest })
+            };
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            Assert.Equal(wait ? ResolverOutcome.StopLane : ResolverOutcome.Execute, rotation.Resolve(frame, gcd, combat.Snapshot.Epoch).Outcome);
+            return true;
+        });
     }
 
     [Fact]
@@ -1015,7 +1084,7 @@ public sealed class AstrologianCombatRunTests
             var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
             var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
             var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
-            Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
+            Assert.DoesNotContain("dungeon-save-burst", controlsPane.ItemKeys);
             Assert.Equal(5, hotkeysPane.ItemKeys.Count);
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
@@ -1085,19 +1154,17 @@ public sealed class AstrologianCombatRunTests
             Assert.Equal(ResolverOutcome.Execute, bossOgcd.Outcome);
             Assert.Equal("divination", bossOgcd.Intent.ActionKey.Value);
 
-            // 切换双预设验证设置联动。
-            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
-            loaded.Ui.PublishFrame();
-            rotation.SettingsValues = loaded.Ui.ContractSettings;
-            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.Equal("divination", rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+            // 验证宿主 DungeonSaveBurstDisabled 开关控制残血波次留爆发（不再由 ACR 预设/控件维护）。
+            var releasedFrame = frame with { DungeonSaveBurstDisabled = true };
+            Assert.Equal("divination", rotation.Resolve(releasedFrame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+
+            var heldFrame = frame with { DungeonSaveBurstDisabled = false };
+            Assert.NotEqual("divination", rotation.Resolve(heldFrame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
 
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             rotation.SettingsValues = loaded.Ui.ContractSettings;
-            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
-            Assert.NotEqual("divination", rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+            Assert.False(loaded.Ui.ContractSettings["divination_star"].Bool);
             return true;
         });
     }
@@ -1240,7 +1307,7 @@ public sealed class AstrologianCombatRunTests
         var enabledRun = InRotation(enabledWorld, mitigate: false, heal: true, (host, combat, _) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
 
@@ -1265,7 +1332,7 @@ public sealed class AstrologianCombatRunTests
         InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
 
@@ -1303,6 +1370,7 @@ public sealed class AstrologianCombatRunTests
 
             var openWindow = baseFrame with
             {
+                AutoPotionEnabled = true,
                 ExecutionWindow = new ExecutionWindow(0, 2_500, 1_200, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
             };
             var openResult = rotation.Resolve(openWindow, ogcdKey, combat.Snapshot.Epoch);
@@ -1330,6 +1398,132 @@ public sealed class AstrologianCombatRunTests
             var postDivinationResult = rotation.Resolve(postDivinationWindow, ogcdKey, combat.Snapshot.Epoch);
             Assert.Equal(ResolverOutcome.Execute, postDivinationResult.Outcome);
             Assert.Equal("potion", postDivinationResult.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PullLaneDrawsAstralPrePullCastsMaleficThreeTargetMultiDotsAndPlayIPrecedesOracle()
+    {
+        var ally = Ally(FirstAlly, 2, 100, 4, JobId.Monk, JobRole.MeleeDps);
+        InRotation(World(100, ally), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var pullKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Pull).Key;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+
+            var states = rotation.ActionCatalog.Entries.Select(entry => default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key,
+                Availability = Availability.Available,
+                CanonicalId = entry.CanonicalId,
+                ResolvedId = entry.CanonicalId,
+                IsUnlocked = true,
+                IsOffCooldown = true,
+                IsUsable = true,
+                IsResourceSufficient = true,
+                NativeAcceptedTargetObjectId = entry.TargetCompatibility == ActionTargetCompatibility.Hostile ? Enemy : null
+            }).ToArray();
+            ActionStateSnapshot[] WithCooldowns(params (ActionCatalogKey Key, long CdMs, bool Ready)[] overrides)
+            {
+                var copy = states.ToArray();
+                for (var i = 0; i < copy.Length; i++)
+                {
+                    foreach (var ov in overrides)
+                    {
+                        if (copy[i].ActionKey == ov.Key)
+                            copy[i] = copy[i] with { CooldownRemainingMs = ov.CdMs, IsOffCooldown = ov.Ready, IsUsable = ov.Ready };
+                    }
+                }
+                return copy;
+            }
+
+            // 1. 脱战空手 Pull 通道自动星极抽卡预备起手双卡。
+            var outOfCombatEmpty = default(CombatFrame) with
+            {
+                Header = new(1_000, 1, 1),
+                Encounter = new EncounterSnapshot(false, null, null, 1, 1, DutyState.InProgress, 0, false, true, false, null),
+                Player = new PlayerSnapshot(1, JobId.Astrologian, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000,
+                    false, false, null, null, false, false, Enemy) { HitboxRadiusYalms = 0.5f },
+                CurrentTarget = new(Enemy),
+                Entities = new[] { Self().Snapshot, Hostile(Enemy, 10, dummy: true).Snapshot },
+                Party = new[] { ally },
+                JobGauge = new JobGaugePayload(JobGaugeKind.Astrologian, 1, null)
+                {
+                    Astrologian = new(AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianDraw.Astral)
+                },
+                ActionStates = WithCooldowns((AstrologianActions.PlayI.Key, 0, false), (AstrologianActions.MinorArcana.Key, 0, false)),
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, true, false, false)
+            };
+            var pullResult = rotation.Resolve(outOfCombatEmpty, pullKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, pullResult.Outcome);
+            Assert.Equal(AstrologianActions.AstralDraw.Key, pullResult.Intent.ActionKey);
+
+            // 2. 倒计时 <= 1.5s 预读落陷凶星。
+            var prePullStates = states.ToArray();
+            for (var i = 0; i < prePullStates.Length; i++)
+            {
+                if (prePullStates[i].ActionKey == AstrologianActions.Filler.Key)
+                    prePullStates[i] = prePullStates[i] with { CastTimeMs = 1_500 };
+            }
+            var prePullFrame = outOfCombatEmpty with
+            {
+                Entities = new[] { Self().Snapshot, Hostile(Enemy, 10, dummy: true).Snapshot with { InCombat = false } },
+                ActionStates = prePullStates,
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false)
+                {
+                    PrePullOpenMs = 1_400
+                }
+            };
+            var prePullResult = rotation.Resolve(prePullFrame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, prePullResult.Outcome);
+            Assert.Equal(AstrologianActions.Filler.Key, prePullResult.Intent.ActionKey);
+            Assert.True(prePullResult.Intent.PrePull);
+
+            // 3. 3 目标首领下即使中重力可用，仍对未挂焚灼的副目标补焚灼（700p > 420p）。
+            var boss1 = Hostile(Enemy, 3, dummy: true).Snapshot;
+            var boss2 = Hostile(Enemy + 1, 4, dummy: true).Snapshot;
+            var boss3 = Hostile(Enemy + 2, 5, dummy: true).Snapshot;
+            var threeTargetFrame = outOfCombatEmpty with
+            {
+                Encounter = new EncounterSnapshot(true, 10_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null),
+                Player = outOfCombatEmpty.Player with { InCombat = true },
+                Entities = new[] { Self().Snapshot, boss1, boss2, boss3 },
+                EnemyList = new EnemyListSnapshot(Availability.Available, new[] { new EnemyListEntry(Enemy, 100), new EnemyListEntry(Enemy + 1, 100), new EnemyListEntry(Enemy + 2, 100) }),
+                Statuses = new[] { new StatusSnapshot(Enemy, CombustIIIStatus, 1, 25_000, 1) },
+                ActionStates = states
+            };
+            var multiDotResult = rotation.Resolve(threeTargetFrame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, multiDotResult.Outcome);
+            Assert.Equal(AstrologianActions.Dot.Key, multiDotResult.Intent.ActionKey);
+            Assert.NotEqual(Enemy, multiDotResult.Intent.Target.Value);
+
+            // 4. 占卜激活后进攻发卡（Play I）优先于神谕（Oracle）落位。
+            var inDivinationOgcd = threeTargetFrame with
+            {
+                Entities = new[] { Self().Snapshot, boss1 },
+                EnemyList = new EnemyListSnapshot(Availability.Available, new[] { new EnemyListEntry(Enemy, 100) }),
+                JobGauge = new JobGaugePayload(JobGaugeKind.Astrologian, 1, null)
+                {
+                    Astrologian = new(AstrologianCard.Balance, AstrologianCard.Arrow, AstrologianCard.Spire, AstrologianCard.Lord, AstrologianDraw.Umbral)
+                },
+                Statuses = new[]
+                {
+                    new StatusSnapshot(Enemy, CombustIIIStatus, 1, 25_000, 1),
+                    new StatusSnapshot(1, AstrologianJobFacts.DivinationStatus, 1, 18_000, 1),
+                    new StatusSnapshot(1, AstrologianJobFacts.LightspeedStatus, 1, 12_000, 1),
+                    new StatusSnapshot(1, DiviningStatus, 1, 28_000, 1)
+                },
+                ActionStates = WithCooldowns((AstrologianActions.Divination.Key, 118_000, false)),
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 1_500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+            var playFirstResult = rotation.Resolve(inDivinationOgcd, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, playFirstResult.Outcome);
+            Assert.Equal(AstrologianActions.PlayI.Key, playFirstResult.Intent.ActionKey);
             return true;
         });
     }
@@ -1415,7 +1609,7 @@ public sealed class AstrologianCombatRunTests
             var noRepeatIntersection = rotation.Resolve(bothOnAlly1, ogcdKey, epoch);
             Assert.NotEqual(AstrologianActions.CelestialIntersection.Key, noRepeatIntersection.Intent.ActionKey);
 
-            // 3. 命运之轮起始引导保护（HoldIfChannelingOrStarting）：状态未落地前 1200ms 内 GCD/oGCD StopLane、Mitigation 返回 null。
+            // 3. 命运之轮刚提交、战果与自身效果均未到达时，短暂保护 GCD、oGCD 与减伤。
             var pendingCu = new ExecutionHistoryEntry(
                 1, new AttemptId(1, 1), null, AstrologianActions.CollectiveUnconscious.Key, AstrologianActions.CollectiveUnconscious.CanonicalId,
                 1, 1, null, 300, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
@@ -1544,6 +1738,147 @@ public sealed class AstrologianCombatRunTests
             };
             var holdCastDowngrade = rotation.Resolve(movingEmergencyLightspeedPending, gcdKey, epoch);
             Assert.NotEqual(AstrologianActions.AspectedBenefic.Key, holdCastDowngrade.Intent.ActionKey);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void OffensiveCardSelectsBetterGearedAllyAdjustsInherentHpStripsTempBuffsAndAvoidsWeakness()
+    {
+        var baseAlly = Ally(FirstAlly, 2, 100, 4, JobId.Samurai, JobRole.MeleeDps);
+        InRotation(World(100, baseAlly), mitigate: false, heal: false, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+
+            var balanceGauge = new AstrologianGauge(
+                AstrologianCard.Balance, AstrologianCard.Arrow, AstrologianCard.Spire, AstrologianCard.None, AstrologianDraw.Umbral);
+            var spearGauge = new AstrologianGauge(
+                AstrologianCard.Spear, AstrologianCard.Bole, AstrologianCard.Ewer, AstrologianCard.None, AstrologianDraw.Astral);
+            var activeDivination = new StatusSnapshot(1, AstrologianJobFacts.DivinationStatus, 1, 18_000, 1);
+            var dotStatus = new StatusSnapshot(Enemy, CombustIIIStatus, 1, 25_000, 1);
+            var cooldowns = new Dictionary<string, long>
+            {
+                [AstrologianActions.Divination.Key.Value] = 115_000,
+                [AstrologianActions.Lightspeed.Key.Value] = 60_000,
+                [AstrologianActions.MinorArcana.Key.Value] = 60_000,
+                [AstrologianActions.AstralDraw.Key.Value] = 50_000
+            };
+
+            CombatFrame CardFrame(long ts, AstrologianGauge gauge, PartyMemberSnapshot[] allies, params StatusSnapshot[] extraStatuses)
+            {
+                var statuses = new StatusSnapshot[2 + extraStatuses.Length];
+                statuses[0] = activeDivination;
+                statuses[1] = dotStatus;
+                Array.Copy(extraStatuses, 0, statuses, 2, extraStatuses.Length);
+
+                var frame = BuildAstrologianResolveFrame(
+                    rotation.ActionCatalog,
+                    isMoving: false,
+                    allies: allies,
+                    enemies: [Hostile(Enemy, 10, dummy: true).Snapshot],
+                    statuses: statuses,
+                    gauge: gauge,
+                    canSubmitGcd: false,
+                    canSubmitOgcd: true,
+                    cooldownsMs: cooldowns);
+
+                var states = frame.ActionStates.ToArray();
+                for (var i = 0; i < states.Length; i++)
+                {
+                    if (states[i].ActionKey == AstrologianActions.PlayI.Key)
+                    {
+                        states[i] = states[i] with
+                        {
+                            ResolvedId = gauge.Card1 == AstrologianCard.Spear
+                                ? AstrologianActions.TheSpearId
+                                : AstrologianActions.TheBalanceId
+                        };
+                    }
+                }
+
+                return frame with
+                {
+                    Header = new(ts, 1, 1),
+                    ActionStates = states
+                };
+            }
+
+            static PartyMemberSnapshot GearedAlly(ulong id, byte slot, uint maxHp, float x, JobId? job, JobRole? role) =>
+                new(slot, id, job, 100, maxHp, maxHp, 10_000, 10_000, false)
+                {
+                    IsTargetable = true,
+                    HitboxRadiusYalms = 0.5f,
+                    PositionYalms = new Vector3(x, 0, 0),
+                    Role = role
+                };
+
+            ulong ResolveCardTarget(CombatFrame frame)
+            {
+                var result = rotation.Resolve(frame, ogcdKey, epoch);
+                Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+                Assert.Equal(AstrologianActions.PlayI.Key, result.Intent.ActionKey);
+                return result.Intent.Target.Value;
+            }
+
+            // 1. 近战位置装等识别：槽位 2 低装等武士 vs 槽位 3 高装等龙骑 → 发给龙骑。
+            var lowSam = GearedAlly(20, 2, 132_000, 4, JobId.Samurai, JobRole.MeleeDps);
+            var highDrg = GearedAlly(21, 3, 152_000, 5, JobId.Dragoon, JobRole.MeleeDps);
+            Assert.Equal(highDrg.ObjectId, ResolveCardTarget(CardFrame(600, balanceGauge, [lowSam, highDrg])));
+
+            // 2. 近战职业固有血量偏移校正：同装等 100 级龙骑(+780 HP 固有偏移) vs 武士 → 发给武士；龙骑装等更高则发给龙骑。
+            var sameGearDrg = GearedAlly(22, 2, 150_780, 4, JobId.Dragoon, JobRole.MeleeDps);
+            var sameGearSam = GearedAlly(23, 3, 150_000, 5, JobId.Samurai, JobRole.MeleeDps);
+            Assert.Equal(sameGearSam.ObjectId, ResolveCardTarget(CardFrame(601, balanceGauge, [sameGearDrg, sameGearSam])));
+
+            var betterGearDrg = GearedAlly(22, 2, 156_000, 4, JobId.Dragoon, JobRole.MeleeDps);
+            Assert.Equal(betterGearDrg.ObjectId, ResolveCardTarget(CardFrame(602, balanceGauge, [betterGearDrg, sameGearSam])));
+
+            // 3. 远程位置跨法系/远敏合并满收益池：低装等黑魔 vs 高装等舞者 → 战争神之枪发给舞者；同装等毕业时发给黑魔。
+            var lowBlm = GearedAlly(24, 2, 132_000, 4, JobId.BlackMage, JobRole.MagicDps);
+            var highDnc = GearedAlly(25, 3, 152_000, 5, JobId.Dancer, JobRole.RangedDps);
+            Assert.Equal(highDnc.ObjectId, ResolveCardTarget(CardFrame(603, spearGauge, [lowBlm, highDnc])));
+
+            var bisRoeDnc = GearedAlly(26, 2, 148_080, 4, JobId.Dancer, JobRole.RangedDps);
+            var bisLalaBlm = GearedAlly(27, 3, 148_000, 5, JobId.BlackMage, JobRole.MagicDps);
+            Assert.Equal(bisLalaBlm.ObjectId, ResolveCardTarget(CardFrame(604, spearGauge, [bisRoeDnc, bisLalaBlm])));
+
+            // 4. 临时最大血量增益剥离：低装等近战挂生命回生法(2710, x1.10) 显示 145_200 → 还原为 132_000，低于 142_000 队友。
+            var protractionLow = GearedAlly(28, 2, 145_200, 4, JobId.Samurai, JobRole.MeleeDps);
+            var normalHigher = GearedAlly(29, 3, 142_000, 5, JobId.Ninja, JobRole.MeleeDps);
+            Assert.Equal(normalHigher.ObjectId, ResolveCardTarget(CardFrame(
+                605, balanceGauge, [protractionLow, normalHigher],
+                new StatusSnapshot(protractionLow.ObjectId, 2710, 1, 10_000, 1))));
+
+            // 5. 衰弱(43)同组避让、濒死(44)降一档让健康坦克/近战接管。
+            var weakHighMelee = GearedAlly(30, 2, 160_000, 4, JobId.Viper, JobRole.MeleeDps);
+            var healthyLowMelee = GearedAlly(31, 3, 138_000, 5, JobId.Dragoon, JobRole.MeleeDps);
+            Assert.Equal(healthyLowMelee.ObjectId, ResolveCardTarget(CardFrame(
+                606, balanceGauge, [weakHighMelee, healthyLowMelee],
+                new StatusSnapshot(weakHighMelee.ObjectId, 43, 0, 60_000, 1))));
+
+            var brinkMelee = GearedAlly(32, 2, 160_000, 4, JobId.Viper, JobRole.MeleeDps);
+            var healthyTank = GearedAlly(33, 3, 210_000, 5, JobId.Paladin, JobRole.Tank);
+            Assert.Equal(healthyTank.ObjectId, ResolveCardTarget(CardFrame(
+                607, balanceGauge, [brinkMelee, healthyTank],
+                new StatusSnapshot(brinkMelee.ObjectId, 44, 0, 60_000, 1))));
+
+            var brinkRanged = GearedAlly(34, 2, 155_000, 4, JobId.BlackMage, JobRole.MagicDps);
+            Assert.Equal(healthyLowMelee.ObjectId, ResolveCardTarget(CardFrame(
+                608, spearGauge, [brinkRanged, healthyLowMelee],
+                new StatusSnapshot(brinkRanged.ObjectId, 44, 0, 60_000, 1))));
+
+            // 6. 同卡防覆盖 & Role == null 时按 JobId 推断近战身份。
+            var buffedBestMelee = GearedAlly(35, 2, 160_000, 4, JobId.Samurai, JobRole.MeleeDps);
+            var unbuffedNullRoleVpr = GearedAlly(36, 3, 145_000, 5, JobId.Viper, null);
+            var tankOnly = GearedAlly(37, 4, 210_000, 6, JobId.Warrior, JobRole.Tank);
+            Assert.Equal(unbuffedNullRoleVpr.ObjectId, ResolveCardTarget(CardFrame(
+                609, balanceGauge, [buffedBestMelee, unbuffedNullRoleVpr, tankOnly],
+                new StatusSnapshot(buffedBestMelee.ObjectId, BalanceStatus, 1, 12_000, 1))));
+
             return true;
         });
     }
@@ -1696,7 +2031,7 @@ public sealed class AstrologianCombatRunTests
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
             if (linked)
-                Assert.True(ui.SetControl("divination_star", SettingValue.FromBool(true)));
+                Assert.True(ui.SetSetting("divination_star", SettingValue.FromBool(true)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

@@ -31,6 +31,7 @@
         'targetable-changed': '可选中变化 (targetable-changed)', 'voice-line': '台词触发 (voice-line)',
         'status-changed': '状态变化 (status-changed)', headmarker: '点名图标 (headmarker)', tether: '连线触发 (tether)',
         'map-effect': '场地变化 (map-effect)', 'director-update': '导演事件 (director-update)', 'action-timeline': '动作动画 (action-timeline)',
+        'weather-changed': '天气切换 (weather-changed)',
         variable: '变量匹配 (variable)', all: '全部满足 AND (all)', any: '任一满足 OR (any)'
       },
       burstMode: { forbidden: '延后爆发 / 停手留资源 (forbidden)', allowed: '允许爆发 (allowed)' },
@@ -39,7 +40,8 @@
         UseCommand: 'ACR 技能指令', SetMutation: '策略开关', TriggerHotkey: '快捷键触发', HoldBurst: '延后爆发', Run: '条件回调 (Run)', Poll: '轮询回调 (Poll)', Custom: '自定义动作'
       },
       reactiveKind: {
-        OnPhaseEnter: '进入阶段', AtPhaseTime: '阶段定时', OnStatusApplied: '状态施加',
+        OnPhaseEnter: '进入阶段', AtPhaseTime: '阶段定时', OnStatusApplied: '状态施加', OnStatusRemoved: '状态移除',
+        OnCountdown: '倒计时', OnPullInit: '开怪初始化', Countdown: '倒计时', PullInit: '开怪初始化', StatusRemoved: '状态移除',
         OnBossCast: 'Boss 读条', OnCombatEvent: '战斗事件', OnPhaseFrame: '阶段每帧', Reactive: '反应监听'
       },
       anchor: { Impact: '判定时刻', CastStart: '读条开始', Start: '开始时刻', End: '结束时刻' },
@@ -63,6 +65,7 @@
         'targetable-changed': 'Targetable Changed', 'voice-line': 'Voice Line (voice-line)',
         'status-changed': 'Status Changed (status-changed)', headmarker: 'Headmarker (headmarker)', tether: 'Tether (tether)',
         'map-effect': 'Map Effect (map-effect)', 'director-update': 'Director Update (director-update)', 'action-timeline': 'Action Timeline (action-timeline)',
+        'weather-changed': 'Weather Changed (weather-changed)',
         variable: 'Variable Match (variable)', all: 'All Conditions AND (all)', any: 'Any Condition OR (any)'
       },
       burstMode: { forbidden: 'Hold Burst (forbidden)', allowed: 'Allow Burst (allowed)' },
@@ -71,7 +74,8 @@
         UseCommand: 'ACR Command', SetMutation: 'Setting Mutation', TriggerHotkey: 'Hotkey', HoldBurst: 'Hold Burst', Run: 'Conditional Handler (Run)', Poll: 'Polling Handler (Poll)', Custom: 'Custom Action'
       },
       reactiveKind: {
-        OnPhaseEnter: 'Phase Enter', AtPhaseTime: 'Phase Time', OnStatusApplied: 'Status Applied',
+        OnPhaseEnter: 'Phase Enter', AtPhaseTime: 'Phase Time', OnStatusApplied: 'Status Applied', OnStatusRemoved: 'Status Removed',
+        OnCountdown: 'Countdown', OnPullInit: 'Pull Init', Countdown: 'Countdown', PullInit: 'Pull Init', StatusRemoved: 'Status Removed',
         OnBossCast: 'Boss Cast', OnCombatEvent: 'Combat Event', OnPhaseFrame: 'Phase Frame', Reactive: 'Reactive'
       },
       anchor: { Impact: 'Impact', CastStart: 'Cast Start', Start: 'Start', End: 'End' },
@@ -95,6 +99,7 @@
         'targetable-changed': 'ターゲット可否変化', 'voice-line': 'セリフ (voice-line)',
         'status-changed': 'ステータス変化 (status-changed)', headmarker: 'マーカー (headmarker)', tether: '線 (tether)',
         'map-effect': 'マップ変化 (map-effect)', 'director-update': '演出イベント (director-update)', 'action-timeline': 'モーション (action-timeline)',
+        'weather-changed': '天候変化 (weather-changed)',
         variable: '変数一致 (variable)', all: 'すべて満たす AND (all)', any: 'いずれか満たす OR (any)'
       },
       burstMode: { forbidden: 'バースト温存 (forbidden)', allowed: 'バースト許可 (allowed)' },
@@ -103,7 +108,8 @@
         UseCommand: 'ACR スキル指令', SetMutation: '設定トグル', TriggerHotkey: 'ホットキー', HoldBurst: 'バースト温存', Run: '条件ハンドラ (Run)', Poll: '監視ハンドラ (Poll)', Custom: 'カスタム'
       },
       reactiveKind: {
-        OnPhaseEnter: 'フェーズ突入', AtPhaseTime: 'フェーズ時刻', OnStatusApplied: 'ステータス付与',
+        OnPhaseEnter: 'フェーズ突入', AtPhaseTime: 'フェーズ時刻', OnStatusApplied: 'ステータス付与', OnStatusRemoved: 'ステータス解除',
+        OnCountdown: 'カウントダウン', OnPullInit: '開幕初期化', Countdown: 'カウントダウン', PullInit: '開幕初期化', StatusRemoved: 'ステータス解除',
         OnBossCast: 'ボス詠唱', OnCombatEvent: '戦闘イベント', OnPhaseFrame: '毎フレーム', Reactive: 'リアクティブ'
       },
       anchor: { Impact: '着弾', CastStart: '詠唱開始', Start: '開始', End: '終了' },
@@ -216,7 +222,7 @@
   S.HELP_TOPICS = {
     'zh-CN': {
       mode: ['编辑模式切换', '「合并编辑」同时展示并保存副本轴与职业爆发/减伤/规则；「仅副本轴」专注调整 Boss 机制、停手和转场，无需加载或修改任何职业轴。'],
-      filePicker: ['切换副本轴与职业轴', '点击选择已发现的 .encounter.json / .job.json 文件或手动输入路径加载；橙点表示当前有未保存修改。'],
+      filePicker: ['切换副本轴与职业轴', '点击选择已发现的 .encounter.json / .job.json 文件或手动输入路径加载；选定副本轴后，职业轴列表会自动过滤仅保留该副本的职业轴；橙点表示当前有未保存修改。'],
       undo: ['撤销 (Ctrl+Z)', '回退上一步副本轴节点、阶段或脚本元数据修改。'],
       reparse: ['重新解析 C# 脚本 (Ctrl+Enter)', '使用固定 Roslyn 分析器立即重新编译并提取监听投影与源码高亮，无需改动或依赖 AI。'],
       reloadScripts: ['从磁盘重载并解析', '放弃内存中的未保存脚本改动，重新从磁盘读取 .job.json 与 scripts/*.cs 并刷新投影。'],
@@ -267,7 +273,7 @@
     },
     'en': {
       mode: ['Edit Mode', 'Combined edits both Encounter and Job timelines together; Encounter mode isolates boss mechanics, downtime, and phase transitions without requiring a job timeline.'],
-      filePicker: ['Select Encounter & Job Files', 'Pick discovered .encounter.json / .job.json files or enter paths directly. An amber dot indicates unsaved changes.'],
+      filePicker: ['Select Encounter & Job Files', 'Pick discovered .encounter.json / .job.json files or enter paths directly. Selecting an encounter automatically filters the job list to matching job timelines. An amber dot indicates unsaved changes.'],
       undo: ['Undo (Ctrl+Z)', 'Revert the previous edit to encounter nodes, phases, or script metadata.'],
       reparse: ['Re-parse C# Scripts (Ctrl+Enter)', 'Compile scripts deterministically with Roslyn and refresh read-only Gantt projections and source spans immediately.'],
       reloadScripts: ['Reload Scripts from Disk', 'Discard unsaved in-memory script edits and reload .job.json and scripts/*.cs from disk.'],
@@ -318,7 +324,7 @@
     },
     'ja': {
       mode: ['編集モード', '「統合編集」ではコンテンツ軸とジョブ軸を同時に編集し、「コンテンツ軸のみ」ではボスギミックとフェーズ遷移のみに集中できます。'],
-      filePicker: ['ファイル選択 (.encounter / .job)', '検出済みのタイムラインを選択するかパスを指定して読み込みます。オレンジ色の点は未保存の変更を示します。'],
+      filePicker: ['ファイル選択 (.encounter / .job)', '検出済みのタイムラインを選択するかパスを指定して読み込みます。コンテンツ軸を選ぶと、ジョブ軸一覧は該当コンテンツのものだけに自動絞り込みされます。オレンジ色の点は未保存の変更を示します。'],
       undo: ['元に戻す (Ctrl+Z)', '直前のノード・フェーズ・スクリプトメタデータの変更を取り消します。'],
       reparse: ['C# スクリプト再解析 (Ctrl+Enter)', 'Roslyn でスクリプトを決定論的に再コンパイルし、投影ガントチャートとソース位置を即時更新します。'],
       reloadScripts: ['ディスクから再読込', '未保存の編集を破棄し、ディスク上の .job.json と scripts/*.cs を再読み込みして解析します。'],
@@ -378,6 +384,7 @@
       'file.selectEnc': '-- 选择副本轴 --',
       'file.selectJob': '-- 选择职业轴 --',
       'file.encounterOnlyOpt': '-- 仅副本轴（不加载职业轴） --',
+      'file.noMatchingJobs': '（当前副本暂无匹配的职业轴）',
       'file.unloaded': '未加载时间轴',
       'file.encOnlyTag': '仅副本',
       'mode.combined': '合并编辑',
@@ -570,6 +577,7 @@
       'toast.reparsedErr': '脚本解析存在 {0} 个错误',
       'toast.reloadedOk': '已从磁盘重载脚本并完成解析',
       'toast.copiedSnippet': '已复制 OnMechanic C# 片段到剪贴板',
+      'confirm.managedRepoOverwrite': '此文件属于远端托管时间轴仓库「{0}」，后续更新该仓库时会覆盖原位修改（旧版本会备份到 .backups/）。建议改用「部署」保存到 local 仓库。\n\n确定仍要原位覆盖吗？',
       'busy.init': '正在初始化 Studio 工作区…',
       'busy.initHint': '正在扫描时间轴并解析已加载的脚本…',
       'busy.loadingJob': '正在加载职业轴并编译 C# 脚本…',
@@ -648,6 +656,9 @@
       'react.onPhaseEnter': '进入阶段 {0}',
       'react.atPhaseTime': '阶段 {0} @ {1}',
       'react.onStatusApplied': '状态 #{0}{1}',
+      'react.onStatusRemoved': '状态移除 #{0}{1}',
+      'react.onCountdown': '倒计时 -{0}',
+      'react.onPullInit': '开怪前导初始化',
       'react.onStatusStacks': ' ≥{0}层',
       'react.onBossCast': 'Boss 读条 {0}',
       'react.onCombatEvent': '战斗事件 {0}',
@@ -661,6 +672,7 @@
       'file.selectEnc': '-- Select Encounter --',
       'file.selectJob': '-- Select Job --',
       'file.encounterOnlyOpt': '-- Encounter Only (No Job) --',
+      'file.noMatchingJobs': '(No job timelines for this encounter)',
       'file.unloaded': 'No timeline loaded',
       'file.encOnlyTag': 'Encounter only',
       'mode.combined': 'Combined',
@@ -853,6 +865,7 @@
       'toast.reparsedErr': 'Script parse reported {0} error(s)',
       'toast.reloadedOk': 'Reloaded scripts from disk & re-parsed',
       'toast.copiedSnippet': 'Copied OnMechanic C# snippet to clipboard',
+      'confirm.managedRepoOverwrite': 'This file belongs to remote-managed timeline repository "{0}". Future repository updates will overwrite in-place edits (backups are kept in .backups/). Deploying to "local" is recommended.\n\nOverwrite in place anyway?',
       'busy.init': 'Initializing Studio workspace…',
       'busy.initHint': 'Scanning timelines and parsing loaded scripts…',
       'busy.loadingJob': 'Loading job timeline & compiling C# scripts…',
@@ -931,6 +944,9 @@
       'react.onPhaseEnter': 'Enter phase {0}',
       'react.atPhaseTime': 'Phase {0} @ {1}',
       'react.onStatusApplied': 'Status #{0}{1}',
+      'react.onStatusRemoved': 'Status removed #{0}{1}',
+      'react.onCountdown': 'Countdown -{0}',
+      'react.onPullInit': 'Pull init',
       'react.onStatusStacks': ' ≥{0} stacks',
       'react.onBossCast': 'Boss cast {0}',
       'react.onCombatEvent': 'Combat event {0}',
@@ -944,6 +960,7 @@
       'file.selectEnc': '-- コンテンツ軸を選択 --',
       'file.selectJob': '-- ジョブ軸を選択 --',
       'file.encounterOnlyOpt': '-- コンテンツ軸のみ（ジョブなし） --',
+      'file.noMatchingJobs': '（このコンテンツのジョブ軸はありません）',
       'file.unloaded': 'タイムライン未読込',
       'file.encOnlyTag': 'コンテンツのみ',
       'mode.combined': '統合編集',
@@ -1136,6 +1153,7 @@
       'toast.reparsedErr': 'スクリプト解析で {0} 件のエラー',
       'toast.reloadedOk': 'ディスクから再読込し再解析しました',
       'toast.copiedSnippet': 'OnMechanic C# スニペットをコピーしました',
+      'confirm.managedRepoOverwrite': 'このファイルは外部管理リポジトリ「{0}」に属しています。今後の更新で上書きされます（旧版は .backups/ に退避）。「local」への配備を推奨します。\n\nこのまま上書き保存しますか？',
       'busy.init': 'Studio ワークスペースを初期化中…',
       'busy.initHint': 'タイムラインを検索しスクリプトを解析中…',
       'busy.loadingJob': 'ジョブ軸を読込・C# スクリプトをコンパイル中…',
@@ -1214,6 +1232,9 @@
       'react.onPhaseEnter': 'フェーズ突入 {0}',
       'react.atPhaseTime': 'フェーズ {0} @ {1}',
       'react.onStatusApplied': 'ステータス #{0}{1}',
+      'react.onStatusRemoved': 'ステータス解除 #{0}{1}',
+      'react.onCountdown': 'カウントダウン -{0}',
+      'react.onPullInit': '開幕初期化',
       'react.onStatusStacks': ' ≥{0}スタック',
       'react.onBossCast': 'ボス詠唱 {0}',
       'react.onCombatEvent': '戦闘イベント {0}',
@@ -1254,7 +1275,9 @@
       'STUDIO-MISSING-JOB-JSON': '缺少职业轴 JSON 内容',
       'STUDIO-INVALID-SAVE-MODE': '无效的保存模式',
       'STUDIO-MISSING-SAVE-TARGET': '缺少待保存的目标文件',
-      'STUDIO-SAVE-VALIDATION-FAILED': '部署前校验未通过，请查看校验报告'
+      'STUDIO-SAVE-VALIDATION-FAILED': '部署前校验未通过，请查看校验报告',
+      'STUDIO-READONLY-BUNDLED': '内置只读时间轴禁止原位覆盖，请使用「部署」保存到 local 仓库',
+      'STUDIO-MANAGED-REPO-INPLACE': '该时间轴属于远端托管仓库「{repoId}」，更新仓库时会覆盖原位修改，建议部署到 local 仓库'
     },
     'en': {
       'STUDIO-FORBIDDEN-HOST': 'Forbidden host header',
@@ -1288,7 +1311,9 @@
       'STUDIO-MISSING-JOB-JSON': 'Missing job JSON payload',
       'STUDIO-INVALID-SAVE-MODE': 'Invalid save mode',
       'STUDIO-MISSING-SAVE-TARGET': 'No target file specified to save',
-      'STUDIO-SAVE-VALIDATION-FAILED': 'Pre-deploy validation failed — see the Validation tab'
+      'STUDIO-SAVE-VALIDATION-FAILED': 'Pre-deploy validation failed — see the Validation tab',
+      'STUDIO-READONLY-BUNDLED': 'Read-only bundled timelines cannot be overwritten in place; deploy to "local" instead',
+      'STUDIO-MANAGED-REPO-INPLACE': 'Timeline belongs to managed repository "{repoId}"; updates will overwrite in-place edits. Deploy to "local" instead'
     },
     'ja': {
       'STUDIO-FORBIDDEN-HOST': '許可されていないホストです',
@@ -1322,7 +1347,9 @@
       'STUDIO-MISSING-JOB-JSON': 'ジョブ軸 JSON が不足しています',
       'STUDIO-INVALID-SAVE-MODE': '無効な保存モードです',
       'STUDIO-MISSING-SAVE-TARGET': '保存対象ファイルが指定されていません',
-      'STUDIO-SAVE-VALIDATION-FAILED': '配備前の検証に失敗しました。検証タブを確認してください'
+      'STUDIO-SAVE-VALIDATION-FAILED': '配備前の検証に失敗しました。検証タブを確認してください',
+      'STUDIO-READONLY-BUNDLED': '同梱の読み取り専用タイムラインは上書きできません。「local」へ配備してください',
+      'STUDIO-MANAGED-REPO-INPLACE': '外部管理リポジトリ「{repoId}」のファイルです。更新時に上書きされるため「local」への配備を推奨します'
     }
   };
 
@@ -1330,6 +1357,7 @@
     'zh-CN': {
       'L1-ENCOUNTER-ID-MISMATCH': '职业轴绑定的副本 ID（{jobEncounterId}）与当前副本轴（{encounterId}）不匹配',
       'L1-ENCOUNTER-HASH-MISMATCH': '副本指纹 encounterHash 不匹配（期望 {expected}，实际 {actual}）',
+      'L1-FOCUS-PARTIAL-ADD-OVERLAP': '多小怪阶段中 focus 目标「{focusTargetId}」与 aoe 目标「{aoeTargetId}」重叠，但同阶段 focus 目标「{partialFocusTargetId}」未完整覆盖该小怪窗口',
       'L1-INVALID-SCRIPT-PATH': '脚本路径「{path}」无效：{reason}',
       'L1-SCRIPT-NOT-FOUND': '未找到脚本文件：{path}',
       'L2-UNREACHABLE-PHASE': '阶段「{phaseId}」从初始阶段不可达',
@@ -1352,6 +1380,7 @@
     'en': {
       'L1-ENCOUNTER-ID-MISMATCH': 'Job encounterId ({jobEncounterId}) does not match encounter ({encounterId})',
       'L1-ENCOUNTER-HASH-MISMATCH': 'encounterHash mismatch (expected {expected}, actual {actual})',
+      'L1-FOCUS-PARTIAL-ADD-OVERLAP': 'Focus target "{focusTargetId}" overlaps aoe target "{aoeTargetId}" while peer focus target "{partialFocusTargetId}" does not cover the full add window',
       'L1-INVALID-SCRIPT-PATH': 'Invalid script path "{path}": {reason}',
       'L1-SCRIPT-NOT-FOUND': 'Script file not found: {path}',
       'L2-UNREACHABLE-PHASE': 'Phase "{phaseId}" is unreachable from the initial phase',
@@ -1374,6 +1403,7 @@
     'ja': {
       'L1-ENCOUNTER-ID-MISMATCH': 'ジョブ軸の encounterId ({jobEncounterId}) がコンテンツ軸 ({encounterId}) と一致しません',
       'L1-ENCOUNTER-HASH-MISMATCH': 'encounterHash が一致しません（期待 {expected}、実際 {actual}）',
+      'L1-FOCUS-PARTIAL-ADD-OVERLAP': 'focus 対象 "{focusTargetId}" が aoe 対象 "{aoeTargetId}" と重複していますが、同フェーズの focus 対象 "{partialFocusTargetId}" が対象区間全体を覆っていません',
       'L1-INVALID-SCRIPT-PATH': 'スクリプトパス "{path}" が不正です: {reason}',
       'L1-SCRIPT-NOT-FOUND': 'スクリプトが見つかりません: {path}',
       'L2-UNREACHABLE-PHASE': 'フェーズ "{phaseId}" は初期フェーズから到達不可です',
@@ -1850,10 +1880,20 @@
     if (k === 'AtPhaseTime') {
       return S.tLang(lang, 'react.atPhaseTime', p.phaseId || w.phaseId || '*', S.fmtMs(p.offsetMs ?? w.offsetMs ?? 0));
     }
-    if (k === 'OnStatusApplied') {
+    if (k === 'OnStatusApplied' || k === 'StatusApplied') {
       const stacks = Number(p.minStacks || 0) > 1 ? S.tLang(lang, 'react.onStatusStacks', p.minStacks) : '';
       const scope = p.statusScope ? ` (${p.statusScope})` : '';
       return S.tLang(lang, 'react.onStatusApplied', p.statusId ?? '?', `${stacks}${scope}`);
+    }
+    if (k === 'OnStatusRemoved' || k === 'StatusRemoved') {
+      const scope = p.statusScope ? ` (${p.statusScope})` : '';
+      return S.tLang(lang, 'react.onStatusRemoved', p.statusId ?? '?', scope);
+    }
+    if (k === 'OnCountdown' || k === 'Countdown') {
+      return S.tLang(lang, 'react.onCountdown', S.fmtMs(p.offsetMs ?? w.offsetMs ?? 0));
+    }
+    if (k === 'OnPullInit' || k === 'PullInit') {
+      return S.tLang(lang, 'react.onPullInit');
     }
     if (k === 'OnBossCast') {
       const actName = Number(p.castActionId || 0) > 0 ? (S.locActionById(p.castActionId, lang) || `#${p.castActionId}`) : '';

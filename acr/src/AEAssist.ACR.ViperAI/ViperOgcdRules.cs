@@ -9,6 +9,9 @@ namespace AEAssist.ACR.ViperAI;
 /// <summary>蝰蛇剑士 oGCD 分层优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class ViperOgcdRules
 {
+    // 已知长轴高难跳过 0m 起手药、改为对齐 2m/8m 爆发的剩余时长门槛（按爆发窗口起点冻结，不在窗口内翻转）。
+    private const long OpenerPotionDeferRemainingMs = 505_000;
+
     internal static readonly PriorityRule<ViperContext>[] TwinFollowupRules =
     [
         new("vpr.ogcd.thresh-twin", ThreshTwin),
@@ -20,13 +23,14 @@ internal static class ViperOgcdRules
         PriorityPhase<ViperContext>.Rule("vpr.ogcd.serpent-followup", SerpentFollowup),
         PriorityPhase<ViperContext>.Rule("vpr.ogcd.uncoiled-twin", UncoiledTwin, CanEvaluateUncoiledTwin),
         PriorityPhase<ViperContext>.Table(CanEvaluateNonReawaken, TwinFollowupRules),
+        PriorityPhase<ViperContext>.Rule("vpr.ogcd.true-north-early", OgcdEarlyTrueNorth, CanEvaluateEarlyTrueNorth),
         PriorityPhase<ViperContext>.Rule(
             "vpr.ogcd.residual-override",
             ViperResidualOverride.EvaluateOgcd,
             static (in ViperContext ctx) => ViperResidualOverride.IsActive && IsResidualOgcdEnabled(in ctx)),
-        PriorityPhase<ViperContext>.Rule("vpr.ogcd.serpents-ire", SerpentsIreBurst, CanEvaluateNonReawaken),
+        PriorityPhase<ViperContext>.Rule("vpr.ogcd.serpents-ire", SerpentsIreBurst, CanEvaluateSerpentsIre),
+        PriorityPhase<ViperContext>.Rule("vpr.ogcd.true-north", OgcdTrueNorth, CanEvaluateNonReawaken),
         PriorityPhase<ViperContext>.Rule("vpr.ogcd.potion", BurstPotion),
-        PriorityPhase<ViperContext>.Rule("vpr.ogcd.bloodbath", BloodbathDefense, CanEvaluateNonReawaken),
     ];
 
     private static bool IsResidualOgcdEnabled(in ViperContext ctx) =>
@@ -64,6 +68,17 @@ internal static class ViperOgcdRules
 
     private static bool CanEvaluateNonReawaken(in ViperContext ctx) =>
         !ctx.InReawakenWindow;
+
+    // 强碎灵蛇空插槽与祖灵大蛇牙（无传承追击）可安全承接宿主全局真北规划器下发的 EarlyWeaveNow，绝不挤占强制追击。
+    private static bool CanEvaluateEarlyTrueNorth(in ViperContext ctx) =>
+        ctx.HasTarget
+        && (!ctx.InReawakenWindow
+            || (ctx.Gauge.AnguineTribute == 1 && ctx.Gauge.SerpentCombo == ViperSerpentCombo.None));
+
+    // 祖灵降临首拍后（AnguineTribute == MaxTribute 且无传承追击）存在完整 1.87s 单插槽，允许顺手织入蛇灵气避免 11.2s 冷却漂移。
+    private static bool CanEvaluateSerpentsIre(in ViperContext ctx) =>
+        !ctx.InReawakenWindow
+        || (ctx.Gauge.AnguineTribute == ctx.MaxTribute && ctx.Gauge.SerpentCombo == ViperSerpentCombo.None);
 
     // 1. 最高优先级：祖灵传承 1–4 与蛇尾术衍生（严禁被双牙/飞蛇或低价值填充插队覆写）。
     private static ResolverResult SerpentFollowup(in ViperContext ctx)
@@ -158,6 +173,18 @@ internal static class ViperOgcdRules
         return ResolverResult.NoDecision;
     }
 
+    // 4b. 爆发/双盘蛇拥挤提前真北：仅当宿主全局真北规划器确认身位锁窗并下发 EarlyWeaveNow 时抢先穿插（严格位于强制追击之后）。
+    private static ResolverResult OgcdEarlyTrueNorth(in ViperContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !MeleePositionalQuery.IsEarlyWeaveTrueNorthRequested(ctx.Frame, in ctx.Target, ctx.Frame.WorldHints.MeleePositional))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return EvaluateTrueNorthCore(in ctx);
+    }
+
     // 5. 蛇灵气（120s 爆发开关与时间轴对齐）。
     private static ResolverResult SerpentsIreBurst(in ViperContext ctx)
     {
@@ -166,6 +193,7 @@ internal static class ViperOgcdRules
 
         if (!ctx.Frame.BurstDisabled
             && !ctx.PackDying
+            && !(ctx.IsDyingNonBossTarget && ctx.AoeHits <= 1 && !ctx.DumpBeforeFightEnd)
             && ctx.Level >= SerpentsIreLevel
             && !ctx.TimelineBurstHold
             && !ctx.DowntimeBurstHold
@@ -183,7 +211,43 @@ internal static class ViperOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 6. 灵巧爆发药（双数分钟祖灵入窗前启用；已知 >=490s 长时间轴高难优先对齐 2m 双祖灵与 8m 爆发）。
+    // 5b. 自动真北（遵循宿主全局真北协同指令与 8 码趋近预开窗，无反馈时回退末段插槽几何判定）。
+    private static ResolverResult OgcdTrueNorth(in ViperContext ctx) =>
+        EvaluateTrueNorthCore(in ctx);
+
+    private static ResolverResult EvaluateTrueNorthCore(in ViperContext ctx)
+    {
+        if (!ctx.HasTarget || ctx.Level < TrueNorthLevel)
+            return ResolverResult.NoDecision;
+
+        var target = ctx.Target;
+        var feedback = ctx.Frame.WorldHints.MeleePositional;
+        if (!MeleePositionalQuery.CanWeaveSelfBuffTrueNorthInRange(
+            ctx.MeleeReach,
+            ctx.Distance,
+            ctx.ApproachingMeleeSoon,
+            in feedback,
+            target.ObjectId))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var plan = ctx.Policy.EvaluatePositionalPlan(ctx.Frame, ctx.CallbackContext);
+        if (MeleePositionalQuery.ShouldWeaveTrueNorth(
+            ctx.Frame,
+            in TrueNorth,
+            in target,
+            in plan,
+            in feedback,
+            downtimeInMs: ctx.DowntimeInMs))
+        {
+            return SelfOgcd(TrueNorth);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 6. 灵巧爆发药（双数分钟祖灵入窗前启用；已知 >=505s 长时间轴高难优先对齐 2m 双祖灵与 8m 爆发）。
     private static ResolverResult BurstPotion(in ViperContext ctx)
     {
         if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 1)) != 0)
@@ -193,12 +257,15 @@ internal static class ViperOgcdRules
         var inOpenerCycle = burst.OwnBurstCount <= 1
             && (burst.SinceBurstStartMs is null || burst.SinceBurstStartMs < 60_000)
             && ctx.NowMs < 60_000;
+        // 用爆发窗起点的剩余时长判定（当前剩余 + 已入窗时长），整个开场窗内保持同一结论，
+        // 避免窗口中途跌破门槛后补出一瓶与爆发错位的晚起手药。
+        var burstElapsedMs = Math.Max(0L, burst.SinceBurstStartMs ?? 0L);
         var deferOpenerPotTo2m = inOpenerCycle
             && ctx.FightRemainingMs < long.MaxValue
-            && ctx.FightRemainingMs >= 490_000;
+            && ctx.FightRemainingMs >= OpenerPotionDeferRemainingMs - burstElapsedMs;
 
         if (!deferOpenerPotTo2m
-            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.Potion, false)
+            && ctx.Frame.AutoPotionEnabled
             && ctx.HasTarget
             && ctx.MeleeReach
             && (ctx.ReadyToReawakenMs > 0 || (ctx.ReawakenedMs > 0 && ctx.Gauge.AnguineTribute == ctx.MaxTribute))
@@ -207,24 +274,6 @@ internal static class ViperOgcdRules
             && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
-        }
-
-        return ResolverResult.NoDecision;
-    }
-
-    // 7. 生命危机自保（受宿主自动减伤开关控制；祖灵连 1–4 窗口内暂缓以防挤占传承）。
-    private static ResolverResult BloodbathDefense(in ViperContext ctx)
-    {
-        if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 2)) != 0)
-            return ResolverResult.NoDecision;
-
-        if (ctx.Frame.AutoMitigationEnabled
-            && FrameQuery.HpPercent(ctx.Frame.Player) is <= 55
-            && ctx.Level >= BloodbathLevel
-            && (ctx.MeleeReach || ctx.AoeHits > 0)
-            && Ready(ctx.Frame, Bloodbath))
-        {
-            return SelfOgcd(Bloodbath);
         }
 
         return ResolverResult.NoDecision;

@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 
 namespace AEAssist4.Framework.Windows;
 
@@ -80,6 +81,15 @@ public sealed record OverlayLayout(
     /// <summary>精简模式是否同步隐藏其他战斗浮层（热键、开关与独立弹出面板），只保留状态胶囊（默认 false）。</summary>
     public bool CapsuleCompactHidesOverlays { get; init; }
 
+    /// <summary>状态胶囊下方是否显示实时决策提示胶囊（默认 true）。</summary>
+    public bool CapsuleActivityVisible { get; init; } = OverlayLayoutLimits.DefaultCapsuleActivityVisible;
+
+    /// <summary>状态胶囊与实时决策提示的缩放比例（0.7..1.5，默认 1.0）。</summary>
+    public float CapsuleScale { get; init; } = OverlayLayoutLimits.DefaultCapsuleScale;
+
+    /// <summary>状态胶囊与实时决策提示的背景不透明度（0.0..1.0，默认 0.78）。</summary>
+    public float CapsuleBackgroundAlpha { get; init; } = OverlayLayoutLimits.DefaultCapsuleBackgroundAlpha;
+
     /// <summary>热键 / 开关两块浮层是否在左上角显示自己的标题（默认 true）。</summary>
     public bool PaneTitles { get; init; } = OverlayLayoutLimits.DefaultPaneTitles;
 
@@ -97,12 +107,12 @@ public sealed record OverlayLayout(
 // 渲染器与设置页只读这里的常量——同一个区间写第二遍就必然写歪一次。
 internal static class OverlayLayoutLimits
 {
-    // 载荷格式版本（v7）；读取更早的存档时在 reconcile 阶段自动升级。
+    // 载荷格式版本（v8）；读取更早的存档时在 reconcile 阶段自动升级。
     // v5 = 浮岛改版换外观默认值；v6 = 解锁变成"调整位置"模式（解锁期间面板里的开关和热键不响应点击），窗格默认锁定；
-    // v7 = 默认浮层项间距由 4 调到 10。
+    // v7 = 默认浮层项间距由 4 调到 10；v8 = 职业特定开关默认隐藏（DefaultHiddenKeys），保留 5 项宿主通用开关默认可见。
     // 规矩：只要改了下面任何一个"默认值"，就必须把版本号加一，并在 OverlayLayoutReconcile 里把"还停在旧默认值上"的存档迁过来，
     // 同时在 OverlayLayoutReconcileTests 里加一条用旧存档做输入的用例。只改默认值不迁存档，老用户看到的仍是旧样子。
-    internal const int SchemaVersion = 7;
+    internal const int SchemaVersion = 8;
 
     // 外观默认值是在这一版换的：更早的存档才需要迁外观。
     internal const int IslandRestyleVersion = 5;
@@ -112,6 +122,9 @@ internal static class OverlayLayoutLimits
 
     // 从这一版起默认浮层项间距改为 10：v5～v6 存档里还停在旧默认 4 的项要迁过来。
     internal const int ItemSpacingDefaultVersion = 7;
+
+    // 从这一版起默认应用 OverlayPane.DefaultHiddenKeys，将职业特定开关默认收进隐藏列表（用户后续点亮眼睛后不再重新隐藏）。
+    internal const int DefaultHiddenItemsVersion = 8;
 
     // v5（浮岛改版）之前的默认值：存档里还等于这些值的参数视为"用户没调过"，升级时迁到新默认值。
     internal const float LegacyIconSize = 40f;
@@ -154,11 +167,40 @@ internal static class OverlayLayoutLimits
     // 状态胶囊默认显示。
     internal const bool DefaultCapsuleVisible = true;
 
+    // 实时决策提示胶囊默认显示（新字段：旧存档读出来就是默认值，无需升版本号）。
+    internal const bool DefaultCapsuleActivityVisible = true;
+
+    // 状态胶囊缩放比例与背景不透明度区间（新字段：旧存档读出来就是默认值，无需升版本号）。
+    internal const float MinCapsuleScale = StatusCapsuleSettings.MinScale;
+    internal const float MaxCapsuleScale = StatusCapsuleSettings.MaxScale;
+    internal const float DefaultCapsuleScale = StatusCapsuleSettings.DefaultScale;
+    internal const float MinCapsuleBackgroundAlpha = StatusCapsuleSettings.MinBackgroundAlpha;
+    internal const float MaxCapsuleBackgroundAlpha = StatusCapsuleSettings.MaxBackgroundAlpha;
+    internal const float DefaultCapsuleBackgroundAlpha = StatusCapsuleSettings.DefaultBackgroundAlpha;
+
     // 浮层标题默认显示（新字段：旧存档里没有它，读出来就是这个默认值，不需要迁移）。
     internal const bool DefaultPaneTitles = true;
 
-    // 热键窗格默认每行个数：8 个以内排成一排。
+    // 控制窗格与热键窗格默认每行个数。
+    internal const int DefaultControlsPerRow = 4;
     internal const int DefaultHotkeysPerRow = 8;
+
+    // 查找某类主窗格的键：优先标准槽位键（"controls"/"hotkeys"），否则取该类首个窗格。
+    internal static string? FindPrimaryPaneKey(IReadOnlyList<OverlayPane> panes, OverlayPaneKind kind)
+    {
+        var preferredKey = kind == OverlayPaneKind.Hotkeys ? "hotkeys" : "controls";
+        string? fallback = null;
+        for (var i = 0; i < panes.Count; i++)
+        {
+            var pane = panes[i];
+            if (pane.Kind != kind)
+                continue;
+            if (string.Equals(pane.Key, preferredKey, StringComparison.Ordinal))
+                return pane.Key;
+            fallback ??= pane.Key;
+        }
+        return fallback;
+    }
 
     internal const bool DefaultHideTitleWhenLocked = true;
     internal const bool DefaultHubOpen = false;

@@ -104,7 +104,6 @@ internal static class ViperResidualOverride
             {
                 "serpents-ire" => -1,
                 "potion" => -2,
-                "bloodbath" => -3,
                 "uncoiled-twin" or "uncoiled-twinfang" or "uncoiled-twinblood" => -4,
                 "bite-twin" or "twinfang-bite" or "twinblood-bite" => -5,
                 "thresh-twin" or "twinfang-thresh" or "twinblood-thresh" => -6,
@@ -127,7 +126,6 @@ internal static class ViperResidualOverride
                 "second-legacy" => 109,
                 "third-legacy" => 110,
                 "fourth-legacy" => 111,
-                "bloodbath" => 112,
                 _ => throw new ArgumentException($"Unsupported VPR oGCD residual action key '{actionKey}'."),
             };
         }
@@ -497,6 +495,7 @@ internal static class ViperResidualOverride
                 return false;
             case 14:
                 if (ctx.Level >= WrithingSnapLevel
+                    && ctx.AllowWrithingSnap
                     && ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native, ctx.Forecast))
                 {
                     result = IntentBuild.Gcd(WrithingSnap.Key, ctx.Hostile);
@@ -659,21 +658,13 @@ internal static class ViperResidualOverride
                     return true;
                 }
                 return false;
-            case 112:
-                if (ctx.Frame.AutoMitigationEnabled && ctx.Level >= BloodbathLevel
-                    && (ctx.MeleeReach || ctx.AoeHits > 0) && Ready(ctx.Frame, Bloodbath))
-                {
-                    result = SelfOgcd(Bloodbath);
-                    return true;
-                }
-                return false;
             default:
                 return false;
         }
     }
 
     private static bool IsViperPotionReady(in ViperContext ctx) =>
-        SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.Potion, false)
+        ctx.Frame.AutoPotionEnabled
         && ctx.HasTarget
         && ctx.MeleeReach
         && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs);

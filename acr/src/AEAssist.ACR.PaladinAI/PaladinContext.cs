@@ -55,9 +55,14 @@ internal readonly ref struct PaladinGcdContext
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
     public long FightOrFlightRemainingMs => Remaining(Frame, FightOrFlightStatus);
 
-    private StatusSnapshot? RequiescatStatusSnapshot => FrameQuery.Status(Frame, Frame.Player.ObjectId, RequiescatStatus);
-    public long RequiescatRemainingMs => RequiescatStatusSnapshot?.RemainingMs ?? 0;
-    public int RequiescatStacks => RequiescatStatusSnapshot is { RemainingMs: null or > 0 } req ? req.Stacks ?? 1 : 0;
+    public long RequiescatRemainingMs =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, RequiescatStatus, out _, out var rem) && rem != long.MaxValue
+            ? rem
+            : 0;
+    public int RequiescatStacks =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, RequiescatStatus, out var stacks, out _)
+            ? stacks
+            : 0;
 
     public bool InOwnBurst => FightOrFlightRemainingMs > 0
         || RequiescatStacks > 0
@@ -121,8 +126,8 @@ internal readonly ref struct PaladinOgcdContext
     public bool WithinMeleeRange => Distance is <= MeleeRange;
     public bool Melee => CanReach(Frame, FastBlade, Target, WithinMeleeRange);
     public int Hits => Policy.GetNearbyTargets(Frame);
-    public bool HasUptime => Melee || Hits > 0;
-    public bool HasTargetOrUptime => HasTarget || Hits > 0;
+    public bool HasUptime => Melee || Hits > 0 || (Frame.AoeDisabled && PaladinPolicy.HasHostileInCircle(Frame));
+    public bool HasTargetOrUptime => HasTarget || Hits > 0 || (Frame.AoeDisabled && PaladinPolicy.HasHostileInCircle(Frame));
 
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => PaladinPolicy.TimelineNowMs(Frame);
@@ -133,8 +138,8 @@ internal readonly ref struct PaladinOgcdContext
     public long FightOrFlightRemainingMs => Remaining(Frame, FightOrFlightStatus);
 
     public int RequiescatStacks =>
-        FrameQuery.Status(Frame, Frame.Player.ObjectId, RequiescatStatus) is { RemainingMs: null or > 0 } rel
-            ? rel.Stacks ?? 1
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, RequiescatStatus, out var stacks, out _)
+            ? stacks
             : 0;
 
     public bool InOwnBurst => FightOrFlightRemainingMs > 0
@@ -157,6 +162,12 @@ internal readonly ref struct PaladinOgcdContext
     public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
     public bool IsSettled => Motion?.IsSettled(Frame, 1_000) ?? (Frame.Player.IsMoving != true);
 
+    public bool TimelineBurstHold => Timeline is { HasBurstWindows: true }
+        && !Timeline.IsBurstAllowed(TimelineNowMs)
+        && Timeline.NextAllowedBurstInMs(TimelineNowMs) <= TimelineBurstHoldLimitMs
+        && (FightRemainingMs == long.MaxValue
+            || FightRemainingMs > Timeline.NextAllowedBurstInMs(TimelineNowMs) + TimelineBurstHoldLimitMs);
+
     public DungeonPackMetrics Pack
     {
         get
@@ -170,5 +181,5 @@ internal readonly ref struct PaladinOgcdContext
     }
 
     public bool HoldBurstForDyingTrash =>
-        SettingQuery.ReadBoolOrDefault(Context, PaladinSettings.DungeonSaveBurst, true) && Pack.IsDyingPack();
+        !Frame.DungeonSaveBurstDisabled && Pack.IsDyingPack();
 }

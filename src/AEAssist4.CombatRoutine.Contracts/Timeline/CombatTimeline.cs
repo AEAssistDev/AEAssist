@@ -11,6 +11,13 @@ public class CombatTimeline
     private readonly uint[] _dotBlacklist;
     private readonly TimelineBurstWindow[] _burstWindows;
     private readonly TimelineEncounterEvent[] _events;
+    private readonly TimelinePositionalLock[] _positionalLocks;
+    private readonly IReadOnlyList<TimelineSegment> _windowsView;
+    private readonly IReadOnlyList<TimelineTarget> _targetsView;
+    private readonly IReadOnlyList<uint> _dotBlacklistView;
+    private readonly IReadOnlyList<TimelineBurstWindow> _burstWindowsView;
+    private readonly IReadOnlyList<TimelineEncounterEvent> _eventsView;
+    private readonly IReadOnlyList<TimelinePositionalLock> _positionalLocksView;
 
     /// <summary>空时间轴：没有任何窗口、目标或黑名单，所有查询都返回“不知道”。</summary>
     public static CombatTimeline Empty { get; } = new([], null);
@@ -29,6 +36,13 @@ public class CombatTimeline
         _dotBlacklist = dotBlacklist is null ? [] : dotBlacklist.ToArray();
         _burstWindows = burstWindows is null ? [] : burstWindows.ToArray();
         _events = [];
+        _positionalLocks = [];
+        _windowsView = Array.AsReadOnly(_windows);
+        _targetsView = Array.AsReadOnly(_targets);
+        _dotBlacklistView = Array.AsReadOnly(_dotBlacklist);
+        _burstWindowsView = Array.AsReadOnly(_burstWindows);
+        _eventsView = Array.AsReadOnly(_events);
+        _positionalLocksView = Array.AsReadOnly(_positionalLocks);
         FightEndMs = fightEndMs;
     }
 
@@ -57,6 +71,13 @@ public class CombatTimeline
             _dotBlacklist[index] = schedule.DotBlacklist[index].DataId;
         _burstWindows = schedule.BurstWindows.ToArray();
         _events = schedule.Events.ToArray();
+        _positionalLocks = schedule.PositionalLocks.ToArray();
+        _windowsView = Array.AsReadOnly(_windows);
+        _targetsView = Array.AsReadOnly(_targets);
+        _dotBlacklistView = Array.AsReadOnly(_dotBlacklist);
+        _burstWindowsView = Array.AsReadOnly(_burstWindows);
+        _eventsView = Array.AsReadOnly(_events);
+        _positionalLocksView = Array.AsReadOnly(_positionalLocks);
         PhaseGraph = schedule.PhaseGraph;
 
         FightEndMs = schedule.LengthMs > 0 ? schedule.LengthMs : null;
@@ -67,19 +88,22 @@ public class CombatTimeline
         => schedule is null ? Empty : new CombatTimeline(schedule);
 
     /// <summary>限制窗口，按构造顺序；查询不要求有序。</summary>
-    public IReadOnlyList<TimelineSegment> Windows => _windows;
+    public IReadOnlyList<TimelineSegment> Windows => _windowsView;
 
     /// <summary>目标表；空表示没有声明目标。</summary>
-    public IReadOnlyList<TimelineTarget> Targets => _targets;
+    public IReadOnlyList<TimelineTarget> Targets => _targetsView;
 
     /// <summary>无法被施加 DoT 的 data id。</summary>
-    public IReadOnlyList<uint> DotBlacklist => _dotBlacklist;
+    public IReadOnlyList<uint> DotBlacklist => _dotBlacklistView;
 
     /// <summary>时间轴声明的爆发允许/禁止时段；空表示没有声明。</summary>
-    public IReadOnlyList<TimelineBurstWindow> BurstWindows => _burstWindows;
+    public IReadOnlyList<TimelineBurstWindow> BurstWindows => _burstWindowsView;
 
     /// <summary>时间轴声明的机制事件表。</summary>
-    public IReadOnlyList<TimelineEncounterEvent> Events => _events;
+    public IReadOnlyList<TimelineEncounterEvent> Events => _eventsView;
+
+    /// <summary>时间轴声明的近战身位锁定窗口列表。</summary>
+    public IReadOnlyList<TimelinePositionalLock> PositionalLocks => _positionalLocksView;
 
     /// <summary>时间轴声明的可选阶段图。</summary>
     public TimelinePhaseGraph? PhaseGraph { get; }
@@ -90,13 +114,14 @@ public class CombatTimeline
     /// <summary>没有任何窗口；仍可能提供总长、目标表或黑名单。</summary>
     public bool IsEmpty => _windows.Length == 0;
 
-    /// <summary>有没有任何可用事实（窗口、总长、目标表、黑名单、爆发时段、事件或阶段图）。</summary>
+    /// <summary>有没有任何可用事实（窗口、总长、目标表、黑名单、爆发时段、事件、身位锁窗或阶段图）。</summary>
     public bool HasFacts => _windows.Length > 0
                             || FightEndMs is not null
                             || _targets.Length > 0
                             || _dotBlacklist.Length > 0
                             || _burstWindows.Length > 0
                             || _events.Length > 0
+                            || _positionalLocks.Length > 0
                             || PhaseGraph is not null;
 
     /// <summary>这个 data id 是否在 DoT 黑名单上；只认声明。</summary>

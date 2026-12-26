@@ -411,7 +411,7 @@ internal static class WarriorResidualOverride
             case 31: return ctx.IsSettled ? 1f : 0f;
             case 32:
             {
-                var ready = SettingQuery.ReadBoolOrDefault(ctx.Context, WarriorSettings.Potion, false)
+                var ready = ctx.Frame.AutoPotionEnabled
                     && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs);
                 return ready ? 1f : 0f;
             }
@@ -542,7 +542,7 @@ internal static class WarriorResidualOverride
         switch (actionCode)
         {
             case 101:
-                if (ctx.Hits > 0 && HasStatus(ctx.Frame, WrathReadyStatus) && Ready(ctx.Frame, Wrath))
+                if (ctx.HasSplashTarget && HasStatus(ctx.Frame, WrathReadyStatus) && Ready(ctx.Frame, Wrath))
                 {
                     result = SelfOgcd(Wrath);
                     return true;
@@ -560,7 +560,7 @@ internal static class WarriorResidualOverride
                 return false;
             case 103:
                 if (ctx.Melee && ctx.Releasing
-                    && SettingQuery.ReadBoolOrDefault(ctx.Context, WarriorSettings.Potion, false)
+                    && ctx.Frame.AutoPotionEnabled
                     && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
                 {
                     result = IntentBuild.Potion(Potion.Key);
@@ -604,6 +604,7 @@ internal static class WarriorResidualOverride
                     && !holdMoving
                     && ctx.Frame.WorldHints.IsDashSafe != false
                     && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+                    && ActionReadyQuery.CanSpendTankDashCharge(ctx.Context, FrameQuery.Action(ctx.Frame, Onslaught.Key)?.CurrentCharges)
                     && ReadyOnTarget(ctx.Frame, Onslaught, ctx.Target, ctx.WithinCombatReach))
                 {
                     result = IntentBuild.Ogcd(Onslaught.Key, target: ctx.Hostile);

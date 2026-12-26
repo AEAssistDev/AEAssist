@@ -481,6 +481,7 @@ internal static class SamuraiResidualOverride
                 return false;
             case 7:
                 if (ctx.Level >= EnpiLevel
+                    && (HasStatus(ctx.Frame, EnhancedEnpiStatus) || ctx.AllowUnenhancedEnpi)
                     && ReadyOnTarget(ctx.Frame, Enpi, ctx.Target, ctx.Distance is <= EnpiRange, ctx.Forecast))
                 {
                     result = IntentBuild.Gcd(Enpi.Key, ctx.Hostile);
@@ -708,9 +709,11 @@ internal static class SamuraiResidualOverride
                 return false;
             case 111:
                 if (ctx.EffectiveKenki >= GyotenCost + SamuraiOgcdRules.ComputeKenkiReserve(in ctx)
+                    && ctx.AutoDamageDashEnabled
                     && !ctx.Frame.IsProactiveAttack
                     && ctx.Frame.WorldHints.IsDashSafe != false
                     && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+                    && DamageDashRangeGuard.Allows(ctx.Frame, ctx.Distance)
                     && !(ctx.Frame.Player.IsMoving == true && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.HoldGyotenWhileMoving, true))
                     && (ctx.MeleeReach || ctx.Target is not { IsCasting: true })
                     && (ctx.DumpBeforeFightEnd || ctx.DowntimeSoon
@@ -725,7 +728,7 @@ internal static class SamuraiResidualOverride
             case 112:
                 if (ctx.EffectiveKenki >= YatenCost
                     && !ctx.Frame.IsProactiveAttack
-                    && ctx.Frame.WorldHints.IsDashSafe != false
+                    && ctx.Frame.WorldHints.IsBackdashSafe != false
                     && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
                     && ReadyOnTarget(ctx.Frame, Yaten, ctx.Target, ctx.Distance is <= YatenRange))
                 {
@@ -749,7 +752,7 @@ internal static class SamuraiResidualOverride
     private static bool IsSamuraiPotionReady(in SamuraiContext ctx)
     {
         var burst = ctx.BurstClock;
-        return SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.Potion, false)
+        return ctx.Frame.AutoPotionEnabled
             && ctx.MeleeReach
             && ctx.HasFugetsu
             && (ctx.InOwnBurst || burst.RemainingMs > 250)

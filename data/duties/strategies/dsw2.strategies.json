@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "dutyKey": "dsw2",
+  "strategies": [
+    {
+      "dutyKey": "dsw2",
+      "strategyId": "default",
+      "displayName": "Default",
+      "preferClockwise": true,
+      "rolePriorityOrder": [
+        3,
+        1,
+        2,
+        5,
+        6,
+        7,
+        8,
+        4
+      ],
+      "options": {
+        "p2.sanctity_meteor": "CnWild_Clockwise",
+        "p3.nidhogg_tower_priority": "standard_roles"
+      },
+      "sprintWindows": [
+        {
+          "phaseId": "P2",
+          "offsetMs": 70000,
+          "tag": "dsw2_sanctity_sprint",
+          "isMandatory": true
+        }
+      ],
+      "choreography": [
+        {
+          "id": "dsw2_p1_strength_of_the_ward_prestage",
+          "phaseId": "p1",
+          "resolveOffsetMs": 30694,
+          "preMoveLeadMs": 6000,
+          "hardCommitLeadMs": 1500,
+          "holdAfterResolveMs": 400,
+          "kind": "FixedRoleAnchor",
+          "softStartWeight": 0.45,
+          "softPeakWeight": 3.0,
+          "yieldOnDynamicSlot": true,
+          "handoffActionIds": [25555],
+          "assignments": [
+            {
+              "roles": ["Group1"],
+              "anchor": { "frame": "ArenaCenter", "radiusYalms": 6.0, "clockwiseDeg": 270, "toleranceYalms": 1.6 }
+            },
+            {
+              "roles": ["Group2"],
+              "anchor": { "frame": "ArenaCenter", "radiusYalms": 6.0, "clockwiseDeg": 90, "toleranceYalms": 1.6 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dutyKey": "dsw2",
+      "strategyId": "game8",
+      "displayName": "Game8",
+      "preferClockwise": false,
+      "rolePriorityOrder": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "options": {
+        "p2.sanctity_meteor": "Game8_FixedRole",
+        "p3.nidhogg_tower_priority": "game8"
+      },
+      "sprintWindows": [
+        {
+          "phaseId": "P2",
+          "offsetMs": 70000,
+          "tag": "dsw2_sanctity_sprint",
+          "isMandatory": true
+        }
+      ],
+      "choreography": [
+        {
+          "id": "dsw2_p1_strength_of_the_ward_prestage",
+          "phaseId": "p1",
+          "resolveOffsetMs": 30694,
+          "preMoveLeadMs": 6000,
+          "hardCommitLeadMs": 1500,
+          "holdAfterResolveMs": 400,
+          "kind": "FixedRoleAnchor",
+          "softStartWeight": 0.45,
+          "softPeakWeight": 3.0,
+          "yieldOnDynamicSlot": true,
+          "handoffActionIds": [25555],
+          "assignments": [
+            {
+              "roles": ["Group1"],
+              "anchor": { "frame": "ArenaCenter", "radiusYalms": 6.0, "clockwiseDeg": 0, "toleranceYalms": 1.6 }
+            },
+            {
+              "roles": ["Group2"],
+              "anchor": { "frame": "ArenaCenter", "radiusYalms": 6.0, "clockwiseDeg": 180, "toleranceYalms": 1.6 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dutyKey": "dsw2",
+      "strategyId": "cn-pug",
+      "displayName": "CN-PUG",
+      "preferClockwise": true,
+      "rolePriorityOrder": [
+        3,
+        1,
+        2,
+        5,
+        6,
+        7,
+        8,
+        4
+      ],
+      "options": {
+        "p2.sanctity_meteor": "CnWild_Clockwise",
+        "p3.nidhogg_tower_priority": "standard_roles"
+      },
+      "sprintWindows": [
+        {
+          "phaseId": "P2",
+          "offsetMs": 70000,
+          "tag": "dsw2_sanctity_sprint",
+          "isMandatory": true
+        }
+      ],
+      "choreography": [
+        {
+          "id": "dsw2_p1_strength_of_the_ward_prestage",
+          "phaseId": "p1",
+          "resolveOffsetMs": 30694,
+          "preMoveLeadMs": 6000,
+          "hardCommitLeadMs": 1500,
+          "holdAfterResolveMs": 400,
+          "kind": "FixedRoleAnchor",
+          "softStartWeight": 0.45,
+          "softPeakWeight": 3.0,
+          "yieldOnDynamicSlot": true,
+          "handoffActionIds": [25555],
+          "assignments": [
+            {
+              "roles": ["Group1"],
+              "anchor": { "frame": "ArenaCenter", "radiusYalms": 6.0, "clockwiseDeg": 270, "toleranceYalms": 1.6 }
+            },
+            {
+              "roles": ["Group2"],
+              "anchor": { "frame": "ArenaCenter", "radiusYalms": 6.0, "clockwiseDeg": 90, "toleranceYalms": 1.6 }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

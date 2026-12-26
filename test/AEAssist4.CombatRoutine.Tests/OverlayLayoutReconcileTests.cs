@@ -557,24 +557,76 @@ public sealed class OverlayLayoutReconcileTests
         var fresh = OverlayLayoutReconcile.Apply(null, declared, Owner);
         Assert.False(fresh.CapsuleCompact);
         Assert.False(fresh.CapsuleCompactHidesOverlays);
+        Assert.True(fresh.CapsuleActivityVisible);
         Assert.True(fresh.PaneTitles);
 
         var chosen = OverlayLayoutEdit.SetPaneTitles(
-            OverlayLayoutEdit.SetCapsuleCompactHidesOverlays(
-                OverlayLayoutEdit.SetCapsuleCompact(Layout(Pane("p1", order: ["a"])), true),
-                true),
+            OverlayLayoutEdit.SetCapsuleActivityVisible(
+                OverlayLayoutEdit.SetCapsuleCompactHidesOverlays(
+                    OverlayLayoutEdit.SetCapsuleCompact(Layout(Pane("p1", order: ["a"])), true),
+                    true),
+                false),
             false);
         Assert.Same(chosen, OverlayLayoutEdit.SetCapsuleCompactHidesOverlays(chosen, true));
+        Assert.Same(chosen, OverlayLayoutEdit.SetCapsuleActivityVisible(chosen, false));
         var kept = OverlayLayoutReconcile.Apply(chosen, declared, Owner);
         Assert.True(kept.CapsuleCompact);
         Assert.True(kept.CapsuleCompactHidesOverlays);
+        Assert.False(kept.CapsuleActivityVisible);
         Assert.False(kept.PaneTitles);
 
         var upgraded = OverlayLayoutReconcile.UpgradeIfNeeded(chosen with { SchemaVersion = OverlayLayoutLimits.SchemaVersion - 1 });
         Assert.NotNull(upgraded);
         Assert.True(upgraded.CapsuleCompact);
         Assert.True(upgraded.CapsuleCompactHidesOverlays);
+        Assert.False(upgraded.CapsuleActivityVisible);
         Assert.False(upgraded.PaneTitles);
+    }
+
+    // 状态胶囊缩放与背景不透明度：默认值、合法值保留、越界/NaN/0 归一化与无变化返回同一实例不变量。
+    [Fact]
+    public void CapsuleScaleAndBackgroundAlphaSurviveReconcileAndNormalizeInvalidValues()
+    {
+        OverlayPane[] declared = [Pane("p1", items: ["a"])];
+        var fresh = OverlayLayoutReconcile.Apply(null, declared, Owner);
+        Assert.Equal(StatusCapsuleSettings.DefaultScale, fresh.CapsuleScale);
+        Assert.Equal(StatusCapsuleSettings.DefaultBackgroundAlpha, fresh.CapsuleBackgroundAlpha);
+
+        var edited = OverlayLayoutEdit.SetCapsuleBackgroundAlpha(
+            OverlayLayoutEdit.SetCapsuleScale(fresh, 1.3f),
+            0.35f);
+        Assert.Same(edited, OverlayLayoutEdit.SetCapsuleScale(edited, 1.3f));
+        Assert.Same(edited, OverlayLayoutEdit.SetCapsuleBackgroundAlpha(edited, 0.35f));
+        var kept = OverlayLayoutReconcile.Apply(edited, declared, Owner);
+        Assert.Equal(1.3f, kept.CapsuleScale);
+        Assert.Equal(0.35f, kept.CapsuleBackgroundAlpha);
+
+        // 0% 背景不透明度是合法的全透明背景；缩放 <= 0 或非有限数回退默认 1.0。
+        var transparent = OverlayLayoutReconcile.Apply(
+            fresh with { CapsuleScale = 0f, CapsuleBackgroundAlpha = 0f },
+            declared,
+            Owner);
+        Assert.Equal(StatusCapsuleSettings.DefaultScale, transparent.CapsuleScale);
+        Assert.Equal(0f, transparent.CapsuleBackgroundAlpha);
+
+        var clamped = OverlayLayoutReconcile.Apply(
+            fresh with { CapsuleScale = 9f, CapsuleBackgroundAlpha = 2f },
+            declared,
+            Owner);
+        Assert.Equal(StatusCapsuleSettings.MaxScale, clamped.CapsuleScale);
+        Assert.Equal(StatusCapsuleSettings.MaxBackgroundAlpha, clamped.CapsuleBackgroundAlpha);
+
+        var nonFinite = OverlayLayoutReconcile.Apply(
+            fresh with { CapsuleScale = float.NaN, CapsuleBackgroundAlpha = float.PositiveInfinity },
+            declared,
+            Owner);
+        Assert.Equal(StatusCapsuleSettings.DefaultScale, nonFinite.CapsuleScale);
+        Assert.Equal(StatusCapsuleSettings.DefaultBackgroundAlpha, nonFinite.CapsuleBackgroundAlpha);
+
+        var upgraded = OverlayLayoutReconcile.UpgradeIfNeeded(edited with { SchemaVersion = OverlayLayoutLimits.SchemaVersion - 1 });
+        Assert.NotNull(upgraded);
+        Assert.Equal(1.3f, upgraded.CapsuleScale);
+        Assert.Equal(0.35f, upgraded.CapsuleBackgroundAlpha);
     }
 
     // 宿主默认样式：全新 ACR 的布局取宿主设置里的大小/主色/不透明度，已有存档的用户选择不受影响。
@@ -727,6 +779,72 @@ public sealed class OverlayLayoutReconcileTests
         var infinite = OverlayPaneMetrics.ForPane(OverlayPaneKind.Hotkeys, float.PositiveInfinity);
         Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing + OverlayLayoutLimits.HotkeyExtraSpacing, infinite.ItemSpacing);
         Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing + HotkeyIconSkin.BadgeOverhangX, infinite.PaddingX, 3);
+    }
+
+    [Fact]
+    public void NullStoredLayoutAppliesDefaultHiddenKeys()
+    {
+        var declared = new[]
+        {
+            new OverlayPane("p1", "p1.title", OverlayPaneKind.Controls, ["job-a", "host.burst", "job-b"])
+            {
+                DefaultHiddenKeys = ["job-a", "job-b"],
+            },
+        };
+
+        var pane = Assert.Single(OverlayLayoutReconcile.Apply(null, declared, Owner).Panes);
+
+        Assert.Equal(["job-a", "host.burst", "job-b"], pane.Order);
+        Assert.Equal(["job-a", "job-b"], pane.Hidden);
+    }
+
+    // v7 升级至 v8 时：声明在 DefaultHiddenKeys 中的项自动收进隐藏列表，用户原有的 Order/Hidden/位置与外观原样保留。
+    [Fact]
+    public void V7LayoutMigratesDefaultHiddenKeysIntoHidden()
+    {
+        var v7 = new OverlayLayout(
+            SchemaVersion: 7,
+            Owner,
+            Revision: 9,
+            [Pane("p1", order: ["job-a", "host.burst", "host.potion"], hidden: ["host.potion"], x: 180, y: 90, alpha: 0.5, locked: true)],
+            [0.3, 0.4, 0.5],
+            Clickthrough: false);
+        var declared = new[]
+        {
+            new OverlayPane("p1", "p1.title", OverlayPaneKind.Controls, ["job-a", "host.burst", "host.potion"])
+            {
+                DefaultHiddenKeys = ["job-a"],
+            },
+        };
+
+        var migrated = OverlayLayoutReconcile.Apply(v7, declared, Owner);
+        var pane = Assert.Single(migrated.Panes);
+
+        Assert.Equal(OverlayLayoutLimits.SchemaVersion, migrated.SchemaVersion);
+        Assert.Equal(180f, pane.X);
+        Assert.Equal(90f, pane.Y);
+        Assert.Equal(0.5, pane.Alpha, 3);
+        Assert.Equal(["job-a", "host.burst", "host.potion"], pane.Order);
+        Assert.Equal(["host.potion", "job-a"], pane.Hidden);
+    }
+
+    // v8 存档中用户手动点亮过的项（仍在 Order 且不在 Hidden）不会被重新隐藏；新增的默认隐藏项仍自动隐藏。
+    [Fact]
+    public void V8UnhiddenDefaultHiddenItemStaysVisibleWhileNewOneStartsHidden()
+    {
+        var v8 = Layout(Pane("p1", order: ["job-a", "host.burst"], hidden: []));
+        var declared = new[]
+        {
+            new OverlayPane("p1", "p1.title", OverlayPaneKind.Controls, ["job-a", "host.burst", "job-new"])
+            {
+                DefaultHiddenKeys = ["job-a", "job-new"],
+            },
+        };
+
+        var pane = Assert.Single(OverlayLayoutReconcile.Apply(v8, declared, Owner).Panes);
+
+        Assert.Equal(["job-a", "host.burst", "job-new"], pane.Order);
+        Assert.Equal(["job-new"], pane.Hidden);
     }
 
     private static readonly SettingsOwner Owner = new(new RotationIdentity(new PackageId("package"), new RotationId("rotation")));

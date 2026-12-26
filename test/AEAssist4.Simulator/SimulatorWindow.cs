@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using AEAssist4;
+using AEAssist4.CombatReplay;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
@@ -35,6 +36,7 @@ public class SimulatorWindow : GameWindow
     private SimulatedCombatWorld _world = null!;
     private MockKeyboardPanel _keyboardPanel = null!;
     private readonly HashSet<Keys> _pressedKeys = new();
+    private readonly bool[] _mouseDown = new bool[5];
     private float _pendingWheelX;
     private float _pendingWheelY;
     private int _frameCount;
@@ -47,9 +49,13 @@ public class SimulatorWindow : GameWindow
     private readonly uint? _directHitOverride;
     private readonly uint? _determinationOverride;
     private readonly FightSchedule? _schedule;
+    private readonly ReplayFightTimeline? _replay;
     private readonly string? _acrDirectory;
     private readonly string? _targetFolder;
     private CombatSmokeCheck? _combatSmoke;
+    private readonly List<string> _smokeFrameworkErrors = [];
+    private ReplayWorldPlayer? _replayPlayer;
+    private bool _replayRunToEnd;
     private RotationManager? _rotationManager;
     public bool SmokeSucceeded { get; private set; }
 
@@ -66,7 +72,8 @@ public class SimulatorWindow : GameWindow
         uint? determination = null,
         FightSchedule? schedule = null,
         string? acrDirectory = null,
-        string? targetFolder = null)
+        string? targetFolder = null,
+        ReplayFightTimeline? replay = null)
         : base(new GameWindowSettings
         {
             UpdateFrequency = 60,
@@ -92,6 +99,7 @@ public class SimulatorWindow : GameWindow
         _directHitOverride = directHit;
         _determinationOverride = determination;
         _schedule = schedule;
+        _replay = replay;
         _acrDirectory = acrDirectory;
         _targetFolder = targetFolder;
     }
@@ -119,6 +127,17 @@ public class SimulatorWindow : GameWindow
             ConfigureWorld(_world);
             var configDir = _smokeMode || _combatSmokeMode ? null : Path.Combine(Path.GetTempPath(), "AEAssist4Sim");
             _host = new MockDalamudHost(_world, configDir, isolateRuntimeDirectory: false);
+            if ((_smokeMode || _combatSmokeMode) && _host.Log is MockPluginLog mockLog)
+            {
+                mockLog.MessageLogged += (lvl, message) =>
+                {
+                    if (lvl >= Serilog.Events.LogEventLevel.Error
+                        && message.Contains("Framework update ", StringComparison.Ordinal))
+                    {
+                        _smokeFrameworkErrors.Add(message);
+                    }
+                };
+            }
             _host.MockUiBuilder.SetWindowHandle(GetSimulatorWindowHandle());
             var services = new ServiceCollection();
             services.AddSingleton<IDalamudHost>(_host);
@@ -160,7 +179,10 @@ public class SimulatorWindow : GameWindow
             _criticalHitOverride ?? baseStats.CriticalHit,
             _directHitOverride ?? baseStats.DirectHit,
             _determinationOverride ?? baseStats.Determination));
-        if (_schedule is not null)
+        if (_replay is not null)
+            // 交互模式由宿主每帧发布器消费帧事件，这里不能再抢先清掉待投递事件。
+            _replayPlayer = new ReplayWorldPlayer(world, _replay, _schedule, drainUnpublishedEvents: false);
+        else if (_schedule is not null)
             world.SetSchedule(_schedule);
     }
 
@@ -180,11 +202,20 @@ public class SimulatorWindow : GameWindow
         base.OnUpdateFrame(args);
         try
         {
+            if (_replayRunToEnd && _replayPlayer is { } replayPlayer && _replay is not null)
+            {
+                var remaining = _replay.DurationMs - replayPlayer.ElapsedMs;
+                if (remaining <= 0)
+                    _replayRunToEnd = false;
+                else
+                    replayPlayer.Advance(Math.Min(100L, remaining));
+            }
             _host?.MockFramework.TriggerFrame();
         }
         catch (Exception ex)
         {
             CoreLogger.Error($"OnUpdateFrame error: {ex.Message}");
+            if (_smokeMode || _combatSmokeMode) throw;
         }
     }
 
@@ -251,9 +282,8 @@ public class SimulatorWindow : GameWindow
         try
         {
             var mousePos = MousePosition;
-            var mouseDown = new bool[5];
             for (var i = 0; i < 5; i++)
-                mouseDown[i] = MouseState.IsButtonDown((MouseButton)i);
+                _mouseDown[i] = MouseState.IsButtonDown((MouseButton)i);
 
             var wheelX = _pendingWheelX;
             var wheelY = _pendingWheelY;
@@ -262,7 +292,7 @@ public class SimulatorWindow : GameWindow
             var deltaSeconds = args.Time > 0d ? (float)args.Time : 1f / 60f;
 
             _imGuiRenderer.UpdateInput(
-                ClientSize, FramebufferSize, mousePos, mouseDown, wheelY,
+                ClientSize, FramebufferSize, mousePos, _mouseDown, wheelY,
                 _pressedKeys.Contains(Keys.LeftControl) || _pressedKeys.Contains(Keys.RightControl),
                 _pressedKeys.Contains(Keys.LeftShift) || _pressedKeys.Contains(Keys.RightShift),
                 _pressedKeys.Contains(Keys.LeftAlt) || _pressedKeys.Contains(Keys.RightAlt),
@@ -292,7 +322,7 @@ public class SimulatorWindow : GameWindow
                 if (_smokeMode && !_combatSmokeMode) Close();
             }
 
-            if (_combatSmokeMode && _combatSmoke!.Advance(_moduleManager!, _rotationManager!))
+            if (_combatSmokeMode && _combatSmoke!.Advance(_moduleManager!, _rotationManager!, _smokeFrameworkErrors))
                 Close();
         }
         catch (Exception ex)
@@ -349,11 +379,25 @@ public class SimulatorWindow : GameWindow
         ImGui.TextUnformatted($"Requests: {_world.ActionRequests}; last action: {_world.LastActionId}");
         ImGui.TextUnformatted($"Sim time: {_world.MonotonicTimeMs} ms");
 
-        if (ImGui.Button($"Advance +{DefaultAdvanceMs}ms")) _world.Advance(DefaultAdvanceMs);
-        ImGui.SameLine();
-        if (ImGui.Button("Advance +1000ms")) _world.Advance(1_000);
-        ImGui.SameLine();
-        if (ImGui.Button("Reload ACR")) ReloadRotations();
+        if (_replayPlayer is { } replayPlayer && _replay is not null)
+        {
+            ImGui.TextUnformatted(
+                $"Replay: {_replay.FightKey} {replayPlayer.ElapsedMs}/{_replay.DurationMs} ms; events {replayPlayer.AppliedEvents}/{_replay.Events.Count}");
+            ImGui.TextUnformatted($"Replay phase: {_world.CurrentPhaseId ?? "<none>"} @{_world.PhaseElapsedMs} ms");
+            if (ImGui.Button($"Advance +{DefaultAdvanceMs}ms")) replayPlayer.Advance(DefaultAdvanceMs);
+            ImGui.SameLine();
+            if (ImGui.Button("Run to end")) _replayRunToEnd = true;
+            ImGui.SameLine();
+            if (ImGui.Button("Reload ACR")) ReloadRotations();
+        }
+        else
+        {
+            if (ImGui.Button($"Advance +{DefaultAdvanceMs}ms")) _world.Advance(DefaultAdvanceMs);
+            ImGui.SameLine();
+            if (ImGui.Button("Advance +1000ms")) _world.Advance(1_000);
+            ImGui.SameLine();
+            if (ImGui.Button("Reload ACR")) ReloadRotations();
+        }
 
         ImGui.NewLine();
         DrawWorldState();

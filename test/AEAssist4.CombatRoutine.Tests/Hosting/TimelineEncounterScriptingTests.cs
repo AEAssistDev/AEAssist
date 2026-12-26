@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -10,6 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 受控副本感知 C# 脚本（<see cref="ITimelineEncounterScript"/>）编译、缓存、静态分析、
 /// 计划提取（<c>TLEN001</c>–<c>TLEN008</c>）与可回收 ALC 卸载回归测试。
 /// </summary>
+[Trait("suite", "slow")]
 public sealed class TimelineEncounterScriptingTests
 {
     private const string ValidEncounterScriptSource = """

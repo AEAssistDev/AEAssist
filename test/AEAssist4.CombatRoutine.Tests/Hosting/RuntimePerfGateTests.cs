@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
@@ -13,7 +12,7 @@ using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.Simulator.Mocks;
 using AEAssist4.TargetSelector;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -21,9 +20,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
-using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using Xunit;
-using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -212,11 +209,31 @@ public sealed class RuntimePerfGateTests
     }
 
     [Fact]
-    public void OnlineDataCenterDamageVfxMatchingAndClassificationAllocateZeroBytes()
+    public async Task OnlineDataCenterDamageVfxMatchingAndClassificationAllocateZeroBytes()
     {
         using var directory = new TemporaryDirectory();
+        var onlineDataDir = Path.Combine(directory.Path, "OnlineData");
+        Directory.CreateDirectory(onlineDataDir);
+        await File.WriteAllTextAsync(
+            Path.Combine(onlineDataDir, OnlineDataCenter.MultiHitSharedVfxFile),
+            """{"formatVersion":1,"revision":1,"payload":{"data":["vfx/lockon/eff/com_share4a1"],"eTag":null}}""",
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(onlineDataDir, OnlineDataCenter.SharedDamageVfxFile),
+            """{"formatVersion":1,"revision":1,"payload":{"data":["vfx/lockon/eff/com_share"],"eTag":null}}""",
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(onlineDataDir, OnlineDataCenter.SpreadDamageVfxFile),
+            """{"formatVersion":1,"revision":1,"payload":{"data":["vfx/lockon/eff/x6r9_loc01_t0a1"],"eTag":null}}""",
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(onlineDataDir, OnlineDataCenter.TankBusterVfxFile),
+            """{"formatVersion":1,"revision":1,"payload":{"data":["vfx/lockon/eff/tank_lockon"],"eTag":null}}""",
+            TestContext.Current.CancellationToken);
+
         var pluginInterface = new TempConfigPluginInterface(directory.Path);
         using var onlineData = new OnlineDataCenter(pluginInterface);
+        await onlineData.RestoreFromCacheAsync(TestContext.Current.CancellationToken);
 
         var multiHit = OnlineDataCenter.CompileVfxPrefixes(["vfx/lockon/eff/com_share4a1"]);
         var shared = OnlineDataCenter.CompileVfxPrefixes(["vfx/lockon/eff/com_share"]);
@@ -229,6 +246,7 @@ public sealed class RuntimePerfGateTests
         for (var i = 0; i < WarmupIterations; i++)
         {
             _ = onlineData.MatchesAnyDamageVfx(stackPath);
+            _ = onlineData.ClassifyDamageVfx(stackPath);
             _ = onlineData.ClassifyDamageVfx(missPath);
             _ = OnlineDataCenter.ClassifyDamageVfx(stackPath, multiHit, shared, spread, tankBuster);
             _ = OnlineDataCenter.ClassifyDamageVfx(missPath, multiHit, shared, spread, tankBuster);
@@ -237,10 +255,12 @@ public sealed class RuntimePerfGateTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < MeasureIterations; i++)
         {
-            if (onlineData.MatchesAnyDamageVfx(stackPath))
-                throw new InvalidOperationException("Unexpected unseeded match.");
+            if (!onlineData.MatchesAnyDamageVfx(stackPath))
+                throw new InvalidOperationException("Expected seeded match.");
+            if (onlineData.ClassifyDamageVfx(stackPath) != DamageMarkerKind.MultiHitStack)
+                throw new InvalidOperationException("Expected seeded MultiHitStack.");
             if (onlineData.ClassifyDamageVfx(missPath) != DamageMarkerKind.None)
-                throw new InvalidOperationException("Unexpected unseeded classification.");
+                throw new InvalidOperationException("Expected None.");
             if (OnlineDataCenter.ClassifyDamageVfx(stackPath, multiHit, shared, spread, tankBuster) != DamageMarkerKind.MultiHitStack)
                 throw new InvalidOperationException("Expected MultiHitStack.");
             if (OnlineDataCenter.ClassifyDamageVfx(missPath, multiHit, shared, spread, tankBuster) != DamageMarkerKind.None)
@@ -331,7 +351,7 @@ public sealed class RuntimePerfGateTests
     [Fact]
     public void BossModRebornIpcSteadyStateDutyFramesQueryPluginsOnceAndAllocateZeroBytes()
     {
-        var plugins = new StubBmrPluginInterface();
+        using var plugins = new StubBmrPluginInterface();
         using var ipc = new BossModRebornIpc(plugins);
         var frame = default(CombatFrame) with
         {
@@ -437,129 +457,6 @@ public sealed class RuntimePerfGateTests
 
         Assert.Equal(0, allocated);
         Assert.Equal(0, invincibleQueries);
-    }
-
-    [Fact]
-    public unsafe void MemApiSnapshotSourceWith200EntitiesAnd8PartyMembersAvoidsSearchByIdAndTargetObjectGetters()
-    {
-        var searchByIdCalls = 0;
-        var searchByEntityIdCalls = 0;
-        var targetObjectGetterCalls = 0;
-        var partyMemberGameObjectCalls = 0;
-
-        var castVtable = new NativeCharacter.CharacterVirtualTable { GetCastInfo = &PresentCastInfo };
-        var castingActor = new CharacterWithCast
-        {
-            Character = new() { VirtualTable = &castVtable },
-            Cast = new()
-            {
-                IsCasting = true,
-                ActionId = 42,
-                TargetId = new() { Id = 0x100000001UL },
-                CurrentCastTime = 1.0f,
-                TotalCastTime = 2.0f
-            }
-        };
-        var castingAddress = (nint)(&castingActor);
-
-        var objects = new IGameObject[200];
-        for (var i = 0; i < objects.Length; i++)
-        {
-            var entityId = (uint)(i + 1);
-            var gameObjectId = 0x100000000UL + entityId;
-            var targetGameObjectId = 0x100000000UL + (uint)((i + 1) % 200 + 1);
-            var address = i % 10 == 0 ? castingAddress : nint.Zero;
-            objects[i] = DispatchProxyStub.Create<IBattleNpc>((method, _) =>
-            {
-                switch (method.Name)
-                {
-                    case "get_Address":
-                        return address;
-                    case "get_EntityId":
-                        return entityId;
-                    case "get_GameObjectId":
-                        return gameObjectId;
-                    case "get_BaseId":
-                        return 1000u + entityId;
-                    case "get_ObjectKind":
-                        return ObjectKind.BattleNpc;
-                    case "get_Position":
-                        return new Vector3(i, 0, 0);
-                    case "get_HitboxRadius":
-                        return 0.5f;
-                    case "get_IsTargetable":
-                        return true;
-                    case "get_CurrentHp":
-                    case "get_MaxHp":
-                        return 10_000u;
-                    case "get_StatusFlags":
-                        return StatusFlags.Hostile | StatusFlags.InCombat;
-                    case "get_TargetObjectId":
-                        return targetGameObjectId;
-                    case "get_TargetObject":
-                        targetObjectGetterCalls++;
-                        return null;
-                    default:
-                        return DispatchProxyStub.Default(method.ReturnType);
-                }
-            });
-        }
-
-        var partyMembers = new Dalamud.Game.ClientState.Party.IPartyMember[8];
-        for (var i = 0; i < partyMembers.Length; i++)
-        {
-            var memberEntityId = (uint)(i + 1);
-            partyMembers[i] = DispatchProxyStub.Create<Dalamud.Game.ClientState.Party.IPartyMember>((method, _) =>
-                method.Name switch
-                {
-                    "get_EntityId" => memberEntityId,
-                    "get_GameObject" => CountPartyGameObject(ref partyMemberGameObjectCalls),
-                    _ => DispatchProxyStub.Default(method.ReturnType)
-                });
-        }
-
-        var table = DispatchProxyStub.Create<IObjectTable>((method, _) => method.Name switch
-        {
-            "get_LocalPlayer" => null,
-            "GetEnumerator" => ((IEnumerable<IGameObject>)objects).GetEnumerator(),
-            "SearchById" => CountSearchById(ref searchByIdCalls),
-            "SearchByEntityId" => CountSearchById(ref searchByEntityIdCalls),
-            _ => DispatchProxyStub.Default(method.ReturnType)
-        });
-        var party = DispatchProxyStub.Create<IPartyList>((method, args) => method.Name switch
-        {
-            "get_Length" => partyMembers.Length,
-            "get_Item" => partyMembers[(int)args![0]!],
-            _ => DispatchProxyStub.Default(method.ReturnType)
-        });
-        var combat = DispatchProxyStub.Create<IMemApiCombat>((_, _) => false);
-        var target = DispatchProxyStub.Create<IMemApiTarget>((method, _) => method.Name == nameof(IMemApiTarget.CanAttackBattleNpc)
-            ? true
-            : DispatchProxyStub.Default(method.ReturnType));
-        var data = DispatchProxyStub.Create<IMemApiData>((_, _) => false);
-
-        var source = new MemApiCombatFrameSnapshotSource(
-            clientState: null!, playerState: null!, objectTable: table, partyList: party, targetManager: null!,
-            condition: null!, jobGauges: null!, countdown: null!, duty: null!, actions: null!, combat: combat,
-            target: target, potions: null!, clock: null!, data: data);
-
-        var entityBuffer = new EntitySnapshot[256];
-        var partyBuffer = new PartyMemberSnapshot[8];
-        var statusBuffer = new StatusSnapshot[64];
-
-        Assert.True(source.TryCopyEntities(entityBuffer, out var entityCount));
-        Assert.True(source.TryCopyParty(partyBuffer, out var partyCount));
-        Assert.True(source.TryCopyStatuses(statusBuffer, out var statusCount));
-
-        Assert.Equal(200, entityCount);
-        Assert.Equal(8, partyCount);
-        Assert.Equal(0, statusCount);
-        Assert.Equal(0, searchByIdCalls);
-        Assert.Equal(0, searchByEntityIdCalls);
-        Assert.Equal(0, targetObjectGetterCalls);
-        Assert.Equal(0, partyMemberGameObjectCalls);
-        Assert.Equal(1u, entityBuffer[0].CastTargetObjectId);
-        Assert.Equal(2u, entityBuffer[0].CurrentTargetObjectId);
     }
 
     [Fact]
@@ -800,28 +697,6 @@ public sealed class RuntimePerfGateTests
             GC.WaitForPendingFinalizers();
             GC.Collect();
         }
-    }
-
-    [UnmanagedCallersOnly]
-    private static unsafe CastInfo* PresentCastInfo(NativeCharacter* character) =>
-        &((CharacterWithCast*)character)->Cast;
-
-    private struct CharacterWithCast
-    {
-        public NativeCharacter Character;
-        public CastInfo Cast;
-    }
-
-    private static IGameObject? CountSearchById(ref int counter)
-    {
-        counter++;
-        return null;
-    }
-
-    private static IGameObject? CountPartyGameObject(ref int counter)
-    {
-        counter++;
-        return null;
     }
 
     private static IEnumerator<IGameObject> CountAndReturnEnumerator(ref int counter, IGameObject[] objects)

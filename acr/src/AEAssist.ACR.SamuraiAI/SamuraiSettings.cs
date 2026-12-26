@@ -7,10 +7,10 @@ namespace AEAssist.ACR.SamuraiAI;
 /// <summary>武士面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配浮窗开关、热键、更新日志与窗格。</summary>
 internal static class SamuraiSettings
 {
-    public const string Potion = "potion";
-    public const string CountdownPull = "countdown-pull";
-    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HoldGyotenWhileMoving = "hold-gyoten-moving";
+    public const string AutoRangedFiller = MobilitySettingKeys.AutoRangedFiller;
+    public const string AutoDamageDash = MobilitySettingKeys.AutoDamageDash;
+    public const string AutoThirdEyeForKenki = "auto-third-eye-kenki";
     public const string TrashHiganbanaHpMultiple = "trash-higanbana-hp-multiple";
 
     public const int DefaultTrashHiganbanaHpMultiple = 5;
@@ -22,11 +22,13 @@ internal static class SamuraiSettings
     public const string HotkeyTrueNorth = SamuraiCommands.CommandTrueNorth;
     public const string HotkeyArmsLength = SamuraiCommands.CommandAntiKb;
 
-    public const string MutPotionOff = "mut.potion.off";
-    public const string MutCountdownPullOff = "mut.countdown_pull.off";
-    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
-    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
     public const string MutHoldGyotenMovingOn = "mut.hold_gyoten_moving.on";
+    private const string MutAutoRangedFillerOn = "mut.auto_ranged_filler.on";
+    private const string MutAutoRangedFillerOff = "mut.auto_ranged_filler.off";
+    private const string MutAutoDamageDashOn = "mut.auto_damage_dash.on";
+    private const string MutAutoDamageDashOff = "mut.auto_damage_dash.off";
+    private const string MutAutoThirdEyeForKenkiOn = "mut.auto_third_eye_kenki.on";
+    private const string MutAutoThirdEyeForKenkiOff = "mut.auto_third_eye_kenki.off";
 
     public const string PresetHighEnd = "preset.high_end";
     public const string PresetDungeon = "preset.dungeon";
@@ -40,30 +42,6 @@ internal static class SamuraiSettings
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.sam")
-            .AddToggle(
-                Potion,
-                "ai.sam.potion", // 双数分钟爆发使用刚力药
-                "ai.sam.short.potion", // 爆发药
-                defaultValue: false,
-                sectionKey: "ai.sam.section.combat", // 战斗控制
-                descriptionKey: "ai.sam.potion_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                CountdownPull,
-                "ai.sam.countdown_pull", // 倒计时燕飞开怪
-                "ai.sam.short.countdown_pull", // 倒计时燕飞
-                defaultValue: false,
-                sectionKey: "ai.sam.section.combat", // 战斗控制
-                descriptionKey: "ai.sam.countdown_pull_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                DungeonSaveBurst,
-                "ai.sam.dungeon_save_burst", // 副本道中保留爆发
-                "ai.sam.short.dungeon_save_burst", // 道中留爆发
-                defaultValue: true,
-                sectionKey: "ai.sam.section.dungeon", // 副本与日随
-                descriptionKey: "ai.sam.dungeon_save_burst_hint",
-                includeInOverlay: true)
             .AddIntSetting(
                 TrashHiganbanaHpMultiple,
                 "ai.sam.trash_higanbana_hp_multiple", // 小怪彼岸花厚血阈值（×玩家生命）
@@ -73,6 +51,33 @@ internal static class SamuraiSettings
                 step: 1,
                 sectionKey: "ai.sam.section.dungeon", // 副本与日随
                 descriptionKey: "ai.sam.trash_higanbana_hp_multiple_hint")
+            .AddToggle(
+                AutoRangedFiller,
+                "ai.sam.auto_ranged_filler", // 自动普通燕飞
+                "ai.sam.short.auto_ranged_filler", // 普通燕飞
+                defaultValue: true,
+                sectionKey: "ai.sam.section.combat", // 战斗控制
+                descriptionKey: "ai.sam.auto_ranged_filler_hint",
+                includeInOverlay: true,
+                defaultHidden: true)
+            .AddToggle(
+                AutoDamageDash,
+                "ai.sam.auto_damage_dash", // 自动必杀剑·晓天
+                "ai.sam.short.auto_damage_dash", // 晓天
+                defaultValue: true,
+                sectionKey: "ai.sam.section.combat", // 战斗控制
+                descriptionKey: "ai.sam.auto_damage_dash_hint",
+                includeInOverlay: true,
+                defaultHidden: true)
+            .AddToggle(
+                AutoThirdEyeForKenki,
+                "ai.sam.auto_third_eye_kenki", // 自动心眼 / 天眼通赚剑气
+                "ai.sam.short.auto_third_eye_kenki", // 天眼剑气
+                defaultValue: true,
+                sectionKey: "ai.sam.section.combat", // 战斗控制
+                descriptionKey: "ai.sam.auto_third_eye_kenki_hint",
+                includeInOverlay: true,
+                defaultHidden: true)
             .AddToggleSetting(
                 HoldGyotenWhileMoving,
                 "ai.sam.hold_gyoten_moving", // 移动时暂缓必杀剑·晓天突进
@@ -99,25 +104,31 @@ internal static class SamuraiSettings
                 "ai.sam.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
                 ArmsLength.CanonicalId)
-            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
-            .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable automatic countdown Enpi pull")
-            .AddBoolMutations(
-                MutDungeonSaveBurstOn,
-                MutDungeonSaveBurstOff,
-                DungeonSaveBurst,
-                "Save burst on dying dungeon packs",
-                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutHoldGyotenMovingOn, HoldGyotenWhileMoving, SettingValue.FromBool(true), "Hold Gyoten while moving")
+            .AddBoolMutations(
+                MutAutoRangedFillerOn,
+                MutAutoRangedFillerOff,
+                AutoRangedFiller,
+                "Enable automatic unenhanced Enpi fallback when disengaged",
+                "Disable automatic unenhanced Enpi fallback")
+            .AddBoolMutations(
+                MutAutoDamageDashOn,
+                MutAutoDamageDashOff,
+                AutoDamageDash,
+                "Enable automatic Hissatsu: Gyoten gap-closer",
+                "Disable automatic Hissatsu: Gyoten gap-closer")
+            .AddBoolMutations(
+                MutAutoThirdEyeForKenkiOn,
+                MutAutoThirdEyeForKenkiOff,
+                AutoThirdEyeForKenki,
+                "Enable automatic Third Eye / Tengentsu before guaranteed AoE hits for +10 Kenki",
+                "Disable automatic Third Eye / Tengentsu for Kenki")
             .AddPreset(
                 PresetHighEnd,
-                MutDungeonSaveBurstOff,
                 MutHoldGyotenMovingOn)
             .AddPreset(
                 PresetDungeon,
-                MutDungeonSaveBurstOn,
-                MutHoldGyotenMovingOn,
-                MutPotionOff,
-                MutCountdownPullOff)
+                MutHoldGyotenMovingOn)
             .AddChangelog(
                 "4.2.0",
                 "2026-12-15",

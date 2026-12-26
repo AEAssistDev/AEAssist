@@ -240,7 +240,7 @@ public sealed class TargetSelectorIntegrationTests
     public void MasterSwitchEnablesAcquisitionAndPriorityChangesOutsideCombat()
     {
         var world = World(inCombat: false);
-        world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = true });
+        world.SetEncounter(world.Encounter with { ContentId = 1, DutyState = DutyState.InProgress, IsDutyStarted = true });
         world.SetEnemyList([]);
         using var provider = Services(world);
         var routine = provider.GetRequiredService<CombatRoutineService>();
@@ -464,6 +464,71 @@ public sealed class TargetSelectorIntegrationTests
         world.SetStatuses([markedInvincible, otherInvincible]);
         Publish(provider, routine);
         Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void DeepDungeonFallbackTracksTheToggleAndGivesWayToCombatWithoutClearingManualTargets()
+    {
+        var world = World(inCombat: false);
+        var idle = new SimEntity(EnemyTargetRankerTests.Enemy(11, 4) with { InCombat = false }, "Idle");
+        var other = new SimEntity(EnemyTargetRankerTests.Enemy(12, 10) with { InCombat = true }, "Engaged");
+        world.SetEntities([idle]);
+        world.SetEnemyList([]);
+        world.SetEncounter(world.Encounter with { InDeepDungeon = true, DutyState = DutyState.InProgress, IsDutyStarted = false });
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+
+        void Tick(ulong? expected, int ms = 160)
+        {
+            world.Advance(ms);
+            Publish(provider, routine);
+            Assert.Equal(expected, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+        }
+
+        Tick(null);
+        settings.AllowUnengagedInDeepDungeon = true;
+        Tick(11, 16);
+        Tick(11);
+        world.SetEntities([idle, other]);
+        Tick(12);
+        // 原目标仍在视野内但已脱战，应重新选择最近的未进战敌人。
+        world.SetEntities([idle, new(other.Snapshot with { InCombat = false }, "Disengaged")]);
+        Tick(11);
+        settings.AllowUnengagedInDeepDungeon = false;
+        Tick(null, 16);
+
+        world.SetCurrentTarget(11);
+        Tick(11);
+        Tick(11, 1_300);
+    }
+
+    [Fact]
+    public void DeepDungeonUnengagedTargetRespectsExclusionsAndReleasesWhenOutOfRange()
+    {
+        var world = World(inCombat: false);
+        var near = EnemyTargetRankerTests.Enemy(11, 2) with { InCombat = false, HasIgnoreMarker = true };
+        var far = EnemyTargetRankerTests.Enemy(12, 8) with { InCombat = false };
+        world.SetEntities([new(near, "Ignored"), new(far, "Eligible")]);
+        world.SetEnemyList([]);
+        world.SetEncounter(world.Encounter with { InDeepDungeon = true, DutyState = DutyState.InProgress });
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.AllowUnengagedInDeepDungeon = true;
+        settings.ExcludeIgnoreMarkedTargets = true;
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        settings.Enabled = true;
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        world.SetEntities([new(near, "Ignored"), new(far with { PositionYalms = new Vector3(31, 0, 0) }, "Out of range")]);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
     }
 
     [Fact]
@@ -795,7 +860,7 @@ public sealed class TargetSelectorIntegrationTests
     {
         var world = World();
         world.SetHeader(70, 1);
-        world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = true });
+        world.SetEncounter(world.Encounter with { ContentId = 1, DutyState = DutyState.InProgress, IsDutyStarted = true });
         var boss = new SimEntity(EnemyTargetRankerTests.Enemy(11, 15), "Boss");
         var neutral = EnemyTargetRankerTests.Enemy(12, 5) with
         {
@@ -823,6 +888,45 @@ public sealed class TargetSelectorIntegrationTests
         world.Advance(160);
         Publish(provider, routine);
         Assert.Equal(11UL, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void FieldTreasureHuntFinishDoesNotSwitchToUnlistedAmbientEnemy()
+    {
+        var world = World();
+        world.SetHeader(1192, 1);
+        world.SetEncounter(world.Encounter with { ContentId = 0, DutyState = DutyState.InProgress, IsDutyStarted = true, InCombat = true });
+        var guardian = new SimEntity(EnemyTargetRankerTests.Enemy(11, 8) with { IsTreasureHuntEnemy = true }, "Treasure guardian");
+        var ambientPassive = new SimEntity(EnemyTargetRankerTests.Enemy(12, 5) with
+        {
+            Category = CombatEntityCategory.Friendly,
+            IsHostile = false,
+            InCombat = false,
+            BattleNpcNameId = 13128,
+            IsTreasureHuntEnemy = false
+        }, "Ambient elemental") { ObjectKind = SimObjectKind.BattleNpc };
+        world.SetEnemyList([11]);
+        world.SetEntities([guardian, ambientPassive]);
+        world.DeclareActionUsableOnTarget(12, 7411, true);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        // 挖宝收尾：最后一只护领怪倒下且仇恨列表清空，但挖宝绑定与战斗状态尚未结束。
+        world.SetEnemyList([]);
+        world.SetEntities([guardian with { Snapshot = guardian.Snapshot with { CurrentHp = 0, IsDead = true } }, ambientPassive]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.NotEqual(12UL, world.CurrentTargetObjectId);
+
+        // 清空目标后也不得自动选中周围可攻击的野外被动怪。
+        world.SetCurrentTarget(null);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
     }
 
     [Fact]
@@ -1004,8 +1108,8 @@ public sealed class TargetSelectorIntegrationTests
     public void ProgrammaticTargetDoesNotOverwriteTheLastManualTarget()
     {
         var world = World();
-        var host = new MockDalamudHost(world);
-        var combat = new MemApiCombat(host.ObjectTable, host.DataManager, host.CommandManager);
+        using var host = new MockDalamudHost(world);
+        var combat = new MemApiCombat(host.ObjectTable, host.DataManager);
         var targets = new MemApiTarget(host.TargetManager, host.ObjectTable, new MockTargetFacts(world), combat);
         var source = new MemApiCombatFrameSnapshotSource(
             host.ClientState, host.PlayerState, host.ObjectTable, host.PartyList, host.TargetManager,
@@ -1089,6 +1193,95 @@ public sealed class TargetSelectorIntegrationTests
         Assert.Empty(routine.Snapshot.LastFrame.BlockedTargets.ToArray());
     }
 
+    [Fact]
+    public void ValidateLiveRecordsRangeFeedbackAndAvoidsStarvingLastLineOfSightBlockedHostile()
+    {
+        const uint spellId = 142;
+        var spellKey = new ActionCatalogKey("test.cast");
+        var world = new SimulatedCombatWorld();
+        world.SetCurrentTarget(null);
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 28) with { InCombat = true }, "OnlyEngaged"),
+            new(EnemyTargetRankerTests.Enemy(12, 10) with { InCombat = false }, "IdleOtherPack")
+        ]);
+        world.SetEnemyList([11]);
+        world.SetEncounter(default(EncounterSnapshot) with { InCombat = true, DutyState = DutyState.InProgress, IsDutyStarted = true, IsPvp = false });
+        world.Declare(SimulatedActionSpec.Gcd(spellId, rangeYalms: 25));
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+        InstallCastRotation(routine, spellKey, spellId);
+
+        // 超距提交失败：记录 LatestRangeFeedback.IsOutOfRange，不拉黑目标。
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+        Assert.True(routine.LatestRangeFeedback.IsBlocked);
+        Assert.Equal(11UL, routine.LatestRangeFeedback.TargetObjectId);
+        Assert.True(routine.LatestRangeFeedback.IsOutOfRange);
+        Assert.False(routine.LatestRangeFeedback.IsLineOfSightBlocked);
+        Assert.Empty(routine.Snapshot.LastFrame.BlockedTargets.ToArray());
+
+        // 唯一在战敌人被拐角遮挡（视野里虽有未开怪的 12，但不属于有效替代目标）：
+        // 记录 LatestRangeFeedback.IsLineOfSightBlocked，但绝不写入 BlockedTargets 导致无目标饿死。
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 10) with { InCombat = true }, "OnlyEngaged"),
+            new(EnemyTargetRankerTests.Enemy(12, 10) with { InCombat = false }, "IdleOtherPack")
+        ]);
+        world.DeclareLineOfSightBlocked(11, true);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.True(routine.LatestRangeFeedback.IsLineOfSightBlocked);
+        Assert.Equal(11UL, routine.LatestRangeFeedback.TargetObjectId);
+
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Empty(routine.Snapshot.LastFrame.BlockedTargets.ToArray());
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        // 解除遮挡并成功出手后，LatestRangeFeedback 清零。
+        world.DeclareLineOfSightBlocked(11, false);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.False(routine.LatestRangeFeedback.IsBlocked);
+        Assert.Equal(CombatRangeFeedback.None, routine.LatestRangeFeedback);
+    }
+
+    private static void InstallCastRotation(CombatRoutineService service, ActionCatalogKey spellKey, uint spellId)
+    {
+        var sessionKey = PackageSessionKey.Create("range-feedback");
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, () => { });
+        var catalog = new ActionCatalog([
+            new(spellKey, ContractActionKind.Gcd, spellId, ActionTargetCompatibility.Hostile, false)
+        ]);
+        ResolverCallback resolve = (frame, _) =>
+            frame.CurrentTarget.ObjectId is > 0 ? IntentBuild.Gcd(spellKey) : ResolverResult.NoDecision;
+        var frozen = AEAssist4.CombatRoutine.Contracts.Rotation.Create()
+            .ActionCatalog(catalog)
+            .Resolver(ResolverLane.Gcd, "cast", resolve)
+            .Freeze();
+        var metadata = new RotationMetadata(
+            new RotationIdentity(new PackageId("range.fb"), new RotationId("range.fb.rot")),
+            "range-feedback",
+            "test",
+            [JobId.BlackMage],
+            1,
+            100,
+            "Combat",
+            ResolverRegistrations: frozen.Resolvers,
+            ActionCatalog: catalog);
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:cast"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
+        var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("range-feedback", "range-feedback.dll", proxy, ui, metadata.Identity, sessionKey));
+    }
+
     private static void InstallReachabilityProbeRotation(CombatRoutineService service, ActionCatalogKey spellKey, uint spellId)
     {
         var sessionKey = PackageSessionKey.Create("los-probe");
@@ -1144,7 +1337,7 @@ public sealed class TargetSelectorIntegrationTests
     private static ServiceProvider Services(SimulatedCombatWorld world, IReadOnlySet<uint>? invincibleStatusIds = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        services.AddSingleton<IDalamudHost>(_ => new MockDalamudHost(world));
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(new Configuration { Probe = new ProbeSettings { Enabled = false } });

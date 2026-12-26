@@ -2,11 +2,11 @@
 
 覆盖全部 23 个职业（诗人、机工士、白魔法师、战士、绘灵法师、骑士、暗黑骑士、绝枪战士、学者、占星术士、贤者、舞者、黑魔法师、召唤师、赤魔法师、武僧、龙骑士、忍者、武士、钐镰客、蝰蛇剑士、青魔法师、驯兽师）的端到端场景、纯优先级规则链、公共库、时间轴五级校验与脚本联动、包生命周期、宿主接线与 UI 行为。对宿主内部面一律经 `AEAssist4.HostTestKit` 访问。
 
-工程依赖：宿主侧直接引用 `AEAssist4`、`Simulation`、`Simulator.Mocks`、`Contracts`、`ImGuiEx`、`HostTestKit`、`Jobs`（`Timeline.Scripting` 经 `Timeline.Validator` 传递引入）；ACR 侧引用 `AEAssist4.ACR.Common`、`BardAI`、`Timeline.Validator`，以及其余 22 个生产 ACR 包工程（`MachinistAI`、`WhiteMageAI`、`WarriorAI`、`PictomancerAI`、`PaladinAI`、`DarkKnightAI`、`GunbreakerAI`、`ScholarAI`、`AstrologianAI`、`SageAI`、`DancerAI`、`BlackMageAI`、`SummonerAI`、`RedMageAI`、`BlueMageAI`、`BeastmasterAI`、`MonkAI`、`DragoonAI`、`NinjaAI`、`SamuraiAI`、`ReaperAI`、`ViperAI`，均设 `ReferenceOutputAssembly=false`，仅作构建依赖以确保产物落盘）。
+工程依赖：宿主侧直接引用 `AEAssist4`、`Simulation`、`Simulator.Mocks`、`Contracts`、`ImGuiEx`、`HostTestKit`、`Jobs`（`AEAssist4.Scripting` 经 `Timeline.Validator` 传递引入）；ACR 侧引用 `AEAssist4.ACR.Common`、`BardAI`、`Timeline.Validator`，以及其余 22 个生产 ACR 包工程（`MachinistAI`、`WhiteMageAI`、`WarriorAI`、`PictomancerAI`、`PaladinAI`、`DarkKnightAI`、`GunbreakerAI`、`ScholarAI`、`AstrologianAI`、`SageAI`、`DancerAI`、`BlackMageAI`、`SummonerAI`、`RedMageAI`、`BlueMageAI`、`BeastmasterAI`、`MonkAI`、`DragoonAI`、`NinjaAI`、`SamuraiAI`、`ReaperAI`、`ViperAI`，均设 `ReferenceOutputAssembly=false`，仅作构建依赖以确保产物落盘）。
 
 ## 直属类型
 
-- 公共与契约门禁：`AcrCommonTests`、`AcrStructureRefactorTests`、`AuditRemediationRegressionTests`、`HighLatencyServerDelaySmokeTests`、`PackageOutputHygieneTests`、`PendingEffectQueryTests`、`ProactiveAttackTests`、`RepositoryRoots`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`UnifiedAcrControlSurfaceTests`
+- 公共与契约门禁：`AcrCommonTests`、`AcrStructureRefactorTests`、`AuditRemediationRegressionTests`、`HighLatencyServerDelaySmokeTests`、`LevelSyncJobTableTests`、`LevelSyncMatrixTests`、`PackageOutputHygieneTests`、`PendingEffectQueryTests`、`ProactiveAttackTests`、`RepositoryRoots`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`UnifiedAcrControlSurfaceTests`
 - 各职业全链路战斗与策略基准（诗人位于 `Bard/` 子目录）：`AstrologianCombatRunTests`、`AstrologianStrategyBenchmarkTests`、`BeastmasterCombatRunTests`、`BeastmasterStrategyBenchmarkTests`、`BlackMageCombatRunTests`、`BlackMageStrategyBenchmarkTests`、`BlueMageCombatRunTests`、`BlueMageStrategyBenchmarkTests`、`DancerCombatRunTests`、`DancerStrategyBenchmarkTests`、`DarkKnightCombatRunTests`、`DarkKnightStrategyBenchmarkTests`、`DragoonCombatRunTests`、`DragoonStrategyBenchmarkTests`、`GunbreakerCombatRunTests`、`GunbreakerStrategyBenchmarkTests`、`MachinistCombatRunTests`、`MachinistStrategyBenchmarkTests`、`MonkCombatRunTests`、`MonkStrategyBenchmarkTests`、`NinjaCombatRunTests`、`NinjaStrategyBenchmarkTests`、`PaladinCombatRunTests`、`PaladinStrategyBenchmarkTests`、`PictomancerCombatRunTests`、`PictomancerStrategyBenchmarkTests`、`ReaperCombatRunTests`、`ReaperStrategyBenchmarkTests`、`RedMageCombatRunTests`、`RedMageStrategyBenchmarkTests`、`SageCombatRunTests`、`SageStrategyBenchmarkTests`、`SamuraiCombatRunTests`、`SamuraiStrategyBenchmarkTests`、`ScholarCombatRunTests`、`ScholarStrategyBenchmarkTests`、`SummonerCombatRunTests`、`SummonerStrategyBenchmarkTests`、`ViperCombatRunTests`、`ViperStrategyBenchmarkTests`、`WarriorCombatRunTests`、`WarriorStrategyBenchmarkTests`、`WhiteMageCombatRunTests`、`WhiteMageStrategyBenchmarkTests`
 
 ## 目录
@@ -17,7 +17,7 @@
 | `Bard/` | 诗人纯优先级规则（`BardPriorityRuleTests`）、策略基准（`BardStrategyBenchmarkTests`）、控制/防御/复活锁（`BardControlAndDefensiveTests`）、全链路战斗（`BardCombatRunTests`）、复唱推进检测（`RecastAdvanceDetectorTests`）、时间轴与 C# 脚本联动（`BardTimelineIntegrationTests`）、指纹与世界探针测试 |
 | `Hosting/` | 宿主服务目标准入与真实目录射程门禁测试（`CombatRoutineServiceTargetTests`、`RealCatalogRangeGateTests`） |
 | `Lifecycle/` | 包会话、ALC 可回收性、生产验收、作者 UI 门面与独占串行集合 `CoreLoggerSinkCollection` |
-| `Timeline/` | 副本/职业时间轴生成、阶段合成（`EncounterComposeTests`）、机制窗口绑定（`MechanicBindingTests`）、M10S 双轴策略回放（`M10StrategyTests`）、L1–L5 校验器、`export-api` 与参数化脚本 L4 校验（`ExportApiCommandTests`）、Studio 服务与 CLI 诊断测试 |
+| `Timeline/` | 副本/职业时间轴生成、阶段合成（`EncounterComposeTests`）、机制窗口绑定（`MechanicBindingTests`）、M10S 双轴策略回放（`M10StrategyTests`）、DSR 圣杖防击退（`DsrSanctityTests`）、L1–L5 校验器、`replay-simulator` 回放对账（`SimulatorReplayTests`）、`export-api` 与参数化脚本 L4 校验（`ExportApiCommandTests`）、Studio 服务与 CLI 诊断测试 |
 | `Ui/` | 覆层与模拟器接线测试（`OverlaySimulatorWiringTests`）；ACR 文案跟随界面语言且切换当场生效（`AcrLanguageSwitchTests`，用诗人包程序集的 `loc` 表当外部源） |
 | `World/` | 模拟世界内容、量谱规则与事件记录反例测试 |
 

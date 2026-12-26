@@ -52,9 +52,22 @@ public sealed partial class CombatRoutineService
     private long? _lastLoggedCountdownBucket;
     private EventLossKind _lastEventLossKind = EventLossKind.Complete;
     private long _lastEventLossLoggedMs = long.MinValue;
+    private byte? _lastObservedWeatherId;
+    private const int MaxTrackedStatusExtraParams = 256;
+    private const int MaxActorSnapshotCount = 32;
+    private const int ActorSnapshotPeriodMs = 500;
+
+    private readonly HashSet<uint> _seenTargetDataIds = new(16);
+    private readonly HashSet<ulong> _seenPartyObjectIds = new(8);
+    private readonly Dictionary<(ulong TargetId, uint StatusId), ushort> _trackedStatusExtraParams = new(32);
+    private readonly List<(ulong TargetId, uint StatusId)> _staleStatusKeysScratch = new(16);
+    private readonly HashSet<(ulong TargetId, uint StatusId)> _sameFrameStatusAppliedKeys = new(8);
+    private LogPeriodicGate _actorSnapshotGate;
 
     private void OnDutyWiped(IDutyStateEventArgs args)
     {
+        FaceAwayController.Stop();
+        ClearActivityState();
         if (CombatLog.IsActive)
             _wipeObserved = true;
     }
@@ -103,6 +116,13 @@ public sealed partial class CombatRoutineService
             _lastLoggedCountdownBucket = null;
             _lastEventLossKind = EventLossKind.Complete;
             _lastEventLossLoggedMs = long.MinValue;
+            _lastObservedWeatherId = frame.Encounter.WeatherId is > 0 and var initialWeather ? initialWeather : null;
+            _seenTargetDataIds.Clear();
+            _seenPartyObjectIds.Clear();
+            _trackedStatusExtraParams.Clear();
+            _staleStatusKeysScratch.Clear();
+            _sameFrameStatusAppliedKeys.Clear();
+            _actorSnapshotGate.Reset();
             _combatHeartbeatGate.Reset();
 
             var startInfo = new CombatLogStartInfo(
@@ -131,22 +151,14 @@ public sealed partial class CombatRoutineService
                 AutoInterruptEnabled: IsAutoInterruptEnabled,
                 ProactiveAttackEnabled: IsProactiveAttackEnabled,
                 DutyMode: DutyMode.ToString(),
-                PartyPosition: PartyPosition != PartyPosition.None ? PartyPosition.ToShortCode() : null);
+                PartyPosition: PartyPosition != PartyPosition.None ? PartyPosition.ToShortCode() : null,
+                WeatherId: frame.Encounter.WeatherId);
             session.BeginFight(in startInfo);
             return;
         }
 
         if (frame.Encounter.InCombat == true)
             _fightEnteredCombat = true;
-
-        session.UpdateContext(
-            sampledAtMs,
-            frame.Encounter.CombatElapsedMs,
-            frame.Encounter.CountdownRemainingMs,
-            frameSeq,
-            phaseState.PhaseId,
-            phaseState.PhaseElapsedMs,
-            frame.Encounter.InCombat == true);
     }
 
     private void UpdateCombatLogTimelineAndPhase(in CombatFrame frame)
@@ -212,6 +224,13 @@ public sealed partial class CombatRoutineService
         _lastLoggedCountdownBucket = null;
         _lastEventLossKind = EventLossKind.Complete;
         _lastEventLossLoggedMs = long.MinValue;
+        _lastObservedWeatherId = null;
+        _seenTargetDataIds?.Clear();
+        _seenPartyObjectIds?.Clear();
+        _trackedStatusExtraParams?.Clear();
+        _staleStatusKeysScratch?.Clear();
+        _sameFrameStatusAppliedKeys?.Clear();
+        _actorSnapshotGate.Reset();
     }
 
     private bool IsCombatLogStartRelevant(in CombatFrame frame, bool pullWindowOpen) =>
@@ -277,32 +296,235 @@ public sealed partial class CombatRoutineService
             _lastEventLossKind = EventLossKind.Complete;
         }
 
+        _sameFrameStatusAppliedKeys.Clear();
         var events = frame.Events.Events.Span;
         for (var i = 0; i < events.Length; i++)
         {
             ref readonly var evt = ref events[i];
+            if (evt.Kind == CombatEventKind.StatusApplied && evt.ActionId != 0u)
+                _sameFrameStatusAppliedKeys.Add((evt.TargetObjectId ?? evt.ActorObjectId, evt.ActionId));
             if (!TryClassifyEncounterEvent(in frame, in evt, out var level, out var kindName))
                 continue;
 
+            var fields = BuildEncounterEventFields(in frame, in evt, kindName);
             CombatLog.Write(
                 level,
                 CombatLogCategory.Enc,
                 "enc.event",
                 nameof(CombatRoutineService),
                 null,
-                CombatLog.Field("kind", kindName),
-                CombatLog.Field("actorId", evt.ActorObjectId),
-                CombatLog.Field("actionId", evt.ActionId),
-                CombatLog.Field("observedAtMs", evt.ObservedAtMs),
-                CombatLog.Field("seq", evt.SourceSequence),
-                evt.TargetObjectId.HasValue
-                    ? CombatLog.Field("targetId", evt.TargetObjectId.Value)
-                    : CombatLog.FieldNull("targetId"),
-                CombatLog.Field("aux", evt.AuxiliaryValue));
+                fields);
         }
     }
 
-    private static bool TryClassifyEncounterEvent(
+    private CombatLogField[] BuildEncounterEventFields(
+        in CombatFrame frame,
+        in CombatEvent evt,
+        string kindName)
+    {
+        var list = new List<CombatLogField>(28)
+        {
+            CombatLog.Field("kind", kindName),
+            CombatLog.Field("actorId", evt.ActorObjectId),
+            CombatLog.Field("actionId", (long)evt.ActionId),
+            CombatLog.Field("observedAtMs", evt.ObservedAtMs),
+            CombatLog.Field("seq", evt.SourceSequence),
+            evt.TargetObjectId.HasValue
+                ? CombatLog.Field("targetId", evt.TargetObjectId.Value)
+                : CombatLog.FieldNull("targetId"),
+            CombatLog.Field("aux", (long)evt.AuxiliaryValue),
+        };
+
+        if (evt.ActionId != 0u && _data is not null)
+        {
+            var actionName = evt.Kind is CombatEventKind.StatusApplied or CombatEventKind.StatusRemoved
+                ? _data.GetStatusName(evt.ActionId)
+                : evt.Kind is CombatEventKind.CastStarted
+                    or CombatEventKind.CastFinished
+                    or CombatEventKind.CastCancelled
+                    or CombatEventKind.ActionEffect
+                    ? _data.GetActionName(evt.ActionId)
+                    : null;
+            if (!string.IsNullOrWhiteSpace(actionName))
+                list.Add(CombatLog.Field("actionName", actionName));
+        }
+
+        if (evt.ActorObjectId != 0UL
+            && TryFindActorSnapshot(in frame, evt.ActorObjectId, out var actorEntity, out var actorIsEntity, out var actorPos, out var actorRot))
+        {
+            if (actorIsEntity)
+            {
+                if (actorEntity.DataId > 0u)
+                    list.Add(CombatLog.Field("actorDataId", (long)actorEntity.DataId));
+                if (actorEntity.BattleNpcNameId is > 0u and var actorBnpcNameId)
+                    list.Add(CombatLog.Field("actorBnpcNameId", (long)actorBnpcNameId));
+                if (actorEntity.HitboxRadiusYalms is { } actorHitbox && float.IsFinite(actorHitbox))
+                    list.Add(CombatLog.Field("actorHitbox", Round3(actorHitbox)));
+                if (actorEntity.IsTargetable == false)
+                    list.Add(CombatLog.Field("actorTargetable", false));
+            }
+
+            if (actorPos is { } ap && IsFiniteVec3(ap))
+            {
+                list.Add(CombatLog.Field("actorX", Round3(ap.X)));
+                list.Add(CombatLog.Field("actorY", Round3(ap.Y)));
+                list.Add(CombatLog.Field("actorZ", Round3(ap.Z)));
+            }
+
+            if (actorRot is { } ar && float.IsFinite(ar))
+                list.Add(CombatLog.Field("actorRot", Round3(ar)));
+
+            if (actorIsEntity
+                && evt.Kind is CombatEventKind.CastStarted or CombatEventKind.CastFinished or CombatEventKind.CastCancelled
+                && evt.ActionId != 0u
+                && actorEntity.CastActionId == evt.ActionId)
+            {
+                if (actorEntity.CastLocation is { } cp && IsFiniteVec3(cp))
+                {
+                    list.Add(CombatLog.Field("castX", Round3(cp.X)));
+                    list.Add(CombatLog.Field("castY", Round3(cp.Y)));
+                    list.Add(CombatLog.Field("castZ", Round3(cp.Z)));
+                }
+
+                if (actorEntity.CastRotation is { } cr && float.IsFinite(cr))
+                    list.Add(CombatLog.Field("castRot", Round3(cr)));
+
+                if (actorEntity.CastTotalMs is { } castTotalMs && castTotalMs > 0L)
+                    list.Add(CombatLog.Field("castTotalMs", castTotalMs));
+
+                if (actorEntity.CastRemainingMs is { } castRemMs)
+                    list.Add(CombatLog.Field("castRemMs", castRemMs));
+            }
+        }
+
+        if (evt.Kind == CombatEventKind.CastStarted
+            && evt.ActionId != 0u
+            && _data is not null
+            && _data.TryGetActionGeometry(evt.ActionId, out var geom))
+        {
+            list.Add(CombatLog.Field("castType", (long)geom.CastType));
+            list.Add(CombatLog.Field("effectRange", (long)geom.EffectRange));
+            list.Add(CombatLog.Field("xAxis", (long)geom.XAxisModifier));
+            list.Add(CombatLog.Field("omenId", (long)geom.OmenId));
+            list.Add(CombatLog.Field("targetArea", geom.TargetArea));
+        }
+
+        if (evt.EffectPositionYalms is { } ep && IsFiniteVec3(ep))
+        {
+            list.Add(CombatLog.Field("effectX", Round3(ep.X)));
+            list.Add(CombatLog.Field("effectY", Round3(ep.Y)));
+            list.Add(CombatLog.Field("effectZ", Round3(ep.Z)));
+        }
+
+        if (evt.Kind == CombatEventKind.StatusApplied && evt.ActionId != 0u)
+        {
+            var statusTargetId = evt.TargetObjectId ?? evt.ActorObjectId;
+            var statuses = frame.Statuses.Span;
+            var matchIndex = -1;
+            for (var i = 0; i < statuses.Length; i++)
+            {
+                ref readonly var st = ref statuses[i];
+                if (st.TargetObjectId != statusTargetId || st.StatusId != evt.ActionId)
+                    continue;
+                if (matchIndex < 0)
+                    matchIndex = i;
+                if (evt.ActorObjectId != 0UL && st.SourceObjectId == evt.ActorObjectId)
+                {
+                    matchIndex = i;
+                    break;
+                }
+            }
+
+            if (matchIndex >= 0)
+            {
+                ref readonly var st = ref statuses[matchIndex];
+                if (st.ExtraParam is > 0 and var extraParam)
+                    list.Add(CombatLog.Field("extraParam", (long)extraParam));
+                if (st.Stacks is { } stacks)
+                    list.Add(CombatLog.Field("stacks", (long)stacks));
+                if (st.RemainingMs is > 0 and var durationMs)
+                    list.Add(CombatLog.Field("durationMs", durationMs));
+            }
+        }
+
+        if (evt.Kind == CombatEventKind.ActionEffect && evt.TargetsLocalPlayer)
+            list.Add(CombatLog.Field("hitsPlayer", true));
+
+        if (evt.TargetObjectId is > 0UL and var targetId
+            && TryFindActorSnapshot(in frame, targetId, out _, out _, out var targetPos, out var targetRot))
+        {
+            if (targetPos is { } tp && IsFiniteVec3(tp))
+            {
+                list.Add(CombatLog.Field("targetX", Round3(tp.X)));
+                list.Add(CombatLog.Field("targetY", Round3(tp.Y)));
+                list.Add(CombatLog.Field("targetZ", Round3(tp.Z)));
+            }
+
+            if (targetRot is { } tr && float.IsFinite(tr))
+                list.Add(CombatLog.Field("targetRot", Round3(tr)));
+        }
+
+        return list.ToArray();
+    }
+
+    private static bool TryFindActorSnapshot(
+        in CombatFrame frame,
+        ulong objectId,
+        out EntitySnapshot entity,
+        out bool isEntity,
+        out System.Numerics.Vector3? pos,
+        out float? rot)
+    {
+        if (objectId == frame.Player.ObjectId && frame.Player.ObjectId != 0UL)
+        {
+            entity = default;
+            isEntity = false;
+            pos = frame.Player.PositionYalms;
+            rot = frame.Player.FacingRadians;
+            return true;
+        }
+
+        var entities = frame.Entities.Span;
+        for (var i = 0; i < entities.Length; i++)
+        {
+            ref readonly var e = ref entities[i];
+            if (e.ObjectId == objectId)
+            {
+                entity = e;
+                isEntity = true;
+                pos = e.PositionYalms;
+                rot = e.FacingRadians;
+                return true;
+            }
+        }
+
+        var party = frame.Party.Span;
+        for (var i = 0; i < party.Length; i++)
+        {
+            ref readonly var p = ref party[i];
+            if (p.ObjectId == objectId)
+            {
+                entity = default;
+                isEntity = false;
+                pos = p.PositionYalms;
+                rot = p.FacingRadians;
+                return true;
+            }
+        }
+
+        entity = default;
+        isEntity = false;
+        pos = null;
+        rot = null;
+        return false;
+    }
+
+    private static bool IsFiniteVec3(System.Numerics.Vector3 v)
+        => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
+    private static double Round3(float v) => Math.Round(v, 3);
+
+    internal static bool TryClassifyEncounterEvent(
         in CombatFrame frame,
         in CombatEvent evt,
         out CombatLogLevel level,
@@ -324,6 +546,10 @@ public sealed partial class CombatRoutineService
                 level = CombatLogLevel.Info; kindName = "EventObjectState"; return true;
             case CombatEventKind.NpcYell:
                 level = CombatLogLevel.Info; kindName = "NpcYell"; return true;
+            case CombatEventKind.EventVfx:
+                level = CombatLogLevel.Info; kindName = "EventVfx"; return true;
+            case CombatEventKind.LegacyMapEffect:
+                level = CombatLogLevel.Info; kindName = "LegacyMapEffect"; return true;
             case CombatEventKind.PlayActionTimeline:
                 level = CombatLogLevel.Debug; kindName = "PlayActionTimeline"; return true;
             case CombatEventKind.EventObjectAnimation:
@@ -361,7 +587,8 @@ public sealed partial class CombatRoutineService
 
     private static bool IsFriendlyActor(in CombatFrame frame, ulong objectId)
     {
-        if (objectId == 0)
+        // 0 与 0xE0000000 表示环境/无施法者状态（如场地毒池 DoT），不得视作友方施法者过滤。
+        if (objectId is 0 or 0xE0000000)
             return false;
         if (objectId == frame.Player.ObjectId)
             return true;
@@ -372,6 +599,384 @@ public sealed partial class CombatRoutineService
                 return true;
         }
         return false;
+    }
+
+    private void ObserveEncounterTelemetry(in CombatFrame frame)
+    {
+        if (!CombatLog.IsActive)
+            return;
+
+        var inCombat = frame.Encounter.InCombat == true;
+
+        if (frame.Encounter.WeatherId is > 0 and var currentWeather)
+        {
+            if (inCombat && _lastObservedWeatherId is { } prevWeather && prevWeather != currentWeather)
+            {
+                CombatLog.Info(
+                    CombatLogCategory.Enc,
+                    "enc.weather",
+                    nameof(CombatRoutineService),
+                    null,
+                    CombatLog.Field("prev", (long)prevWeather),
+                    CombatLog.Field("next", (long)currentWeather));
+            }
+            _lastObservedWeatherId = currentWeather;
+        }
+
+        if (!inCombat)
+            return;
+
+        var entities = frame.Entities.Span;
+        for (var i = 0; i < entities.Length; i++)
+        {
+            ref readonly var entity = ref entities[i];
+            if (entity.DataId == 0
+                || entity.IsTargetable != true
+                || entity.Category != CombatEntityCategory.Hostile
+                || entity.IsHostile == false)
+            {
+                continue;
+            }
+            if (!_seenTargetDataIds.Add(entity.DataId))
+                continue;
+
+            string? name = null;
+            if (_source.TryReadEntityName(entity.ObjectId, out var liveName) && !string.IsNullOrWhiteSpace(liveName))
+                name = liveName;
+            else if (entity.BattleNpcNameId is > 0 and var nameId)
+                name = _data?.GetBnpcName(nameId);
+
+            var targetFields = new List<CombatLogField>(10)
+            {
+                CombatLog.Field("dataId", (long)entity.DataId),
+                entity.BattleNpcNameId is { } bnpcNameId
+                    ? CombatLog.Field("bnpcNameId", (long)bnpcNameId)
+                    : CombatLog.FieldNull("bnpcNameId"),
+                CombatLog.Field("name", string.IsNullOrWhiteSpace(name) ? null : name),
+            };
+            if (entity.ObjectId != 0UL)
+                targetFields.Add(CombatLog.Field("objectId", entity.ObjectId));
+            if (entity.PositionYalms is { } tPos && IsFiniteVec3(tPos))
+            {
+                targetFields.Add(CombatLog.Field("x", Round3(tPos.X)));
+                targetFields.Add(CombatLog.Field("y", Round3(tPos.Y)));
+                targetFields.Add(CombatLog.Field("z", Round3(tPos.Z)));
+            }
+            if (entity.HitboxRadiusYalms is { } tHitbox && float.IsFinite(tHitbox))
+                targetFields.Add(CombatLog.Field("hitbox", Round3(tHitbox)));
+            if (entity.IsBoss is { } isBoss)
+                targetFields.Add(CombatLog.Field("isBoss", isBoss));
+            if (entity.MaxHp is { } maxHp && maxHp > 0u)
+                targetFields.Add(CombatLog.Field("maxHp", (long)maxHp));
+
+            CombatLog.Write(
+                CombatLogLevel.Info,
+                CombatLogCategory.Enc,
+                "enc.target_seen",
+                nameof(CombatRoutineService),
+                null,
+                targetFields.ToArray());
+        }
+
+        EmitPartyTargetSeen(in frame);
+        ObserveStatusExtraParamChanges(in frame);
+        EmitActorSnapshotIfDue(in frame);
+    }
+
+    private void EmitPartyTargetSeen(in CombatFrame frame)
+    {
+        if (frame.Player.ObjectId != 0UL && _seenPartyObjectIds.Add(frame.Player.ObjectId))
+        {
+            var name = _source.TryReadEntityName(frame.Player.ObjectId, out var liveName) && !string.IsNullOrWhiteSpace(liveName)
+                ? liveName
+                : "Player";
+            var partyPos = frame.Player.PartyPosition != PartyPosition.None
+                ? frame.Player.PartyPosition
+                : PartyPosition;
+            EmitPlayerTargetSeenFields(
+                frame.Player.ObjectId,
+                frame.Player.JobId,
+                partyPos,
+                name,
+                frame.Player.MaxHp,
+                frame.Player.PositionYalms,
+                frame.Player.FacingRadians,
+                isTargetable: true);
+        }
+
+        var party = frame.Party.Span;
+        for (var i = 0; i < party.Length; i++)
+        {
+            ref readonly var member = ref party[i];
+            if (member.ObjectId == 0UL || !_seenPartyObjectIds.Add(member.ObjectId))
+                continue;
+
+            var name = _source.TryReadEntityName(member.ObjectId, out var liveName) && !string.IsNullOrWhiteSpace(liveName)
+                ? liveName
+                : $"Party{member.Slot}";
+            EmitPlayerTargetSeenFields(
+                member.ObjectId,
+                member.JobId,
+                member.ResolvedPartyPosition,
+                name,
+                member.MaxHp,
+                member.PositionYalms,
+                member.FacingRadians,
+                member.IsTargetable);
+        }
+    }
+
+    private static void EmitPlayerTargetSeenFields(
+        ulong objectId,
+        JobId? jobId,
+        PartyPosition partyPos,
+        string name,
+        uint? maxHp,
+        System.Numerics.Vector3? pos,
+        float? facing,
+        bool? isTargetable)
+    {
+        var fields = new List<CombatLogField>(12)
+        {
+            CombatLog.Field("entityKind", "player"),
+            CombatLog.Field("actorId", objectId),
+            CombatLog.Field("objectId", objectId),
+            CombatLog.Field("name", name),
+        };
+        if (jobId is { } j)
+            fields.Add(CombatLog.Field("jobId", j.ToString()));
+        if (partyPos != PartyPosition.None)
+            fields.Add(CombatLog.Field("partyPos", partyPos.ToShortCode()));
+        if (maxHp is > 0u and var maxHpValue)
+            fields.Add(CombatLog.Field("maxHp", (long)maxHpValue));
+        if (pos is { } p && IsFiniteVec3(p))
+        {
+            fields.Add(CombatLog.Field("x", Round3(p.X)));
+            fields.Add(CombatLog.Field("y", Round3(p.Y)));
+            fields.Add(CombatLog.Field("z", Round3(p.Z)));
+        }
+        if (facing is { } f && float.IsFinite(f))
+            fields.Add(CombatLog.Field("facing", Round3(f)));
+        if (isTargetable is { } tgt)
+            fields.Add(CombatLog.Field("isTargetable", tgt));
+
+        CombatLog.Write(
+            CombatLogLevel.Info,
+            CombatLogCategory.Enc,
+            "enc.target_seen",
+            nameof(CombatRoutineService),
+            null,
+            fields.ToArray());
+    }
+
+    private void ObserveStatusExtraParamChanges(in CombatFrame frame)
+    {
+        var statuses = frame.Statuses.Span;
+        for (var i = 0; i < statuses.Length; i++)
+        {
+            ref readonly var st = ref statuses[i];
+            if (st.StatusId == 0u || st.ExtraParam is not { } currentParam)
+                continue;
+            if (!IsTrackedStatusTarget(in frame, st.TargetObjectId))
+                continue;
+
+            var key = (st.TargetObjectId, st.StatusId);
+            if (_trackedStatusExtraParams.TryGetValue(key, out var prevParam))
+            {
+                if (prevParam != currentParam)
+                {
+                    _trackedStatusExtraParams[key] = currentParam;
+                    if (!_sameFrameStatusAppliedKeys.Contains(key))
+                        EmitInPlaceStatusParamChange(in frame, in st, currentParam);
+                }
+            }
+            else if (_trackedStatusExtraParams.Count < MaxTrackedStatusExtraParams)
+            {
+                _trackedStatusExtraParams[key] = currentParam;
+            }
+        }
+
+        if (_trackedStatusExtraParams.Count == 0)
+            return;
+
+        if (statuses.Length == 0)
+        {
+            _trackedStatusExtraParams.Clear();
+            return;
+        }
+
+        _staleStatusKeysScratch.Clear();
+        foreach (var key in _trackedStatusExtraParams.Keys)
+        {
+            var stillPresent = false;
+            for (var i = 0; i < statuses.Length; i++)
+            {
+                ref readonly var st = ref statuses[i];
+                if (st.TargetObjectId == key.TargetId && st.StatusId == key.StatusId && st.ExtraParam.HasValue)
+                {
+                    stillPresent = true;
+                    break;
+                }
+            }
+            if (!stillPresent)
+                _staleStatusKeysScratch.Add(key);
+        }
+
+        for (var i = 0; i < _staleStatusKeysScratch.Count; i++)
+            _trackedStatusExtraParams.Remove(_staleStatusKeysScratch[i]);
+        _staleStatusKeysScratch.Clear();
+    }
+
+    private static bool IsTrackedStatusTarget(in CombatFrame frame, ulong targetId)
+    {
+        if (targetId == 0UL)
+            return false;
+        if (targetId == frame.Player.ObjectId)
+            return true;
+
+        var party = frame.Party.Span;
+        for (var i = 0; i < party.Length; i++)
+        {
+            if (party[i].ObjectId == targetId)
+                return true;
+        }
+
+        var entities = frame.Entities.Span;
+        for (var i = 0; i < entities.Length; i++)
+        {
+            ref readonly var entity = ref entities[i];
+            if (entity.ObjectId == targetId)
+                return entity.Category == CombatEntityCategory.Hostile || entity.IsBoss == true;
+        }
+
+        return false;
+    }
+
+    private void EmitInPlaceStatusParamChange(in CombatFrame frame, in StatusSnapshot st, ushort extraParam)
+    {
+        var fields = new List<CombatLogField>(10)
+        {
+            CombatLog.Field("kind", "StatusApplied"),
+            CombatLog.Field("actorId", st.SourceObjectId ?? 0UL),
+            CombatLog.Field("actionId", (long)st.StatusId),
+            CombatLog.Field("targetId", st.TargetObjectId),
+            CombatLog.Field("observedAtMs", frame.Header.SampledAtMs),
+            CombatLog.Field("extraParam", (long)extraParam),
+            CombatLog.Field("inPlaceParamChange", true),
+        };
+        if (_data is not null)
+        {
+            var statusName = _data.GetStatusName(st.StatusId);
+            if (!string.IsNullOrWhiteSpace(statusName))
+                fields.Add(CombatLog.Field("actionName", statusName));
+        }
+        if (st.Stacks is { } stacks)
+            fields.Add(CombatLog.Field("stacks", (long)stacks));
+        if (st.RemainingMs is > 0 and var durationMs)
+            fields.Add(CombatLog.Field("durationMs", durationMs));
+
+        CombatLog.Write(
+            CombatLogLevel.Debug,
+            CombatLogCategory.Enc,
+            "enc.event",
+            nameof(CombatRoutineService),
+            null,
+            fields.ToArray());
+    }
+
+    private void EmitActorSnapshotIfDue(in CombatFrame frame)
+    {
+        if (!_actorSnapshotGate.ShouldLog(frame.Header.SampledAtMs, ActorSnapshotPeriodMs))
+            return;
+
+        var items = new List<CombatLogField>(MaxActorSnapshotCount);
+
+        if (frame.Player.ObjectId != 0UL && frame.Player.PositionYalms is { } pp && IsFiniteVec3(pp))
+        {
+            var pFields = new List<CombatLogField>(7)
+            {
+                CombatLog.Field("id", frame.Player.ObjectId),
+                CombatLog.Field("x", Round3(pp.X)),
+                CombatLog.Field("z", Round3(pp.Z)),
+                CombatLog.Field("f", Round3(frame.Player.FacingRadians is { } pf && float.IsFinite(pf) ? pf : 0f)),
+                CombatLog.Field("tgt", true),
+                CombatLog.Field("kind", "player"),
+            };
+            if (frame.Player.CurrentHp is { } php)
+                pFields.Add(CombatLog.Field("hp", (long)php));
+            items.Add(CombatLogField.ItemObj(pFields));
+        }
+
+        var party = frame.Party.Span;
+        for (var i = 0; i < party.Length && items.Count < MaxActorSnapshotCount; i++)
+        {
+            ref readonly var member = ref party[i];
+            if (member.ObjectId == 0UL || member.ObjectId == frame.Player.ObjectId)
+                continue;
+            if (member.PositionYalms is not { } mp || !IsFiniteVec3(mp))
+                continue;
+
+            var mFields = new List<CombatLogField>(7)
+            {
+                CombatLog.Field("id", member.ObjectId),
+                CombatLog.Field("x", Round3(mp.X)),
+                CombatLog.Field("z", Round3(mp.Z)),
+                CombatLog.Field("f", Round3(member.FacingRadians is { } mf && float.IsFinite(mf) ? mf : 0f)),
+                CombatLog.Field("tgt", member.IsTargetable ?? true),
+                CombatLog.Field("kind", "player"),
+            };
+            if (member.CurrentHp is { } mhp)
+                mFields.Add(CombatLog.Field("hp", (long)mhp));
+            items.Add(CombatLogField.ItemObj(mFields));
+        }
+
+        var entities = frame.Entities.Span;
+        for (var i = 0; i < entities.Length && items.Count < MaxActorSnapshotCount; i++)
+        {
+            ref readonly var entity = ref entities[i];
+            if (entity.ObjectId == 0UL || entity.ObjectId == frame.Player.ObjectId)
+                continue;
+            if (entity.PositionYalms is not { } ep || !IsFiniteVec3(ep))
+                continue;
+
+            string? kind = entity.IsBoss == true
+                ? "boss"
+                : entity.ObjectKind == EntityObjectKind.EventObj
+                    ? "eventobj"
+                    : entity.Category == CombatEntityCategory.Hostile
+                        ? "helper"
+                        : null;
+            if (kind is null)
+                continue;
+            if (entity.IsDead == true && entity.IsBoss != true)
+                continue;
+
+            var eFields = new List<CombatLogField>(8)
+            {
+                CombatLog.Field("id", entity.ObjectId),
+                CombatLog.Field("x", Round3(ep.X)),
+                CombatLog.Field("z", Round3(ep.Z)),
+                CombatLog.Field("f", Round3(entity.FacingRadians is { } ef && float.IsFinite(ef) ? ef : 0f)),
+                CombatLog.Field("tgt", entity.IsTargetable ?? false),
+                CombatLog.Field("kind", kind),
+            };
+            if (entity.CurrentHp is { } ehp)
+                eFields.Add(CombatLog.Field("hp", (long)ehp));
+            if (entity.DataId > 0u)
+                eFields.Add(CombatLog.Field("dataId", (long)entity.DataId));
+            items.Add(CombatLogField.ItemObj(eFields));
+        }
+
+        if (items.Count == 0)
+            return;
+
+        CombatLog.Write(
+            CombatLogLevel.Debug,
+            CombatLogCategory.Frame,
+            "frame.actors",
+            nameof(CombatRoutineService),
+            null,
+            CombatLogField.Arr("actors", items));
     }
 
     private void ObserveCountdownLog(in CombatFrame frame)
@@ -421,10 +1026,35 @@ public sealed partial class CombatRoutineService
         }
     }
 
-    private static void EmitToggleLog(string toggle, bool value)
+    private static void EmitToggleLog(string toggle, bool value, string? source = null, string? rotationKey = null)
     {
         if (!CombatLog.IsActive)
             return;
+
+        if (string.IsNullOrEmpty(source))
+        {
+            CombatLog.Info(
+                CombatLogCategory.Combat,
+                "combat.toggle",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("toggle", toggle),
+                CombatLog.Field("value", value));
+            return;
+        }
+
+        if (string.IsNullOrEmpty(rotationKey))
+        {
+            CombatLog.Info(
+                CombatLogCategory.Combat,
+                "combat.toggle",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("toggle", toggle),
+                CombatLog.Field("value", value),
+                CombatLog.Field("source", source));
+            return;
+        }
 
         CombatLog.Info(
             CombatLogCategory.Combat,
@@ -432,7 +1062,36 @@ public sealed partial class CombatRoutineService
             nameof(CombatRoutineService),
             null,
             CombatLog.Field("toggle", toggle),
-            CombatLog.Field("value", value));
+            CombatLog.Field("value", value),
+            CombatLog.Field("source", source),
+            CombatLog.Field("rotation", rotationKey));
+    }
+
+    private static void EmitDutyModeLog(CombatDutyMode mode, string? source = null, string? rotationKey = null)
+    {
+        if (!CombatLog.IsActive)
+            return;
+
+        if (string.IsNullOrEmpty(rotationKey))
+        {
+            CombatLog.Info(
+                CombatLogCategory.Combat,
+                "combat.duty_mode",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("value", mode.ToString()),
+                CombatLog.Field("source", source ?? string.Empty));
+            return;
+        }
+
+        CombatLog.Info(
+            CombatLogCategory.Combat,
+            "combat.duty_mode",
+            nameof(CombatRoutineService),
+            null,
+            CombatLog.Field("value", mode.ToString()),
+            CombatLog.Field("source", source ?? string.Empty),
+            CombatLog.Field("rotation", rotationKey));
     }
 
     private static string ResolveJobCode(JobId? job) => job switch

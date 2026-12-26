@@ -79,7 +79,7 @@ internal static class DarkKnightOgcdRules
         !ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside;
 
     private static bool CanEvaluateDarksideMpCap(in DarkKnightOgcdContext ctx) =>
-        !ctx.DarksidePending && (ctx.HasDarkArts || ctx.NearMpCap);
+        !ctx.DarksidePending && (ctx.HasDarkArts || ctx.Mp >= 7_800);
 
     private static bool CanEvaluateOffensiveOgcd(in DarkKnightOgcdContext ctx) =>
         (ctx.HasUptime || ctx.WithinRangedReach) && !ctx.NeedInitialDarkside;
@@ -88,7 +88,7 @@ internal static class DarkKnightOgcdRules
         !ctx.DarksidePending && (ctx.HasDarkArts || ctx.Mp >= DarkArtsMpCost);
 
     private static ResolverResult OgcdDefensePersonal(in DarkKnightOgcdContext ctx) =>
-        DarkKnightDefense.Personal(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame))
+        DarkKnightDefense.Personal(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame, ctx.Timeline))
         ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdDefenseAlly(in DarkKnightOgcdContext ctx) =>
@@ -112,8 +112,12 @@ internal static class DarkKnightOgcdRules
         if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 0)) != 0)
             return ResolverResult.NoDecision;
 
+        var holdForTimeline = ctx.BurstClock.IsTimelineForbidden
+            && ctx.BurstClock.NextTimelineBurstInMs < ctx.FightRemainingMs;
         if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
-            && !ctx.HoldBurstForDyingTrash && Ready(ctx.Frame, LivingShadow)
+            && !ctx.HoldBurstForDyingTrash && !holdForTimeline
+            && ctx.DowntimeInMs > 3 * ctx.GcdMs
+            && Ready(ctx.Frame, LivingShadow)
             && (!ctx.ExpectedSoon || ctx.BurstClock.RemainingMs > 0 || ctx.DumpBeforeFightEnd))
         {
             return SelfOgcd(LivingShadow);
@@ -136,7 +140,7 @@ internal static class DarkKnightOgcdRules
             || (!ctx.HoldBurstForDyingTrash && !ctx.Frame.BurstDisabled
                 && (Ready(ctx.Frame, LivingShadow) || Ready(ctx.Frame, BloodWeapon))))
         && IsPotionBurstWindow(in ctx)
-        && SettingQuery.ReadBoolOrDefault(ctx.Context, DarkKnightSettings.Potion, false)
+        && ctx.Frame.AutoPotionEnabled
         && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs);
 
     private static bool IsPotionBurstWindow(in DarkKnightOgcdContext ctx)
@@ -181,7 +185,9 @@ internal static class DarkKnightOgcdRules
             && ctx.Blood > BloodCap - 2 * BloodWeaponBloodGain
             && NeedsBloodRoomBeforeDelirium(ctx.Frame, ctx.Level, ctx.Blood, ctx.GcdMs);
         if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
-            && !ctx.HoldBurstForDyingTrash && Ready(ctx.Frame, BloodWeapon)
+            && !ctx.HoldBurstForDyingTrash && !ctx.TimelineBurstHold
+            && ctx.DowntimeInMs > 3 * ctx.GcdMs
+            && Ready(ctx.Frame, BloodWeapon)
             && !mustWaitForBloodRoom
             && DarkKnightMicroRollout.ShouldOpenDeliriumWindow(ctx.BuildMiniState()))
         {
@@ -259,9 +265,11 @@ internal static class DarkKnightOgcdRules
             return ResolverResult.NoDecision;
 
         if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
-            && !ctx.HoldBurstForDyingTrash
+            && !ctx.HoldBurstForDyingTrash && !ctx.TimelineBurstHold
+            && ctx.DowntimeInMs > 3 * ctx.GcdMs
+            && ctx.FightRemainingMs > 3_000
             && (!ctx.IsDungeonTrash || ctx.IsSettled)
-            && Ready(ctx.Frame, SaltedEarth) && (ctx.Hits > 0 || ctx.Melee)
+            && Ready(ctx.Frame, SaltedEarth) && ctx.HasSplashTarget
             && (ctx.DumpBeforeFightEnd || ctx.BurstClock.RemainingMs > 0 || !ctx.ExpectedSoon))
         {
             return SelfOgcd(SaltedEarth);
@@ -276,6 +284,7 @@ internal static class DarkKnightOgcdRules
             return ResolverResult.NoDecision;
 
         if ((!ctx.HasUptime && !ctx.WithinRangedReach) || ctx.NeedInitialDarkside || ctx.HoldBurstForDyingTrash
+            || ctx.TimelineBurstHold
             || (!ctx.DumpBeforeFightEnd && ctx.BurstClock.RemainingMs <= 0 && ctx.ExpectedSoon))
         {
             return ResolverResult.NoDecision;

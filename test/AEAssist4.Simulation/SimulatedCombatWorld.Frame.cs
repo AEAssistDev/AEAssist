@@ -48,14 +48,39 @@ public sealed partial class SimulatedCombatWorld
         }
         for (var index = 0; index < _entityCount; index++)
         {
-            var snapshot = _entities[index].Snapshot;
+            var entity = _entities[index];
+            var snapshot = WithEntityObjectKind(entity);
             // 本地玩家在实体表中同步使用 `DataId = (uint)_player.Job` 与队伍分类，保证与 `WorldObjectReader` 及实时校验同源。
             destination[index] = snapshot.ObjectId == _player.ObjectId
-                ? snapshot with { DataId = (uint)_player.Job, Category = IsPartyMember(snapshot.ObjectId) ? CombatEntityCategory.PartyMember : CombatEntityCategory.Friendly }
+                ? snapshot with
+                {
+                    DataId = (uint)_player.Job,
+                    Category = IsPartyMember(snapshot.ObjectId) ? CombatEntityCategory.PartyMember : CombatEntityCategory.Friendly,
+                    ObjectKind = snapshot.ObjectKind ?? EntityObjectKind.Player
+                }
                 : WithOmnidirectional(snapshot);
         }
         count = _entityCount;
         return true;
+    }
+
+    public bool TryReadEntityName(ulong objectId, out string? name)
+    {
+        if (!_sourceLost && objectId != 0)
+        {
+            for (var index = 0; index < _entityCount; index++)
+            {
+                if (_entities[index].Snapshot.ObjectId == objectId
+                    && !string.IsNullOrWhiteSpace(_entities[index].Name))
+                {
+                    name = _entities[index].Name;
+                    return true;
+                }
+            }
+        }
+
+        name = null;
+        return false;
     }
 
     public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count)
@@ -129,7 +154,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>诊断：按目标 + 状态 id 读剩余毫秒；不改任何状态/顺序。</summary>
-    public bool TryGetStatus(uint statusId, uint targetObjectId, out long remainingMs)
+    public bool TryGetStatus(uint statusId, ulong targetObjectId, out long remainingMs)
     {
         for (var index = 0; index < _statusCount; index++)
         {
@@ -145,7 +170,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>快照只读：按目标 + 状态 id 读 DoT 施加/刷新那一刻锁定的快照倍率；不在场返回 false，不改任何状态。</summary>
-    public bool TryGetStatusSnapshotMultiplier(uint statusId, uint targetObjectId, out double multiplier)
+    public bool TryGetStatusSnapshotMultiplier(uint statusId, ulong targetObjectId, out double multiplier)
     {
         for (var index = 0; index < _statusCount; index++)
         {
@@ -224,7 +249,7 @@ public sealed partial class SimulatedCombatWorld
     {
         // 规范 id 先沿替换链解析到底（真机上 GetAdjustedActionId 也在这一步），再按解析后的 id 查规格。
         var resolved = ResolveActionId(entry.CanonicalId);
-        if (!FindSpecById(resolved, out var spec))
+        if (!TryFindSpecResolved(resolved, out var spec))
             return UnavailableEntry(entry);
 
         var recast = RecastOf(spec);
@@ -303,12 +328,17 @@ public sealed partial class SimulatedCombatWorld
         ulong actorObjectId,
         uint actionId,
         ulong? targetObjectId = null,
-        uint auxiliaryValue = 0)
+        uint auxiliaryValue = 0,
+        Vector3? effectPositionYalms = null,
+        bool targetsLocalPlayer = false)
     {
         if (_pendingFrameEventCount >= _pendingFrameEvents.Length)
         {
             if (_pendingFrameEvents.Length >= EventCapacity)
+            {
+                _frameEventOverflowed = true;
                 return;
+            }
             Array.Resize(ref _pendingFrameEvents, Math.Min(_pendingFrameEvents.Length * 2, EventCapacity));
         }
 
@@ -316,13 +346,22 @@ public sealed partial class SimulatedCombatWorld
             kind,
             actorObjectId,
             actionId,
-            _clock.ElapsedMs,
+            FrameEventTimestampOverrideMs ?? _clock.ElapsedMs,
             WorldCombatEventOrdinal,
             ++_worldCombatEventSequence,
             targetObjectId,
             ErrorCode.None,
-            auxiliaryValue);
+            auxiliaryValue)
+        {
+            EffectPositionYalms = effectPositionYalms,
+            TargetsLocalPlayer = targetsLocalPlayer
+        };
     }
+
+    /// <summary>
+    /// 离线回放用：非空时把本刻产生的帧事件观测时间钉在回放事件时刻；正常模拟保持 null，使用世界时钟。
+    /// </summary>
+    internal long? FrameEventTimestampOverrideMs { get; set; }
 
     // 与真实适配器同一套形状：动作序号推进 = 这个窗口用掉了一个动作，同时附带 NPC 读条/效果/状态变化事件。
     // SourceLoss 场景整帧来源不可用，事件批也照实报 Unavailable，不填乐观默认值。
@@ -336,22 +375,46 @@ public sealed partial class SimulatedCombatWorld
 
         var read = ReadActionSequence();
         if (read.Advanced && read.ActionId != 0)
-            _pendingAction = new CombatEvent(CombatEventKind.RequestAccepted, _player.ObjectId, read.ActionId, endInclusiveMs, ActionSequenceEventOrdinal, read.Sequence);
+        {
+            if (_pendingActionCount >= _pendingActions.Length)
+            {
+                if (_pendingActions.Length >= EventCapacity)
+                {
+                    _frameEventOverflowed = true;
+                }
+                else
+                {
+                    Array.Resize(ref _pendingActions, Math.Min(_pendingActions.Length * 2, EventCapacity));
+                }
+            }
 
-        _copiedPendingAction = false;
+            if (_pendingActionCount < _pendingActions.Length)
+            {
+                _pendingActions[_pendingActionCount++] = new CombatEvent(
+                    CombatEventKind.RequestAccepted,
+                    _player.ObjectId,
+                    read.ActionId,
+                    endInclusiveMs,
+                    ActionSequenceEventOrdinal,
+                    read.Sequence);
+            }
+        }
+
+        _copiedPendingActionCount = 0;
         _copiedFrameEventCount = 0;
         var written = 0;
-        var truncated = false;
-        if (_pendingAction is { } pending)
+        var truncated = _frameEventOverflowed;
+        for (var index = 0; index < _pendingActionCount; index++)
         {
             if (written < destination.Length)
             {
-                destination[written++] = pending;
-                _copiedPendingAction = true;
+                destination[written++] = _pendingActions[index];
+                _copiedPendingActionCount++;
             }
             else
             {
                 truncated = true;
+                break;
             }
         }
 
@@ -377,13 +440,17 @@ public sealed partial class SimulatedCombatWorld
 
     // 与真实适配器同形状：帧确实发布出去才清待投递事件，跳帧时下帧重发。
     // CopyEvents 在"本帧要不要跳帧"之前就会被调用，这里若在读取时就消费掉事件，一次来源抖动就永久丢一次确认。
-    // 注意 callback.Invoke(in frame) 可能在 OnPublished() 之前追加新事件到 _pendingFrameEvents，因此只消费本帧已复制的前缀。
+    // 注意 callback.Invoke(in frame) 可能在 OnPublished() 之前追加新事件到缓冲，因此只消费本帧已复制的前缀。
     public void OnPublished()
     {
-        if (_copiedPendingAction)
+        if (_copiedPendingActionCount > 0)
         {
-            _pendingAction = null;
-            _copiedPendingAction = false;
+            var consumed = Math.Min(_copiedPendingActionCount, _pendingActionCount);
+            var remaining = _pendingActionCount - consumed;
+            if (remaining > 0)
+                Array.Copy(_pendingActions, consumed, _pendingActions, 0, remaining);
+            _pendingActionCount = remaining;
+            _copiedPendingActionCount = 0;
         }
 
         if (_copiedFrameEventCount > 0)
@@ -395,6 +462,8 @@ public sealed partial class SimulatedCombatWorld
             _pendingFrameEventCount = remaining;
             _copiedFrameEventCount = 0;
         }
+
+        if (_pendingActionCount == 0 && _pendingFrameEventCount == 0)
+            _frameEventOverflowed = false;
     }
 }
-

@@ -11,6 +11,9 @@ internal static class DancerGcdRules
 {
     internal const string SharedDanceWaitRuleId = "dnc.gcd.reserve-standard-step";
     private const double TechnicalAlignGcdFraction = 0.6;
+    // 停手预告能给出回场时刻时，等到收尾能赶上回场的那段再起舞：
+    // 起舞到可按收尾约 3.5 秒（StandardTimeToFinishMs），提前量取完整起舞+收尾占用的 5 秒再加 1 秒缓冲。
+    private const long DowntimeDanceEndLeadMs = DancerMicroRollout.StandardTotalLockMs + 1_000;
     private static long UrgentProcMs => (long)Math.Round(DancerTuning.Active.UrgentProcMs);
     private static long ComboUrgentMs => (long)Math.Round(DancerTuning.Active.ComboUrgentMs);
 
@@ -30,6 +33,11 @@ internal static class DancerGcdRules
     private static readonly PriorityRule<DancerGcdContext>[] DanceStepRules =
     [
         new("dnc.gcd.dance", ActiveDanceStepRule),
+    ];
+
+    private static readonly PriorityRule<DancerGcdContext>[] DowntimeDanceRules =
+    [
+        new("dnc.gcd.downtime-standard-step", DowntimeStandardStepRule),
     ];
 
     private static readonly PriorityRule<DancerGcdContext>[] BurstFinisherRules =
@@ -79,6 +87,7 @@ internal static class DancerGcdRules
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateChannelGuard, ChannelGuardRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluatePull, PullRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateDanceStep, DanceStepRules),
+        PriorityPhase<DancerGcdContext>.Table(CanEvaluateDowntimeGcd, DowntimeDanceRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, BurstFinisherRules),
         PriorityPhase<DancerGcdContext>.SubChain(CanEvaluateCombatGcd, ReserveStandardStep, SharedDanceWaitRuleId),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, RemainingBurstFinisherRules),
@@ -127,6 +136,49 @@ internal static class DancerGcdRules
         && !ctx.Gauge.IsDancing
         && ctx.HasTarget;
 
+    // 战斗中暂时没有可攻击目标（首领上天/转场）时，距离与选敌都不阻止起舞，回到可选中后直接收尾。
+    // !HasTarget 只说明当前目标不可用，场上还有其他可攻击敌对目标时不算停手。
+    private static bool CanEvaluateDowntimeGcd(in DancerGcdContext ctx) =>
+        !ctx.IsPull
+        && !ctx.Forecast
+        && ctx.Frame.Encounter.InCombat == true
+        && ctx.Frame.Encounter.DutyState != DutyState.Complete
+        && ctx.Frame.Encounter.IsBetweenAreas != true
+        && ctx.Frame.Player.IsDead != true
+        && ctx.Frame.ExecutionWindow.CanSubmitGcd
+        && !ctx.Gauge.IsDancing
+        && !ctx.HasTarget
+        && ctx.AutoDowntimeDance
+        && (ctx.DowntimeRemainingMs is not { } downtimeLeft || downtimeLeft <= DowntimeDanceEndLeadMs)
+        && !HasAttackableHostileInRange(in ctx);
+
+    private static ResolverResult DowntimeStandardStepRule(in DancerGcdContext ctx) =>
+        ctx.Level >= StandardStepLevel
+        && !ctx.FightEnding
+        && !ctx.IsFlourishPending
+        && !ctx.IsDevilmentStarfallPending
+        && ctx.FinishingMoveLeft <= ctx.GcdRemainingMs
+        && CanStartStandardStep(ctx.Frame, ctx.Forecast)
+            ? SelfGcd(StandardStep)
+            : ResolverResult.NoDecision;
+
+    // 零堆分配扫描：只要场上还有 25 米内可选中存活敌对目标，就视为仍可输出，不得抢起标准舞步。
+    private static bool HasAttackableHostileInRange(in DancerGcdContext ctx)
+    {
+        foreach (ref readonly var entity in ctx.Frame.Entities.Span)
+        {
+            if (entity.IsHostile == true
+                && entity.IsDead != true
+                && entity.IsTargetable != false
+                && FrameQuery.HitboxDistanceYalms(ctx.Frame.Player, entity) is not > AttackRange)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool CanEvaluateIdleOgcdFallback(in DancerGcdContext ctx) =>
         !ctx.IsPull
         && !ctx.Forecast
@@ -138,6 +190,7 @@ internal static class DancerGcdRules
     private static ResolverResult ImprovisedFinishIdleRule(in DancerGcdContext ctx) =>
         !ctx.IsPull
         && ctx.Frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
+        && ctx.Frame.AutoMitigationEnabled
         && ctx.ImprovisationLeft > 0
         && (ctx.HasTarget || ctx.ImprovisationLeft <= ImprovisedFinishBeforeExpireMs)
         && PickImprovisedFinish(ctx.Frame) is { } improvisedFinish
@@ -158,6 +211,7 @@ internal static class DancerGcdRules
         && ctx.Level >= ClosedPositionLevel
         && !ctx.Gauge.IsDancing
         && !HasStatus(ctx.Frame, ClosedPositionStatus)
+        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, ClosedPosition.Key, TransitionGraceMs)
         && (ctx.Frame.ExecutionWindow.CanSubmitOgcd || ctx.Frame.ExecutionWindow.CanSubmitIdleOgcd)
         && Ready(ctx.Frame, ClosedPosition)
         && BestPartner(ctx.Frame) is { } partnerId
@@ -184,7 +238,6 @@ internal static class DancerGcdRules
     private static ResolverResult PullStandardStepRule(in DancerGcdContext ctx) =>
         ctx.AutoPreDance
         && !ctx.Gauge.IsDancing
-        && !ctx.Frame.AoeDisabled
         && ctx.Level >= StandardStepLevel
         && Remaining(ctx.Frame, StandardFinishStatus) <= 15_000
         && ctx.Frame.ExecutionWindow.CanSubmitGcd
@@ -289,11 +342,12 @@ internal static class DancerGcdRules
                 : resolved == entry.CanonicalId);
     }
 
-    // 大舞后仅在后续确实有机会重新获得落幕舞时，才提前消耗旧预备。
+    // 大舞后仅在后续确实有机会重新获得落幕舞时，才提前消耗旧预备；若灵光 >= 80 且拂晓舞就绪，先打拂晓舞泄 50 灵光避免落幕舞产灵光溢出。
     private static ResolverResult PostTechnicalLastDance(in DancerGcdContext ctx)
     {
         var nextGcd = ctx.GcdRemainingMs;
         return ctx.LastDanceLeft > nextGcd && Remaining(ctx.Frame, TechnicalFinishStatus) > nextGcd
+            && !(ctx.Level >= DanceOfTheDawnLevel && ctx.DawnLeft > nextGcd && ctx.Gauge.Esprit >= 80)
             && TrySharedRecast(in ctx, nextGcd + ctx.WeaponskillGcdMs * 14 / 10, out var cooldown, out var resolved)
             && CanSpendLastDanceFirst(in ctx, resolved, cooldown)
             ? Hit(LastDance)
@@ -332,7 +386,7 @@ internal static class DancerGcdRules
     {
         matchedRuleId = null;
         var nextGcd = ctx.GcdRemainingMs;
-        if (ctx.Frame.Encounter.InCombat != true || ctx.Frame.AoeDisabled || ctx.LastDanceLeft > nextGcd
+        if (ctx.Frame.Encounter.InCombat != true || ctx.LastDanceLeft > nextGcd
             || !TrySharedRecast(in ctx, ctx.SharedDanceDeadlineMs, out var cooldown, out var resolved))
             return ResolverResult.NoDecision;
 
@@ -429,7 +483,7 @@ internal static class DancerGcdRules
 
     private static bool CanPlanFinishingMove(in DancerGcdContext ctx, long start)
     {
-        if (ctx.Frame.AoeDisabled || ctx.FinishingMoveLeft <= start)
+        if (ctx.FinishingMoveLeft <= start)
             return false;
 
         var mini = DancerMicroRollout.FromContext(in ctx, start);
@@ -459,11 +513,12 @@ internal static class DancerGcdRules
                 : ResolverResult.NoDecision;
     }
 
-    // 常规防溢出剑舞（>= 80）
+    // 常规剑舞按自动或手动阈值判断，始终让出强对齐预留的技巧舞步窗口。
     private static ResolverResult SaberDanceRule(in DancerGcdContext ctx)
     {
         var mini = DancerMicroRollout.FromContext(in ctx);
-        return DancerMicroRollout.CanSpendSaberDance(in mini) && !ReserveTechnicalStep(in ctx)
+        var threshold = ctx.Policy.SaberDanceThreshold.Read(ctx.Frame, ctx.CallbackContext);
+        return DancerMicroRollout.CanSpendSaberDance(in mini, threshold) && !ReserveTechnicalStep(in ctx)
             && PickSaberDance(ctx.Frame, in ctx.Target, ctx.Native, ctx.Forecast) is { } saber
                 ? Hit(saber)
                 : ResolverResult.NoDecision;

@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Contracts;
 /// </summary>
 public static class TimelineScheduleReader
 {
-    private const int MaxTriggerDepth = 16;
+    private const int MaxTriggerDepth = TimelinePhaseTrigger.MaxDepth;
 
     /// <summary>解析一个 `schedule` 对象；任何格式问题都抛 <see cref="FormatException"/>。</summary>
     /// <param name="schedule">`schedule` 段的 JSON 元素。</param>
@@ -20,7 +20,7 @@ public static class TimelineScheduleReader
             throw new FormatException($"Timeline schedule {origin} must be a JSON object.");
 
         EnsureOnlyProperties(schedule, origin,
-            "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "events", "phaseGraph");
+            "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "events", "positionalLocks", "phaseGraph");
 
         if (!allowBurstWindows && schedule.TryGetProperty("burstWindows", out _))
             throw new FormatException(
@@ -37,6 +37,7 @@ public static class TimelineScheduleReader
         var burstWindows = allowBurstWindows ? ReadBurstWindows(schedule, origin) : [];
         var seenEventIds = new HashSet<string>(StringComparer.Ordinal);
         var events = ReadEvents(schedule, origin, defaultPhaseId: null, seenEventIds);
+        var positionalLocks = ReadPositionalLocks(schedule, origin, defaultPhaseId: null);
         var phaseGraph = ReadPhaseGraph(schedule, origin, seenEventIds);
 
         if (phaseGraph is not null)
@@ -53,6 +54,35 @@ public static class TimelineScheduleReader
                         $"Timeline schedule {origin} event '{ev.Id}' references unknown phaseId '{ev.PhaseId}'.");
                 }
             }
+
+            foreach (var posLock in positionalLocks)
+            {
+                if (posLock.PhaseId is not null && !knownPhases.Contains(posLock.PhaseId))
+                {
+                    throw new FormatException(
+                        $"Timeline schedule {origin} positionalLock at {posLock.OffsetMs}ms references unknown phaseId '{posLock.PhaseId}'.");
+                }
+            }
+        }
+        else
+        {
+            foreach (var ev in events)
+            {
+                if (ev.PhaseId is not null)
+                {
+                    throw new FormatException(
+                        $"Timeline schedule {origin} event '{ev.Id}' references phaseId '{ev.PhaseId}' but no phaseGraph is declared.");
+                }
+            }
+
+            foreach (var posLock in positionalLocks)
+            {
+                if (posLock.PhaseId is not null)
+                {
+                    throw new FormatException(
+                        $"Timeline schedule {origin} positionalLock at {posLock.OffsetMs}ms references phaseId '{posLock.PhaseId}' but no phaseGraph is declared.");
+                }
+            }
         }
 
         if (segments.Length > 0 && segments[^1].EndMs > lengthMs)
@@ -62,7 +92,10 @@ public static class TimelineScheduleReader
 
         try
         {
-            return new TimelineSchedule(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph);
+            return new TimelineSchedule(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph)
+            {
+                PositionalLocks = positionalLocks,
+            };
         }
         catch (ArgumentException exception)
         {
@@ -138,6 +171,7 @@ public static class TimelineScheduleReader
             throw new FormatException($"Timeline schedule {origin} field 'targets' must be an array.");
 
         var targets = new TimelineTarget[element.GetArrayLength()];
+        var seenTargetIds = new HashSet<string>(StringComparer.Ordinal);
         var index = 0;
         foreach (var entry in element.EnumerateArray())
         {
@@ -147,6 +181,8 @@ public static class TimelineScheduleReader
                 "id", "dataId", "bnpcNameId", "name", "nameI18n", "role", "spawnMs", "despawnMs", "targetable");
 
             var id = RequiredString(entry, "id", origin);
+            if (!seenTargetIds.Add(id))
+                throw new FormatException($"Timeline schedule {origin} declares duplicate target id '{id}'.");
             var dataId = RequiredUInt(entry, "dataId", origin);
             var role = ParseRole(RequiredString(entry, "role", origin), origin);
             var spawnMs = RequiredLong(entry, "spawnMs", origin);
@@ -194,7 +230,10 @@ public static class TimelineScheduleReader
         {
             if (entry.ValueKind != JsonValueKind.Array || entry.GetArrayLength() != 2)
                 throw new FormatException($"Timeline schedule {origin} target 'targetable' entries must be [startMs, endMs].");
-            if (!entry[0].TryGetInt64(out var startMs) || !entry[1].TryGetInt64(out var endMs))
+            if (entry[0].ValueKind != JsonValueKind.Number
+                || entry[1].ValueKind != JsonValueKind.Number
+                || !entry[0].TryGetInt64(out var startMs)
+                || !entry[1].TryGetInt64(out var endMs))
                 throw new FormatException($"Timeline schedule {origin} target 'targetable' entries must be integer pairs.");
             if (startMs < 0 || endMs <= startMs)
                 throw new FormatException($"Timeline schedule {origin} has invalid targetable interval [{startMs},{endMs}).");
@@ -257,7 +296,7 @@ public static class TimelineScheduleReader
                 throw new FormatException($"Timeline schedule {origin} has a non-object event entry.");
             EnsureOnlyProperties(entry, origin,
                 "id", "offsetMs", "actionId", "actionIds", "name", "nameI18n", "castMs", "impactOffsetMs",
-                "kind", "damageType", "severity", "phaseId", "skippable", "tags");
+                "kind", "damageType", "severity", "phaseId", "skippable", "tags", "positionalLock");
 
             var id = RequiredString(entry, "id", origin);
             if (!seenEventIds.Add(id))
@@ -295,6 +334,7 @@ public static class TimelineScheduleReader
 
             var skippable = OptionalBool(entry, "skippable", origin) ?? false;
             var tags = ReadTags(entry, origin);
+            var positionalLock = ReadEventPositionalLock(entry, origin, id);
 
             try
             {
@@ -304,6 +344,7 @@ public static class TimelineScheduleReader
                 {
                     ActionIds = actionIds,
                     NameI18n = nameI18n,
+                    PositionalLock = positionalLock,
                 };
             }
             catch (ArgumentException exception)
@@ -384,7 +425,7 @@ public static class TimelineScheduleReader
             if (entry.ValueKind != JsonValueKind.Object)
                 throw new FormatException($"Timeline schedule {origin} has a non-object phase entry.");
             EnsureOnlyProperties(entry, origin,
-                "id", "name", "nameI18n", "entryTrigger", "windows", "events", "transitions", "syncPoints", "reentrant", "expectedDurationMs");
+                "id", "name", "nameI18n", "entryTrigger", "windows", "events", "positionalLocks", "transitions", "syncPoints", "reentrant", "expectedDurationMs");
 
             var id = RequiredString(entry, "id", origin);
             if (!seenPhaseIds.Add(id))
@@ -398,6 +439,7 @@ public static class TimelineScheduleReader
 
             var windows = ReadPhaseWindows(entry, origin, id);
             var events = ReadEvents(entry, origin, defaultPhaseId: id, seenEventIds);
+            var positionalLocks = ReadPositionalLocks(entry, origin, defaultPhaseId: id);
             var transitions = ReadPhaseTransitions(entry, origin, id);
             var syncPoints = ReadPhaseSyncPoints(entry, origin, id);
             var reentrant = OptionalBool(entry, "reentrant", origin) ?? false;
@@ -411,6 +453,7 @@ public static class TimelineScheduleReader
                 {
                     ExpectedDurationMs = expectedDurationMs,
                     NameI18n = nameI18n,
+                    PositionalLocks = positionalLocks,
                 });
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
@@ -457,6 +500,8 @@ public static class TimelineScheduleReader
             var key = targetId ?? string.Empty;
             if (previousEndByTarget.TryGetValue(key, out var prevEnd) && offsetMs < prevEnd)
                 throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has overlapping or unsorted windows at {offsetMs}ms.");
+            if (durationMs > long.MaxValue - offsetMs)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' window [{offsetMs}+{durationMs}) overflows Int64.");
             previousEndByTarget[key] = offsetMs + durationMs;
 
             windows[index++] = new TimelinePhaseScript(offsetMs, durationMs, window, targetId);
@@ -484,7 +529,7 @@ public static class TimelineScheduleReader
             var trigger = ReadPhaseTrigger(RequiredProperty(entry, "trigger", origin), origin, phaseId, depth: 0);
             var priority = OptionalInt(entry, "priority", origin) ?? 0;
             var offset = OptionalLong(entry, "entryOffsetMs", origin) ?? 0;
-            if (offset is < 0 or > int.MaxValue)
+            if (offset < 0)
                 throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has invalid entryOffsetMs.");
             transitions[index++] = new TimelinePhaseTransition(targetPhaseId, trigger, priority) { EntryOffsetMs = offset };
         }
@@ -652,6 +697,15 @@ public static class TimelineScheduleReader
                     OptionalUInt(trigger, "bnpcNameId", origin),
                     ReadOccurrence(trigger, origin, phaseId));
 
+            case "weather-changed" or "WeatherChanged" or "weatherChanged":
+                EnsureOnlyProperties(trigger, origin, "kind", "weatherId", "occurrence");
+                var weatherId = RequiredByte(trigger, "weatherId", origin);
+                if (weatherId == 0)
+                    throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' weather-changed weatherId must be positive.");
+                return TimelinePhaseTrigger.WeatherChanged(
+                    weatherId,
+                    ReadOccurrence(trigger, origin, phaseId));
+
             case "variable" or "Variable":
                 EnsureOnlyProperties(trigger, origin, "kind", "variableName", "variableValue");
                 return TimelinePhaseTrigger.Variable(
@@ -661,9 +715,15 @@ public static class TimelineScheduleReader
             case "any" or "Any":
             case "all" or "All":
                 EnsureOnlyProperties(trigger, origin, "kind", "children", "triggers");
-                var childrenElement = trigger.TryGetProperty("children", out var c)
+                var hasChildren = trigger.TryGetProperty("children", out var c);
+                var hasTriggers = trigger.TryGetProperty("triggers", out var t);
+                if (hasChildren && hasTriggers)
+                    throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' {kind} trigger must not declare both 'children' and 'triggers'.");
+                var childrenElement = hasChildren
                     ? c
-                    : RequiredProperty(trigger, "triggers", origin);
+                    : hasTriggers
+                        ? t
+                        : RequiredProperty(trigger, "triggers", origin);
                 if (childrenElement.ValueKind != JsonValueKind.Array || childrenElement.GetArrayLength() == 0)
                     throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' {kind} trigger requires non-empty children.");
                 var children = new List<TimelinePhaseTrigger>(childrenElement.GetArrayLength());
@@ -806,10 +866,13 @@ public static class TimelineScheduleReader
 
     private static void EnsureOnlyProperties(JsonElement element, string origin, params ReadOnlySpan<string> allowed)
     {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
         {
             if (!allowed.Contains(property.Name))
                 throw new FormatException($"Timeline schedule {origin} has unknown field '{property.Name}'.");
+            if (!seen.Add(property.Name))
+                throw new FormatException($"Timeline schedule {origin} declares duplicate field '{property.Name}'.");
         }
     }
 
@@ -970,6 +1033,118 @@ public static class TimelineScheduleReader
         var value = RequiredProperty(element, name, origin);
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt16(out var result) || result == 0)
             throw new FormatException($"Timeline schedule {origin} field '{name}' must be a positive 16-bit integer.");
+        return result;
+    }
+
+    private static TimelinePositionalLock[] ReadPositionalLocks(
+        JsonElement container,
+        string origin,
+        string? defaultPhaseId)
+    {
+        if (!container.TryGetProperty("positionalLocks", out var element) || element.ValueKind == JsonValueKind.Null)
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} field 'positionalLocks' must be an array.");
+
+        var locks = new TimelinePositionalLock[element.GetArrayLength()];
+        var index = 0;
+        var previousOffset = 0L;
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Timeline schedule {origin} has a non-object positionalLocks entry.");
+            EnsureOnlyProperties(entry, origin,
+                "offsetMs", "durationMs", "mode", "requiredCharges", "potencyWeight", "phaseId", "reason");
+
+            var offsetMs = RequiredLong(entry, "offsetMs", origin);
+            if (offsetMs < 0)
+                throw new FormatException($"Timeline schedule {origin} positionalLock has negative offsetMs {offsetMs}.");
+            if (offsetMs < previousOffset)
+                throw new FormatException($"Timeline schedule {origin} positionalLocks are out of order ({offsetMs}ms < {previousOffset}ms).");
+            previousOffset = offsetMs;
+
+            var durationMs = RequiredLong(entry, "durationMs", origin);
+            if (durationMs <= 0)
+                throw new FormatException($"Timeline schedule {origin} positionalLock at {offsetMs}ms must have positive durationMs.");
+
+            var mode = entry.TryGetProperty("mode", out var modeElement) && modeElement.ValueKind != JsonValueKind.Null
+                ? ParsePositionalLockMode(RequiredString(entry, "mode", origin), origin)
+                : PositionalLockMode.AnyLocked;
+            var requiredCharges = OptionalByte(entry, "requiredCharges", origin) ?? (byte)1;
+            var potencyWeight = OptionalUShort(entry, "potencyWeight", origin) ?? (ushort)100;
+            var phaseId = OptionalString(entry, "phaseId", origin) ?? defaultPhaseId;
+            if (defaultPhaseId is not null && !string.Equals(phaseId, defaultPhaseId, StringComparison.Ordinal))
+            {
+                throw new FormatException(
+                    $"Timeline schedule {origin} positionalLock at {offsetMs}ms inside phase '{defaultPhaseId}' declares mismatched phaseId '{phaseId}'.");
+            }
+
+            var reason = OptionalString(entry, "reason", origin);
+            try
+            {
+                locks[index++] = new TimelinePositionalLock(offsetMs, durationMs, mode, requiredCharges, potencyWeight, phaseId, reason);
+            }
+            catch (ArgumentException exception)
+            {
+                throw new FormatException($"Timeline schedule {origin} positionalLock at {offsetMs}ms is invalid: {exception.Message}", exception);
+            }
+        }
+
+        return locks;
+    }
+
+    private static TimelineEventPositionalLock? ReadEventPositionalLock(JsonElement entry, string origin, string eventId)
+    {
+        if (!entry.TryGetProperty("positionalLock", out var element) || element.ValueKind == JsonValueKind.Null)
+            return null;
+        if (element.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"Timeline schedule {origin} event '{eventId}' field 'positionalLock' must be an object or null.");
+        EnsureOnlyProperties(element, origin, "durationMs", "mode", "requiredCharges", "potencyWeight");
+
+        var durationMs = RequiredLong(element, "durationMs", origin);
+        if (durationMs <= 0)
+            throw new FormatException($"Timeline schedule {origin} event '{eventId}' positionalLock must have positive durationMs.");
+
+        var mode = element.TryGetProperty("mode", out var modeElement) && modeElement.ValueKind != JsonValueKind.Null
+            ? ParsePositionalLockMode(RequiredString(element, "mode", origin), origin)
+            : PositionalLockMode.AnyLocked;
+        var requiredCharges = OptionalByte(element, "requiredCharges", origin) ?? (byte)1;
+        var potencyWeight = OptionalUShort(element, "potencyWeight", origin) ?? (ushort)100;
+
+        try
+        {
+            return new TimelineEventPositionalLock(durationMs, mode, requiredCharges, potencyWeight);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new FormatException($"Timeline schedule {origin} event '{eventId}' positionalLock is invalid: {exception.Message}", exception);
+        }
+    }
+
+    private static PositionalLockMode ParsePositionalLockMode(string text, string origin) => text switch
+    {
+        "AnyLocked" or "anyLocked" or "any-locked" => PositionalLockMode.AnyLocked,
+        "RearLocked" or "rearLocked" or "rear-locked" => PositionalLockMode.RearLocked,
+        "FlankLocked" or "flankLocked" or "flank-locked" => PositionalLockMode.FlankLocked,
+        "FrontOnly" or "frontOnly" or "front-only" => PositionalLockMode.FrontOnly,
+        _ => throw new FormatException($"Timeline schedule {origin} has unknown positionalLock mode '{text}'."),
+    };
+
+    private static byte? OptionalByte(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetByte(out var result))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a byte (0..255) or null.");
+        return result;
+    }
+
+    private static ushort? OptionalUShort(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt16(out var result))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a 16-bit non-negative integer or null.");
         return result;
     }
 

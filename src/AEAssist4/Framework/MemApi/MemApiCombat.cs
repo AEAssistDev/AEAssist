@@ -1,5 +1,7 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Di;
+using AEAssist4.Jobs;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -16,13 +18,11 @@ public sealed class MemApiCombat : IMemApiCombat
 {
     private readonly IObjectTable _objectTable;
     private readonly IDataManager _dataManager;
-    private readonly ICommandManager _commandManager;
 
-    public MemApiCombat(IObjectTable objectTable, IDataManager dataManager, ICommandManager commandManager)
+    public MemApiCombat(IObjectTable objectTable, IDataManager dataManager)
     {
         _objectTable = objectTable;
         _dataManager = dataManager;
-        _commandManager = commandManager;
     }
 
     // ── GCD ──────────────────────────────────────────────────────────
@@ -38,39 +38,6 @@ public sealed class MemApiCombat : IMemApiCombat
         if (!detail->IsActive) return 0f;
         return MathF.Max(0f, (detail->Total - detail->Elapsed) * 1000f);
     }
-
-    // ── 身位 ───────────────────────────────────────────────────
-
-    public bool IsBehind(IBattleChara? target)
-    {
-        if (target == null) return false;
-        var local = _objectTable.LocalPlayer;
-        if (local == null) return false;
-
-        var toTarget = target.Position - local.Position;
-        if (toTarget.LengthSquared() < 0.000001f) return false;
-
-        var forward = new Vector3(MathF.Sin(target.Rotation), 0f, MathF.Cos(target.Rotation));
-        var angle = MathF.Acos(Vector3.Dot(Vector3.Normalize(toTarget), forward)) * 57.29578f;
-        return angle < 45f;
-    }
-
-    public bool IsFront(IBattleChara? target)
-    {
-        if (target == null) return false;
-        var local = _objectTable.LocalPlayer;
-        if (local == null) return false;
-
-        var toTarget = target.Position - local.Position;
-        if (toTarget.LengthSquared() < 0.000001f) return false;
-
-        var forward = new Vector3(MathF.Sin(target.Rotation), 0f, MathF.Cos(target.Rotation));
-        var angle = MathF.Acos(Vector3.Dot(Vector3.Normalize(toTarget), forward)) * 57.29578f;
-        return angle > 135f;
-    }
-
-    public bool IsFlanking(IBattleChara? target) =>
-        !IsBehind(target) && !IsFront(target);
 
     // ── 移动 ─────────────────────────────────────────────────────
 
@@ -95,35 +62,6 @@ public sealed class MemApiCombat : IMemApiCombat
         player->SetRotation(r);
     }
 
-    public void FaceTarget(IBattleChara? target)
-    {
-        var local = _objectTable.LocalPlayer;
-        if (target == null || local == null || local.Address == 0) return;
-        var dir = target.Position - local.Position;
-        var rad = MathF.Atan2(dir.X, dir.Z);
-        SetRotation(rad);
-    }
-
-    public void FaceAwayFromTarget(IBattleChara? target)
-    {
-        var local = _objectTable.LocalPlayer;
-        if (target == null || local == null || local.Address == 0) return;
-        var dir = local.Position - target.Position;
-        var rad = MathF.Atan2(dir.X, dir.Z);
-        SetRotation(rad);
-    }
-
-    public void SetAutoMove(bool enable) =>
-        _commandManager.ProcessCommand(enable ? "/automove on" : "/automove off");
-
-    // ── HP ───────────────────────────────────────────────────────────
-
-    public float CurrentHpPercent(IBattleChara? chara)
-    {
-        if (chara is not { MaxHp: > 0 }) return 0f;
-        return (float)chara.CurrentHp / chara.MaxHp;
-    }
-
     // ── 目标 / 职能 / 分类 ───────────────────────────────
 
     // Address == 0 守卫：切图窗口期及模拟世界实体均为零地址，不可解引用；读不到时返回 false。
@@ -134,10 +72,18 @@ public sealed class MemApiCombat : IMemApiCombat
         return go->GetIsTargetable();
     }
 
-    public byte Role(ICharacter? chara) =>
-        chara is null ? (byte)0 : ReadClassJobRole(chara.ClassJob) ?? 0;
+    // 以职业身份为准：游戏的 ClassJob.Role 把远程物理与法系都记为 3，单看表值分不出两者。
+    public byte Role(ICharacter? chara)
+    {
+        if (chara is null)
+            return 0;
+        var rowId = chara.ClassJob.RowId;
+        var fromJob = JobRoleFacts.RoleOf(Enum.IsDefined((JobId)rowId) ? (JobId)rowId : null);
+        return fromJob != JobRole.None ? (byte)fromJob : ReadClassJobRole(chara.ClassJob) ?? 0;
+    }
 
     // 静态 ClassJob.RowId -> ClassJob.Role 缓存：避免每帧对每个实体反复查 Excel 表。
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0011", Justification = "Lock-free Volatile.Read/Write cache for ClassJob.Role lookup; never cleared or resized.")]
     private static readonly short[] ClassJobRoleCache = CreateClassJobRoleCache();
 
     private static short[] CreateClassJobRoleCache()
@@ -152,7 +98,7 @@ public sealed class MemApiCombat : IMemApiCombat
         var rowId = classJob.RowId;
         if (rowId < (uint)ClassJobRoleCache.Length)
         {
-            var cached = ClassJobRoleCache[rowId];
+            var cached = Volatile.Read(ref ClassJobRoleCache[rowId]);
             if (cached >= 0)
                 return (byte)cached;
         }
@@ -162,7 +108,7 @@ public sealed class MemApiCombat : IMemApiCombat
 
         var role = row.Role;
         if (rowId < (uint)ClassJobRoleCache.Length)
-            ClassJobRoleCache[rowId] = role;
+            Volatile.Write(ref ClassJobRoleCache[rowId], role);
         return role;
     }
 

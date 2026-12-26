@@ -92,6 +92,21 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
+    public void DamageDashRangeGuardHonorsHostLimit()
+    {
+        var unlimited = default(CombatFrame);
+        Assert.True(DamageDashRangeGuard.Allows(unlimited, 20f));
+
+        var limited = unlimited with { DamageDashMaxRangeYalms = 3f };
+        Assert.True(DamageDashRangeGuard.Allows(limited, 2.5f));
+        Assert.False(DamageDashRangeGuard.Allows(limited, 3.1f));
+        Assert.True(DamageDashRangeGuard.Allows(limited, null));
+
+        var zero = unlimited with { DamageDashMaxRangeYalms = 0f };
+        Assert.True(DamageDashRangeGuard.Allows(zero, 20f));
+    }
+
+    [Fact]
     public void TargetQueryFallsBackToNativeAcceptedFriendlyTarget()
     {
         var friendlyTarget = HostileEntity(TargetId, new(0, 0, 5)) with
@@ -408,7 +423,15 @@ public sealed class AcrCommonTests
 
         Assert.Equal(2, ui.Panes.Count);
         Assert.Equal(["dot"], ui.Panes[0].ItemKeys);
+        Assert.Equal(["dot"], ui.Panes[0].DefaultHiddenKeys);
         Assert.Equal(["hk.dot"], ui.Panes[1].ItemKeys);
+        Assert.Empty(ui.Panes[1].DefaultHiddenKeys);
+
+        // 显式指定 defaultHidden: false 时不写入 DefaultHiddenKeys。
+        var visibleToggleUi = new AcrStandardUiBuilder()
+            .AddToggle("dot", "ai.dot", "ai.dot.short", defaultValue: true, defaultHidden: false)
+            .Build();
+        Assert.Empty(visibleToggleUi.Panes[0].DefaultHiddenKeys);
 
         // 显式声明窗格时必须原样保留，不自动覆盖。
         var customPane = new OverlayPane("custom.pane", "custom.title", OverlayPaneKind.Controls, ["dot"], DefaultPerRow: 2);
@@ -419,6 +442,89 @@ public sealed class AcrCommonTests
         var preserved = Assert.Single(explicitUi.Panes);
         Assert.Equal("custom.pane", preserved.Key);
         Assert.Equal(2, preserved.DefaultPerRow);
+    }
+
+    [Fact]
+    public void MeleeEngagementTrackerHandlesMicroDisengageApproachCastTailDowntimeAndToggle()
+    {
+        var tracker = new MeleeEngagementTracker();
+        static CombatFrame MakeFrame(long nowMs, float playerZ, bool moving = true, bool bossCasting = false, long castRemMs = 0, long? downtimeMs = null)
+        {
+            var player = new PlayerSnapshot(1, JobId.Dragoon, 100, new System.Numerics.Vector3(0, 0, playerZ), 0, 100, 100, 10000, 10000, moving)
+            {
+                HitboxRadiusYalms = 0.5f,
+            };
+            var boss = new EntitySnapshot(2, 100, CombatEntityCategory.Hostile, System.Numerics.Vector3.Zero, 1.0f, 0, false, bossCasting, bossCasting ? 99u : 0u, bossCasting ? castRemMs : 0, true, true, false, true, 1000, 1000, 0, 0, 1);
+            var hints = downtimeMs is { } dt ? new WorldHints { IsAvailable = true, NextDowntimeInMs = dt } : default;
+            return new CombatFrame(
+                new CombatFrameHeader(nowMs, 1, 1),
+                player,
+                new CurrentTargetSnapshot(2),
+                default,
+                new[] { boss },
+                default,
+                null,
+                default,
+                new EncounterSnapshot(true, nowMs, null, 1, 1, DutyState.InProgress, 0, false, false, false, 100),
+                default,
+                default,
+                default,
+                default,
+                default,
+                default)
+            {
+                WorldHints = hints,
+            };
+        }
+
+        // ① 6y 站桩无贴身前史：第 1 帧立即放行（保障 ranged6y 离线审计 100% Uptime）。
+        var farStart = MakeFrame(1000, 7.0f, moving: false);
+        tracker.Observe(farStart, farStart.Entities.Span[0], 3.0f);
+        Assert.True(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(farStart, farStart.Entities.Span[0], 6.0f, long.MaxValue, true));
+
+        // ② 贴身后微退到 4.0y：450ms 内憋刀，满 450ms 后放行。
+        tracker.Reset();
+        var melee = MakeFrame(1000, 3.0f, moving: false);
+        tracker.Observe(melee, melee.Entities.Span[0], 3.0f);
+        var stepOut = MakeFrame(1100, 5.0f, moving: false); // dist = 4.0y (gap = 1.0y)
+        tracker.Observe(stepOut, stepOut.Entities.Span[0], 3.0f);
+        Assert.False(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(stepOut, stepOut.Entities.Span[0], 4.0f, long.MaxValue, true));
+        var holdWait = MakeFrame(1400, 5.0f, moving: false);
+        tracker.Observe(holdWait, holdWait.Entities.Span[0], 3.0f);
+        Assert.False(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(holdWait, holdWait.Entities.Span[0], 4.0f, long.MaxValue, true));
+        var timedOut = MakeFrame(1550, 5.0f, moving: false);
+        tracker.Observe(timedOut, timedOut.Entities.Span[0], 3.0f);
+        Assert.True(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(timedOut, timedOut.Entities.Span[0], 4.0f, long.MaxValue, true));
+
+        // ③ 目标读条尾段 <= 800ms：顺延憋刀窗口到 castRemMs + 250ms。
+        var castTail = MakeFrame(1600, 5.0f, moving: false, bossCasting: true, castRemMs: 600);
+        tracker.Observe(castTail, castTail.Entities.Span[0], 3.0f);
+        Assert.False(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(castTail, castTail.Entities.Span[0], 4.0f, long.MaxValue, true));
+
+        // ④ 即将上天/停手 <= 2000ms：无条件立即放行。
+        Assert.True(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(castTail, castTail.Entities.Span[0], 4.0f, 1_500, true));
+
+        // ⑤ 玩家关闭开关：全程拦截。
+        Assert.False(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(timedOut, timedOut.Entities.Span[0], 6.0f, 1_000, false));
+
+        // ⑥ 从 7.0y 以 > 5y/s 高速冲向近战圈（ETA <= 0.80s）：憋住飞镖与超距 AoE 回退。
+        tracker.Reset();
+        var run0 = MakeFrame(2000, 8.0f, moving: true); // dist = 7.0y
+        var run1 = MakeFrame(2100, 7.2f, moving: true); // dist = 6.2y (delta = 0.8y / 0.1s = 8 y/s)
+        var run2 = MakeFrame(2200, 6.4f, moving: true); // dist = 5.4y, gap = 2.4y, eta ~= 0.3s
+        tracker.Observe(run0, run0.Entities.Span[0], 3.0f);
+        tracker.Observe(run1, run1.Entities.Span[0], 3.0f);
+        tracker.Observe(run2, run2.Entities.Span[0], 3.0f);
+        Assert.False(tracker.Snapshot.ShouldAllowLowPotencyRangedFiller(run2, run2.Entities.Span[0], 5.4f, long.MaxValue, true));
+        Assert.True(tracker.Snapshot.IsApproachingMeleeSoon(run2.Entities.Span[0], 5.4f, 3.0f));
+
+        // ⑦ 停步站桩后（无继续接近）不再判定为临近入圈；首帧无前史静止同样为 false。
+        var stationary = MakeFrame(2350, 6.4f, moving: false);
+        tracker.Observe(stationary, stationary.Entities.Span[0], 3.0f);
+        Assert.False(tracker.Snapshot.IsApproachingMeleeSoon(stationary.Entities.Span[0], 5.4f, 3.0f));
+        tracker.Reset();
+        tracker.Observe(farStart, farStart.Entities.Span[0], 3.0f);
+        Assert.False(tracker.Snapshot.IsApproachingMeleeSoon(farStart.Entities.Span[0], 6.0f, 3.0f));
     }
 
     [Fact]
@@ -796,7 +902,6 @@ public sealed class AcrCommonTests
             var result = gcd(frame, new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
             {
                 ["heal"] = SettingValue.FromBool(false),
-                ["esuna"] = SettingValue.FromBool(false),
                 ["moving_lily"] = SettingValue.FromBool(true),
                 ["delay_caress"] = SettingValue.FromBool(false),
             }));
@@ -993,8 +1098,8 @@ public sealed class AcrCommonTests
     {
         WithLoadedPackage($"{job}AI", null, (_, rotation) =>
         {
-            // 只让内丹和醒梦就绪，避免更高优先级的输出或自保技能遮住重复出招。
-            var recovery = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 7541 or 7562).ToArray();
+            // 只让内丹、浴血和醒梦就绪，避免更高优先级的输出或自保技能遮住重复出招。
+            var recovery = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 7541 or 7542 or 7562).ToArray();
             var frame = BaseFrame() with
             {
                 Player = BasePlayer(job, level, false) with { CurrentHp = 40_000, CurrentMp = 6_000, CurrentTargetObjectId = TargetId },
@@ -1015,6 +1120,52 @@ public sealed class AcrCommonTests
                 var result = rotation.ResolverHandlers[resolver.Key](frame, context);
                 if (result.Outcome == ResolverOutcome.Execute)
                     Assert.DoesNotContain(recovery, e => e.Key == result.Intent.ActionKey);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(JobId.WhiteMage)]
+    [InlineData(JobId.Scholar)]
+    [InlineData(JobId.Astrologian)]
+    [InlineData(JobId.Sage)]
+    public void OnlyTheHostChoosesEsunaForHealers(JobId job)
+    {
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            Assert.DoesNotContain(ui.Controls, c => c.Key == "esuna");
+            Assert.DoesNotContain(ui.Settings, s => s.Key == "esuna");
+
+            var esuna = rotation.ActionCatalog.Entries.Single(e => e.CanonicalId == 7568u);
+            var ally = new PartyMemberSnapshot(2, 20UL, JobId.Warrior, 100, 100_000, 100_000, 10_000, 10_000, false)
+            {
+                Role = JobRole.Tank,
+                PositionYalms = new Vector3(4, 0, 0),
+                HitboxRadiusYalms = 0.5f,
+                IsTargetable = true
+            };
+            var allyEntity = new EntitySnapshot(20UL, 20u, CombatEntityCategory.PartyMember, new Vector3(4, 0, 0), 0.5f, 0f,
+                false, false, null, null, true, false, false, true, 100_000, 100_000, 10_000, 10_000, null);
+            var frame = BaseFrame() with
+            {
+                Player = BasePlayer(job, 100, false) with { Role = JobRole.Healer, CurrentHp = 100_000, CurrentMp = 10_000, CurrentTargetObjectId = TargetId },
+                CurrentTarget = new(TargetId),
+                Entities = new[] { HostileEntity(TargetId, new(2, 0, 0)), allyEntity },
+                Party = new[] { ally },
+                Statuses = new[] { new StatusSnapshot(20UL, 999u, TargetId, 15_000, 1) { CanDispel = true } },
+                HasAnyDispellableStatus = true,
+                EnemyList = new(Availability.Available, new[] { new EnemyListEntry(TargetId, 0) }),
+                JobGauge = JobCatalog.For(job)!.World.CreateGaugeModel().GetPayload(),
+                ActionStates = new[] { ReadyState(esuna, esuna.CanonicalId) },
+                ExecutionWindow = OpenWindow()
+            };
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            foreach (var resolver in rotation.Resolvers.Where(r => r.Lane is ResolverLane.Always or ResolverLane.Gcd))
+            {
+                var result = rotation.ResolverHandlers[resolver.Key](frame, context);
+                if (result.Outcome == ResolverOutcome.Execute)
+                    Assert.NotEqual(esuna.Key, result.Intent.ActionKey);
             }
         });
     }
@@ -1789,6 +1940,49 @@ public sealed class AcrCommonTests
         Assert.True(HealerStatusQuery.HasShieldBarrier(shieldFrame, 22, 15_000));
     }
 
+    // 三条同键状态，唯一的桶指向 0 → 1 → 2。
+    private static readonly StatusIndex ThreeMatchingStatuses = new(new[] { 1 }, new[] { 1, 2, -1 }, 0);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HealerStatusQueryHandlesDuplicateStatuses(bool indexed)
+    {
+        CombatFrame Frame(uint id, long? first, long? second, long? third) => BaseFrame() with
+        {
+            Statuses = new[]
+            {
+                new StatusSnapshot(20, id, 30, first, 1),
+                new StatusSnapshot(20, id, 31, second, 1),
+                new StatusSnapshot(20, id, 32, third, 1),
+            },
+            StatusIndex = indexed ? ThreeMatchingStatuses : default,
+        };
+
+        const uint walkingDead = HealerStatusQuery.DarkKnightWalkingDeadStatus;
+        var walking = Frame(walkingDead, -1, 4_200, -1);
+        Assert.True(HealerStatusQuery.HasWalkingDead(walking, 20, out var remaining));
+        Assert.Equal(4_200, remaining);
+        Assert.False(HealerStatusQuery.HasWalkingDead(walking, 21, out remaining));
+        Assert.Equal(0, remaining);
+
+        Assert.True(HealerStatusQuery.HasWalkingDead(Frame(walkingDead, -1, 4_200, 8_000), 20, out remaining));
+        Assert.Equal(8_000, remaining);
+        Assert.True(HealerStatusQuery.HasWalkingDead(Frame(walkingDead, -1, 8_000, 4_200), 20, out remaining));
+        Assert.Equal(8_000, remaining);
+        Assert.True(HealerStatusQuery.HasWalkingDead(Frame(walkingDead, -1, 4_200, null), 20, out remaining));
+        Assert.Equal(long.MaxValue, remaining);
+
+        Assert.True(HealerStatusQuery.HasLivingDead(Frame(HealerStatusQuery.DarkKnightLivingDeadStatus, 0, null, -1), 20));
+        Assert.True(HealerStatusQuery.HasHolmgang(Frame(HealerStatusQuery.WarriorHolmgangStatus, -1, 0, 1), 20));
+
+        var shield = Frame(HealerStatusQuery.ScholarGalvanizeStatus, 500, 0, 2_500);
+        Assert.True(HealerStatusQuery.HasShieldBarrier(shield, 20, 2_500));
+        Assert.False(HealerStatusQuery.HasShieldBarrier(shield, 20, 2_501));
+        Assert.False(HealerStatusQuery.HasShieldBarrier(Frame(HealerStatusQuery.SageEukrasianDiagnosisStatus, 0, -1, 0), 20));
+        Assert.True(HealerStatusQuery.HasShieldBarrier(Frame(HealerStatusQuery.SageEukrasianPrognosisStatus, 0, -1, null), 20, 2_500));
+    }
+
     [Fact]
     public void TargetsLocalPlayerAndDpsMitigationCallbacksSkipSelfShieldsForNonSelfSpread()
     {
@@ -1885,5 +2079,92 @@ public sealed class AcrCommonTests
             unavailableFrame, target, timeline: null, 30_000, default, inOwnBurst: false, ownMajorCdRemainingMs: null, in opts);
         Assert.Equal(0L, degraded.RemainingMs);
         Assert.Null(degraded.ExpectedInMs);
+    }
+
+    [Fact]
+    public void SharedMeleeHelpersHandleRejectionBackoffDyingAddHardcastCancelAndIncomingHits()
+    {
+        var baseFrame = BaseFrame() with
+        {
+            Header = new(5_000, 1, 1),
+            Encounter = BaseEncounter(isPvp: false, isSynced: false, syncedLevel: null) with { InCombat = true },
+        };
+
+        // 1. PendingEffectQuery.WasActionRecentlyRejected：窗口内 Rejected 返回 true，超时或 Confirmed 返回 false。
+        var gyotenKey = SamuraiActions.Gyoten.Key;
+        var rejectedEntry = new ExecutionHistoryEntry(
+            Sequence: 1,
+            AttemptId: new AttemptId(1, 1),
+            RequestId: null,
+            ActionKey: gyotenKey,
+            ActualId: SamuraiActions.Gyoten.CanonicalId,
+            ActorObjectId: PlayerId,
+            TargetObjectId: TargetId,
+            TargetLocationYalms: null,
+            OccurredAtMs: 4_700,
+            State: ExecutionHistoryState.Rejected,
+            Evidence: ExecutionEvidenceKind.HostCancellation);
+        var rejectedFrame = baseFrame with { ExecutionHistory = new ExecutionHistory(new[] { rejectedEntry }) };
+        Assert.True(PendingEffectQuery.WasActionRecentlyRejected(rejectedFrame, gyotenKey, 500));
+        Assert.False(PendingEffectQuery.WasActionRecentlyRejected(rejectedFrame with { Header = new(5_300, 1, 1) }, gyotenKey, 500));
+        var confirmedFrame = baseFrame with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { rejectedEntry with { State = ExecutionHistoryState.Confirmed } })
+        };
+        Assert.False(PendingEffectQuery.WasActionRecentlyRejected(confirmedFrame, gyotenKey, 500));
+
+        // 2. TargetQuery.IsDyingNonBossTarget：非首领/非木桩/非玩家且血量 <= 10% 返回 true。
+        var dyingAdd = HostileEntity(TargetId, new(0, 0, 2)) with { CurrentHp = 80_000, MaxHp = 1_000_000, IsBoss = false, IsDummy = false, IsPlayerCharacter = false };
+        Assert.True(TargetQuery.IsDyingNonBossTarget(in dyingAdd));
+        Assert.False(TargetQuery.IsDyingNonBossTarget(dyingAdd with { IsBoss = true }));
+        Assert.False(TargetQuery.IsDyingNonBossTarget(dyingAdd with { IsDummy = true }));
+        Assert.False(TargetQuery.IsDyingNonBossTarget(dyingAdd with { CurrentHp = 500_000 }));
+
+        // 3. HardcastGuard + CastCancelTracker：校验 MaxCastTimeMs 与断条后移动压力防抖（默认未 Reset 结构安全）。
+        var tracker = default(CastCancelTracker);
+        Assert.Equal(long.MinValue, tracker.LastCastCancelledAtMs);
+        var tightCastFrame = baseFrame with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, MaxCastTimeMs = 900 }
+        };
+        Assert.True(HardcastGuard.CannotHardcast(tightCastFrame, 1_300));
+        Assert.False(HardcastGuard.CannotHardcast(tightCastFrame with { WorldHints = new WorldHints { IsAvailable = true, MaxCastTimeMs = 1_500 } }, 1_300));
+
+        var cancelEvent = new CombatEvent(CombatEventKind.CastCancelled, PlayerId, ReaperJobFacts.CommunioId, 5_000, 0, 1);
+        var cancelFrame = baseFrame with
+        {
+            Events = new CombatEventBatch(4_900, 5_000, new EventLoss(EventLossKind.Complete, null), new[] { cancelEvent })
+        };
+        tracker.Observe(cancelFrame, [ReaperJobFacts.CommunioId]);
+        Assert.Equal(5_000, tracker.LastCastCancelledAtMs);
+
+        var movePressureFrame = baseFrame with
+        {
+            Header = new(5_200, 1, 1),
+            WorldHints = new WorldHints { IsAvailable = true, IsPositionSafe = false, MaxCastTimeMs = 2_000 }
+        };
+        Assert.True(HardcastGuard.CannotHardcast(movePressureFrame, 1_300, tracker.LastCastCancelledAtMs));
+        Assert.False(HardcastGuard.CannotHardcast(movePressureFrame with { Header = new(5_600, 1, 1) }, 1_300, tracker.LastCastCancelledAtMs));
+
+        // 4. MeleeMitigationQuery.TryGetGuaranteedIncomingHitMs & TrySelectFeint(isPreparation)。
+        var raidwideFrame = baseFrame with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextRaidwideInMs = 2_000 }
+        };
+        Assert.True(MeleeMitigationQuery.TryGetGuaranteedIncomingHitMs(raidwideFrame, null, 5_000, 450, 4_400, out var ttiMs));
+        Assert.Equal(2_000, ttiMs);
+        Assert.False(MeleeMitigationQuery.TryGetGuaranteedIncomingHitMs(raidwideFrame, null, 5_000, 450, 1_500, out _));
+
+        var feintFrame = baseFrame with
+        {
+            Entities = new[] { HostileEntity(TargetId, new(0, 0, 2)) },
+            EnemyList = new EnemyListSnapshot(Availability.Available, new[] { new EnemyListEntry(TargetId, 100) }),
+            ActionStates = new[] { ReadyState(ReaperActions.Feint, ReaperActions.Feint.CanonicalId) },
+        };
+        var req = new MitigationRequest(TargetId, 100, 7_500);
+        Assert.True(MeleeMitigationQuery.TrySelectFeint(feintFrame, in req, in ReaperActions.Feint, ReaperJobFacts.FeintRange, ReaperJobFacts.FeintStatus, out var feintNormal));
+        Assert.False(feintNormal.IsPreparation);
+        Assert.True(MeleeMitigationQuery.TrySelectFeint(feintFrame, in req, in ReaperActions.Feint, ReaperJobFacts.FeintRange, ReaperJobFacts.FeintStatus, out var feintPrep, isPreparation: true));
+        Assert.True(feintPrep.IsPreparation);
     }
 }

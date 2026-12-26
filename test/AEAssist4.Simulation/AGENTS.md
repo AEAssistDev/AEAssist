@@ -1,6 +1,6 @@
 # AEAssist4.Simulation — 模拟战斗世界
 
-纯库，无 `OutputPath`，零 Dalamud/Lumina 引用。唯一持有模拟可变战斗状态：虚拟时钟推进，经 `ICombatFrameSnapshotSource` 回填帧、`IMemApiAction` 应答动作。默认从只读 `JobCatalog` 解析职业数据与钩子；`SimulatedCombatWorld(JobId, IJobWorld)` 仅覆盖当前实例；每世界独立创建量谱模型。详见 [fixture 指南](../../docs/combat-routine-simulator-fixtures.md)。
+模拟世界库（`net10.0-windows`，无 `OutputPath`），当前直接引用 Core（`AEAssist4`）及 `Contracts`、`Jobs`、`CombatReplay.Core`（继承编译期引用；Dalamud 对象替身集中在 `AEAssist4.Simulator.Mocks`）。唯一持有模拟可变战斗状态：虚拟时钟推进，经 `ICombatFrameSnapshotSource` 回填帧、`IMemApiAction` 应答动作。默认从只读 `JobCatalog` 解析职业数据与钩子；`SimulatedCombatWorld(JobId, IJobWorld)` 仅覆盖当前实例；每世界独立创建量谱模型。详见 [fixture 指南](../../docs/combat-routine-simulator-fixtures.md)。
 
 ## 目录与直属类型
 
@@ -9,12 +9,14 @@
 | `Profiles/` | 机制 profile 证据：`MechanicsEvidence`、`MechanicsUnresolved` |
 | `Schedules/` | Boss 时间轴模型与 JSON：`FightScheduleFile`、`lindwurm`/`m1s`/`m2s`/`m3s`/`m4s1`/`m4s2` 及 `responses/` 应对轴参考数据 |
 | `Melee/` | 职业无关近战副本驱动器：`MeleeEncounterDriver`、`MeleeEncounterScenario`、`MeleeEncounterPresets`、`MeleeEncounterReport`（配合根级 `MovementImperfectionProfile` 支持确定性种子不完美走位） |
+| `Replay/` | 上游日志回放驱动：`ReplayWorldPlayer`（消费 `AEAssist4.CombatReplay.Core` 的 `ReplayFightTimeline`）、`ReplayWorldSchedule`（去掉静态目标表）、`ReplayWorldPhaseVisit` |
 
 直属 `.cs` 顶层类型：
-- 世界与时基：`SimulatedCombatWorld`（`sealed partial`）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`SimObjectKind`、`StatusRuntime`、`QueuedFire`、`QueueBlocker`、`DiagnosticDamageEvent`、`DiagnosticStatusEvent`、`DiagnosticStatusChange`、`ProfileFingerprint`
+- 世界与时基：`SimulatedCombatWorld`（`sealed partial`）、`SimulationMode`（`Full`/`MechanicsOnly` 无伤害模式）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`SimObjectKind`、`StatusRuntime`、`QueuedFire`、`QueueBlocker`、`DiagnosticDamageEvent`、`DiagnosticStatusEvent`、`DiagnosticStatusChange`、`ProfileFingerprint`
 - 事件：`WorldEvent`、`WorldEventKind`、`WorldEventQueue`
 - 属性与队伍：`SimulatedCombatStats`、`SimulatedHitRates`、`SimulatedPartySpec`、`SimulatedSupportWindow`
 - 时间轴与布局：`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`FightScheduleLayout`、`TargetKeyframe`、`WorldTimelineTarget`
+- 回放：`ReplayWorldPlayer`、`ReplayWorldSchedule`、`ReplayWorldPhaseVisit`
 
 动作规格（`SimulatedActionSpec`）、量谱（`JobGaugeModel`）、状态/proc（`SimulatedAppliedStatus`/`SimulatedProcScript`/`SimulatedStatusProcChannel`）与钩子（`IJobSimulationHooks`）定义在 `AEAssist4.Jobs`。
 
@@ -23,7 +25,7 @@
 - `Advance(deltaMs)` 是唯一时间演化入口（负值抛异常）；`AdvanceToNextEvent`/`AdvanceToNextStop` 按离散事件点停驻（`SimulatedCombatWorld.Events`）。
 - 按切点（目标时刻/下一事件/最早排队出手）分段推进：先线性结算再批处理该时刻事件，整批完后调 `FireDueQueued`（`AdvanceUntil`）。`AdvanceCore` 顺序：时钟 → `CombatElapsedMs`（仅 `IsInCombat`）→ 倒计时 → 队伍 → 时间轴 → 复唱 → 动画锁 → 咏唱 → 状态 → `FinalizeTimelineTargets` → 量谱 → 道具复唱。
 - `WorldEventQueue` 全序 `(TimeMs, Kind, SourceOrdinal, Sequence)`（`Compare`），满足 `EmittedEvents == ConsumedEvents + PendingEvents`；不读墙钟、不并行，随机数仅走 `SimulatedProcSampler`。
-- 动态扩容与开关：`WorldEventQueue` 初始 `InitialEventCapacity`（`1024`）倍增至 `EventCapacity`（`32768`）；`_landings` 初始 `InitialLandingCapacity`（`256`）倍增至 `EventCapacity`（满抛异常）。`_damageLog` 初始 `64`、上限 `MaxDamageLogEntries`（`65_536`，满截前 1/4）；`RecordDiagnostics` 默认 `true`，置 `false` 关闭 `_damageLog`/`UseLog`/`QueuedFires` 追加。
+- 动态扩容与开关：`WorldEventQueue` 初始 `InitialEventCapacity`（`1024`）倍增至 `EventCapacity`（`32768`）；`_landings`/`_effectLandings` 初始 `InitialLandingCapacity`（`256`）倍增至 `EventCapacity`，并通过空闲链表 + 代次校验复用槽位。`_damageLog`/`_useLog`/`_useTargetLog`/`_queuedFires`/`_statusTimeline` 均上限 `MaxDamageLogEntries`（`65_536`，满截前 1/4）；`RecordDiagnostics` 默认 `true`，置 `false` 关闭 `_damageLog`/`UseLog`/`UseTargetLog`/`QueuedFires` 追加。
 
 ## 帧回填与定长表
 

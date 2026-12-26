@@ -2,7 +2,7 @@
 
 外部时间轴归宿主管理，由 `RuntimePathLayout.ResolveTimelinesDirectory` 定位：主目录为 `{RuntimeRoot}/Timelines/`（开发布局为 `Output/<Config>/Timelines/`），若主目录与开发同级目录均不存在且旧式 `{pluginConfigDir}/Timelines/` 已存在，则兼容读取该旧目录；新建时间轴默认落入 `{RuntimeRoot}/Timelines/`。`Timelines/` 下按仓库分子目录，官方仓库固定为 `_baseline`，第三方仓库用自己的 id，规范见 [contracts/timeline-repository-v1.md](contracts/timeline-repository-v1.md)。
 
-结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，副本轴 `schedule` 解析器为 `TimelineScheduleReader`，受控脚本编译与静态计划提取归 `AEAssist4.Timeline.Scripting`，宿主运行时由 `EncounterTimelineLoader`、`TimelineSessionCoordinator`、`EncounterSensorHost`、`TimelineScriptHost`、`TimelineInterpreter` 与 `EncounterPhaseTracker` 驱动，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
+结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，副本轴 `schedule` 解析器为 `TimelineScheduleReader`，受控脚本编译与静态计划提取归 `AEAssist4.Scripting`，宿主运行时由 `EncounterTimelineLoader`、`TimelineSessionCoordinator`、`EncounterSensorHost`、`TimelineScriptHost`、`TimelineInterpreter` 与 `EncounterPhaseTracker` 驱动，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
 
 文档为统一 schema 4（直切版本，拒绝 v3 及更早版本），分为纯副本轴（`.encounter.json`）与绑定它的受控 C# 职业对策轴（`.job.json` + `.cs` 脚本）。
 
@@ -68,17 +68,35 @@ public interface ITimelineJobScript
 ### `ITimelineWatchBuilder` 终端动作
 
 每条监听链可可选附加 `.Note(text)`，并以以下 7 种终端动作之一收尾：
-- `UseCommand(commandName)` / `UseCommand(commandName, argName, value)` / `UseCommand(commandName, params (Name, Value)[])`：可紧跟 `.Confirm(actionKey, timeoutMs, phaseBound)` 追踪同一 `AttemptId` 的执行确认、超时（`UnconfirmedCommands`）、历史截断（`UndecidableConfirmations`）与阶段边界退出（`PhaseBoundScopeExits`）。
+- `UseCommand(commandName)` / `UseCommand(commandName, argName, value)` / `UseCommand(commandName, params (Name, Value)[])`：可紧跟 `.Confirm(actionKey, timeoutMs, phaseBound)` 追踪同一 `AttemptId` 的执行确认、超时（`UnconfirmedCommands`）、历史截断（`UndecidableConfirmations`）与阶段边界退出（`PhaseBoundScopeExits`）。窗口型监听（`OnMechanic` / `AtPhaseTime`）的命名命令被拒（冷却/资源/目标未就绪等）时在触发窗口内继续重试直至受理或窗口结束，`.RetryUntilWindowEnd()` 可显式声明同一语义（基线脚本统一显式写出）；被拒时按监听下标撤销本次刚挂上的 `.Confirm` 槽位（`job.confirm` 记 `cancelled` / `dispatch_rejected`），同帧同名命令互不误删，受理后重新挂确认。被 `mit.*` 命令监听接管的机制事件由脚本负责，宿主自动减伤不再重复响应同一机制：接管按机制事件粒度判定，脚本只写自保减伤时该事件的团伤通道同样归脚本，不再由自动减伤补其它技能。
 - `ApplyMutation(mutationKey)`：触发已声明的设置变更（含框架全局 `burst.on` / `burst.off`）。
 - `UseHotkey(hotkeyKey)`：强制触发已声明热键（不检查热键自身条件与开关）。
 - `HoldBurst(maxDurationMs = 60_000, phaseBound = false)` / `ReleaseBurst()`：开启有限期爆发暂缓（绑定阶段边界或最大时长上限）或提前释放。
 - `Run(TimelineActionCallback)`：绑定一次性方法组回调 `(in CombatFrame frame, ITimelineJobContext context)`。
 - `Poll(TimelinePollingCallback)`：绑定持续轮询方法组回调，直至返回 `true`、窗口过期或退出阶段。
 
+### 宿主共通命令（`FrameworkHostCommands`）
+
+`UseCommand` / `InvokeCommand` 可直接调用 `FrameworkHostCommands` 中的宿主命令，无需 ACR 声明，自动进入能力清单、API 文档与 L3 参数校验：
+
+- `host.face.away`（`FrameworkHostCommands.FaceAway`）：在持续时间内每帧把本地玩家转向触发时锁定的当前目标的反方向，只写朝向、不提交动作。参数 `durationMs`（`FrameworkHostCommands.FaceAwayDurationArgument`，传 `TimelineValue.FromDurationMs(...)`）缺省 `2000`、上限 `30000` 毫秒，`0` 立即停止；重叠触发只延长、不缩短。到期、脱战、死亡、循环停用或停止、换轴、重载时间轴、调试跳转或团灭时自动结束。该命令不产生动作尝试，不要接 `.Confirm(...)`。
+- 直接接口：时间轴脚本回调可调用 `ITimelineJobContext.FaceAway(durationMs)` / `StopFaceAway()`；ACR 包可经宿主服务取得 `IFaceAwayControl` 直接调用；外部插件可使用 IPC 端点 `AEAssist4.TriggerFaceAway`（秒）与 `AEAssist4.EndFaceAway`。
+- 手动背对租约只写朝向，不抑制面向目标的动作提交，也不修改游戏自身的「使用技能时自动面向目标」设置；租约期间若同时提交会面向目标的技能，发包瞬间可能被游戏转向目标。需要保持背对时，时间轴应避免同时提交面向目标的动作，或先用现有停手/暂停机制约束动作。
+
+```csharp
+plan.OnBossCast("p1", 12345, TimelineCastStage.Start, occurrence: 1)
+    .Note("背对")
+    .UseCommand(
+        FrameworkHostCommands.FaceAway,
+        FrameworkHostCommands.FaceAwayDurationArgument,
+        TimelineValue.FromDurationMs(3000));
+```
+
 ### `ITimelineJobContext` 与 `TimelineFrameQuery`
 
 - 回调上下文提供只读帧辅助（`PhaseState`、`Schedule`、`CombatElapsedMs`、`TryGetFact`）与受控读写接口（`GetFlag`/`SetFlag`、`GetInt`/`SetInt`、`InvokeCommand` 3 重载、`ApplyMutation`、`InvokeHotkey`、`HoldBurst`/`ReleaseBurst`、限流 `LogInfo`/`LogWarning`）。
 - `TimelineFrameQuery` 提供零分配只读扩展：`HasPlayerStatus`、`HasPartyStatus`、`HasBossStatus`、`HasTargetableEnemy`、`CountInjuredParty`。
+- `frame.GetDistantCastRemainingMs(casterDataId, actionId, minDistanceYalms)` 返回唯一匹配施法者的剩余读条毫秒数。玩家到施法者中心的三维距离减去施法者判定圈半径须达到指定距离。允许不可选中的施法者。读条不匹配、距离不足、来源不唯一或数据缺失时返回 `null`。
 
 ## 可选副本感知脚本契约（`ITimelineEncounterScript`）
 

@@ -44,8 +44,8 @@ internal sealed class ReleaseNotesPage
         var previous = ReleaseNotes.Parse(configuration.LastSeenReleaseVersion);
         if (previous == null)
         {
-            previous = ReleaseNotes.PreviousInstallation(pluginInterface.GetPluginConfigDirectory(), current) ?? current;
-            // 新装从当前版本开始；老用户先保存旧基线，即使主窗口从未打开也不会丢掉这次升级。
+            previous = current;
+            // 首次安装从当前版本开始记录已读基线，后续通过 Dalamud 更新到新版本时展示增量更新日志。
             configuration.LastSeenReleaseVersion = previous.ToString();
             configuration.Save(pluginInterface);
         }
@@ -65,15 +65,15 @@ internal sealed class ReleaseNotesPage
             Label = $"v{release.Version}",
             ContentsAction = () =>
             {
-                if (release.Items.Length == 0)
+                var chinese = _localization.CurrentLanguage.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+                var sections = chinese ? zhSections : enSections;
+                if (sections.Length == 0)
                 {
                     UiText.Wrapped(App.Loc("main.release_notes_maintenance")); // 此版本没有单独列出的功能变更。
                     return;
                 }
 
                 var scale = ImGuiHelpers.GlobalScale;
-                var chinese = _localization.CurrentLanguage.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-                var sections = chinese ? zhSections : enSections;
 
                 for (var s = 0; s < sections.Length; s++)
                 {

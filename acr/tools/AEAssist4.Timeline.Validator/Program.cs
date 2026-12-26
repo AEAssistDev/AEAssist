@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using AEAssist4.Timeline.Validator.Studio;
@@ -27,13 +27,14 @@ internal static class Program
     private static readonly HashSet<string> AuditAcrBooleanFlags = new(StringComparer.Ordinal) { "grid", "skip-oracle" };
     private static readonly HashSet<string> EncounterSampleBooleanFlags = new(StringComparer.Ordinal) { "resample" };
     private static readonly HashSet<string> SyncEncounterBooleanFlags = new(StringComparer.Ordinal) { "dry-run" };
+    private static readonly HashSet<string> EnrichEncounterBooleanFlags = new(StringComparer.Ordinal) { "write" };
 
     private const string Usage = """
         usage:
           AEAssist4.Timeline.Validator --file <timeline.json> [--file ...] [--dir <folder>]
           AEAssist4.Timeline.Validator init [--client-id <id>] [--client-secret <secret>] [--realm cn|global] [--timelines-dir <dir>] [--show] [--config <path>]
           AEAssist4.Timeline.Validator deploy [--encounter <path>] [--job <path>] [--repo <id>] [--allow-baseline] [--timelines-dir <dir>] [--no-backup] [--config <path>]
-          AEAssist4.Timeline.Validator studio [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--acr-dir <dir>] [--capabilities-dir <dir>] [--job-profiles-dir <dir>] [--port <int>] [--no-open] [--config <path>]
+          AEAssist4.Timeline.Validator studio [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--bundled-timelines-dir <dir>] [--acr-dir <dir>] [--bundled-acr-dir <dir>] [--capabilities-dir <dir>] [--job-profiles-dir <dir>] [--port <int>] [--no-open] [--config <path>]
           AEAssist4.Timeline.Validator export-capabilities [--acr-dir <dir>] (--out-dir <dir> | --out <file>) [--acr <id|folder>]
           AEAssist4.Timeline.Validator export-api [--acr-dir <dir>] [--acr <id|folder>] [--out-dir <dir>]
           AEAssist4.Timeline.Validator verify-acr --acr-dir <dir> [--acr <folder|id>] [--duration-sec <30>] [--export-capabilities <out-dir-or-file>] [--json <report.json>]
@@ -44,9 +45,11 @@ internal static class Program
           AEAssist4.Timeline.Validator optimize-acr --job <job> --mode <residual|param> [--acr-dir <dir>] [--schedules-dir <dir>] [--fflogs-dir <dir>] [--workers <N>] [--rounds <N>] [--population <N>] [--seed <N>] [--candidates <path.json>] [--param-spec <path.json>] [--emit-cs <path>] [--setting <key>=<value>] [--json <out.json>] [--markdown <out.md>]
           AEAssist4.Timeline.Validator validate [--level=L1|L2|L3|L4|L5|all] [--encounter <path>] [--job <path>] [--file <path>] [--capabilities <path>] [--acr-dir <dir>] [--profile <name|path>] [--json <report.json>]
           AEAssist4.Timeline.Validator replay-encounter --encounter <path> --oracle <path> --cache-dir <dir> [--set training|holdout|confirmation] [--json <report.json>] [--drop-first-cast <actionId>]
+          AEAssist4.Timeline.Validator replay-simulator --encounter <path> --oracle <path> --cache-dir <dir> [--set training|holdout|confirmation] [--step-ms <100>] [--json <report.json>] [--drop-first-cast <actionId>]
           AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] [--resample] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator analyze-encounter [--encounter <id>] [--reports <url|code:fight,...>] --cache-dir <dir> [--resample] --out <out.analysis.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator compose-encounter --analysis <in.analysis.json> (--phase-spec <phases.json|phases.cs> | --phase-script <phases.cs>) --out <out.encounter.json> [--emit-phase-json <phases.json>] [--id <id>] [--title <title>] [--territory-id <uint>] [--patch <p>]
+          AEAssist4.Timeline.Validator enrich-encounter --combat-log <file|dir> [--encounter <file.encounter.json>] [--json <report.json>] [--write]
           AEAssist4.Timeline.Validator sync-encounter --encounter <file.encounter.json> [--jobs-dir <dir>] [--capabilities <dir>] [--acr-dir <dir>] [--dry-run] [--json <report.json>]
           AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--job-casts <casts.json>]
           AEAssist4.Timeline.Validator parse-job --encounter <enc.json> --job <job.json> [--profile <name|path>] [--acr-dir <dir>] [--capabilities <dir>] [--out <plan.json>]
@@ -73,9 +76,11 @@ internal static class Program
                 "optimize-acr" => RunOptimizeAcr(args[1..]),
                 "validate" => RunValidateSubcommand(args[1..]),
                 "replay-encounter" => RunReplay(args[1..]),
+                "replay-simulator" => RunReplaySimulator(args[1..]),
                 "generate-encounter" => await RunGenerateEncounterAsync(args[1..]),
                 "analyze-encounter" => await RunAnalyzeEncounterAsync(args[1..]),
                 "compose-encounter" => RunComposeEncounter(args[1..]),
+                "enrich-encounter" => RunEnrichEncounter(args[1..]),
                 "sync-encounter" => RunSyncEncounter(args[1..]),
                 "generate-job" => RunGenerateJob(args[1..]),
                 "parse-job" => RunParseJob(args[1..]),
@@ -393,6 +398,39 @@ internal static class Program
         }
     }
 
+    private static int RunReplaySimulator(string[] args)
+    {
+        if (!TryParseOptions(args, out var options, out var error)
+            || !options.TryGetValue("encounter", out var encounter)
+            || !options.TryGetValue("oracle", out var oracle)
+            || !options.TryGetValue("cache-dir", out var cache))
+        {
+            Console.Error.WriteLine(error.Length > 0 ? error : "replay-simulator requires --encounter, --oracle and --cache-dir.");
+            return 2;
+        }
+        try
+        {
+            var drop = uint.Parse(options.GetValueOrDefault("drop-first-cast", "0"), CultureInfo.InvariantCulture);
+            var stepMs = long.Parse(options.GetValueOrDefault("step-ms", "100"), CultureInfo.InvariantCulture);
+            if (stepMs <= 0 || stepMs > SimulatorReplay.ToleranceMs)
+                throw new ArgumentException($"--step-ms must be in 1..{SimulatorReplay.ToleranceMs}.");
+            return SimulatorReplay.RunCommand(
+                encounter,
+                oracle,
+                cache,
+                options.GetValueOrDefault("json"),
+                drop,
+                options.GetValueOrDefault("set", "training"),
+                stepMs);
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or InvalidOperationException or JsonException
+            or ArgumentException or OverflowException or KeyNotFoundException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
     private static int RunComposeEncounter(string[] args)
     {
         if (!TryParseOptions(args, out var opts, out var err))
@@ -476,6 +514,68 @@ internal static class Program
                 + $"(phases={phases.Count}, events={phases.Sum(static phase => phase.Events.Count)}, "
                 + $"lengthMs={result.Schedule.LengthMs}, warnings={findings.Count - errors}, unresolved={result.Unresolved.Count})");
             return errors == 0 ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or JsonException or ArgumentException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunEnrichEncounter(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err, EnrichEncounterBooleanFlags))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        if (!opts.TryGetValue("combat-log", out var combatLogPath) || string.IsNullOrWhiteSpace(combatLogPath))
+        {
+            Console.Error.WriteLine("error: enrich-encounter requires --combat-log <file|dir>.");
+            return 2;
+        }
+
+        opts.TryGetValue("encounter", out var encPath);
+        if (string.IsNullOrWhiteSpace(encPath))
+            opts.TryGetValue("encounter-file", out encPath);
+        opts.TryGetValue("json", out var jsonPath);
+        var write = opts.TryGetValue("write", out var writeVal)
+            && !string.Equals(writeVal, "false", StringComparison.OrdinalIgnoreCase);
+
+        if (write && string.IsNullOrWhiteSpace(encPath))
+        {
+            Console.Error.WriteLine("error: enrich-encounter --write requires --encounter <file.encounter.json>.");
+            return 2;
+        }
+
+        try
+        {
+            var (exitCode, report) = EnrichEncounterCommand.Run(new EnrichEncounterOptions
+            {
+                CombatLogPath = combatLogPath,
+                EncounterPath = encPath,
+                JsonReportPath = jsonPath,
+                Write = write,
+            });
+
+            Console.WriteLine($"OK   {report.Summary}");
+            if (report.InitialWeatherIds.Count > 0)
+                Console.WriteLine($"     initialWeatherIds=[{string.Join(", ", report.InitialWeatherIds)}]");
+            foreach (var edge in report.SuggestedWeatherEdges)
+            {
+                var status = edge.AlreadyPresentInEncounter ? "present" : "suggested";
+                Console.WriteLine($"     weather-edge [{status}] {edge.FromPhaseId} -> {edge.ToPhaseId} weatherId={edge.WeatherId} ({edge.SupportCount}/{edge.TotalTransitions}, delta={edge.MedianDeltaFromTransitionMs}ms)");
+            }
+            foreach (var target in report.ObservedTargets)
+            {
+                var match = report.EncounterPath is null
+                    ? "observed"
+                    : target.PresentInEncounter ? "matched" : "missing";
+                Console.WriteLine($"     target [{match}] dataId={target.DataId} bnpcNameId={target.BnpcNameId?.ToString(CultureInfo.InvariantCulture) ?? "-"} name={target.Name ?? "?"} fights={target.FightCount} firstSeen={target.MedianFirstSeenMs}ms phases=[{string.Join(",", target.Phases)}]");
+            }
+
+            return exitCode;
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or JsonException or ArgumentException)
         {
@@ -774,7 +874,8 @@ internal static class Program
                     compiled,
                     context.EncounterId,
                     context.Schedule is not null ? TimelineScheduleHash.Of(context.Schedule) : declaredHash,
-                    context.AcrId);
+                    context.AcrId,
+                    context.PositionalScriptPlan);
             }
 
             var ok = !hasErrors && projection is not null;
@@ -1009,8 +1110,9 @@ internal static class Program
                     : (multipleFolders ? Path.Combine(Path.GetFullPath(explicitOutDir), item.FolderName) : Path.GetFullPath(explicitOutDir));
                 Directory.CreateDirectory(targetDir);
 
-                var mdPath = Path.Combine(targetDir, "timeline-api.md");
-                var jsonPath = Path.Combine(targetDir, "timeline-api.json");
+                var fileStem = item.IsPrimaryRotation ? "timeline-api" : $"timeline-api.{Uri.EscapeDataString(doc.RotationId)}";
+                var mdPath = Path.Combine(targetDir, fileStem + ".md");
+                var jsonPath = Path.Combine(targetDir, fileStem + ".json");
                 WriteIfChanged(mdPath, doc.ToMarkdown(), utf8NoBom);
                 WriteIfChanged(jsonPath, doc.ToJson(), utf8NoBom);
 
@@ -1193,6 +1295,7 @@ internal static class Program
         opts.TryGetValue("json", out var jsonPath);
         opts.TryGetValue("markdown", out var markdownPath);
         opts.TryGetValue("compare", out var comparePath);
+        opts.TryGetValue("tape-dir", out var tapeDir);
         var tag = opts.TryGetValue("tag", out var t) && !string.IsNullOrWhiteSpace(t) ? t : "current";
         var failBelowBaseline = opts.ContainsKey("fail-below-baseline");
 
@@ -1250,7 +1353,8 @@ internal static class Program
                 failBelowBaseline,
                 settingOverrides,
                 workers,
-                suite: suite);
+                suite: suite,
+                tapeDir: tapeDir);
             return exitCode;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or JsonException or ArgumentException)
@@ -1823,7 +1927,9 @@ internal static class Program
             opts.TryGetValue("job-file", out jobPath);
 
         opts.TryGetValue("timelines-dir", out var timelinesDir);
+        opts.TryGetValue("bundled-timelines-dir", out var bundledTimelinesDir);
         opts.TryGetValue("acr-dir", out var acrDir);
+        opts.TryGetValue("bundled-acr-dir", out var bundledAcrDir);
         opts.TryGetValue("capabilities-dir", out var capabilitiesDir);
         opts.TryGetValue("job-profiles-dir", out var jobProfilesDir);
         opts.TryGetValue("config", out var configPath);
@@ -1849,7 +1955,9 @@ internal static class Program
                 EncounterPath = encPath,
                 JobPath = jobPath,
                 TimelinesDir = timelinesDir,
+                BundledTimelinesDir = bundledTimelinesDir,
                 AcrDir = acrDir,
+                BundledAcrDir = bundledAcrDir,
                 CapabilitiesDir = capabilitiesDir,
                 JobProfilesDir = jobProfilesDir,
                 Port = port,
@@ -2097,6 +2205,17 @@ internal static class Program
             throw new InvalidDataException($"file not found: {path}");
 
         var json = File.ReadAllText(path);
-        TimelineDocumentValidator.Validate(json, path, requireAcrId: false);
+        using var doc = JsonDocument.Parse(json);
+        TimelineDocumentValidator.Validate(doc.RootElement, path, requireAcrId: false);
+        if (doc.RootElement.TryGetProperty("schedule", out var scheduleEl))
+        {
+            var allowBurst = scheduleEl.TryGetProperty("burstWindows", out _);
+            var schedule = TimelineScheduleReader.Read(scheduleEl, path, allowBurstWindows: allowBurst);
+            var lockFindings = new List<ValidationFinding>();
+            TimelineL1Validator.ValidatePositionalLocks(schedule, path, lockFindings);
+            var firstErr = lockFindings.FirstOrDefault(static f => f.Severity == ValidationSeverity.Error);
+            if (firstErr is not null)
+                throw new FormatException(firstErr.Message);
+        }
     }
 }

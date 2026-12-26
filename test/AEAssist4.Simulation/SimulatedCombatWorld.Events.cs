@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
@@ -85,9 +86,12 @@ public sealed partial class SimulatedCombatWorld
             target = now + countdown;
 
         if (target <= now)
+        {
             // 停在当下：这一毫秒还有事件或排队动作没处理（上一帧求值时挂上的 0 时长状态、
             // 刚排进队列又立刻到点的动作）。处理完再让宿主求值，绝不能把它当成"没有停点"跳过。
+            ResetPhaseEvalMemo();
             return ProcessDueBatch();
+        }
         AdvanceUntil(target);
         return true;
     }
@@ -102,6 +106,7 @@ public sealed partial class SimulatedCombatWorld
             throw new ArgumentOutOfRangeException(nameof(targetMs),
                 $"目标时刻 {targetMs} 早于当前时刻 {_clock.ElapsedMs}");
 
+        ResetPhaseEvalMemo();
         var consumedAtStart = ConsumedEvents;
         while (_clock.ElapsedMs < targetMs)
         {
@@ -241,33 +246,58 @@ public sealed partial class SimulatedCombatWorld
         _scheduledGaugeAtMs = -1;
         Array.Clear(_landings, 0, _landingCount);
         _landingCount = 0;
+        _landingFreeHead = -1;
         Array.Clear(_effectLandings, 0, _effectLandingCount);
         _effectLandingCount = 0;
+        _effectLandingFreeHead = -1;
     }
 
     // ── 状态落地 ────────────────────────────────────────────────────
 
-    // 一发动作在结算时刻捕获的待落地状态：`SourceOrdinal` 就是 `_landings` 的下标。
-    // DoT 快照在结算时刻即已捕获，落地时刻校验宿主存活后挂载状态并从此刻起算持续时间。
+    private const int LandingSlotMask = EventCapacity - 1;
+    private const int LandingGenShift = 15;
+    private const uint LandingGenMask = 0xFFFFu;
+
+    // Captured status landing entry with intrusive free-list slot recycling and generation guard.
     private readonly record struct StatusLanding(
         ulong Host,
         SimulatedAppliedStatus Status,
         CapturedStatusSnapshot Snapshot,
         bool AllowDeadHost,
-        bool Pending);
+        bool Pending,
+        int NextFree,
+        uint Generation);
 
     private void ScheduleStatusLanding(ulong host, in SimulatedAppliedStatus status, bool allowDeadHost = false)
     {
-        if (_landingCount >= _landings.Length)
+        int slot;
+        if (_landingFreeHead >= 0)
         {
-            if (_landings.Length >= EventCapacity)
-                throw new InvalidOperationException("待落地状态表满了（与事件队列同量级，见 EventCapacity）");
-            Array.Resize(ref _landings, Math.Min(_landings.Length * 2, EventCapacity));
+            slot = _landingFreeHead;
+            _landingFreeHead = _landings[slot].NextFree;
         }
-        var slot = _landingCount++;
-        _landings[slot] = new StatusLanding(host, status, CaptureSnapshotFor(in status, host), allowDeadHost, Pending: true);
+        else
+        {
+            if (_landingCount >= _landings.Length)
+            {
+                if (_landings.Length >= EventCapacity)
+                    throw new InvalidOperationException("Status landing table is full (see EventCapacity).");
+                Array.Resize(ref _landings, Math.Min(_landings.Length * 2, EventCapacity));
+            }
+            slot = _landingCount++;
+        }
+
+        var generation = _landings[slot].Generation;
+        _landings[slot] = new StatusLanding(
+            host,
+            status,
+            CaptureSnapshotFor(in status, host),
+            allowDeadHost,
+            Pending: true,
+            NextFree: -1,
+            Generation: generation);
         var delayMs = Math.Max(StatusLandDelayMs, EffectLandDelayMs);
-        Enqueue(WorldEventKind.StatusLand, _clock.ElapsedMs + delayMs, slot);
+        Enqueue(WorldEventKind.StatusLand, _clock.ElapsedMs + delayMs, ((int)generation << LandingGenShift) | slot);
     }
 
     private readonly record struct ActionEffectLanding(
@@ -276,91 +306,113 @@ public sealed partial class SimulatedCombatWorld
         uint ActionId,
         SimulatedActionSpec Spec,
         ulong StatusTarget,
-        uint MpCost,
-        JobGaugePayload CastGauge,
         float Potency,
         int Hits,
         float DamageMultiplier,
         DirectDamageSnapshot HitSnapshot,
         ulong GaugeEffectMask,
-        bool Pending);
+        bool[]? ExtraGaugeEffectMask,
+        bool Pending,
+        int NextFree,
+        uint Generation);
 
     private void ScheduleActionEffectLanding(
         uint actionId,
         in SimulatedActionSpec spec,
         ulong statusTarget,
-        uint mpCost,
-        in JobGaugePayload castGauge,
         float potency,
         int hits,
         float damageMultiplier,
         in DirectDamageSnapshot hitSnapshot,
-        ulong gaugeEffectMask)
+        ulong gaugeEffectMask,
+        bool[]? extraGaugeEffectMask)
     {
-        if (_effectLandingCount >= _effectLandings.Length)
+        int slot;
+        if (_effectLandingFreeHead >= 0)
         {
-            if (_effectLandings.Length >= EventCapacity)
-                throw new InvalidOperationException("待落地战果表满了（与事件队列同量级，见 EventCapacity）");
-            Array.Resize(ref _effectLandings, Math.Min(_effectLandings.Length * 2, EventCapacity));
+            slot = _effectLandingFreeHead;
+            _effectLandingFreeHead = _effectLandings[slot].NextFree;
         }
-        var slot = _effectLandingCount++;
+        else
+        {
+            if (_effectLandingCount >= _effectLandings.Length)
+            {
+                if (_effectLandings.Length >= EventCapacity)
+                    throw new InvalidOperationException("Action effect landing table is full (see EventCapacity).");
+                Array.Resize(ref _effectLandings, Math.Min(_effectLandings.Length * 2, EventCapacity));
+            }
+            slot = _effectLandingCount++;
+        }
+
+        var generation = _effectLandings[slot].Generation;
         _effectLandings[slot] = new ActionEffectLanding(
             _player.ObjectId,
             _player.Job,
             actionId,
             spec,
             statusTarget,
-            mpCost,
-            castGauge,
             potency,
             hits,
             damageMultiplier,
             hitSnapshot,
             gaugeEffectMask,
-            Pending: true);
-        Enqueue(WorldEventKind.ActionEffectLand, _clock.ElapsedMs + EffectLandDelayMs, slot);
+            extraGaugeEffectMask,
+            Pending: true,
+            NextFree: -1,
+            Generation: generation);
+        Enqueue(WorldEventKind.ActionEffectLand, _clock.ElapsedMs + EffectLandDelayMs, ((int)generation << LandingGenShift) | slot);
     }
 
     private void HandleActionEffectLand(in WorldEvent value)
     {
-        var slot = value.SourceOrdinal;
+        var slot = value.SourceOrdinal & LandingSlotMask;
+        var generation = (uint)(value.SourceOrdinal >>> LandingGenShift);
         if (slot < 0 || slot >= _effectLandingCount)
             return;
         ref var landing = ref _effectLandings[slot];
-        if (!landing.Pending)
+        if (!landing.Pending || landing.Generation != generation)
             return;
         var copy = landing;
-        landing = default;
+        landing = new ActionEffectLanding
+        {
+            NextFree = _effectLandingFreeHead,
+            Generation = (generation + 1u) & LandingGenMask
+        };
+        _effectLandingFreeHead = slot;
         if (copy.ActorId != _player.ObjectId || copy.Job != _player.Job || _player.IsDead)
             return;
         var spec = copy.Spec;
-        var castGauge = copy.CastGauge;
         ApplySettledActionEffects(
             copy.ActionId,
             in spec,
             copy.StatusTarget,
-            copy.MpCost,
-            in castGauge,
             copy.Potency,
             copy.Hits,
             copy.DamageMultiplier,
             copy.HitSnapshot,
-            copy.GaugeEffectMask);
+            copy.GaugeEffectMask,
+            copy.ExtraGaugeEffectMask);
     }
 
     private void HandleStatusLand(in WorldEvent value)
     {
-        var slot = value.SourceOrdinal;
+        var slot = value.SourceOrdinal & LandingSlotMask;
+        var generation = (uint)(value.SourceOrdinal >>> LandingGenShift);
         if (slot < 0 || slot >= _landingCount)
             return;
         ref var landing = ref _landings[slot];
-        if (!landing.Pending)
+        if (!landing.Pending || landing.Generation != generation)
             return;
         var host = landing.Host;
         var status = landing.Status;
         var snapshot = landing.Snapshot;
         var allowDeadHost = landing.AllowDeadHost;
-        landing = default;
+        landing = new StatusLanding
+        {
+            NextFree = _landingFreeHead,
+            Generation = (generation + 1u) & LandingGenMask
+        };
+        _landingFreeHead = slot;
         if (allowDeadHost ? !IsStatusHostPresent(host) : !IsStatusHostAlive(host))
             return;
         ApplyStatus(host, in status, in snapshot);
@@ -386,7 +438,10 @@ public sealed partial class SimulatedCombatWorld
         ScheduleAnimationLockEvent();
 
         var spec = cast.Spec;
-        SettleActionEffects(cast.ActionId, in spec, cast.StatusTarget, consumedInstantStatus: false);
+        var hasLoc = cast.Target.Kind == AEAssist4.Framework.MemApi.ResolvedActionTargetKind.Location;
+        SettleActionEffects(cast.ActionId, in spec, cast.StatusTarget, consumedInstantStatus: false,
+            hasTargetLocation: hasLoc,
+            targetLocation: hasLoc ? cast.Target.Location : default);
     }
 
     private bool IsStatusHostAlive(ulong host)
@@ -526,7 +581,14 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>触发 NPC 开始读条，向帧事件流写入 <see cref="CombatEventKind.CastStarted"/>，并在到期后自动结算完成与效果。</summary>
-    public void StartNpcCast(ulong actorObjectId, uint actionId, long castMs, ulong? targetObjectId = null, bool emitActionEffect = true)
+    public void StartNpcCast(
+        ulong actorObjectId,
+        uint actionId,
+        long castMs,
+        ulong? targetObjectId = null,
+        bool emitActionEffect = true,
+        Vector3? castLocation = null,
+        float? castRotation = null)
     {
         if (actorObjectId == 0 || actorObjectId == _player.ObjectId || actionId == 0)
             throw new ArgumentException("StartNpcCast requires a non-player NPC ObjectId and non-zero actionId.");
@@ -554,7 +616,10 @@ public sealed partial class SimulatedCombatWorld
                 IsCasting = true,
                 CastActionId = actionId,
                 CastRemainingMs = castMs,
-                CastTargetObjectId = targetObjectId
+                CastTotalMs = castMs,
+                CastTargetObjectId = targetObjectId,
+                CastLocation = castLocation,
+                CastRotation = castRotation
             }
         };
 
@@ -579,11 +644,69 @@ public sealed partial class SimulatedCombatWorld
     public bool CancelNpcCast(ulong actorObjectId) => CancelNpcCastInternal(actorObjectId, emitEvent: true);
 
     /// <summary>直接向帧事件流写入一条 NPC 技能效果事件（<see cref="CombatEventKind.ActionEffect"/>）。</summary>
-    public void EmitNpcActionEffect(ulong actorObjectId, uint actionId, ulong? targetObjectId = null, uint auxiliaryValue = 0)
-        => EmitFrameEvent(CombatEventKind.ActionEffect, actorObjectId, actionId, targetObjectId, auxiliaryValue);
+    public void EmitNpcActionEffect(
+        ulong actorObjectId,
+        uint actionId,
+        ulong? targetObjectId = null,
+        uint auxiliaryValue = 0,
+        Vector3? effectPositionYalms = null,
+        bool targetsLocalPlayer = false)
+        => EmitFrameEvent(
+            CombatEventKind.ActionEffect,
+            actorObjectId,
+            actionId,
+            targetObjectId,
+            auxiliaryValue,
+            effectPositionYalms,
+            targetsLocalPlayer);
+
+    /// <summary>
+    /// 直接向帧事件流写入一条 NPC 读条开始事件（<see cref="CombatEventKind.CastStarted"/>），不改变实体读条状态。
+    /// 供日志回放里只观测到开始边、没有完成边的读条使用，避免实体差分伪造读条完成。
+    /// </summary>
+    public void EmitNpcCastStarted(ulong actorObjectId, uint actionId, ulong? targetObjectId = null)
+    {
+        if (actorObjectId == 0 || actorObjectId == _player.ObjectId || actionId == 0)
+            throw new ArgumentException("EmitNpcCastStarted requires a non-player NPC ObjectId and non-zero actionId.");
+        EmitFrameEvent(CombatEventKind.CastStarted, actorObjectId, actionId, targetObjectId);
+    }
+
+    /// <summary>向帧事件流写入一条场地地形变化事件（<see cref="CombatEventKind.MapEffect"/>，格式与原生采集器一致）。</summary>
+    public void EmitMapEffect(byte index, uint state)
+        => EmitFrameEvent(CombatEventKind.MapEffect, 0, state, targetObjectId: null, auxiliaryValue: index);
+
+    /// <summary>向帧事件流写入一条动作时间轴播发事件（<see cref="CombatEventKind.PlayActionTimeline"/>）。</summary>
+    public void EmitPlayActionTimeline(ulong actorObjectId, uint actionTimelineId)
+    {
+        if (actorObjectId == 0 || actionTimelineId == 0)
+            throw new ArgumentException("EmitPlayActionTimeline requires a non-zero Actor ObjectId and timeline id.");
+        EmitFrameEvent(CombatEventKind.PlayActionTimeline, actorObjectId, actionTimelineId);
+    }
+
+    /// <summary>向帧事件流写入一条场地地形变化事件（由 <paramref name="s1"/> 与 <paramref name="s2"/> 组合 32 位状态值）。</summary>
+    public void EmitMapEffect(byte index, ushort s1, ushort s2)
+        => EmitMapEffect(index, s1 | ((uint)s2 << 16));
+
+    /// <summary>向帧事件流写入一条连线建立事件（<see cref="CombatEventKind.Tether"/>）。</summary>
+    public void EmitTether(ulong sourceObjectId, ulong targetObjectId, uint tetherId)
+        => EmitFrameEvent(CombatEventKind.Tether, sourceObjectId, tetherId, targetObjectId);
+
+    /// <summary>向帧事件流写入一条头顶标点事件（<see cref="CombatEventKind.Headmarker"/>）。</summary>
+    public void EmitHeadmarker(ulong targetObjectId, uint headmarkerId, ulong actorObjectId = 0)
+        => EmitFrameEvent(CombatEventKind.Headmarker, actorObjectId != 0 ? actorObjectId : targetObjectId, headmarkerId, targetObjectId);
+
+    /// <summary>向帧事件流写入一条 NPC 喊话事件（<see cref="CombatEventKind.NpcYell"/>）。</summary>
+    public void EmitNpcYell(ulong sourceObjectId, ushort yellId)
+        => EmitFrameEvent(CombatEventKind.NpcYell, sourceObjectId, yellId);
 
     /// <summary>为指定目标施加或刷新 NPC 状态，同步写入 <see cref="CombatEventKind.StatusApplied"/> 并按需排入到期事件。</summary>
-    public void ApplyNpcStatus(ulong targetObjectId, uint statusId, ulong? sourceObjectId = null, long? durationMs = null, byte? stacks = null)
+    public void ApplyNpcStatus(
+        ulong targetObjectId,
+        uint statusId,
+        ulong? sourceObjectId = null,
+        long? durationMs = null,
+        byte? stacks = null,
+        ushort? extraParam = null)
     {
         if (statusId == 0)
             throw new ArgumentOutOfRangeException(nameof(statusId), statusId, "StatusId must be non-zero.");
@@ -599,7 +722,8 @@ public sealed partial class SimulatedCombatWorld
             {
                 SourceObjectId = sourceObjectId,
                 RemainingMs = durationMs,
-                Stacks = stacks
+                Stacks = stacks,
+                ExtraParam = extraParam
             };
             _statusRuntimes[index] = StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId };
             RecordStatusChange(DiagnosticStatusChange.Refreshed, statusId, targetObjectId, durationMs);
@@ -611,7 +735,10 @@ public sealed partial class SimulatedCombatWorld
         if (_statusCount >= _statuses.Length)
             return;
         _statusRuntimes[_statusCount] = StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId };
-        _statuses[_statusCount++] = new StatusSnapshot(targetObjectId, statusId, sourceObjectId, durationMs, stacks);
+        _statuses[_statusCount++] = new StatusSnapshot(targetObjectId, statusId, sourceObjectId, durationMs, stacks)
+        {
+            ExtraParam = extraParam
+        };
         RecordStatusChange(DiagnosticStatusChange.Applied, statusId, targetObjectId, durationMs);
         EmitFrameEvent(CombatEventKind.StatusApplied, sourceObjectId ?? 0UL, statusId, targetObjectId, auxStacks);
         ScheduleStatusEvents(_statusCount - 1);
@@ -726,7 +853,10 @@ public sealed partial class SimulatedCombatWorld
                 IsCasting = false,
                 CastActionId = null,
                 CastRemainingMs = null,
-                CastTargetObjectId = null
+                CastTotalMs = null,
+                CastTargetObjectId = null,
+                CastLocation = null,
+                CastRotation = null
             }
         };
     }

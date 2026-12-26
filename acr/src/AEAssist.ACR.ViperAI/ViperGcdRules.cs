@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using static AEAssist.ACR.ViperAI.ViperPolicy;
 using static AEAssist4.Jobs.Viper.ViperActions;
 using static AEAssist4.Jobs.Viper.ViperJobFacts;
@@ -10,8 +11,9 @@ namespace AEAssist.ACR.ViperAI;
 internal static class ViperGcdRules
 {
     private const long BuffRefreshHorizonMs = 15_000;
+    private const long PreBurstBuffRefreshHorizonMs = 24_000;
     private const long ReawakenBuffMinMs = 12_000;
-    private const long ReawakenBurstBuffMinMs = 9_500;
+    private const long ReawakenBurstBuffMinMs = 11_500;
 
     internal static readonly PriorityRule<ViperContext>[] ReawakenRules =
     [
@@ -93,9 +95,10 @@ internal static class ViperGcdRules
         CanEvaluateMeleeOrAoe(in ctx)
         && !ctx.Frame.BurstDisabled
         && !ctx.PackDying
+        && !(ctx.IsDyingNonBossTarget && !ctx.DumpBeforeFightEnd)
         && ctx.MeleeReach
         && ctx.Level >= ReawakenLevel
-        && !ctx.DowntimeSoon;
+        && (!ctx.DowntimeSoon || (ctx.ReadyToReawakenMs is > 0 and <= 12_000 && ctx.DowntimeInMs >= 1_900));
 
     // 0. 倒计时飞蛇之牙开怪（提前 500ms 且仅针对 Boss/训练假人）。
     private static ResolverResult CountdownPullRule(in ViperContext ctx)
@@ -104,8 +107,7 @@ internal static class ViperGcdRules
         if (countdown is not > 0 || countdown > CountdownLeadMs || ctx.Level < WrithingSnapLevel || !ctx.HasTarget)
             return ResolverResult.NoDecision;
 
-        if (SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.CountdownPull, false)
-            && (ctx.Target.IsBoss == true || ctx.Target.IsDummy == true)
+        if ((ctx.Target.IsBoss == true || ctx.Target.IsDummy == true)
             && ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native))
         {
             return IntentBuild.Gcd(WrithingSnap.Key, ctx.Hostile, prePull: true);
@@ -129,7 +131,7 @@ internal static class ViperGcdRules
 
         return ctx.HasTarget
             ? PickRangedFallback(ctx.Frame, ctx.Level, in ctx.Target, ctx.WithinRanged, in ctx.Gauge, ctx.Native,
-                allowUncoiled: !ctx.PackDying, ctx.Forecast)
+                allowUncoiled: !ctx.PackDying, allowWrithingSnap: ctx.AllowWrithingSnap, ctx.Forecast)
             : ResolverResult.NoDecision;
     }
 
@@ -146,7 +148,7 @@ internal static class ViperGcdRules
     // 3. 脱离近战或原生不可达时（非群体站桩且未处群体盘蝰中）降级为保留连段的远程战技。
     private static ResolverResult RangedFallback(in ViperContext ctx) =>
         PickRangedFallback(ctx.Frame, ctx.Level, in ctx.Target, ctx.WithinRanged, in ctx.Gauge, ctx.Native,
-            allowUncoiled: !ctx.PackDying, ctx.Forecast);
+            allowUncoiled: !ctx.PackDying, allowWrithingSnap: ctx.AllowWrithingSnap, ctx.Forecast);
 
     // 4. 祖灵降临入窗：确保猛袭与疾速均已覆盖祖灵窗口，在预备临期、灵力将溢、团辅窗或奇数分钟稳态打出，
     //    并在强碎灵蛇即将在祖灵期间溢层时先放行双刃连段。
@@ -156,26 +158,67 @@ internal static class ViperGcdRules
             return ResolverResult.NoDecision;
 
         var burst = ctx.BurstClock;
-        var minReawakenBuffMs = burst.RemainingMs > 0 ? ReawakenBurstBuffMinMs : ReawakenBuffMinMs;
+        var minReawakenBuffMs = (burst.RemainingMs > 0 ? ReawakenBurstBuffMinMs : ReawakenBuffMinMs) + ctx.GcdLeadMs;
         var buffsReadyForReawaken = (!ctx.NeedHuntersInstinct && ctx.HuntersInstinctMs >= minReawakenBuffMs || ctx.Level < HuntersStingLevel)
             && (!ctx.NeedSwiftscaled && ctx.SwiftscaledMs >= minReawakenBuffMs || ctx.Level < SwiftskinsStingLevel);
         var readyToReawakenExpiring = ctx.ReadyToReawakenMs is > 0 and <= 2 * NormalRecastMs
             && !ctx.NeedHuntersInstinct && !ctx.NeedSwiftscaled;
         var ireCd = FrameQuery.Action(ctx.Frame, SerpentsIre.Key)?.CooldownRemainingMs ?? long.MaxValue;
-        var waitingForPartyOpenerOrPreBurstBuff = !ctx.Timeline.HasBurstWindows
-            && RaidBuffQuery.HasPartyBuffer(ctx.Frame)
-            && burst.ActiveRaidBuffRemainingMs == 0
-            && ctx.NowMs < 5_000
-            && ctx.ReadyToReawakenMs > 24_000;
+        var waitingForPartyOpenerOrPreBurstBuff = RaidBuffQuery.HasPartyBuffer(ctx.Frame)
+            && ctx.ReadyToReawakenMs > 24_000
+            && burst.IsWaitingForOpenerBurst(
+                ctx.Timeline,
+                ctx.NowMs,
+                openerDelayMs: 5_000,
+                hasOpenedOwnBurst: false);
+        var potionPlannedForBurst = ctx.Frame.AutoPotionEnabled
+            && (ctx.MedicatedMs > 0 || ireCd <= 25_000);
+        var capDumpThreshold = (ctx.HasPartyOrTimelineBurst && (ireCd <= 12_000 || potionPlannedForBurst))
+            ? SerpentOfferingCap
+            : SerpentOfferingCap - 10;
         var reawakenUrgent = ctx.ReadyToReawakenMs is > 0 and <= 10_000
-            || ctx.Gauge.SerpentOffering >= (ctx.HasPartyOrTimelineBurst && ireCd <= 12_000 ? SerpentOfferingCap : SerpentOfferingCap - 10);
-        var reawakenBurstWindow = !waitingForPartyOpenerOrPreBurstBuff && burst.RemainingMs > 0;
+            || ctx.Gauge.SerpentOffering >= capDumpThreshold
+            || (ctx.DowntimeSoon && ctx.ReadyToReawakenMs is > 0 and <= 12_000 && ctx.DowntimeInMs >= 1_900);
+        var canDoubleReawaken = (ctx.ReadyToReawakenMs > 0 && ctx.Gauge.SerpentOffering >= ReawakenCost)
+            || ctx.Gauge.SerpentOffering >= SerpentOfferingCap
+            || (ctx.Gauge.SerpentOffering >= ReawakenCost && ireCd <= 4_000);
+        var reawakenPreBurstLead = !waitingForPartyOpenerOrPreBurstBuff
+            && canDoubleReawaken
+            && burst.RemainingMs == 0
+            && burst.ExpectedInMs is > 0 and <= 1_900;
+        var reawakenBurstWindow = !waitingForPartyOpenerOrPreBurstBuff && (burst.RemainingMs > 0 || reawakenPreBurstLead);
         var reawakenFiller = !waitingForPartyOpenerOrPreBurstBuff
             && !ctx.TimelineBurstHold
             && burst.ExpectedInMs is null
             && (!ctx.HasPartyOrTimelineBurst
                 || (ireCd > 60_000 && (ctx.ReadyToReawakenMs > 0 || ctx.Gauge.SerpentOffering >= 50))
                 || (ireCd > 50_000 && (ctx.ReadyToReawakenMs > 0 || ctx.Gauge.SerpentOffering >= 70)));
+
+        // 持有即将过期的二段身位连击（猛袭牙/疾速牙）且祖灵不紧急时，先打出 780p 终结技+蛇尾术，避免 30s 基础连击在 11.2s 祖灵内过期。
+        if (!reawakenUrgent
+            && !ctx.DumpBeforeFightEnd
+            && !readyToReawakenExpiring
+            && ctx.Frame.Player.Combo is { RemainingMs: > 0 and var comboRemMs } activeCombo
+            && (activeCombo.LastActionId == HuntersSting.CanonicalId
+                || activeCombo.LastActionId == SwiftskinsSting.CanonicalId
+                || activeCombo.LastActionId == HuntersBite.CanonicalId
+                || activeCombo.LastActionId == SwiftskinsBite.CanonicalId))
+        {
+            var reawakenDurMs = ctx.Level >= OuroborosLevel
+                ? (ctx.BaseGcdMs * 53L) / 10L
+                : (ctx.BaseGcdMs * 41L) / 10L;
+            if (comboRemMs <= reawakenDurMs + 2_000 + ctx.GcdLeadMs)
+                return ResolverResult.NoDecision;
+        }
+
+        // 终战仅剩 1 发 GCD（< BaseGcdMs）时，1020p 飞蛇之尾(+双追击)优于 750p 祖灵降临首拍，让位给飞蛇之尾收尾。
+        if (ctx.FightRemainingMs < ctx.BaseGcdMs
+            && ctx.Gauge.RattlingCoilStacks > 0
+            && !HasPendingPoised(ctx.Frame, ctx.Level)
+            && ReadyOnTarget(ctx.Frame, UncoiledFury, in ctx.Target, ctx.WithinRanged, ctx.Native, ctx.Forecast))
+        {
+            return ResolverResult.NoDecision;
+        }
 
         if (!(ctx.DumpBeforeFightEnd
             || readyToReawakenExpiring
@@ -209,7 +252,8 @@ internal static class ViperGcdRules
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
             || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
         var mini = ctx.BuildMiniState();
-        if (ViperMicroRollout.ShouldPreferViceOverUncoiled(in mini, viceAvailable: true, ctx.IsSerpentsIrePending, ctx.SaveTrashBurst, comboNearFinish))
+        var holdViceForDyingTarget = ctx.SaveTrashBurst || (ctx.IsDyingNonBossTarget && !ctx.DumpBeforeFightEnd);
+        if (ViperMicroRollout.ShouldPreferViceOverUncoiled(in mini, viceAvailable: true, ctx.IsSerpentsIrePending, holdViceForDyingTarget, comboNearFinish))
             return WeaponSkill(ctx.Aoe ? Vicepit : Vicewinder, ctx.Hostile);
 
         return ResolverResult.NoDecision;
@@ -258,8 +302,9 @@ internal static class ViperGcdRules
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
             || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
         var mini = ctx.BuildMiniState();
+        var holdViceForDyingTarget = ctx.SaveTrashBurst || (ctx.IsDyingNonBossTarget && !ctx.DumpBeforeFightEnd);
 
-        if (ViperMicroRollout.ShouldUseViceCombo(in mini, ctx.SaveTrashBurst, comboNearFinish))
+        if (ViperMicroRollout.ShouldUseViceCombo(in mini, holdViceForDyingTarget, comboNearFinish))
             return WeaponSkill(ctx.Aoe ? Vicepit : Vicewinder, ctx.Hostile);
 
         return ResolverResult.NoDecision;
@@ -285,8 +330,9 @@ internal static class ViperGcdRules
     private static ResolverResult BaseCombo(in ViperContext ctx)
     {
         var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var refreshHorizonMs = ctx.BurstClock.ExpectedWithin(12_000) ? PreBurstBuffRefreshHorizonMs : BuffRefreshHorizonMs;
         var comboAction = PickBaseCombo(ctx.Frame, ctx.Level, ctx.Aoe, in ctx.Target, ctx.WithinMelee,
-            comboLast, ctx.HuntersInstinctMs, ctx.SwiftscaledMs, ctx.Native, ctx.Forecast);
+            comboLast, ctx.HuntersInstinctMs, ctx.SwiftscaledMs, refreshHorizonMs, ctx.Native, ctx.Forecast);
         return comboAction is { } nextCombo
             ? WeaponSkill(nextCombo, ctx.Hostile)
             : ResolverResult.NoDecision;
@@ -295,7 +341,7 @@ internal static class ViperGcdRules
     // 9. 远程飞蛇之牙兜底。
     private static ResolverResult WrithingSnapFallback(in ViperContext ctx)
     {
-        if (!ctx.HasTarget)
+        if (!ctx.HasTarget || !ctx.AllowWrithingSnap)
             return ResolverResult.NoDecision;
 
         return ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native, ctx.Forecast)
@@ -342,7 +388,36 @@ internal static class ViperGcdRules
         switch (gauge.DreadCombo)
         {
             case ViperDreadCombo.Dreadwinder:
-                if (swiftscaledMs <= huntersInstinctMs && ReadyOnTarget(frame, SwiftskinsCoil, in target, withinMelee, native, forecast))
+                var preferSwiftskinCoil = swiftscaledMs <= huntersInstinctMs;
+                // 双 buff 均健康（> 12s）时，若机制反馈推荐安全扇区，无损重排猛袭盘蛇(侧)↔疾速盘蛇(背)；
+                // 当 Step[0] 双侧均安全但 StepSafeMask 显示 Step[1]（次盘蛇）在 t1 将被封锁时，主动翻转先打即将受限侧，免消耗真北。
+                if (huntersInstinctMs > 12_000 && swiftscaledMs > 12_000)
+                {
+                    var defaultSide = preferSwiftskinCoil ? JobActionPositional.Rear : JobActionPositional.Flank;
+                    var altSide = JobActionPositional.OppositePositionalSide(defaultSide);
+                    var feedback = frame.WorldHints.MeleePositional;
+                    if (MeleePositionalQuery.TryGetRecommendedSide(
+                        in feedback,
+                        target.ObjectId,
+                        defaultSide,
+                        altSide,
+                        out var chosenSide))
+                    {
+                        preferSwiftskinCoil = chosenSide == JobActionPositional.Rear;
+                    }
+                    else if (feedback.IsAvailable
+                        && (feedback.TargetObjectId == 0 || feedback.TargetObjectId == target.ObjectId)
+                        && !feedback.IsWallOrGeometricallyOmni
+                        && feedback.StepSafeMask != 0
+                        && feedback.IsSideSafeAtNextPos(defaultSide)
+                        && feedback.IsSideSafeAtNextPos(altSide)
+                        && !feedback.IsStepSafe(1))
+                    {
+                        preferSwiftskinCoil = altSide == JobActionPositional.Rear;
+                    }
+                }
+
+                if (preferSwiftskinCoil && ReadyOnTarget(frame, SwiftskinsCoil, in target, withinMelee, native, forecast))
                     return SwiftskinsCoil;
                 return ReadyOnTarget(frame, HuntersCoil, in target, withinMelee, native, forecast) ? HuntersCoil
                     : ReadyOnTarget(frame, SwiftskinsCoil, in target, withinMelee, native, forecast) ? SwiftskinsCoil : null;
@@ -381,6 +456,7 @@ internal static class ViperGcdRules
         uint comboLast,
         long huntersInstinctMs,
         long swiftscaledMs,
+        long refreshHorizonMs,
         ulong? native,
         bool forecast)
     {
@@ -403,8 +479,8 @@ internal static class ViperGcdRules
             {
                 if (level >= SwiftskinsBiteLevel
                     && (swiftscaledMs == 0
-                        || (huntersInstinctMs > BuffRefreshHorizonMs && swiftscaledMs < BuffRefreshHorizonMs)
-                        || (swiftscaledMs <= huntersInstinctMs && huntersInstinctMs >= BuffRefreshHorizonMs))
+                        || (huntersInstinctMs > refreshHorizonMs && swiftscaledMs < refreshHorizonMs)
+                        || (swiftscaledMs <= huntersInstinctMs && huntersInstinctMs >= refreshHorizonMs))
                     && Ready(frame, SwiftskinsBite, forecast: forecast))
                     return SwiftskinsBite;
                 if (Ready(frame, HuntersBite, forecast: forecast))
@@ -445,13 +521,35 @@ internal static class ViperGcdRules
         }
         else if (comboLast == SteelFangs.CanonicalId || comboLast == ReavingFangs.CanonicalId)
         {
+            var hasHindVenom = HasStatus(frame, HindstungVenomStatus) || HasStatus(frame, HindsbaneVenomStatus);
+            var hasFlankVenom = HasStatus(frame, FlankstungVenomStatus) || HasStatus(frame, FlanksbaneVenomStatus);
             var preferSwiftskin = level >= SwiftskinsStingLevel
                 && (swiftscaledMs == 0
-                    || (huntersInstinctMs > BuffRefreshHorizonMs && swiftscaledMs < BuffRefreshHorizonMs)
-                    || (huntersInstinctMs > BuffRefreshHorizonMs
-                        && swiftscaledMs > BuffRefreshHorizonMs
-                        && (HasStatus(frame, HindstungVenomStatus) || HasStatus(frame, HindsbaneVenomStatus)))
-                    || (swiftscaledMs < huntersInstinctMs && !HasStatus(frame, FlankstungVenomStatus) && !HasStatus(frame, FlanksbaneVenomStatus)));
+                    || (huntersInstinctMs > refreshHorizonMs && swiftscaledMs < refreshHorizonMs)
+                    || (huntersInstinctMs > refreshHorizonMs
+                        && swiftscaledMs > refreshHorizonMs
+                        && hasHindVenom)
+                    || (swiftscaledMs < huntersInstinctMs && !hasFlankVenom));
+
+            // 双 buff 均充足且无猛毒强化锁分支时，结合机制 8 步前瞻视界推荐重排猛袭牙(侧)↔疾速牙(背)。
+            if (level >= SwiftskinsStingLevel
+                && huntersInstinctMs > refreshHorizonMs
+                && swiftscaledMs > refreshHorizonMs
+                && !hasHindVenom
+                && !hasFlankVenom)
+            {
+                var defaultSide = preferSwiftskin ? JobActionPositional.Rear : JobActionPositional.Flank;
+                var feedback = frame.WorldHints.MeleePositional;
+                if (MeleePositionalQuery.TryGetHorizonRecommendedSide(
+                    in feedback,
+                    target.ObjectId,
+                    defaultSide,
+                    JobActionPositional.OppositePositionalSide(defaultSide),
+                    out var chosenSide))
+                {
+                    preferSwiftskin = chosenSide == JobActionPositional.Rear;
+                }
+            }
 
             if (preferSwiftskin && ReadyOnTarget(frame, SwiftskinsSting, in target, withinMelee, native, forecast))
                 return SwiftskinsSting;
@@ -495,6 +593,7 @@ internal static class ViperGcdRules
         in ViperGauge gauge,
         ulong? native,
         bool allowUncoiled,
+        bool allowWrithingSnap,
         bool forecast = false)
     {
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
@@ -506,7 +605,8 @@ internal static class ViperGcdRules
             return IntentBuild.Gcd(UncoiledFury.Key, hostile);
         }
 
-        return ReadyOnTarget(frame, WrithingSnap, in target, withinRanged, native, forecast)
+        return allowWrithingSnap
+            && ReadyOnTarget(frame, WrithingSnap, in target, withinRanged, native, forecast)
             ? IntentBuild.Gcd(WrithingSnap.Key, hostile)
             : ResolverResult.NoDecision;
     }

@@ -288,7 +288,9 @@ internal static class NinjaResidualOverride
             return MudraGoal.None;
 
         if (result.Intent.ActionKey == Chi.Key)
-            return ctx.Kassatsu > 0 ? NinjaGcdRules.ChooseKassatsuGoal(ctx.Frame, ctx.Level, ctx.TargetAoeHits) : MudraGoal.Katon;
+            return ctx.Kassatsu > 0
+                ? NinjaGcdRules.ChooseKassatsuGoal(ctx.Frame, ctx.Level, ctx.TargetAoeHits)
+                : ctx.Frame.AoeDisabled ? MudraGoal.None : MudraGoal.Katon;
 
         if (result.Intent.ActionKey != Ten.Key)
             return MudraGoal.None;
@@ -530,6 +532,7 @@ internal static class NinjaResidualOverride
                 return false;
             case 7:
                 if (ctx.Level >= ThrowingDaggerLevel
+                    && ctx.AllowLowPotencyRangedFiller
                     && NinjaPolicy.ReadyOnTarget(ctx.Frame, ThrowingDagger, ctx.Target, ctx.Distance is <= RangedReach, ctx.Forecast))
                 {
                     result = IntentBuild.Gcd(ThrowingDagger.Key, ctx.Hostile);
@@ -548,9 +551,13 @@ internal static class NinjaResidualOverride
             case 9:
                 if (ctx.Level >= RaijuLevel
                     && ctx.RaijuStacks > 0
+                    && !ctx.WithinMeleeRange
+                    && ctx.AutoDamageDashEnabled
                     && !ctx.Frame.IsProactiveAttack
                     && ctx.Frame.WorldHints.IsDashSafe != false
                     && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+                    && DamageDashRangeGuard.Allows(ctx.Frame, ctx.Distance)
+                    && !PendingEffectQuery.WasActionRecentlyRejected(ctx.Frame, ForkedRaiju.Key, 500)
                     && NinjaPolicy.ReadyOnTarget(ctx.Frame, ForkedRaiju, ctx.Target, ctx.Distance is <= RangedReach, ctx.Forecast))
                 {
                     result = IntentBuild.Gcd(ForkedRaiju.Key, ctx.Hostile);
@@ -571,7 +578,7 @@ internal static class NinjaResidualOverride
             case 12:
                 return TryDispatchMudraGoal(in ctx, MudraGoal.Suiton, out result);
             case 13:
-                return TryDispatchMudraGoal(in ctx, MudraGoal.Katon, out result);
+                return !ctx.Frame.AoeDisabled && TryDispatchMudraGoal(in ctx, MudraGoal.Katon, out result);
             case 14:
                 return ctx.Kassatsu > 0 && TryDispatchMudraGoal(in ctx, MudraGoal.Hyosho, out result);
             default:
@@ -631,9 +638,9 @@ internal static class NinjaResidualOverride
             case 105:
                 if (ctx.BurstAllowed
                     && !ctx.HoldLongTrashBurst
+                    && !(ctx.IsDyingNonBossTarget && !ctx.DumpBeforeFightEnd)
                     && ctx.Level >= TenChiJinLevel
-                    && ctx.Frame.Player.IsMoving != true
-                    && (!ctx.Pack.IsDungeonTrash || NinjaPolicy.IsSettledForDoton(ctx.Frame, ctx.Motion))
+                    && ctx.CanSafelyTenChiJin
                     && !NinjaPolicy.HasStatus(ctx.Frame, KassatsuStatus)
                     && !NinjaPolicy.IsKassatsuPending(ctx.Frame)
                     && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, TenChiJin.Key, NinjaPolicy.TransitionGraceMs)
@@ -651,7 +658,7 @@ internal static class NinjaResidualOverride
                     && ctx.Level >= BunshinLevel
                     && ctx.EffectiveNinki >= NinkiCost
                     && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Bunshin.Key, NinjaPolicy.TransitionGraceMs)
-                    && (ctx.MeleeReachable || ctx.SelfHits > 0)
+                    && (ctx.MeleeReachable || ctx.HasNearbyHostile)
                     && NinjaPolicy.Ready(ctx.Frame, Bunshin))
                 {
                     result = NinjaPolicy.SelfOgcd(Bunshin);
@@ -754,7 +761,7 @@ internal static class NinjaResidualOverride
     }
 
     private static bool IsNinjaPotionReady(in NinjaOgcdContext ctx) =>
-        SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.Potion, false)
+        ctx.Frame.AutoPotionEnabled
         && ctx.BurstAllowed
         && !ctx.HoldLongTrashBurst
         && ctx.MeleeReachable

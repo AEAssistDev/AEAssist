@@ -38,7 +38,7 @@ internal readonly ref struct DragoonGcdContext(
         Frame.Player.Combo is { RemainingMs: > 0 } activeCombo ? activeCombo.LastActionId : 0u;
 
     public bool DraconianFire => DragoonPolicy.Remaining(Frame, DraconianFireStatus) > 0;
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(Context, DragoonSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
 
     public bool MeleeReach
     {
@@ -53,7 +53,17 @@ internal readonly ref struct DragoonGcdContext(
 
     public long NowMs => Policy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline.FightRemainingMs(NowMs);
-    public long DowntimeInMs => Timeline.NextDowntimeInMs(NowMs);
+    public long DowntimeInMs => DragoonPolicy.EffectiveDowntimeInMs(Frame, Timeline, NowMs);
+
+    public bool AllowLowPotencyRangedFiller
+    {
+        get
+        {
+            var enabled = SettingQuery.ReadBoolOrDefault(Context, DragoonSettings.AutoRangedFiller, true);
+            return Policy.TrackerSnapshot.MeleeEngagement.ShouldAllowLowPotencyRangedFiller(
+                Frame, in Target, Distance, DowntimeInMs, enabled, MeleeRange);
+        }
+    }
 }
 
 /// <summary>龙骑士单帧 oGCD 求值上下文（轻量帧核与按需只读属性，栈上零堆分配）。</summary>
@@ -78,6 +88,9 @@ internal readonly ref struct DragoonOgcdContext(
 
     public AcrTimelineView Timeline => Policy.RefreshTimeline();
     public float? Distance => FrameQuery.HitboxDistanceYalms(Frame.Player, Target);
+    public bool WithinMelee => DragoonPolicy.CanReach(Frame, TrueThrust, in Target, Distance, MeleeRange);
+    public bool ApproachingMeleeSoon =>
+        Policy.TrackerSnapshot.MeleeEngagement.IsApproachingMeleeSoon(in Target, Distance, MeleeRange);
     public int Hits => DragoonPolicy.LineHits(Frame, in Target, LineHitsInput);
     public bool Aoe => !Frame.AoeDisabled && Level >= DoomSpikeLevel && Hits >= 3;
 
@@ -86,19 +99,27 @@ internal readonly ref struct DragoonOgcdContext(
 
     public long NowMs => Policy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline.FightRemainingMs(NowMs);
-    public long DowntimeInMs => Timeline.NextDowntimeInMs(NowMs);
+    public long DowntimeInMs => DragoonPolicy.EffectiveDowntimeInMs(Frame, Timeline, NowMs);
     public bool FightEnding => FightRemainingMs <= DragoonPolicy.FightEndDumpMs;
     public bool DowntimeImminent => DowntimeInMs is > 0 and <= DragoonPolicy.DowntimeDumpMs;
     public bool DowntimeBurstHold => DowntimeInMs is > 0 and <= 10_000;
     public bool LitanyBurstHold => Policy.IsTimelineBurstHeld(NowMs, FightRemainingMs, 35_000);
     public bool ShortBurstHold => Policy.IsTimelineBurstHeld(NowMs, FightRemainingMs, 30_000);
 
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(Context, DragoonSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
     public DungeonPackMetrics Pack => Policy.MeasureTrashCached(Frame, in Target);
     public bool TrashSave => Pack.IsDungeonTrash && SaveBurst;
-    public bool HoldLongTrashBurst => TrashSave && !Pack.HasHealthyPack();
-    public bool HoldShortTrashBurst => TrashSave && Pack.IsDyingPack();
-    public bool IsDyingPack => Pack.IsDyingPack();
+    public bool BossNearlyDead =>
+        SaveBurst
+        && Frame.Encounter.IsDungeon == true
+        && FightRemainingMs == long.MaxValue
+        && Target.IsDummy != true
+        && FrameQuery.HpPercent(Target) is <= 5;
+    public bool HoldLongTrashBurst => (TrashSave && !Pack.HasHealthyPack()) || BossNearlyDead;
+    public bool HoldShortTrashBurst => (TrashSave && Pack.IsDyingPack()) || BossNearlyDead;
+    public bool IsDyingPack => Pack.IsDyingPack() || BossNearlyDead;
+    public bool IsDyingNonBossTarget => TargetQuery.IsDyingNonBossTarget(in Target);
+    public bool IsDyingSingleNonBossAdd => IsDyingNonBossTarget && Hits <= 1;
 
     public long PowerSurgeLeft => DragoonPolicy.Remaining(Frame, PowerSurgeStatus);
 
@@ -106,19 +127,36 @@ internal readonly ref struct DragoonOgcdContext(
     {
         get
         {
-            var hasLitany = Level >= BattleLitanyLevel;
-            var ownBurstActive = hasLitany ? BattleLitanyLeft > 0 : LanceChargeLeft > 0;
-            long? ownCycleCd = BattleLitanyCd is >= 0 and < long.MaxValue ? BattleLitanyCd : null;
+            var cadence = Policy.TrackerSnapshot.BurstCadence;
+            if (Level >= BattleLitanyLevel)
+            {
+                long? ownCycleCd = BattleLitanyCd is >= 0 and < long.MaxValue ? BattleLitanyCd : null;
+                return BurstWindowSnapshot.Read(
+                    Frame,
+                    Target,
+                    Timeline,
+                    NowMs,
+                    in cadence,
+                    BattleLitanyLeft > 0,
+                    ownCycleCd,
+                    in DragoonPolicy.BurstOptions,
+                    cachedRaidRemainingMs: RaidBuffLeft);
+            }
+
+            long? lcCd = LanceChargeCd is >= 0 and < long.MaxValue ? LanceChargeCd : null;
+            var isMajor = cadence.IsCurrentBurstMajorFor60sJob;
+            var untilMajor = cadence.UntilNextMajorBurstMsFor60sJob(lcCd, LanceChargeLeft > 0);
             return BurstWindowSnapshot.Read(
                 Frame,
                 Target,
                 Timeline,
                 NowMs,
-                Policy.TrackerSnapshot.BurstCadence,
-                ownBurstActive,
-                ownCycleCd,
+                in cadence,
+                LanceChargeLeft > 0 && isMajor,
+                untilMajor,
                 in DragoonPolicy.BurstOptions,
-                cachedRaidRemainingMs: RaidBuffLeft);
+                cachedRaidRemainingMs: RaidBuffLeft,
+                isCurrentOwnBurstMajor: isMajor);
         }
     }
 
@@ -129,6 +167,22 @@ internal readonly ref struct DragoonOgcdContext(
         && NowMs < DragoonPolicy.OpenerWindowMs
         && BurstClock.OwnBurstCount <= 1
         && (BurstClock.SinceBurstStartMs is null || BurstClock.SinceBurstStartMs < DragoonPolicy.OpenerWindowMs);
+
+    public bool CanRefreshPowerSurgeSoon =>
+        ComboAction is 0 or TrueThrustId or RaidenThrustId or DoomSpikeId or DraconianFuryId
+        && (WithinMelee
+            || (Level >= SonicThrustLevel && DragoonPolicy.CanReach(Frame, DoomSpike, in Target, Distance, DoomSpikeLineLength)));
+
+    /// <summary>开场或停手/复活后缺失龙枪增伤（+10%）且 1–2 个 GCD 内可补齐时，暂缓交出核心爆发与独立能力技。</summary>
+    public bool WaitingForPowerSurge =>
+        Level >= DisembowelLevel
+        && PowerSurgeLeft <= 0
+        && Frame.Encounter.InCombat == true
+        && !FightEnding
+        && !DowntimeImminent
+        && !HoldShortTrashBurst
+        && !IsDyingSingleNonBossAdd
+        && (OpenerWaitingPowerSurge || CanRefreshPowerSurgeSoon);
 
     public bool OpenerEarlyForLitany =>
         Frame.Encounter.InCombat == true
@@ -184,9 +238,27 @@ internal readonly ref struct DragoonOgcdContext(
     /// <summary>仅严格单插模式下，本 GCD 已用坠星冲时阻断常规规则补插。</summary>
     public bool StardiverWeaveBlocked => StrictStardiverSingleWeave && StardiverSingleWeaveBusy;
 
+    public bool AutoDamageDashEnabled =>
+        SettingQuery.ReadBoolOrDefault(Context, DragoonSettings.AutoDamageDash, true);
+
     public bool DashSafe =>
         Frame.WorldHints.IsDashSafe != false
         && Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement;
+
+    public bool PositionUnsafe =>
+        Frame.WorldHints.IsAvailable && Frame.WorldHints.IsPositionSafe == false;
+
+    public bool TargetCastingOutOfMelee =>
+        !WithinMelee
+        && Target.IsCasting == true
+        && Frame.WorldHints.IsDashSafe != true;
+
+    public bool CanGapCloseDive =>
+        AutoDamageDashEnabled
+        && DashSafe
+        && (!PositionUnsafe || FightEnding)
+        && !TargetCastingOutOfMelee
+        && DamageDashRangeGuard.Allows(Frame, Distance);
 
     public bool WaitForLitany =>
         Level >= BattleLitanyLevel

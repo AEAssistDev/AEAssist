@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Jobs;
+using AEAssist4.Scripting;
 
 namespace AEAssist4.Timeline.Validator.Validation;
 
@@ -26,6 +28,9 @@ public sealed record ParsedValidationContext(
 
     /// <summary>确定性提取出的阶段感知职业时间轴计划。</summary>
     public TimelineCompiledJobPlan? JobPlan { get; init; }
+
+    /// <summary>从职业时间轴脚本中静态提取的真北/身位引导调用计划。</summary>
+    public TimelinePositionalScriptPlan? PositionalScriptPlan { get; init; }
 
     /// <summary>脚本编译、安全与形状分析诊断列表。</summary>
     public IReadOnlyList<TimelineScriptDiagnostic> ScriptCompileDiagnostics { get; init; } = [];
@@ -250,6 +255,16 @@ public static class TimelineL1Validator
             }
         }
 
+        if (schedule is not null)
+        {
+            var scheduleOrigin = encRoot is not null
+                ? encounterOrigin ?? "<encounter>"
+                : jobOrigin ?? "<encounter>";
+            ValidatePositionalLocks(schedule, scheduleOrigin, findings);
+            if (encRoot is not null)
+                ValidateTargetFocusOverlap(schedule, scheduleOrigin, findings);
+        }
+
         var context = new ParsedValidationContext(schedule, encRoot, jobRoot, encounterId, acrId)
         {
             ScriptPaths = scriptPaths,
@@ -260,6 +275,302 @@ public static class TimelineL1Validator
         };
 
         return (findings, context);
+    }
+
+    /// <summary>
+    /// 校验副本轴中的可选身位锁定窗口（顶层/阶段 <c>positionalLocks[]</c> 与事件级 <c>positionalLock</c>）：
+    /// 核对 <c>offsetMs &gt;= 0</c>、<c>durationMs &gt; 0</c>、<c>requiredCharges in [1..2]</c>、合法 <c>mode</c> 与阶段引用存在性。
+    /// </summary>
+    internal static void ValidatePositionalLocks(
+        TimelineSchedule schedule,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        HashSet<string>? phaseIds = null;
+        if (schedule.PhaseGraph is { } graph)
+        {
+            phaseIds = new HashSet<string>(graph.Phases.Count, StringComparer.Ordinal);
+            for (var i = 0; i < graph.Phases.Count; i++)
+                phaseIds.Add(graph.Phases[i].Id);
+        }
+
+        for (var i = 0; i < schedule.PositionalLocks.Count; i++)
+        {
+            var posLock = schedule.PositionalLocks[i];
+            ValidateLockEntry(
+                posLock,
+                label: string.Create(CultureInfo.InvariantCulture, $"schedule.positionalLocks[{i}]"),
+                phaseIds,
+                schedule.PhaseGraph is null ? schedule.LengthMs : null,
+                origin,
+                findings);
+        }
+
+        for (var i = 0; i < schedule.Events.Count; i++)
+        {
+            var ev = schedule.Events[i];
+            if (ev.PositionalLock is { } evLock)
+            {
+                ValidateEventLockEntry(
+                    ev.Id,
+                    ev.OffsetMs,
+                    evLock,
+                    origin,
+                    findings);
+            }
+        }
+
+        if (schedule.PhaseGraph is { } pg)
+        {
+            for (var p = 0; p < pg.Phases.Count; p++)
+            {
+                var phase = pg.Phases[p];
+                for (var i = 0; i < phase.PositionalLocks.Count; i++)
+                {
+                    var posLock = phase.PositionalLocks[i];
+                    ValidateLockEntry(
+                        posLock,
+                        label: string.Create(CultureInfo.InvariantCulture, $"phase '{phase.Id}' positionalLocks[{i}]"),
+                        phaseIds,
+                        flatScheduleLengthMs: null,
+                        origin,
+                        findings);
+                }
+
+                for (var e = 0; e < phase.Events.Count; e++)
+                {
+                    var ev = phase.Events[e];
+                    if (ev.PositionalLock is { } evLock)
+                    {
+                        ValidateEventLockEntry(
+                            ev.Id,
+                            ev.OffsetMs,
+                            evLock,
+                            origin,
+                            findings);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ValidateLockEntry(
+        TimelinePositionalLock posLock,
+        string label,
+        HashSet<string>? validPhaseIds,
+        long? flatScheduleLengthMs,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        if (posLock.OffsetMs < 0)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"{label} has negative offsetMs {posLock.OffsetMs} (must be >= 0).",
+                origin));
+        }
+
+        if (posLock.DurationMs <= 0)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"{label} at {posLock.OffsetMs}ms has non-positive durationMs {posLock.DurationMs} (must be > 0).",
+                origin));
+        }
+
+        if (posLock.RequiredCharges < 1 || posLock.RequiredCharges > JobActionPositional.TrueNorthMaxCharges)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"{label} at {posLock.OffsetMs}ms has requiredCharges={posLock.RequiredCharges} (must be in [1..{JobActionPositional.TrueNorthMaxCharges}]).",
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["offsetMs"] = posLock.OffsetMs.ToString(CultureInfo.InvariantCulture),
+                    ["requiredCharges"] = posLock.RequiredCharges.ToString(CultureInfo.InvariantCulture),
+                }));
+        }
+
+        if (!Enum.IsDefined(posLock.Mode))
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"{label} at {posLock.OffsetMs}ms has invalid positional lock mode '{posLock.Mode}'.",
+                origin));
+        }
+
+        if (posLock.PhaseId is not null && (validPhaseIds is null || !validPhaseIds.Contains(posLock.PhaseId)))
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"{label} at {posLock.OffsetMs}ms references unknown phaseId '{posLock.PhaseId}'.",
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["phaseId"] = posLock.PhaseId,
+                }));
+        }
+
+        if (flatScheduleLengthMs is > 0 && posLock.OffsetMs >= flatScheduleLengthMs.Value)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Warning,
+                "L1-POSITIONAL-LOCK-OUT-OF-RANGE",
+                $"{label} starts at {posLock.OffsetMs}ms which is at or beyond schedule lengthMs={flatScheduleLengthMs.Value}.",
+                origin));
+        }
+    }
+
+    private static void ValidateEventLockEntry(
+        string eventId,
+        long offsetMs,
+        TimelineEventPositionalLock evLock,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        if (evLock.DurationMs <= 0)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"Event '{eventId}' positionalLock has non-positive durationMs {evLock.DurationMs} (must be > 0).",
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["eventId"] = eventId }));
+        }
+
+        if (evLock.RequiredCharges < 1 || evLock.RequiredCharges > JobActionPositional.TrueNorthMaxCharges)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"Event '{eventId}' positionalLock at {offsetMs}ms has requiredCharges={evLock.RequiredCharges} (must be in [1..{JobActionPositional.TrueNorthMaxCharges}]).",
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["eventId"] = eventId,
+                    ["requiredCharges"] = evLock.RequiredCharges.ToString(CultureInfo.InvariantCulture),
+                }));
+        }
+
+        if (!Enum.IsDefined(evLock.Mode))
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L1,
+                ValidationSeverity.Error,
+                "L1-INVALID-POSITIONAL-LOCK",
+                $"Event '{eventId}' positionalLock has invalid mode '{evLock.Mode}'.",
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["eventId"] = eventId }));
+        }
+    }
+
+    // 检测多小怪阶段中存在部分覆盖的 focus 目标与另一长周期 focus 目标共同重叠 aoe 目标，避免波次切换后长周期 focus 独占选敌权重。
+    private static void ValidateTargetFocusOverlap(
+        TimelineSchedule schedule,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        if (schedule.Targets.Count < 3)
+            return;
+
+        var focusTargets = new List<(TimelineTarget Target, IReadOnlyList<TimelineInterval> Intervals)>();
+        var aoeTargets = new List<(TimelineTarget Target, IReadOnlyList<TimelineInterval> Intervals)>();
+
+        foreach (var target in schedule.Targets)
+        {
+            var intervals = GetEffectiveTargetIntervals(target, schedule.LengthMs);
+            if (intervals.Count == 0)
+                continue;
+
+            if (target.Role == TimelineTargetRole.Focus)
+                focusTargets.Add((target, intervals));
+            else if (target.Role == TimelineTargetRole.Aoe)
+                aoeTargets.Add((target, intervals));
+        }
+
+        if (focusTargets.Count < 2 || aoeTargets.Count == 0)
+            return;
+
+        var reported = new HashSet<(string AoeId, string LongFocusId, string PartialFocusId)>();
+
+        foreach (var (aoeTarget, aoeIntervals) in aoeTargets)
+        {
+            foreach (var aIv in aoeIntervals)
+            {
+                var overlappingFocus = new List<(TimelineTarget Target, TimelineInterval Interval)>();
+                foreach (var (focusTarget, focusIntervals) in focusTargets)
+                {
+                    foreach (var fIv in focusIntervals)
+                    {
+                        if (fIv.StartMs < aIv.EndMs && fIv.EndMs > aIv.StartMs)
+                            overlappingFocus.Add((focusTarget, fIv));
+                    }
+                }
+
+                if (overlappingFocus.Count < 2)
+                    continue;
+
+                for (var p = 0; p < overlappingFocus.Count; p++)
+                {
+                    var partial = overlappingFocus[p];
+                    var coversFull = partial.Interval.StartMs <= aIv.StartMs && partial.Interval.EndMs >= aIv.EndMs;
+                    if (coversFull)
+                        continue;
+
+                    for (var l = 0; l < overlappingFocus.Count; l++)
+                    {
+                        if (l == p)
+                            continue;
+                        var longer = overlappingFocus[l];
+                        if (string.Equals(longer.Target.Id, partial.Target.Id, StringComparison.Ordinal))
+                            continue;
+
+                        var extendsBefore = longer.Interval.StartMs < partial.Interval.StartMs && longer.Interval.StartMs < aIv.EndMs;
+                        var extendsAfter = longer.Interval.EndMs > partial.Interval.EndMs && longer.Interval.EndMs > aIv.StartMs;
+                        if (!extendsBefore && !extendsAfter)
+                            continue;
+
+                        if (!reported.Add((aoeTarget.Id, longer.Target.Id, partial.Target.Id)))
+                            continue;
+
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L1,
+                            ValidationSeverity.Warning,
+                            "L1-FOCUS-PARTIAL-ADD-OVERLAP",
+                            $"Focus target '{longer.Target.Id}' overlaps aoe target '{aoeTarget.Id}' ({aIv.StartMs}..{aIv.EndMs}ms) while peer focus target '{partial.Target.Id}' ({partial.Interval.StartMs}..{partial.Interval.EndMs}ms) does not cover the full add window.",
+                            origin,
+                            new Dictionary<string, string>(StringComparer.Ordinal)
+                            {
+                                ["aoeTargetId"] = aoeTarget.Id,
+                                ["focusTargetId"] = longer.Target.Id,
+                                ["partialFocusTargetId"] = partial.Target.Id,
+                            }));
+                    }
+                }
+            }
+        }
+    }
+
+    private static IReadOnlyList<TimelineInterval> GetEffectiveTargetIntervals(TimelineTarget target, long lengthMs)
+    {
+        if (target.Targetable.Count > 0)
+            return target.Targetable.Where(static iv => iv.EndMs > iv.StartMs).ToArray();
+
+        var end = Math.Min(target.DespawnMs ?? lengthMs, lengthMs);
+        return end > target.SpawnMs ? [new TimelineInterval(target.SpawnMs, end)] : [];
     }
 
     private static void ResolveScriptSources(

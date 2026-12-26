@@ -60,7 +60,8 @@ internal readonly ref struct DancerGcdContext
 
     public bool AutoPartner => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPartner, true);
     public bool AutoPreDance => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPreDance, false);
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.DungeonSaveBurst, true);
+    public bool AutoDowntimeDance => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoDowntimeDance, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
 
     public long GcdRemainingMs => Math.Max(0, Frame.ExecutionWindow.GcdRemainingMs ?? 0);
     public long WeaponskillGcdMs => DancerTracker.SampleWeaponskillGcd(Frame) ?? Tracker.LastWeaponskillGcdMs ?? BaseGcdMs;
@@ -71,6 +72,7 @@ internal readonly ref struct DancerGcdContext
     public long NowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Policy.Timeline.FightRemainingMs(NowMs);
     public long NextDowntimeInMs => Policy.EffectiveNextDowntimeInMs(Frame, NowMs);
+    public long? DowntimeRemainingMs => Policy.DowntimeRemainingMs(Frame, NowMs);
     public bool FightEnding => FightRemainingMs <= (long)Math.Round(DancerTuning.Active.FightEndDumpMs);
     public bool DowntimeImminent => NextDowntimeInMs > 0 && NextDowntimeInMs <= (long)Math.Round(DancerTuning.Active.DowntimeDumpMs);
     public bool DowntimeDanceHold => NextDowntimeInMs > 0 && NextDowntimeInMs <= (long)Math.Round(DancerTuning.Active.DowntimeDanceHoldMs);
@@ -156,7 +158,7 @@ internal readonly ref struct DancerOgcdContext
 
     public bool AutoPartner => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPartner, true);
     public bool AutoImprovisation => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoImprovisation, true);
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
 
     public long ImprovisationLeft => Remaining(Frame, ImprovisationStatus);
     public byte EffectiveFeathers => (byte)Math.Max(0, Gauge.Feathers - PendingSubmittedFeatherCost(Frame));
@@ -177,7 +179,6 @@ internal readonly ref struct DancerOgcdContext
     public bool TechReadySoon =>
         Level >= TechnicalStepLevel
         && !Frame.BurstDisabled
-        && !Frame.AoeDisabled
         && !TimelineDanceHold
         && !DowntimeBurstHold
         && !SaveDying
@@ -192,7 +193,7 @@ internal readonly ref struct DancerOgcdContext
 
     public bool SpendFeathersFreely =>
         InBurst || FightEnding || DowntimeImminent
-        || Frame.BurstDisabled || Frame.AoeDisabled || Level < TechnicalStepLevel;
+        || Frame.BurstDisabled || Level < TechnicalStepLevel;
 
     // 单体和群体产羽战技共用两组触发。下个 GCD 前就会消失的预备不会造成溢出。
     public bool HasFeatherProc
@@ -217,7 +218,7 @@ internal readonly ref struct DancerOgcdContext
     {
         get
         {
-            if (!CanRunCombatTargetOgcd || FourfoldLeft <= 0 || Frame.AoeDisabled)
+            if (!CanRunCombatTargetOgcd || FourfoldLeft <= 0)
                 return false;
 
             ref readonly var tune = ref DancerTuning.Active;

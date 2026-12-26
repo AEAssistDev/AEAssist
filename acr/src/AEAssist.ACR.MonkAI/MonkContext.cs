@@ -69,7 +69,7 @@ internal readonly ref struct MonkGcdContext
         TimelineNowMs = tracker.TimelineNowMs(frame);
         var queueLeadMs = MonkPolicy.QueueLeadMs(frame, ActionKind.Gcd);
         FightRemainingMs = timeline.FightRemainingMs(TimelineNowMs);
-        DowntimeInMs = timeline.NextDowntimeInMs(TimelineNowMs);
+        DowntimeInMs = MonkPolicy.EffectiveDowntimeInMs(frame, timeline, TimelineNowMs);
         IsDowntimeNow = timeline.IsDowntimeAt(TimelineNowMs)
             || (queueLeadMs > 0 && DowntimeInMs <= queueLeadMs);
         if (queueLeadMs > 0
@@ -138,12 +138,14 @@ internal readonly ref struct MonkGcdContext
         && !DumpSoon
         && (PbStacks > 0
             || (MonkPolicy.CountBeastChakras(in _gauge) < BeastChakraCount && MonkPolicy.IsPerfectBalanceRecentlyUsed(Frame))
-            || (Level >= MasterfulBlitzLevel && _gauge.BlitzRemainingMs > 0 && !Frame.AoeDisabled));
+            || (Level >= MasterfulBlitzLevel && _gauge.BlitzRemainingMs > 0));
     public bool HasFormless => MonkPolicy.HasStatus(Frame, FormlessFistStatus);
-    public bool AreaOnly => Hits > 0 && !MeleeReachable && !NativeMeleeBlocked;
-    public bool UseAoeCombo => Hits >= 3 || AreaOnly;
-    // 满级三目标仅魔猿用群攻，盗龙与猛豹仍按功力循环；近战够不到时保留群攻兜底。
-    public bool UseAoeFinishers => AreaOnly || Hits >= (Level >= MeleeMasteryIILevel ? 4 : 3);
+    public bool ApproachingMeleeSoon => HasTarget
+        && _tracker.MeleeEngagement.IsApproachingMeleeSoon(in _target, Distance, MeleeRange);
+    public bool AreaOnly => !Frame.AoeDisabled && Hits >= 2 && !MeleeReachable && !NativeMeleeBlocked && !ApproachingMeleeSoon;
+    public bool UseAoeCombo => !Frame.AoeDisabled && (Hits >= 3 || AreaOnly);
+    // 92 级起三目标仅魔猿用群攻，盗龙与猛豹仍按功力循环；近战够不到时保留群攻兜底。
+    public bool UseAoeFinishers => !Frame.AoeDisabled && (AreaOnly || Hits >= (Level >= BeastChakraMasteryLevel ? 4 : 3));
     public bool PreferDoubleLunarOpener
     {
         get
@@ -181,7 +183,7 @@ internal readonly ref struct MonkGcdContext
                 return false;
 
             var rofCd = FrameQuery.Action(Frame, RiddleOfFire.Key)?.CooldownRemainingMs ?? long.MaxValue;
-            var rofImminentOrReady = (rofCd > 0 && rofCd <= 5L * GcdMs)
+            var rofImminentOrReady = (rofCd > 0 && rofCd <= 6L * GcdMs)
                 || (rofCd == 0 && Timeline.IsBurstAllowed(TimelineNowMs) && !IsHoldingDungeonBurst);
             return rofImminentOrReady
                 && WindsReplyLeft > rofCd + GcdMs + MonkPolicy.ProcMarginMs
@@ -194,7 +196,7 @@ internal readonly ref struct MonkGcdContext
     {
         get
         {
-            if (!SettingQuery.ReadBoolOrDefault(Context, MonkSettings.DungeonSaveBurst, true) || !HasTarget)
+            if (Frame.DungeonSaveBurstDisabled || !HasTarget)
                 return false;
 
             if (Frame.Encounter.IsDungeon == true
@@ -212,6 +214,16 @@ internal readonly ref struct MonkGcdContext
 
     public bool IsLunarNadiOpen => _tracker.IsLunarNadiOpen(in _gauge);
     public bool IsSolarNadiOpen => _tracker.IsSolarNadiOpen(in _gauge);
+    public MonkOpenerBlitzPattern OpenerBlitzPattern => MonkSettings.ReadOpenerBlitzPattern(Context);
+    public int OpenerBlitzCount => _tracker.OpenerBlitzCount;
+    public bool WantDistinctBeastChakra =>
+        Level >= MasterfulBlitzLevel
+        && MonkOpenerBlitzPlan.WantDistinct(
+            OpenerBlitzPattern,
+            IsLunarNadiOpen,
+            IsSolarNadiOpen,
+            _tracker.OpenerBlitzCount,
+            PreferDoubleLunarOpener);
 }
 
 /// <summary>
@@ -265,7 +277,7 @@ internal readonly ref struct MonkOgcdContext
 
         GcdMs = MonkPolicy.GcdDuration(frame);
         FightRemainingMs = timeline.FightRemainingMs(TimelineNowMs);
-        DowntimeInMs = timeline.NextDowntimeInMs(TimelineNowMs);
+        DowntimeInMs = MonkPolicy.EffectiveDowntimeInMs(frame, timeline, TimelineNowMs);
         IsDowntimeQueueBlocked = ogcdLeadMs > 0 && DowntimeInMs <= ogcdLeadMs;
     }
 
@@ -291,7 +303,11 @@ internal readonly ref struct MonkOgcdContext
 
     public int Hits => Policy.ReadNearbyTargetsCached(Frame);
     public int ChakraLineHits => HasTarget ? Policy.ReadChakraLineHitsCached(Frame, in _target) : 0;
-    public bool HasUptime => MeleeReachable || (Hits > 0 && !NativeMeleeBlocked);
+    public bool ApproachingMeleeSoon => HasTarget
+        && _tracker.MeleeEngagement.IsApproachingMeleeSoon(in _target, Distance, MeleeRange);
+    // 保留 5 码内非贴近中的核心爆发能力技可用性（与关闭群攻时的 5 码爆发契约一致），
+    // 单目标超距空鸣拳由 PickChakraSpender 按 3s 停滞防抖与 2+ 目标规则独立门控。
+    public bool HasUptime => MeleeReachable || (Hits > 0 && !NativeMeleeBlocked && !ApproachingMeleeSoon);
     public long RangedChakraStallMs => _tracker.RangedChakraStallMs(Frame);
     public int SinglePotency => Level >= ForbiddenChakraLevel ? (Level >= MeleeMasteryLevel ? 400 : 310) : 180;
     public int AoePotency => Level >= EnlightenmentLevel ? 160 : 100;
@@ -300,7 +316,7 @@ internal readonly ref struct MonkOgcdContext
     public bool RofActive => MonkPolicy.HasStatus(Frame, RiddleOfFireStatus);
     public bool BrotherhoodActive => MonkPolicy.HasStatus(Frame, BrotherhoodStatus);
     public DungeonPackMetrics Pack => HasTarget ? Policy.MeasureTrashCached(Frame, in _target) : default;
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(Context, MonkSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
     public bool TrashSave => Pack.IsDungeonTrash && SaveBurst;
     public bool BossNearlyDead =>
         SaveBurst
@@ -311,6 +327,7 @@ internal readonly ref struct MonkOgcdContext
         && FrameQuery.HpPercent(_target) is <= 5;
     public bool HoldLongTrashBurst => (TrashSave && !Pack.HasHealthyPack()) || BossNearlyDead;
     public bool HoldShortTrashBurst => (TrashSave && Pack.IsDyingPack()) || BossNearlyDead;
+    public bool IsDyingNonBossTarget => HasTarget && TargetQuery.IsDyingNonBossTarget(in _target);
     public long RofCd => FrameQuery.Action(Frame, RiddleOfFire.Key)?.CooldownRemainingMs ?? long.MaxValue;
     public long BrotherhoodCd => FrameQuery.Action(Frame, Brotherhood.Key)?.CooldownRemainingMs ?? long.MaxValue;
 

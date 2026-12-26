@@ -7,24 +7,32 @@ namespace AEAssist.ACR.BlackMageAI;
 /// <summary>黑魔法师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配开怪开关、热键、更新日志与浮层窗格。</summary>
 internal static class BlackMageSettings
 {
-    public const string AutoPull = BlackMageOpener.AutoPull;
-    public const string AutoUmbralSoul = "auto-umbral-soul";
-    public const string DungeonSaveBurst = "dungeon-save-burst";
-    public const string Potion = "potion";
+    public const string AutoLeyLines = "auto-ley-lines";
+    public const string AutoRetrace = "auto-retrace";
+    public const string AutoManafont = "auto-manafont";
+    public const string AutoTriplecast = "auto-triplecast";
+    public const string AutoSwiftcast = "auto-swiftcast";
+    public const string AutoMobility = "auto-mobility";
+    public const string SavePolyglot = "save-polyglot";
+
+    public const string MutAutoLeyLinesOn = "mut.auto_ley_lines.on";
+    public const string MutAutoLeyLinesOff = "mut.auto_ley_lines.off";
+    public const string MutAutoRetraceOn = "mut.auto_retrace.on";
+    public const string MutAutoRetraceOff = "mut.auto_retrace.off";
+    public const string MutAutoManafontOn = "mut.auto_manafont.on";
+    public const string MutAutoManafontOff = "mut.auto_manafont.off";
+    public const string MutAutoTriplecastOn = "mut.auto_triplecast.on";
+    public const string MutAutoTriplecastOff = "mut.auto_triplecast.off";
+    public const string MutAutoSwiftcastOn = "mut.auto_swiftcast.on";
+    public const string MutAutoSwiftcastOff = "mut.auto_swiftcast.off";
+    public const string MutAutoMobilityOn = "mut.auto_mobility.on";
+    public const string MutAutoMobilityOff = "mut.auto_mobility.off";
+    public const string MutSavePolyglotOn = "mut.save_polyglot.on";
+    public const string MutSavePolyglotOff = "mut.save_polyglot.off";
+
     public const string HotkeyAddle = BlackMageCommands.CommandMitPartyAddle;
     public const string HotkeyManaward = BlackMageCommands.CommandMitSelfManaward;
     public const string HotkeySurecast = BlackMageCommands.CommandUtilAntiKb;
-
-    public const string MutCountdownPullOn = "mut.countdown_pull.on";
-    public const string MutCountdownPullOff = "mut.countdown_pull.off";
-    public const string MutAutoUmbralSoulOn = "mut.auto_umbral_soul.on";
-    public const string MutAutoUmbralSoulOff = "mut.auto_umbral_soul.off";
-    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
-    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
-    public const string MutPotionOff = "mut.potion.off";
-
-    public const string PresetHighEnd = "preset.high_end";
-    public const string PresetDungeon = "preset.dungeon";
 
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
@@ -36,37 +44,96 @@ internal static class BlackMageSettings
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.blm", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
-                AutoPull,
-                "ai.blm.countdown_pull", // 倒计时预读爆炎
-                "ai.blm.short.countdown_pull", // 倒计时开怪
+                AutoLeyLines,
+                "ai.blm.auto_ley_lines",       // 自动黑魔纹
+                "ai.blm.short.auto_ley_lines", // 黑魔纹
                 defaultValue: true,
-                sectionKey: "ai.blm.section.opener", // 开怪与起手
-                descriptionKey: "ai.blm.countdown_pull_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.blm.section.burst", // 爆发与魔纹
+                descriptionKey: "ai.blm.auto_ley_lines_hint")
             .AddToggle(
-                AutoUmbralSoul,
-                "ai.blm.auto_umbral_soul", // 脱战自动灵极魂
-                "ai.blm.short.auto_umbral_soul", // 自动灵极魂
+                AutoRetrace,
+                "ai.blm.auto_retrace",       // 自动魔纹重置
+                "ai.blm.short.auto_retrace", // 魔纹重置
                 defaultValue: true,
-                sectionKey: "ai.blm.section.dungeon", // 副本与日随
-                descriptionKey: "ai.blm.auto_umbral_soul_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.blm.section.burst", // 爆发与魔纹
+                descriptionKey: "ai.blm.auto_retrace_hint")
             .AddToggle(
-                DungeonSaveBurst,
-                "ai.blm.dungeon_save_burst", // 副本道中保留爆发
-                "ai.blm.short.dungeon_save_burst", // 道中留爆发
+                AutoManafont,
+                "ai.blm.auto_manafont",       // 自动魔泉
+                "ai.blm.short.auto_manafont", // 魔泉
                 defaultValue: true,
-                sectionKey: "ai.blm.section.dungeon", // 副本与日随
-                descriptionKey: "ai.blm.dungeon_save_burst_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.blm.section.burst", // 爆发与魔纹
+                descriptionKey: "ai.blm.auto_manafont_hint")
             .AddToggle(
-                Potion,
-                "ai.blm.potion", // 双数分钟爆发使用智力药
-                "ai.blm.short.potion", // 爆发药
+                AutoTriplecast,
+                "ai.blm.auto_triplecast",       // 自动三连咏唱
+                "ai.blm.short.auto_triplecast", // 三连
+                defaultValue: true,
+                sectionKey: "ai.blm.section.mobility", // 瞬发与位移
+                descriptionKey: "ai.blm.auto_triplecast_hint")
+            .AddToggle(
+                AutoSwiftcast,
+                "ai.blm.auto_swiftcast",       // 自动即刻咏唱
+                "ai.blm.short.auto_swiftcast", // 即刻
+                defaultValue: true,
+                sectionKey: "ai.blm.section.mobility", // 瞬发与位移
+                descriptionKey: "ai.blm.auto_swiftcast_hint")
+            .AddToggle(
+                AutoMobility,
+                "ai.blm.auto_mobility",       // 自动魔纹步与以太步
+                "ai.blm.short.auto_mobility", // 自动位移
+                defaultValue: true,
+                sectionKey: "ai.blm.section.mobility", // 瞬发与位移
+                descriptionKey: "ai.blm.auto_mobility_hint")
+            .AddToggle(
+                SavePolyglot,
+                "ai.blm.save_polyglot",       // 保留 1 层通晓
+                "ai.blm.short.save_polyglot", // 留通晓
                 defaultValue: false,
-                sectionKey: "ai.blm.section.combat", // 战斗与爆发
-                descriptionKey: "ai.blm.potion_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.blm.section.mobility", // 瞬发与位移
+                descriptionKey: "ai.blm.save_polyglot_hint")
+            .AddBoolMutations(
+                MutAutoLeyLinesOn,
+                MutAutoLeyLinesOff,
+                AutoLeyLines,
+                "Enable automatic Ley Lines placement",
+                "Disable automatic Ley Lines placement")
+            .AddBoolMutations(
+                MutAutoRetraceOn,
+                MutAutoRetraceOff,
+                AutoRetrace,
+                "Enable automatic Retrace relocation",
+                "Disable automatic Retrace relocation")
+            .AddBoolMutations(
+                MutAutoManafontOn,
+                MutAutoManafontOff,
+                AutoManafont,
+                "Enable automatic Manafont usage",
+                "Disable automatic Manafont usage")
+            .AddBoolMutations(
+                MutAutoTriplecastOn,
+                MutAutoTriplecastOff,
+                AutoTriplecast,
+                "Enable automatic Triplecast usage",
+                "Disable automatic Triplecast usage")
+            .AddBoolMutations(
+                MutAutoSwiftcastOn,
+                MutAutoSwiftcastOff,
+                AutoSwiftcast,
+                "Enable automatic Swiftcast usage",
+                "Disable automatic Swiftcast usage")
+            .AddBoolMutations(
+                MutAutoMobilityOn,
+                MutAutoMobilityOff,
+                AutoMobility,
+                "Enable automatic Between the Lines and Aetherial Manipulation",
+                "Disable automatic Between the Lines and Aetherial Manipulation")
+            .AddBoolMutations(
+                MutSavePolyglotOn,
+                MutSavePolyglotOff,
+                SavePolyglot,
+                "Reserve 1 Polyglot stack during stationary filler",
+                "Disable stationary Polyglot reservation")
             .AddOverlayHotkey(
                 HotkeyAddle,
                 "ai.blm.hotkey.addle", // 昏乱
@@ -82,36 +149,6 @@ internal static class BlackMageSettings
                 "ai.blm.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
                 BlackMageActions.Surecast.CanonicalId)
-            .AddBoolMutations(
-                MutCountdownPullOn,
-                MutCountdownPullOff,
-                AutoPull,
-                "Enable countdown precast Fire III opener",
-                "Disable countdown precast Fire III opener")
-            .AddBoolMutations(
-                MutAutoUmbralSoulOn,
-                MutAutoUmbralSoulOff,
-                AutoUmbralSoul,
-                "Enable out-of-combat Transpose and Umbral Soul upkeep",
-                "Disable out-of-combat Umbral Soul upkeep")
-            .AddBoolMutations(
-                MutDungeonSaveBurstOn,
-                MutDungeonSaveBurstOff,
-                DungeonSaveBurst,
-                "Save burst on dying dungeon packs",
-                "Spend burst normally without dungeon trash hold")
-            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst intelligence potion")
-            .AddPreset(
-                PresetHighEnd,
-                MutCountdownPullOn,
-                MutAutoUmbralSoulOn,
-                MutDungeonSaveBurstOff)
-            .AddPreset(
-                PresetDungeon,
-                MutCountdownPullOn,
-                MutAutoUmbralSoulOn,
-                MutDungeonSaveBurstOn,
-                MutPotionOff)
             .AddChangelog(
                 "4.3.0",
                 "2026-12-15",

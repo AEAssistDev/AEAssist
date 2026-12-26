@@ -1,4 +1,3 @@
-using System.Threading;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Samurai.SamuraiActions;
 using static AEAssist4.Jobs.Samurai.SamuraiJobFacts;
@@ -10,17 +9,9 @@ namespace AEAssist4.Jobs.Samurai;
 public static class SamuraiActionTable
 {
     private const ushort SharedSeneiGurenRecast = 22;
-    private static readonly IReadOnlyList<SimulatedActionSpec>?[] ByLevelCache = new IReadOnlyList<SimulatedActionSpec>?[MaxLevel + 1];
+    private static readonly SimulatedActionTable LevelCache = new(MaxLevel, Create);
 
-    public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level)
-    {
-        var clamped = Math.Min((int)level, MaxLevel);
-        if (Volatile.Read(ref ByLevelCache[clamped]) is { } cached)
-            return cached;
-
-        var built = Create((byte)clamped);
-        return Interlocked.CompareExchange(ref ByLevelCache[clamped], built, null) ?? built;
-    }
+    public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level) => LevelCache.ForLevel(level);
 
     private static IReadOnlyList<SimulatedActionSpec> Create(byte level)
     {
@@ -68,20 +59,19 @@ public static class SamuraiActionTable
             {
                 ComboFromActionId = starterId,
                 ComboPotency = yukikazeCombo,
-                // 保留 1ms 以便 ApplyAfterAction 确认连击命中，同时在下一帧自动失效。
-                ComboDurationMs = 1
+                BreaksCombo = true
             },
             Gcd(Gekko.CanonicalId, GekkoLevel, finisherBase, MeleeRange) with
             {
                 ComboFromActionId = Jinpu.CanonicalId,
                 ComboPotency = gekkoCombo,
-                ComboDurationMs = 1
+                BreaksCombo = true
             },
             Gcd(Kasha.CanonicalId, KashaLevel, finisherBase, MeleeRange) with
             {
                 ComboFromActionId = Shifu.CanonicalId,
                 ComboPotency = gekkoCombo,
-                ComboDurationMs = 1
+                BreaksCombo = true
             },
             Gcd(Enpi.CanonicalId, EnpiLevel, 100, EnpiRange),
             level >= FukoLevel
@@ -103,7 +93,7 @@ public static class SamuraiActionTable
                 ComboPotency = 120,
                 AoeRadiusYalms = CircleRadius,
                 AoeFromSelf = true,
-                ComboDurationMs = 1
+                BreaksCombo = true
             },
             Gcd(Oka.CanonicalId, OkaLevel, 100, 0) with
             {
@@ -111,7 +101,7 @@ public static class SamuraiActionTable
                 ComboPotency = 120,
                 AoeRadiusYalms = CircleRadius,
                 AoeFromSelf = true,
-                ComboDurationMs = 1
+                BreaksCombo = true
             },
             Gcd(Higanbana.CanonicalId, HiganbanaLevel, 200, IaijutsuRange, castMs: iaijutsuCastMs) with
             {
@@ -237,7 +227,7 @@ public static class SamuraiActionTable
             }
         };
 
-        return Array.AsReadOnly(specs.Where(spec => spec.Level <= level).ToArray());
+        return SimulatedActionTable.FilterForLevel(specs, level);
     }
 
     public static int JinpuShifuBasePotency(byte level) =>

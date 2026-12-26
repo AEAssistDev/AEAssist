@@ -44,7 +44,7 @@ internal static class RedMageOgcdRules
             && !ctx.DowntimeBurstHold
             && ctx.EmboldenReady
             && (ctx.Level < ManaficationLevel || ctx.ReadySelf(Manafication))
-            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, RedMageSettings.Potion, false)
+            && ctx.Frame.AutoPotionEnabled
             && (ctx.BurstWindow.OwnBurstCount == 0 || ctx.BurstWindow.IsWithinBurstWindow(22_000, preStartMs: 2_500)))
         {
             var target = ctx.Target;
@@ -129,7 +129,7 @@ internal static class RedMageOgcdRules
             && !ctx.HoldDungeonBurst
             && !ctx.TimelineBurstHold
             && !ctx.DowntimeBurstHold
-            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, RedMageSettings.Potion, false)
+            && ctx.Frame.AutoPotionEnabled
             && (ctx.BurstWindow.OwnBurstCount == 0 || ctx.BurstWindow.IsWithinBurstWindow(22_000, preStartMs: 2_500))
             && (ctx.EmboldenLeftMs > 0
                 || ctx.ManaficationRange
@@ -156,7 +156,15 @@ internal static class RedMageOgcdRules
         var allowEarlyFleche = ctx.Sustained || openerMode >= 0.5;
         var allowEarlyContre = ctx.Sustained || openerMode >= 1.5;
 
-        if (!(ctx.IsRepeatBurstWindow && ctx.ThirdBlade && ctx.EmboldenLeftMs > 0 && ctx.Swordplay == 0)
+        var buffTail = (ctx.EmboldenLeftMs is > 0 and <= 2_500)
+            || (ctx.RaidBuffLeftMs is > 0 and <= 2_500)
+            || (ctx.MedicatedLeftMs is > 0 and <= 2_500);
+        var yieldForBurstFinisherOgcd = buffTail
+            && ((ctx.Level >= PrefulgenceLevel && RedMagePolicy.Remaining(ctx.Frame, PrefulgenceReadyStatus) > 0 && ctx.ReadyOnTarget(Prefulgence))
+                || (ctx.Level >= ViceOfThornsLevel && RedMagePolicy.Remaining(ctx.Frame, ThornedFlourishStatus) > 0 && ctx.ReadyOnTarget(ViceOfThorns)));
+
+        if (!yieldForBurstFinisherOgcd
+            && !(ctx.IsRepeatBurstWindow && ctx.ThirdBlade && ctx.EmboldenLeftMs > 0 && ctx.Swordplay == 0)
             && RedMagePolicy.Remaining(ctx.Frame, ThornedFlourishStatus) is not (> 0 and <= 2_000)
             && RedMagePolicy.Remaining(ctx.Frame, PrefulgenceReadyStatus) is not (> 0 and <= 2_000))
         {
@@ -289,7 +297,8 @@ internal static class RedMageOgcdRules
         var spareCharge = FrameQuery.Action(ctx.Frame, Acceleration.Key) is { CurrentCharges: >= 2 };
         var preDowntime = ctx.NextDowntimeInMs is > 5_500 and <= 10_000 && !ctx.InCombo && !nextGcdEntersMelee;
 
-        if (ctx.Moving
+        // 超距等待期间跑向目标不消耗促进：下一发是连击战技而非读条魔法，等待中交出只会浪费充能。
+        if ((ctx.Moving && !ctx.HoldMeleeComboForRange)
             || (safeBeforeDowntime && (ctx.InBurst || aoe2
                 || capSoon
                 || (spareCharge && (needProc || ctx.AoeSpell))))
@@ -354,6 +363,8 @@ internal static class RedMageOgcdRules
         var canCorps = ctx.AutoCorps
             && !blockMovementDisplacement
             && safeDash
+            && DamageDashRangeGuard.Allows(ctx.Frame,
+                ctx.HasAttackTarget ? FrameQuery.HitboxDistanceYalms(ctx.Frame.Player, ctx.Target) : null)
             && ctx.Level >= CorpsACorpsLevel
             && ctx.ReadyOnTarget(CorpsACorps)
             && RedMagePolicy.CanSpendCharge(ctx.Frame, CorpsACorps, ctx.ReserveCorps)
@@ -410,12 +421,23 @@ internal static class RedMageOgcdRules
         var safeUpgradeJolt = nextGcdIsJolt
             && !ctx.HoldDungeonBurst
             && !ctx.DowntimeImminent
+            && !IsNextGcdEnteringMelee(in ctx)
+            && Math.Max(ctx.WhiteMana, ctx.BlackMana) <= 92
             && (ctx.EmboldenCdMs > minEmboldenCdMs || ctx.Level < EmboldenLevel);
 
+        var windowRemMs = RedMageMicroRollout.EffectiveActiveWindowMs(in ctx);
+        var gcdRemMs = Math.Max(0L, ctx.Frame.ExecutionWindow.GcdRemainingMs ?? 0L);
+        var effectiveRemMs = windowRemMs < int.MaxValue ? windowRemMs - gcdRemMs : long.MaxValue;
+        var windowEndCastRescue = !ctx.Moving
+            && nextGcdNeedsCast
+            && effectiveRemMs > 150
+            && effectiveRemMs <= JoltCastMs + 150;
+
         if (ctx.Moving
+            || windowEndCastRescue
             || (nextGcdNeedsCast && (ctx.InBurst || safeUpgradeJolt || (!ctx.TrackerSnapshot.CountdownPull && !ctx.Sustained && ctx.Level < FlecheLevel && ctx.EmboldenCdMs > 40_000))))
         {
-            return SelfAbility(Swiftcast, allowIdle: ctx.Moving);
+            return SelfAbility(Swiftcast, allowIdle: ctx.Moving || windowEndCastRescue);
         }
 
         return ResolverResult.NoDecision;
@@ -466,7 +488,7 @@ internal static class RedMageOgcdRules
             && cd > l - wClose && nWeave - cd > minDriftMs;
 
         return (level >= FlecheLevel && WouldDrift(frame, left, weaveClose, nextWeave, driftMs, Fleche))
-            || (!frame.AoeDisabled && level >= ContreSixteLevel && WouldDrift(frame, left, weaveClose, nextWeave, driftMs, ContreSixte));
+            || (level >= ContreSixteLevel && WouldDrift(frame, left, weaveClose, nextWeave, driftMs, ContreSixte));
     }
 
     private static bool IsForecastGcdInstant(ICombatFrame frame, in ResolverResult nextGcd)

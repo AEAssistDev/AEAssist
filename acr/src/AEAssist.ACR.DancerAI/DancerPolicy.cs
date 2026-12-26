@@ -67,10 +67,12 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     private GcdForecastMemo _gcdForecastMemo;
 
     internal AcrTimelineView Timeline => _timeline;
+    internal DancerSaberDanceOverride SaberDanceThreshold { get; } = new(timelineSource);
 
     /// <summary>重置跨帧追踪态、时间轴视图与单帧缓存。</summary>
     public void Reset()
     {
+        SaberDanceThreshold.Reset();
         _timeline.Reset();
         _tracker.Reset();
         _packMemo.Reset();
@@ -80,9 +82,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>在每帧更新时刷新时间轴视图并推进跨帧入战时钟。</summary>
-    public void Observe(ICombatFrame frame)
+    public void Observe(ICombatFrame frame, long epoch)
     {
         _timeline.Refresh(timelineSource);
+        SaberDanceThreshold.Observe(frame, epoch);
         _tracker.Observe(frame);
     }
 
@@ -179,9 +182,11 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var targetKey = aimedAt is { } candidate
             ? candidate.ObjectId
             : (frame.CurrentTarget.ObjectId ?? 0UL);
-        var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
+        var saveBurst = !frame.DungeonSaveBurstDisabled;
         var strongAlign = SettingQuery.ReadBoolOrDefault(context, DancerSettings.StrongAlign, false);
-        var extraFlags = (saveBurst ? 1UL : 0UL) | (aimedAt.HasValue ? 2UL : 0UL) | (strongAlign ? 4UL : 0UL);
+        var threshold = SaberDanceThreshold.Read(frame, context).GetValueOrDefault();
+        var extraFlags = (saveBurst ? 1UL : 0UL) | (aimedAt.HasValue ? 2UL : 0UL) | (strongAlign ? 4UL : 0UL)
+            | ((ulong)threshold << 3);
         var state = new GcdForecastState(this, context, aimedAt);
         return _gcdForecastMemo.GetOrEvaluate(
             frame,
@@ -598,7 +603,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     {
         if (Ready(frame, FinishingMove, forecast: forecast))
             return FinishingMove;
-        return !frame.AoeDisabled && FrameQuery.Action(frame, StandardStep.Key)?.ResolvedId == FinishingMoveId
+        return FrameQuery.Action(frame, StandardStep.Key)?.ResolvedId == FinishingMoveId
             && Ready(frame, StandardStep, forecast: forecast)
             ? StandardStep
             : null;
@@ -688,7 +693,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         if (member.ObjectId == 0
             || member.ObjectId == frame.Player.ObjectId
-            || member.IsDead != false
+            || member.IsDead == true
             || PartyQuery.IsBlocked(frame, member.ObjectId))
         {
             return false;
@@ -778,6 +783,23 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return timelineDowntime;
     }
 
+    /// <summary>当前停手窗口剩余毫秒：时间轴声明优先，其次回退世界提示的回场倒计时；未知返回 null。</summary>
+    internal long? DowntimeRemainingMs(ICombatFrame frame, long nowMs)
+    {
+        if (_timeline.HasFacts)
+        {
+            return _timeline.DowntimeEndMs(nowMs, nowMs) is { } end && end > nowMs ? end - nowMs : null;
+        }
+
+        if (frame.WorldHints is { IsAvailable: true, NextDowntimeEndInMs: >= 0 and < int.MaxValue and var hintEnd } hints
+            && hints.NextDowntimeInMs is null or 0)
+        {
+            return hintEnd;
+        }
+
+        return null;
+    }
+
     internal bool IsTimelineBurstHeld(long nowMs, long fightRemainingMs)
     {
         if (!_timeline.HasBurstWindows || _timeline.IsBurstAllowed(nowMs))
@@ -822,8 +844,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;
 
     internal static bool HasActivePartyTechnicalFinish(ICombatFrame frame, long minRemainingMs = 2_000) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, TechnicalFinishStatus) is { } status
-        && (status.RemainingMs is null || status.RemainingMs > minRemainingMs);
+        StatusQuery.HasActiveStatus(frame, frame.Player.ObjectId, TechnicalFinishStatus, minRemainingMs);
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.HasOwnedPlayerStatus(in frame, statusId);

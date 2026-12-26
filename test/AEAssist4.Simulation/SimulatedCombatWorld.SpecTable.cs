@@ -87,6 +87,8 @@ public sealed partial class SimulatedCombatWorld
     // 而 `QueuedFires` 只覆盖走过队列的那些（非队列动作是即时出手）。所以出手时刻统一在这里记一份，
     // 调用方不必拿"决策日志 + 提交次数增量"反推（反推会把决策时刻当出手时刻，最多早一个队列窗）。
     private readonly List<(long AtMs, uint ActionId)> _useLog = [];
+    private readonly List<(long AtMs, uint ActionId, ulong TargetObjectId)> _useTargetLog = [];
+    private readonly List<SimulatedActionUseRecord> _useActionDetailLog = [];
 
     /// <summary>
     /// 本场成功出手的日志：(战斗毫秒, 动作 id)，按时间升序。只读、仅诊断——
@@ -94,16 +96,44 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public IReadOnlyList<(long AtMs, uint ActionId)> UseLog => _useLog;
 
-    // 记一次动作提交并推进动作序号；同步写入只读诊断表 `_useLog` 与使用计数 `_usedActionCounts`。
-    private void RecordActionUsed(uint actionId, in SimulatedActionSpec spec)
+    /// <summary>
+    /// 本场成功出手的含目标日志：(战斗毫秒, 动作 id, 目标 ObjectId)，按时间升序。只读、仅诊断。
+    /// </summary>
+    public IReadOnlyList<(long AtMs, uint ActionId, ulong TargetObjectId)> UseTargetLog => _useTargetLog;
+
+    /// <summary>
+    /// 本场成功出手的完整目标记录（含地面坐标）。只读、仅诊断。
+    /// </summary>
+    public IReadOnlyList<SimulatedActionUseRecord> UseActionDetailLog => _useActionDetailLog;
+
+    // 记一次动作提交并推进动作序号；同步写入只读诊断表 `_useLog`、`_useTargetLog`、`_useActionDetailLog` 与使用计数 `_usedActionCounts`。
+    private void RecordActionUsed(
+        uint actionId,
+        in SimulatedActionSpec spec,
+        ulong targetObjectId = 0,
+        bool hasTargetLocation = false,
+        System.Numerics.Vector3 targetLocation = default)
     {
         _lastAdvanceActionId = actionId;
         _actionSequence++;
         if (RecordDiagnostics)
-            _useLog.Add((MonotonicTimeMs, actionId));
+        {
+            var atMs = MonotonicTimeMs;
+            if (_useLog.Count >= MaxDamageLogEntries)
+                _useLog.RemoveRange(0, MaxDamageLogEntries / 4);
+            _useLog.Add((atMs, actionId));
+            if (_useTargetLog.Count >= MaxDamageLogEntries)
+                _useTargetLog.RemoveRange(0, MaxDamageLogEntries / 4);
+            _useTargetLog.Add((atMs, actionId, targetObjectId));
+            if (_useActionDetailLog.Count >= MaxDamageLogEntries)
+                _useActionDetailLog.RemoveRange(0, MaxDamageLogEntries / 4);
+            _useActionDetailLog.Add(new SimulatedActionUseRecord(atMs, actionId, targetObjectId, hasTargetLocation, targetLocation));
+        }
 
         if (StorageSlotOf(spec, out var stored))
             _usedActionCounts[stored]++;
+        else if (spec.ActionId == SharedCombatFacts.SprintActionId)
+            _builtInSprintUseCount++;
     }
 
     /// <summary>
@@ -113,7 +143,13 @@ public sealed partial class SimulatedCombatWorld
     /// 所以这里也要问 7406 才读得到。未声明或没提交过一律报 0。
     /// </summary>
     public int UsedActionCount(uint actionId)
-        => TryFindSpec(actionId, out var spec) && StorageSlotOf(spec, out var stored) ? _usedActionCounts[stored] : 0;
+    {
+        if (!TryFindSpec(actionId, out var spec))
+            return 0;
+        if (StorageSlotOf(spec, out var stored))
+            return _usedActionCounts[stored];
+        return spec.ActionId == SharedCombatFacts.SprintActionId ? _builtInSprintUseCount : 0;
+    }
 
     /// <summary>
     /// 本场推演里被成功提交过（次数 &gt; 0）的动作 id，写进 <paramref name="destination"/>，
@@ -130,6 +166,12 @@ public sealed partial class SimulatedCombatWorld
             if (_usedActionCounts[index] <= 0)
                 continue;
             destination[written++] = _specs[index].ActionId;
+        }
+
+        if (_builtInSprintUseCount > 0 && written < destination.Length
+            && !FindSpecById(SharedCombatFacts.SprintActionId, out _))
+        {
+            destination[written++] = SharedCombatFacts.SprintActionId;
         }
 
         return written;
@@ -156,7 +198,19 @@ public sealed partial class SimulatedCombatWorld
             spec = default;
             return false;
         }
-        return FindSpecById(ResolveActionId(actionId), out spec);
+        return TryFindSpecResolved(ResolveActionId(actionId), out spec);
+    }
+
+    private bool TryFindSpecResolved(uint resolved, out SimulatedActionSpec spec)
+    {
+        if (FindSpecById(resolved, out spec))
+            return true;
+        if (resolved == SharedCombatFacts.SprintActionId)
+        {
+            spec = IsInCombat ? BuiltInSprintInCombatSpec : BuiltInSprintOutOfCombatSpec;
+            return true;
+        }
+        return false;
     }
 
     private bool FindSpecById(uint actionId, out SimulatedActionSpec spec)

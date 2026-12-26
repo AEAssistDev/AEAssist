@@ -5,7 +5,7 @@ namespace AEAssist4.Framework.MemApi;
 // 动作执行 MemApi 接口及伴生纯值类型（动作类别、失败类别、道具状态、动作序号、使用结果）。
 public interface IMemApiAction
 {
-    void SchedulePrepullAccelerationRemoval(long delayMs) { }
+    void ScheduleOwnedStatusRemoval(uint statusId, long delayMs) { }
     // ── 技能释放追踪 ────────────────────────────────────────────────
 
     /// <summary>当前动画锁剩余时间 (ms)</summary>
@@ -32,15 +32,20 @@ public interface IMemApiAction
 
     // ── 可用性 ──────────────────────────────────────────────────────
 
-    /// <summary>技能是否已解锁</summary>
+    /// <summary>技能是否已解锁（按传入的原始动作 ID 查询原生状态 != 559；等级同步判定请同时调用 <see cref="IsLevelEnough"/>）。</summary>
     bool IsUnlocked(uint spellId);
-    /// <summary>技能是否可用 (CD 就绪且资源足够)</summary>
+    /// <summary>技能是否可用 (CD 就绪且资源足够；按传入 ID 直接查询原生状态)。</summary>
     bool IsReady(uint spellId);
+    /// <summary>技能使用条件是否满足（按替换后动作 ID 检查资源、连击、状态等前置条件）；忽略复唱计时与读条/动画锁。
+    /// <paramref name="targetSelf"/> 为 true 时以本地玩家自身为目标检查。</summary>
+    bool AreUseConditionsMet(uint spellId, bool targetSelf = false);
 
-    /// <summary>以指定对象检查就绪，用于目标状态参与原生判定的动作。</summary>
+    /// <summary>以指定对象检查就绪（按传入 ID 直接查询），用于目标状态参与原生判定的动作。</summary>
     bool IsReadyOnTarget(uint spellId, ulong targetObjectId) => IsReady(spellId);
     /// <summary>读取新月岛当前已解锁的辅助技能槽，来源不可用时返回全空。</summary>
     PhantomActionSlots ReadPhantomActions() => default;
+    /// <summary>按槽位独立读取当前副本特殊动作（Duty Action）快照写入目标缓冲区；来源不可用时返回 0。</summary>
+    int ReadDutyActions(Span<DutyActionSlotSnapshot> destination) => 0;
     /// <summary>目标型 GCD 能否在复唱结束前进入游戏队列；读不到时为 false。</summary>
     bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000) => false;
     /// <summary>等级是否满足技能要求</summary>
@@ -71,9 +76,9 @@ public interface IMemApiAction
 
     // ── 充能 ────────────────────────────────────────────────────────
 
-    /// <summary>当前充能层数</summary>
+    /// <summary>当前充能层数（按传入 ID 直接查询）。</summary>
     uint CurrentCharges(uint spellId);
-    /// <summary>最大充能层数</summary>
+    /// <summary>最大充能层数（按替换后动作 ID 及有效等级查询）。</summary>
     int MaxCharges(uint spellId);
 
     // ── 连击 ────────────────────────────────────────────────────────
@@ -89,7 +94,7 @@ public interface IMemApiAction
     /// <summary>获取技能射程</summary>
     float GetActionRange(uint spellId);
     /// <summary>
-    /// 动作所在的复唱组下标；读不到时为 null。同组动作共用复唱计时，作者据此判断"这一发和刚才那发
+    /// 动作所在的复唱组下标（按传入 ID 直接查询）；读不到时为 null。同组动作共用复唱计时，作者据此判断"这一发和刚才那发
     /// 是不是同一个"（帧里的 ActionStateSnapshot.RecastGroup 就是它）。
     /// </summary>
     ushort? RecastGroup(uint spellId);
@@ -115,6 +120,9 @@ public interface IMemApiAction
     /// 物品不进动作采样表, 也不产生动作事件, 所以这两个事实是它唯一的来源。</summary>
     ItemStateRead ReadItemState(uint itemId);
 
+    /// <summary>按背包实际持有解析可提交的物品 ID：HQ 优先，只有 NQ 时回退基础 ID。</summary>
+    uint ResolveUsableItemId(uint itemId) => itemId;
+
     /// <summary>读取玩家动作序号, 并在序号推进时给出这一次动作的实际 id。
     /// 这是"动作真的发出去了"的唯一真实来源: 序号由游戏自己维护, 不是宿主推断出来的。</summary>
     ActionSequenceRead ReadActionSequence();
@@ -130,6 +138,19 @@ public interface IMemApiAction
     /// <summary>执行动作</summary>
     ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target);
 }
+
+/// <summary>单个副本特殊动作（Duty Action）槽位的只读快照（零分配纯值）。</summary>
+public readonly record struct DutyActionSlotSnapshot(
+    uint ActionId,
+    uint AdjustedActionId,
+    bool IsActive,
+    byte CurrentCharges,
+    byte MaxCharges,
+    float CooldownRemainingMs,
+    float CastTimeMs,
+    bool IsGcd,
+    bool IsTargetArea,
+    float RangeYalms);
 
 /// <summary>当前本地玩家原生读条快照（零分配纯值）。</summary>
 public readonly record struct BattleCastRead(uint ActionId, byte ActionType, ulong TargetObjectId, bool IsMountOrEventItem);
@@ -219,4 +240,22 @@ public sealed record ActionUseResult(
 
     /// <summary>按失败类别与原因构造失败结果。</summary>
     public static ActionUseResult Fail(ActionUseFailureKind failureKind, string failureReason) => new(false, failureKind, failureReason);
+}
+
+/// <summary>HQ/NQ 物品 ID 的纯解析规则，供原生背包读取与单测共用。</summary>
+public static class ItemIdResolver
+{
+    public const uint HqOffset = 1_000_000;
+
+    public static uint BaseItemId(uint itemId) => itemId >= HqOffset ? itemId - HqOffset : itemId;
+
+    public static uint Resolve(uint itemId, int nqCount, int hqCount)
+    {
+        if (itemId == 0)
+            return 0;
+        var baseItemId = BaseItemId(itemId);
+        if (hqCount > 0)
+            return baseItemId + HqOffset;
+        return baseItemId;
+    }
 }

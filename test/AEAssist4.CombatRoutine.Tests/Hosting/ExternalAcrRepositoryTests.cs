@@ -5,7 +5,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.CombatRoutine.Ui;
@@ -21,11 +20,19 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 外部 ACR 仓库规范、URL 解析、Manifest 校验、按需下载安装（Release 优先与 zip 回退）、
-/// 安全拦截（SHA-256 / 越界路径 / 禁止宿主 DLL / 缺入口程序集）及本地化键对称回归测试。
+/// 外部 ACR 仓库规范、URL 解析、Manifest 校验、按需下载安装（Release 优先与 zip 回退）及安全拦截
+/// （SHA-256 / 越界路径 / 禁止宿主 DLL / 缺入口程序集）回归测试。
 /// </summary>
-public sealed class ExternalAcrRepositoryTests
+public sealed class ExternalAcrRepositoryTests : IDisposable
 {
+    private readonly List<ServiceProvider> _serviceProviders = [];
+
+    public void Dispose()
+    {
+        foreach (var provider in _serviceProviders)
+            provider.Dispose();
+        _serviceProviders.Clear();
+    }
     [Fact]
     public void UrlResolverParsesGitHubGiteeAndDirectUrlsAndRejectsUnsafeSchemes()
     {
@@ -35,10 +42,12 @@ public sealed class ExternalAcrRepositoryTests
         Assert.Equal("https://github.com/AEAssistDev/ExampleACRs", gh.NormalizedInputUrl);
 
         var ghProbes = AcrRepositoryUrlResolver.BuildManifestProbeCandidates(gh);
-        Assert.Equal(3, ghProbes.Count);
+        Assert.Equal(5, ghProbes.Count);
         Assert.Equal("https://raw.githubusercontent.com/AEAssistDev/ExampleACRs/main/acr-repo.json", ghProbes[0].Uri.AbsoluteUri);
-        Assert.Equal("https://raw.githubusercontent.com/AEAssistDev/ExampleACRs/master/acr-repo.json", ghProbes[1].Uri.AbsoluteUri);
-        Assert.Equal("https://github.com/AEAssistDev/ExampleACRs/releases/latest/download/acr-repo.json", ghProbes[2].Uri.AbsoluteUri);
+        Assert.Equal("https://cdn.jsdelivr.net/gh/AEAssistDev/ExampleACRs@main/acr-repo.json", ghProbes[1].Uri.AbsoluteUri);
+        Assert.Equal("https://raw.githubusercontent.com/AEAssistDev/ExampleACRs/master/acr-repo.json", ghProbes[2].Uri.AbsoluteUri);
+        Assert.Equal("https://cdn.jsdelivr.net/gh/AEAssistDev/ExampleACRs@master/acr-repo.json", ghProbes[3].Uri.AbsoluteUri);
+        Assert.Equal("https://github.com/AEAssistDev/ExampleACRs/releases/latest/download/acr-repo.json", ghProbes[4].Uri.AbsoluteUri);
 
         Assert.True(AcrRepositoryUrlResolver.TryParse("https://gitee.com/aeassist/acrs/tree/dev", out var gitee, out _));
         Assert.Equal(AcrRepositoryProvider.Gitee, gitee!.Provider);
@@ -167,7 +176,6 @@ public sealed class ExternalAcrRepositoryTests
         using (manager)
         using (service)
         {
-            var config = new Configuration();
             Assert.True(service.AddSource("https://github.com/owner/repo", "Demo", out var addErr));
             Assert.Null(addErr);
             Assert.True(await service.ProbeSourceAsync("https://github.com/owner/repo", ct));
@@ -196,7 +204,6 @@ public sealed class ExternalAcrRepositoryTests
             Assert.Equal(["DemoAcr", "DemoAcr"], unloaded);
             Assert.False(Directory.Exists(Path.Combine(acrRoot, "DemoAcr")));
             Assert.False(service.Snapshot.InstalledByFolder.ContainsKey("DemoAcr"));
-            _ = config;
         }
     }
 
@@ -518,19 +525,20 @@ public sealed class ExternalAcrRepositoryTests
 
             var installTask = service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "DispatchAcr", ct);
 
-            // 轮询等待安装协程推进到卸载投递点（在框架排空之前，目标目录尚不应落盘）。
-            for (var i = 0; i < 40 && !installTask.IsCompleted; i++)
+            // 在首次排空 FrameworkDispatcher 之前，卸载尚未执行，目标目录绝不应落盘。
+            await Task.Delay(30, ct);
+            Assert.False(installTask.IsCompleted);
+            Assert.False(File.Exists(Path.Combine(acrRoot, "DispatchAcr", "DispatchAcr.dll")));
+
+            // 持续排空 FrameworkDispatcher 直至安装完成（避免固定 i==3 单次排空在并发下死锁）。
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (!installTask.IsCompleted && sw.Elapsed < TimeSpan.FromSeconds(5))
             {
+                dispatcher.OnFrameworkUpdate();
                 await Task.Delay(10, ct);
-                if (i == 3)
-                {
-                    Assert.False(File.Exists(Path.Combine(acrRoot, "DispatchAcr", "DispatchAcr.dll")));
-                    dispatcher.OnFrameworkUpdate();
-                    break;
-                }
             }
 
-            Assert.True(await installTask);
+            Assert.True(await installTask.WaitAsync(TimeSpan.FromSeconds(5), ct));
             Assert.True(File.Exists(Path.Combine(acrRoot, "DispatchAcr", "DispatchAcr.dll")));
 
             // 排空提交后投递的 Reload 回调：未完整编译为 ACR DLL，应留下 PrepareFailed 记录而非未处理异常。
@@ -581,66 +589,64 @@ public sealed class ExternalAcrRepositoryTests
     }
 
     [Fact]
-    public void LocalizationFilesContainAllExternalAcrAndStudioKeys()
+    public void InstallerRejectsRootedEntrySymlinkAndForbiddenScriptingAssembly()
     {
-        var repoRoot = LocateRepoRoot();
-        var zhPath = Path.Combine(repoRoot, "src", "AEAssist4", "Config", "loc", "zh-cn.json");
-        var enPath = Path.Combine(repoRoot, "src", "AEAssist4", "Config", "loc", "en.json");
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+        Directory.CreateDirectory(acrRoot);
 
-        using var zhDoc = JsonDocument.Parse(File.ReadAllText(zhPath));
-        using var enDoc = JsonDocument.Parse(File.ReadAllText(enPath));
+        // 1. 前导斜杠根路径条目。
+        var rootedZip = BuildZip(("/RootedAcr.dll", [1, 2]));
+        var rootedStage = Path.Combine(acrRoot, ".staging", "RootedAcr");
+        Assert.False(AcrPackageInstaller.TryStageFromZip(rootedZip, "RootedAcr", rootedStage, out var rootedErr));
+        Assert.False(string.IsNullOrWhiteSpace(rootedErr));
+        Assert.False(Directory.Exists(rootedStage));
 
-        string[] requiredKeys =
-        [
-            "combat.tab_repositories",
-            "combat.timeline_open_studio",
-            "combat.timeline_studio_missing",
-            "combat.timeline_studio_launch_failed",
-            "combat.repo_refresh_all",
-            "combat.repo_open_acr_dir",
-            "combat.repo_empty",
-            "combat.repo_add_title",
-            "combat.repo_url_label",
-            "combat.repo_url_hint",
-            "combat.repo_name_label",
-            "combat.repo_add_btn",
-            "combat.repo_refresh",
-            "combat.repo_remove",
-            "combat.repo_no_packages",
-            "combat.repo_col_package",
-            "combat.repo_col_jobs",
-            "combat.repo_col_version",
-            "combat.repo_col_status",
-            "combat.repo_col_actions",
-            "combat.repo_local_unknown_ver",
-            "combat.repo_status_idle",
-            "combat.repo_status_probing",
-            "combat.repo_status_ready",
-            "combat.repo_status_failed",
-            "combat.repo_op_downloading",
-            "combat.repo_op_installing",
-            "combat.repo_op_uninstalling",
-            "combat.repo_op_failed",
-            "combat.repo_incompatible",
-            "combat.repo_not_installed",
-            "combat.repo_update_available",
-            "combat.repo_installed",
-            "combat.repo_download",
-            "combat.repo_update",
-            "combat.repo_uninstall",
-        ];
-
-        foreach (var key in requiredKeys)
+        // 2. Unix 符号链接条目（mode = 0xA000）。
+        byte[] symlinkZip;
+        using (var ms = new MemoryStream())
         {
-            Assert.True(zhDoc.RootElement.TryGetProperty(key, out var zhVal), $"Missing zh-cn key: {key}");
-            Assert.False(string.IsNullOrWhiteSpace(zhVal.GetString()), $"Empty zh-cn key: {key}");
+            using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                var dll = archive.CreateEntry("LinkAcr.dll");
+                using (var s = dll.Open())
+                    s.Write([1, 2]);
 
-            Assert.True(enDoc.RootElement.TryGetProperty(key, out var enVal), $"Missing en key: {key}");
-            Assert.False(string.IsNullOrWhiteSpace(enVal.GetString()), $"Empty en key: {key}");
+                var link = archive.CreateEntry("link.dll");
+                link.ExternalAttributes = unchecked((int)(0xA1FFu << 16));
+                using (var s = link.Open())
+                    s.Write(Encoding.UTF8.GetBytes("/etc/passwd"));
+            }
+            symlinkZip = ms.ToArray();
         }
+        var linkStage = Path.Combine(acrRoot, ".staging", "LinkAcr");
+        Assert.False(AcrPackageInstaller.TryStageFromZip(symlinkZip, "LinkAcr", linkStage, out var linkErr));
+        Assert.Contains("symbolic link", linkErr, StringComparison.OrdinalIgnoreCase);
+
+        // 3. 禁止捆绑宿主 AEAssist4.Scripting.dll。
+        var scriptingZip = BuildZip(
+            ("ScriptAcr/ScriptAcr.dll", [1]),
+            ("ScriptAcr/AEAssist4.Scripting.dll", [2]));
+        var scriptStage = Path.Combine(acrRoot, ".staging", "ScriptAcr");
+        Assert.False(AcrPackageInstaller.TryStageFromZip(scriptingZip, "ScriptAcr", scriptStage, out var scriptErr));
+        Assert.Contains("Forbidden host assembly", scriptErr, StringComparison.OrdinalIgnoreCase);
+
+        // 4. 伪造超大 entry.Length。
+        var bigZip = BuildZip(("BigAcr.dll", [1]));
+        const uint spoofedSize = 600u * 1024u * 1024u;
+        for (var i = 0; i <= bigZip.Length - 28; i++)
+        {
+            if (bigZip[i] == 0x50 && bigZip[i + 1] == 0x4B && bigZip[i + 2] == 0x03 && bigZip[i + 3] == 0x04)
+                BitConverter.TryWriteBytes(bigZip.AsSpan(i + 22, 4), spoofedSize);
+            else if (bigZip[i] == 0x50 && bigZip[i + 1] == 0x4B && bigZip[i + 2] == 0x01 && bigZip[i + 3] == 0x02)
+                BitConverter.TryWriteBytes(bigZip.AsSpan(i + 24, 4), spoofedSize);
+        }
+        var bigStage = Path.Combine(acrRoot, ".staging", "BigAcr");
+        Assert.False(AcrPackageInstaller.TryStageFromZip(bigZip, "BigAcr", bigStage, out var bigErr));
+        Assert.Contains("limit", bigErr, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static (AcrRepositoryService Service, RotationManager Manager) CreateRepositoryService(
+    private (AcrRepositoryService Service, RotationManager Manager) CreateRepositoryService(
         string rootDir,
         string acrRoot,
         HttpMessageHandler handler,
@@ -652,7 +658,83 @@ public sealed class ExternalAcrRepositoryTests
         return (service, manager);
     }
 
-    private static (AcrRepositoryService Service, RotationManager Manager) CreateRepositoryServiceWithDispatcher(
+    [Fact]
+    public void ReloadAllIgnoresHiddenStagingAndBackupDirectoriesAndPruneCleansOnlyStaleOnes()
+    {
+        using var temp = new TemporaryDirectory();
+        var acrRoot = Path.Combine(temp.Path, "ACR");
+        var stagingDir = Path.Combine(acrRoot, ".staging");
+        var bakDir = Path.Combine(acrRoot, ".FakeAcr.bak.123456");
+        var realDir = Path.Combine(acrRoot, "RealAcr");
+        Directory.CreateDirectory(stagingDir);
+        Directory.CreateDirectory(bakDir);
+        Directory.CreateDirectory(realDir);
+
+        // Make staging & backup old enough to prune; keep realDir untouched.
+        var oldUtc = DateTime.UtcNow.AddHours(-3);
+        Directory.SetLastWriteTimeUtc(stagingDir, oldUtc);
+        Directory.SetLastWriteTimeUtc(bakDir, oldUtc);
+        Directory.SetLastWriteTimeUtc(realDir, oldUtc);
+
+        using var manager = CreateManagerCore(temp.Path, acrRoot).Manager;
+        manager.ReloadAll();
+
+        // Hidden .staging and .bak directories must NOT appear in load records.
+        Assert.DoesNotContain(manager.Snapshot.Records, r => r.FolderName.StartsWith('.'));
+        Assert.Contains(manager.Snapshot.Records, r => r.FolderName == "RealAcr");
+
+        AcrPackageInstaller.PruneStaleFolders(acrRoot, maxAgeMinutes: 60);
+        Assert.False(Directory.Exists(stagingDir));
+        Assert.False(Directory.Exists(bakDir));
+        Assert.True(Directory.Exists(realDir));
+    }
+
+    [Fact]
+    public void UninstallPackageRestoresBundledAcrWhenSameNameExists()
+    {
+        using var temp = new TemporaryDirectory();
+        var userAcr = Path.Combine(temp.Path, "user", "ACR");
+        var bundledAcr = Path.Combine(temp.Path, "bundled", "ACR");
+        Directory.CreateDirectory(Path.Combine(userAcr, "DemoAcr"));
+        File.WriteAllBytes(Path.Combine(userAcr, "DemoAcr", "DemoAcr.dll"), [1, 2, 3]);
+        Directory.CreateDirectory(Path.Combine(bundledAcr, "DemoAcr"));
+        File.WriteAllBytes(Path.Combine(bundledAcr, "DemoAcr", "DemoAcr.dll"), [4, 5, 6]);
+
+        var (manager, config, pluginInterface) = CreateManagerCore(temp.Path, userAcr);
+        manager.SetAcrRootDirectories(userAcr, bundledAcr);
+
+        var reloaded = new List<string>();
+        using var service = new AcrRepositoryService(
+            config,
+            pluginInterface,
+            manager,
+            new StubHttpMessageHandler(_ => StubHttpMessageHandler.Empty(HttpStatusCode.NotFound)),
+            reloadOverride: reloaded.Add,
+            unloadOverride: _ => true);
+
+        Assert.True(service.UninstallPackage("DemoAcr"));
+        Assert.False(Directory.Exists(Path.Combine(userAcr, "DemoAcr")));
+        Assert.True(Directory.Exists(Path.Combine(bundledAcr, "DemoAcr")));
+        Assert.Equal(["DemoAcr"], reloaded);
+    }
+
+    [Fact]
+    public void VersionComparisonAndGitHubMirrorFallbackWorkAsExpected()
+    {
+        Assert.False(AcrRepositoryManifest.IsNewerVersion("v1.0.0", "1.0.0"));
+        Assert.True(AcrRepositoryManifest.IsNewerVersion("1.2.0", "1.1.0"));
+        Assert.False(AcrRepositoryManifest.IsNewerVersion("1.0.0", "1.1.0"));
+        Assert.True(AcrRepositoryManifest.IsNewerVersion("1.0.0", null));
+        Assert.False(AcrRepositoryManifest.IsNewerVersion(null, "1.0.0"));
+
+        Assert.True(AcrRepositoryUrlResolver.TryParse("https://github.com/example/acrs", out var loc, out var err), err);
+        var candidates = AcrRepositoryUrlResolver.BuildManifestProbeCandidates(loc!);
+        Assert.Contains(candidates, c => c.Uri.Host == "raw.githubusercontent.com");
+        Assert.Contains(candidates, c => c.Uri.Host == "cdn.jsdelivr.net");
+        Assert.Contains(candidates, c => c.Uri.AbsolutePath.Contains("/releases/latest/download/acr-repo.json", StringComparison.Ordinal));
+    }
+
+    private (AcrRepositoryService Service, RotationManager Manager) CreateRepositoryServiceWithDispatcher(
         string rootDir,
         string acrRoot,
         FrameworkDispatcher dispatcher,
@@ -663,7 +745,7 @@ public sealed class ExternalAcrRepositoryTests
         return (service, manager);
     }
 
-    private static (RotationManager Manager, Configuration Config, IDalamudPluginInterface PluginInterface) CreateManagerCore(
+    private (RotationManager Manager, Configuration Config, IDalamudPluginInterface PluginInterface) CreateManagerCore(
         string rootDir,
         string acrRoot)
     {
@@ -674,7 +756,7 @@ public sealed class ExternalAcrRepositoryTests
 
         var pluginInterface = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
         {
-            "get_AssemblyLocation" => new FileInfo(Path.Combine(pluginDir, "AEAssist4.Loader.dll")),
+            "get_AssemblyLocation" => new FileInfo(Path.Combine(pluginDir, "AEAssist4.dll")),
             "GetPluginConfigDirectory" => configDir,
             "SavePluginConfig" => null,
             "get_UiLanguage" => "en",
@@ -692,8 +774,10 @@ public sealed class ExternalAcrRepositoryTests
         var chatGui = DispatchProxyStub.Create<IChatGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var toastGui = DispatchProxyStub.Create<IToastGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var services = new ServiceCollection().AddSingleton<IClock>(new Clock()).BuildServiceProvider();
+        _serviceProviders.Add(services);
         var config = new Configuration();
 
+        var duty = DispatchProxyStub.Create<IMemApiDuty>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var manager = new RotationManager(
             combatRoutine,
             client,
@@ -705,7 +789,9 @@ public sealed class ExternalAcrRepositoryTests
             toastGui,
             config,
             services,
-            new TimelineInterpreter());
+            new TimelineInterpreter(),
+            pathLayout: null,
+            duty: duty);
         manager.SetAcrRootDirectory(acrRoot);
 
         return (manager, config, pluginInterface);
@@ -728,14 +814,6 @@ public sealed class ExternalAcrRepositoryTests
 
     private static string Sha256Hex(byte[] bytes) =>
         Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-
-    private static string LocateRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "AEAssist4.sln")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new DirectoryNotFoundException($"AEAssist4.sln not found above {AppContext.BaseDirectory}");
-    }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {

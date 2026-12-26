@@ -11,10 +11,12 @@ namespace AEAssist4.Framework.Lifecycle;
 // 供 ACR 入口包（PackageAssemblyLoadContext）复用，避免复制一份 ALC 逻辑。
 [SuppressMessage("AEAssist4", "AEAS0011",
     Justification = "Assembly resolution can overlap the unload drain; HostSharedAssemblies uses ConcurrentDictionary to keep the shared set consistent.")]
+[SuppressMessage("AEAssist4", "AEAS0014",
+    Justification = "Seeds host shared FFXIVClientStructs assembly so collectible plugin ALCs reuse the same type identity.")]
 public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
 {
-    // 宿主运行时提供的跨 ALC 共享程序集前缀：须与 AEAssist4.Loader.CoreBridge.SharedAssemblyPrefixes 保持逐项一致（由单测锁定）。
-    internal static readonly string[] HostRuntimeSharedPrefixes =
+    // 宿主运行时提供的跨 ALC 共享程序集前缀（Dalamud / Lumina / FFXIVClientStructs / Serilog / TerraFX）。
+    internal static readonly System.Collections.Immutable.ImmutableArray<string> HostRuntimeSharedPrefixes =
     [
         "Dalamud",
         "Lumina",
@@ -97,6 +99,7 @@ public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
         {
             var shared = AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(assembly => !assembly.IsDynamic
+                    && !assembly.IsCollectible
                     && GetLoadContext(assembly) is not CollectiblePluginLoadContextBase
                     && string.Equals(assembly.GetName().Name, name, StringComparison.Ordinal));
             if (shared != null)
@@ -142,11 +145,15 @@ public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
     protected sealed override nint LoadUnmanagedDll(string unmanagedDllName)
     {
         var path = _resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
-        if (path == null)
+        if (path == null
+            && !string.IsNullOrWhiteSpace(unmanagedDllName)
+            && unmanagedDllName.IndexOfAny(['/', '\\']) < 0
+            && !unmanagedDllName.Contains("..", StringComparison.Ordinal))
         {
             var fileName = Path.HasExtension(unmanagedDllName) ? unmanagedDllName : unmanagedDllName + ".dll";
-            var sibling = Path.Combine(PackageDirectory, fileName);
-            if (File.Exists(sibling))
+            var rootWithSep = Path.TrimEndingDirectorySeparator(Path.GetFullPath(PackageDirectory)) + Path.DirectorySeparatorChar;
+            var sibling = Path.GetFullPath(Path.Combine(PackageDirectory, fileName));
+            if (sibling.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase) && File.Exists(sibling))
                 path = sibling;
         }
 
@@ -179,7 +186,7 @@ public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
         {
             AddHostAssembly(assemblyFactory());
         }
-        catch
+        catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or BadImageFormatException or TypeLoadException)
         {
             // 忽略共享程序集不可用的环境（如未部署 Lumina/FFXIVClientStructs 的单元测试）。
         }

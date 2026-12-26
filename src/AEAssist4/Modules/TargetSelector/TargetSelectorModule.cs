@@ -2,6 +2,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
@@ -51,7 +52,8 @@ internal sealed class TargetSelectorModule : IModule
         IDalamudPluginInterface pluginInterface,
         IEnumerable<IDutyTargetRule> dutyRules,
         IMemApiDuty? duty = null,
-        ILocalization? localization = null)
+        ILocalization? localization = null,
+        BuiltInDutyTargetRuleCatalog? builtInCatalog = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -66,7 +68,7 @@ internal sealed class TargetSelectorModule : IModule
         _guardrailsCard = new Card { Id = "target-selector-guardrails", ContentsAction = DrawGuardrailsCard };
         _drawPriorityOptions = DrawPriorityOptions;
 
-        var ordered = OrderDutyRules(dutyRules);
+        var ordered = OrderDutyRules(TargetSelectorService.MergeDutyRules(dutyRules, builtInCatalog?.Rules));
         _dutyRules = new DutyRuleCardEntry[ordered.Count];
         for (var i = 0; i < ordered.Count; i++)
         {
@@ -78,6 +80,11 @@ internal sealed class TargetSelectorModule : IModule
 
     public ModuleInfo Info { get; } = new("targetselector", "module.target_selector", ModuleOrder.TargetSelector); // 目标选择器
 
+    private int _activeTab;
+
+    /// <summary>切换至指定页签。</summary>
+    public void SelectTab(int tab) => _activeTab = Math.Clamp(tab, 0, 2);
+
     public void DrawContent()
     {
         _changed = false;
@@ -86,21 +93,18 @@ internal sealed class TargetSelectorModule : IModule
         _hasActiveDutyRule = HasActiveDutyRule(_currentTerritoryId);
         EnsureCachedStrings();
 
-        UiSectionHeader.Draw(App.Loc("module.target_selector")); // 目标选择器
-        using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
-            UiText.Wrapped(App.Loc("target_selector.subtitle")); // 自动管理当前目标，按场景策略与副本特殊机制规则选敌。
-        UiLayout.Spacer();
+        PageScaffold.DrawHeader(App.Loc("module.target_selector"), App.Loc("target_selector.subtitle")); // 目标选择器 / 自动管理当前目标，按场景策略与副本特殊机制规则选敌。
 
         _tabLabels[0] = App.Loc("target_selector.tab_settings");   // 常规配置
         _tabLabels[1] = App.Loc("target_selector.tab_duty_rules"); // 副本特殊规则
         _tabLabels[2] = App.Loc("target_selector.tab_scenes");     // 场景规则
 
-        var activeTab = SegmentedTabs.Draw("##target-selector-tabs", _tabLabels);
+        SegmentedTabs.Draw("##target-selector-tabs", _tabLabels, ref _activeTab);
         // 切页签时内容淡入并滑到位。
-        using var page = UiLayout.PageEnter("##target-selector-page", activeTab);
+        using var page = UiLayout.PageEnter("##target-selector-page", _activeTab);
         UiLayout.Spacer();
 
-        switch (activeTab)
+        switch (_activeTab)
         {
             case 0:
                 DrawSettingsTab();
@@ -157,7 +161,7 @@ internal sealed class TargetSelectorModule : IModule
         UiLayout.Divider();
 
         var enabled = settings.Enabled;
-        if (ConfigCheckbox.Draw(App.Loc("target_selector.enabled"), ref enabled)) // 自动选择敌人
+        if (ConfigCheckbox.Draw(SettingSearch.Label("target_selector.enabled"), ref enabled)) // 自动选择敌人
         {
             settings.Enabled = enabled;
             _changed = true;
@@ -183,7 +187,7 @@ internal sealed class TargetSelectorModule : IModule
                 UiText.Label(App.Loc("target_selector.section_filters")); // 目标筛选
 
             var prioritizeAttackMarkers = settings.PrioritizeAttackMarkers;
-            if (ConfigCheckbox.Draw(App.Loc("target_selector.prioritize_attack_markers"), ref prioritizeAttackMarkers)) // 优先选中攻击标记目标
+            if (ConfigCheckbox.Draw(SettingSearch.Label("target_selector.prioritize_attack_markers"), ref prioritizeAttackMarkers)) // 优先选中攻击标记目标
             {
                 settings.PrioritizeAttackMarkers = prioritizeAttackMarkers;
                 _changed = true;
@@ -191,7 +195,7 @@ internal sealed class TargetSelectorModule : IModule
             UiTooltip.ForLast(App.Loc("target_selector.prioritize_attack_markers_hint")); // 优先选中攻击标记目标说明
 
             var excludeIgnoreMarkers = settings.ExcludeIgnoreMarkedTargets;
-            if (ConfigCheckbox.Draw(App.Loc("target_selector.exclude_ignore_markers"), ref excludeIgnoreMarkers)) // 排除带禁止标记的目标
+            if (ConfigCheckbox.Draw(SettingSearch.Label("target_selector.exclude_ignore_markers"), ref excludeIgnoreMarkers)) // 排除带禁止标记的目标
             {
                 settings.ExcludeIgnoreMarkedTargets = excludeIgnoreMarkers;
                 _changed = true;
@@ -199,12 +203,20 @@ internal sealed class TargetSelectorModule : IModule
             UiTooltip.ForLast(App.Loc("target_selector.exclude_ignore_markers_hint")); // 排除带禁止标记的目标说明
 
             var excludeTrainingDummies = settings.ExcludeTrainingDummies;
-            if (ConfigCheckbox.Draw(App.Loc("target_selector.exclude_training_dummies"), ref excludeTrainingDummies)) // 排除训练假人
+            if (ConfigCheckbox.Draw(SettingSearch.Label("target_selector.exclude_training_dummies"), ref excludeTrainingDummies)) // 排除训练假人
             {
                 settings.ExcludeTrainingDummies = excludeTrainingDummies;
                 _changed = true;
             }
             UiTooltip.ForLast(App.Loc("target_selector.exclude_training_dummies_hint")); // 排除训练假人说明
+
+            var allowUnengaged = settings.AllowUnengagedInDeepDungeon;
+            if (ConfigCheckbox.Draw(SettingSearch.Label("target_selector.deep_dungeon_unengaged"), ref allowUnengaged)) // 深层迷宫允许选择未进战敌人
+            {
+                settings.AllowUnengagedInDeepDungeon = allowUnengaged;
+                _changed = true;
+            }
+            UiTooltip.ForLast(App.Loc("target_selector.deep_dungeon_unengaged_hint")); // 已进战敌人优先及主动开怪提示
 
             UiLayout.Spacer();
             UiLayout.Divider();
@@ -214,7 +226,7 @@ internal sealed class TargetSelectorModule : IModule
                 UiText.Label(App.Loc("target_selector.section_behavior")); // 切换与保护
 
             var keepCurrentTarget = settings.KeepCurrentTarget;
-            if (ConfigCheckbox.Draw(App.Loc("target_selector.keep_current_target"), ref keepCurrentTarget)) // 当前有目标时不切换
+            if (ConfigCheckbox.Draw(SettingSearch.Label("target_selector.keep_current_target"), ref keepCurrentTarget)) // 当前有目标时不切换
             {
                 settings.KeepCurrentTarget = keepCurrentTarget;
                 _changed = true;
@@ -222,7 +234,7 @@ internal sealed class TargetSelectorModule : IModule
             UiTooltip.ForLast(App.Loc("target_selector.keep_current_target_hint")); // 当前有目标时不切换说明
 
             var disableOnDeath = settings.DisableOnDeath;
-            if (ConfigCheckbox.Draw(App.Loc("target_selector.disable_on_death"), ref disableOnDeath)) // 死亡时自动关闭
+            if (ConfigCheckbox.Draw(SettingSearch.Label("target_selector.disable_on_death"), ref disableOnDeath)) // 死亡时自动关闭
             {
                 settings.DisableOnDeath = disableOnDeath;
                 _changed = true;
@@ -244,7 +256,7 @@ internal sealed class TargetSelectorModule : IModule
         using (UiLayout.Disabled(!settings.Enabled))
         using (UiLayout.WithItemWidth(PriorityComboWidth))
         {
-            UiSelect.Combo(App.Loc("target_selector.priority"), Label(settings.Priority), _drawPriorityOptions); // 固定选敌优先级
+            UiSelect.Combo(SettingSearch.Label("target_selector.priority"), Label(settings.Priority), _drawPriorityOptions); // 固定选敌优先级
             UiTooltip.ForLast(App.Loc("target_selector.priority_hint")); // 仅用于普通副本排序说明
         }
     }

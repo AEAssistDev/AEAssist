@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
@@ -51,7 +52,7 @@ public sealed class ConfigurationHardeningTests
             return null;
         });
 
-        var host = new MockDalamudHost(new SimulatedCombatWorld());
+        using var host = new MockDalamudHost(new SimulatedCombatWorld());
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
@@ -93,7 +94,7 @@ public sealed class ConfigurationHardeningTests
             _ => DispatchProxyStub.Default(method.ReturnType),
         });
 
-        var host = new MockDalamudHost(new SimulatedCombatWorld());
+        using var host = new MockDalamudHost(new SimulatedCombatWorld());
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
@@ -105,6 +106,9 @@ public sealed class ConfigurationHardeningTests
         Assert.Same(raw, loaded);
         Assert.NotNull(loaded.CombatRoutine);
         Assert.NotNull(loaded.CombatRoutine.SelectedRotationKey);
+        Assert.NotNull(loaded.CombatRoutine.SelectedRotationKeysByJob);
+        Assert.NotNull(loaded.CombatRoutine.PreferredNormalRotations);
+        Assert.NotNull(loaded.CombatRoutine.PreferredHighEndRotations);
         Assert.NotNull(loaded.CombatRoutine.LastReloadFolder);
         Assert.NotNull(loaded.CombatRoutine.PotionChoices);
         Assert.NotNull(loaded.CombatRoutine.ExternalAcrSources);
@@ -116,6 +120,29 @@ public sealed class ConfigurationHardeningTests
         Assert.NotNull(loaded.DebugRpc);
         Assert.NotNull(loaded.Probe);
         Assert.NotNull(loaded.WaymarkPeerDiscovery);
+    }
+
+    [Fact]
+    public void RotationPreferencesSurviveConfigRoundTripAndPreserveLegacySelection()
+    {
+        using var directory = new TemporaryDirectory();
+        var config = new Configuration();
+        config.CombatRoutine.SelectedRotationKey = "legacy::default";
+        config.CombatRoutine.SelectedRotationKeysByJob = null!;
+        config.Normalize();
+        Assert.Equal("legacy::default", config.CombatRoutine.GetPreferredRotationKey(JobId.Machinist));
+        Assert.Empty(config.CombatRoutine.SelectedRotationKeysByJob);
+
+        config.CombatRoutine.SelectedRotationKeysByJob[JobId.Machinist] = "custom::mch";
+        config.CombatRoutine.SelectedRotationKeysByJob[JobId.Reaper] = "official::rpr";
+        config.Save(new MockPluginInterface(null!, directory.Path));
+
+        var restored = Assert.IsType<Configuration>(new MockPluginInterface(null!, directory.Path).GetPluginConfig());
+        var settings = restored.Normalize().CombatRoutine;
+        Assert.Equal("custom::mch", settings.GetPreferredRotationKey(JobId.Machinist));
+        Assert.Equal("official::rpr", settings.GetPreferredRotationKey(JobId.Reaper));
+        Assert.Equal("legacy::default", settings.GetPreferredRotationKey(JobId.Bard));
+        Assert.DoesNotContain(JobId.Bard, settings.SelectedRotationKeysByJob.Keys);
     }
 
     [Fact]
@@ -138,12 +165,49 @@ public sealed class ConfigurationHardeningTests
     {
         using var logDir = new TemporaryDirectory();
         CoreLogger.Initialize(logDir.Path);
-        CoreLogger.Error("async-error-sink-check");
-        CoreLogger.Shutdown();
+        try
+        {
+            CoreLogger.Error("async-error-sink-check");
+        }
+        finally
+        {
+            CoreLogger.ResetMinimumLevel();
+            CoreLogger.Shutdown();
+        }
 
         var errorFiles = Directory.GetFiles(logDir.Path, "Error-*.log");
         Assert.NotEmpty(errorFiles);
         var content = File.ReadAllText(errorFiles[0]);
         Assert.Contains("async-error-sink-check", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LaunchPackRecentLogsIsolatesShellMetacharactersWithManagedZipAndExplorerArgumentList()
+    {
+        using var root = new TemporaryDirectory();
+        var evilDir = Path.Combine(root.Path, "logs&echo_pwned");
+        var combatsDir = Path.Combine(evilDir, "combats");
+        Directory.CreateDirectory(combatsDir);
+        File.WriteAllText(Path.Combine(combatsDir, "fight-01.jsonl"), "{\"ok\":true}\n");
+
+        System.Diagnostics.ProcessStartInfo? captured = null;
+        var launcher = new AEAssist4.Framework.Log.CombatLogToolsLauncher(psi =>
+        {
+            captured = psi;
+            return new System.Diagnostics.Process();
+        });
+
+        var result = launcher.LaunchPackRecentLogs(evilDir, null, null, count: 5);
+        Assert.True(result.Ok, result.Error);
+        Assert.NotNull(captured);
+        Assert.Equal("explorer.exe", captured.FileName);
+        Assert.False(captured.UseShellExecute);
+        Assert.Equal(string.Empty, captured.Arguments);
+        Assert.Equal(2, captured.ArgumentList.Count);
+        Assert.Equal("/select,", captured.ArgumentList[0]);
+        Assert.True(File.Exists(captured.ArgumentList[1]));
+
+        var newlineResult = launcher.LaunchPackRecentLogs(evilDir + "\nwhoami", null, null, count: 5);
+        Assert.False(newlineResult.Ok);
     }
 }

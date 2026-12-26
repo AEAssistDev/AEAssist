@@ -147,11 +147,13 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         out string? matchedRuleId)
     {
         var targetKey = aimedAt?.ObjectId ?? frame.CurrentTarget.ObjectId ?? 0UL;
-        var saveBurst = SettingQuery.ReadBoolOrDefault(context, RedMageSettings.DungeonSaveBurst, true);
+        var saveBurst = !frame.DungeonSaveBurstDisabled;
+        var holdComboOutOfRange = SettingQuery.ReadBoolOrDefault(context, RedMageSettings.HoldComboOutOfRange, false);
         var extraFlags = (aimedAt.HasValue ? 1UL : 0UL)
             | (saveBurst ? 2UL : 0UL)
-            | ((ulong)(uint)((circleHits ?? -1) + 1) << 2)
-            | ((ulong)(uint)((coneHits ?? -1) + 1) << 18);
+            | (((ulong)(uint)((circleHits ?? -1) + 1) & 0xFFFFUL) << 2)
+            | (((ulong)(uint)((coneHits ?? -1) + 1) & 0xFFFFUL) << 18)
+            | (holdComboOutOfRange ? 1UL << 34 : 0UL);
         var state = new ForecastEvalState(this, context, aimedAt, circleHits, coneHits);
         return _gcdForecastMemo.GetOrEvaluate(
             frame,
@@ -304,6 +306,32 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     internal long GetRaidBuffRemainingMs(ICombatFrame frame, ulong targetObjectId) =>
         FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId, excludePlayerSource: true);
 
+    internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context)
+    {
+        if (frame.Encounter.InCombat != true)
+        {
+            context.ClearMobilityLease();
+            return;
+        }
+
+        var hasTarget = TargetQuery.TryAttackTarget(frame, out var targetEntity, out _);
+        EntitySnapshot? target = hasTarget ? targetEntity : null;
+        var trackerSnap = _tracker.Snapshot;
+        var timelineNowMs = TimelineNowMs(frame, in trackerSnap);
+        var inOwnBurst = Remaining(frame, EmboldenSelfStatus) > 0;
+        var cadence = trackerSnap.BurstCadence;
+        var burst = ReadBurstWindow(frame, target, timelineNowMs, in cadence, inOwnBurst, EmboldenCooldown(frame));
+        // 通配赤魔法师全部带威力位移（短兵相接 7506u / 移转 7515u），允许返场/避险/后撤。
+        AcrMobilityLeasePublisher.PublishDamagingGapCloserPolicy(
+            frame,
+            context,
+            in burst,
+            actionId: 0u,
+            minChargesToReserveOutsideBurst: 1,
+            allowEarlyWhenCappedOrOutOfMelee: true,
+            allowedUsage: MobilityUsageFlags.ReEngage | MobilityUsageFlags.Evade | MobilityUsageFlags.Backstep);
+    }
+
     internal BurstWindowSnapshot ReadBurstWindow(
         ICombatFrame frame,
         EntitySnapshot? target,
@@ -364,11 +392,11 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal static bool ShortCooldownSoon(ICombatFrame frame, long horizon) =>
         (FrameQuery.Action(frame, Fleche.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var f } && f <= horizon)
-        || (!frame.AoeDisabled && FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var c } && c <= horizon);
+        || (FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var c } && c <= horizon);
 
     internal static bool ShortCooldownSoonOrReady(ICombatFrame frame, long horizon) =>
         (FrameQuery.Action(frame, Fleche.Key) is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var f } && f <= horizon)
-        || (!frame.AoeDisabled && FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var c } && c <= horizon);
+        || (FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var c } && c <= horizon);
 
     internal static long ThirdBladeWeaveLeadMs(ICombatFrame frame)
     {
@@ -495,7 +523,20 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         var urgentSwordplay = swordplay > 0 && swordplayLeft <= 8_000;
+        var canIdleMoveAccel = ctx.Moving
+            && ctx.CannotHardcast
+            && !ctx.FightEnding
+            && !ctx.DowntimeImminent
+            && !ctx.HoldDungeonBurst
+            && !ctx.InCombo
+            && ctx.GrandImpactLeftMs == 0
+            && ctx.Level >= AccelerationLevel
+            && ctx.ReadySelf(Acceleration)
+            && ctx.Frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false, OgcdQueueOpen: true };
+
         var moveBreakHold = holdForEmbolden
+            && ctx.EvalMode != GcdEvalMode.ForecastLosslessInstant
+            && !canIdleMoveAccel
             && tune.MoveInstantMode >= 0.5
             && ctx.CannotHardcast
             && !ctx.Dualcast
@@ -511,6 +552,62 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && !(ctx.HoldDungeonBurst && swordplay == 0)
             && (!ctx.Dualcast || urgentSwordplay || fightEnding)
             && (!holdForEmbolden || moveBreakHold || (!doubleWindow && ctx.InBurst) || swordplay > 0 || fightEnding || downtimeImminent);
+    }
+
+    /// <summary>
+    /// 按当前连击步与魔元化远程段推导魔法剑/魔划圆斩连击的下一招、所需射程与魔元消耗；
+    /// 下一步不存在或等级不足时返回 false。
+    /// </summary>
+    internal static bool TryPendingMeleeComboStep(
+        in RedMageContext ctx,
+        out ActionCatalogEntry next,
+        out float range,
+        out byte manaCost)
+    {
+        var manaficationRange = ctx.ManaficationRange;
+        var bladeRange = manaficationRange ? SpellRange : MeleeRange;
+        var second = manaficationRange ? RangedZwerchhau : EnchantedZwerchhau;
+        var third = manaficationRange ? RangedRedoublement : EnchantedRedoublement;
+        var combo = ctx.Combo;
+
+        if (combo == EnchantedMoulinetDeux.CanonicalId)
+        {
+            next = EnchantedMoulinetTrois;
+            range = MoulinetRange;
+            manaCost = MoulinetTroisManaCost;
+            return true;
+        }
+
+        if (combo == EnchantedMoulinet.CanonicalId)
+        {
+            next = EnchantedMoulinetDeux;
+            range = MoulinetRange;
+            manaCost = MoulinetDeuxManaCost;
+            return true;
+        }
+
+        if ((combo == EnchantedZwerchhau.CanonicalId || combo == Zwerchhau.CanonicalId)
+            && ctx.Level >= RedoublementLevel)
+        {
+            next = third;
+            range = bladeRange;
+            manaCost = RedoublementManaCost;
+            return true;
+        }
+
+        if ((combo == EnchantedRiposte.CanonicalId || combo == Riposte.CanonicalId)
+            && ctx.Level >= ZwerchhauLevel)
+        {
+            next = second;
+            range = bladeRange;
+            manaCost = ZwerchhauManaCost;
+            return true;
+        }
+
+        next = default;
+        range = 0;
+        manaCost = 0;
+        return false;
     }
 
     internal static int CircleHits(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>
@@ -661,14 +758,10 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, status) ?? 0;
 
     internal static int Stacks(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source, Stacks: { } stacks }
-        && source == frame.Player.ObjectId
-            ? stacks
-            : 0;
+        StatusQuery.OwnedStacks(frame, frame.Player.ObjectId, status);
 
     internal static bool HasStatus(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, status);
 
     internal static long EmboldenCooldown(ICombatFrame frame) =>
         FrameQuery.Action(frame, Embolden.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }

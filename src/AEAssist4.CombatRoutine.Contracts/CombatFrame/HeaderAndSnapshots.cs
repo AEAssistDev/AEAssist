@@ -25,6 +25,43 @@ public enum CombatEntityCategory : byte
     Friendly
 }
 
+/// <summary>实体对象类别（对应客户端原生对象种类）。</summary>
+public enum EntityObjectKind : byte
+{
+    /// <summary>未知或未指定。</summary>
+    Unknown = 0,
+    /// <summary>玩家角色。</summary>
+    Player = 1,
+    /// <summary>战斗 NPC。</summary>
+    BattleNpc = 2,
+    /// <summary>事件 NPC。</summary>
+    EventNpc = 3,
+    /// <summary>宝箱。</summary>
+    Treasure = 4,
+    /// <summary>以太之光。</summary>
+    Aetheryte = 5,
+    /// <summary>采集点。</summary>
+    GatheringPoint = 6,
+    /// <summary>场内事件物体（如绝巴哈拘束器等）。</summary>
+    EventObj = 7,
+    /// <summary>坐骑。</summary>
+    MountType = 8,
+    /// <summary>宠物。</summary>
+    Companion = 9,
+    /// <summary>雇员。</summary>
+    Retainer = 10,
+    /// <summary>区域物体。</summary>
+    Area = 11,
+    /// <summary>房屋物体。</summary>
+    Housing = 12,
+    /// <summary>过场物体。</summary>
+    Cutscene = 13,
+    /// <summary>幻卡桌。</summary>
+    CardStand = 14,
+    /// <summary>时尚配饰。</summary>
+    Ornament = 15
+}
+
 /// <summary>
 /// 本地玩家采样快照（可空字段表示来源未提供）；新增字段使用具名 <c>init</c> 属性而不修改主构造签名。
 /// </summary>
@@ -62,14 +99,18 @@ public readonly record struct PlayerSnapshot(
     // 当前选中目标的 ObjectId。
     ulong? CurrentTargetObjectId = null)
 {
-    /// <summary>职业职能（ClassJob.Role）；null 表示未知。</summary>
+    /// <summary>职业职能（按职业消歧后的 1 坦克 / 2 近战 / 3 远程物理 / 4 治疗 / 5 法系）；null 表示未知。</summary>
     public JobRole? Role { get; init; }
     /// <summary>碰撞箱半径（雅尔姆）。</summary>
     public float? HitboxRadiusYalms { get; init; }
+    /// <summary>玩家实时位移速度向量（雅尔姆/秒，由相邻帧坐标差计算）；null 表示来源未提供或本帧无法可靠估计。</summary>
+    public Vector3? VelocityYalmsPerSecond { get; init; }
     /// <summary>当前连击状态；null 表示不可读，空快照表示无连击。</summary>
     public ComboSnapshot? Combo { get; init; }
     /// <summary>宿主解析的本地玩家队内位置标记（MT/ST/H1/H2/D1/D2/D3/D4，未指定时为 <see cref="PartyPosition.None"/>）。</summary>
     public PartyPosition PartyPosition { get; init; }
+    /// <summary>护盾百分比（0–100，0 表示无护盾）；来源未提供时为 null。</summary>
+    public uint? ShieldPercent { get; init; }
 }
 
 /// <summary>当前有效连击的前一段动作 id 与剩余毫秒；没有连击时两个值均为 0。</summary>
@@ -103,7 +144,7 @@ public readonly record struct PartyMemberSnapshot(
     // 是否死亡。
     bool? IsDead)
 {
-    /// <summary>职业职能（ClassJob.Role）；null 表示未知。</summary>
+    /// <summary>职业职能（按职业消歧后的 1 坦克 / 2 近战 / 3 远程物理 / 4 治疗 / 5 法系）；null 表示未知。</summary>
     public JobRole? Role { get; init; }
     /// <summary>位置（雅尔姆）。</summary>
     public Vector3? PositionYalms { get; init; }
@@ -119,6 +160,12 @@ public readonly record struct PartyMemberSnapshot(
     public long? CastRemainingMs { get; init; }
     /// <summary>是否可被选为目标。</summary>
     public bool? IsTargetable { get; init; }
+    /// <summary>护盾百分比（0–100，0 表示无护盾）；来源未提供时为 null。</summary>
+    public uint? ShieldPercent { get; init; }
+    /// <summary>是否为经战斗伙伴栏（<c>IBuddyList</c>）融入小队的亲信战友/剧情辅助 NPC。</summary>
+    public bool IsNpcBuddy { get; init; }
+    /// <summary>宿主解析的该成员队内位置标记（MT/ST/H1/H2/D1/D2/D3/D4，未解析时为 <see cref="PartyPosition.None"/>）。</summary>
+    public PartyPosition ResolvedPartyPosition { get; init; }
 }
 
 /// <summary>实体（敌对/友好/任意可交互单位）在采样时刻的快照。</summary>
@@ -174,7 +221,7 @@ public readonly record struct EntitySnapshot(
     public uint? BattleNpcNameId { get; init; }
     /// <summary>客户端团队成员标志（小队身份以小队快照为准）。</summary>
     public bool IsAllianceMember { get; init; }
-    /// <summary>玩家角色的职能。</summary>
+    /// <summary>玩家角色的职能（按职业消歧后的 1 坦克 / 2 近战 / 3 远程物理 / 4 治疗 / 5 法系）；非玩家或未知时为 null。</summary>
     public JobRole? Role { get; init; }
     /// <summary>当前读条能否被打断；未读条或未采样时为 null。</summary>
     public bool? IsCastInterruptible { get; init; }
@@ -192,6 +239,26 @@ public readonly record struct EntitySnapshot(
     public bool HasIgnoreMarker { get; init; }
     /// <summary>是否为无身位全向单位（BNpcBase.IsOmnidirectional）；非战斗 NPC 或未采样时为 null。</summary>
     public bool? IsOmnidirectional { get; init; }
+    /// <summary>当前读条的目标地面坐标（雅尔姆，源自原生 <c>CastInfo.TargetLocation</c>）；未读条或不可用时为 null。</summary>
+    public Vector3? CastLocation { get; init; }
+    /// <summary>当前读条锁定的面向弧度（源自原生 <c>CastInfo.Rotation</c>）；未读条或不可用时为 null。</summary>
+    public float? CastRotation { get; init; }
+    /// <summary>实体对象类别；未采样时为 null。</summary>
+    public EntityObjectKind? ObjectKind { get; init; }
+    /// <summary>归属者实体 ObjectId（如召唤物/场地附属物体的拥有者）；无拥有者或未采样时为 null。</summary>
+    public ulong? OwnerObjectId { get; init; }
+    /// <summary>原生事件物体状态字节（<c>GameObject.EventState</c>）；未采样或不可读时为 null。</summary>
+    public byte? EventState { get; init; }
+    /// <summary>原生角色模型姿态状态（<c>Character.Timeline.ModelState</c>）；非角色、未采样或不可读时为 null。</summary>
+    public byte? ModelState { get; init; }
+    /// <summary>原生角色动画状态 1（<c>Character.Timeline.AnimationState[0]</c>）；非角色、未采样或不可读时为 null。</summary>
+    public byte? AnimState1 { get; init; }
+    /// <summary>原生角色动画状态 2（<c>Character.Timeline.AnimationState[1]</c>）；非角色、未采样或不可读时为 null。</summary>
+    public byte? AnimState2 { get; init; }
+    /// <summary>原生渲染可见性标志位（<c>GameObject.RenderFlags</c>）；未采样或不可读时为 null。</summary>
+    public int? RenderFlags { get; init; }
+    /// <summary>当前读条总时长毫秒（源自原生 <c>CastInfo.TotalCastTime</c>）；未读条或不可用时为 null。</summary>
+    public long? CastTotalMs { get; init; }
 }
 
 /// <summary>单个状态（Buff/Debuff）快照。</summary>
@@ -209,4 +276,6 @@ public readonly record struct StatusSnapshot(
 {
     /// <summary>是否可被驱散（游戏 Status 表的 CanDispel）；不可读时为 null。</summary>
     public bool? CanDispel { get; init; }
+    /// <summary>原生 16 位状态附加参数（<c>Status.Param</c>，用于定向招架、强制移动方向、Debuff 变体等）；未提供时为 null。</summary>
+    public ushort? ExtraParam { get; init; }
 }

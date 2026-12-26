@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Monk.MonkJobFacts;
 
@@ -6,6 +7,12 @@ namespace AEAssist4.Jobs.Monk;
 /// <summary>离线模拟中的国服武僧动作表、自定义量谱、红莲/金兰增伤与疾风迅雷复唱。</summary>
 public sealed class MonkJobWorld : IJobWorld
 {
+    private static readonly FrozenDictionary<string, uint> ActionIdsByKey = MonkActions.Catalog.Entries
+        .ToFrozenDictionary(
+            entry => entry.Key.Value,
+            entry => entry.Kind == ActionKind.Potion ? 0u : entry.CanonicalId,
+            StringComparer.OrdinalIgnoreCase);
+
     internal static readonly IReadOnlyList<SimulatedDamageModifier> Damage =
     [
         new(RiddleOfFireStatus, SimulatedDamageSide.Player, RiddleOfFireDamageMultiplier),
@@ -35,11 +42,9 @@ public sealed class MonkJobWorld : IJobWorld
 
     public bool TryGetActionId(string catalogKey, out uint? actionId)
     {
-        foreach (var entry in MonkActions.Catalog.Entries)
+        if (ActionIdsByKey.TryGetValue(catalogKey, out var id))
         {
-            if (!string.Equals(entry.Key.Value, catalogKey, StringComparison.Ordinal))
-                continue;
-            actionId = entry.Kind == ActionKind.Potion ? null : entry.CanonicalId;
+            actionId = id == 0 ? null : id;
             return true;
         }
 

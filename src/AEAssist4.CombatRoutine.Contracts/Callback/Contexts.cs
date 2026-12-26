@@ -29,13 +29,14 @@ public interface ICallbackContext
     /// </summary>
     void SetFact(string name, SettingValue value) { }
     /// <summary>若当前上下文已挂载命名值面则写入命名事实并返回 <c>true</c>；未挂载（如最小单测上下文）时静默返回 <c>false</c>。</summary>
-    bool TrySetFact(string name, SettingValue value)
-    {
-        SetFact(name, value);
-        return true;
-    }
+    bool TrySetFact(string name, SettingValue value) => false;
     /// <summary>读当前的命名值：本 rotation 声明的事实，或时间轴变量。没有时返回 false。</summary>
     bool TryGetValue(string name, out SettingValue value) { value = default; return false; }
+
+    /// <summary>向宿主位移租约通道发布或刷新当前 ACR 的位移租约（未挂载时为空操作）。</summary>
+    void PublishMobilityLease(in MobilityLease lease) { }
+    /// <summary>清除当前 ACR 发布的位移租约（未挂载时为空操作）。</summary>
+    void ClearMobilityLease() { }
 }
 
 /// <summary>仅在 resolver 当前调用内有效的上下文。</summary>
@@ -106,9 +107,10 @@ public sealed class PlanContext : CallbackContext, IPlanContext
         PlanPreviousOutcome previousOutcome,
         int retryCount,
         IReadOnlyDictionary<string, SettingValue>? values,
-        INamedValueSink? named)
+        INamedValueSink? named,
+        IMobilityLeaseSink? mobilityLeaseSink = null)
     {
-        if (!TryRentBase(epoch, invocation, values, named))
+        if (!TryRentBase(epoch, invocation, values, named, mobilityLeaseSink))
             return false;
         ActivationId = activationId;
         StepKey = stepKey;
@@ -162,9 +164,10 @@ public sealed class NamedCommandContext : CallbackContext, INamedCommandContext
         InvocationIdentity invocation,
         IReadOnlyDictionary<string, SettingValue>? values,
         INamedValueSink? named,
-        IReadOnlyDictionary<string, TimelineValue>? arguments)
+        IReadOnlyDictionary<string, TimelineValue>? arguments,
+        IMobilityLeaseSink? mobilityLeaseSink = null)
     {
-        if (!TryRentBase(epoch, invocation, values, named))
+        if (!TryRentBase(epoch, invocation, values, named, mobilityLeaseSink))
             return false;
         Arguments = arguments ?? EmptyArguments;
         return true;
@@ -197,14 +200,15 @@ public abstract class CallbackContext : ICallbackContext
 {
     private IReadOnlyDictionary<string, SettingValue>? _values;
     private INamedValueSink? _named;
+    private IMobilityLeaseSink? _mobilityLeaseSink;
     private bool _inUse;
 
     internal CallbackContext() { }
-    internal CallbackContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values, INamedValueSink? named = null) { ExecutionEpoch = epoch; Invocation = invocation; _values = values; _named = named; }
+    internal CallbackContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values, INamedValueSink? named = null, IMobilityLeaseSink? mobilityLeaseSink = null) { ExecutionEpoch = epoch; Invocation = invocation; _values = values; _named = named; _mobilityLeaseSink = mobilityLeaseSink; }
     public long ExecutionEpoch { get; private set; }
     public InvocationIdentity Invocation { get; private set; }
 
-    internal bool TryRentBase(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values, INamedValueSink? named)
+    internal bool TryRentBase(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values, INamedValueSink? named, IMobilityLeaseSink? mobilityLeaseSink = null)
     {
         if (_inUse)
             return false;
@@ -213,6 +217,7 @@ public abstract class CallbackContext : ICallbackContext
         Invocation = invocation;
         _values = values;
         _named = named;
+        _mobilityLeaseSink = mobilityLeaseSink;
         return true;
     }
 
@@ -222,8 +227,17 @@ public abstract class CallbackContext : ICallbackContext
         Invocation = default;
         _values = null;
         _named = null;
+        _mobilityLeaseSink = null;
         _inUse = false;
     }
+
+    /// <summary>向宿主位移租约通道发布或刷新当前 ACR 的位移租约（未挂载时为空操作）。</summary>
+    public void PublishMobilityLease(in MobilityLease lease) => _mobilityLeaseSink?.PublishMobilityLease(in lease);
+
+    /// <summary>清除当前 ACR 发布的位移租约（未挂载时为空操作）。</summary>
+    public void ClearMobilityLease() => _mobilityLeaseSink?.ClearMobilityLease();
+
+    internal void SetMobilityLeaseSink(IMobilityLeaseSink? mobilityLeaseSink) => _mobilityLeaseSink = mobilityLeaseSink;
 
     public bool TryGetSetting(string key, out SettingValue value)
     {
@@ -271,7 +285,8 @@ public delegate void LifecycleUpdateCallback(ICombatFrame frame, ILifecycleConte
 public delegate void ExecutionEventCallback(ExecutionEvent executionEvent, ICombatFrame frame, IExecutionEventContext context);
 
 /// <summary>
-/// ACR 自定义 tab 的只读文案解析上下文；仅提供按文本 ID 解析本地化文案的重载，不暴露宿主服务、帧或提交入口。
+/// ACR 自定义 tab 的绘制上下文；提供按文本 ID 解析本地化文案的能力，以及受控的宿主全局战斗开关与副本模式双向同步门面，
+/// 不暴露宿主服务、战斗帧或动作提交入口。
 /// </summary>
 public interface ICustomUiTabContext
 {
@@ -279,6 +294,8 @@ public interface ICustomUiTabContext
     string Resolve(string textId);
     /// <summary>带参数的文案：占位符写在词条值里（如 "歌曲：{0}"），按传入顺序代入。其余语义与单参重载一致。</summary>
     string Resolve(string textId, params object?[] args);
+    /// <summary>宿主全局战斗开关与副本模式的受控双向同步门面；宿主未接入或最小测试上下文返回不可用实现。</summary>
+    IHostCombatControls HostControls => UnavailableHostCombatControls.Instance;
 }
 
 /// <summary>ACR 自定义 ImGui tab。宿主在 rotation UI 窗口中渲染 Standard 页面之后，为每个声明的 tab 渲染独立页。Draw 中直接调用 ImGuiNET。</summary>

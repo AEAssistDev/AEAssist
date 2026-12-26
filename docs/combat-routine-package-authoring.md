@@ -23,12 +23,13 @@
 ### 自动 AoE 减伤与死刑减伤
 
 - **团伤减伤**：`rotation.Mitigation((frame, context, request) => action)`。开启宿主「自动减伤」后，框架按在线 `AoeActions.json`、已加载时间轴 `Events`（`Raidwide`/`MultiHit`/`Bleed`/`Stack`/`Spread`）识别副本敌方读条（3 秒前置窗），并按在线资源识别普通分摊、连续分摊（`MitigationRequest.MarkerKind == MultiHitStack`）与分散特效或 BossModReborn 预测。仅观察到特效时 `CasterObjectId` 与动作 ID 为 0，框架按观察时刻加 3 秒估算 `ImpactAtMs`。
+  - 宿主会在 `MitigationRequest.Forecast` 上附带本地玩家的存活预测（`PredictedDamage` / `EffectiveHp` / `Lethal`，致死判定含 5% 伤害浮动余量）。基线来自同动作历史实际受伤（按观测时减伤还原），再按当前覆盖命中时刻的玩家减伤、施法者伤害下降与护盾折算；没有同动作样本或非本地目标时为 `null`。循环可用它在常规减伤之外决定是否补个人盾或无敌。
   - 回调返回 `new MitigationAction(key, ActionTarget.Self)` 或（`CasterObjectId` 有效时）`ActionTarget.ForObjectId(request.CasterObjectId)`；`key` 必须是当前目录已声明的 oGCD。不适用时返回 `null`。同一读条或同批标记成功提交后去重。
   - 需要连续施放时，将前置动作的 `IsPreparation` 设为 `true`，并在包上显式声明 `ContractVersion` 为 2 或更高版本。宿主等待该动作确认，随后可针对仍在有效窗口内的同一机制重新调用回调，例如先上个人盾再转团盾，或坦克先开长减再补短减。后续动作走常规插槽检查，成功提交后去重。
-- **死刑减伤**：坦克循环通过 `rotation.TankBusterMitigation(callback, includePartyTargets: false)` 在 4.5 秒前置窗内接收宿主匹配的 `TankDeathSentence.json` 读条、已加载时间轴 `TankBuster` 事件、周围 Boss 对坦克的非可打断单体读条兜底、`TankBusterVfx.json` 特效或 BossModReborn 预测，确认目标位于 `MitigationRequest.TargetObjectId`（命中时间轴事件时附带 `DamageType`、`Severity` 与 `IsMultiHit`）。`includePartyTargets: true` 时在自身死刑与团伤之后额外处理指向队友的死刑。
-- **循环内读取开关**：通过 `ICombatFrame.AutoMitigationEnabled` 读取本帧「自动减伤」状态。
+- **死刑减伤**：坦克循环通过 `rotation.TankBusterMitigation(callback, includePartyTargets: false)` 在 4.5 秒前置窗内接收宿主匹配的 `TankDeathSentence.json` 读条、已加载时间轴 `TankBuster` 事件、周围 Boss 对坦克的非可打断单体读条兜底、`TankBusterVfx.json` 特效或 BossModReborn 预测，确认目标位于 `MitigationRequest.TargetObjectId`（命中时间轴事件时附带 `DamageType`、`Severity` 与 `IsMultiHit`）。`includePartyTargets: true` 时在自身死刑与团伤之后额外处理指向队友的死刑；仅靠特效标记或 BossMod 唯一读条反推的候选只保护坦克队友，非坦克队友需由死刑名单读条/时间轴或 BossMod 受击人位掩码明确点名才会触发。
+- **循环内读取开关**：通过 `ICombatFrame.AutoMitigationEnabled` 读取本帧「自动减伤」状态；通过 `ICombatFrame.AutoPotionEnabled` 读取宿主「自动爆发药」（`CombatRoutineSettings.AutoPotion`，默认关闭，作为浮层第 5 个框架开关 `FrameworkCombatToggle.AutoPotion` 下发）状态；通过 `ICombatFrame.DungeonSaveBurstDisabled` 读取宿主「副本道中保留爆发」（`CombatRoutineSettings.DungeonSaveBurst`，默认开启）状态，全职业共用一份设置且不重复声明在各 ACR 中。
 - **停手状态**：ACR 处于运行或手动暂停时，命中以下任一条件即暂停动作提交与时间轴派发，并取消当前读条、原生队列动作与战斗动作（开启 `AutoAutos` 时同时抑制平 A），条件消失后恢复：
-  - 在线 `AEAssistDev/Resources/main/NoCastingStatus.json` 停手规则表，区分全程停手（`FullDuration`，如热病）与结束判定停手（`OnExpire`，如加速度炸弹、极度警戒）：前者在状态存在期间全程抑制，后者在剩余时间进入提前停手窗（默认 `1.5s`，可按规则覆盖 `leadMs`）或剩余时间未知时才触发抑制，并在倒计时期间收紧 `MaxCastTimeMs` 避免长读条跨过判定时刻；
+  - 在线 `AEAssistDev/Resources/main/NoCastingStatusV2.json` 停手规则表（旧版 `NoCastingStatus.json` 保留给未升级客户端），区分全程停手（`FullDuration`，如热病）与结束判定停手（`OnExpire`，如加速度炸弹、极度警戒）：前者在状态存在期间全程抑制，后者在剩余时间进入提前停手窗（默认 `1.5s`，可按规则覆盖 `leadMs`）或剩余时间未知时才触发抑制，并在倒计时期间收紧 `MaxCastTimeMs` 避免长读条跨过判定时刻。`OnExpire` 规则可带可选 `hazard`（`facingCone` / `selfCircle`，只有会波及队友时才停手）与 `holdMovement`；规则级 `holdMovement` 与顶层 `holdMovement` 数组在状态存在期间通过 `WorldHints.ImminentSpecialMode = NoMovement` 禁止 ACR 突进/位移技能，不停动作、不锁玩家手动移动；
   - BossModReborn IPC：`BossMod.Hints.ForceCancelCastMechanic` / `ForceCancelCastMechanicAI`（`ForceCancelCast`）取消当前读条并拦截新读条；`BossMod.Hints.SpecialModeType` 为热病（`Pyretic = 1`）或冻结（`Freezing = 3`）且 `SpecialModeIn <= 1.0s` 时触发动作抑制（`SuppressActions`）；
   - 反向 IPC 端点 `AEAssist4.TriggerNoCasting`（定时抑制，上限 30 秒）与 `AEAssist4.EndNoCasting`（提前解除）。
 - **本地记录**：在「在线数据中心 → 本地记录」可记录未收录的副本敌方群体伤害技能至配置目录 `OnlineData/RecordedAoeActions.json`（要求同笔结算对至少 4 人小队全员造成伤害）。
@@ -37,10 +38,10 @@
 
 「共通技能」页配置对全部职业生效，ACR 无需在动作目录中声明这些技能：
 
-- **手动技能插队**（`QueueManualActions`）：ACR 运行时将 PvE 战斗中手动按下的热栏技能排入下一可用窗口（地面技能保留原生操作）。
+- **手动技能插队**（`QueueManualActions`）：ACR 运行时将 PvE 战斗中手动按下的热栏技能排入下一可用窗口（地面技能保留原生操作）；配套开关 `ClipGcdOnManualMovement`（默认关闭）开启后，前冲步、以太变移、回避跳跃、地狱入境、地狱出境与速涂不等插入窗口立即释放（会推迟下一发 GCD）。
 - **自动盾姿**（`AutoTankStance`）：启用战斗调度后，坦克在 PvE 战斗内外自动开启盾姿（无需选择 ACR）；优先读取内置职业定义的 `IJobClient.TankStance`，未提供盾姿时按基础职业回退至宿主内置盾姿映射（剑术师/斧术师/暗黑骑士/绝枪战士）。
 - **自动平 A 管理**（`AutoAutos`）：启用战斗调度后，在开怪倒计时或停手抑制期间自动关闭平 A。
-- **恢复与驱散**：自动康复（`AutoCleanse`）使治疗职业在 PvE 战斗内外自动对持有可驱散负面状态的小队成员使用康复（若 ACR 已声明 `esuna` 设置则避让）；内丹血量阈值（默认 30%，0 关闭）与醒梦 MP 阈值（默认 80%，0 关闭）在 PvE 战斗中按职能与阈值自动施放。
+- **恢复与驱散**：自动康复（`AutoCleanse`，默认开启）使治疗职业在 PvE 战斗内外自动对持有可驱散负面状态的小队成员使用康复（H1 按小队列表从上到下，H2 从下到上，占星命运之轮引导期间跳过；内置 4 个治疗 ACR 已统一收归宿主管理，外部 ACR 若显式声明 `esuna` 设置则避让）；内丹血量阈值（默认 30%，0 关闭）、浴血血量阈值（默认 50%，0 关闭，仅近战且存在可攻击敌人时）与醒梦 MP 阈值（默认 80%，0 关闭）在 PvE 战斗中按职能与阈值自动施放。
 - **自动复活**：默认开启（允许读条复活默认关闭），范围可选仅小队 / 小队和团队 / 所有玩家，在 PvE 战斗内外按「治疗 → 坦克 → 其他职能」与「小队 → 团队 → 其他玩家」排序，跳过超距、视线阻挡或已有复活邀请的目标。
 - **移动与防击退**：远敏 PvE 非战斗移动中自动速行（`AutoPeloton`）；启用战斗调度且接入 BossModReborn 时，`AutoAntiKnockback` 在预测击退前（3 秒前置窗）自动使用亲疏自行或沉稳咏唱。
 - **打断**：统一由宿主「自动打断读条」（`AutoInterrupt`，默认开启）控制，在 PvE 战斗中按职能使用伤头（远敏）或插言（坦克），优先打断射程内、视线可达的当前目标，其次选剩余读条最短者（保留当前目标），并自动跳过骑士武装戍卫、机工火焰喷射器与舞者跳舞/即兴表演期间；支持浮层快捷开关与时间轴 `interrupt.on`/`interrupt.off` 控制，若外部 ACR 显式声明了 `"auto-interrupt"` 设置则仍自动让权。
@@ -85,6 +86,7 @@ resolver 可返回 `ResolverResult.RequestPlan(planRequest)` 请求激活已声�
 
 宿主保证进入普通 resolver 与 Plan 推进时满足：
 1. `SupportedJobs` 匹配当前职业（切职自动 `Exit`）。
+   `RotationInfo.ContentKind` 可选声明 `Both`（默认）/ `Normal` / `HighEnd` / `Pvp`：宿主按当前副本是否高难过滤日常/高难首选列表，并在场景切换时把不兼容的当前 rotation 替换为首选或兼容候选。
 2. 玩家存活且未处于读图过渡。
 3. 战斗相关性 gate 通过：玩家自身或当前目标进战（`FrameQuery.IsCurrentTargetInCombat`）；倒计时期间仅接受 `PrePull` 动作，倒计时末尾开怪窗口允许正常起手，已激活 Plan 可继续完成。
    调度运行时，若玩家和当前目标均未进战、无倒计时、不在开怪窗口且无激活的 Plan，宿主优先调用 `Pull` 队列做脱战准备。若没有决策且已开启主动攻击并选中有效敌人，宿主会按常规顺序调用 `Always → Gcd → Ogcd`（受执行窗口限制）。这时 `ICombatFrame.IsProactiveAttack` 为真，`Encounter.InCombat` 仍为假；复用战斗连击与量谱规则，不重置战斗计时，不启动爆发、药品或计划，不切换攻击目标。坦克的迷宫道中小怪不走这条回退路径。宿主「主动攻击」默认关闭，关闭时仍允许非伤害的自身或友方准备动作。坦克在迷宫道中的自动拉怪独立受职业开关控制，拉怪意图（包括自身中心 AoE）须标记 `DungeonTrash`。请在动作目录中正确声明目标类型、`IsOffensiveAoe` 和 `AoeReplacementId`。开启仅授予开怪权限，不会启动或恢复循环。倒计时起手与跟随已进战的目标参战不受该开关影响。
@@ -101,7 +103,7 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 
 ### 帧输入面（`ICombatFrame`）与派生查询（`FrameQuery`）
 
-- **玩家**：身份、职业、等级、`Role`（`ClassJob.Role`）、位置/朝向/hitbox、HP/MP、读条、移动、死亡、战斗状态、当前目标。
+- **玩家**：身份、职业、等级、`Role`（按职业消歧后的 1 坦克 / 2 近战 / 3 远程物理 / 4 治疗 / 5 法系；游戏 `ClassJob.Role` 把远程物理与法系都记为 3）、位置/朝向/hitbox、HP/MP、读条、移动、死亡、战斗状态、当前目标。
 - **小队**：槽位（1..8）、ObjectId、职业、`Role`、等级、HP/MP、位置/朝向/hitbox、读条、可选中、死亡。
 - **实体**：位置/朝向/hitbox、读条、可选中、敌对、死亡、HP/MP、目标、训练假人、Boss 标记、护盾百分比。
 - **状态**：挂载者、状态 ID、施加者、剩余毫秒、层数、可驱散；按 `(targetObjectId, statusId)` 查询使用 `FrameQuery.Status`。
@@ -129,6 +131,25 @@ Standard 是唯一作者 UI，运行期统一渲染为三大独立浮窗：**Pop
 - 所有 `loc/*.json` 用户可见文案须遵守 [docs/conventions/comments-and-i18n.md](conventions/comments-and-i18n.md#ui-文案写作规范)（标签只写名称、提示简洁、术语统一、双语键与占位符一致），改动后通过 `node tools/check-ui-copy.mjs` 校验。
 - 回调经 `AEAssist4.CombatRoutine.Contracts.Authoring` 扩展方法读取本帧不可变设置快照：`ReadBool` / `ReadInt` / `ReadFloat` / `ReadString`（仅 Text）/ `ReadOption`（仅 Select）/ `ReadStringList` / `ReadSteps`。修改在下一帧 publication 生效。
 - 命名命令支持附加 `CommandSpec`（摘要、分类、参数声明与示例），供 C# 时间轴脚本参数校验与 `timeline-api.md` / `timeline-api.json` 文档自动导出；`rotation.Facts(...)` 声明 `Bool` / `Int64` / `FiniteDouble` / `Text` 实时命名事实，在 `OnUpdate` 中以静态常量无分配写入 `context.SetFact(...)`。
+
+### 自绘面板同步宿主全局开关与副本模式
+
+自定义页签（`ICustomUiTab`）与独立面板（`IAcrStandalonePanel`）在单次 `Draw` 调用内可通过 `context.HostControls`（`IHostCombatControls`）读写 AE4 的 7 项全局战斗开关（`Burst`、`Aoe`、`AutoInterrupt`、`AutoMitigation`、`AutoPotion`、`DungeonSaveBurst`、`AutoPeloton`）与副本战斗模式（`CombatDutyMode`）。
+
+- `HostControls` 仅在当次 `Draw` 作用域内有效，切勿跨帧或静态缓存；循环暂停、停手或禁用期间仍可读写，可经 `RunState` 展示当前运行态。
+- `HostToggleState` 区分玩家偏好（`Setting`）与当前生效状态（`Effective`）：当时间轴暂缓（`Timeline`）、命令爆发抑制（`CommandSuppression`）或依赖开关未生效（`DependencyDisabled`）时，`Setting` 保持为 `true` 而 `Effective` 为 `false`，面板应展示「全局已开，当前受限」。面板写入只修改玩家偏好，不会清除临时限制。
+- 切换 `CombatDutyMode` 后，若当前 ACR 不支持目标模式或用户配置了不同的首选，下一帧宿主会按原生规则切换循环。
+
+```csharp
+var host = context.HostControls;
+if (host.IsAvailable && host.TryReadToggle(HostCombatToggle.Burst, out var burst))
+{
+    var label = burst.Setting && !burst.Effective ? "Burst (Held)" : "Burst";
+    var enabled = burst.Setting;
+    if (ImGui.Checkbox(label, ref enabled))
+        host.SetToggle(HostCombatToggle.Burst, enabled);
+}
+```
 
 ### 三档绑定
 

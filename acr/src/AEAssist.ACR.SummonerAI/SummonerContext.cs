@@ -79,6 +79,28 @@ internal readonly ref struct SummonerContext
     public int Hits8 => HasTarget ? CircleHits(Frame, Target, UmbralFlareRadius, PresetHits8) : 0;
 
     public bool Moving => Frame.Player.IsMoving == true;
+    public long GcdDurationMs => Math.Clamp(Frame.ExecutionWindow.GcdDurationMs ?? NormalRecastMs, 1_500L, 3_000L);
+    public long MedicatedRemainingMs => Remaining(Frame, BurstPotionGuard.MedicatedStatusId);
+    public bool CanUseIfritDashSafely =>
+        HasTarget
+        && Frame.WorldHints.IsDashSafe != false
+        && Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+        && SettingQuery.ReadBoolOrDefault(CallbackContext, SummonerSettings.AutoCrimsonCyclone, true)
+        && DamageDashRangeGuard.Allows(Frame, FrameQuery.HitboxDistanceYalms(Frame.Player, Target))
+        && CanReachMelee(Frame, Target);
+
+    public bool PreferIfritFirst
+    {
+        get
+        {
+            if (Level < EnhancedPotencyLevel || CannotHardcast || Moving || !CanUseIfritDashSafely)
+                return false;
+            var inBuff = Remaining(Frame, SearingLightStatus) > 0
+                || Policy.GetRaidBuffRemainingMs(Frame, Target.ObjectId) > 0;
+            var shortWindow = (NextDowntimeInMs is > 0 and <= 20_000) || FightRemainingMs <= 20_000;
+            return Hits5 >= 2 || shortWindow || MedicatedRemainingMs > 0 || (Policy.Timeline.HasFacts && inBuff);
+        }
+    }
     public bool CannotHardcast => EvalMode switch
     {
         GcdEvalMode.ForecastUnconstrained => false,
@@ -97,7 +119,7 @@ internal readonly ref struct SummonerContext
     public long NextAllowedBurstInMs => Policy.Timeline.NextAllowedBurstInMs(NowMs);
     public long EffectiveNextAllowedBurstInMs => Policy.Timeline.NextAllowedBurstInMs(EffectiveNowMs);
 
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, SummonerSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
     public DungeonPackMetrics Pack => HasTarget ? Policy.MeasurePack(Frame, Target) : default;
     public bool HoldDungeonBurst => Pack.IsDungeonTrash && SaveBurst && !Pack.HasHealthyPack();
     public bool HoldDyingBossBurst => HasTarget && IsDyingDungeonBoss(Frame, Target, Pack, FightRemainingMs, SaveBurst);

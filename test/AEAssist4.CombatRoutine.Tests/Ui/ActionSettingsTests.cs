@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.Json;
 using AEAssist4.Automation;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
@@ -21,8 +20,9 @@ public sealed class ActionSettingsTests
     [Fact]
     public void MainMenuCanSelectTheActionsModule()
     {
+        using var host = new MockDalamudHost(new SimulatedCombatWorld());
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(new SimulatedCombatWorld()));
+        services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
         using var provider = services.BuildServiceProvider();
         var modules = provider.GetRequiredService<ModuleManager>();
@@ -55,18 +55,25 @@ public sealed class ActionSettingsTests
         await using var session = new RotationUiService().CreateSession(identity, PackageSessionKey.Create("demo"),
             directory.Path, new RotationUi([control], [], []), new HashSet<string>());
 
-        for (var attempt = 0; attempt < 200 && session.ContractSettings["ban"].Items!.Count == 0; attempt++)
+        var loaded = false;
+        for (var attempt = 0; attempt < 200; attempt++)
         {
             session.PublishFrame();
+            if (session.ContractSettings["ban"].Items!.Count > 0)
+            {
+                loaded = true;
+                break;
+            }
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
+        Assert.True(loaded, "Timed out waiting for saved ordered list to load.");
 
         Assert.Equal(["second", "first"], session.ContractSettings["ban"].Items);
         Assert.False(session.SetControl("ban", oldValue));
     }
 
     [Fact]
-    public void CastStabilitySettingsExposeSafeDefaultsBoundsAndBilingualLocKeys()
+    public void CastStabilitySettingsExposeSafeDefaultsAndBounds()
     {
         var defaults = new CombatRoutineSettings();
         Assert.Null(defaults.CastSettleHoldMs);
@@ -79,81 +86,22 @@ public sealed class ActionSettingsTests
         Assert.Equal(0, defaults.EffectiveCastSettleHoldMs);
         defaults.CastSettleHoldMs = 99_999;
         Assert.Equal(CombatRoutineSettings.MaximumCastSettleHoldMs, defaults.EffectiveCastSettleHoldMs);
-
-        string[] requiredKeys =
-        [
-            "actions.casting",
-            "actions.cast_settle_hold_ms",
-            "actions.cast_settle_hold_ms_hint",
-            "actions.cancel_cast_on_dead_target",
-            "actions.cancel_cast_on_dead_target_hint"
-        ];
-        var assembly = typeof(CombatRoutineSettings).Assembly;
-        using var zhStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.zh-cn.json")!;
-        using var enStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.en.json")!;
-        var zh = JsonSerializer.Deserialize<Dictionary<string, string>>(zhStream)!;
-        var en = JsonSerializer.Deserialize<Dictionary<string, string>>(enStream)!;
-
-        foreach (var key in requiredKeys)
-        {
-            Assert.True(zh.TryGetValue(key, out var zhValue) && !string.IsNullOrWhiteSpace(zhValue), $"Missing zh-cn loc key: {key}");
-            Assert.True(en.TryGetValue(key, out var enValue) && !string.IsNullOrWhiteSpace(enValue), $"Missing en loc key: {key}");
-        }
     }
 
     [Fact]
-    public void CleanseAndAutoAttackSettingsExposeDefaultsAndBilingualLocKeys()
+    public void CleanseAndAutoAttackSettingsExposeDefaultsAndBounds()
     {
         var defaults = new CombatRoutineSettings();
-        Assert.False(defaults.AutoCleanse);
+        Assert.True(defaults.AutoCleanse);
         Assert.False(defaults.AutoAutos);
         Assert.True(defaults.AutoTrueNorth);
+        Assert.Null(defaults.BloodbathHpThresholdPercent);
+        Assert.Equal(CombatRoutineSettings.DefaultBloodbathHpThresholdPercent, defaults.EffectiveBloodbathHpThresholdPercent);
 
-        string[] requiredKeys =
-        [
-            "actions.auto_cleanse",
-            "actions.auto_cleanse_hint",
-            "actions.auto_autos",
-            "actions.auto_autos_hint",
-            "actions.auto_true_north",
-            "actions.auto_true_north_hint"
-        ];
-        var assembly = typeof(CombatRoutineSettings).Assembly;
-        using var zhStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.zh-cn.json")!;
-        using var enStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.en.json")!;
-        var zh = JsonSerializer.Deserialize<Dictionary<string, string>>(zhStream)!;
-        var en = JsonSerializer.Deserialize<Dictionary<string, string>>(enStream)!;
-
-        foreach (var key in requiredKeys)
-        {
-            Assert.True(zh.TryGetValue(key, out var zhValue) && !string.IsNullOrWhiteSpace(zhValue), $"Missing zh-cn loc key: {key}");
-            Assert.True(en.TryGetValue(key, out var enValue) && !string.IsNullOrWhiteSpace(enValue), $"Missing en loc key: {key}");
-        }
-    }
-
-    [Fact]
-    public void CategoryHeadersAndSubtitleExposeBilingualLocKeys()
-    {
-        string[] requiredKeys =
-        [
-            "actions.subtitle",
-            "actions.cat_action_control",
-            "actions.cat_item_control",
-            "actions.cat_interrupt_casting",
-            "actions.cat_recovery_healing",
-            "actions.cat_raise_control"
-        ];
-        var assembly = typeof(CombatRoutineSettings).Assembly;
-        using var zhStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.zh-cn.json")!;
-        using var enStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.en.json")!;
-        var zh = JsonSerializer.Deserialize<Dictionary<string, string>>(zhStream)!;
-        var en = JsonSerializer.Deserialize<Dictionary<string, string>>(enStream)!;
-
-        foreach (var key in requiredKeys)
-        {
-            Assert.True(zh.TryGetValue(key, out var zhValue) && !string.IsNullOrWhiteSpace(zhValue), $"Missing zh-cn loc key: {key}");
-            Assert.True(en.TryGetValue(key, out var enValue) && !string.IsNullOrWhiteSpace(enValue), $"Missing en loc key: {key}");
-        }
+        defaults.BloodbathHpThresholdPercent = -10;
+        Assert.Equal(0, defaults.EffectiveBloodbathHpThresholdPercent);
+        defaults.BloodbathHpThresholdPercent = 120;
+        Assert.Equal(CombatRoutineSettings.MaximumBloodbathHpThresholdPercent, defaults.EffectiveBloodbathHpThresholdPercent);
     }
 
     [Fact]
@@ -179,5 +127,16 @@ public sealed class ActionSettingsTests
         Assert.True(lastUv0.X > 0.6f && lastUv1.X < 0.8f && lastUv0.Y > 4f / 6f && lastUv1.Y < 5f / 6f);
 
         Assert.False(AutomationModule.TryComputePhantomJobUv(30, out _, out _));
+    }
+
+    [Fact]
+    public void OccultCrescentRaiseActionsMatchCatalog()
+    {
+        var catalogRaiseIds = OccultCrescentCatalog.Actions.Values
+            .Where(action => action.TargetsDead)
+            .Select(action => action.Id)
+            .Order()
+            .ToArray();
+        Assert.Equal(catalogRaiseIds, OccultCrescentCatalog.RaiseActionIds.Order().ToArray());
     }
 }

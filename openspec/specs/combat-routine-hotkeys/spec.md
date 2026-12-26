@@ -75,11 +75,15 @@
 - **THEN** 按住/重复状态被清除，重新进入战斗后也要等到新的按下边沿才派发
 
 ### Requirement: 热键覆盖设置稳定持久化
-`rotation-hotkeys.json` SHALL 通过共享 `AtomicJsonStore` 保存已启用状态与键位覆盖，并按稳定的 owner/key 做核对。捕获 SHALL 抑制派发；重载时按住的键位不得合成按下边沿。
+`rotation-hotkeys.json` SHALL 通过共享 `AtomicJsonStore` 保存已启用状态、键位覆盖与自定义热键，并按稳定的 owner/key 做核对。覆盖文件 SHALL 位于每个 rotation 独立设置目录（由稳定 `(PackageId, RotationId)` 标识），不同 ACR 的键位记忆彼此隔离，切换 ACR 或重启后各自恢复。捕获 SHALL 抑制派发；重载时按住的键位不得合成按下边沿。
 
 #### Scenario: 重载时键位仍按下
 - **WHEN** 替换后的会话启动
 - **THEN** 松开后再次按下才分派
+
+#### Scenario: 两个 ACR 各自记住热键
+- **WHEN** 用户分别修改两个 rotation 的热键覆盖，然后来回切换 ACR 或重启
+- **THEN** 每个 rotation 从自己的 `rotation-hotkeys.json` 恢复各自的启用状态与键位，不互相覆盖
 
 ### Requirement: Command 让热键行为可编程
 绑到 `Command` 的热键使作者能用代码决定行为。command 回调 SHALL 接收当前 `ICombatFrame` 与回调上下文，并 SHALL 只返回 `Completed`、`Rejected`、`RequestPlan(PlanRequest)` 或 `Execute(ActionIntent)`：
@@ -111,6 +115,10 @@
 `RotationHotkey` SHALL 携带 `IconId`（`uint`，0 表示作者未指定）、具名 `init` 属性 `IconActionId`（`uint`，游戏动作 id，0 表示作者未指定）与具名 `init` 属性 `IconFile`（宿主 `Resources/` 目录下的相对路径，null 或空串表示作者未指定）。
 
 宿主 SHALL 按以下顺序解析图标：`IconFile` → `IconId` → `IconActionId` → 绑定所指向的动作条目的 `CanonicalId`（仅 `PriorityRequest` 可得，用该动作 id 查游戏技能图标）。四者都取不到时宿主 SHALL 把该热键画成文本（标签 + 键位角标），SHALL NOT 画占位图标。
+
+浮层热键图标的不可用样式 SHALL 由该热键解析出的动作状态推导：动作未解锁、等级不足、使用条件不满足或处于独立冷却时压暗；该样式 SHALL 只影响显示，不改变派发、消费与点击门控。没有解析出动作的纯文字与物品图标不参与动作可用性判定。
+
+自身目标类动作 SHALL 以本地玩家自身为目标检查原生使用条件；友方、倒地队友与地面目标类动作由命令自行选择目标或落点，其图标可用性 SHALL 只按解锁、等级、资源与独立冷却判定，SHALL NOT 引入当前目标相关的原生判定结果。自定义热键按释放对象区分：释放给自己时按自身目标检查，释放给目标的目标/焦点/鼠标悬停/上次敌对或队友/最低血量队友/指定小队槽位时按不依赖当前目标的判定，默认与当前目标沿用动作目录的目标兼容类别。其余动作沿用原生使用条件判定（忽略复唱与读条/动画锁）。
 
 `IconActionId` 存在的原因是绑 `Mutation` / `Command` 的热键没有 `PriorityRequest` 可以反查：不给它一条自己的路径，这类热键在图标界面上就永远只能是文字。
 

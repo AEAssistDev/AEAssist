@@ -3,6 +3,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.ImGuiEx.Effects;
+using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
@@ -21,6 +22,7 @@ internal sealed class MainWindowDock : Window
     private readonly IMemApiIcon _icons;
     private bool _dragged;
     private bool _placed;
+    private IslandTheme.Scope _theme;
     private uint _windowId;
 
     public MainWindowDock(MainWindow mainWindow, IMemApiIcon icons, Configuration configuration)
@@ -30,13 +32,15 @@ internal sealed class MainWindowDock : Window
         _icons = icons;
         _configuration = configuration;
 
-        // 只留图标本身：无标题栏/背景/边框，点击与拖动都由图标那一块区域处理。
+        // 只留图标本身：无标题栏/背景/边框/模糊，点击与拖动都由图标那一块区域处理。
+        AllowBackgroundBlur = false;
         BgAlpha = 0f;
         ShowCloseButton = false;
         RespectCloseHotkey = false;
         IsTopMost = true;
         PositionCondition = ImGuiCond.FirstUseEver;
         Flags = ImGuiWindowFlags.NoTitleBar
+            | ImGuiWindowFlags.NoBackground
             | ImGuiWindowFlags.NoResize
             | ImGuiWindowFlags.NoScrollbar
             | ImGuiWindowFlags.NoCollapse
@@ -45,7 +49,7 @@ internal sealed class MainWindowDock : Window
 
     public override void PreOpenCheck()
     {
-        var shouldOpen = !_mainWindow.IsOpen;
+        var shouldOpen = !_mainWindow.IsOpen && _configuration.ShowDockIcon;
         IsOpen = shouldOpen;
         if (!shouldOpen || _placed)
             return;
@@ -59,7 +63,10 @@ internal sealed class MainWindowDock : Window
     {
         ForceMainWindow = UiWindow.KeepInViewport;
         UiWindow.ClampWindowToViewport(_windowId);
+        _theme = IslandTheme.Push(windowPaddingLogical: 0f, borderless: true);
     }
+
+    public override void PostDraw() => _theme.Dispose();
 
     public override void Draw()
     {
@@ -78,8 +85,10 @@ internal sealed class MainWindowDock : Window
         var dockHover = UiAnim.Toggle(ImGui.GetID("##ae2-logo-hover"), ImGui.IsItemHovered());
         if (dockHover > 0f)
         {
-            ImGui.GetWindowDrawList().AddRect(topLeft, topLeft + size, ImGui.GetColorU32(UiColors.Accent() with { W = 0.85f * dockHover }),
-                ImGui.GetStyle().WindowRounding, ImDrawFlags.None, MathF.Max(1f, 2f * ImGuiHelpers.GlobalScale));
+            var thickness = MathF.Max(1f, 2f * ImGuiHelpers.GlobalScale);
+            var inset = new Vector2(thickness * 0.5f);
+            ImGui.GetWindowDrawList().AddRect(topLeft + inset, topLeft + size - inset, ImGui.GetColorU32(UiColors.Accent() with { W = 0.85f * dockHover }),
+                ImGui.GetStyle().WindowRounding, ImDrawFlags.None, thickness);
         }
 
         if (ImGui.IsItemHovered())
@@ -118,13 +127,13 @@ internal sealed class MainWindowDock : Window
     {
         var drawList = ImGui.GetWindowDrawList();
         var rounding = ImGui.GetStyle().WindowRounding;
-        drawList.AddRectFilled(topLeft, topLeft + size, ImGui.GetColorU32(new Vector4(0.10f, 0.10f, 0.12f, 0.85f)), rounding);
+        drawList.AddRectFilled(topLeft, topLeft + size, ImGui.GetColorU32(UiColors.IslandSurface with { W = 0.85f }), rounding);
 
-        var text = "AE2";
+        var text = "AE";
         var textSize = ImGui.CalcTextSize(text);
         drawList.AddText(
             UiFont.Snap(topLeft + (size - textSize) * 0.5f),
-            ImGui.GetColorU32(new Vector4(0.95f, 0.35f, 0.55f, 1f)),
+            ImGui.GetColorU32(UiColors.Accent()),
             text);
     }
 }

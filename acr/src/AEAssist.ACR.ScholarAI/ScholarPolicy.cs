@@ -49,6 +49,7 @@ internal sealed class ScholarPolicy
             frame,
             _party,
             mode,
+            EffectiveAetherflow(frame, frame.JobGauge?.Scholar),
             _timeline,
             now,
             ScholarAetherflowReserve.CooldownMs(frame),
@@ -86,6 +87,30 @@ internal sealed class ScholarPolicy
     private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
         static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
             state.Policy.EvaluateOgcdCore(frame, state.Context, observe: false, recordCounters: false, candidate, out ruleId);
+
+    public ResolverResult Pull(ICombatFrame frame, ICallbackContext context, out string? ruleId)
+    {
+        ObserveFrame(frame);
+        ruleId = null;
+        if (!TryLevel(frame, out var level)
+            || frame.Encounter.InCombat == true
+            || frame.Player.IsDead == true
+            || frame.Encounter.DutyState == DutyState.Complete
+            || frame.ExecutionWindow.PrePullOpenMs is > 0 and <= 3_500
+            || frame.Encounter.CountdownRemainingMs is > 0 and <= 3_500
+            || FrameQuery.CannotHardcast(frame))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (IsFairyMissing(frame, level, frame.JobGauge?.Scholar) && CanCast(frame, SummonEos))
+        {
+            ruleId = "sch.pull.summon-eos";
+            return IntentBuild.Gcd(SummonEos.Key, ActionTarget.Self);
+        }
+
+        return ResolverResult.NoDecision;
+    }
 
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, out string? ruleId)
     {
@@ -125,11 +150,9 @@ internal sealed class ScholarPolicy
 
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
-        var esuna = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Esuna, true);
-        var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
         var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
-        var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
+        var potion = frame.AutoPotionEnabled;
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(
@@ -140,8 +163,7 @@ internal sealed class ScholarPolicy
             _timeline,
             _tracker.Snapshot(frame),
             heal,
-            esuna,
-            autoFairy,
+            autoFairy: true,
             dungeonSaveBurst,
             reserveMode,
             aimedAt.HasValue ? null : _counters,
@@ -187,9 +209,9 @@ internal sealed class ScholarPolicy
 
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
         var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
-        var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
+        var potion = frame.AutoPotionEnabled;
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(
@@ -200,7 +222,6 @@ internal sealed class ScholarPolicy
             _timeline,
             _tracker.Snapshot(frame),
             heal,
-            esuna: false,
             autoFairy: false,
             dungeonSaveBurst,
             reserveMode,
@@ -349,8 +370,8 @@ internal sealed class ScholarPolicy
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
         afterMs <= 0
-            ? FrameQuery.HasStatus(frame, target, id)
-            : FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);
+            ? StatusQuery.HasAnyStatus(frame, target, id)
+            : StatusQuery.HasActiveStatus(frame, target, id, afterMs);
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry) =>
         ActionReadyQuery.IsReady(frame, entry);

@@ -415,10 +415,9 @@ public sealed class DarkKnightCombatRunTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void CountdownPullIsOptInAndHonorsCancellation(bool enabled, bool cancelled)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CountdownPullDefaultsOnAndHonorsCancellation(bool cancelled)
     {
         var world = World();
         world.SetEncounter(world.Encounter with { CountdownRemainingMs = 4000, InCombat = false, CombatElapsedMs = null });
@@ -431,22 +430,17 @@ public sealed class DarkKnightCombatRunTests
         {
             if (cancelled && elapsed == 2000)
                 scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
-        }, ("countdown-pull", enabled));
+        });
 
-        if (enabled && !cancelled)
+        if (!cancelled)
         {
             var pull = Assert.Single(attempts, a => a.SubmittedAtMs < 4000);
             Assert.Equal(UnmendId, pull.ActualId);
             Assert.InRange(pull.SubmittedAtMs, 3500, 3999);
         }
-        else if (cancelled)
-        {
-            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);
-        }
         else
         {
-            // 最后 100ms 开怪窗口（PullWindowOpen）允许无预拉抢开，仅验证 100ms 之前保持静默。
-            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 3_900);
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);
         }
     }
 
@@ -527,11 +521,41 @@ public sealed class DarkKnightCombatRunTests
                 App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
         });
 
-        Assert.DoesNotContain(attempts, a => a.ActualId is UnleashId or StalwartSoulId or QuietusId or ImpalementId or FloodOfShadowId or AbyssalDrainId or SaltedEarthId or SaltAndDarknessId or ShadowbringerId or DisesteemId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is UnleashId or StalwartSoulId or QuietusId or ImpalementId or FloodOfShadowId or AbyssalDrainId);
+        Assert.Contains(attempts, a => a.ActualId == DisesteemId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == SouleaterId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == ScarletDeliriumId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == EdgeOfShadowId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == CarveAndSpitId && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void AoeDisabledStillUsesSaltedEarthAtFiveYalms()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(4f, 0, 0), 100_000).Snapshot with
+            {
+                InCombat = true
+            };
+            var saltedEarth = DrkActions.SaltedEarth;
+            var frame = BuildFrame(catalog, hp: 100, mp: 6_000, inCombat: true, enemies: [enemy]) with
+            {
+                AoeDisabled = true,
+                CurrentTarget = new(Enemy),
+                ActionStates = BuildActionStates(catalog, entry => entry.CanonicalId == saltedEarth.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false))
+            };
+
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(saltedEarth.Key, result.Intent.ActionKey);
+            return true;
+        });
     }
 
     [Fact]
@@ -1017,7 +1041,7 @@ public sealed class DarkKnightCombatRunTests
             Assert.Contains(loaded.Ui.Definition.Settings, s => s.Key == "emergency-ally-tbn");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
-            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            Assert.True(loaded.Ui.SetSetting("auto-invuln", SettingValue.FromBool(false)));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
@@ -1025,32 +1049,36 @@ public sealed class DarkKnightCombatRunTests
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.False(loaded.Ui.ContractSettings["emergency-ally-tbn"].Bool);
             Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
 
-            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            Assert.True(loaded.Ui.SetSetting("auto-invuln", SettingValue.FromBool(false)));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
         });
 
         Assert.Contains("auto-pull", result.Item1);
-        Assert.Contains("countdown-pull", result.Item1);
-        Assert.Contains("potion", result.Item1);
+        Assert.DoesNotContain("countdown-pull", result.Item1);
+        Assert.DoesNotContain("potion", result.Item1);
         Assert.DoesNotContain("auto-interrupt", result.Item1);
-        Assert.Contains("dungeon-save-burst", result.Item1);
-        Assert.Contains("auto-invuln", result.Item1);
+        Assert.DoesNotContain("dungeon-save-burst", result.Item1);
+        Assert.DoesNotContain("auto-invuln", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);
         Assert.Contains("host.combat.auto-interrupt", result.Item1);
-        Assert.Single(result.Item2);
+        Assert.Contains("host.combat.auto-potion", result.Item1);
+        Assert.Equal(6, result.Item2.Length);
+        Assert.Contains("shirk-other-tank", result.Item2);
+        Assert.Contains("mit.party.reprisal", result.Item2);
+        Assert.Contains("mit.party.dark_missionary", result.Item2);
+        Assert.Contains("mit.self.rampart", result.Item2);
+        Assert.Contains("util.anti_kb", result.Item2);
+        Assert.Contains("mit.self.living_dead", result.Item2);
     }
 
     [Fact]
@@ -1115,9 +1143,9 @@ public sealed class DarkKnightCombatRunTests
             var frame = BuildFrame(catalog, hp: 100, mp: 6_000, inCombat: true, isDungeon: true, inBossBattle: inBossBattle, enemies: [lowEnemy]) with
             {
                 CurrentTarget = new(Enemy),
-                JobGauge = DrkGauge(darksideMs: 30_000)
+                JobGauge = DrkGauge(darksideMs: 30_000),
+                DungeonSaveBurstDisabled = !dungeonSaveBurst
             };
-            Assert.True(loaded.Ui.SetControl("dungeon-save-burst", SettingValue.FromBool(dungeonSaveBurst)));
             loaded.Ui.PublishFrame();
             rotation.SettingsValues = loaded.Ui.ContractSettings;
 
@@ -1588,7 +1616,7 @@ public sealed class DarkKnightCombatRunTests
     {
         InRotation(World(), (_, loaded) =>
         {
-            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             loaded.Ui.PublishFrame();
             var rotation = loaded.Rotation;
             rotation.SettingsValues = loaded.Ui.ContractSettings;
@@ -1615,6 +1643,7 @@ public sealed class DarkKnightCombatRunTests
 
             var weaveReady = baseFrame with
             {
+                AutoPotionEnabled = true,
                 ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 1_600 }
             };
             var allowed = rotation.Resolve(weaveReady, ogcdKey, 1);
@@ -1652,6 +1681,61 @@ public sealed class DarkKnightCombatRunTests
                 WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 10_000 }
             };
             Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(imminentDowntime, ogcdKey, 5).Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void FastGcdOpenerHoldsLivingShadowAndDisesteemLeadsDeliriumInRaidBurst()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var gcdKey = rotation.ResolverRegistrations.Last(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var bard = new PartyMemberSnapshot(2, 1002, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false)
+            {
+                Role = JobRole.RangedDps,
+                PositionYalms = new Vector3(2, 0, 0),
+                IsTargetable = true
+            };
+
+            // 1. 快技速（2.25s GCD）开场 1.0s 时，掠影示现与血乱仍应等待 5s 起手团辅窗，不可提前倾泻。
+            var fastOpenerFrame = BuildFrame(catalog, hp: 100, mp: 7_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Party = new[] { bard },
+                JobGauge = DrkGauge(blood: 0, hasDarkArts: false, darksideMs: 28_000),
+                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 1_000, IsDutyStarted = true, IsHighEndDuty = true },
+                ExecutionWindow = default(ExecutionWindow) with { GcdDurationMs = 2_250, CanSubmitGcd = false, OgcdQueueOpen = true, CanSubmitOgcd = true },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is LivingShadowId or BloodWeaponId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false))
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(fastOpenerFrame, ogcdKey, 1).Outcome);
+
+            // 2. 团辅窗口内血乱层数时间充裕时，高威力蔑视（1000p/2T 1750p）优先于血红乱（620p）。
+            var burstGcdFrame = BuildFrame(catalog, hp: 100, mp: 7_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                JobGauge = DrkGauge(blood: 20, hasDarkArts: false, darksideMs: 28_000),
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, 786, 1002, 15_000, 1),
+                    new StatusSnapshot(1, ScornStatus, 1, 25_000, 1),
+                    new StatusSnapshot(1, Delirium3836Status, 1, 15_000, 3)
+                },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is DisesteemId or ScarletDeliriumId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false))
+            };
+            var gcdResult = rotation.Resolve(burstGcdFrame, gcdKey, 2);
+            Assert.Equal(ResolverOutcome.Execute, gcdResult.Outcome);
+            Assert.Equal("disesteem", gcdResult.Intent.ActionKey.Value);
             return true;
         });
     }
@@ -1888,11 +1972,74 @@ public sealed class DarkKnightCombatRunTests
     }
 
     [Fact]
+    public void AllyTankBusterMitigationDebouncesPendingTheBlackestNightOnSameTarget()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var lowAlly = PartyAlly(2, 20, 40, 5f);
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var states = BuildActionStates(catalog, entry =>
+                entry.CanonicalId is TheBlackestNightId or OblationId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 15_000L, false));
+            var baseFrame = BuildFrame(catalog, hp: 90, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AutoMitigationEnabled = true,
+                Party = new[] { lowAlly },
+                ActionStates = states
+            };
+            var request = new MitigationRequest(Enemy, 1_000, 4_000) { TargetObjectId = lowAlly.ObjectId };
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(baseFrame, request, 1));
+            Assert.Equal(DrkActions.TheBlackestNight.Key, first.ActionKey);
+
+            foreach (var state in new[] { ExecutionHistoryState.Submitted, ExecutionHistoryState.Confirmed })
+            {
+                var pending = default(ExecutionHistoryEntry) with
+                {
+                    Sequence = 1,
+                    ActorObjectId = 1,
+                    TargetObjectId = lowAlly.ObjectId,
+                    ActionKey = DrkActions.TheBlackestNight.Key,
+                    ActualId = TheBlackestNightId,
+                    OccurredAtMs = 1_000,
+                    State = state
+                };
+                var pendingFrame = baseFrame with
+                {
+                    ExecutionHistory = new ExecutionHistory(new[] { pending })
+                };
+                // 至黑之夜在途时不能回退到献奉，避免同一目标被叠加两层减伤。
+                Assert.Null(rotation.ResolveTankBusterMitigation(pendingFrame, request, 1));
+            }
+
+            var rejected = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 2,
+                ActorObjectId = 1,
+                TargetObjectId = lowAlly.ObjectId,
+                ActionKey = DrkActions.TheBlackestNight.Key,
+                ActualId = TheBlackestNightId,
+                OccurredAtMs = 1_000,
+                State = ExecutionHistoryState.Rejected
+            };
+            var retryFrame = baseFrame with
+            {
+                ExecutionHistory = new ExecutionHistory(new[] { rejected })
+            };
+            var retry = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(retryFrame, request, 1));
+            Assert.Equal(DrkActions.TheBlackestNight.Key, retry.ActionKey);
+            return true;
+        });
+    }
+
+    [Fact]
     public void PotionWeavesAheadOfLivingShadowAndOnBurstOpeningInEvenMinuteWindow()
     {
         InRotation(World(), (_, loaded) =>
         {
-            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             loaded.Ui.PublishFrame();
             var rotation = loaded.Rotation;
             rotation.SettingsValues = loaded.Ui.ContractSettings;
@@ -1933,7 +2080,7 @@ public sealed class DarkKnightCombatRunTests
                         : ((byte)1, (byte)1, 30_000L, false))
             };
 
-            var result = rotation.Resolve(openerFrame, ogcdKey, 1);
+            var result = rotation.Resolve(openerFrame with { AutoPotionEnabled = true }, ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(ActionKind.Potion, result.Intent.Kind);
             return true;
@@ -2135,7 +2282,14 @@ public sealed class DarkKnightCombatRunTests
         {
             var ui = loaded.Ui;
             foreach (var (key, enabled) in toggles)
-                Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            {
+                if (key == "potion")
+                    App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
+                else if (key == "auto-invuln")
+                    Assert.True(ui.SetSetting(key, SettingValue.FromBool(enabled)));
+                else
+                    Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            }
             ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;

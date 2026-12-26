@@ -291,6 +291,72 @@
     }
   }
 
+  function findSelectedEncounterMeta(encPath) {
+    const srv = S.state.serverState;
+    if (!srv || !encPath) return null;
+    const hit = (srv.discoveredEncounters || []).find(item => item && item.path === encPath);
+    if (hit) return hit;
+    if (srv.encounter && srv.encounter.path === encPath) {
+      return {
+        path: encPath,
+        encounterId: srv.encounter.encounterId || (S.state.encounterDoc && S.state.encounterDoc.id) || '',
+        territoryId: (S.state.encounterDoc && S.state.encounterDoc.territoryId) || null
+      };
+    }
+    return null;
+  }
+
+  function jobMatchesEncounter(jobItem, encMeta) {
+    if (!jobItem || !encMeta) return true;
+    const encId = String(encMeta.encounterId || '').trim().toLowerCase();
+    const jobEncId = String(jobItem.encounterId || '').trim().toLowerCase();
+    if (encId && jobEncId) return jobEncId === encId;
+    const encTid = Number(encMeta.territoryId || 0);
+    const jobTid = Number(jobItem.territoryId || 0);
+    if (encTid > 0 && jobTid > 0) return jobTid === encTid;
+    return false;
+  }
+
+  function hasSelectableOption(selectEl, value) {
+    for (let i = 0; i < selectEl.options.length; i++) {
+      const opt = selectEl.options[i];
+      if (!opt.disabled && opt.value === value) return true;
+    }
+    return false;
+  }
+
+  function populateJobDropdown(syncInputs = false) {
+    const srv = S.state.serverState;
+    if (!srv) return;
+    const jobSel = $('jobSelect'), curEnc = (srv.encounter && srv.encounter.path) || '';
+    const curJob = (srv.job && srv.job.path) || '';
+    const prevJobSel = jobSel.value;
+    const selectedEncPath = syncInputs ? curEnc : $('encSelect').value;
+    const encMeta = findSelectedEncounterMeta(selectedEncPath);
+    const allJobs = srv.discoveredJobs || [];
+    const filteredJobs = encMeta ? allJobs.filter(item => jobMatchesEncounter(item, encMeta)) : allJobs;
+
+    jobSel.innerHTML = `<option value="">${escapeHtml(t('file.selectJob'))}</option><option value="__clear__">${escapeHtml(t('file.encounterOnlyOpt'))}</option>`;
+    appendGroupedOptions(jobSel, filteredJobs, item => {
+      const title = S.locJobTitle(item);
+      const slug = item.encounterId || '';
+      return slug && title && !title.startsWith(slug) ? `${slug} · ${title}` : (title || item.name);
+    });
+    if (encMeta && filteredJobs.length === 0) {
+      const emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.disabled = true;
+      emptyOpt.textContent = t('file.noMatchingJobs');
+      jobSel.appendChild(emptyOpt);
+    }
+
+    const desired = syncInputs
+      ? (curJob || (S.state.encounterDoc ? '__clear__' : ''))
+      : (prevJobSel || curJob || (S.state.encounterDoc ? '__clear__' : ''));
+    jobSel.value = hasSelectableOption(jobSel, desired) ? desired : (S.state.encounterDoc ? '__clear__' : '');
+    if (syncInputs) $('jobPathInput').value = curJob;
+  }
+
   function populateFileDropdowns(syncInputs = false) {
     const srv = S.state.serverState;
     if (!srv) return;
@@ -305,16 +371,7 @@
     encSel.value = syncInputs ? curEnc : (prevEncSel || curEnc);
     if (syncInputs) $('encPathInput').value = curEnc;
 
-    const jobSel = $('jobSelect'), curJob = (srv.job && srv.job.path) || '';
-    const prevJobSel = jobSel.value;
-    jobSel.innerHTML = `<option value="">${escapeHtml(t('file.selectJob'))}</option><option value="__clear__">${escapeHtml(t('file.encounterOnlyOpt'))}</option>`;
-    appendGroupedOptions(jobSel, srv.discoveredJobs || [], item => {
-      const title = S.locJobTitle(item);
-      const slug = item.encounterId || '';
-      return slug && title && !title.startsWith(slug) ? `${slug} · ${title}` : (title || item.name);
-    });
-    jobSel.value = syncInputs ? (curJob || (S.state.encounterDoc ? '__clear__' : '')) : (prevJobSel || curJob || (S.state.encounterDoc ? '__clear__' : ''));
-    if (syncInputs) $('jobPathInput').value = curJob;
+    populateJobDropdown(syncInputs);
   }
 
   function applyServerState(srv) {
@@ -705,27 +762,36 @@
       let deployRepo;
       if (mode === 'deploy') {
         deployRepo = 'local';
-        const refPath = (sendJob && srv.job && srv.job.path) || (srv.encounter && srv.encounter.path) || '';
-        const baseDir = (srv.timelinesDir || '').replace(/\\/g, '/').replace(/\/+$/, '');
-        const normRef = refPath.replace(/\\/g, '/');
-        if (baseDir && normRef.toLowerCase().startsWith((baseDir + '/').toLowerCase())) {
-          const rest = normRef.slice(baseDir.length + 1);
-          const firstSeg = rest.split('/')[0];
-          if (firstSeg && firstSeg !== '_baseline' && firstSeg !== 'encounters' && firstSeg !== 'jobs') {
-            deployRepo = firstSeg;
+      }
+      const savePayload = {
+        mode, encounterJson: sendEnc ? JSON.stringify(S.state.encounterDoc, null, 2) : null,
+        jobJson: sendJob ? JSON.stringify(S.state.jobDoc, null, 2) : null,
+        encounterPath: srv.encounter ? srv.encounter.path : null, jobPath: sendJob && srv.job ? srv.job.path : null,
+        scripts: sendJob ? S.state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })) : [], backup: true,
+        repository: deployRepo
+      };
+      let res;
+      try {
+        res = await apiJson('/api/save', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(savePayload)
+        });
+      } catch (saveErr) {
+        if (mode === 'inplace' && saveErr && saveErr.errorCode === 'STUDIO-MANAGED-REPO-INPLACE') {
+          const repoId = (saveErr.errorArgs && saveErr.errorArgs.repoId) || '';
+          const msg = S.t('confirm.managedRepoOverwrite', repoId);
+          if (window.confirm(msg)) {
+            res = await apiJson('/api/save', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(Object.assign({}, savePayload, { allowManagedRepoInPlace: true }))
+            });
+          } else {
+            return;
           }
+        } else {
+          throw saveErr;
         }
       }
-      const res = await apiJson('/api/save', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode, encounterJson: sendEnc ? JSON.stringify(S.state.encounterDoc, null, 2) : null,
-          jobJson: sendJob ? JSON.stringify(S.state.jobDoc, null, 2) : null,
-          encounterPath: srv.encounter ? srv.encounter.path : null, jobPath: sendJob && srv.job ? srv.job.path : null,
-          scripts: sendJob ? S.state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })) : [], backup: true,
-          repository: deployRepo
-        })
-      });
       if (sendEnc) S.state.encounterDirty = false;
       if (sendJob) S.state.jobDirty = false;
       if (res.validation) { S.state.lastReport = res.validation; }
@@ -843,13 +909,20 @@
   $('modeEncounterBtn').addEventListener('click', () => setEditMode('encounter'));
 
   $('encSelect').addEventListener('change', () => {
-    $('encPathInput').value = $('encSelect').value;
-    if ($('encSelect').value) { const curJob = $('jobSelect').value; loadFiles($('encSelect').value, curJob && curJob !== '__clear__' ? curJob : null, curJob === '__clear__'); }
+    const nextEnc = $('encSelect').value;
+    $('encPathInput').value = nextEnc;
+    populateJobDropdown(false);
+    if (nextEnc) {
+      const curJob = $('jobSelect').value;
+      const nextJob = curJob && curJob !== '__clear__' ? curJob : null;
+      if (!nextJob) $('jobPathInput').value = '';
+      loadFiles(nextEnc, nextJob, curJob === '__clear__');
+    }
   });
   $('jobSelect').addEventListener('change', () => {
     const val = $('jobSelect').value;
     if (val === '__clear__') { $('jobPathInput').value = ''; loadFiles($('encPathInput').value.trim() || null, null, true); }
-    else if (val) { $('jobPathInput').value = val; loadFiles(null, val, false); }
+    else if (val) { $('jobPathInput').value = val; loadFiles($('encSelect').value || null, val, false); }
   });
   $('btnLoad').addEventListener('click', () => {
     const enc = $('encPathInput').value.trim() || null, job = $('jobPathInput').value.trim() || null;

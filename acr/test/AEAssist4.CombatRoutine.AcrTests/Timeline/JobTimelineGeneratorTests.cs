@@ -4,7 +4,7 @@ using System.Text.Json;
 using AEAssist.ACR.BardAI;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using Xunit;
@@ -38,6 +38,32 @@ public sealed class JobTimelineGeneratorTests
         var projection = JobPlanProjector.Project(schedule, plan, manifest: null, profile: null);
         Assert.Single(projection.MechanicWatches, m => m.EventId is "first" or "next" && m.DirectCommand == "mit.party.troubadour");
         Assert.Equal(jobDoc.Scripts.Count, scripts.Count);
+    }
+
+    [Theory]
+    [InlineData("paladin")]
+    [InlineData("warrior")]
+    [InlineData("darkknight")]
+    [InlineData("gunbreaker")]
+    public void TankProfilesNeverGenerateTimelineInvulnerabilityCommands(string profileName)
+    {
+        static TimelineEncounterEvent TankBuster(string id, long at) =>
+            new(id, at, 202, id, 3000, 3000, TimelineEncounterEventKind.TankBuster,
+                TimelineDamageType.Physical, TimelineEventSeverity.High, "a");
+
+        var events = Enumerable.Range(0, 8).Select(i => TankBuster($"tb{i}", 10_000 + i * 2_000)).ToArray();
+        var graph = new TimelinePhaseGraph("a", [
+            new("a", null, null, [], events, [], []),
+        ]);
+        var schedule = new TimelineSchedule(120_000, [], [], [], [], [], graph);
+        var (_, scripts) = JobTimelineGenerator.GenerateScriptFiles(
+            schedule, JobProfileLoader.Load(profileName), new JobGenerationOptions { EncounterId = "invuln" });
+
+        Assert.DoesNotContain(scripts, static script =>
+            script.Content.Contains("UseCommand(\"mit.self.hallowed_ground\")", StringComparison.Ordinal)
+            || script.Content.Contains("UseCommand(\"mit.self.holmgang\")", StringComparison.Ordinal)
+            || script.Content.Contains("UseCommand(\"mit.self.superbolide\")", StringComparison.Ordinal)
+            || script.Content.Contains("UseCommand(\"mit.self.living_dead\")", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -453,10 +479,15 @@ public sealed class JobTimelineGeneratorTests
 
     private static string FindBuiltAcrDll(string folder)
     {
+#if DEBUG
+        var configs = new[] { "Debug", "Release" };
+#else
+        var configs = new[] { "Release", "Debug" };
+#endif
         var cursor = AppContext.BaseDirectory;
         for (var i = 0; i < 8 && !string.IsNullOrEmpty(cursor); i++)
         {
-            foreach (var config in new[] { "Release", "Debug" })
+            foreach (var config in configs)
             {
                 var candidate = Path.Combine(cursor, "Output", config, "ACR", folder, folder + ".dll");
                 if (File.Exists(candidate))

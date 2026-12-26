@@ -76,6 +76,20 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         _tracker.Observe(frame, _timeline);
     }
 
+    internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context)
+    {
+        if (frame.Encounter.InCombat != true)
+        {
+            context.ClearMobilityLease();
+            return;
+        }
+
+        var nowMs = TimelineNowMs(frame);
+        var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
+        var reserveNow = frame.BurstDisabled || IsTimelineBurstHeld(nowMs, fightRemainingMs);
+        AcrMobilityLeasePublisher.PublishBurstPoolOnlyRevoke(frame, context, reserveNow, actionId: 25835u);
+    }
+
     private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> CanAimGcdAdvice =
         static (frame, candidate, key) => SummonerTargeting.CanAim(frame, in candidate, key, key == CrimsonStrike.Key ? MeleeRange : AttackRange);
 
@@ -291,7 +305,28 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             return true;
         return forecast && ActionReadyQuery.TryReadyByResolved(state, action,
             Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future, native)
-            && future == action.CanonicalId;
+            && future == action.CanonicalId
+            && HasGcdForecastPrerequisite(frame, action, future);
+    }
+
+    // 共享 GCD 的奥义、毁绝与三蛮神召唤在复唱转好时不能证明已满足前置条件。仅在按冷却前瞻时补查状态或量谱，保留当前帧的可用判定。
+    private static bool HasGcdForecastPrerequisite(ICombatFrame frame, in ActionCatalogEntry action, uint actionId)
+    {
+        if (actionId == CrimsonStrike.CanonicalId)
+            return HasStatus(frame, CrimsonStrikeReadyStatus);
+        if (actionId == CrimsonCyclone.CanonicalId)
+            return HasStatus(frame, IfritsFavorStatus);
+        if (actionId == Slipstream.CanonicalId)
+            return HasStatus(frame, GarudasFavorStatus);
+        if (actionId == RuinIV.CanonicalId)
+            return HasStatus(frame, FurtherRuinStatus);
+        if (action.Key == SummonRuby.Key)
+            return frame.JobGauge?.Summoner is { HasCarbuncle: true, SummonRemainingMs: <= 0, IsIfritReady: true };
+        if (action.Key == SummonTopaz.Key)
+            return frame.JobGauge?.Summoner is { HasCarbuncle: true, SummonRemainingMs: <= 0, IsTitanReady: true };
+        if (action.Key == SummonEmerald.Key)
+            return frame.JobGauge?.Summoner is { HasCarbuncle: true, SummonRemainingMs: <= 0, IsGarudaReady: true };
+        return true;
     }
 
     internal static bool TryReadyResolvedAny(ICombatFrame frame, in ActionCatalogEntry action, ulong? native, bool forecast, out uint resolvedId)
@@ -301,7 +336,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             && ActionReadyQuery.AcceptsNativeTarget(state, native))
             return true;
         return forecast && ActionReadyQuery.TryReadyByResolved(state, action,
-            Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out resolvedId, native);
+            Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out resolvedId, native)
+            && HasGcdForecastPrerequisite(frame, action, resolvedId);
     }
 
     internal static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
@@ -362,8 +398,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, status) ?? 0;
 
     internal static bool HasStatus(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, status);
 
     internal static ResolverResult SelfGcd(in ActionCatalogEntry action) => IntentBuild.Gcd(action.Key, ActionTarget.Self);
     internal static ResolverResult Hit(in ActionCatalogEntry action) => IntentBuild.Gcd(action.Key);
@@ -419,7 +454,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             | (frame.IsProactiveAttack ? 1UL << 4 : 0UL)
             | (frame.Player.IsMoving == true ? 1UL << 5 : 0UL)
             | (frame.Encounter.InCombat == true ? 1UL << 6 : 0UL)
-            | (SettingQuery.ReadBoolOrDefault(context, SummonerSettings.DungeonSaveBurst, true) ? 1UL << 7 : 0UL)
+            | (!frame.DungeonSaveBurstDisabled ? 1UL << 7 : 0UL)
             | (SettingQuery.ReadBoolOrDefault(context, SummonerSettings.AutoCrimsonCyclone, true) ? 1UL << 8 : 0UL)
             | (SettingQuery.ReadBoolOrDefault(context, SummonerSettings.HoldCrimsonCycloneWhileMoving, true) ? 1UL << 9 : 0UL)
             | (SettingQuery.ReadBoolOrDefault(context, SummonerSettings.CrimsonCycloneMeleeOnly, false) ? 1UL << 10 : 0UL);

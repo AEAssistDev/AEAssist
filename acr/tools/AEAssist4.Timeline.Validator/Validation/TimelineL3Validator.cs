@@ -1,7 +1,8 @@
 using System.Globalization;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Jobs;
+using AEAssist4.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Job;
 
 namespace AEAssist4.Timeline.Validator.Validation;
@@ -170,14 +171,23 @@ public static class TimelineL3Validator
             // 1. 能力清单与命令参数规格引用校验（直接监听 + 回调传递副作用）。
             ValidateCapabilityBindings(jobPlan, manifest, commandSpecs, findings);
 
-            // 2. 减伤与爆发药 CD 可达性、互斥组、机制种类/伤害属性匹配及爆发停手重叠检查。
+            // 2. 减伤与爆发药 CD 可达性、互斥组、机制种类/伤害属性匹配、爆发停手重叠及近战真北充能可行性检查。
             var profile = explicitProfile ?? TryLoadDefaultProfile(acrId);
             var schedule = publication?.Schedule ?? effectiveContext.Schedule;
+            var positionalPlan = effectiveContext.PositionalScriptPlan
+                ?? (effectiveContext.ResolvedScriptSources.Count > 0
+                    ? TimelinePositionalScriptAnalyzer.Analyze(effectiveContext.ResolvedScriptSources, jobPlan)
+                    : TimelinePositionalScriptPlan.Empty);
             if (schedule is not null)
             {
                 ValidateMitigationPlan(jobPlan, schedule, profile, findings);
                 ValidatePotionCooldowns(jobPlan, schedule, profile, findings);
                 ValidateBurstDowntimeOverlap(jobPlan, schedule, findings);
+                ValidateTrueNorthBudget(jobPlan, positionalPlan, schedule, manifest, profile, acrId, origin, findings);
+            }
+            else if (positionalPlan.HasAny && !IsMeleeAcr(acrId, profile, manifest))
+            {
+                EmitNonMeleeTrueNorthWarning(positionalPlan, acrId, findings);
             }
 
             return findings;
@@ -200,7 +210,15 @@ public static class TimelineL3Validator
         List<ValidationFinding> findings)
     {
         var mutationKeys = new HashSet<string>(manifest.MutationKeys, StringComparer.Ordinal);
+        mutationKeys.Add(FrameworkBurst.Enable);
+        mutationKeys.Add(FrameworkBurst.Disable);
+        mutationKeys.Add(FrameworkInterrupt.Enable);
+        mutationKeys.Add(FrameworkInterrupt.Disable);
+        mutationKeys.Add(FrameworkAoe.Enable);
+        mutationKeys.Add(FrameworkAoe.Disable);
         var commandNames = new HashSet<string>(manifest.CommandNames, StringComparer.Ordinal);
+        foreach (var hostCmd in FrameworkHostCommands.All)
+            commandNames.Add(hostCmd);
         var hotkeyKeys = new HashSet<string>(manifest.HotkeyKeys, StringComparer.Ordinal);
         var actionKeys = new HashSet<string>(manifest.ActionKeys, StringComparer.Ordinal);
         var factNames = new HashSet<string>(manifest.FactNames, StringComparer.Ordinal);
@@ -224,9 +242,22 @@ public static class TimelineL3Validator
                             watchLoc,
                             new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = cmdName }));
                     }
-                    else if (commandSpecs is not null && commandSpecs.TryGetValue(cmdName, out var spec))
+                    else if (ResolveCommandSpec(cmdName, commandSpecs) is { } spec)
                     {
                         ValidateDirectCommandArgs(cmdName, spec, watch.CommandArgs, watchLoc, findings);
+                    }
+
+                    if (watch.ConfirmActionKey is not null
+                        && FrameworkHostCommands.IsCommand(cmdName)
+                        && !FrameworkHostCommands.ProducesActionAttempt(cmdName))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-HOST-COMMAND-CONFIRM",
+                            $"Timeline host command '{cmdName}' does not produce an action attempt and cannot use Confirm.",
+                            watchLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = cmdName }));
                     }
 
                     if (watch.ConfirmActionKey is { } confirmKey && !actionKeys.Contains(confirmKey))
@@ -291,7 +322,7 @@ public static class TimelineL3Validator
                             handlerLoc,
                             new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = cmd.CommandName }));
                     }
-                    else if (commandSpecs is not null && commandSpecs.TryGetValue(cmd.CommandName, out var spec))
+                    else if (ResolveCommandSpec(cmd.CommandName, commandSpecs) is { } spec)
                     {
                         ValidateExtractedCommandArgs(cmd.CommandName, spec, cmd.Args, handlerLoc, findings);
                     }
@@ -339,6 +370,15 @@ public static class TimelineL3Validator
                 }
             }
         }
+    }
+
+    private static CommandSpec? ResolveCommandSpec(
+        string commandName,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs)
+    {
+        if (commandSpecs is not null && commandSpecs.TryGetValue(commandName, out var spec))
+            return spec;
+        return FrameworkHostCommands.TryGetSpec(commandName);
     }
 
     private static void ValidateDirectCommandArgs(
@@ -865,17 +905,26 @@ public static class TimelineL3Validator
     {
         var potionCdMs = profile?.BurstProfile.PotionCooldownMs ?? DefaultPotionCooldownMs;
         var monotonicFalseFlags = ComputeMonotonicFalseFlags(plan);
-        var potionUses = new List<(string? PhaseId, long OffsetMs, string Source, bool IsConditional, IReadOnlyList<string> MonotonicOnceGuardFlags)>();
+        var initialPhaseId = schedule.PhaseGraph?.InitialPhaseId;
+        var potionUses = new List<(string? PhaseId, long OffsetMs, long PrePullLeadMs, bool IsCountdown, string Source, bool IsConditional, IReadOnlyList<string> MonotonicOnceGuardFlags)>();
 
         foreach (var watch in plan.Watches)
         {
-            if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime))
+            if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime or TimelineWatchKind.Countdown))
                 continue;
 
-            var phaseId = NormalizePhaseForNavigator(watch.ResolvedPhaseId ?? watch.PhaseId, schedule);
-            var offsetMs = watch.Kind == TimelineWatchKind.Mechanic
-                ? (watch.TriggerOffsetMs ?? -1L)
-                : watch.OffsetMs;
+            var isCountdown = watch.Kind == TimelineWatchKind.Countdown;
+            var phaseId = isCountdown
+                ? initialPhaseId
+                : NormalizePhaseForNavigator(watch.ResolvedPhaseId ?? watch.PhaseId, schedule);
+            var offsetMs = watch.Kind switch
+            {
+                TimelineWatchKind.Mechanic => watch.TriggerOffsetMs ?? -1L,
+                TimelineWatchKind.PhaseTime => watch.OffsetMs,
+                TimelineWatchKind.Countdown => 0L,
+                _ => -1L,
+            };
+            var prePullLeadMs = isCountdown ? Math.Max(0L, watch.CountdownRemainingMs) : 0L;
             if (offsetMs < 0)
                 continue;
 
@@ -889,7 +938,7 @@ public static class TimelineL3Validator
 
             if (!string.IsNullOrWhiteSpace(directKey) && directKey!.Contains("potion", StringComparison.OrdinalIgnoreCase))
             {
-                potionUses.Add((phaseId, offsetMs, FormatLocation(watch.SourceSpan), IsConditional: false, []));
+                potionUses.Add((phaseId, offsetMs, prePullLeadMs, isCountdown, FormatLocation(watch.SourceSpan), IsConditional: false, []));
                 continue;
             }
 
@@ -904,6 +953,8 @@ public static class TimelineL3Validator
                     potionUses.Add((
                         phaseId,
                         offsetMs,
+                        prePullLeadMs,
+                        isCountdown,
                         FormatLocation(watch.HandlerMethodSpan ?? watch.SourceSpan),
                         IsConditional: true,
                         FilterMonotonicOnceFlags(fx.OnceGuardFlags, monotonicFalseFlags)));
@@ -926,8 +977,30 @@ public static class TimelineL3Validator
                 var b = potionUses[j];
                 if (SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                     continue;
-                if (navigator.TryMinElapsedMs(a.PhaseId, a.OffsetMs, b.PhaseId, b.OffsetMs, out var gapMs)
-                    && gapMs < potionCdMs)
+
+                long gapMs;
+                if (a.IsCountdown && b.IsCountdown)
+                {
+                    if (i > j)
+                        continue;
+                    gapMs = Math.Abs(a.PrePullLeadMs - b.PrePullLeadMs);
+                }
+                else if (a.IsCountdown)
+                {
+                    if (!navigator.TryMinElapsedMs(initialPhaseId, 0L, b.PhaseId, b.OffsetMs, out var postPullMs))
+                        continue;
+                    gapMs = a.PrePullLeadMs + postPullMs;
+                }
+                else if (b.IsCountdown)
+                {
+                    continue;
+                }
+                else if (!navigator.TryMinElapsedMs(a.PhaseId, a.OffsetMs, b.PhaseId, b.OffsetMs, out gapMs))
+                {
+                    continue;
+                }
+
+                if (gapMs < potionCdMs)
                 {
                     var severity = (a.IsConditional || b.IsConditional)
                         ? ValidationSeverity.Warning
@@ -952,11 +1025,12 @@ public static class TimelineL3Validator
             return;
 
         var downtime = JobTimelineGenerator.TypicalDowntime(schedule);
-        if (downtime.Count == 0)
+        var graph = schedule.PhaseGraph;
+        if (downtime.Count == 0 && graph is null)
             return;
 
         Dictionary<string, long>? phaseStarts = null;
-        if (schedule.PhaseGraph is { } graph)
+        if (graph is not null)
             phaseStarts = JobTimelineGenerator.ComputeNominalPhaseStarts(graph, schedule.LengthMs);
 
         foreach (var bw in plan.PhaseBurstWindows)
@@ -964,25 +1038,51 @@ public static class TimelineL3Validator
             if (bw.Mode != TimelineBurstMode.Allowed || bw.StartMs < 0 || bw.EndMs <= bw.StartMs)
                 continue;
 
-            long baseStart = 0;
-            if (phaseStarts is not null && bw.PhaseId != "*")
-            {
-                if (!phaseStarts.TryGetValue(bw.PhaseId, out baseStart))
-                    continue;
-            }
-
-            var startMs = baseStart + bw.StartMs;
-            var endMs = baseStart + bw.EndMs;
-            var duration = endMs - startMs;
+            long startMs;
+            long endMs;
             var overlapMs = 0L;
-            foreach (var d in downtime)
+            if (bw.PhaseId != "*" && graph is not null)
             {
-                var oStart = Math.Max(startMs, d.StartMs);
-                var oEnd = Math.Min(endMs, d.EndMs);
-                if (oEnd > oStart)
-                    overlapMs += oEnd - oStart;
+                var phase = graph.Phases.FirstOrDefault(p => string.Equals(p.Id, bw.PhaseId, StringComparison.Ordinal));
+                if (phase is null)
+                    continue;
+                // 阶段本地窗口直接对阶段自身的不可选中/免疫窗比对：绝对投影与典型停手路径的阶段起点口径可能
+                // 不一致（expectedDuration 累加 vs max(event, expected)），会产生假重叠/漏报。
+                startMs = bw.StartMs;
+                endMs = bw.EndMs;
+                foreach (var w in phase.Windows)
+                {
+                    if (w.TargetId is not null
+                        || (w.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) == TimelineWindowFlags.None)
+                    {
+                        continue;
+                    }
+                    var oStart = Math.Max(startMs, w.OffsetMs);
+                    var oEnd = Math.Min(endMs, w.OffsetMs + w.DurationMs);
+                    if (oEnd > oStart)
+                        overlapMs += oEnd - oStart;
+                }
+            }
+            else
+            {
+                if (downtime.Count == 0)
+                    continue;
+                long baseStart = 0;
+                if (phaseStarts is not null && bw.PhaseId != "*"
+                    && !phaseStarts.TryGetValue(bw.PhaseId, out baseStart))
+                    continue;
+                startMs = baseStart + bw.StartMs;
+                endMs = baseStart + bw.EndMs;
+                foreach (var d in downtime)
+                {
+                    var oStart = Math.Max(startMs, d.StartMs);
+                    var oEnd = Math.Min(endMs, d.EndMs);
+                    if (oEnd > oStart)
+                        overlapMs += oEnd - oStart;
+                }
             }
 
+            var duration = endMs - startMs;
             if (overlapMs >= 3_000L || (duration > 0 && overlapMs * 2 >= duration))
             {
                 findings.Add(new ValidationFinding(
@@ -1188,6 +1288,768 @@ public static class TimelineL3Validator
 
         return false;
     }
+
+    private static bool IsMeleeAcr(string acrId, JobProfileDocument? profile, AcrCapabilityManifest? manifest)
+    {
+        if (acrId is "ai.mnk" or "ai.drg" or "ai.nin" or "ai.sam" or "ai.rpr" or "ai.vpr")
+            return true;
+
+        if (profile is not null
+            && (string.Equals(profile.Role, "melee", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(profile.Role, "MeleeDps", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        if (manifest is not null)
+        {
+            if (manifest.FactNames.Contains("melee.desired_positional", StringComparer.Ordinal))
+                return true;
+            if (manifest.CommandNames.Contains("util.true_north", StringComparer.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static void EmitNonMeleeTrueNorthWarning(
+        TimelinePositionalScriptPlan positionalPlan,
+        string acrId,
+        List<ValidationFinding> findings)
+    {
+        TimelineSourceSpan? firstSpan = null;
+        if (positionalPlan.RawPlannedWindows.Count > 0)
+            firstSpan = positionalPlan.RawPlannedWindows[0].SourceSpan;
+        else if (positionalPlan.RawReservations.Count > 0)
+            firstSpan = positionalPlan.RawReservations[0].SourceSpan;
+        else if (positionalPlan.RawPolicies.Count > 0)
+            firstSpan = positionalPlan.RawPolicies[0].SourceSpan;
+
+        findings.Add(new ValidationFinding(
+            ValidationLevel.L3,
+            ValidationSeverity.Warning,
+            "L3-TRUE-NORTH-NON-MELEE",
+            $"Timeline for non-melee ACR '{acrId}' calls True North positional guidance APIs, which only apply to melee DPS jobs.",
+            firstSpan is { } span ? TimelinePositionalScriptAnalyzer.FormatSpan(span) : null,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = acrId }));
+    }
+
+    private static void ValidateTrueNorthBudget(
+        TimelineCompiledJobPlan jobPlan,
+        TimelinePositionalScriptPlan positionalPlan,
+        TimelineSchedule schedule,
+        AcrCapabilityManifest manifest,
+        JobProfileDocument? profile,
+        string acrId,
+        string jobOrigin,
+        List<ValidationFinding> findings)
+    {
+        if (!IsMeleeAcr(acrId, profile, manifest))
+        {
+            if (positionalPlan.HasAny)
+                EmitNonMeleeTrueNorthWarning(positionalPlan, acrId, findings);
+            return;
+        }
+
+        var monotonicFalseFlags = ComputeMonotonicFalseFlags(jobPlan);
+        var demands = new List<TrueNorthDemandEntry>();
+
+        // 1. 收集脚本 PlanTrueNorthWindow(...) 声明的锁窗需求。
+        foreach (var win in positionalPlan.WatchBoundPlannedWindows)
+        {
+            var startMs = win.StartOffsetMs ?? win.WatchTriggerOffsetMs;
+            if (startMs is null || startMs.Value < 0)
+                continue;
+
+            var durationMs = win.DurationMs is > 0 ? win.DurationMs.Value : JobActionPositional.TrueNorthDurationMs;
+            var phaseId = NormalizePhaseForNavigator(win.PhaseId, schedule);
+            var reqCharges = Math.Clamp((int)win.EffectiveRequiredCharges, 1, JobActionPositional.TrueNorthMaxCharges);
+            var onceFlags = FilterMonotonicOnceFlags(win.OnceGuardFlags, monotonicFalseFlags);
+            var label = win.EventId is { Length: > 0 } evId
+                ? $"PlanTrueNorthWindow({evId}@{startMs.Value}ms)"
+                : string.Create(CultureInfo.InvariantCulture, $"PlanTrueNorthWindow@{startMs.Value}ms");
+
+            demands.Add(new TrueNorthDemandEntry(
+                demands.Count,
+                "script-window",
+                label,
+                phaseId,
+                startMs.Value,
+                durationMs,
+                reqCharges,
+                TimelinePositionalScriptAnalyzer.FormatSpan(win.SourceSpan),
+                IsConditional: win.IsConditional,
+                onceFlags,
+                win.AllowedPositions));
+        }
+
+        // 2. 合并副本轴 .encounter.json 的 positionalLocks[] 与事件级 positionalLock（与同阶段脚本窗口重叠时去重合并）。
+        void TryMergeEncounterLock(
+            string sourceKind,
+            string label,
+            string? rawPhaseId,
+            long offsetMs,
+            long durationMs,
+            byte requiredCharges)
+        {
+            if (offsetMs < 0 || durationMs <= 0)
+                return;
+
+            var phaseId = NormalizePhaseForNavigator(rawPhaseId, schedule);
+            var reqCharges = Math.Clamp((int)requiredCharges, 1, JobActionPositional.TrueNorthMaxCharges);
+            var endMs = offsetMs + durationMs;
+
+            for (var i = 0; i < demands.Count; i++)
+            {
+                var existing = demands[i];
+                if (!string.Equals(existing.PhaseId, phaseId, StringComparison.Ordinal))
+                    continue;
+
+                var existingEnd = existing.StartOffsetMs + existing.DurationMs;
+                var overlaps = offsetMs < existingEnd && endMs > existing.StartOffsetMs;
+                var nearStart = Math.Abs(existing.StartOffsetMs - offsetMs) <= 3_000L;
+                if (overlaps || nearStart)
+                {
+                    if (reqCharges > existing.RequiredCharges)
+                        demands[i] = existing with { RequiredCharges = reqCharges };
+                    return;
+                }
+            }
+
+            demands.Add(new TrueNorthDemandEntry(
+                demands.Count,
+                sourceKind,
+                label,
+                phaseId,
+                offsetMs,
+                durationMs,
+                reqCharges,
+                jobOrigin,
+                IsConditional: false,
+                [],
+                PartyPositionMask.All));
+        }
+
+        for (var i = 0; i < schedule.PositionalLocks.Count; i++)
+        {
+            var l = schedule.PositionalLocks[i];
+            var label = l.Reason ?? string.Create(CultureInfo.InvariantCulture, $"positionalLock@{l.OffsetMs}ms");
+            TryMergeEncounterLock("encounter-lock", label, l.PhaseId, l.OffsetMs, l.DurationMs, l.RequiredCharges);
+        }
+
+        for (var i = 0; i < schedule.Events.Count; i++)
+        {
+            var ev = schedule.Events[i];
+            if (ev.PositionalLock is { } evLock)
+                TryMergeEncounterLock("event-lock", ev.Id, ev.PhaseId, ev.OffsetMs, evLock.DurationMs, evLock.RequiredCharges);
+        }
+
+        if (schedule.PhaseGraph is { } graph)
+        {
+            for (var p = 0; p < graph.Phases.Count; p++)
+            {
+                var phase = graph.Phases[p];
+                for (var i = 0; i < phase.PositionalLocks.Count; i++)
+                {
+                    var l = phase.PositionalLocks[i];
+                    var label = l.Reason ?? string.Create(CultureInfo.InvariantCulture, $"{phase.Id}.positionalLock@{l.OffsetMs}ms");
+                    TryMergeEncounterLock("encounter-lock", label, l.PhaseId ?? phase.Id, l.OffsetMs, l.DurationMs, l.RequiredCharges);
+                }
+
+                for (var e = 0; e < phase.Events.Count; e++)
+                {
+                    var ev = phase.Events[e];
+                    if (ev.PositionalLock is { } evLock)
+                        TryMergeEncounterLock("event-lock", ev.Id, ev.PhaseId ?? phase.Id, ev.OffsetMs, evLock.DurationMs, evLock.RequiredCharges);
+                }
+            }
+        }
+
+        // 3. 收集脚本 ReserveTrueNorth(...) 充能保留约束。
+        var reservations = new List<TrueNorthReservationEntry>();
+        foreach (var res in positionalPlan.WatchBoundReservations)
+        {
+            var triggerMs = res.WatchTriggerOffsetMs ?? 0L;
+            var untilMs = res.UntilPhaseOffsetMs ?? 0L;
+            if (triggerMs < 0 || untilMs < 0)
+                continue;
+
+            var phaseId = NormalizePhaseForNavigator(res.PhaseId, schedule);
+            var minCharges = Math.Clamp((int)res.EffectiveMinCharges, 1, JobActionPositional.TrueNorthMaxCharges);
+            var onceFlags = FilterMonotonicOnceFlags(res.OnceGuardFlags, monotonicFalseFlags);
+            reservations.Add(new TrueNorthReservationEntry(
+                reservations.Count,
+                phaseId,
+                triggerMs,
+                untilMs,
+                minCharges,
+                TimelinePositionalScriptAnalyzer.FormatSpan(res.SourceSpan),
+                onceFlags,
+                res.AllowedPositions));
+        }
+
+        if (demands.Count == 0 && reservations.Count == 0)
+            return;
+
+        var downtime = JobTimelineGenerator.TypicalDowntime(schedule);
+        var phaseStarts = schedule.PhaseGraph is { } pg
+            ? JobTimelineGenerator.ComputeNominalPhaseStarts(pg, schedule.LengthMs)
+            : null;
+        var phaseLookup = schedule.PhaseGraph is { } pgLookup
+            ? pgLookup.Phases.ToDictionary(static p => p.Id, StringComparer.Ordinal)
+            : null;
+
+        // 过滤完全落在停手窗内的锁窗并告警。
+        var activeDemands = new List<TrueNorthDemandEntry>(demands.Count);
+        foreach (var d in demands)
+        {
+            if (IsCompletelyInDowntime(d.PhaseId, d.StartOffsetMs, d.StartOffsetMs + d.DurationMs, phaseLookup, phaseStarts, downtime))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Warning,
+                    "L3-TRUE-NORTH-IN-DOWNTIME",
+                    $"True North lock window '{d.Label}' ({d.PhaseId ?? "global"}@{d.StartOffsetMs}ms..{d.StartOffsetMs + d.DurationMs}ms) falls completely inside untargetable/invulnerable downtime.",
+                    d.SourceOrigin,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["phaseId"] = d.PhaseId ?? "global",
+                        ["offsetMs"] = d.StartOffsetMs.ToString(CultureInfo.InvariantCulture),
+                    }));
+                continue;
+            }
+
+            activeDemands.Add(d);
+        }
+
+        var reportedDemandIndices = new HashSet<int>();
+        var reportedReservationIndices = new HashSet<int>();
+
+        // 4. 在名义战斗时间线上按位置掩码分轨执行 2 层 / 45s 充能时钟仿真（自然计入 >= 45s 停手/转场恢复）。
+        var positionBuckets = CollectPositionBuckets(activeDemands, reservations);
+        foreach (var posMask in positionBuckets)
+        {
+            SimulateNominalTrueNorthBudget(
+                activeDemands,
+                reservations,
+                posMask,
+                phaseStarts,
+                downtime,
+                reportedDemandIndices,
+                reportedReservationIndices,
+                findings);
+        }
+
+        // 5. 对阶段图中各独立阶段（含非名义分支阶段）补做阶段内 2 层 / 45s 充能自检，防止分支内连续超额漏报。
+        if (schedule.PhaseGraph is { } pgBranch)
+        {
+            foreach (var phase in pgBranch.Phases)
+            {
+                var phaseDemands = activeDemands
+                    .Where(d => string.Equals(d.PhaseId, phase.Id, StringComparison.Ordinal))
+                    .ToList();
+                var phaseReservations = reservations
+                    .Where(r => string.Equals(r.PhaseId, phase.Id, StringComparison.Ordinal))
+                    .ToList();
+                if (phaseDemands.Count == 0 && phaseReservations.Count == 0)
+                    continue;
+
+                var phaseDowntime = CollectPhaseDowntimeIntervals(phase);
+                foreach (var posMask in positionBuckets)
+                {
+                    SimulateLocalSequenceTrueNorthBudget(
+                        phaseDemands,
+                        phaseReservations,
+                        posMask,
+                        phaseDowntime,
+                        reportedDemandIndices,
+                        reportedReservationIndices,
+                        findings);
+                }
+            }
+        }
+    }
+
+    private static List<PartyPositionMask> CollectPositionBuckets(
+        List<TrueNorthDemandEntry> demands,
+        List<TrueNorthReservationEntry> reservations)
+    {
+        var hasRestricted = false;
+        for (var i = 0; i < demands.Count; i++)
+        {
+            if (demands[i].AllowedPositions != PartyPositionMask.All)
+            {
+                hasRestricted = true;
+                break;
+            }
+        }
+        if (!hasRestricted)
+        {
+            for (var i = 0; i < reservations.Count; i++)
+            {
+                if (reservations[i].AllowedPositions != PartyPositionMask.All)
+                {
+                    hasRestricted = true;
+                    break;
+                }
+            }
+        }
+
+        if (!hasRestricted)
+            return [PartyPositionMask.All];
+
+        var buckets = new List<PartyPositionMask>(8);
+        for (var bit = 0; bit < 8; bit++)
+        {
+            var single = (PartyPositionMask)(1 << bit);
+            if (demands.Any(d => (d.AllowedPositions & single) != PartyPositionMask.None)
+                || reservations.Any(r => (r.AllowedPositions & single) != PartyPositionMask.None))
+            {
+                buckets.Add(single);
+            }
+        }
+        return buckets.Count > 0 ? buckets : [PartyPositionMask.All];
+    }
+
+    private static void SimulateNominalTrueNorthBudget(
+        List<TrueNorthDemandEntry> demands,
+        List<TrueNorthReservationEntry> reservations,
+        PartyPositionMask posMask,
+        Dictionary<string, long>? phaseStarts,
+        IReadOnlyList<TimelineInterval> downtime,
+        HashSet<int> reportedDemandIndices,
+        HashSet<int> reportedReservationIndices,
+        List<ValidationFinding> findings)
+    {
+        var projectedDemands = new List<(long AbsStartMs, TrueNorthDemandEntry Demand)>();
+        foreach (var d in demands)
+        {
+            if ((d.AllowedPositions & posMask) == PartyPositionMask.None)
+                continue;
+            if (!TryProjectToNominalMs(d.PhaseId, d.StartOffsetMs, phaseStarts, out var absStart))
+                continue;
+            projectedDemands.Add((absStart, d));
+        }
+
+        var projectedReservations = new List<(long CheckAbsMs, long TriggerAbsMs, TrueNorthReservationEntry Reservation)>();
+        foreach (var r in reservations)
+        {
+            if ((r.AllowedPositions & posMask) == PartyPositionMask.None)
+                continue;
+            if (!TryProjectToNominalMs(r.PhaseId, r.TriggerOffsetMs, phaseStarts, out var trigAbs))
+                continue;
+            var checkLocal = r.UntilPhaseOffsetMs > r.TriggerOffsetMs ? r.UntilPhaseOffsetMs : r.TriggerOffsetMs;
+            if (!TryProjectToNominalMs(r.PhaseId, checkLocal, phaseStarts, out var checkAbs))
+                continue;
+            projectedReservations.Add((checkAbs, trigAbs, r));
+        }
+
+        if (projectedDemands.Count == 0 && projectedReservations.Count == 0)
+            return;
+
+        RunTrueNorthClockSimulation(
+            projectedDemands,
+            projectedReservations,
+            downtime,
+            reportedDemandIndices,
+            reportedReservationIndices,
+            findings);
+    }
+
+    private static void SimulateLocalSequenceTrueNorthBudget(
+        List<TrueNorthDemandEntry> phaseDemands,
+        List<TrueNorthReservationEntry> phaseReservations,
+        PartyPositionMask posMask,
+        IReadOnlyList<TimelineInterval> phaseDowntime,
+        HashSet<int> reportedDemandIndices,
+        HashSet<int> reportedReservationIndices,
+        List<ValidationFinding> findings)
+    {
+        var projectedDemands = new List<(long AbsStartMs, TrueNorthDemandEntry Demand)>();
+        foreach (var d in phaseDemands)
+        {
+            if ((d.AllowedPositions & posMask) == PartyPositionMask.None)
+                continue;
+            projectedDemands.Add((d.StartOffsetMs, d));
+        }
+
+        var projectedReservations = new List<(long CheckAbsMs, long TriggerAbsMs, TrueNorthReservationEntry Reservation)>();
+        foreach (var r in phaseReservations)
+        {
+            if ((r.AllowedPositions & posMask) == PartyPositionMask.None)
+                continue;
+            var checkLocal = r.UntilPhaseOffsetMs > r.TriggerOffsetMs ? r.UntilPhaseOffsetMs : r.TriggerOffsetMs;
+            projectedReservations.Add((checkLocal, r.TriggerOffsetMs, r));
+        }
+
+        if (projectedDemands.Count == 0 && projectedReservations.Count == 0)
+            return;
+
+        RunTrueNorthClockSimulation(
+            projectedDemands,
+            projectedReservations,
+            phaseDowntime,
+            reportedDemandIndices,
+            reportedReservationIndices,
+            findings);
+    }
+
+    private static void RunTrueNorthClockSimulation(
+        List<(long AbsStartMs, TrueNorthDemandEntry Demand)> projectedDemands,
+        List<(long CheckAbsMs, long TriggerAbsMs, TrueNorthReservationEntry Reservation)> projectedReservations,
+        IReadOnlyList<TimelineInterval> downtime,
+        HashSet<int> reportedDemandIndices,
+        HashSet<int> reportedReservationIndices,
+        List<ValidationFinding> findings)
+    {
+        projectedDemands.Sort(static (a, b) =>
+        {
+            var cmp = a.AbsStartMs.CompareTo(b.AbsStartMs);
+            return cmp != 0 ? cmp : a.Demand.Index.CompareTo(b.Demand.Index);
+        });
+        projectedReservations.Sort(static (a, b) =>
+        {
+            var cmp = a.CheckAbsMs.CompareTo(b.CheckAbsMs);
+            return cmp != 0 ? cmp : a.Reservation.Index.CompareTo(b.Reservation.Index);
+        });
+
+        var clock = TrueNorthChargeClock.CreateFull();
+        long lastClockMs = 0L;
+        var consumedOnceFlags = new HashSet<string>(StringComparer.Ordinal);
+        var dIdx = 0;
+        var rIdx = 0;
+
+        while (dIdx < projectedDemands.Count || rIdx < projectedReservations.Count)
+        {
+            var takeReservation = rIdx < projectedReservations.Count
+                && (dIdx >= projectedDemands.Count
+                    || projectedReservations[rIdx].CheckAbsMs <= projectedDemands[dIdx].AbsStartMs);
+
+            if (takeReservation)
+            {
+                var (checkAbs, _, res) = projectedReservations[rIdx++];
+                if (res.MonotonicOnceGuardFlags.Any(consumedOnceFlags.Contains))
+                    continue;
+
+                if (checkAbs > lastClockMs)
+                {
+                    var dt = ComputeEffectiveRechargeGapMs(lastClockMs, checkAbs, downtime);
+                    clock.Advance(dt);
+                    lastClockMs = checkAbs;
+                }
+
+                if (clock.Charges < res.MinCharges && reportedReservationIndices.Add(res.Index))
+                {
+                    var shortfallMs = clock.EstimateShortfallMsForCharges(res.MinCharges);
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Warning,
+                        "L3-TRUE-NORTH-RESERVATION-UNSATISFIED",
+                        $"True North reservation requiring {res.MinCharges} charge(s) at '{res.PhaseId ?? "global"}@{(res.UntilPhaseOffsetMs > res.TriggerOffsetMs ? res.UntilPhaseOffsetMs : res.TriggerOffsetMs)}ms' only has {clock.Charges} charge(s) available (shortfall {shortfallMs}ms; 2 charges / {JobActionPositional.TrueNorthRechargeMs}ms recharge).",
+                        res.SourceOrigin,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["phaseId"] = res.PhaseId ?? "global",
+                            ["minCharges"] = res.MinCharges.ToString(CultureInfo.InvariantCulture),
+                            ["availableCharges"] = clock.Charges.ToString(CultureInfo.InvariantCulture),
+                            ["shortfallMs"] = shortfallMs.ToString(CultureInfo.InvariantCulture),
+                            ["rechargeMs"] = JobActionPositional.TrueNorthRechargeMs.ToString(CultureInfo.InvariantCulture),
+                        }));
+                }
+            }
+            else
+            {
+                var (absStart, demand) = projectedDemands[dIdx++];
+                if (demand.MonotonicOnceGuardFlags.Any(consumedOnceFlags.Contains))
+                    continue;
+
+                if (absStart > lastClockMs)
+                {
+                    var dt = ComputeEffectiveRechargeGapMs(lastClockMs, absStart, downtime);
+                    clock.Advance(dt);
+                    lastClockMs = absStart;
+                }
+
+                var availableAtEntry = clock.Charges;
+                for (var c = 0; c < demand.RequiredCharges; c++)
+                {
+                    if (c > 0)
+                    {
+                        var secondStepMs = Math.Min(JobActionPositional.TrueNorthDurationMs, demand.DurationMs);
+                        if (secondStepMs > 0)
+                        {
+                            clock.Advance(secondStepMs);
+                            lastClockMs += secondStepMs;
+                        }
+                    }
+
+                    if (!clock.TrySpendOne(out var shortfallMs))
+                    {
+                        if (reportedDemandIndices.Add(demand.Index))
+                        {
+                            findings.Add(new ValidationFinding(
+                                ValidationLevel.L3,
+                                ValidationSeverity.Warning,
+                                "L3-TRUE-NORTH-BUDGET-EXCEEDED",
+                                $"True North recharge budget exceeded at '{demand.PhaseId ?? "global"}@{demand.StartOffsetMs}ms' ({demand.Label}): requires {demand.RequiredCharges} charge(s), only {availableAtEntry} available (shortfall {shortfallMs}ms; 2 charges / {JobActionPositional.TrueNorthRechargeMs}ms recharge).",
+                                demand.SourceOrigin,
+                                new Dictionary<string, string>(StringComparer.Ordinal)
+                                {
+                                    ["phaseId"] = demand.PhaseId ?? "global",
+                                    ["offsetMs"] = demand.StartOffsetMs.ToString(CultureInfo.InvariantCulture),
+                                    ["requiredCharges"] = demand.RequiredCharges.ToString(CultureInfo.InvariantCulture),
+                                    ["availableCharges"] = availableAtEntry.ToString(CultureInfo.InvariantCulture),
+                                    ["shortfallMs"] = shortfallMs.ToString(CultureInfo.InvariantCulture),
+                                    ["rechargeMs"] = JobActionPositional.TrueNorthRechargeMs.ToString(CultureInfo.InvariantCulture),
+                                    ["source"] = demand.SourceKind,
+                                    ["label"] = demand.Label,
+                                }));
+                        }
+                        break;
+                    }
+                }
+
+                foreach (var gf in demand.MonotonicOnceGuardFlags)
+                    consumedOnceFlags.Add(gf);
+            }
+        }
+    }
+
+    private static bool TryProjectToNominalMs(
+        string? phaseId,
+        long localOffsetMs,
+        Dictionary<string, long>? phaseStarts,
+        out long absMs)
+    {
+        if (phaseStarts is null || phaseId is null)
+        {
+            absMs = localOffsetMs;
+            return true;
+        }
+
+        if (!phaseStarts.TryGetValue(phaseId, out var baseStart))
+        {
+            absMs = 0;
+            return false;
+        }
+
+        absMs = baseStart + localOffsetMs;
+        return true;
+    }
+
+    private static long ComputeEffectiveRechargeGapMs(
+        long fromAbsMs,
+        long toAbsMs,
+        IReadOnlyList<TimelineInterval> downtime)
+    {
+        var gap = Math.Max(0L, toAbsMs - fromAbsMs);
+        // 若两窗之间存在完整停手/转场窗（>= 45s），确保其恢复时长完整计入充能时钟。
+        for (var i = 0; i < downtime.Count; i++)
+        {
+            var d = downtime[i];
+            if (d.EndMs <= fromAbsMs || d.StartMs >= toAbsMs)
+                continue;
+            var overlap = Math.Min(d.EndMs, toAbsMs) - Math.Max(d.StartMs, fromAbsMs);
+            if (overlap >= JobActionPositional.TrueNorthRechargeMs && overlap > gap)
+                gap = overlap;
+        }
+        return gap;
+    }
+
+    private static bool IsCompletelyInDowntime(
+        string? phaseId,
+        long localStartMs,
+        long localEndMs,
+        Dictionary<string, TimelinePhase>? phaseLookup,
+        Dictionary<string, long>? phaseStarts,
+        IReadOnlyList<TimelineInterval> nominalDowntime)
+    {
+        if (localEndMs <= localStartMs)
+            return false;
+
+        if (phaseId is not null && phaseLookup is not null && phaseLookup.TryGetValue(phaseId, out var phase))
+        {
+            var phaseDowntime = CollectPhaseDowntimeIntervals(phase);
+            if (ComputeCoveredDurationMs(localStartMs, localEndMs, phaseDowntime) >= localEndMs - localStartMs)
+                return true;
+        }
+
+        if (nominalDowntime.Count > 0 && TryProjectToNominalMs(phaseId, localStartMs, phaseStarts, out var absStart))
+        {
+            var absEnd = absStart + (localEndMs - localStartMs);
+            if (ComputeCoveredDurationMs(absStart, absEnd, nominalDowntime) >= absEnd - absStart)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static long ComputeCoveredDurationMs(long startMs, long endMs, IReadOnlyList<TimelineInterval> intervals)
+    {
+        if (endMs <= startMs || intervals.Count == 0)
+            return 0L;
+
+        // 合并重叠覆盖段，避免重复累加。
+        var clipped = new List<(long Start, long End)>();
+        for (var i = 0; i < intervals.Count; i++)
+        {
+            var iv = intervals[i];
+            var s = Math.Max(startMs, iv.StartMs);
+            var e = Math.Min(endMs, iv.EndMs);
+            if (e > s)
+                clipped.Add((s, e));
+        }
+
+        if (clipped.Count == 0)
+            return 0L;
+
+        clipped.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+        var covered = 0L;
+        var curStart = clipped[0].Start;
+        var curEnd = clipped[0].End;
+        for (var i = 1; i < clipped.Count; i++)
+        {
+            if (clipped[i].Start <= curEnd)
+            {
+                if (clipped[i].End > curEnd)
+                    curEnd = clipped[i].End;
+            }
+            else
+            {
+                covered += curEnd - curStart;
+                curStart = clipped[i].Start;
+                curEnd = clipped[i].End;
+            }
+        }
+        covered += curEnd - curStart;
+        return covered;
+    }
+
+    private static List<TimelineInterval> CollectPhaseDowntimeIntervals(TimelinePhase phase)
+    {
+        var list = new List<TimelineInterval>();
+        for (var i = 0; i < phase.Windows.Count; i++)
+        {
+            var w = phase.Windows[i];
+            if (w.TargetId is not null
+                || (w.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) == TimelineWindowFlags.None)
+            {
+                continue;
+            }
+            if (w.DurationMs > 0)
+                list.Add(new TimelineInterval(w.OffsetMs, w.OffsetMs + w.DurationMs));
+        }
+        return list;
+    }
+
+    private struct TrueNorthChargeClock
+    {
+        private const int MaxCharges = JobActionPositional.TrueNorthMaxCharges;
+        private const long RechargeMs = JobActionPositional.TrueNorthRechargeMs;
+
+        public int Charges;
+        public long RechargeRemainingMs;
+
+        public static TrueNorthChargeClock CreateFull() => new()
+        {
+            Charges = MaxCharges,
+            RechargeRemainingMs = 0L,
+        };
+
+        public void Advance(long dtMs)
+        {
+            if (Charges >= MaxCharges)
+            {
+                Charges = MaxCharges;
+                RechargeRemainingMs = 0L;
+                return;
+            }
+
+            if (dtMs <= 0)
+                return;
+
+            var rem = dtMs;
+            if (RechargeRemainingMs > 0)
+            {
+                if (rem >= RechargeRemainingMs)
+                {
+                    rem -= RechargeRemainingMs;
+                    Charges++;
+                    RechargeRemainingMs = 0L;
+                }
+                else
+                {
+                    RechargeRemainingMs -= rem;
+                    return;
+                }
+            }
+
+            while (Charges < MaxCharges && rem >= RechargeMs)
+            {
+                rem -= RechargeMs;
+                Charges++;
+            }
+
+            if (Charges < MaxCharges)
+                RechargeRemainingMs = RechargeMs - rem;
+            else
+                RechargeRemainingMs = 0L;
+        }
+
+        public bool TrySpendOne(out long shortfallMs)
+        {
+            if (Charges >= 1)
+            {
+                if (Charges == MaxCharges)
+                {
+                    Charges = MaxCharges - 1;
+                    RechargeRemainingMs = RechargeMs;
+                }
+                else
+                {
+                    Charges--;
+                }
+
+                shortfallMs = 0L;
+                return true;
+            }
+
+            shortfallMs = RechargeRemainingMs > 0 ? RechargeRemainingMs : RechargeMs;
+            return false;
+        }
+
+        public readonly long EstimateShortfallMsForCharges(int requiredCharges)
+        {
+            var missing = requiredCharges - Charges;
+            if (missing <= 0)
+                return 0L;
+            var first = RechargeRemainingMs > 0 ? RechargeRemainingMs : RechargeMs;
+            return first + (missing - 1L) * RechargeMs;
+        }
+    }
+
+    private sealed record TrueNorthDemandEntry(
+        int Index,
+        string SourceKind,
+        string Label,
+        string? PhaseId,
+        long StartOffsetMs,
+        long DurationMs,
+        int RequiredCharges,
+        string SourceOrigin,
+        bool IsConditional,
+        IReadOnlyList<string> MonotonicOnceGuardFlags,
+        PartyPositionMask AllowedPositions);
+
+    private sealed record TrueNorthReservationEntry(
+        int Index,
+        string? PhaseId,
+        long TriggerOffsetMs,
+        long UntilPhaseOffsetMs,
+        int MinCharges,
+        string SourceOrigin,
+        IReadOnlyList<string> MonotonicOnceGuardFlags,
+        PartyPositionMask AllowedPositions);
 
     private sealed record MitigationSkillMeta(
         long CooldownMs,

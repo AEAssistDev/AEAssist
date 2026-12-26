@@ -1,0 +1,253 @@
+using AEAssist4.DutyFlow;
+using AEAssist4.Framework.MemApi;
+
+namespace AEAssist4.Config;
+
+/// <summary>Level-band rule mapping player level ranges to a target duty.</summary>
+[Serializable]
+public sealed class LevelBandDutyRule
+{
+    /// <summary>Minimum player level (inclusive).</summary>
+    public int MinLevel { get; set; } = 1;
+
+    /// <summary>Maximum player level (inclusive).</summary>
+    public int MaxLevel { get; set; } = 100;
+
+    /// <summary>Target TerritoryId (0 if matched by dutyKey).</summary>
+    public uint TerritoryId { get; set; }
+
+    /// <summary>Target ContentFinderCondition row ID.</summary>
+    public uint ContentFinderConditionId { get; set; }
+
+    /// <summary>Target duty key (matching *.flow.json).</summary>
+    public string DutyKey { get; set; } = string.Empty;
+
+    /// <summary>Checks whether the player level falls within this band.</summary>
+    public bool MatchesLevel(int playerLevel) => playerLevel >= MinLevel && playerLevel <= MaxLevel;
+
+    /// <summary>Normalizes bounds and strings.</summary>
+    public void Normalize()
+    {
+        MinLevel = Math.Clamp(MinLevel, 1, 100);
+        MaxLevel = Math.Clamp(MaxLevel, MinLevel, 100);
+        DutyKey ??= string.Empty;
+    }
+}
+
+/// <summary>User duty-flow run plan (entry mode, roster, preparation, looting, and exit policies).</summary>
+[Serializable]
+public sealed class DutyRunPlan
+{
+    /// <summary>Default plan identifier.</summary>
+    public const string DefaultPlanId = "default";
+
+    /// <summary>Unique plan identifier.</summary>
+    public string PlanId { get; set; } = DefaultPlanId;
+
+    /// <summary>Display name (ASCII key or custom name).</summary>
+    public string DisplayName { get; set; } = "default-plan";
+
+    /// <summary>Duty entry mode (Trust / DutySupport / DutyFinder).</summary>
+    public DutyEntryMode EntryMode { get; set; } = DutyEntryMode.DutySupport;
+
+    /// <summary>NPC roster strategy (used only when EntryMode is Trust; defaults to GameDefault).</summary>
+    public DutyRosterStrategy RosterStrategy { get; set; } = DutyRosterStrategy.GameDefault;
+
+    /// <summary>Duty selection mode (defaults to AutoByLevel for backward compatibility).</summary>
+    public DutySelectionMode SelectionMode { get; set; } = DutySelectionMode.AutoByLevel;
+
+    /// <summary>Target TerritoryId when SelectionMode is SpecificDuty (0 means unset).</summary>
+    public uint TargetTerritoryId { get; set; }
+
+    /// <summary>Target ContentFinderConditionId when SelectionMode is SpecificDuty (0 uses flow default).</summary>
+    public uint TargetConditionId { get; set; }
+
+    /// <summary>Target DutyKey when SelectionMode is SpecificDuty.</summary>
+    public string TargetDutyKey { get; set; } = string.Empty;
+
+    /// <summary>Fixed NPC member IDs (used only when RosterStrategy is FixedRoster).</summary>
+    public List<byte> FixedTrustMemberIds { get; set; } = [];
+
+    /// <summary>Level-band duty selection rules evaluated top-to-bottom.</summary>
+    public List<LevelBandDutyRule> LevelBandRules { get; set; } = [];
+
+    /// <summary>Upper bound of the run count offered in the UI.</summary>
+    public const int MaxTargetRunCount = 99;
+
+    /// <summary>Target run count (0 means loop continuously, chosen explicitly by the user).</summary>
+    public int TargetRunCount { get; set; } = 1;
+
+    /// <summary>Duty Finder option: unrestricted party.</summary>
+    public bool UnrestrictedParty { get; set; }
+
+    /// <summary>Duty Finder option: level sync.</summary>
+    public bool LevelSync { get; set; }
+
+    /// <summary>Duty Finder option: minimum item level.</summary>
+    public bool MinimalItemLevel { get; set; }
+
+    /// <summary>Duty Finder option: silence echo.</summary>
+    public bool SilenceEcho { get; set; }
+
+    /// <summary>Automatic loot roll rule.</summary>
+    public DutyLootRule LootRule { get; set; } = DutyLootRule.NeedThenGreed;
+
+    /// <summary>Whether to auto-equip recommended gear before queueing.</summary>
+    public bool AutoEquipRecommendedGear { get; set; } = true;
+
+    /// <summary>Automatic gear repair policy.</summary>
+    public DutyRepairMode RepairMode { get; set; } = DutyRepairMode.SelfThenNpc;
+
+    /// <summary>Durability percentage threshold triggering repair (1..99).</summary>
+    public int RepairThresholdPercent { get; set; } = 20;
+
+    /// <summary>Max horizontal search radius for repair NPCs (yalms).</summary>
+    public float NpcRepairSearchRangeYalms { get; set; } = 50f;
+
+    /// <summary>Whether to auto-extract materia from fully spiritbonded gear.</summary>
+    public bool AutoExtractMateria { get; set; }
+
+    /// <summary>Automatic food item ID (0 disables).</summary>
+    public uint FoodItemId { get; set; }
+
+    /// <summary>Refresh food when remaining duration falls below this many seconds.</summary>
+    public int FoodRefreshRemainingSec { get; set; } = 300;
+
+    /// <summary>Delay before leaving a completed duty (seconds).</summary>
+    public float ExitDutyDelaySec { get; set; } = 5f;
+
+    /// <summary>Timeout before aborting due to no progress (seconds).</summary>
+    public float StuckAbortTimeoutSec { get; set; } = 180f;
+
+    /// <summary>Whether to automatically skip skippable cutscenes.</summary>
+    public bool AutoSkipCutscene { get; set; } = true;
+
+    /// <summary>Converts to <see cref="AEAssist4.Framework.MemApi.DutyQueueOptions"/>.</summary>
+    public AEAssist4.Framework.MemApi.DutyQueueOptions ToDutyQueueOptions() => new(
+        UnrestrictedParty: UnrestrictedParty,
+        MinimalItemLevel: MinimalItemLevel,
+        SilenceEcho: SilenceEcho,
+        LevelSync: LevelSync,
+        ExplorerMode: false,
+        LootRule: (byte)LootRule);
+
+    /// <summary>Normalizes ranges and nullable collections.</summary>
+    public void Normalize()
+    {
+        PlanId = string.IsNullOrWhiteSpace(PlanId) ? DefaultPlanId : PlanId.Trim();
+        DisplayName = string.IsNullOrWhiteSpace(DisplayName) ? PlanId : DisplayName.Trim();
+        if (!Enum.IsDefined(EntryMode))
+            EntryMode = DutyEntryMode.DutySupport;
+        if (!Enum.IsDefined(RosterStrategy))
+            RosterStrategy = DutyRosterStrategy.GameDefault;
+        if (!Enum.IsDefined(SelectionMode))
+            SelectionMode = DutySelectionMode.AutoByLevel;
+        if (!Enum.IsDefined(LootRule))
+            LootRule = DutyLootRule.NeedThenGreed;
+        if (!Enum.IsDefined(RepairMode))
+            RepairMode = DutyRepairMode.SelfThenNpc;
+        TargetDutyKey ??= string.Empty;
+        FixedTrustMemberIds ??= [];
+        LevelBandRules ??= [];
+        for (var i = 0; i < LevelBandRules.Count; i++)
+        {
+            LevelBandRules[i] ??= new LevelBandDutyRule();
+            LevelBandRules[i].Normalize();
+        }
+
+        TargetRunCount = Math.Clamp(TargetRunCount, 0, MaxTargetRunCount);
+        RepairThresholdPercent = Math.Clamp(RepairThresholdPercent, 1, 99);
+        NpcRepairSearchRangeYalms = float.IsFinite(NpcRepairSearchRangeYalms)
+            ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 60f)
+            : 50f;
+        FoodRefreshRemainingSec = Math.Clamp(FoodRefreshRemainingSec, 30, 1800);
+        ExitDutyDelaySec = float.IsFinite(ExitDutyDelaySec)
+            ? Math.Clamp(ExitDutyDelaySec, 0f, 30f)
+            : 5f;
+        StuckAbortTimeoutSec = float.IsFinite(StuckAbortTimeoutSec)
+            ? Math.Clamp(StuckAbortTimeoutSec, 30f, 600f)
+            : 180f;
+    }
+}
+
+/// <summary>Top-level persistent configuration for the pure-JSON DutyFlow automation module.</summary>
+[Serializable]
+public sealed class DutyFlowSettings
+{
+    /// <summary>Whether automated duty flow is running; always reset to false on startup.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Active run plan identifier.</summary>
+    public string ActiveRunPlanId { get; set; } = DutyRunPlan.DefaultPlanId;
+
+    /// <summary>All persisted run plans.</summary>
+    public List<DutyRunPlan> RunPlans { get; set; } = [];
+
+    /// <summary>Optional custom flows directory override (empty uses Duties/flows/).</summary>
+    public string CustomFlowsDirectory { get; set; } = string.Empty;
+
+    /// <summary>Whether to render the compact in-duty floating status island overlay (default off).</summary>
+    public bool ShowInDutyOverlay { get; set; }
+
+    /// <summary>Whether to render 3D in-scene waypoint, navigation polyline, and combat positioning debug guides inside duties (default off).</summary>
+    public bool ShowWaypoints3D { get; set; }
+
+    /// <summary>Whether to enable automatic in-combat positioning and engagement during 4-man non-boss dungeon pulls (and out-of-range boss arenas) while DutyFlow is running.</summary>
+    public bool EnableNonBossCombatMovement { get; set; } = true;
+
+    /// <summary>Normalizes nullable collections and bounds.</summary>
+    public DutyFlowSettings Normalize()
+    {
+        RunPlans ??= [];
+        var seenPlanIds = new HashSet<string>(StringComparer.Ordinal);
+        var uniquePlans = new List<DutyRunPlan>(RunPlans.Count);
+        for (var i = 0; i < RunPlans.Count; i++)
+        {
+            var plan = RunPlans[i];
+            if (plan is null)
+                continue;
+            plan.Normalize();
+            if (seenPlanIds.Add(plan.PlanId))
+                uniquePlans.Add(plan);
+        }
+        RunPlans = uniquePlans;
+
+        if (RunPlans.Count == 0)
+            RunPlans.Add(CreateDefaultRunPlan());
+
+        ActiveRunPlanId ??= string.Empty;
+        if (!RunPlans.Exists(p => string.Equals(p.PlanId, ActiveRunPlanId, StringComparison.Ordinal)))
+            ActiveRunPlanId = RunPlans[0].PlanId;
+
+        CustomFlowsDirectory ??= string.Empty;
+        return this;
+    }
+
+    /// <summary>Gets the active run plan (normalizing if needed).</summary>
+    public DutyRunPlan GetActiveRunPlan()
+    {
+        Normalize();
+        for (var i = 0; i < RunPlans.Count; i++)
+        {
+            if (string.Equals(RunPlans[i].PlanId, ActiveRunPlanId, StringComparison.Ordinal))
+                return RunPlans[i];
+        }
+
+        return RunPlans[0];
+    }
+
+    /// <summary>Creates a clean default run plan without hard-coded legacy catalog references.</summary>
+    public static DutyRunPlan CreateDefaultRunPlan()
+    {
+        var plan = new DutyRunPlan
+        {
+            PlanId = DutyRunPlan.DefaultPlanId,
+            DisplayName = "default-plan",
+            EntryMode = DutyEntryMode.DutySupport,
+            SelectionMode = DutySelectionMode.AutoByLevel,
+            RosterStrategy = DutyRosterStrategy.GameDefault
+        };
+        plan.Normalize();
+        return plan;
+    }
+}

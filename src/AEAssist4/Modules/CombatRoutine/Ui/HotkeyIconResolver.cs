@@ -33,6 +33,34 @@ internal static class HotkeyIconResolver
             ? iconActionId
             : binding is { Kind: BindingKind.PriorityRequest } request ? CanonicalIdFor(definition, catalog, request) : 0;
 
+    // 按规范动作 id 查目录条目的目标兼容类别：供热键图标区分是否需要避开目标相关的原生条件判定。
+    internal static ActionTargetCompatibility? TargetCompatibilityFor(ActionCatalog catalog, uint actionId)
+    {
+        if (actionId == 0)
+            return null;
+        var entries = catalog.Entries;
+        for (var index = 0; index < entries.Count; index++)
+            if (entries[index].CanonicalId == actionId)
+                return entries[index].TargetCompatibility;
+        return null;
+    }
+
+    // 游戏动作表目标标记 → 目录目标兼容类别：用于未在动作目录中声明的热键动作（如用户自定义技能热键）。
+    internal static ActionTargetCompatibility? CompatibilityFromTargetInfo(ActionTargetInfo info)
+    {
+        if (info.TargetArea)
+            return ActionTargetCompatibility.Ground;
+        if (info.CanTargetDead)
+            return ActionTargetCompatibility.DeadPartyMember;
+        if (!info.CanTargetHostile && (info.CanTargetParty || info.CanTargetAlly))
+            return ActionTargetCompatibility.Friendly;
+        if (info.CanTargetHostile)
+            return ActionTargetCompatibility.Hostile;
+        if (info.CanTargetSelf)
+            return ActionTargetCompatibility.Self;
+        return null;
+    }
+
     // 图标纹理。顺序：`IconFile` → `IconId` → 动作 id 对应的游戏技能图标。
     // 返回的共享纹理句柄只在当前绘制帧有效；调用点每次绘制重新解析，不缓存结果。
     internal static ImTextureID? Resolve(IMemApiIcon icons, string? iconFile, uint iconId, uint actionId, string? resourcesDirectory = null)
@@ -44,7 +72,8 @@ internal static class HotkeyIconResolver
                 if (icons.GetIconTexture(builtIn, out var gameIcon, hq: builtIn == 20709) && gameIcon is not null)
                     return gameIcon.Handle;
             }
-            else if (icons.TryGetTexture(ResolveIconFilePath(iconFile, resourcesDirectory), out var fileTexture) && fileTexture is not null)
+            else if (ResolveIconFilePath(iconFile, resourcesDirectory) is { Length: > 0 } iconPath
+                && icons.TryGetTexture(iconPath, out var fileTexture) && fileTexture is not null)
             {
                 return fileTexture.Handle;
             }
@@ -78,7 +107,24 @@ internal static class HotkeyIconResolver
         if (IconFilePaths.TryGetValue(iconFile, out var cached))
             return cached;
 
-        var path = Path.Combine(_resolvedResourcesDir, iconFile);
+        var rootDir = Path.GetFullPath(_resolvedResourcesDir);
+        var rootWithSep = rootDir.EndsWith(Path.DirectorySeparatorChar)
+            ? rootDir
+            : rootDir + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string path;
+        try
+        {
+            path = Path.GetFullPath(Path.Combine(rootDir, iconFile));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return string.Empty;
+        }
+
+        if (!path.StartsWith(rootWithSep, comparison))
+            return string.Empty;
+
         if (IconFilePaths.Count < MaxCachedIconPaths)
             IconFilePaths[iconFile] = path;
         return path;

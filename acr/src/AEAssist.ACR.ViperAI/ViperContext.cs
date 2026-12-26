@@ -80,9 +80,11 @@ internal readonly ref struct ViperContext
 
     public int AoeHits => Policy.CountAoeHits(Frame);
     public bool HasCombatTargetOrAoe => HasTarget || AoeHits > 0;
-    public bool Aoe => AoeHits >= AoeThreshold || (!NativeMeleeBlocked && !MeleeReach && AoeHits > 0);
+    public bool ApproachingMeleeSoon => HasTarget
+        && Policy.TrackerSnapshot.MeleeEngagement.IsApproachingMeleeSoon(in Target, Distance, MeleeRange);
+    public bool Aoe => AoeHits >= AoeThreshold || (!NativeMeleeBlocked && !MeleeReach && AoeHits >= 2 && !ApproachingMeleeSoon);
 
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, ViperSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
 
     public DungeonPackMetrics TrashPack
     {
@@ -98,6 +100,7 @@ internal readonly ref struct ViperContext
 
     public bool SaveTrashBurst => HasTarget && TrashPack.IsDungeonTrash && SaveBurst;
     public bool PackDying => TrashPack.IsDungeonTrash && SaveBurst && TrashPack.IsDyingPack();
+    public bool IsDyingNonBossTarget => HasTarget && TargetQuery.IsDyingNonBossTarget(in Target);
 
     public long GcdMs => Frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : NormalRecastMs;
     public long BaseGcdMs => ViperMicroRollout.ComputeBaseGcdMs(GcdMs, SwiftscaledMs);
@@ -105,7 +108,16 @@ internal readonly ref struct ViperContext
     public long NowMs => Policy.TimelineNowMs(Frame);
     public long EffectiveNowMs => NowMs + GcdLeadMs;
     public long FightRemainingMs => Timeline.FightRemainingMs(EffectiveNowMs);
-    public long DowntimeInMs => Timeline.NextDowntimeInMs(EffectiveNowMs);
+    public long DowntimeInMs
+    {
+        get
+        {
+            var timelineDowntime = Timeline.NextDowntimeInMs(EffectiveNowMs);
+            if (Frame.WorldHints.IsAvailable && Frame.WorldHints.NextDowntimeInMs is >= 0 and var hintDowntime)
+                return Math.Min(timelineDowntime, hintDowntime);
+            return timelineDowntime;
+        }
+    }
     public bool DumpBeforeFightEnd => FightRemainingMs <= 6L * BaseGcdMs;
     public bool DowntimeSoon => DowntimeInMs <= DowntimeDumpMs;
     public bool TimelineBurstHold => Policy.IsTimelineBurstHeld(EffectiveNowMs, FightRemainingMs);
@@ -142,7 +154,9 @@ internal readonly ref struct ViperContext
             long? ownCycleCd = ireState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and < long.MaxValue and var cd }
                 ? cd
                 : null;
-            return Policy.ReadBurstWindow(Frame, targetOpt, NowMs, Own120BurstActive, GcdLeadMs, ownCycleCd);
+            var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(Frame);
+            var inOwnBurst = !hasPartyBuffer && Own120BurstActive;
+            return Policy.ReadBurstWindow(Frame, targetOpt, NowMs, inOwnBurst, GcdLeadMs, ownCycleCd);
         }
     }
 
@@ -162,7 +176,6 @@ internal readonly ref struct ViperContext
 
     public bool CanGainCoilSafely => Gauge.RattlingCoilStacks < CoilCap
         || BurstClock.RemainingMs > 0
-        || Frame.AoeDisabled
         || FightRemainingMs <= 15_000;
 
     // 追击仍显示就绪，不代表宿主还有插槽。GCD 已转好时即使 0/0 空闲窗允许能力技，也要先推进战技。
@@ -185,14 +198,26 @@ internal readonly ref struct ViperContext
 
     public bool AllowStandardGcd => !InReawakenWindow && !YieldForFollowup;
 
+    public bool AllowWrithingSnap
+    {
+        get
+        {
+            if (!HasTarget)
+                return false;
+            var enabled = SettingQuery.ReadBoolOrDefault(CallbackContext, ViperSettings.AutoRangedFiller, true);
+            var target = Target;
+            return Policy.TrackerSnapshot.MeleeEngagement.ShouldAllowLowPotencyRangedFiller(
+                Frame, in target, Distance, DowntimeInMs, enabled, MeleeRange);
+        }
+    }
+
     public bool InCoilCombo => Gauge.DreadCombo is ViperDreadCombo.Dreadwinder
         or ViperDreadCombo.HuntersCoil or ViperDreadCombo.SwiftskinsCoil;
 
     public bool AllowMeleeOrAoe => AllowStandardGcd && (MeleeReach || (Aoe && !InCoilCombo));
 
     public bool AllowCountdownZeroPull => HasTarget
-        && SettingQuery.ReadBoolOrDefault(CallbackContext, ViperSettings.CountdownPull, false)
-        && (Target.IsBoss == true || Target.IsDummy == true)
+        && TargetQuery.IsBossOrHighEndTarget(Frame, in Target)
         && Frame.Encounter.CountdownRemainingMs is >= 0 and <= CountdownLeadMs;
 
     public bool AllowPullWindowFallback => Frame.ExecutionWindow.PullWindowOpen
@@ -210,7 +235,7 @@ internal readonly ref struct ViperContext
     public ViperMiniState BuildMiniState()
     {
         var aoeHits = AoeHits;
-        var aoe = aoeHits >= AoeThreshold || (!NativeMeleeBlocked && !MeleeReach && aoeHits > 0);
+        var aoe = aoeHits >= AoeThreshold || (!NativeMeleeBlocked && !MeleeReach && aoeHits >= 2 && !ApproachingMeleeSoon);
         var viceState = FrameQuery.Action(Frame, aoe ? Vicepit.Key : Vicewinder.Key);
         var ireCd = FrameQuery.Action(Frame, SerpentsIre.Key)?.CooldownRemainingMs ?? long.MaxValue;
         var burst = BurstClock;

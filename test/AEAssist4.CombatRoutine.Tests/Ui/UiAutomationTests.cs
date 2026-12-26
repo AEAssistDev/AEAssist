@@ -45,8 +45,10 @@ public sealed class UiAutomationTests
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("校验是否正常"));
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("BardAI.dll"));
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("timeline-api.json"));
-        Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("bard.cut_song"));
-        Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("bard.active_song"));
+        Assert.True(UiLayoutAuditor.LooksLikeUnresolvedLocKey("bard.cut_song"));
+        Assert.True(UiLayoutAuditor.LooksLikeUnresolvedLocKey("bard.active_song"));
+        Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("bard.cut_song", ["bard."]));
+        Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("bard.active_song", ["bard."]));
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("v0.0.0.1"));
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("Lv.100 | Brd"));
     }
@@ -121,7 +123,7 @@ public sealed class UiAutomationTests
     public async Task HostCommandServiceRegistersSlashAeAndDispatchesSubcommandsAndUnregistersOnDispose()
     {
         var world = new SimulatedCombatWorld();
-        var host = new MockDalamudHost(world);
+        using var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
@@ -196,12 +198,13 @@ public sealed class UiAutomationTests
         Assert.Contains("start", loc.Translate("command.ae_usage"), StringComparison.Ordinal);
 
         // /ae hub -> toggle AcrHubWindow on active IRotationUiSession
+        using var dir = new TemporaryDirectory();
         var identity = new RotationIdentity(new("demo"), new("rot"));
         var uiDef = new RotationUi([], [], []);
         await using var uiSession = uiService.CreateSession(
             identity,
             PackageSessionKey.Create("demo"),
-            Path.Combine(Path.GetTempPath(), "ae4-cmd-test-" + Guid.NewGuid().ToString("N")),
+            dir.Path,
             uiDef,
             new HashSet<string>());
         uiService.SetCurrent(uiSession);
@@ -227,7 +230,7 @@ public sealed class UiAutomationTests
     {
         using var dir = new TemporaryDirectory();
         var world = new SimulatedCombatWorld();
-        var host = new MockDalamudHost(world, dir.Path);
+        using var host = new MockDalamudHost(world, dir.Path);
         var chatGui = new RecordingChatGui();
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
@@ -250,7 +253,8 @@ public sealed class UiAutomationTests
             Assert.True(commands.ProcessCommand("/ae target"));
             Assert.True(config.TargetSelector.Enabled);
             Assert.Equal($"{HostChatFormatter.PrefixGlyphs} {loc.Translate("command.target_enabled")}", chatGui.Messages[^1]);
-            var reloaded = Assert.IsType<Configuration>(new MockDalamudHost(new SimulatedCombatWorld(), dir.Path).PluginInterface.GetPluginConfig());
+            using var reloadedHost = new MockDalamudHost(new SimulatedCombatWorld(), dir.Path);
+            var reloaded = Assert.IsType<Configuration>(reloadedHost.PluginInterface.GetPluginConfig());
             Assert.True(reloaded.TargetSelector.Enabled);
             Assert.True(reloaded.TargetSelector.KeepCurrentTarget);
 
@@ -312,7 +316,8 @@ public sealed class UiAutomationTests
             }
 
             Assert.True(commands.ProcessCommand("/ae target priority highest_max_hp"));
-            var reloadedPriority = Assert.IsType<Configuration>(new MockDalamudHost(new SimulatedCombatWorld(), dir.Path).PluginInterface.GetPluginConfig());
+            using var reloadedPriorityHost = new MockDalamudHost(new SimulatedCombatWorld(), dir.Path);
+            var reloadedPriority = Assert.IsType<Configuration>(reloadedPriorityHost.PluginInterface.GetPluginConfig());
             Assert.Equal(TargetSelectorPriority.HighestMaxHp, reloadedPriority.TargetSelector.Priority);
 
             // Chinese localization feedback
@@ -355,9 +360,13 @@ public sealed class UiAutomationTests
         var runtimeRoot = Path.Combine(dir.Path, "runtime");
         var coreDir = Path.Combine(runtimeRoot, "Core");
         var logDir = Path.Combine(dir.Path, "Log");
+        var combatsDir = Path.Combine(logDir, "combats");
         Directory.CreateDirectory(coreDir);
-        var scriptPath = Path.Combine(runtimeRoot, "pack-combat-logs.bat");
-        File.WriteAllText(scriptPath, "@echo off\r\n");
+        Directory.CreateDirectory(combatsDir);
+        for (var i = 1; i <= 20; i++)
+            File.WriteAllText(Path.Combine(combatsDir, $"fight-{i:D2}.jsonl"), $"{{\"i\":{i}}}\n");
+        for (var i = 1; i <= 20; i++)
+            File.WriteAllText(Path.Combine(logDir, $"Log-20260201{i:D2}.log"), $"log {i}\n");
 
         var capturedProcesses = new List<ProcessStartInfo>();
         var returnNullProcess = false;
@@ -376,7 +385,7 @@ public sealed class UiAutomationTests
             logDir);
 
         var world = new SimulatedCombatWorld();
-        var host = new MockDalamudHost(world, dir.Path);
+        using var host = new MockDalamudHost(world, dir.Path);
         var chatGui = new RecordingChatGui();
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
@@ -391,37 +400,59 @@ public sealed class UiAutomationTests
         var loc = provider.GetRequiredService<ILocalization>();
         var hostCommands = provider.GetRequiredService<HostCommandService>();
 
+        static (int CombatCount, int GeneralCount) ReadManifestCounts(ProcessStartInfo psi)
+        {
+            Assert.Equal("explorer.exe", psi.FileName);
+            Assert.False(psi.UseShellExecute);
+            Assert.Equal(string.Empty, psi.Arguments);
+            Assert.Equal(2, psi.ArgumentList.Count);
+            Assert.Equal("/select,", psi.ArgumentList[0]);
+            var zipPath = psi.ArgumentList[1];
+            Assert.True(File.Exists(zipPath));
+            using var archive = System.IO.Compression.ZipFile.OpenRead(zipPath);
+            using var stream = archive.GetEntry("bundle-manifest.json")!.Open();
+            using var doc = System.Text.Json.JsonDocument.Parse(stream);
+            return (
+                doc.RootElement.GetProperty("count").GetInt32(),
+                doc.RootElement.GetProperty("generalLogCount").GetInt32());
+        }
+
         hostCommands.Register();
         try
         {
-            // /ae log & /ae LOG -> default count 10
+            // /ae log & /ae LOG -> default count 10, generalLogCount 10
             Assert.True(commands.ProcessCommand("/ae log"));
             Assert.Single(capturedProcesses);
-            Assert.Equal("cmd.exe", capturedProcesses[^1].FileName);
-            Assert.Contains(scriptPath, capturedProcesses[^1].Arguments, StringComparison.Ordinal);
-            Assert.Contains($"--log-dir \"{logDir}\"", capturedProcesses[^1].Arguments, StringComparison.Ordinal);
-            Assert.Contains("--count 10", capturedProcesses[^1].Arguments, StringComparison.Ordinal);
-            Assert.Contains("--select", capturedProcesses[^1].Arguments, StringComparison.Ordinal);
-            Assert.Contains("--no-pause", capturedProcesses[^1].Arguments, StringComparison.Ordinal);
-            Assert.Equal($"{HostChatFormatter.PrefixGlyphs} {loc.Translate("command.log_pack_started", 10)}", chatGui.Messages[^1]);
+            Assert.Equal((10, 10), ReadManifestCounts(capturedProcesses[^1]));
+            Assert.Equal($"{HostChatFormatter.PrefixGlyphs} {loc.Translate("command.log_pack_started", 10, 10)}", chatGui.Messages[^1]);
 
             Assert.True(commands.ProcessCommand("/ae   LOG  "));
             Assert.Equal(2, capturedProcesses.Count);
-            Assert.Contains("--count 10", capturedProcesses[^1].Arguments, StringComparison.Ordinal);
+            Assert.Equal((10, 10), ReadManifestCounts(capturedProcesses[^1]));
 
             // Explicit counts within [3, 100]
             foreach (var count in new[] { 3, 25, 100 })
             {
                 Assert.True(commands.ProcessCommand($"/ae log {count}"));
-                Assert.Contains($"--count {count}", capturedProcesses[^1].Arguments, StringComparison.Ordinal);
-                Assert.Equal($"{HostChatFormatter.PrefixGlyphs} {loc.Translate("command.log_pack_started", count)}", chatGui.Messages[^1]);
+                var expected = Math.Min(count, 20);
+                Assert.Equal((expected, expected), ReadManifestCounts(capturedProcesses[^1]));
+                Assert.Equal($"{HostChatFormatter.PrefixGlyphs} {loc.Translate("command.log_pack_started", count, count)}", chatGui.Messages[^1]);
             }
+
+            // Explicit 2-arg form: /ae log <combatCount 3..100> <generalLogCount 0..100>
+            Assert.True(commands.ProcessCommand("/ae log 15 5"));
+            Assert.Equal((15, 5), ReadManifestCounts(capturedProcesses[^1]));
+            Assert.Equal($"{HostChatFormatter.PrefixGlyphs} {loc.Translate("command.log_pack_started", 15, 5)}", chatGui.Messages[^1]);
+
+            Assert.True(commands.ProcessCommand("/ae log 10 0"));
+            Assert.Equal((10, 0), ReadManifestCounts(capturedProcesses[^1]));
+            Assert.Equal($"{HostChatFormatter.PrefixGlyphs} {loc.Translate("command.log_pack_started", 10, 0)}", chatGui.Messages[^1]);
 
             // Chinese localization feedback
             config.UiLanguage = "zh-CN";
             loc.Reload();
             Assert.True(commands.ProcessCommand("/ae log 15"));
-            Assert.Equal($"{HostChatFormatter.PrefixGlyphs} 已开始打包最近 15 场战斗日志，完成后将自动定位压缩包。", chatGui.Messages[^1]);
+            Assert.Equal($"{HostChatFormatter.PrefixGlyphs} 已开始打包最近 15 场战斗日志与 15 份常规日志，完成后将自动定位压缩包。", chatGui.Messages[^1]);
 
             // Out-of-range, non-numeric, or extra tokens must not launch packer and must print usage
             var launchCountBeforeInvalid = capturedProcesses.Count;
@@ -434,7 +465,10 @@ public sealed class UiAutomationTests
                 "/ae log 101",
                 "/ae log 999999999999",
                 "/ae log abc",
+                "/ae log 10 -1",
+                "/ae log 10 101",
                 "/ae log 10 extra",
+                "/ae log 10 5 1",
             ];
             foreach (var invalid in invalidCommands)
             {
@@ -448,7 +482,7 @@ public sealed class UiAutomationTests
             Assert.True(commands.ProcessCommand("/ae log 5"));
             Assert.Single(chatGui.ErrorMessages);
             Assert.Equal(
-                $"{HostChatFormatter.PrefixGlyphs} {loc.Translate("config.combat_log_action_failed", "Failed to start pack-combat-logs process.")}",
+                $"{HostChatFormatter.PrefixGlyphs} {loc.Translate("config.combat_log_action_failed", "Failed to locate packed archive in Explorer.")}",
                 chatGui.ErrorMessages[^1]);
         }
         finally
@@ -463,7 +497,7 @@ public sealed class UiAutomationTests
         using var dir = new TemporaryDirectory();
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Bard, Role = JobRole.RangedDps });
-        var host = new MockDalamudHost(world, dir.Path);
+        using var host = new MockDalamudHost(world, dir.Path);
         var chatGui = new RecordingChatGui();
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);

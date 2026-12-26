@@ -11,7 +11,7 @@ import { inflateRawSync } from 'node:zlib'
 
 const LEVELS = ['dbg', 'inf', 'wrn', 'err']
 const LEVEL_RANK = { dbg: 0, inf: 1, wrn: 2, err: 3 }
-const CATEGORIES = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr']
+const CATEGORIES = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr', 'trust', 'mechanics']
 
 const DEFAULT_GAME_SNAPSHOT_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'game-facts-snapshot.json')
 
@@ -533,6 +533,7 @@ export function parseCombatLogContent(content, sourceName, mtimeMs = 0) {
     autoInterrupt: typeof startD.autoInterrupt === 'boolean' ? startD.autoInterrupt : null,
     proactiveAttack: typeof startD.proactiveAttack === 'boolean' ? startD.proactiveAttack : null,
     dutyMode: typeof startD.dutyMode === 'string' ? startD.dutyMode : null,
+    weatherId: typeof startD.weatherId === 'number' ? startD.weatherId : null,
     endReason: endD.endReason ?? (endEv ? 'unknown' : 'incomplete'),
     hadCombat: typeof endD.hadCombat === 'boolean'
       ? endD.hadCombat
@@ -860,6 +861,453 @@ export function buildPhaseProgression(fight) {
   return phases
 }
 
+export function buildTrustAnalysis(events) {
+  const contexts = []
+  const loads = []
+  const compiles = []
+  const flowProgress = []
+  const phaseTransitions = []
+  const blackboardKeyCounts = {}
+  const blackboardSamples = []
+  let blackboardWriteCount = 0
+  let blackboardResetCount = 0
+  let slotAssignCount = 0
+  const slotRebinds = []
+  let movePlanCount = 0
+  let sprintPlanCount = 0
+  const guardFallbacks = []
+  const unplannedHits = []
+  const unplannedByActionMap = new Map()
+  const terrainDiffs = []
+  const arenaMismatches = []
+  const arenaMismatchKinds = {}
+  let eventCount = 0
+
+  for (const ev of events) {
+    const isTrust = ev.cat === 'trust'
+      || ev.cat === 'mechanics'
+      || (typeof ev.ev === 'string' && (ev.ev.startsWith('trust.') || ev.ev.startsWith('enc.bb.') || ev.ev.startsWith('mechanics.')))
+    if (!isTrust)
+      continue
+    eventCount++
+    const d = ev.d ?? {}
+
+    switch (ev.ev) {
+      case 'trust.context':
+      case 'mechanics.context': {
+        contexts.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          phase: ev.phase ?? null,
+          dutyKey: d.dutyKey ?? null,
+          scriptState: d.scriptState ?? null,
+          activeModule: d.activeModule ?? null,
+          stageId: d.stageId ?? null,
+          controlMovement: typeof d.controlMovement === 'boolean' ? d.controlMovement : null,
+          bossEngaged: typeof d.bossEngaged === 'boolean' ? d.bossEngaged : null,
+          arenaGateAllows: typeof d.arenaGateAllows === 'boolean' ? d.arenaGateAllows : null,
+          arena: d.arena ?? null,
+        })
+        break
+      }
+      case 'trust.load':
+      case 'mechanics.load': {
+        const elapsedMs = typeof d.elapsedMs === 'number' && Number.isFinite(d.elapsedMs) ? d.elapsedMs : 0
+        const ok = d.ok !== false && ev.lvl !== 'err' && ev.lvl !== 'wrn'
+        loads.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          packId: d.packId ?? d.moduleId ?? d.id ?? null,
+          territoryId: d.territoryId ?? null,
+          kind: d.kind ?? null,
+          ok,
+          elapsedMs,
+          error: d.error ?? (ok ? null : ev.msg ?? null),
+        })
+        break
+      }
+      case 'trust.compile':
+      case 'mechanics.compile': {
+        const elapsedMs = typeof d.elapsedMs === 'number' && Number.isFinite(d.elapsedMs) ? d.elapsedMs : 0
+        const ok = d.ok !== false && ev.lvl !== 'err'
+        compiles.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          targetId: d.targetId ?? d.id ?? null,
+          ok,
+          elapsedMs,
+          diagnostics: typeof d.diagnostics === 'number' ? d.diagnostics : 0,
+          error: d.error ?? (ok ? null : ev.msg ?? null),
+        })
+        break
+      }
+      case 'trust.flow.node': {
+        flowProgress.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          phase: ev.phase ?? null,
+          nodeId: d.nodeId ?? null,
+          nodeKind: d.nodeKind ?? null,
+          status: d.status ?? null,
+          nextNodeId: d.nextNodeId ?? null,
+          reason: d.reason ?? ev.msg ?? null,
+        })
+        break
+      }
+      case 'trust.phase':
+      case 'mechanics.phase': {
+        phaseTransitions.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          fromPhase: d.fromPhase ?? null,
+          toPhase: d.toPhase ?? ev.phase ?? null,
+          trigger: d.trigger ?? null,
+          phaseElapsedMs: d.phaseElapsedMs ?? ev.pt ?? null,
+        })
+        break
+      }
+      case 'trust.bb.write':
+      case 'enc.bb.write': {
+        blackboardWriteCount++
+        const key = String(d.key ?? '(unnamed)')
+        blackboardKeyCounts[key] = (blackboardKeyCounts[key] ?? 0) + 1
+        if (blackboardSamples.length < 20) {
+          blackboardSamples.push({
+            seq: ev.seq ?? null,
+            t: ev.t ?? 0,
+            phase: ev.phase ?? null,
+            kind: d.kind ?? null,
+            key,
+            val: d.val ?? null,
+            entityId: d.entityId ?? null,
+            runGen: d.runGen ?? null,
+          })
+        }
+        break
+      }
+      case 'trust.bb.reset':
+      case 'enc.bb.reset': {
+        blackboardResetCount++
+        break
+      }
+      case 'trust.slot.assign':
+      case 'mechanics.slot.assign': {
+        slotAssignCount++
+        break
+      }
+      case 'trust.slot.rebind':
+      case 'mechanics.slot.rebind': {
+        slotRebinds.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          phase: ev.phase ?? null,
+          mechanic: d.mechanic ?? null,
+          oldSlot: d.oldSlot ?? null,
+          newSlot: d.newSlot ?? null,
+          spot: d.spot ?? null,
+          reason: d.reason ?? ev.msg ?? null,
+        })
+        break
+      }
+      case 'trust.move.plan':
+      case 'mechanics.move.plan': {
+        movePlanCount++
+        break
+      }
+      case 'trust.sprint.plan':
+      case 'mechanics.sprint.plan': {
+        sprintPlanCount++
+        break
+      }
+      case 'trust.guard.fallback':
+      case 'mechanics.guard.fallback': {
+        guardFallbacks.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          phase: ev.phase ?? null,
+          reason: d.reason ?? ev.msg ?? null,
+          elapsedMs: typeof d.elapsedMs === 'number' ? d.elapsedMs : 0,
+          budgetMs: typeof d.budgetMs === 'number' ? d.budgetMs : 0,
+          breaches: typeof d.breaches === 'number' ? d.breaches : 1,
+          fallbackLevel: d.fallbackLevel ?? null,
+        })
+        break
+      }
+      case 'trust.hit.unplanned':
+      case 'mechanics.hit.unplanned': {
+        const actionId = Number(d.actionId ?? 0)
+        const actionName = d.actionName ?? (actionId > 0 ? `Action#${actionId}` : 'UnknownAction')
+        const damage = typeof d.damage === 'number' && Number.isFinite(d.damage) ? d.damage : 0
+        const sourceDataId = typeof d.sourceDataId === 'number' ? d.sourceDataId : null
+        const mechanicHint = d.mechanicHint ?? ev.msg ?? null
+        const coverage = d.coverage ?? null
+        const castObj = d.cast && typeof d.cast === 'object' ? d.cast : null
+        const solverObj = d.solver && typeof d.solver === 'object' ? d.solver : null
+        const hazardsArr = Array.isArray(d.hazards) ? d.hazards : null
+        const statusesArr = Array.isArray(d.playerStatuses) ? d.playerStatuses : null
+        const hit = {
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          phase: ev.phase ?? null,
+          pt: ev.pt ?? null,
+          actionId,
+          actionName,
+          sourceEntityId: d.sourceEntityId ?? null,
+          sourceDataId,
+          sourceName: d.sourceName ?? null,
+          damage,
+          mechanicHint,
+          hitKind: d.hitKind ?? null,
+          coverage,
+          solverState: d.solverState ?? null,
+          activeModule: d.activeModule ?? null,
+          cast: castObj,
+          solver: solverObj,
+          arena: d.arena && typeof d.arena === 'object' ? d.arena : null,
+          activeHazardCount: typeof d.activeHazardCount === 'number' ? d.activeHazardCount : null,
+          matchingHazardCount: typeof d.matchingHazardCount === 'number' ? d.matchingHazardCount : null,
+          hazards: hazardsArr,
+          playerStatuses: statusesArr,
+          playerX: typeof d.playerX === 'number' ? d.playerX : null,
+          playerZ: typeof d.playerZ === 'number' ? d.playerZ : null,
+        }
+        unplannedHits.push(hit)
+
+        const bucket = unplannedByActionMap.get(actionId) ?? {
+          actionId,
+          actionName,
+          count: 0,
+          totalDamage: 0,
+          maxDamage: 0,
+          phases: new Set(),
+          sourceDataIds: new Set(),
+          mechanicHints: new Set(),
+          coverages: new Set(),
+          castSummary: null,
+          minMatchedSdf: null,
+          matchedHazardKind: null,
+          lastSolverState: null,
+          lastSolverTier: null,
+          lastMovementOwner: null,
+          samples: [],
+        }
+        bucket.count++
+        bucket.totalDamage += damage
+        if (damage > bucket.maxDamage)
+          bucket.maxDamage = damage
+        if ((!bucket.actionName || bucket.actionName.startsWith('Action#')) && actionName)
+          bucket.actionName = actionName
+        if (ev.phase)
+          bucket.phases.add(ev.phase)
+        if (sourceDataId !== null && sourceDataId > 0)
+          bucket.sourceDataIds.add(sourceDataId)
+        if (mechanicHint)
+          bucket.mechanicHints.add(String(mechanicHint))
+        if (coverage)
+          bucket.coverages.add(String(coverage))
+        if (!bucket.castSummary && castObj) {
+          bucket.castSummary = {
+            castType: castObj.castType ?? null,
+            effectRange: castObj.effectRange ?? null,
+            xAxis: castObj.xAxis ?? null,
+            omenId: castObj.omenId ?? null,
+            castTotalMs: castObj.castTotalMs ?? null,
+          }
+        }
+        if (hazardsArr) {
+          for (const h of hazardsArr) {
+            if (h && Number(h.actionId ?? 0) === actionId && typeof h.sdf === 'number' && Number.isFinite(h.sdf)) {
+              if (bucket.minMatchedSdf === null || h.sdf < bucket.minMatchedSdf) {
+                bucket.minMatchedSdf = h.sdf
+                bucket.matchedHazardKind = h.kind ?? null
+              }
+            }
+          }
+        }
+        if (hit.solverState)
+          bucket.lastSolverState = hit.solverState
+        if (solverObj?.tier)
+          bucket.lastSolverTier = solverObj.tier
+        if (solverObj?.movementOwner)
+          bucket.lastMovementOwner = solverObj.movementOwner
+        if (bucket.samples.length < 5)
+          bucket.samples.push(hit)
+        unplannedByActionMap.set(actionId, bucket)
+        break
+      }
+      case 'trust.terrain.diff': {
+        terrainDiffs.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          phase: ev.phase ?? null,
+          dutyKey: d.dutyKey ?? null,
+          stageId: d.stageId ?? null,
+          mapEffects: Array.isArray(d.mapEffects) ? d.mapEffects : (d.mapEffects ?? null),
+          disappearedCells: typeof d.disappearedCells === 'number' ? d.disappearedCells : 0,
+          disappearedAabb: d.disappearedAabb ?? null,
+          restoredCells: typeof d.restoredCells === 'number' ? d.restoredCells : 0,
+          restoredAabb: d.restoredAabb ?? null,
+          reachableCells: typeof d.reachableCells === 'number' ? d.reachableCells : null,
+          disconnectedCells: typeof d.disconnectedCells === 'number' ? d.disconnectedCells : 0,
+        })
+        break
+      }
+      case 'trust.arena_mismatch': {
+        const kind = d.kind ?? 'unknown'
+        arenaMismatchKinds[kind] = (arenaMismatchKinds[kind] ?? 0) + 1
+        arenaMismatches.push({
+          seq: ev.seq ?? null,
+          t: ev.t ?? 0,
+          phase: ev.phase ?? null,
+          dutyKey: d.dutyKey ?? null,
+          stageId: d.stageId ?? null,
+          kind,
+          durationSec: typeof d.durationSec === 'number' && Number.isFinite(d.durationSec) ? d.durationSec : 0,
+          playerX: typeof d.playerX === 'number' ? d.playerX : null,
+          playerZ: typeof d.playerZ === 'number' ? d.playerZ : null,
+          signedDistanceInside: typeof d.signedDistanceInside === 'number' ? d.signedDistanceInside : null,
+          insideBlockedCells: typeof d.insideBlockedCells === 'number' ? d.insideBlockedCells : null,
+          arenaKind: d.arenaKind ?? null,
+        })
+        break
+      }
+    }
+  }
+
+  const byAction = [...unplannedByActionMap.values()]
+    .map(b => {
+      const phases = [...b.phases]
+      const sourceDataIds = [...b.sourceDataIds]
+      const mechanicHints = [...b.mechanicHints]
+      const coverages = [...b.coverages]
+      const phasePart = phases.length > 0 ? ` in phase [${phases.join(', ')}]` : ''
+      const sourcePart = sourceDataIds.length > 0 ? ` (sourceDataId=${sourceDataIds.join(',')})` : ''
+      const hintPart = mechanicHints.length > 0 ? `; hint="${mechanicHints[0]}"` : ''
+      const primaryCoverage = coverages[0] ?? null
+      const castPart = b.castSummary
+        ? ` [CastType=${b.castSummary.castType ?? '?'}, EffectRange=${b.castSummary.effectRange ?? '?'}, XAxis=${b.castSummary.xAxis ?? '?'}, OmenId=${b.castSummary.omenId ?? '?'}, CastTotalMs=${b.castSummary.castTotalMs ?? '?'}]`
+        : ''
+
+      let suggestion
+      if (!primaryCoverage) {
+        suggestion = `Patch encounter module for actionId ${b.actionId} (${b.actionName})${phasePart}${sourcePart}: add or tighten AOE/mechanic avoidance rule${hintPart}`
+      }
+      else if (primaryCoverage === 'untracked_has_cast') {
+        suggestion = `Add cast hazard for actionId ${b.actionId} (${b.actionName})${phasePart}${sourcePart}${castPart}`
+      }
+      else if (primaryCoverage === 'untracked_no_cast') {
+        suggestion = `Event-driven/uncast hit actionId ${b.actionId} (${b.actionName})${phasePart}${sourcePart}: inspect nearby enc.event (Headmarker/Tether/MapEffect/Status)`
+      }
+      else if (primaryCoverage === 'script_active_hit_outside') {
+        const sdfPart = b.minMatchedSdf !== null ? ` (minSdf=${b.minMatchedSdf.toFixed(3)}y, kind=${b.matchedHazardKind ?? '?'})` : ''
+        suggestion = `Geometry/origin/facing/margin mismatch for actionId ${b.actionId} (${b.actionName})${phasePart}${sdfPart}${castPart}`
+      }
+      else if (primaryCoverage === 'script_owned_not_active') {
+        suggestion = `Owned by script but inactive on hit for actionId ${b.actionId} (${b.actionName})${phasePart}: check expiry/gating/trigger condition`
+      }
+      else if (primaryCoverage === 'script_active_hit_inside' || primaryCoverage === 'auto_active_hit_inside') {
+        const statePart = `solverState=${b.lastSolverState ?? '?'}, tier=${b.lastSolverTier ?? '?'}, owner=${b.lastMovementOwner ?? '?'}`
+        suggestion = `Hit inside active hazard for actionId ${b.actionId} (${b.actionName})${phasePart} (${statePart}): check dodge timing, unavoidable tier, or movement takeover`
+      }
+      else {
+        suggestion = `Review ${primaryCoverage} for actionId ${b.actionId} (${b.actionName})${phasePart}${sourcePart}${hintPart}`
+      }
+
+      return {
+        actionId: b.actionId,
+        actionName: b.actionName,
+        count: b.count,
+        totalDamage: b.totalDamage,
+        maxDamage: b.maxDamage,
+        phases,
+        sourceDataIds,
+        mechanicHints,
+        coverages,
+        castSummary: b.castSummary,
+        suggestion,
+        samples: b.samples,
+      }
+    })
+    .sort((a, b) => (b.count - a.count) || (b.maxDamage - a.maxDamage) || (a.actionId - b.actionId))
+
+  const loadTotalMs = loads.reduce((acc, x) => acc + x.elapsedMs, 0)
+  const loadMaxMs = loads.reduce((acc, x) => Math.max(acc, x.elapsedMs), 0)
+  const compileTotalMs = compiles.reduce((acc, x) => acc + x.elapsedMs, 0)
+  const compileMaxMs = compiles.reduce((acc, x) => Math.max(acc, x.elapsedMs), 0)
+  const lastFlow = flowProgress.length > 0 ? flowProgress[flowProgress.length - 1] : null
+  const latestContext = contexts.length > 0 ? contexts[contexts.length - 1] : null
+
+  return {
+    eventCount,
+    contexts,
+    latestContext,
+    loads: {
+      count: loads.length,
+      failedCount: loads.filter(x => !x.ok).length,
+      totalElapsedMs: Number(loadTotalMs.toFixed(2)),
+      maxElapsedMs: Number(loadMaxMs.toFixed(2)),
+      items: loads,
+    },
+    compiles: {
+      count: compiles.length,
+      failedCount: compiles.filter(x => !x.ok).length,
+      totalElapsedMs: Number(compileTotalMs.toFixed(2)),
+      maxElapsedMs: Number(compileMaxMs.toFixed(2)),
+      items: compiles,
+    },
+    flowNodes: {
+      count: flowProgress.length,
+      lastNodeId: lastFlow?.nodeId ?? null,
+      lastStatus: lastFlow?.status ?? null,
+      progress: flowProgress,
+    },
+    phases: {
+      count: phaseTransitions.length,
+      transitions: phaseTransitions,
+    },
+    blackboard: {
+      writeCount: blackboardWriteCount,
+      resetCount: blackboardResetCount,
+      keyCounts: blackboardKeyCounts,
+      samples: blackboardSamples,
+    },
+    slots: {
+      assignCount: slotAssignCount,
+      rebindCount: slotRebinds.length,
+      rebinds: slotRebinds,
+    },
+    moves: {
+      planCount: movePlanCount,
+      sprintPlanCount,
+    },
+    guardFallbacks: {
+      count: guardFallbacks.length,
+      maxElapsedMs: Number(guardFallbacks.reduce((acc, x) => Math.max(acc, x.elapsedMs), 0).toFixed(3)),
+      maxBreaches: guardFallbacks.reduce((acc, x) => Math.max(acc, x.breaches), 0),
+      samples: guardFallbacks,
+    },
+    unplannedHits: {
+      total: unplannedHits.length,
+      distinctActions: byAction.length,
+      items: unplannedHits,
+      byAction,
+    },
+    terrainDiffs: {
+      count: terrainDiffs.length,
+      totalDisappearedCells: terrainDiffs.reduce((acc, x) => acc + x.disappearedCells, 0),
+      totalRestoredCells: terrainDiffs.reduce((acc, x) => acc + x.restoredCells, 0),
+      maxDisconnectedCells: terrainDiffs.reduce((acc, x) => Math.max(acc, x.disconnectedCells), 0),
+      items: terrainDiffs,
+    },
+    arenaMismatches: {
+      count: arenaMismatches.length,
+      kinds: arenaMismatchKinds,
+      maxDurationSec: Number(arenaMismatches.reduce((acc, x) => Math.max(acc, x.durationSec), 0).toFixed(3)),
+      items: arenaMismatches,
+    },
+  }
+}
+
 export function buildFightSummary(fight, options = {}) {
   const { meta, events } = fight
   const phases = buildPhaseProgression(fight)
@@ -1099,6 +1547,7 @@ export function buildFightSummary(fight, options = {}) {
     .slice(0, 15)
 
   const droppedProcChains = detectDroppedProcChains(fight, options)
+  const trustAnalysis = buildTrustAnalysis(events)
 
   return {
     meta,
@@ -1110,6 +1559,7 @@ export function buildFightSummary(fight, options = {}) {
     requests: reqStats,
     target: targetStats,
     frame: frameStats,
+    trust: trustAnalysis,
     topAnomalies,
     droppedProcChains,
   }
@@ -1209,12 +1659,40 @@ export function buildTimelineView(fight, phaseFilter = null) {
       return false
     return true
   })
+  const weatherTransitions = []
+  const targetsSeen = []
+  for (const e of timelineEvents) {
+    const d = e.d ?? {}
+    if (e.ev === 'enc.weather') {
+      weatherTransitions.push({
+        seq: e.seq ?? null,
+        t: e.t ?? 0,
+        phase: e.phase ?? null,
+        pt: e.pt ?? null,
+        prev: d.prev ?? null,
+        next: d.next ?? null,
+      })
+    } else if (e.ev === 'enc.target_seen') {
+      targetsSeen.push({
+        seq: e.seq ?? null,
+        t: e.t ?? 0,
+        phase: e.phase ?? null,
+        pt: e.pt ?? null,
+        dataId: d.dataId ?? null,
+        bnpcNameId: d.bnpcNameId ?? null,
+        name: d.name ?? null,
+      })
+    }
+  }
 
   return {
     fightId: fight.meta.fightId,
     encounterTimeline: fight.meta.encounterTimeline,
     jobTimeline: fight.meta.jobTimeline,
+    initialWeatherId: fight.meta.weatherId ?? null,
     phases,
+    weatherTransitions,
+    targetsSeen,
     events: timelineEvents,
   }
 }
@@ -1264,9 +1742,9 @@ function isGcdSubmission(ev) {
 }
 
 export function diagnoseFight(fight, focus = 'all', options = {}) {
-  const validFocuses = new Set(['all', 'acr', 'encounter', 'job'])
+  const validFocuses = new Set(['all', 'acr', 'encounter', 'job', 'trust'])
   if (!validFocuses.has(focus))
-    throw new Error(`Invalid --focus "${focus}": expected all|acr|encounter|job`)
+    throw new Error(`Invalid --focus "${focus}": expected all|acr|encounter|job|trust`)
 
   const findings = []
   const { meta, events } = fight
@@ -1316,6 +1794,8 @@ export function diagnoseFight(fight, focus = 'all', options = {}) {
 
   // GCD dead-zone state tracker
   const gcdSubmissions = []
+  // 每秒桶内记录实测 GCD 时长（取最大值，避免舞步 1s/1.5s 短 GCD 拉低阈值）。
+  const gcdDurationSamples = new Map()
   const disabledIntervals = []
   let activeDisableStart = null
   let rotEnabled = null
@@ -1397,6 +1877,11 @@ export function diagnoseFight(fight, focus = 'all', options = {}) {
     // Track GCD submissions & rotation disable windows for dead-zone detection
     if (ev.ev === 'sched.submit.ok' && ev.t >= 0 && isGcdSubmission(ev))
       gcdSubmissions.push(ev)
+    if (ev.ev === 'sched.no_decision' && typeof d.gcdDurMs === 'number' && d.gcdDurMs > 0 && ev.t >= 0) {
+      const bucket = Math.floor(ev.t / 1000)
+      if (d.gcdDurMs > (gcdDurationSamples.get(bucket) ?? 0))
+        gcdDurationSamples.set(bucket, d.gcdDurMs)
+    }
 
     if (ev.ev === 'combat.heartbeat') {
       if (d.aoeEnabled === false && aoeDisabledSamples.length === 0)
@@ -1454,18 +1939,44 @@ export function diagnoseFight(fight, focus = 'all', options = {}) {
 
   const overlapsDisabled = (a, b) => disabledIntervals.some(([da, db]) => Math.max(a, da) < Math.min(b, db))
 
-  // GCD dead zones > 3000ms while alive/in-combat
+  // GCD dead zone：按区间内实测 GCD 时长（+1.5s 余量）判定，至少 3000ms 门槛，避免等级同步/减速造成的长 GCD 误报。
+  const maxGcdDurationMs = (fromT, toT) => {
+    let max = 0
+    const first = Math.floor((fromT - 500) / 1000)
+    const last = Math.floor((toT + 500) / 1000)
+    for (let second = first; second <= last; second++) {
+      const value = gcdDurationSamples.get(second)
+      if (value !== undefined && value > max)
+        max = value
+    }
+    return max
+  }
+  const latestGcdDurationMs = (t) => {
+    if (gcdDurationSamples.size === 0)
+      return 0
+    for (let second = Math.floor(t / 1000); second >= 0; second--) {
+      const value = gcdDurationSamples.get(second)
+      if (value !== undefined)
+        return value
+    }
+    return 0
+  }
   const gcdDeadZones = []
   if (meta.hadCombat && gcdSubmissions.length >= 2) {
     for (let i = 1; i < gcdSubmissions.length; i++) {
       const prev = gcdSubmissions[i - 1]
       const curr = gcdSubmissions[i]
       const gapMs = curr.t - prev.t
-      if (gapMs > 3000 && !overlapsDisabled(prev.t, curr.t)) {
+      // 区间内没有采样（例如长时间无决策）时沿用之前最近一次的实测 GCD 时长。
+      const gcdMs = maxGcdDurationMs(prev.t, curr.t) || latestGcdDurationMs(curr.t)
+      const thresholdMs = Math.max(3000, gcdMs + 1500)
+      if (gapMs > thresholdMs && !overlapsDisabled(prev.t, curr.t)) {
         gcdDeadZones.push({
           fromT: prev.t,
           toT: curr.t,
           gapMs,
+          gcdMs: gcdMs || null,
+          thresholdMs,
           phase: curr.phase ?? prev.phase ?? null,
         })
       }
@@ -1603,7 +2114,7 @@ export function diagnoseFight(fight, focus = 'all', options = {}) {
       id: 'gcd_dead_zone',
       severity: 'warning',
       scopes: ['acr'],
-      title: `GCD dead zones > 3000ms while active (${gcdDeadZones.length}x, max ${Math.max(...gcdDeadZones.map(z => z.gapMs))}ms)`,
+      title: `GCD dead zones beyond active GCD window (${gcdDeadZones.length}x, max ${Math.max(...gcdDeadZones.map(z => z.gapMs))}ms)`,
       count: gcdDeadZones.length,
       samples: gcdDeadZones.slice(0, 5),
     })
@@ -1734,6 +2245,78 @@ export function diagnoseFight(fight, focus = 'all', options = {}) {
     })
   }
 
+  // Trust structured diagnostics (focus=trust or all)
+  const trustAnalysis = buildTrustAnalysis(events)
+  if (trustAnalysis.loads.failedCount > 0 || trustAnalysis.compiles.failedCount > 0) {
+    const failedLoads = trustAnalysis.loads.items.filter(x => !x.ok)
+    const failedCompiles = trustAnalysis.compiles.items.filter(x => !x.ok)
+    addFinding({
+      id: 'trust_load_or_compile_failure',
+      severity: 'error',
+      scopes: ['trust'],
+      title: `Trust pack/script load or compile failures (${failedLoads.length} load, ${failedCompiles.length} compile)`,
+      count: failedLoads.length + failedCompiles.length,
+      samples: [...failedLoads, ...failedCompiles].slice(0, 5),
+    })
+  }
+  if (trustAnalysis.guardFallbacks.count > 0) {
+    addFinding({
+      id: 'trust_guard_fallback',
+      severity: trustAnalysis.guardFallbacks.count >= 3 ? 'error' : 'warning',
+      scopes: ['trust'],
+      title: `Trust main-thread realtime guard fallback tripped (${trustAnalysis.guardFallbacks.count}x, max ${trustAnalysis.guardFallbacks.maxElapsedMs}ms)`,
+      count: trustAnalysis.guardFallbacks.count,
+      samples: trustAnalysis.guardFallbacks.samples.slice(0, 5),
+    })
+  }
+  if (trustAnalysis.slots.rebindCount > 0) {
+    addFinding({
+      id: 'trust_slot_rebind',
+      severity: 'warning',
+      scopes: ['trust'],
+      title: `Trust mechanic slot rebinds (${trustAnalysis.slots.rebindCount}x)`,
+      count: trustAnalysis.slots.rebindCount,
+      samples: trustAnalysis.slots.rebinds.slice(0, 5),
+    })
+  }
+  if (trustAnalysis.unplannedHits.total > 0) {
+    addFinding({
+      id: 'trust_hit_unplanned',
+      severity: 'error',
+      scopes: ['trust'],
+      title: `Trust unplanned hits detected (${trustAnalysis.unplannedHits.total}x across ${trustAnalysis.unplannedHits.distinctActions} action(s))`,
+      count: trustAnalysis.unplannedHits.total,
+      byAction: trustAnalysis.unplannedHits.byAction,
+      samples: trustAnalysis.unplannedHits.items.slice(0, 5),
+    })
+  }
+  if (trustAnalysis.arenaMismatches.count > 0) {
+    const kindList = Object.keys(trustAnalysis.arenaMismatches.kinds).join(', ') || '-'
+    const severe = trustAnalysis.arenaMismatches.items.some(x => x.durationSec >= 1.0)
+    addFinding({
+      id: 'trust_arena_mismatch',
+      severity: severe ? 'error' : 'warning',
+      scopes: ['trust'],
+      title: `Trust arena bounds mismatch (${trustAnalysis.arenaMismatches.count}x, max ${trustAnalysis.arenaMismatches.maxDurationSec}s, kinds=${kindList})`,
+      count: trustAnalysis.arenaMismatches.count,
+      suggestion: 'Check encounter script SetCurrentBounds/DefaultBounds/ArenaCutout definitions against live terrain diffs and player position; verify Reset() restores DefaultBounds and phase transitions do not retain stale bounds.',
+      samples: trustAnalysis.arenaMismatches.items.slice(0, 5),
+    })
+  }
+  if (focus === 'trust' && trustAnalysis.eventCount > 0) {
+    const terrainExtra = (trustAnalysis.terrainDiffs.count > 0 || trustAnalysis.arenaMismatches.count > 0)
+      ? ` terrainDiffs=${trustAnalysis.terrainDiffs.count} arenaMismatches=${trustAnalysis.arenaMismatches.count}`
+      : ''
+    addFinding({
+      id: 'trust_summary',
+      severity: 'info',
+      scopes: ['trust'],
+      title: `Trust activity: load=${trustAnalysis.loads.count}(${trustAnalysis.loads.totalElapsedMs}ms) compile=${trustAnalysis.compiles.count}(${trustAnalysis.compiles.totalElapsedMs}ms) flow=${trustAnalysis.flowNodes.count}(last=${trustAnalysis.flowNodes.lastNodeId ?? '-'}) bbWrites=${trustAnalysis.blackboard.writeCount} slots=${trustAnalysis.slots.assignCount}/rebind=${trustAnalysis.slots.rebindCount} moves=${trustAnalysis.moves.planCount} sprint=${trustAnalysis.moves.sprintPlanCount} guardFallback=${trustAnalysis.guardFallbacks.count} unplannedHits=${trustAnalysis.unplannedHits.total}${terrainExtra}`,
+      count: trustAnalysis.eventCount,
+      samples: trustAnalysis.blackboard.samples.slice(0, 5),
+    })
+  }
+
   const sevRank = { error: 3, warning: 2, info: 1 }
   findings.sort((a, b) => (sevRank[b.severity] - sevRank[a.severity]) || (b.count - a.count))
 
@@ -1744,13 +2327,16 @@ export function diagnoseFight(fight, focus = 'all', options = {}) {
   }
   const status = counts.error > 0 ? 'issues' : (counts.warning > 0 ? 'warnings' : 'healthy')
 
-  return {
+  const result = {
     fightId: meta.fightId,
     focus,
     status,
     counts,
     findings,
   }
+  if (focus === 'trust' || trustAnalysis.eventCount > 0)
+    result.trust = trustAnalysis
+  return result
 }
 
 // ---------------------------------------------------------------------------
@@ -1771,6 +2357,7 @@ export function generateHtmlReport(fight) {
   const payload = JSON.stringify({
     meta: fight.meta,
     phases: summary.phases,
+    trust: summary.trust,
     diagnose: diag,
     events: fight.events,
   }).replace(/<\/script/gi, '<\\/script')
@@ -1860,6 +2447,11 @@ export function generateHtmlReport(fight) {
     <h2>Diagnostics (<span id="diagStatus"></span>)</h2>
     <div class="diag-list" id="diagList"></div>
   </div>
+  <div class="card" id="trustCard" style="display:none;">
+    <h2>Trust Decision Summary &amp; Unplanned Hits</h2>
+    <div class="meta-pills" id="trustPills" style="margin-bottom:8px;"></div>
+    <div id="trustHitsWrap"></div>
+  </div>
   <div class="card">
     <h2>Phases</h2>
     <div class="phase-bar" id="phaseBar"></div>
@@ -1876,6 +2468,7 @@ export function generateHtmlReport(fight) {
       <button class="preset" data-preset="warnerr">Wrn/Err</button>
       <button class="preset" data-preset="timeline">Timeline</button>
       <button class="preset" data-preset="sched">Sched/Plan</button>
+      <button class="preset" data-preset="trust">Trust</button>
     </div>
     <div class="pager">
       <span id="matchStats"></span>
@@ -1899,7 +2492,7 @@ export function generateHtmlReport(fight) {
 <script>
 const DATA = JSON.parse(document.getElementById('combat-data').textContent);
 const LEVELS = ['dbg', 'inf', 'wrn', 'err'];
-const CATS = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr'];
+const CATS = ['combat', 'sched', 'plan', 'req', 'target', 'frame', 'enc', 'job', 'acr', 'trust', 'mechanics'];
 const state = {
   lvls: new Set(LEVELS),
   cats: new Set(CATS),
@@ -1947,6 +2540,59 @@ function renderDiagnostics() {
   list.innerHTML = DATA.diagnose.findings.map(f =>
     '<div class="diag-item ' + f.severity + '"><span><b>[' + f.severity.toUpperCase() + ']</b> ' + esc(f.title) + '</span><span>' + esc(f.scopes.join(', ')) + '</span></div>'
   ).join('');
+}
+
+function renderTrustSummary() {
+  const card = document.getElementById('trustCard');
+  const t = DATA.trust;
+  if (!t || !t.eventCount) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const pill = (k, v, warn) => '<span class="pill"' + (warn ? ' style="border-color:var(--err);color:var(--err)"' : '') + '>' + esc(k) + ': <b>' + esc(v) + '</b></span>';
+  const pills = [
+    pill('Events', t.eventCount, false),
+    pill('Loads', t.loads.count + ' (' + t.loads.totalElapsedMs + 'ms)', t.loads.failedCount > 0),
+    pill('Compiles', t.compiles.count + ' (' + t.compiles.totalElapsedMs + 'ms)', t.compiles.failedCount > 0),
+    pill('Flow Nodes', t.flowNodes.count + (t.flowNodes.lastNodeId ? ' · ' + t.flowNodes.lastNodeId : ''), false),
+    pill('BB Writes', t.blackboard.writeCount, false),
+    pill('Slots', t.slots.assignCount + ' assign / ' + t.slots.rebindCount + ' rebind', t.slots.rebindCount > 0),
+    pill('Moves/Sprint', t.moves.planCount + ' / ' + t.moves.sprintPlanCount, false),
+    pill('Guard Fallback', t.guardFallbacks.count, t.guardFallbacks.count > 0),
+    pill('Unplanned Hits', t.unplannedHits.total, t.unplannedHits.total > 0),
+  ];
+  if (t.terrainDiffs && t.terrainDiffs.count > 0) {
+    pills.push(pill('Terrain Diffs', t.terrainDiffs.count + ' (-' + t.terrainDiffs.totalDisappearedCells + '/+' + t.terrainDiffs.totalRestoredCells + ')', t.terrainDiffs.maxDisconnectedCells > 0));
+  }
+  if (t.arenaMismatches && t.arenaMismatches.count > 0) {
+    pills.push(pill('Arena Mismatches', t.arenaMismatches.count + ' (max ' + t.arenaMismatches.maxDurationSec + 's)', true));
+  }
+  document.getElementById('trustPills').innerHTML = pills.join('');
+  const parts = [];
+  if (!t.unplannedHits.byAction.length) {
+    parts.push('<div style="color:var(--muted);font-size:12px;">No unplanned hits recorded.</div>');
+  } else {
+    parts.push('<table><thead><tr><th>ActionId</th><th>ActionName</th><th>Count</th><th>MaxDmg</th><th>Coverage</th><th>Phases</th><th>Patch Suggestion</th></tr></thead><tbody>' +
+      t.unplannedHits.byAction.map(h =>
+        '<tr><td>' + esc(h.actionId) + '</td><td>' + esc(h.actionName) + '</td><td class="lvl-err">' + esc(h.count) + '</td><td>' + esc(h.maxDamage) + '</td><td>' + esc((h.coverages || []).join(', ') || '-') + '</td><td>' + esc((h.phases || []).join(', ') || '-') + '</td><td>' + esc(h.suggestion) + '</td></tr>'
+      ).join('') + '</tbody></table>');
+  }
+  if (t.terrainDiffs && t.terrainDiffs.count > 0) {
+    parts.push('<h3 style="margin:10px 0 4px 0;font-size:13px;color:var(--muted);">Dynamic Terrain Diffs (' + esc(t.terrainDiffs.count) + ')</h3>' +
+      '<table><thead><tr><th>Time</th><th>Stage</th><th>MapEffects</th><th>Disappeared</th><th>Restored</th><th>Reachable</th><th>Disconnected</th></tr></thead><tbody>' +
+      t.terrainDiffs.items.map(td =>
+        '<tr><td>' + esc(fmtTime(td.t)) + '</td><td>' + esc(td.stageId || '-') + '</td><td>' + esc(td.mapEffects ? JSON.stringify(td.mapEffects) : '-') + '</td><td>' + esc(td.disappearedCells) + '</td><td>' + esc(td.restoredCells) + '</td><td>' + esc(td.reachableCells ?? '-') + '</td><td' + (td.disconnectedCells > 0 ? ' class="lvl-wrn"' : '') + '>' + esc(td.disconnectedCells) + '</td></tr>'
+      ).join('') + '</tbody></table>');
+  }
+  if (t.arenaMismatches && t.arenaMismatches.count > 0) {
+    parts.push('<h3 style="margin:10px 0 4px 0;font-size:13px;color:var(--err);">Arena Bounds Mismatches (' + esc(t.arenaMismatches.count) + ')</h3>' +
+      '<table><thead><tr><th>Time</th><th>Stage</th><th>Kind</th><th>Duration(s)</th><th>PlayerXZ</th><th>SignedDist</th><th>BlockedCells</th><th>ArenaKind</th></tr></thead><tbody>' +
+      t.arenaMismatches.items.map(am =>
+        '<tr><td>' + esc(fmtTime(am.t)) + '</td><td>' + esc(am.stageId || '-') + '</td><td class="lvl-err">' + esc(am.kind) + '</td><td>' + esc(am.durationSec) + '</td><td>' + esc((am.playerX ?? '-') + ', ' + (am.playerZ ?? '-')) + '</td><td>' + esc(am.signedDistanceInside ?? '-') + '</td><td>' + esc(am.insideBlockedCells ?? '-') + '</td><td>' + esc(am.arenaKind || '-') + '</td></tr>'
+      ).join('') + '</tbody></table>');
+  }
+  document.getElementById('trustHitsWrap').innerHTML = parts.join('');
 }
 
 function renderPhases() {
@@ -2047,12 +2693,14 @@ document.querySelectorAll('button[data-preset]').forEach(btn => btn.onclick = ()
   else if (p === 'warnerr') { state.lvls = new Set(['wrn', 'err']); state.cats = new Set(CATS); }
   else if (p === 'timeline') { state.lvls = new Set(LEVELS); state.cats = new Set(['combat', 'enc', 'job', 'req']); }
   else if (p === 'sched') { state.lvls = new Set(LEVELS); state.cats = new Set(['sched', 'plan', 'target']); }
+  else if (p === 'trust') { state.lvls = new Set(LEVELS); state.cats = new Set(['trust', 'mechanics', 'enc']); }
   state.page = 0;
   renderCheckboxes();
   renderEvents();
 });
 
 renderDiagnostics();
+renderTrustSummary();
 renderPhases();
 renderCheckboxes();
 renderEvents();
@@ -2112,7 +2760,7 @@ Commands:
         [--action id-or-name] [--src pat] [--text regex]
         [--context N] [--limit N] [--offset N] [--format compact|table|json|jsonl]
   timeline <target> [--fight N] [--phase id] [--json]
-  diagnose <target> [--fight N] [--focus all|acr|encounter|job] [--json]
+  diagnose <target> [--fight N] [--focus all|acr|encounter|job|trust] [--json]
   html <target> [--fight N] [--out path.html]
 
 Time notations (--from, --to, --pt-from, --pt-to):
@@ -2203,6 +2851,13 @@ export function runCli(argv) {
     console.log(`Sched: ok=${s.actions.submitOk} fail=${s.actions.submitFail} attempt=${s.actions.attemptCount} cancel=${s.actions.castCancel} block=${s.actions.castBlock} noDec=${s.actions.noDecision} opener=${s.actions.opener} burstSuppress=${s.actions.burstSuppress} fault=${s.actions.schedFault}`)
     console.log(`Plan: transition=${s.plan.transition} wait=${s.plan.wait} windowBlocked=${s.plan.windowBlocked}  |  Req: accept=${s.requests.accept} reject=${s.requests.reject} expire=${s.requests.expire} mit=${s.requests.mitTrigger}/${s.requests.mitSkip} kb=${s.requests.kbTrigger}`)
     console.log(`Target: switch=${s.target.switchCount} reject=${s.target.rejectCount} resolveFail=${s.target.resolveFail} enemyListUnavail=${s.target.enemyListUnavailable}  |  Frame: skip=${s.frame.skip} eventLoss=${s.frame.eventLoss} gaugeDrop=${s.frame.gaugeDrop} gaugeAnomaly=${s.frame.gaugeAnomaly}`)
+    if (s.trust?.eventCount > 0) {
+      const tr = s.trust
+      const terrainPart = (tr.terrainDiffs?.count > 0 || tr.arenaMismatches?.count > 0)
+        ? ` terrainDiff=${tr.terrainDiffs.count} arenaMismatch=${tr.arenaMismatches.count}`
+        : ''
+      console.log(`Trust: events=${tr.eventCount} load=${tr.loads.count}(${tr.loads.totalElapsedMs}ms) compile=${tr.compiles.count}(${tr.compiles.totalElapsedMs}ms) flow=${tr.flowNodes.count}(last=${tr.flowNodes.lastNodeId ?? '-'}) bbWrites=${tr.blackboard.writeCount} slot=${tr.slots.assignCount}/rebind=${tr.slots.rebindCount} move=${tr.moves.planCount} sprint=${tr.moves.sprintPlanCount} guardFallback=${tr.guardFallbacks.count} unplannedHits=${tr.unplannedHits.total}${terrainPart}`)
+    }
 
     if (s.phases.length > 0) {
       console.log('\n--- Phases ---')
@@ -2305,11 +2960,40 @@ export function runCli(argv) {
       console.log(JSON.stringify(view, null, 2))
       return 0
     }
-    console.log(`=== Timeline: ${view.fightId} | enc=${view.encounterTimeline ?? '-'} | job=${view.jobTimeline ?? '-'} ===`)
+    const weatherTag = view.initialWeatherId != null ? ` | weather=${view.initialWeatherId}` : ''
+    console.log(`=== Timeline: ${view.fightId} | enc=${view.encounterTimeline ?? '-'} | job=${view.jobTimeline ?? '-'}${weatherTag} ===`)
     if (view.phases.length > 0) {
       console.log(renderTable(
         ['Phase', 'Enter', 'Exit', 'Duration', 'Trigger'],
         view.phases.map(p => [p.phaseId, formatTimeMs(p.enterT), formatTimeMs(p.exitT), formatDuration(p.durationMs), p.trigger ?? '-']),
+      ))
+      console.log('')
+    }
+    if (view.weatherTransitions.length > 0) {
+      console.log('Weather Transitions:')
+      console.log(renderTable(
+        ['Time', 'Phase', 'PhaseT', 'Prev', 'Next'],
+        view.weatherTransitions.map(w => [
+          formatTimeMs(w.t),
+          w.phase ?? '-',
+          w.phase ? formatTimeMs(w.pt ?? 0) : '-',
+          w.prev ?? '-',
+          w.next ?? '-',
+        ]),
+      ))
+      console.log('')
+    }
+    if (view.targetsSeen.length > 0) {
+      console.log('Targets Seen:')
+      console.log(renderTable(
+        ['Time', 'Phase', 'DataId', 'BNpcNameId', 'Name'],
+        view.targetsSeen.map(t => [
+          formatTimeMs(t.t),
+          t.phase ?? '-',
+          t.dataId ?? '-',
+          t.bnpcNameId ?? '-',
+          t.name ?? '-',
+        ]),
       ))
       console.log('')
     }
@@ -2327,6 +3011,64 @@ export function runCli(argv) {
       return 0
     }
     console.log(`=== Diagnose: ${report.fightId} | focus=${report.focus} | status=${report.status} (err=${report.counts.error}, wrn=${report.counts.warning}, inf=${report.counts.info}) ===`)
+    if (report.trust && (focus === 'trust' || report.trust.eventCount > 0)) {
+      const tr = report.trust
+      const terrainPart = (tr.terrainDiffs?.count > 0 || tr.arenaMismatches?.count > 0)
+        ? `  terrainDiff=${tr.terrainDiffs.count}  arenaMismatch=${tr.arenaMismatches.count}`
+        : ''
+      console.log(`Trust: events=${tr.eventCount}  load=${tr.loads.count}(${tr.loads.totalElapsedMs}ms, fail=${tr.loads.failedCount})  compile=${tr.compiles.count}(${tr.compiles.totalElapsedMs}ms, fail=${tr.compiles.failedCount})  flow=${tr.flowNodes.count}(last=${tr.flowNodes.lastNodeId ?? '-'})  bbWrites=${tr.blackboard.writeCount}  slots=${tr.slots.assignCount}(rebind=${tr.slots.rebindCount})  moves=${tr.moves.planCount}  sprint=${tr.moves.sprintPlanCount}  guardFallback=${tr.guardFallbacks.count}  unplannedHits=${tr.unplannedHits.total}${terrainPart}`)
+      if (tr.latestContext) {
+        const ctx = tr.latestContext
+        const arenaKind = ctx.arena?.kind ?? '-'
+        console.log(`Trust Context: dutyKey=${ctx.dutyKey ?? '-'}  scriptState=${ctx.scriptState ?? '-'}  activeModule=${ctx.activeModule ?? '-'}  stage=${ctx.stageId ?? '-'}  controlMove=${ctx.controlMovement ?? '-'}  bossEngaged=${ctx.bossEngaged ?? '-'}  arena=${arenaKind}`)
+      }
+      if (tr.unplannedHits.byAction.length > 0) {
+        console.log('\n--- Trust Unplanned Hits (Grouped by ActionId) ---')
+        console.log(renderTable(
+          ['ActionId', 'ActionName', 'Count', 'MaxDmg', 'Coverage', 'Phases', 'Suggestion'],
+          tr.unplannedHits.byAction.map(h => [
+            h.actionId,
+            h.actionName,
+            h.count,
+            h.maxDamage,
+            (h.coverages || []).join(', ') || '-',
+            h.phases.join(', ') || '-',
+            h.suggestion,
+          ]),
+        ))
+      }
+      if (tr.terrainDiffs?.count > 0) {
+        console.log('\n--- Trust Dynamic Terrain Diffs ---')
+        console.log(renderTable(
+          ['Time', 'Stage', 'MapEffects', 'Disappeared', 'Restored', 'Reachable', 'Disconnected'],
+          tr.terrainDiffs.items.map(td => [
+            formatTimeMs(td.t),
+            td.stageId ?? '-',
+            td.mapEffects ? JSON.stringify(td.mapEffects) : '-',
+            td.disappearedCells,
+            td.restoredCells,
+            td.reachableCells ?? '-',
+            td.disconnectedCells,
+          ]),
+        ))
+      }
+      if (tr.arenaMismatches?.count > 0) {
+        console.log('\n--- Trust Arena Bounds Mismatches ---')
+        console.log(renderTable(
+          ['Time', 'Stage', 'Kind', 'DurationSec', 'PlayerXZ', 'SignedDist', 'BlockedCells', 'ArenaKind'],
+          tr.arenaMismatches.items.map(am => [
+            formatTimeMs(am.t),
+            am.stageId ?? '-',
+            am.kind,
+            am.durationSec,
+            `${am.playerX ?? '-'}, ${am.playerZ ?? '-'}`,
+            am.signedDistanceInside ?? '-',
+            am.insideBlockedCells ?? '-',
+            am.arenaKind ?? '-',
+          ]),
+        ))
+      }
+    }
     if (report.findings.length === 0) {
       console.log('No issues detected.')
       return 0

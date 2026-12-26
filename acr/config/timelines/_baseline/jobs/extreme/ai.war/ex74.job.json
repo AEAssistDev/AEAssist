@@ -10,7 +10,7 @@
   },
   "territoryId": 1308,
   "encounterId": "ex74",
-  "encounterHash": "b4805daf4b128b1b",
+  "encounterHash": "0adc56a8fbc17a21",
   "scripts": [
     "scripts/ex74/P01_P1.cs",
     "scripts/ex74/P02_P2.cs",
@@ -41,7 +41,7 @@
     },
     {
       "kind": "action-confirmation",
-      "claim": "对全部单发直接减伤/防击退命令绑定经 acr-capabilities.ai.war.json 核验的 Confirm actionKey（dead-immunity 类 mit.self.holmgang 除外）。",
+      "claim": "对全部单发直接减伤/防击退命令绑定经 acr-capabilities.ai.war.json 核验的 Confirm actionKey。",
       "sources": [
         "Output/Release/ACR/WarriorAI/timeline-api.md",
         "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.war.json"

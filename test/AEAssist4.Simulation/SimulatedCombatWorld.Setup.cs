@@ -113,9 +113,12 @@ public sealed partial class SimulatedCombatWorld
         _hasObservation = false;
         // 复位声明表与战斗记录，保证相同 setup 具有确定性起点。
         _specCount = 0;
+        _builtInSprintUseCount = 0;
         _replacementCount = 0;
         Array.Clear(_usedActionCounts);
         _useLog.Clear();
+        _useTargetLog.Clear();
+        _useActionDetailLog.Clear();
         _weaponUseCount = 0;
         _procScript = null;
         ProcSeed = SimulatedProcSampler.DefaultSeed;
@@ -145,6 +148,10 @@ public sealed partial class SimulatedCombatWorld
         _untargetableMs = 0;
         _timelineTargetCount = 0;
         _dotBlacklistCount = 0;
+        ResetPhaseState();
+        _hookActionTargetObjectId = 0;
+        _hasHookCastGauge = false;
+        _hookCastGauge = default;
         LastResurrectionAtMs = 0;
         ResurrectionCount = 0;
         PostResurrectionPotency = 0;
@@ -154,6 +161,7 @@ public sealed partial class SimulatedCombatWorld
         _skillSpeed = null;
         _spellSpeed = null;
         _defaultAnimationLockOverrideMs = null;
+        SlidecastWindowOverrideMs = null;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
         _nextExclusiveRecastGroup = (ushort)(_timing.GcdRecastGroup + 1);
@@ -162,17 +170,28 @@ public sealed partial class SimulatedCombatWorld
         _castRemainingMs = 0;
         _activeCast = default;
         _castGeneration = 0;
+        CancelledCastCount = 0;
         _comboActionId = 0;
         _comboExpiresAtMs = 0;
-        _pendingAction = null;
+        _lastActionMatchedCombo = false;
+        _pendingActionCount = 0;
         _pendingFrameEventCount = 0;
-        _copiedPendingAction = false;
+        _copiedPendingActionCount = 0;
         _copiedFrameEventCount = 0;
+        _frameEventOverflowed = false;
         _npcCastCount = 0;
         _npcCastGeneration = 0;
         ClearQueue();
         ClearEvents();
+        _movementResetHook?.Invoke();
         // `_actionSequence` 保持单调递增（帧侧事件分区依赖相对增量判断）。
+    }
+
+    /// <summary>注册模拟移动积分器回调（由 <c>MockMemApiMovement</c> 绑定，随 <see cref="Advance"/> 驱动位置积分）。</summary>
+    public void SetMovementIntegrator(Action<long>? onAdvance, Action? onReset = null)
+    {
+        _movementIntegrator = onAdvance;
+        _movementResetHook = onReset;
     }
 
     /// <summary>换玩家（职业、等级、属性一起换）。同一玩家的运行期位置/移动状态更新时保留在途滑步咏唱，死亡或越界移动时打断。</summary>
@@ -186,8 +205,12 @@ public sealed partial class SimulatedCombatWorld
             CancelQueuedAction();
             CancelActiveCast(refundRecast: false);
         }
-        else if (_castingActionId != 0 && player.IsMoving && _castRemainingMs > SlidecastWindowMs)
+        else if (_castingActionId != 0 && player.IsMoving && _castRemainingMs > EffectiveSlidecastWindowMs)
         {
+            MoveInterruptedCastCount++;
+            if (!NextMoveInterruptIsEmergency)
+                UnforcedMoveInterruptedCastCount++;
+            NextMoveInterruptIsEmergency = false;
             CancelActiveCast(refundRecast: true);
         }
 
@@ -317,6 +340,10 @@ public sealed partial class SimulatedCombatWorld
             RefreshGaugeEvents();
     }
 
+    /// <summary>设置模拟区域当前天气 ID（供 WeatherChanged 阶段触发端到端测试使用）。</summary>
+    public void SetWeather(byte? weatherId)
+        => _encounter = _encounter with { WeatherId = weatherId };
+
     /// <summary>声明"用户选中了哪个目标"。观测时刻不在这里给——它是读的时候从虚拟时钟取的，
     /// 否则一次 setup 之后时间往前走，这个时刻就永远停在过去。</summary>
     public void SetUserTargetObservation(TargetObservationOrigin origin, ulong objectId, CombatEntityCategory? category)
@@ -329,6 +356,107 @@ public sealed partial class SimulatedCombatWorld
     {
         EmitNpcEntityCastDiffs(entities);
         _entityCount = CopyInto(entities, _entities, nameof(entities), "实体表");
+        for (var index = 0; index < _entityCount; index++)
+            _nonTimelineBaseTargetable[index] = entities[index].Snapshot.IsTargetable ?? true;
+        RefreshNonTimelineTargetability();
+    }
+
+    /// <summary>向实体表追加或更新一个非战斗交互体（宝箱/机关/出口/事件 NPC 等）。</summary>
+    public void AddInteractable(
+        ulong objectId,
+        uint dataId,
+        SimObjectKind kind,
+        Vector3 positionYalms,
+        string name,
+        float hitboxRadiusYalms = 0.5f,
+        bool isTargetable = true,
+        bool isInteractable = true,
+        uint eventId = 0,
+        ulong? ownerObjectId = null,
+        byte? eventState = null,
+        byte? modelState = null,
+        int? renderFlags = null)
+    {
+        var snapshot = new EntitySnapshot(
+            objectId,
+            dataId,
+            CombatEntityCategory.Friendly,
+            positionYalms,
+            hitboxRadiusYalms,
+            FacingRadians: 0f,
+            IsMoving: null,
+            IsCasting: false,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsTargetable: isTargetable,
+            IsHostile: false,
+            IsDead: false,
+            InCombat: false,
+            CurrentHp: null,
+            MaxHp: null,
+            CurrentMp: null,
+            MaxMp: null,
+            CurrentTargetObjectId: null)
+        {
+            ObjectKind = ToEntityObjectKind(kind),
+            OwnerObjectId = ownerObjectId,
+            EventState = eventState,
+            ModelState = modelState,
+            RenderFlags = renderFlags
+        };
+        var entity = new SimEntity(snapshot, name)
+        {
+            ObjectKind = kind,
+            EventId = eventId,
+            IsInteractable = isInteractable
+        };
+
+        var existing = IndexOfEntity(objectId);
+        if (existing >= 0)
+        {
+            _entities[existing] = entity;
+            _nonTimelineBaseTargetable[existing] = isTargetable;
+            return;
+        }
+
+        ThrowIfFull(_entityCount, _entities.Length, "实体表");
+        _nonTimelineBaseTargetable[_entityCount] = isTargetable;
+        _entities[_entityCount++] = entity;
+    }
+
+    /// <summary>向模拟世界添加一个可交互宝箱实体。</summary>
+    public void AddTreasureChest(ulong objectId, uint dataId, Vector3 positionYalms, string name = "Treasure Coffer")
+        => AddInteractable(objectId, dataId, SimObjectKind.Treasure, positionYalms, name);
+
+    /// <summary>向模拟世界添加一个可交互机关/出口/事件物体实体（如绝巴哈拘束器 Neurolink）。</summary>
+    public void AddEventObject(
+        ulong objectId,
+        uint dataId,
+        Vector3 positionYalms,
+        string name = "Event Object",
+        uint eventId = 0,
+        ulong? ownerObjectId = null,
+        byte? eventState = null,
+        int? renderFlags = null)
+        => AddInteractable(
+            objectId,
+            dataId,
+            SimObjectKind.EventObj,
+            positionYalms,
+            name,
+            eventId: eventId,
+            ownerObjectId: ownerObjectId,
+            eventState: eventState,
+            renderFlags: renderFlags);
+
+    /// <summary>按 ObjectId 原地更新单个实体条目；找不到时返回 false。</summary>
+    public bool TryUpdateEntity(ulong objectId, Func<SimEntity, SimEntity> updater)
+    {
+        var index = IndexOfEntity(objectId);
+        if (index < 0)
+            return false;
+        _entities[index] = updater(_entities[index]);
+        return true;
     }
 
     private void EmitNpcEntityCastDiffs(ReadOnlySpan<SimEntity> nextEntities)
@@ -398,6 +526,7 @@ public sealed partial class SimulatedCombatWorld
 
     public void SetStatuses(ReadOnlySpan<StatusSnapshot> statuses)
     {
+        var hadPlayerTrueNorth = IndexOfStatus(_statuses, _statusCount, _player.ObjectId, JobActionPositional.TrueNorthStatusId) >= 0;
         EmitStatusSnapshotDiffs(statuses);
         _statusCount = CopyInto(statuses, _statuses, nameof(statuses), "状态表");
         // 铺进来的状态同样要进事件账：给它一个实例号与绝对到期时刻，并排到期边。
@@ -412,6 +541,11 @@ public sealed partial class SimulatedCombatWorld
                 ExpiresAtMs = expiresAtMs,
                 InstanceId = ++_nextStatusInstance
             };
+            if (_statuses[index].TargetObjectId == _player.ObjectId
+                && (!hadPlayerTrueNorth || _statuses[index].StatusId != JobActionPositional.TrueNorthStatusId))
+            {
+                OnPlayerStatusAppliedForPositional(_statuses[index].StatusId);
+            }
             ScheduleStatusEvents(index);
         }
     }
@@ -809,4 +943,3 @@ public sealed partial class SimulatedCombatWorld
     private static uint ClampHp(long hp, uint maxHp) =>
         hp <= 0 ? 0u : hp >= maxHp ? maxHp : (uint)hp;
 }
-

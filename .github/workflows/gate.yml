@@ -18,8 +18,8 @@
 # runner 前置：装过 XIVLauncherCN、%AppData%\XIVLauncherCN\addon\Hooks\dev\ 里有
 # Dalamud / Lumina / ImGui dev DLL 的 Windows x64 自建 runner（标签 dalamud-dev）。
 # 宿主与 ACR 的可执行工程（Simulator、Benchmarks、AcrTests、Timeline.Validator）都读那套
-# DLL；宿主从 Directory.Build.props 的 DalamudDevPath 取（可用 -p:DalamudDevPath=... 覆盖），
-# Loader 另认 DALAMUD_HOME。由于当前仓库依赖本地 dev DLL 且无常驻自建 runner，已取消
+# DLL；宿主从 Directory.Build.props 的 DalamudDevPath 取（可用 -p:DalamudDevPath=... 或 DALAMUD_HOME 覆盖）。
+# 由于当前仓库依赖本地 dev DLL 且无常驻自建 runner，已取消
 # push / pull_request 自动触发，仅保留 workflow_dispatch 手动触发；日常门禁统一在本地跑
 # `tools/gate/gate-run.ps1`（或 `.agents/scripts/verify.ps1 -Full`）。
 #
@@ -60,7 +60,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node for embedded release notes
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -112,24 +112,68 @@ jobs:
         shell: powershell
         run: node tools/check-ui-copy.mjs
 
-      # 第 1 条：宿主整体构建。Loader 不在测试工程的引用闭包里，只有整体构建才编译它。
+      # 第 1 条：宿主整体构建。
       - name: Build host
         shell: powershell
         # `-t:Rebuild`：增量构建不会重跑源生成器/分析器，AEAS0010/0011 这类编译期约束
         # 只改代码不改工程时会被跳过。门禁宁可慢也要让它们每次都真的跑。
         run: dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild
 
+      # 第 1.5 条：插件打包输出目录布局与卫生门禁（核对扁平 AEAssist4.dll、清单、deps.json、图标，禁遗留 Core/ 与 Loader 产物及日志）。
+      - name: Plugin output layout gate
+        shell: powershell
+        run: |
+          $pluginDir = 'Output\Release\AEAssist4'
+          if (-not (Test-Path -LiteralPath $pluginDir -PathType Container)) {
+            Write-Host "::error::Plugin output directory missing: Output/Release/AEAssist4"
+            exit 1
+          }
+          $violations = @()
+          if (-not (Test-Path -LiteralPath (Join-Path $pluginDir 'AEAssist4.dll') -PathType Leaf)) {
+            $violations += 'Output/Release/AEAssist4: missing AEAssist4.dll'
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $pluginDir 'AEAssist4.json') -PathType Leaf)) {
+            $violations += 'Output/Release/AEAssist4: missing AEAssist4.json'
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $pluginDir 'AEAssist4.deps.json') -PathType Leaf)) {
+            $violations += 'Output/Release/AEAssist4: missing AEAssist4.deps.json'
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $pluginDir 'images\icon.png') -PathType Leaf)) {
+            $violations += 'Output/Release/AEAssist4: missing images/icon.png'
+          }
+          if (Test-Path -LiteralPath (Join-Path $pluginDir 'Core\AEAssist4.dll') -PathType Leaf) {
+            $violations += 'Output/Release/AEAssist4: legacy Core/AEAssist4.dll must not exist in plugin output'
+          }
+          foreach ($loaderFile in (Get-ChildItem -LiteralPath $pluginDir -Filter 'AEAssist4.Loader.*' -File -Recurse)) {
+            $violations += "$($loaderFile.FullName): legacy AEAssist4.Loader file must not exist in plugin output"
+          }
+          foreach ($logFile in (Get-ChildItem -LiteralPath $pluginDir -Filter '*.log' -File -Recurse)) {
+            $violations += "$($logFile.FullName): unexpected log file in plugin output directory"
+          }
+          if (-not (Test-Path -LiteralPath 'artifacts\bin\DutyDataGen.Lumina\AEAssist4.DutyDataGen.Lumina.dll' -PathType Leaf)) {
+            $violations += 'artifacts/bin/DutyDataGen.Lumina: missing AEAssist4.DutyDataGen.Lumina.dll'
+          }
+          if ($violations.Count -gt 0) {
+            foreach ($v in $violations) { Write-Host "::error::$v" }
+            exit 1
+          }
+          Write-Host 'Plugin output layout OK: Output/Release/AEAssist4'
+
       # 第 3 条：宿主测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
       # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
       # 下一步 Perf & GC gate 会单独跑 RuntimePerfGateTests，此处排除 gate=perf 避免重复执行。
       - name: Test host
         shell: powershell
-        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build --filter "gate!=perf"
+        run: |
+          dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build --filter "gate!=perf"
+          dotnet test test/AEAssist4.NativeLayout.Tests -c Release -p:Platform=x64 --no-build --filter "gate!=perf"
 
       # 宿主性能、零分配与 GC/ALC 回归门禁。
       - name: Perf & GC gate
         shell: powershell
-        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build --filter FullyQualifiedName~RuntimePerfGateTests
+        run: |
+          dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build --filter FullyQualifiedName~RuntimePerfGateTests
+          dotnet test test/AEAssist4.NativeLayout.Tests -c Release -p:Platform=x64 --no-build --filter "gate=perf"
 
   acr:
     # 与 host 同机同标签；两个 job 各自 checkout、各自构建，不共享工作区。
@@ -146,10 +190,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node for embedded release notes
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # 校时点覆盖表与生成结果的一致性门禁（Python 3）。
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
@@ -196,15 +246,23 @@ jobs:
         shell: powershell
         run: dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
-      # 离线校验现行 boss 副本轴夹具目录（共享 schema v3 校验器）。
+      - name: Timeline sync overrides check
+        shell: powershell
+        run: python acr/config/timelines/tools/apply-sync-overrides.py --check
+
+      - name: Timeline sync override tests
+        shell: powershell
+        run: python acr/config/timelines/tools/test_apply_sync_overrides.py
+
+      # 离线校验现行 boss 副本轴夹具目录（共享 schema v4 校验器）。
       - name: Timeline schema verify
         shell: powershell
         run: dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules
 
       # 第 3 条：ACR 测试（五职业端到端场景、生命周期、UI 接线、时间轴与模拟器场景）。
       # 宿主对象走 ProjectReference（抽仓形态是宿主编译产物），与宿主测试无引用关系。
-      # 走分片 runner（与 tools/gate/gate-run.ps1 同一入口）：按类/方法起多个进程，1277 例 ~3 分钟。
-      # 单进程 `dotnet test` 串行要 ~19 分钟，是 gate 超时（30 分钟）的主要来源。
+      # 走分片 runner（与 tools/gate/gate-run.ps1 同一入口）：按类/方法起多个进程。
+      # 单进程 `dotnet test` 串行过慢，是 gate 超时（30 分钟）的主要来源。
       - name: Test ACR
         shell: powershell
         run: |

@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -16,6 +17,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     private readonly RotationFactStore _facts;
     private readonly FrameView _targetingFrame;
     private FrameRangeCheckCache _sharedRangeChecks;
+    private IMobilityLeaseSink? _mobilityLeaseSink;
     private readonly ResolverContext _resolverContext = new();
     private readonly ResolverContext _mitigationContext = new();
     private readonly ResolverContext _aoeTargetingContext = new();
@@ -34,6 +36,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     private readonly InvocationIdentity _eventInvocation;
     private readonly InvocationIdentity _enterInvocation;
     private readonly InvocationIdentity _exitInvocation;
+    private readonly bool _supportsAnyBaseClass;
     private bool _faulted;
     private string? _faultDetail;
 
@@ -44,7 +47,8 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         PackageCallbackMap callbacks,
         RotationFactStore facts,
         IMemApiAction? actions = null,
-        Action<ulong, long>? onLineOfSightBlocked = null)
+        Action<ulong, long>? onLineOfSightBlocked = null,
+        IMobilityLeaseSink? mobilityLeaseSink = null)
     {
         _registry = registry;
         _sessionKey = sessionKey;
@@ -52,6 +56,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         _callbacks = callbacks;
         _resolverRegistrations = metadata.ResolverRegistrations;
         _facts = facts;
+        _mobilityLeaseSink = mobilityLeaseSink;
         _sharedRangeChecks = new();
         _targetingFrame = new(actions, onLineOfSightBlocked, _sharedRangeChecks);
 
@@ -90,6 +95,15 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         _eventInvocation = new(metadata.Identity, InvocationKind.ExecutionEvent, "execution-event");
         _enterInvocation = new(metadata.Identity, InvocationKind.Lifecycle, "Enter");
         _exitInvocation = new(metadata.Identity, InvocationKind.Lifecycle, "Exit");
+
+        for (var i = 0; i < metadata.SupportedJobs.Count; i++)
+        {
+            if (JobBaseClassFacts.IsBaseClass(metadata.SupportedJobs[i]))
+            {
+                _supportsAnyBaseClass = true;
+                break;
+            }
+        }
     }
 
     internal void AttachActions(IMemApiAction? actions, Action<ulong, long>? onLineOfSightBlocked = null, FrameRangeCheckCache? sharedRangeChecks = null)
@@ -98,6 +112,9 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
             _sharedRangeChecks = sharedRangeChecks;
         _targetingFrame.SetActions(actions, onLineOfSightBlocked, _sharedRangeChecks);
     }
+
+    internal void AttachMobilityLeaseSink(IMobilityLeaseSink? mobilityLeaseSink)
+        => _mobilityLeaseSink = mobilityLeaseSink;
 
     public bool HasDeclaredSetting(string key)
         => !string.IsNullOrEmpty(key) && SettingsValues is { } settings && settings.ContainsKey(key);
@@ -116,6 +133,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public int MinLevel => Metadata.MinLevel;
     public int MaxLevel => Metadata.MaxLevel;
     public string Kind => Metadata.Kind;
+    public RotationContentKind ContentKind => Metadata.ContentKind;
     public IReadOnlyList<ResolverRegistration> ResolverRegistrations => _resolverRegistrations;
     public IReadOnlyList<PlanDefinition> Plans => Metadata.Plans;
     public IReadOnlyList<Command> NamedCommands => Metadata.Commands;
@@ -133,13 +151,22 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
     {
         // delegate-first：按 resolverKey 查表找到该声明的 handler cell；未命中或回调失败一律 NoDecision。
-        if (Faulted || !_callbacks.Resolvers.TryGetValue(resolverKey, out var id))
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || !_callbacks.Resolvers.TryGetValue(resolverKey, out var id))
             return ResolverResult.NoDecision;
         var invocation = _resolverInvocations.TryGetValue(resolverKey, out var cached)
             ? cached
             : Invocation(InvocationKind.Resolver, resolverKey);
-        var rented = _resolverContext.TryRentBase(epoch, invocation, SettingsValues, _facts);
-        var context = rented ? _resolverContext : new ResolverContext(epoch, invocation, SettingsValues, _facts);
+        var rented = _resolverContext.TryRentBase(epoch, invocation, SettingsValues, _facts, _mobilityLeaseSink);
+        ResolverContext context;
+        if (rented)
+        {
+            context = _resolverContext;
+        }
+        else
+        {
+            context = new ResolverContext(epoch, invocation, SettingsValues, _facts);
+            context.SetMobilityLeaseSink(_mobilityLeaseSink);
+        }
         try
         {
             var state = (Frame: frame, Context: context);
@@ -168,10 +195,19 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     private MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch, CallbackId? callbackId, InvocationIdentity invocation)
     {
-        if (Faulted || callbackId is not { } id)
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || callbackId is not { } id)
             return null;
-        var rented = _mitigationContext.TryRentBase(epoch, invocation, SettingsValues, _facts);
-        var context = rented ? _mitigationContext : new ResolverContext(epoch, invocation, SettingsValues, _facts);
+        var rented = _mitigationContext.TryRentBase(epoch, invocation, SettingsValues, _facts, _mobilityLeaseSink);
+        ResolverContext context;
+        if (rented)
+        {
+            context = _mitigationContext;
+        }
+        else
+        {
+            context = new ResolverContext(epoch, invocation, SettingsValues, _facts);
+            context.SetMobilityLeaseSink(_mobilityLeaseSink);
+        }
         try
         {
             var state = (Frame: frame, Context: context, Request: request);
@@ -189,7 +225,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     public AoeTargetingDecision SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch)
     {
-        if (Faulted || _callbacks.AoeTargeting is not { } id)
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || _callbacks.AoeTargeting is not { } id)
             return default;
         _targetingFrame.Update(frame);
         var rented = _aoeTargetingContext.TryRentBase(epoch, _aoeTargetingInvocation, SettingsValues, _facts);
@@ -216,13 +252,22 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch, IReadOnlyDictionary<string, TimelineValue>? arguments)
     {
         // 未命中表示无此 command；回调失败保守 Rejected。
-        if (Faulted || !_callbacks.Commands.TryGetValue(commandName, out var id))
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || !_callbacks.Commands.TryGetValue(commandName, out var id))
             return NamedCommandResult.Rejected;
         var invocation = _commandInvocations.TryGetValue(commandName, out var cached)
             ? cached
             : Invocation(InvocationKind.NamedCommand, commandName);
-        var rented = _commandContext.TryRentCommand(epoch, invocation, SettingsValues, _facts, arguments);
-        var context = rented ? _commandContext : new NamedCommandContext(epoch, invocation, SettingsValues, _facts, arguments);
+        var rented = _commandContext.TryRentCommand(epoch, invocation, SettingsValues, _facts, arguments, _mobilityLeaseSink);
+        NamedCommandContext context;
+        if (rented)
+        {
+            context = _commandContext;
+        }
+        else
+        {
+            context = new NamedCommandContext(epoch, invocation, SettingsValues, _facts, arguments);
+            context.SetMobilityLeaseSink(_mobilityLeaseSink);
+        }
         try
         {
             var state = (Frame: frame, Context: context);
@@ -243,13 +288,22 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         // 未命中或回调失败视为 callback 故障 Abort。
         if (Faulted || !_callbacks.Plans.TryGetValue(invocation.PlanKey, out var id))
             return PlanStepResult.Abort(PlanAbortReason.CallbackFault);
+        if (!CanExecuteJob(frame.Player.JobId))
+            return PlanStepResult.Wait;
         var identity = _planStepInvocations.TryGetValue((invocation.PlanKey, invocation.StepKey), out var cached)
             ? cached
             : Invocation(InvocationKind.PlanStep, $"{invocation.PlanKey}:{invocation.StepKey}");
-        var rented = _planContext.TryRentPlan(epoch, identity, invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts);
-        var context = rented
-            ? _planContext
-            : new PlanContext(epoch, identity, invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts);
+        var rented = _planContext.TryRentPlan(epoch, identity, invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts, _mobilityLeaseSink);
+        PlanContext context;
+        if (rented)
+        {
+            context = _planContext;
+        }
+        else
+        {
+            context = new PlanContext(epoch, identity, invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts);
+            context.SetMobilityLeaseSink(_mobilityLeaseSink);
+        }
         try
         {
             var state = (Frame: frame, Context: context);
@@ -274,9 +328,18 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     public void OnUpdate(ICombatFrame frame, long epoch)
     {
-        if (Faulted || _callbacks.Update is not { } updateId) return;
-        var rented = _updateContext.TryRentBase(epoch, _updateInvocation, SettingsValues, _facts);
-        var context = rented ? _updateContext : new LifecycleContext(epoch, _updateInvocation, SettingsValues, _facts);
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || _callbacks.Update is not { } updateId) return;
+        var rented = _updateContext.TryRentBase(epoch, _updateInvocation, SettingsValues, _facts, _mobilityLeaseSink);
+        LifecycleContext context;
+        if (rented)
+        {
+            context = _updateContext;
+        }
+        else
+        {
+            context = new LifecycleContext(epoch, _updateInvocation, SettingsValues, _facts);
+            context.SetMobilityLeaseSink(_mobilityLeaseSink);
+        }
         try
         {
             var state = (Frame: frame, Context: context);
@@ -297,7 +360,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     public void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame)
     {
-        if (Faulted || _callbacks.ExecutionEvent is not { } eventId) return;
+        if (Faulted || !CanExecuteJob(frame.Player.JobId) || _callbacks.ExecutionEvent is not { } eventId) return;
         var epoch = executionEvent.AttemptId?.Epoch ?? 0;
         var rented = _eventContext.TryRentBase(epoch, _eventInvocation, SettingsValues, _facts);
         var context = rented ? _eventContext : new ExecutionEventContext(epoch, _eventInvocation, SettingsValues, _facts);
@@ -344,11 +407,30 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 
     public void Dispose() { }
 
+    // 基础职业只执行显式声明该基础职业的 rotation；映射选中的特职 ACR 仅用于界面与偏好记忆。
+    private bool CanExecuteJob(JobId? job)
+    {
+        if (job is not { } current || !JobBaseClassFacts.IsBaseClass(current))
+            return true;
+        if (!_supportsAnyBaseClass)
+            return false;
+
+        var supported = Metadata.SupportedJobs;
+        for (var i = 0; i < supported.Count; i++)
+        {
+            if (supported[i] == current)
+                return true;
+        }
+
+        return false;
+    }
+
     // 设置读取出错的处理：把 rotation 标成故障并记一条 Error。只置位一次，避免每帧刷屏。
     private void Observe<T>(InvocationResult<T> result)
     {
         if (result.Reason != PackageResultReason.SettingFault || Interlocked.Exchange(ref _faulted, true))
             return;
+        _mobilityLeaseSink?.ClearMobilityLease();
     // 异常原文直接从 InvocationResult.Fault 读取，不依赖诊断缓冲。
         _faultDetail = result.Fault is { } fault ? fault.Message : "SettingFault";
         CoreLogger.Error($"ACR {Metadata.Identity} failed to read a setting; the rotation is disabled until reload. {_faultDetail}");

@@ -28,6 +28,23 @@ public sealed class DebugRpcCombatSectionsTests
     }
 
     [Fact]
+    public void ConfigShowsTheCurrentJobPreferenceEvenWhileUsingAFallback()
+    {
+        var config = new Configuration();
+        config.CombatRoutine.SelectedRotationKey = "legacy::bard";
+        config.CombatRoutine.SelectedRotationKeysByJob[JobId.Reaper] = "custom::rpr";
+        var snapshot = Snapshot(new CombatScheduler()) with
+        {
+            CurrentRotationKey = "official::rpr",
+            LastFrame = new CombatFrame { Player = new PlayerSnapshot { JobId = JobId.Reaper } },
+        };
+        var provider = new CombatRoutineDebugStateProvider(new FakeService(snapshot), config);
+        var projector = new DebugProjector([provider]);
+        Assert.Equal("custom::rpr", projector.Query("config.selectedRotationKey").Node!.GetValue<string>());
+        Assert.Equal("official::rpr", projector.Query("identity.rotationKey").Node!.GetValue<string>());
+    }
+
+    [Fact]
     public void VerdictsIsNotPublishedWhenDiagnosticsAreOff()
     {
         // 一个空对象会被读成"什么都没发生"，而真相是"根本没在记"——所以这里必须是 NotPublished，
@@ -70,6 +87,29 @@ public sealed class DebugRpcCombatSectionsTests
         Assert.Equal(1500L, projector.Query("verdicts.lastCastBlock.castTimeMs").Node!.GetValue<long>());
     }
 
+    [Fact]
+    public void BaseClassWithoutDedicatedRotationReportsMappedJobSelectionKeyFirst()
+    {
+        var scheduler = new CombatScheduler();
+        using var rotation = new ScriptedRotation([], []);
+        SchedulerScaffold.WithFrame(frame => scheduler.ExecuteFrame(
+            frame with { Player = frame.Player with { JobId = JobId.Pugilist } },
+            SchedulerScaffold.State(100, gcd: 0),
+            new Host(), rotation, false, false));
+
+        var config = new Configuration();
+        config.CombatRoutine.SetSelectedRotationKey(JobId.Pugilist, "legacy.base::pgl");
+        config.CombatRoutine.SetSelectedRotationKey(JobId.Monk, "official::mnk");
+        var provider = new CombatRoutineDebugStateProvider(new FakeService(Snapshot(scheduler)), config);
+        var projector = new DebugProjector([provider]);
+
+        Assert.Equal("official::mnk", projector.Query("config.selectedRotationKey").Node!.GetValue<string>());
+
+        // 映射特职无手选记录时，再回退到基础职业手选键。
+        config.CombatRoutine.SelectedRotationKeysByJob.Remove(JobId.Monk);
+        Assert.Equal("legacy.base::pgl", projector.Query("config.selectedRotationKey").Node!.GetValue<string>());
+    }
+
     private static CombatRoutineDebugStateProvider Provider(CombatScheduler scheduler)
         => new(new FakeService(Snapshot(scheduler)), new Configuration());
 
@@ -98,6 +138,7 @@ public sealed class DebugRpcCombatSectionsTests
         public bool IsPaused { get; set; }
         public bool IsStopped { get; set; }
         public bool IsAutoMitigationEnabled { get; set; }
+        public bool IsAutoPotionEnabled { get; set; }
         public bool IsBurstEnabled { get; set; } = true;
         public bool IsAoeEnabled { get; set; } = true;
         public bool IsAutoInterruptEnabled { get; set; } = true;

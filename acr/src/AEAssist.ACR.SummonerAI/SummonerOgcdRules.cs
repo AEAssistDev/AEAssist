@@ -50,8 +50,10 @@ internal static class SummonerOgcdRules
         if (partyOrHighEnd && ctx.Level >= AetherchargeLevel && ctx.Gauge.SummonRemainingMs <= 0 && DemiCooldown(ctx.Frame) <= 3_500)
             return ResolverResult.NoDecision;
 
+        var buffDriftMaxMs = (long)Math.Round(SummonerTuning.Active.BuffDriftWaitMaxMs);
         if (partyOrHighEnd && !ctx.Pack.IsDungeonTrash && ctx.Gauge.SummonRemainingMs > 4_000
-            && ShouldHoldSearingForOpenerOrSupport(in ctx))
+            && (ShouldHoldSearingForOpenerOrSupport(in ctx)
+                || ShouldHoldForPartySupport(in ctx, maxHoldMs: buffDriftMaxMs)))
             return ResolverResult.NoDecision;
 
         return ctx.Gauge.SummonRemainingMs > 0 || DemiCooldown(ctx.Frame) <= 2_500 || ctx.RawSearingCd == 0
@@ -63,7 +65,7 @@ internal static class SummonerOgcdRules
     private static ResolverResult BurstPotion(in SummonerContext ctx)
     {
         if (ctx.SearingPending
-            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.Potion, false)
+            || !ctx.Frame.AutoPotionEnabled
             || ctx.HoldLongBurst
             || ctx.TimelineBurstHold
             || ctx.DowntimeBurstHold)
@@ -201,7 +203,7 @@ internal static class SummonerOgcdRules
         if (waitForSearingInRaidBuff)
             return ResolverResult.NoDecision;
 
-        var inBuff = searingLeft > 0 || raidBuffLeft > 0;
+        var inBuff = searingLeft > 0 || raidBuffLeft > 0 || ctx.MedicatedRemainingMs is > 0 and <= 3_500;
         var canReachNextBurst = ctx.FightRemainingMs != long.MaxValue
             ? ctx.FightRemainingMs > ctx.SearingCd + 5_000
             : ctx.Hits5 < 3;
@@ -263,20 +265,27 @@ internal static class SummonerOgcdRules
             ? SelfOgcd(LuxSolaris)
             : ResolverResult.NoDecision;
 
-    // 8. 即刻咏唱：非移动/条件安全时优先配合螺旋气流读条，移动时由多模态前瞻核验不抢占已有无损瞬发。
+    // 8. 风神和火神分别控制常规读条，智能即刻独立处理移动、停手与增益尾窗。
     private static ResolverResult SwiftcastRule(in SummonerContext ctx)
     {
-        if (Remaining(ctx.Frame, SwiftcastStatus) > 0 || !Ready(ctx.Frame, Swiftcast))
+        if (Remaining(ctx.Frame, SwiftcastStatus) > 0
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Swiftcast.Key, 1_500)
+            || !Ready(ctx.Frame, Swiftcast))
             return ResolverResult.NoDecision;
 
-        var losslessInstant = ctx.Policy.PickGcd(
-            ctx.Frame,
-            GcdEvalMode.ForecastLosslessInstant,
-            out _,
-            ctx.Target,
-            ctx.Hits5,
-            ctx.Hits8,
-            ctx.CallbackContext);
+        if (!SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.AutoSwiftcast, true))
+            return ResolverResult.NoDecision;
+
+        var smart = SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.SmartSwiftcast, true);
+        var stationary = !ctx.Moving && !ctx.Frame.HoldCasts;
+        var garuda = stationary && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.GarudaSwiftcast, true);
+        var ifrit = stationary && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.IfritSwiftcast, false);
+        if (!smart && !garuda && !ifrit)
+            return ResolverResult.NoDecision;
+
+        var holdDyingTarget = (ctx.Pack.IsDungeonTrash && ctx.SaveBurst && ctx.Pack.IsDyingPack())
+            || ctx.HoldDyingBossBurst;
+
         var unconstrained = ctx.Policy.PickGcd(
             ctx.Frame,
             GcdEvalMode.ForecastUnconstrained,
@@ -286,23 +295,82 @@ internal static class SummonerOgcdRules
             ctx.Hits8,
             ctx.CallbackContext);
 
-        var swiftForGaruda = !ctx.Frame.HoldCasts
+        var nextKey = unconstrained.Outcome == ResolverOutcome.Execute ? unconstrained.Intent.ActionKey : default;
+        var swiftForGaruda = garuda
+            && nextKey == Slipstream.Key
             && HasStatus(ctx.Frame, GarudasFavorStatus)
             && ctx.SlipstreamWindowValid
-            && unconstrained.Outcome == ResolverOutcome.Execute
-            && unconstrained.Intent.ActionKey == Slipstream.Key
             && (FrameQuery.Action(ctx.Frame, Slipstream.Key)?.CastTimeMs ?? SlipstreamCastMs) > 0;
+        var swiftForIfrit = ifrit
+            && !holdDyingTarget
+            && ctx.Gauge.AttunementType == SummonerAttunement.Ifrit
+            && ctx.Gauge.Attunement > 0
+            && IsRubySpell(nextKey)
+            && (FrameQuery.Action(ctx.Frame, nextKey)?.CastTimeMs ?? RubyCastMs) > 0;
 
-        var movingWithoutInstant = ctx.Moving
-            && losslessInstant.Outcome == ResolverOutcome.NoDecision
+        var stationaryRescueOrBuffTail = false;
+        if (smart && stationary)
+        {
+            var gcdRem = Math.Max(0L, ctx.Frame.ExecutionWindow.GcdRemainingMs ?? 0L);
+            var rawWindow = Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs);
+            var windowRem = rawWindow < long.MaxValue / 2 ? Math.Max(0L, rawWindow - gcdRem) : long.MaxValue;
+
+            if (unconstrained.Outcome == ResolverOutcome.Execute)
+            {
+                var nextCastMs = FrameQuery.Action(ctx.Frame, nextKey)?.CastTimeMs ?? 0;
+                if (nextCastMs > 0)
+                {
+                    var windowRescue = windowRem > 150 && windowRem <= nextCastMs + 150;
+
+                    var isHighValueCast = nextKey == RubyRite.Key || nextKey == Slipstream.Key;
+                    var searingLeft = Remaining(ctx.Frame, SearingLightStatus);
+                    var raidBuffLeft = ctx.Policy.GetRaidBuffRemainingMs(ctx.Frame, ctx.Target.ObjectId);
+                    var effBuffLeft = Math.Max(0L, Math.Max(Math.Max(searingLeft, raidBuffLeft), ctx.MedicatedRemainingMs) - gcdRem);
+                    var buffTailSnapshot = isHighValueCast && effBuffLeft > 150 && effBuffLeft <= nextCastMs + 150;
+
+                    stationaryRescueOrBuffTail = windowRescue || buffTailSnapshot;
+                }
+            }
+
+            // 火神同调残窗内（windowRem <= RubyCastMs + 150）：常规前瞻因未读完而退回毁荡/毁绝或空转，
+            // 若未排入更高威力的蛮神/亚灵神召唤，直接以即刻咏唱将下一发抢救为瞬发 620p 红宝石之仪。
+            if (!stationaryRescueOrBuffTail
+                && ctx.Gauge.SummonRemainingMs <= 0
+                && ctx.Gauge.Attunement > 0
+                && ctx.Gauge.AttunementType == SummonerAttunement.Ifrit
+                && !ctx.CanSpendCrimsonStrikeNow
+                && !HasStatus(ctx.Frame, IfritsFavorStatus))
+            {
+                var rubyCastMs = FrameQuery.Action(ctx.Frame, RubyRite.Key)?.CastTimeMs ?? RubyCastMs;
+                if (rubyCastMs > 0 && windowRem > 150 && windowRem <= rubyCastMs + 150)
+                {
+                    if (unconstrained.Outcome != ResolverOutcome.Execute
+                        || nextKey == Ruin.Key
+                        || nextKey == Outburst.Key
+                        || nextKey == RuinIV.Key
+                        || nextKey == RubyRite.Key)
+                    {
+                        stationaryRescueOrBuffTail = true;
+                    }
+                }
+            }
+        }
+
+        var movingWithoutInstant = smart && ctx.Moving
             && unconstrained.Outcome == ResolverOutcome.Execute
-            && !(ctx.Pack.IsDungeonTrash && ctx.SaveBurst && ctx.Pack.IsDyingPack())
-            && !ctx.HoldDyingBossBurst;
+            && !holdDyingTarget
+            && ctx.Policy.PickGcd(ctx.Frame, GcdEvalMode.ForecastLosslessInstant, out _,
+                ctx.Target, ctx.Hits5, ctx.Hits8, ctx.CallbackContext).Outcome == ResolverOutcome.NoDecision;
 
-        return swiftForGaruda || movingWithoutInstant
-            ? SelfOgcd(Swiftcast, allowIdle: movingWithoutInstant)
+        return swiftForGaruda || swiftForIfrit || stationaryRescueOrBuffTail || movingWithoutInstant
+            ? SelfOgcd(Swiftcast, allowIdle: movingWithoutInstant || stationaryRescueOrBuffTail)
             : ResolverResult.NoDecision;
     }
+
+    // 等级同步下的单体和群体红宝石魔法均可用即刻，深红旋风和深红强袭本身是瞬发。
+    private static bool IsRubySpell(ActionCatalogKey key) =>
+        key == RubyRuin.Key || key == RubyRuinII.Key || key == RubyRuinIII.Key || key == RubyRite.Key
+        || key == RubyOutburst.Key || key == RubyDisaster.Key || key == RubyCatastrophe.Key;
 
     private static ActionTarget? PickRekindleTarget(ICombatFrame frame, long summonRemainingMs)
     {
@@ -315,16 +383,16 @@ internal static class SummonerOgcdRules
         {
             if (ally.ObjectId == 0 || ally.IsDead == true)
                 continue;
-            if (ally.ObjectId != frame.Player.ObjectId
-                && !TargetQuery.CanReach(frame, Rekindle.Key, ally.ObjectId,
-                    ally.PositionYalms is null || FrameQuery.HitboxDistanceYalms(frame.Player, ally) is <= SupportRange))
-                continue;
             var pct = FrameQuery.HpPercent(ally) ?? 100;
-            if (pct < lowestPct)
-            {
-                lowestPct = pct;
-                lowest = ally;
-            }
+            if (pct >= lowestPct)
+                continue;
+            if (ally.ObjectId != frame.Player.ObjectId
+                && (ally.IsTargetable == false || PartyQuery.IsBlocked(frame, ally.ObjectId)
+                    || !TargetQuery.CanReach(frame, Rekindle.Key, ally.ObjectId,
+                        ally.PositionYalms is null || FrameQuery.HitboxDistanceYalms(frame.Player, ally) is <= SupportRange)))
+                continue;
+            lowestPct = pct;
+            lowest = ally;
         }
 
         if (lowest is { } allyTarget && lowestPct < 95)
@@ -349,12 +417,14 @@ internal static class SummonerOgcdRules
     {
         if (FrameQuery.HpPercent(frame.Player) is < 95)
             return true;
+        var origin = frame.Player.PositionYalms;
+        var circle = origin is { } pos ? new AoeCircle(pos, radius) : default;
         foreach (ref readonly var ally in frame.Party.Span)
         {
             if (ally.ObjectId == 0 || ally.IsDead == true)
                 continue;
             if (FrameQuery.HpPercent(ally) is < 95
-                && (ally.PositionYalms is null || FrameQuery.HitboxDistanceYalms(frame.Player, ally) <= radius))
+                && (ally.PositionYalms is null || (origin.HasValue && circle.Contains(ally))))
                 return true;
         }
         return false;

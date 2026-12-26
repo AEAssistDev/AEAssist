@@ -14,13 +14,15 @@
 
   <!-- 时间轴的数据面、下沉器、模拟世界与宿主装填链（单仓形态用 ProjectReference）。 -->
   <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatReplay.Core\AEAssist4.CombatReplay.Core.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.Timeline.Scripting\AEAssist4.Timeline.Scripting.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.Scripting\AEAssist4.Scripting.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulator.Mocks\AEAssist4.Simulator.Mocks.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
+    <ProjectReference Include="..\..\..\tools\AEAssist4.CombatReplay\AEAssist4.CombatReplay.csproj" />
   </ItemGroup>
 
   <ItemGroup>

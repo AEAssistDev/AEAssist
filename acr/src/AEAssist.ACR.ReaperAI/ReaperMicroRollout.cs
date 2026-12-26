@@ -151,7 +151,7 @@ internal readonly struct ReaperMiniState
 /// </summary>
 internal static class ReaperMicroRollout
 {
-    private const int SustMoveCommunioBreakMs = 3_000;
+    private const int SustMoveCommunioBreakMs = 1_600;
     private const int EnshroudHarpeSafeMarginMs = 4_000;
     private const long ArcaneCircleUsefulWindowMs = 5_000;
 
@@ -189,7 +189,7 @@ internal static class ReaperMicroRollout
             inBurst: ctx.InBurst,
             withinMelee: ctx.WithinMelee,
             withinRanged: ctx.WithinRanged,
-            moving: ctx.Moving,
+            moving: ctx.CannotCastCommunio,
             hasExecutioner: ctx.HasExecutioner,
             hasSoulReaver: ctx.HasSoulReaver,
             hasIdealHost: ctx.HasIdealHost,
@@ -272,7 +272,7 @@ internal static class ReaperMicroRollout
         if (communioUrgent)
             return true;
 
-        var moveThreshold = Math.Max(SustMoveCommunioBreakMs, state.GcdMs + 500);
+        var moveThreshold = Math.Max(SustMoveCommunioBreakMs, (int)ReapingGcdMs);
         return state.MovingDurationMs >= moveThreshold;
     }
 
@@ -289,7 +289,7 @@ internal static class ReaperMicroRollout
         if (state.WithinMelee || state.Moving || !state.WithinRanged)
             return false;
 
-        if (state.LemureShroud <= 1 && !aoeDisabled && state.Level >= CommunioLevel)
+        if (state.LemureShroud <= 1 && state.Level >= CommunioLevel)
             return false;
 
         if (distance is <= ConeRange && !aoeDisabled && aoeHits >= 2)
@@ -300,6 +300,14 @@ internal static class ReaperMicroRollout
             return state.EnshroudedRemainingMs > (long)state.LemureShroud * ReapingGcdMs + EnshroudHarpeSafeMarginMs
                 && state.FightRemainingMs > 4L * state.GcdMs
                 && state.DowntimeInMs > 4L * state.GcdMs;
+        }
+
+        // 8y 以上脱离扇形时仅在剩余附体时间足以打完“1 发勾刃 GCD + 1.3s 团契读条”时才用勾刃填充，
+        // 避免末段勾刃锁死 2.5s GCD 导致 1100 威力团契（及后续完人）来不及收尾而过期。
+        if (state.Level >= CommunioLevel
+            && state.EnshroudedRemainingMs <= state.GcdMs + 2_200)
+        {
+            return false;
         }
 
         return true;
@@ -319,8 +327,7 @@ internal static class ReaperMicroRollout
         if (state.WithinMelee)
             return false;
 
-        return state.Moving
-            || state.EnshroudedRemainingMs <= (long)state.LemureShroud * ReapingGcdMs + EnshroudHarpeSafeMarginMs
+        return state.EnshroudedRemainingMs <= (long)state.LemureShroud * ReapingGcdMs + EnshroudHarpeSafeMarginMs
             || state.FightRemainingMs <= 4L * state.GcdMs
             || state.DowntimeInMs <= 4L * state.GcdMs;
     }
@@ -340,7 +347,7 @@ internal static class ReaperMicroRollout
     /// 推演终战最后几步窗口中死亡烙印（300p + 10% 后续增益）是否已不回本，避免末段低威力补烙印。
     /// </summary>
     public static bool ShouldSkipDeathsDesignForEndWindow(in ReaperMiniState state) =>
-        state.FightRemainingMs <= 3L * state.GcdMs;
+        Math.Min(state.FightRemainingMs, state.DowntimeInMs) <= 3L * state.GcdMs;
 
     /// <summary>判定当前是否处于终战或停手前的倾泻窗。</summary>
     public static bool IsEndOrDowntimeDumpWindow(in ReaperMiniState state) =>

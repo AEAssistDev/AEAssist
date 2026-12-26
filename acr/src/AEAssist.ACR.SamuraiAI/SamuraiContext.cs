@@ -53,7 +53,12 @@ internal readonly ref struct SamuraiContext
     public EntitySnapshot? Target => HasTarget ? _target : null;
     public bool Forecast => EvalMode != GcdEvalMode.Execute;
     public bool InCombat => Frame.Encounter.InCombat == true;
+    public long IaijutsuCastMs => Level >= EnhancedIaijutsuLevel ? 1_300L : 1_800L;
     public bool Moving => EvalMode != GcdEvalMode.ForecastUnconstrained && FrameQuery.CannotHardcast(Frame);
+    public bool CannotCastIaijutsu => EvalMode != GcdEvalMode.ForecastUnconstrained
+        && HardcastGuard.CannotHardcast(Frame, IaijutsuCastMs, Policy.TrackerSnapshot.LastCastCancelledAtMs, SamuraiTracker.CastCancelGraceMs);
+    public bool CannotCastOgi => EvalMode != GcdEvalMode.ForecastUnconstrained
+        && HardcastGuard.CannotHardcast(Frame, 1_300L, Policy.TrackerSnapshot.LastCastCancelledAtMs, SamuraiTracker.CastCancelGraceMs);
     public ActionTarget Hostile => HasTarget ? ActionTarget.ForObjectId(_target.ObjectId) : default;
     public float? Distance => HasTarget ? FrameQuery.HitboxDistanceYalms(Frame.Player, _target) : null;
     public bool WithinMelee => Distance is <= MeleeRange;
@@ -63,14 +68,23 @@ internal readonly ref struct SamuraiContext
     public (int CircleHits, int GokenHits) NearbyHits => Policy.NearbyTargets(Frame);
     public int CircleHits => NearbyHits.CircleHits;
     public int GokenHits => NearbyHits.GokenHits;
-    public bool HasUptime => MeleeReach || (!Frame.AoeDisabled && CircleHits > 0);
+    public bool HasUptime => MeleeReach || CircleHits > 0;
     public bool HasTargetOrUptime => HasTarget || HasUptime;
-    public bool HasCombatTargetOrAoe => HasTarget || CircleHits > 0 || GokenHits > 0;
+    public bool HasCombatTargetOrAoe => HasTarget || HasUptime || (!Frame.AoeDisabled && GokenHits > 0);
 
     public long GcdMs => Frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2_500;
     public long TimelineNowMs => Policy.TrackerSnapshot.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline.FightRemainingMs(TimelineNowMs);
-    public long DowntimeInMs => Timeline.NextDowntimeInMs(TimelineNowMs);
+    public long DowntimeInMs
+    {
+        get
+        {
+            var timelineDowntime = Timeline.NextDowntimeInMs(TimelineNowMs);
+            if (Frame.WorldHints.IsAvailable && Frame.WorldHints.NextDowntimeInMs is >= 0 and var hintDowntime)
+                return Math.Min(timelineDowntime, hintDowntime);
+            return timelineDowntime;
+        }
+    }
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -104,7 +118,7 @@ internal readonly ref struct SamuraiContext
         || HasZanshinReady
         || FrameQuery.RecentlyUsedAction(Frame, Ikishoten.Key, 20_000);
 
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, SamuraiSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
 
     public DungeonPackMetrics TrashPack
     {
@@ -178,11 +192,16 @@ internal readonly ref struct SamuraiContext
             long? ownCycleCd = ikiState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and < long.MaxValue and var cd }
                 ? cd
                 : null;
+            var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(Frame);
+            var inOwnBurst = !hasPartyBuffer
+                && (HasZanshinReady
+                    || HasStatus(Frame, OgiNamikiriReadyStatus)
+                    || FrameQuery.RecentlyUsedAction(Frame, Ikishoten.Key, 20_000));
             return Policy.ReadBurstWindow(
                 Frame,
                 Target,
                 TimelineNowMs,
-                HasZanshinReady || FrameQuery.RecentlyUsedAction(Frame, Ikishoten.Key, 20_000),
+                inOwnBurst,
                 ownCycleCd);
         }
     }
@@ -199,9 +218,13 @@ internal readonly ref struct SamuraiContext
         }
     }
 
+    public bool ApproachingMeleeSoon => HasTarget
+        && Policy.TrackerSnapshot.MeleeEngagement.IsApproachingMeleeSoon(in _target, Distance, MeleeRange);
+
     public bool UseAoeRotation => !Frame.AoeDisabled
         && (CircleHits >= 3
-            || (!NativeMeleeBlocked && !MeleeReach && CircleHits > 0
+            || (!NativeMeleeBlocked && !MeleeReach && CircleHits >= 2
+                && !ApproachingMeleeSoon
                 && !HasStatus(Frame, EnhancedEnpiStatus)
                 && (Level >= FukoLevel || (HasMeikyo && Level >= MangetsuLevel))));
 
@@ -209,7 +232,21 @@ internal readonly ref struct SamuraiContext
     public bool UseAoeIaijutsu => !Frame.AoeDisabled
         && (GokenHits >= 3
             || (Level is >= TenkaGokenLevel and < YukikazeLevel && GokenHits > 0)
-            || (!NativeMeleeBlocked && !MeleeReach && GokenHits > 0 && (Sen & SamuraiSen.Setsu) == 0 && !HasMeikyo));
+            || (!NativeMeleeBlocked && !MeleeReach && GokenHits >= 2 && !ApproachingMeleeSoon && !HasTendo && (Sen & SamuraiSen.Setsu) == 0 && !HasMeikyo));
+
+    public bool NeedsHiganbanaPrep => !SkipTrashHiganbana
+        && HasTarget
+        && SamuraiPolicy.NeedsHiganbanaPrep(
+            Frame,
+            _target,
+            Level,
+            Timeline,
+            TimelineNowMs,
+            FightRemainingMs,
+            DowntimeInMs,
+            GcdMs,
+            BurstClock.RemainingMs,
+            !Frame.AoeDisabled && GokenHits >= 3);
 
     public bool NeedsHiganbana => !SkipTrashHiganbana
         && HasTarget
@@ -227,8 +264,7 @@ internal readonly ref struct SamuraiContext
 
     public bool AllowCountdownZeroPull =>
         (Frame.ExecutionWindow.PullWindowOpen && Frame.ExecutionWindow.PrePullOpenMs is not > 0)
-        || (SettingQuery.ReadBoolOrDefault(CallbackContext, SamuraiSettings.CountdownPull, false)
-            && HasTarget
+        || (HasTarget
             && TargetQuery.IsBossOrHighEndTarget(Frame, in _target)
             && Frame.Encounter.CountdownRemainingMs is >= 0 and <= EnpiPullLeadMs);
 
@@ -236,6 +272,29 @@ internal readonly ref struct SamuraiContext
         Frame.Encounter.InCombat != true
         && !Frame.IsProactiveAttack
         && !FrameQuery.IsCurrentTargetInCombat(Frame);
+
+    public bool AutoDamageDashEnabled =>
+        SettingQuery.ReadBoolOrDefault(CallbackContext, SamuraiSettings.AutoDamageDash, true);
+
+    public bool AutoThirdEyeForKenkiEnabled =>
+        SettingQuery.ReadBoolOrDefault(CallbackContext, SamuraiSettings.AutoThirdEyeForKenki, true);
+
+    public bool IsDyingNonBossTarget => HasTarget && TargetQuery.IsDyingNonBossTarget(in _target);
+
+    public bool AllowUnenhancedEnpi
+    {
+        get
+        {
+            if (!HasTarget)
+                return false;
+            var enabled = SettingQuery.ReadBoolOrDefault(CallbackContext, SamuraiSettings.AutoRangedFiller, true);
+            var isHighEnd = Frame.Encounter.IsHighEndDuty == true || Frame.Encounter.DutyMode == CombatDutyMode.HighEnd;
+            var baseHoldMs = isHighEnd ? 750L : 450L;
+            var target = _target;
+            return Policy.TrackerSnapshot.MeleeEngagement.ShouldAllowLowPotencyRangedFiller(
+                Frame, in target, Distance, DowntimeInMs, enabled, MeleeRange, baseHoldMs: baseHoldMs);
+        }
+    }
 
     public bool IsPrePullBlocked =>
         EvalMode == GcdEvalMode.Execute
