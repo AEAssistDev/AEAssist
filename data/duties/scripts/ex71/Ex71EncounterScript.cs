@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Ex71;
 /// Self-contained zero-allocation encounter script covering P1 and P2 mechanics,
 /// dynamic arena splits, bridges, wild charges, exaflares, LoS boulders, and kinematics.
 /// </summary>
-public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
+public sealed class Ex71EncounterScript : EcsEncounterModule
 {
     public const string Key = "ex71";
     public const uint MapTerritoryId = 1243u;
@@ -160,8 +160,17 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
     public static readonly Vector2 EarthCenterOffset = new(8f, 0f);
     public static readonly Vector2 EarthHalfExtent = new(4f, 8f);
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdWindArena = 10;
+    internal const short ModPrioWindArena = 20;
+    internal const ushort ModIdEarthArena = 20;
+    internal const short ModPrioEarthArena = 25;
+    internal const ushort ModIdIceArena = 30;
+    internal const short ModPrioIceArena = 30;
+    internal const ushort ModIdP2Arena = 40;
+    internal const short ModPrioP2Arena = 40;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public Ex71EncounterScript()
         : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtent, ArenaHalfExtent))
@@ -169,8 +178,55 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtent, ArenaHalfExtent));
+        b.SimpleAoe(AidAbsoluteAuthorityPuddlesAoe, HazardShape.Circle, 8f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidTyrannysGraspAoe, HazardShape.Rect, 20f, 20f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.StayMoveStatus(SidFreezingUp, StatusFactPolarity.Freezing);
+
+        b.CombatHint(CombatHintKind.TankSwap, actionId: AidProsecutionOfWar, severity: 5, hintCode: "tank_swap");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidProsecutionOfWarAoe, severity: 4, hintCode: "tb_second");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRoyalDomain, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidVirtualShiftWind, severity: 3, hintCode: "shift_wind");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidVirtualShiftEarth, severity: 3, hintCode: "shift_earth");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidVirtualShiftIce, severity: 3, hintCode: "shift_ice");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidWorldShatterP1, severity: 3, hintCode: "world_shatter");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidWorldShatterP2, severity: 3, hintCode: "world_shatter");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRadicalShift, severity: 3, hintCode: "radical_shift");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAuthorityEternal, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidPreservation, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -180,7 +236,6 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new LegitimateForceComponent(this));
         ActivatePersistentComponent(new CoronationComponent(this));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidAtomicRayAoe, 16f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidAbsoluteAuthorityPuddlesAoe, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new AbsoluteAuthorityComponent(this));
         ActivatePersistentComponent(new KnockbackComponent(this, AidAbsoluteAuthorityKnockback, 30f, isRadial: false, ignoreImmunity: false, isDrawIn: false));
         ActivatePersistentComponent(new StackWithCastComponent(this, AidAeroquell, 5f, isDonutStack: false, donutInnerRadiusYalms: 0f));
@@ -188,25 +243,10 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new TetherComponent(this, TetherMissingLink, TetherMechanicKind.Chains, distanceYalms: 25f));
         ActivatePersistentComponent(new WindOfChangeComponent(this));
         ActivatePersistentComponent(new VirtualShiftEarthComponent(this));
-        ActivatePersistentComponent(new StayMoveComponent(this, freezingStatusId: SidFreezingUp));
         ActivatePersistentComponent(new IceMechanicsComponent(this));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidRadicalShiftAoe, 5f));
         ActivatePersistentComponent(new DimensionalDistortionComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidTyrannysGraspAoe, HazardShape.Rect, 20f, 20f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new P2MechanicsComponent(this));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.TankSwap, ActionId = AidProsecutionOfWar, StatusId = 0u, Severity = 5, HintCode = "tank_swap" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidProsecutionOfWarAoe, StatusId = 0u, Severity = 4, HintCode = "tb_second" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRoyalDomain, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidVirtualShiftWind, StatusId = 0u, Severity = 3, HintCode = "shift_wind" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidVirtualShiftEarth, StatusId = 0u, Severity = 3, HintCode = "shift_earth" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidVirtualShiftIce, StatusId = 0u, Severity = 3, HintCode = "shift_ice" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidWorldShatterP1, StatusId = 0u, Severity = 3, HintCode = "world_shatter" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidWorldShatterP2, StatusId = 0u, Severity = 3, HintCode = "world_shatter" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRadicalShift, StatusId = 0u, Severity = 3, HintCode = "radical_shift" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidAuthorityEternal, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidPreservation, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-        ]));
     }
 
     internal static bool IsOnEarthPlatform(Vector2 pos)
@@ -250,7 +290,20 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
             new(105f, 104f),
         ];
 
-        public ArenaAndRadicalShiftComponent(EncounterModule module) : base(module) { }
+        private readonly Ex71EncounterScript _script;
+
+        public ArenaAndRadicalShiftComponent(Ex71EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
+
+        private void ClearAllArenaModifiers()
+        {
+            _script.ClearArenaModifierSynced(ModIdP2Arena);
+            _script.ClearArenaModifierSynced(ModIdIceArena);
+            _script.ClearArenaModifierSynced(ModIdEarthArena);
+            _script.ClearArenaModifierSynced(ModIdWindArena);
+        }
 
         public override void Reset()
         {
@@ -265,6 +318,7 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
             _unsafeBridgeMask = 0;
             _unsafeBridgeEndSec = 0f;
             _inIceArena = false;
+            ClearAllArenaModifiers();
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -291,7 +345,7 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
             else if (cast.ActionId == AidAuthorityEternal && _enrageCastStarted)
             {
                 _enrageCastStarted = false;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtent, ArenaHalfExtent));
+                ClearAllArenaModifiers();
                 _inIceArena = false;
             }
         }
@@ -305,30 +359,37 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
             {
                 case 0x01u:
                     _inIceArena = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtent, ArenaHalfExtent));
+                    ClearAllArenaModifiers();
                     break;
                 case 0x02u:
                     _inIceArena = false;
                     ClearRadicalPreview();
-                    Module.SetCurrentBounds(BuildWindArena());
+                    ClearAllArenaModifiers();
+                    var windBounds = BuildWindArena();
+                    _script.SetArenaModifierSynced(ModIdWindArena, ModPrioWindArena, ArenaModifierOp.ReplaceOuter, in windBounds);
                     break;
                 case 0x04u:
                     _inIceArena = false;
                     ClearRadicalPreview();
+                    ClearAllArenaModifiers();
+                    ArenaBoundsSpec earthBounds;
                     if (_firstEarthArena)
                     {
                         _firstEarthArena = false;
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, 21f, 21f));
+                        earthBounds = ArenaBoundsSpec.Rect(ArenaCenterXZ, 21f, 21f);
                     }
                     else
                     {
-                        Module.SetCurrentBounds(BuildEarthSplitArena());
+                        earthBounds = BuildEarthSplitArena();
                     }
+                    _script.SetArenaModifierSynced(ModIdEarthArena, ModPrioEarthArena, ArenaModifierOp.ReplaceOuter, in earthBounds);
                     break;
                 case 0x08u:
                     _inIceArena = true;
                     ClearRadicalPreview();
-                    Module.SetCurrentBounds(BuildIceArena(_destroyedBridgeMask));
+                    ClearAllArenaModifiers();
+                    var iceBounds = BuildIceArena(_destroyedBridgeMask);
+                    _script.SetArenaModifierSynced(ModIdIceArena, ModPrioIceArena, ArenaModifierOp.ReplaceOuter, in iceBounds);
                     break;
             }
         }
@@ -343,12 +404,14 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
                 if (state == 0x01000080u)
                 {
                     _inIceArena = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(new Vector2(100f, 110f), 20f, 10f));
+                    ClearAllArenaModifiers();
+                    var p2Bounds = ArenaBoundsSpec.Rect(new Vector2(100f, 110f), 20f, 10f);
+                    _script.SetArenaModifierSynced(ModIdP2Arena, ModPrioP2Arena, ArenaModifierOp.ReplaceOuter, in p2Bounds);
                 }
                 else if (state == 0x02000001u)
                 {
                     _inIceArena = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtent, ArenaHalfExtent));
+                    ClearAllArenaModifiers();
                 }
                 return;
             }
@@ -361,7 +424,10 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
                     case 0x00020001u:
                         _destroyedBridgeMask = (byte)(_destroyedBridgeMask & ~bit);
                         if (_inIceArena)
-                            Module.SetCurrentBounds(BuildIceArena(_destroyedBridgeMask));
+                        {
+                            var iceBounds = BuildIceArena(_destroyedBridgeMask);
+                            _script.SetArenaModifierSynced(ModIdIceArena, ModPrioIceArena, ArenaModifierOp.ReplaceOuter, in iceBounds);
+                        }
                         break;
                     case 0x00200010u:
                         _unsafeBridgeMask = (byte)(_unsafeBridgeMask | bit);
@@ -375,7 +441,10 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
                         _unsafeBridgeMask = (byte)(_unsafeBridgeMask & ~bit);
                         _destroyedBridgeMask = (byte)(_destroyedBridgeMask | bit);
                         if (_inIceArena)
-                            Module.SetCurrentBounds(BuildIceArena(_destroyedBridgeMask));
+                        {
+                            var iceBounds = BuildIceArena(_destroyedBridgeMask);
+                            _script.SetArenaModifierSynced(ModIdIceArena, ModPrioIceArena, ArenaModifierOp.ReplaceOuter, in iceBounds);
+                        }
                         break;
                 }
                 return;
@@ -638,22 +707,16 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
             if (_retributeActive && world.HasPrimaryBoss)
             {
                 var bossPos = world.PrimaryBoss.PosXZ;
+                var selfPos = world.Player.PosXZ;
+                var selfId = world.Player.EntityId;
+                var bestHealerIdx = -1;
+                var bestDistSq = float.MaxValue;
                 for (var i = 0; i < world.Party.Length; i++)
                 {
                     var m = world.Party[i];
                     if (m.IsDead || m.Role != JobRole.Healer)
                         continue;
                     var facing = MechanicsMath.FacingBetween(bossPos, m.PosXZ);
-                    sink.SubmitGoal(new GoalHintSpec
-                    {
-                        Kind = GoalHintKind.StackOnAlly,
-                        TargetXZ = m.PosXZ,
-                        RadiusYalms = 4f,
-                        TargetEntityId = m.EntityId,
-                        Weight = 3f,
-                        StartSec = world.NowSec,
-                        EndSec = _retributeEndSec
-                    });
                     sink.SubmitRadarMarker(new RadarMarkerSpec
                     {
                         Id = (uint)(71110 + i),
@@ -661,6 +724,30 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
                         PosXZ = bossPos,
                         SecondaryXZ = bossPos + MechanicsMath.DirectionFromFacing(facing) * 60f,
                         Label = "LINE"
+                    });
+                    var dSq = Vector2.DistanceSquared(selfPos, m.PosXZ);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        bestHealerIdx = i;
+                    }
+                }
+
+                if (bestHealerIdx >= 0 && world.Party[bestHealerIdx].EntityId != selfId)
+                {
+                    var chosen = world.Party[bestHealerIdx];
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.LineStack,
+                        OriginXZ = bossPos,
+                        TargetXZ = chosen.PosXZ,
+                        RadiusYalms = 4f,
+                        LengthYalms = 60f,
+                        MinAlongYalms = 1.5f,
+                        TargetEntityId = chosen.EntityId,
+                        Weight = 3f,
+                        StartSec = world.NowSec,
+                        EndSec = _retributeEndSec
                     });
                 }
             }
@@ -902,6 +989,8 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
         {
             sink.RegisterOwnedActionId(AidRuthlessRegalia);
             sink.RegisterOwnedHeadmarkerId(IconCoronation);
+            sink.RegisterOwnedTetherId(TetherCoronationL);
+            sink.RegisterOwnedTetherId(TetherCoronationR);
         }
 
         public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
@@ -1323,6 +1412,7 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedHeadmarkerId(IconGravityPillar);
             sink.RegisterOwnedHeadmarkerId(IconGravityRay);
             sink.RegisterOwnedHeadmarkerId(IconMeteorImpact);
+            sink.RegisterOwnedTetherId(TetherGravityRay);
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -1709,6 +1799,9 @@ public sealed class Ex71EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidRaisedTribute);
             sink.RegisterOwnedHeadmarkerId(IconLawsOfIce);
             sink.RegisterOwnedHeadmarkerId(IconRaisedTribute);
+            sink.RegisterOwnedTetherId(TetherRushShort);
+            sink.RegisterOwnedTetherId(TetherIceDart);
+            sink.RegisterOwnedTetherId(TetherRushLong);
         }
 
         public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)

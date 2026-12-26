@@ -144,10 +144,31 @@ internal static class ArenaScriptInvariantChecker
                 break;
 
             case ArenaShape.CustomDiff:
-                if (!float.IsFinite(bounds.HalfWidthOrRadius) || bounds.HalfWidthOrRadius <= 0f)
-                    addError($"[script:{groupKey}] {label} CustomDiff has non-positive/non-finite outer radius/halfWidth ({bounds.HalfWidthOrRadius}).");
-                if (!float.IsFinite(bounds.HalfLength) || bounds.HalfLength < 0f)
-                    addError($"[script:{groupKey}] {label} CustomDiff has invalid outer halfLength ({bounds.HalfLength}).");
+                if (bounds.VertexCount >= 3)
+                {
+                    if (bounds.VertexCount > 8)
+                    {
+                        addError($"[script:{groupKey}] {label} CustomDiff polygon outer has invalid vertex count ({bounds.VertexCount}).");
+                    }
+                    else
+                    {
+                        for (var v = 0; v < bounds.VertexCount; v++)
+                        {
+                            if (!IsFinite(bounds.Vertices[v]))
+                            {
+                                addError($"[script:{groupKey}] {label} CustomDiff polygon outer vertex[{v}] is non-finite.");
+                                break;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    if (!float.IsFinite(bounds.HalfWidthOrRadius) || bounds.HalfWidthOrRadius <= 0f)
+                        addError($"[script:{groupKey}] {label} CustomDiff has non-positive/non-finite outer radius/halfWidth ({bounds.HalfWidthOrRadius}).");
+                    if (!float.IsFinite(bounds.HalfLength) || bounds.HalfLength < 0f)
+                        addError($"[script:{groupKey}] {label} CustomDiff has invalid outer halfLength ({bounds.HalfLength}).");
+                }
                 if (!IsFinite(bounds.CutoutCenterXZ))
                     addError($"[script:{groupKey}] {label} CustomDiff has non-finite CutoutCenterXZ.");
                 if (!float.IsFinite(bounds.CutoutRadiusOrHalfWidth) || bounds.CutoutRadiusOrHalfWidth < 0f)
@@ -336,7 +357,7 @@ internal static class ArenaScriptInvariantChecker
             if (!DeclaresModulePersistentLifetime(cls))
                 continue;
 
-            if (!CallsSetCurrentBounds(cls))
+            if (!CallsArenaMutationMethod(cls))
                 continue;
 
             if (!HasMutableInstanceField(cls))
@@ -345,7 +366,7 @@ internal static class ArenaScriptInvariantChecker
             if (OverridesReset(cls))
                 continue;
 
-            addWarning($"[script:{groupKey}] Dynamic arena component '{className}' mutates SetCurrentBounds without overriding Reset().");
+            addWarning($"[script:{groupKey}] Dynamic arena component '{className}' mutates SetCurrentBounds/SetArenaModifier without overriding Reset().");
         }
     }
 
@@ -403,7 +424,7 @@ internal static class ArenaScriptInvariantChecker
             _ => false
         };
 
-    private static bool CallsSetCurrentBounds(ClassDeclarationSyntax cls)
+    private static bool CallsArenaMutationMethod(ClassDeclarationSyntax cls)
     {
         foreach (var node in cls.DescendantNodes(n => n == cls || n is not TypeDeclarationSyntax))
         {
@@ -416,32 +437,65 @@ internal static class ArenaScriptInvariantChecker
                 IdentifierNameSyntax id => id.Identifier.ValueText,
                 _ => null
             };
-            if (name == "SetCurrentBounds")
+            if (name is "SetCurrentBounds" or "SetArenaModifier")
                 return true;
         }
         return false;
     }
 
+    private static readonly HashSet<string> MutableCollectionTypeNames = new(StringComparer.Ordinal)
+    {
+        "List",
+        "Dictionary",
+        "HashSet",
+        "Queue",
+        "Stack",
+        "LinkedList",
+        "SortedDictionary",
+        "SortedList",
+        "SortedSet",
+        "Collection",
+        "ObservableCollection",
+        "ConcurrentDictionary",
+        "ConcurrentQueue",
+        "ConcurrentBag",
+        "ConcurrentStack",
+        "StringBuilder",
+        "BitArray"
+    };
+
     private static bool HasMutableInstanceField(ClassDeclarationSyntax cls)
     {
         foreach (var field in cls.Members.OfType<FieldDeclarationSyntax>())
         {
-            var isImmutableOrStatic = false;
+            var isStaticOrConst = false;
+            var isReadOnly = false;
             foreach (var mod in field.Modifiers)
             {
-                if (mod.IsKind(SyntaxKind.StaticKeyword)
-                    || mod.IsKind(SyntaxKind.ConstKeyword)
-                    || mod.IsKind(SyntaxKind.ReadOnlyKeyword))
+                if (mod.IsKind(SyntaxKind.StaticKeyword) || mod.IsKind(SyntaxKind.ConstKeyword))
                 {
-                    isImmutableOrStatic = true;
+                    isStaticOrConst = true;
                     break;
                 }
+                if (mod.IsKind(SyntaxKind.ReadOnlyKeyword))
+                    isReadOnly = true;
             }
-            if (!isImmutableOrStatic && field.Declaration.Variables.Count > 0)
+            if (isStaticOrConst || field.Declaration.Variables.Count == 0)
+                continue;
+
+            if (!isReadOnly || IsMutableContainerType(field.Declaration.Type))
                 return true;
         }
         return false;
     }
+
+    private static bool IsMutableContainerType(TypeSyntax type) =>
+        type switch
+        {
+            ArrayTypeSyntax => true,
+            NullableTypeSyntax n => IsMutableContainerType(n.ElementType),
+            _ => MutableCollectionTypeNames.Contains(GetSimpleTypeName(type))
+        };
 
     private static bool OverridesReset(ClassDeclarationSyntax cls)
     {

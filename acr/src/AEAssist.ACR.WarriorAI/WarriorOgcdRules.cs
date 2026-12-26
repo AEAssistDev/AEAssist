@@ -152,7 +152,8 @@ internal static class WarriorOgcdRules
             return ResolverResult.NoDecision;
 
         var mini = WarriorMicroRollout.FromOgcdContext(in ctx);
-        if (WarriorMicroRollout.ShouldWeaveOnslaughtCapGuardEarly(in mini, ctx.HoldBurstForDyingTrash)
+        if (ActionReadyQuery.CanSpendTankDashCharge(ctx.Context, FrameQuery.Action(ctx.Frame, Onslaught.Key)?.CurrentCharges)
+            && WarriorMicroRollout.ShouldWeaveOnslaughtCapGuardEarly(in mini, ctx.HoldBurstForDyingTrash)
             && ReadyOnTarget(ctx.Frame, Onslaught, ctx.Target, ctx.WithinCombatReach))
         {
             return IntentBuild.Ogcd(Onslaught.Key, target: ctx.Hostile);
@@ -233,7 +234,7 @@ internal static class WarriorOgcdRules
         if (ReadyOnTarget(ctx.Frame, Upheaval, ctx.Target, ctx.WithinMeleeRange))
             return IntentBuild.Ogcd(Upheaval.Key, target: ctx.Hostile);
 
-        if (!ctx.Melee && ctx.Hits > 0 && Ready(ctx.Frame, Orogeny))
+        if (!ctx.Melee && ctx.Hits >= 2 && Ready(ctx.Frame, Orogeny))
             return SelfOgcd(Orogeny);
 
         return ResolverResult.NoDecision;

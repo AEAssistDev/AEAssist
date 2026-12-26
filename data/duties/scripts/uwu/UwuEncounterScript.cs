@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Uwu;
 /// Preserves UwuAwakeningTracker and UwuGaolQueueComponent while completing
 /// full-phase mechanics from BMR with zero hot-path allocations.
 /// </summary>
-public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
+public sealed class UwuEncounterScript : EcsEncounterModule
 {
     public const string Key = "uwu";
     public const uint MapTerritoryId = 777u;
@@ -166,8 +166,13 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
 
     public const uint TetherMesohigh = 4u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdGeocrush = 10;
+    internal const short ModPrioGeocrush = 20;
+    private const ushort TagUltimaReset = 100;
+    private const ushort TagFreefireReset = 101;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public UwuEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
@@ -175,9 +180,60 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+        b.Oid(OidGaruda, 1, isBoss: true);
+        b.Oid(OidIfrit, 2, isBoss: true);
+        b.Oid(OidTitan, 3, isBoss: true);
+        b.Oid(OidLahabrea, 4, isBoss: false);
+        b.Oid(OidUltimaWeapon, 5, isBoss: true);
+
+        b.Action(AidGeocrush2, 10);
+        b.Action(AidUltima, TagUltimaReset);
+        b.Action(AidFreefireIntermission, TagFreefireReset);
+        b.Action(AidAerialBlast, 11);
+        b.Action(AidHellfire, 12);
+        b.Action(AidEarthenFury, 13);
+        b.Action(AidTankPurge, 14);
+        b.Action(AidSabik, 15);
+
+        b.On(MechEventKind.CastFinished, TagUltimaReset).ClearArenaModifier(ModIdGeocrush);
+        b.On(MechEventKind.EventCast, TagFreefireReset).ClearArenaModifier(ModIdGeocrush);
+
+        b.Transformer(new UwuArenaRuleTransformer());
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -379,6 +435,7 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidThermalTumult);
             sink.RegisterOwnedActionId(AidGigastorm);
             sink.RegisterOwnedHeadmarkerId(IconMistralSong);
+            sink.RegisterOwnedTetherId(TetherMesohigh);
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -1014,7 +1071,7 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
-        public UwuP3TitanComponent(EncounterModule module) : base(module) { }
+        public UwuP3TitanComponent(UwuEncounterScript module) : base(module) { }
 
         public override void Reset()
         {
@@ -1025,7 +1082,7 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
             _upheavalActive = false;
             _busterActive = false;
             _tumultActive = false;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+            ((UwuEncounterScript)Module).ClearArenaModifierSynced(ModIdGeocrush);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -1057,7 +1114,8 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
                     break;
                 case AidGeocrush2:
                     AddCircle(caster.PosXZ, 24f, nowSec + dur, AidGeocrush2);
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, _geocrush2Count == 0 ? 16f : 12f));
+                    var shrinkBounds = ArenaBoundsSpec.Circle(ArenaCenterXZ, _geocrush2Count == 0 ? 16f : 12f);
+                    ((UwuEncounterScript)Module).SetArenaModifierSynced(ModIdGeocrush, ModPrioGeocrush, ArenaModifierOp.ReplaceOuter, in shrinkBounds);
                     _geocrush2Count++;
                     break;
                 case AidEarthenFury:
@@ -1398,7 +1456,7 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
             {
                 _ultimaActive = true;
                 _ultimaEndSec = nowSec + dur;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+                ((UwuEncounterScript)Module).ClearArenaModifierSynced(ModIdGeocrush);
             }
             else if (cast.ActionId == AidDark)
             {
@@ -1420,7 +1478,7 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
             }
             else if (cast.ActionId == AidFreefireIntermission)
             {
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+                ((UwuEncounterScript)Module).ClearArenaModifierSynced(ModIdGeocrush);
             }
         }
 
@@ -1832,6 +1890,25 @@ public sealed class UwuEncounterScript : EncounterModule, IEncounterScript
                         ExpiresAtSec = now + 1.0f
                     });
                 }
+            }
+        }
+    }
+}
+
+/// <summary>Stateless ECS rule transformer resetting Geocrush bounds on P4 transitions.</summary>
+public sealed class UwuArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var ev = ref events[i];
+            if ((ev.Kind == MechEventKind.CastStarted && ev.Id == UwuEncounterScript.AidUltima)
+                || (ev.Kind == MechEventKind.EventCast && ev.Id == UwuEncounterScript.AidFreefireIntermission))
+            {
+                var idx = world.ArenaModifiers.FindByModifierId(UwuEncounterScript.ModIdGeocrush);
+                if (idx >= 0)
+                    world.MarkDestroyBySlot(world.ArenaModifiers.DenseToSlot[idx]);
             }
         }
     }

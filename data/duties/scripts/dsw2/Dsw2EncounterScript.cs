@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Dsw2;
 /// Covers BMR DSW1 (P1 Vault Knights + Intermission) and DSW2 (P2 Thordan - P7 Dragon-King Thordan).
 /// Zero hot-path heap allocations, 100% ASCII-only, TrustPolicy compliant.
 /// </summary>
-public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
+public sealed class Dsw2EncounterScript : EcsEncounterModule
 {
     public const string Key = "dsw2";
     public const uint MapTerritoryId = 968u;
@@ -282,8 +282,12 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
     private const uint IconSkywardLeapP5 = 14u;
     private const uint IconCauterize = 20u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdCircleArena = 10;
+    internal const short ModPrioCircleArena = 20;
+    internal static readonly ArenaBoundsSpec CircleArenaBounds = ArenaBoundsSpec.Circle(ArenaCenterXZ, DefaultCircleRadius);
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public Dsw2EncounterScript()
         : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, P1SquareHalfExtent, P1SquareHalfExtent))
@@ -291,9 +295,66 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, P1SquareHalfExtent, P1SquareHalfExtent));
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+        b.Oid(OidBossP2, 1, isBoss: true);
+        b.Oid(OidBossP5, 2, isBoss: true);
+        b.Oid(OidNidhoggP6, 3, isBoss: true);
+        b.Oid(OidHraesvelgrP6, 4, isBoss: true);
+        b.Oid(OidDragonKingThordan, 5, isBoss: true);
+
+        b.StayMoveStatus(SidPyretic, StatusFactPolarity.Pyretic);
+        b.StayMoveStatus(SidFreezing, StatusFactPolarity.Freezing);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidHoliestOfHoly, severity: 3, hintCode: "dsw2_p1_holiest");
+        b.CombatHint(CombatHintKind.Interrupt, actionId: AidHoliestHallowing, severity: 4, hintCode: "dsw2_p1_interrupt");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBrightbladesSteel, severity: 5, hintCode: "dsw2_p1_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidTheBullsSteel, severity: 5, hintCode: "dsw2_p1_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidPureOfHeart, severity: 4, hintCode: "dsw2_pure_of_heart");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidPierce, severity: 5, hintCode: "dsw2_inter_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAncientQuaga, severity: 4, hintCode: "dsw2_p2_quaga");
+        b.CombatHint(CombatHintKind.TankSwap, actionId: AidHeavenlyHeel, severity: 4, hintCode: "dsw2_p2_heel_swap");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAethericBurstP2, severity: 5, hintCode: "dsw2_p2_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRevengeOfTheHordeP3, severity: 5, hintCode: "dsw2_p3_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidSteepInRage, severity: 4, hintCode: "dsw2_p4_steep");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRevengeOfTheHordeP4, severity: 5, hintCode: "dsw2_p4_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAethericBurstP5, severity: 5, hintCode: "dsw2_p5_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRevengeOfTheHordeP6, severity: 5, hintCode: "dsw2_p6_enrage");
+
+        b.Transformer(new Dsw2ArenaRuleTransformer());
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -358,7 +419,7 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             _hintSourceId = 0UL;
             _hintTargetId = 0UL;
             _isSquareArena = true;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, P1SquareHalfExtent, P1SquareHalfExtent));
+            ((Dsw2EncounterScript)Module).ClearArenaModifierSynced(ModIdCircleArena);
         }
 
         private void EnsureSquareArena()
@@ -366,7 +427,7 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             if (!_isSquareArena)
             {
                 _isSquareArena = true;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, P1SquareHalfExtent, P1SquareHalfExtent));
+                ((Dsw2EncounterScript)Module).ClearArenaModifierSynced(ModIdCircleArena);
             }
         }
 
@@ -375,7 +436,7 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             if (_isSquareArena)
             {
                 _isSquareArena = false;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, DefaultCircleRadius));
+                ((Dsw2EncounterScript)Module).SetArenaModifierSynced(ModIdCircleArena, ModPrioCircleArena, ArenaModifierOp.ReplaceOuter, in CircleArenaBounds);
             }
         }
 
@@ -397,28 +458,12 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             switch (aid)
             {
                 case AidHoliestOfHoly:
-                    EnsureSquareArena();
-                    TriggerHint(CombatHintKind.Raidwide, aid, 3, "dsw2_p1_holiest", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 4.0f));
-                    break;
                 case AidHoliestHallowing:
-                    EnsureSquareArena();
-                    TriggerHint(CombatHintKind.Interrupt, aid, 4, "dsw2_p1_interrupt", caster.EntityId, cast.TargetEntityId, ResolveEndSec(in cast, nowSec, 4.0f));
-                    break;
                 case AidFullDimension:
                 case AidHyperdimensionalSlash:
                     EnsureSquareArena();
                     break;
-                case AidBrightbladesSteel:
-                case AidTheBullsSteel:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 5, "dsw2_p1_enrage", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 3.0f));
-                    break;
                 case AidPureOfHeart:
-                    EnsureCircleArena();
-                    TriggerHint(CombatHintKind.Raidwide, aid, 4, "dsw2_pure_of_heart", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 35.5f));
-                    break;
-                case AidPierce:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 5, "dsw2_inter_enrage", caster.EntityId, cast.TargetEntityId, ResolveEndSec(in cast, nowSec, 11.0f));
-                    break;
                 case AidStrengthOfTheWard:
                 case AidSanctityOfTheWard:
                 case AidUltimateEnd:
@@ -427,33 +472,9 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
                 case AidIncarnation:
                 case AidDreadWyrmsbreathNormal:
                 case AidDreadWyrmsbreathGlow:
-                    EnsureCircleArena();
-                    break;
                 case AidAncientQuaga:
-                    EnsureCircleArena();
-                    TriggerHint(CombatHintKind.Raidwide, aid, 4, "dsw2_p2_quaga", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 6.0f));
-                    break;
                 case AidHeavenlyHeel:
                     EnsureCircleArena();
-                    TriggerHint(CombatHintKind.TankSwap, aid, 4, "dsw2_p2_heel_swap", caster.EntityId, cast.TargetEntityId, ResolveEndSec(in cast, nowSec, 4.0f));
-                    break;
-                case AidAethericBurstP2:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 5, "dsw2_p2_enrage", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 6.0f));
-                    break;
-                case AidRevengeOfTheHordeP3:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 5, "dsw2_p3_enrage", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 11.0f));
-                    break;
-                case AidSteepInRage:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 4, "dsw2_p4_steep", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 6.0f));
-                    break;
-                case AidRevengeOfTheHordeP4:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 5, "dsw2_p4_enrage", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 6.0f));
-                    break;
-                case AidAethericBurstP5:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 5, "dsw2_p5_enrage", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 6.0f));
-                    break;
-                case AidRevengeOfTheHordeP6:
-                    TriggerHint(CombatHintKind.Raidwide, aid, 5, "dsw2_p6_enrage", caster.EntityId, 0UL, ResolveEndSec(in cast, nowSec, 25.0f));
                     break;
             }
         }
@@ -607,6 +628,8 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedHeadmarkerId(IconHeavensflameTriangle);
             sink.RegisterOwnedHeadmarkerId(IconHeavensflameSquare);
             sink.RegisterOwnedHeadmarkerId(IconHeavensflameCross);
+            sink.RegisterOwnedTetherId(TetherHolyShieldBash);
+            sink.RegisterOwnedTetherId(TetherHeavensflame);
         }
 
         private void AddShape(uint id, HazardShape shape, Vector2 origin, float facing, float p1, float p2, float startSec, float endSec, ulong ownerId)
@@ -1994,6 +2017,7 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidDarkdragonDive3);
             sink.RegisterOwnedActionId(AidDarkdragonDive4);
             sink.RegisterOwnedActionId(AidSoulTether);
+            sink.RegisterOwnedTetherId(TetherHolyShieldBash);
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -2382,6 +2406,7 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidWingsOfSalvationAoe);
             sink.RegisterOwnedHeadmarkerId(IconSkywardLeapP5);
             sink.RegisterOwnedHeadmarkerId(IconCauterize);
+            sink.RegisterOwnedTetherId(TetherSpiralPierce);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2665,6 +2690,9 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidHallowedWingsAoeRight);
             sink.RegisterOwnedActionId(AidCauterizeN);
             sink.RegisterOwnedActionId(AidCauterizeH);
+            sink.RegisterOwnedTetherId(TetherFlameIceBreathNear);
+            sink.RegisterOwnedTetherId(TetherFlameBreath);
+            sink.RegisterOwnedTetherId(TetherIceBreath);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -3341,5 +3369,18 @@ public sealed class Dsw2EncounterScript : EncounterModule, IEncounterScript
                 }
             }
         }
+    }
+}
+
+/// <summary>Stateless ECS rule transformer enforcing DSW2 square/circle arena invariants.</summary>
+public sealed class Dsw2ArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        if (blueprint.BaseArena.Shape == ArenaShape.Unbounded)
+            return;
+
+        if (world.EffectiveArenaBounds.Shape == ArenaShape.Unbounded)
+            ArenaCompositionSystem.Run(world, blueprint);
     }
 }

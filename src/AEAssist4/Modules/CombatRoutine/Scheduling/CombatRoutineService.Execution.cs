@@ -828,12 +828,17 @@ public sealed partial class CombatRoutineService
                 return ContractErrorCode.ActionUnavailable;
             if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
                 return ContractErrorCode.InvalidTarget;
-            if (MovementActionCatalog.TryGet(actual, out var mechMovSpec)
-                && mechMovSpec.Kind == MovementActionKind.ObjectTeleport)
+            var lastFrame = _execution.LastFrame;
+            if (lastFrame.WorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing
+                || _execution.LastHostState.ActionsSuppressed
+                || _execution.LastHostState.SuppressActions)
             {
-                var lastFrame = _execution.LastFrame;
-                if (!IsMovementActionSafeByWorldHints(in lastFrame, actual, target, liveTarget: null))
-                    return ContractErrorCode.ActionUnavailable;
+                return ContractErrorCode.ActionUnavailable;
+            }
+            if (MovementActionCatalog.TryGet(actual, out _)
+                && !IsMovementActionSafeByWorldHints(in lastFrame, actual, target, liveTarget: null))
+            {
+                return ContractErrorCode.ActionUnavailable;
             }
             var ready = _actions.CurrentCharges(actual) > 0u
                 || (_actions.IsActionOffCooldown(actual) && _actions.GetCooldownMs(actual) <= 0f)
@@ -1078,6 +1083,13 @@ public sealed partial class CombatRoutineService
         EntitySnapshot? liveTarget)
     {
         var skipIds = _configuration.CombatRoutine.BossModSkipDashSafetyActionIds;
+        if (frame.Encounter.IsPvp != true
+            && frame.WorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing
+            && MovementActionCatalog.TryGet(actual, out _))
+        {
+            return false;
+        }
+
         if (_worldHintsProvider is CompositeWorldHintsProvider { IsMechanicsSolverActive: true } trustProvider)
         {
             if (frame.Encounter.IsPvp == true

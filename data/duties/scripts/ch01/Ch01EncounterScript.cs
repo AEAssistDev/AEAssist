@@ -8,10 +8,10 @@ namespace AEAssist4.DutyScripts.Ch01;
 /// <summary>
 /// The Cloud of Darkness (Chaotic) (Ch01) self-contained encounter script.
 /// Ported from BossModReborn Dawntrail/Chaotic/Ch01CloudOfDarkness (CFC 1010, Territory 1241).
-/// Uses EncounterModule.OnInitializeComponents lifecycle so persistent components
+/// Uses EcsEncounterModule lifecycle and DutyEcsBuilder blueprint so persistent components
 /// and RegisterOwnedIds(IMechanicSink) execute on every reset and frame.
 /// </summary>
-public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
+public sealed class Ch01EncounterScript : EcsEncounterModule
 {
     public const string Key = "ch01";
     public const uint MapTerritoryId = 1241u;
@@ -189,22 +189,72 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
     private const uint MapStateWarn = 0x00800040u;
     private const uint MapStateClear = 0x00040004u;
 
+    internal const ushort ModIdP1Diamond = 10;
+    internal const short ModPrioP1Diamond = 10;
+    internal const ushort ModIdP2OuterOn = 20;
+    internal const short ModPrioP2OuterOn = 20;
+    internal const ushort ModIdP2OuterOff = 30;
+    internal const short ModPrioP2OuterOff = 30;
+
     public Ch01EncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
     {
         RegisterComponents();
     }
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+        b.SimpleAoe(AidPhaser, HazardShape.Cone, 23f, 30f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+
+        b.CombatHint(CombatHintKind.Interrupt, actionId: AidFloodOfDarknessAdd, severity: 4, hintCode: "interrupt");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDelugeOfDarkness1, severity: 4, hintCode: "deluge_1");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidFloodOfDarkness1, severity: 4, hintCode: "flood_1");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDelugeOfDarkness2, severity: 4, hintCode: "deluge_2");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidFloodOfDarkness2, severity: 4, hintCode: "flood_2");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarkDominion, severity: 3, hintCode: "dark_dominion");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidCurseOfDarknessAoe, severity: 3, hintCode: "curse_of_darkness");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidLoomingChaosAoe, severity: 4, hintCode: "looming_chaos");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidExcruciate, severity: 4, hintCode: "excruciate");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidEnrage, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
         // Keep <= EncounterModule.DefaultInitialPoolCapacity (32) persistent components.
-        // 20 components total covering P1, P2, arena transitions, tiles, towers, and hints.
+        // 18 custom/helper components total; SimpleAoe and CombatHints are declared in BuildBlueprint.
         ActivatePersistentComponent(new ArenaAndPhaseComponent(this));
         ActivatePersistentComponent(new BladeOfDarknessComponent(this));
         ActivatePersistentComponent(new GrimEmbraceComponent(this));
@@ -221,21 +271,8 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new EvilSeedAndThornyVineComponent(this));
         ActivatePersistentComponent(new ChaosAndDiffusiveComponent(this));
         ActivatePersistentComponent(new ActivePivotComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidPhaser, HazardShape.Cone, 23f, 30f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new ChasingAoeComponent(this, AidFeintParticleBeamAoeFirst, AidFeintParticleBeamAoeRest, 3f, intervalSec: 0.4f, numHits: 18, iconId: IconFeintParticleBeam));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 4f, 0f, actionId: AidExcruciate, iconId: IconExcruciate, tetherId: 0u, isTankBuster: true));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Interrupt, ActionId = AidFloodOfDarknessAdd, StatusId = 0u, Severity = 4, HintCode = "interrupt" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDelugeOfDarkness1, StatusId = 0u, Severity = 4, HintCode = "deluge_1" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidFloodOfDarkness1, StatusId = 0u, Severity = 4, HintCode = "flood_1" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDelugeOfDarkness2, StatusId = 0u, Severity = 4, HintCode = "deluge_2" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidFloodOfDarkness2, StatusId = 0u, Severity = 4, HintCode = "flood_2" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDarkDominion, StatusId = 0u, Severity = 3, HintCode = "dark_dominion" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidCurseOfDarknessAoe, StatusId = 0u, Severity = 3, HintCode = "curse_of_darkness" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidLoomingChaosAoe, StatusId = 0u, Severity = 4, HintCode = "looming_chaos" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidExcruciate, StatusId = 0u, Severity = 4, HintCode = "excruciate" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-        ]));
     }
 
     // -------------------------------------------------------------------------
@@ -262,12 +299,16 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
         private static readonly ArenaBoundsSpec P2OuterRingOffBounds = BuildP2BoundsOuterOff();
         private static readonly ArenaBoundsSpec P2OuterRingOnBounds = BuildP2BoundsOuterOn();
 
+        private readonly Ch01EncounterScript _script;
         private bool _inP2;
         private bool _outerRingDangerous;
         private float _telegraphEndSec;
         private byte _telegraphMode; // 0=none, 1=diamond, 2=p2, 3=donut
 
-        public ArenaAndPhaseComponent(EncounterModule module) : base(module) { }
+        public ArenaAndPhaseComponent(Ch01EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         private static ArenaBoundsSpec BuildP2BoundsOuterOff()
         {
@@ -321,12 +362,14 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
             _outerRingDangerous = false;
             _telegraphEndSec = 0f;
             _telegraphMode = 0;
-            Module.SetCurrentBounds(DefaultBoundsSpec);
+            _script.ClearArenaModifierSynced(ModIdP2OuterOff);
+            _script.ClearArenaModifierSynced(ModIdP2OuterOn);
+            _script.ClearArenaModifierSynced(ModIdP1Diamond);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
-            // DarkDominion spatial donut telegraph is handled here; raidwide hint remains in CombatHintsComponent.
+            // DarkDominion spatial donut telegraph is handled here; raidwide hint is declared in BuildBlueprint.
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -357,7 +400,8 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
                     _outerRingDangerous = true;
                     _telegraphMode = 0;
                     _telegraphEndSec = 0f;
-                    Module.SetCurrentBounds(P2OuterRingOffBounds);
+                    _script.ClearArenaModifierSynced(ModIdP1Diamond);
+                    _script.SetArenaModifierSynced(ModIdP2OuterOff, ModPrioP2OuterOff, ArenaModifierOp.ReplaceOuter, in P2OuterRingOffBounds);
                 }
                 else if (mapEffect.State == MapStateDisappear)
                 {
@@ -365,7 +409,9 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
                     _outerRingDangerous = false;
                     _telegraphMode = 0;
                     _telegraphEndSec = 0f;
-                    Module.SetCurrentBounds(P2OuterRingOnBounds);
+                    _script.ClearArenaModifierSynced(ModIdP2OuterOff);
+                    _script.ClearArenaModifierSynced(ModIdP1Diamond);
+                    _script.SetArenaModifierSynced(ModIdP2OuterOn, ModPrioP2OuterOn, ArenaModifierOp.ReplaceOuter, in P2OuterRingOnBounds);
                 }
             }
         }
@@ -382,21 +428,27 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
                     _outerRingDangerous = false;
                     _telegraphMode = 0;
                     _telegraphEndSec = 0f;
-                    Module.SetCurrentBounds(DefaultBoundsSpec);
+                    _script.ClearArenaModifierSynced(ModIdP2OuterOff);
+                    _script.ClearArenaModifierSynced(ModIdP2OuterOn);
+                    _script.ClearArenaModifierSynced(ModIdP1Diamond);
                     break;
                 case ArenaStatePhase2:
                     _inP2 = true;
                     _outerRingDangerous = false;
                     _telegraphMode = 0;
                     _telegraphEndSec = 0f;
-                    Module.SetCurrentBounds(P2OuterRingOnBounds);
+                    _script.ClearArenaModifierSynced(ModIdP2OuterOff);
+                    _script.ClearArenaModifierSynced(ModIdP1Diamond);
+                    _script.SetArenaModifierSynced(ModIdP2OuterOn, ModPrioP2OuterOn, ArenaModifierOp.ReplaceOuter, in P2OuterRingOnBounds);
                     break;
                 case ArenaStatePhase1Diamond:
                     _inP2 = false;
                     _outerRingDangerous = false;
                     _telegraphMode = 0;
                     _telegraphEndSec = 0f;
-                    Module.SetCurrentBounds(DiamondBoundsSpec);
+                    _script.ClearArenaModifierSynced(ModIdP2OuterOff);
+                    _script.ClearArenaModifierSynced(ModIdP2OuterOn);
+                    _script.SetArenaModifierSynced(ModIdP1Diamond, ModPrioP1Diamond, ArenaModifierOp.ReplaceOuter, in DiamondBoundsSpec);
                     break;
             }
         }
@@ -569,6 +621,8 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidGrimEmbraceBackward);
             sink.RegisterOwnedActionId(AidGrimEmbraceAoe);
             sink.RegisterOwnedHeadmarkerId(IconGrimEmbraceCountdown);
+            sink.RegisterOwnedTetherId(TetherGrimEmbraceForward);
+            sink.RegisterOwnedTetherId(TetherGrimEmbraceBackward);
         }
 
         private int FindOrAddBait(ulong entityId)
@@ -2323,6 +2377,7 @@ public sealed class Ch01EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidEvilSeedAoe);
             sink.RegisterOwnedActionId(AidThornyVine);
             sink.RegisterOwnedActionId(AidThornyVineAoe);
+            sink.RegisterOwnedTetherId(TetherThornyVine);
         }
 
         public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)

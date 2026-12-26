@@ -160,7 +160,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
 
         public override void Update(in EncounterWorldView world)
         {
-            SetCurrentBounds(IsTopLayer(world.Player.PositionYalms.Y) ? TopBounds : BottomBounds);
+            SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, IsTopLayer(world.Player.PositionYalms.Y) ? TopBounds : BottomBounds);
             if (!_sawBoss)
             {
                 for (var i = 0; i < world.Actors.Length; i++)
@@ -732,6 +732,16 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             _activationSec = 0f;
         }
 
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedHeadmarkerId(IconPlayerPlus);
+            sink.RegisterOwnedHeadmarkerId(IconPlayerMinus);
+            sink.RegisterOwnedHeadmarkerId(IconOrbPlus);
+            sink.RegisterOwnedHeadmarkerId(IconOrbMinus);
+            sink.RegisterOwnedTetherId(TetherPoleShift);
+            sink.RegisterOwnedTetherId(TetherMagnetism);
+        }
+
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
         {
             if ((actor.DataId == CLL1Brionac4thLegionHelldiverModule.LightsphereOid || actor.DataId == CLL1Brionac4thLegionHelldiverModule.ShadowsphereOid) && _orbCount < MaxOrbs)
@@ -996,7 +1006,11 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             _activationSec = 0f;
         }
 
-        public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(ActionId);
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(ActionId);
+            sink.RegisterOwnedTetherId(TetherId);
+        }
 
         public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
         {
@@ -1177,7 +1191,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             {
                 _shrunkActive = true;
                 _warning = false;
-                Module.SetCurrentBounds(_shrunk);
+                Module.SetArenaModifier(11, 21, ArenaModifierOp.ReplaceOuter, _shrunk);
             }
         }
 
@@ -1472,7 +1486,7 @@ public sealed partial class Cll1brionac4thlegionhelldiverEncounterScript
             var isTop = IsTopLayer(world.Player.PositionYalms.Y);
             if (_arenaChanges is not null)
             {
-                SetCurrentBounds(isTop
+                SetArenaModifier(12, 22, ArenaModifierOp.ReplaceOuter, isTop
                     ? (_arenaChanges.LyonShrunk ? TopShrunk : TopInitial)
                     : (_arenaChanges.DawonShrunk ? BottomShrunk : BottomInitial));
             }

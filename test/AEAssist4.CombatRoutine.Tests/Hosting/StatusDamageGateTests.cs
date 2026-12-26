@@ -289,17 +289,40 @@ public sealed class StatusDamageGateTests
     }
 
     [Fact]
-    public void TerritoriesWithDedicatedDutyRulesKeepTheirOwnTargeting()
+    public void TerritoriesWithDedicatedDutyRules_KeepStatusGateUnlessEntityIsBypassed()
     {
         var gate = new StatusDamageGate(CreateData(ChineseTexts, ChineseBnpcNames));
         var world = GateWorld();
         world.SetStatuses([Status(PlayerId, 4194), Status(10, 4193), Status(11, 4195), Status(12, 4197)]);
 
+        // 无逐实体豁免时，通用 StatusDamageGate 依然生效：选中满足要求的 11，排除 10 与 12。
         var selector = new TargetSelectorService(EnabledConfiguration(), AcceptingTargets, [new NeutralRule(999)], null, null, gate);
         ulong picked = 0;
+        var switched = false;
         Assert.True(new CombatFramePublisher(world, new TargetMemory()).TryPublish(
-            frame => selector.TrySelectTarget(frame, out picked)));
-        Assert.Equal(10UL, picked);
+            frame => switched = selector.TrySelectTarget(frame, out picked)));
+        Assert.True(switched);
+        Assert.Equal(11UL, picked);
+
+        // 显式逐实体豁免 10 时（将 11 与 12 均挂阻断状态 4197）：仅 10 跳过 StatusDamageGate 被选中，11/12 仍被阻断。
+        world.SetStatuses([Status(PlayerId, 4194), Status(10, 4193), Status(11, 4197), Status(12, 4197)]);
+        world.Advance(300);
+        var bypassSelector = new TargetSelectorService(EnabledConfiguration(), AcceptingTargets, [new NeutralRule(999, bypassEntityId: 10UL)], null, null, gate);
+        ulong bypassedPicked = 0;
+        var bypassSwitched = false;
+        Assert.True(new CombatFramePublisher(world, new TargetMemory()).TryPublish(
+            frame => bypassSwitched = bypassSelector.TrySelectTarget(frame, out bypassedPicked)));
+        Assert.True(bypassSwitched);
+        Assert.Equal(10UL, bypassedPicked);
+
+        // 无豁免时，10、11、12 均被阻断，不会选中任何目标。
+        var strictSelector = new TargetSelectorService(EnabledConfiguration(), AcceptingTargets, [new NeutralRule(999)], null, null, gate);
+        ulong strictPicked = 0;
+        var strictSelected = false;
+        Assert.True(new CombatFramePublisher(world, new TargetMemory()).TryPublish(
+            frame => strictSelected = strictSelector.TrySelectTarget(frame, out strictPicked)));
+        Assert.False(strictSelected);
+        Assert.Equal(0UL, strictPicked);
     }
 
     [Fact]
@@ -358,7 +381,7 @@ public sealed class StatusDamageGateTests
         return blocked;
     }
 
-    private static StatusSnapshot Status(ulong targetId, uint statusId) => new(targetId, statusId, null, 0, null);
+    private static StatusSnapshot Status(ulong targetId, uint statusId) => new(targetId, statusId, null, null, null);
 
     private static CombatFrame BuildFrame(EntitySnapshot[] entities, StatusSnapshot[] statuses) =>
         default(CombatFrame) with
@@ -387,10 +410,12 @@ public sealed class StatusDamageGateTests
             BattleNpcNameId = nameId,
         };
 
-    // 专属副本规则的替身：对本图所有目标都返回中立 0。
-    private sealed class NeutralRule(uint territoryId) : IDutyTargetRule
+    // 专属副本规则的替身：对本图所有目标都返回中立 0，可选仅豁免单个实体。
+    private sealed class NeutralRule(uint territoryId, ulong bypassEntityId = 0UL) : IDutyTargetRule
     {
         public IReadOnlyCollection<uint> TerritoryIds { get; } = [territoryId];
         public int? GetPriority(in CombatFrame frame, in EntitySnapshot candidate) => 0;
+        public bool BypassStatusDamageGate(in CombatFrame frame, in EntitySnapshot candidate) =>
+            bypassEntityId != 0UL && candidate.ObjectId == bypassEntityId;
     }
 }

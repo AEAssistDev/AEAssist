@@ -143,6 +143,11 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
                 _baitCount = 0;
             }
 
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedTetherId(7u);
+            }
+
             public override void OnMapEffect(in MapEffectEvent mapEffect)
             {
                 var idx = mapEffect.Index switch { 0x0A => 0, 0x0B => 1, 0x0C => 2, 0x0D => 3, _ => -1 };
@@ -333,7 +338,7 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
             {
                 _count = 0;
                 _cloudActive = false;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(BottomCenter, 19.5f, 19.5f));
+                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(BottomCenter, 19.5f, 19.5f));
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(22926u);
@@ -349,7 +354,7 @@ public sealed class D12matoyasRelictEncounterScript : MultiBossEncounterScript
                 else if (mapEffect.State == 0x00080004u)
                 {
                     _cloudActive = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(BottomCenter, 19.5f, 19.5f));
+                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(BottomCenter, 19.5f, 19.5f));
                 }
             }
 

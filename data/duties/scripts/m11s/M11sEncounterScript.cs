@@ -10,10 +10,22 @@ namespace AEAssist4.DutyScripts.M11s;
 /// Translated faithfully from BossModReborn Dawntrail/Savage/M11STheTyrant
 /// with zero-allocation hot paths and persistent component pooling.
 /// </summary>
-public sealed class M11sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M11sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m11s";
     public const uint MapTerritoryId = 1325u;
+
+    private const ushort TagArenaInitial = 10;
+    private const ushort TagArenaSplit = 11;
+    private const ushort TagArenaEast = 12;
+    private const ushort TagArenaWest = 13;
+
+    internal const ushort ModIdSplitArena = 10;
+    internal const short ModPrioSplitArena = 20;
+    internal const ushort ModIdEastOnlyArena = 20;
+    internal const short ModPrioEastOnlyArena = 30;
+    internal const ushort ModIdWestOnlyArena = 30;
+    internal const short ModPrioWestOnlyArena = 40;
 
     public static readonly Vector2 ArenaCenter = new(100f, 100f);
     public static readonly Vector2 WestArenaCenter = new(85f, 100f);
@@ -155,26 +167,13 @@ public sealed class M11sEncounterScript : EncounterModule, IEncounterScript
     private const uint MapEffectPortalSpawn = 0x00200010u;
 
     // Shared static rule tables
-    private static readonly CombatHintRule[] HintRules =
-    [
-        new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidCrownOfArcadia, StatusId = 0u, Severity = 3, HintCode = "crown_of_arcadia" },
-        new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDanceOfDominationTrophy, StatusId = 0u, Severity = 4, HintCode = "dance_of_domination" },
-        new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDanceOfDomination1, StatusId = 0u, Severity = 3, HintCode = "dance_of_domination_hit" },
-        new CombatHintRule { Kind = CombatHintKind.HealCheck, ActionId = AidCharybdistopia, StatusId = 0u, Severity = 5, HintCode = "charybdistopia_1hp" },
-        new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidUltimateTrophyWeapons, StatusId = 0u, Severity = 2, HintCode = "ultimate_trophy_weapons" },
-        new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidOneAndOnly, StatusId = 0u, Severity = 4, HintCode = "one_and_only" },
-        new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidOneAndOnly1, StatusId = 0u, Severity = 4, HintCode = "one_and_only_hit" },
-        new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidGreatWallOfFire, StatusId = 0u, Severity = 4, HintCode = "great_wall_of_fire" },
-        new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidEnrageCast, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-    ];
-
     private static readonly uint[] ExplosionActionIds = [AidExplosion1, AidExplosion2];
     private static readonly uint[] OrbitalOmenActionIds = [AidOrbitalOmenLines];
     private static readonly uint[] FireAndFuryActionIds = [AidFireAndFuryFront, AidFireAndFuryBack];
     private static readonly uint[] GreatWallExplosionActionIds = [AidGreatWallOfFire1, AidGreatWallOfFire2, AidGreatWallOfFireExplosion];
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M11sEncounterScript()
         : base(InitialArena)
@@ -182,52 +181,130 @@ public sealed class M11sEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(InitialArena);
+
+        b.SimpleAoe(AidCometite, HazardShape.Circle, 6f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 3f);
+        b.SimpleAoe(AidMajesticMeteorStorm, HazardShape.Circle, 6f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 3f);
+        b.SimpleAoe(AidMajesticMeteorBaits, HazardShape.Circle, 6f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 3f);
+        b.SimpleAoe(AidMammothMeteor, HazardShape.Circle, 18f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 6f, dangerWeight: 4f);
+        b.SimpleAoe(AidCometExplosion, HazardShape.Circle, 8f, origin: AoeOriginSource.SourceActor, isCharge: false, defaultDurationSec: 3f, dangerWeight: 3f);
+        b.SimpleAoe(AidFlatliner, HazardShape.Rect, 30f, 5f, 30f, origin: AoeOriginSource.SourceActor, isCharge: false, defaultDurationSec: 6f, dangerWeight: 3f);
+
+        b.DirectorUpdate(DirectorArenaUpdateId, 0x01u, TagArenaInitial);
+        b.DirectorUpdate(DirectorArenaUpdateId, 0x02u, TagArenaSplit);
+        b.DirectorUpdate(DirectorArenaUpdateId, 0x08u, TagArenaEast);
+        b.DirectorUpdate(DirectorArenaUpdateId, 0x10u, TagArenaWest);
+
+        b.On(MechEventKind.DirectorUpdate, TagArenaInitial)
+            .ClearArenaModifier(ModIdSplitArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaInitial)
+            .ClearArenaModifier(ModIdEastOnlyArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaInitial)
+            .ClearArenaModifier(ModIdWestOnlyArena);
+
+        b.On(MechEventKind.DirectorUpdate, TagArenaSplit)
+            .ClearArenaModifier(ModIdEastOnlyArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaSplit)
+            .ClearArenaModifier(ModIdWestOnlyArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaSplit)
+            .SetArenaModifier(ModIdSplitArena, ModPrioSplitArena, ArenaModifierOp.ReplaceOuter, SplitArena);
+
+        b.On(MechEventKind.DirectorUpdate, TagArenaEast)
+            .ClearArenaModifier(ModIdSplitArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaEast)
+            .ClearArenaModifier(ModIdWestOnlyArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaEast)
+            .SetArenaModifier(ModIdEastOnlyArena, ModPrioEastOnlyArena, ArenaModifierOp.ReplaceOuter, EastOnlyArena);
+
+        b.On(MechEventKind.DirectorUpdate, TagArenaWest)
+            .ClearArenaModifier(ModIdSplitArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaWest)
+            .ClearArenaModifier(ModIdEastOnlyArena);
+        b.On(MechEventKind.DirectorUpdate, TagArenaWest)
+            .SetArenaModifier(ModIdWestOnlyArena, ModPrioWestOnlyArena, ArenaModifierOp.ReplaceOuter, WestOnlyArena);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidCrownOfArcadia, severity: 3, hintCode: "crown_of_arcadia");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDanceOfDominationTrophy, severity: 4, hintCode: "dance_of_domination");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDanceOfDomination1, severity: 3, hintCode: "dance_of_domination_hit");
+        b.CombatHint(CombatHintKind.HealCheck, actionId: AidCharybdistopia, severity: 5, hintCode: "charybdistopia_1hp");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidUltimateTrophyWeapons, severity: 2, hintCode: "ultimate_trophy_weapons");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidOneAndOnly, severity: 4, hintCode: "one_and_only");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidOneAndOnly1, severity: 4, hintCode: "one_and_only_hit");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidGreatWallOfFire, severity: 4, hintCode: "great_wall_of_fire");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidEnrageCast, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearAllArenaModifiersSynced(ushort keepModifierId = 0)
+    {
+        if (keepModifierId != ModIdSplitArena) ClearArenaModifierSynced(ModIdSplitArena);
+        if (keepModifierId != ModIdEastOnlyArena) ClearArenaModifierSynced(ModIdEastOnlyArena);
+        if (keepModifierId != ModIdWestOnlyArena) ClearArenaModifierSynced(ModIdWestOnlyArena);
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
-        // 1. Raidwide / HealCheck / TankBuster hints
-        ActivatePersistentComponent(new CombatHintsComponent(this, HintRules));
-
-        // 2. Dynamic arena bounds (Arena.cs)
+        // 1. Dynamic arena bounds (Arena.cs)
         var arena = ActivatePersistentComponent(new ArenaChangesComponent(this));
 
-        // 3. Raw Steel Trophy Axe & Scythe (RawSteel.cs)
+        // 2. Raw Steel Trophy Axe & Scythe (RawSteel.cs)
         ActivatePersistentComponent(new RawSteelTrophyComponent(this));
 
-        // 4. Assault Evolved & Assault Apex weapon timeline, predictor, mechanics & safe spots (AssaultEvolved.cs)
+        // 3. Assault Evolved & Assault Apex weapon timeline, predictor, mechanics & safe spots (AssaultEvolved.cs)
         ActivatePersistentComponent(new AssaultEvolvedWeaponsComponent(this));
 
-        // 5. Maelstrom voidzones, baited cones & safe bait spots (SharedAOEs.cs)
+        // 4. Maelstrom voidzones, baited cones & safe bait spots (SharedAOEs.cs)
         ActivatePersistentComponent(new MaelstromComponent(this));
 
-        // 6-10. Simple puddle / meteor circle AoEs (SharedAOEs.cs, Meteorain.cs, M11STheTyrantEnums.cs)
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidCometite, HazardShape.Circle, 6f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidMajesticMeteorStorm, HazardShape.Circle, 6f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidMajesticMeteorBaits, HazardShape.Circle, 6f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 3f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidMammothMeteor, HazardShape.Circle, 18f, originSource: AoeOriginSource.CastLocation, defaultDurationSec: 6f, dangerWeight: 4f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidCometExplosion, HazardShape.Circle, 8f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 3f, dangerWeight: 3f));
-
-        // 11. Multi-target icon stacks/spreads & Atomic Impact bait path (SharedAOEs.cs, Meteorain.cs)
+        // 5. Multi-target icon stacks/spreads & Atomic Impact bait path (SharedAOEs.cs, Meteorain.cs)
         ActivatePersistentComponent(new IconStackSpreadComponent(this));
 
-        // 12. Atomic Impact voidzones (SharedAOEs.cs)
+        // 6. Atomic Impact voidzones (SharedAOEs.cs)
         ActivatePersistentComponent(new VoidzoneComponent(this, 5f, OidAtomicImpactVoidZones, despawnEventState: 7));
 
-        // 13-14. Multi-rect AoEs: Dance of Domination Explosions & Orbital Omen (SharedAOEs.cs)
+        // 7-8. Multi-rect AoEs: Dance of Domination Explosions & Orbital Omen (SharedAOEs.cs)
         ActivatePersistentComponent(new MultiRectAoeComponent(this, ExplosionActionIds, 60f, 5f, 0f, 8, 5.5f));
         ActivatePersistentComponent(new MultiRectAoeComponent(this, OrbitalOmenActionIds, 60f, 5f, 0f, 2, 6f));
 
-        // 15. Fire and Fury front/back cones (SharedAOEs.cs)
+        // 9. Fire and Fury front/back cones (SharedAOEs.cs)
         ActivatePersistentComponent(new MultiConeAoeComponent(this, FireAndFuryActionIds, 60f, 45f * DegToRad, 5f));
 
-        // 16. Great Wall of Fire tankbuster line bait + aftershock lines (SharedAOEs.cs)
+        // 10. Great Wall of Fire tankbuster line bait + aftershock lines (SharedAOEs.cs)
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Rect, 60f, 3f, actionId: AidGreatWallOfFire, isTankBuster: true, defaultDurationSec: 5f));
         ActivatePersistentComponent(new MultiRectAoeComponent(this, GreatWallExplosionActionIds, 60f, 3f, 0f, 4, 3f));
 
-        // 17-18. Flatliner line AoE & radial knockback (SharedAOEs.cs)
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidFlatliner, HazardShape.Rect, 30f, 5f, 30f, originSource: AoeOriginSource.SourceActor, defaultDurationSec: 6f, dangerWeight: 3f));
+        // 11. Flatliner radial knockback (SharedAOEs.cs)
         ActivatePersistentComponent(new KnockbackComponent(this, AidFlatliner1, 15f, isRadial: true, ignoreImmunity: false));
 
         // 19. Arcadion Avalanche Pick & Smash halves (SharedAOEs.cs)
@@ -263,16 +340,21 @@ public sealed class M11sEncounterScript : EncounterModule, IEncounterScript
 
     private sealed class ArenaChangesComponent : EncounterComponent
     {
+        private readonly M11sEncounterScript _script;
+
         public uint CurrentMode { get; private set; } = 0x01u;
 
-        public ArenaChangesComponent(EncounterModule module) : base(module) { }
+        public ArenaChangesComponent(M11sEncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
         public override void Reset()
         {
             CurrentMode = 0x01u;
-            Module.SetCurrentBounds(InitialArena);
+            _script.ClearAllArenaModifiersSynced();
         }
 
         public override void OnDirectorUpdate(in DirectorUpdateEvent directorUpdate)
@@ -284,19 +366,22 @@ public sealed class M11sEncounterScript : EncounterModule, IEncounterScript
             {
                 case 0x01u:
                     CurrentMode = 0x01u;
-                    Module.SetCurrentBounds(InitialArena);
+                    _script.ClearAllArenaModifiersSynced();
                     break;
                 case 0x02u:
                     CurrentMode = 0x02u;
-                    Module.SetCurrentBounds(SplitArena);
+                    _script.ClearAllArenaModifiersSynced(ModIdSplitArena);
+                    _script.SetArenaModifierSynced(ModIdSplitArena, ModPrioSplitArena, ArenaModifierOp.ReplaceOuter, in SplitArena);
                     break;
                 case 0x08u:
                     CurrentMode = 0x08u;
-                    Module.SetCurrentBounds(EastOnlyArena);
+                    _script.ClearAllArenaModifiersSynced(ModIdEastOnlyArena);
+                    _script.SetArenaModifierSynced(ModIdEastOnlyArena, ModPrioEastOnlyArena, ArenaModifierOp.ReplaceOuter, in EastOnlyArena);
                     break;
                 case 0x10u:
                     CurrentMode = 0x10u;
-                    Module.SetCurrentBounds(WestOnlyArena);
+                    _script.ClearAllArenaModifiersSynced(ModIdWestOnlyArena);
+                    _script.SetArenaModifierSynced(ModIdWestOnlyArena, ModPrioWestOnlyArena, ArenaModifierOp.ReplaceOuter, in WestOnlyArena);
                     break;
             }
         }
@@ -2051,6 +2136,8 @@ public sealed class M11sEncounterScript : EncounterModule, IEncounterScript
         {
             sink.RegisterOwnedActionId(AidMajesticMeteowrathFirst);
             sink.RegisterOwnedActionId(AidMajesticMeteowrathSecond);
+            sink.RegisterOwnedTetherId(TetherShort);
+            sink.RegisterOwnedTetherId(TetherLong);
         }
 
         public bool TryGetTetherSourceOn(ulong playerId, out ulong sourceId)

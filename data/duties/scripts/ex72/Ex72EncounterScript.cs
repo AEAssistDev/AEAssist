@@ -12,7 +12,7 @@ namespace AEAssist4.DutyScripts.Ex72;
 /// rotating AlexandrianThunderII, AlexandrianThunderIV, Emblazon, DonutSectorTowers,
 /// ThornyVine, AlexandrianBanishIII, and ValorousAscension.
 /// </summary>
-public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
+public sealed class Ex72EncounterScript : EcsEncounterModule
 {
     public const string Key = "ex72";
     public const uint MapTerritoryId = 1271u;
@@ -125,8 +125,11 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
         -157.5f * DegToRad,
     ];
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdCenterHole = 10;
+    internal const short ModPrioCenterHole = 20;
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public Ex72EncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
@@ -134,8 +137,53 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+        b.SimpleAoe(AidThunderSlash, HazardShape.Cone, 24f, 30f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidAlexandrianThunderIIIAoe, HazardShape.Circle, 4f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidPowerBreak1, HazardShape.Rect, 24f, 32f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidPowerBreak2, HazardShape.Rect, 24f, 32f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidHolyHazard, HazardShape.Cone, 24f, 60f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidThornedCatharsis, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidPerfumedQuietus1, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidValorousAscension1, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidValorousAscension2, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidValorousAscension3, severity: 3, hintCode: "raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidPerfumedQuietusEnrage, severity: 5, hintCode: "enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidRoseRed, severity: 5, hintCode: "enrage");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -150,26 +198,12 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new AlexandrianThunderIIComponent(this));
         ActivatePersistentComponent(new AlexandrianThunderIVComponent(this));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidAlexandrianThunderIIISpread, 4f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidThunderSlash, HazardShape.Cone, 24f, 30f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new StackWithIconComponent(this, IconAlexandrianBanishII, AidAlexandrianBanishII, 4f, durationSec: 5.8f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidAlexandrianThunderIIIAoe, HazardShape.Circle, 4f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new EmblazonComponent(this));
         ActivatePersistentComponent(new DonutSectorTowersComponent(this));
         ActivatePersistentComponent(new ThornyVineComponent(this));
         ActivatePersistentComponent(new AlexandrianBanishIIIComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidPowerBreak1, HazardShape.Rect, 24f, 32f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidPowerBreak2, HazardShape.Rect, 24f, 32f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new ValorousAscensionComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidHolyHazard, HazardShape.Cone, 24f, 60f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidThornedCatharsis, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidPerfumedQuietus1, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidValorousAscension1, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidValorousAscension2, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidValorousAscension3, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidPerfumedQuietusEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidRoseRed, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-        ]));
     }
 
     private static bool CircleIntersectsDonutSector(Vector2 circleCenter, float circleRadius, Vector2 sectorCenter, float innerR, float outerR, float facingRad, float halfAngleRad)
@@ -217,7 +251,12 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
         private bool _activeTilesHazard;
         private float _activeTilesEndSec;
 
-        public FloorTilesAndArenaComponent(EncounterModule module) : base(module) { }
+        private readonly Ex72EncounterScript _script;
+
+        public FloorTilesAndArenaComponent(Ex72EncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
@@ -227,6 +266,7 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
             _centerCircleEndSec = 0f;
             _activeTilesHazard = false;
             _activeTilesEndSec = 0f;
+            _script.ClearArenaModifierSynced(ModIdCenterHole);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -258,11 +298,12 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
                 if (state == 0x00020001u)
                 {
                     _centerCircleActive = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomDiff(ArenaCenterXZ, ArenaRadiusYalms, 0f, ArenaCenterXZ, 2f));
+                    var holeBounds = ArenaBoundsSpec.CustomDiff(ArenaCenterXZ, ArenaRadiusYalms, 0f, ArenaCenterXZ, 2f);
+                    _script.SetArenaModifierSynced(ModIdCenterHole, ModPrioCenterHole, ArenaModifierOp.ReplaceOuter, in holeBounds);
                 }
                 else if (state == 0x00080004u)
                 {
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+                    _script.ClearArenaModifierSynced(ModIdCenterHole);
                 }
                 return;
             }
@@ -474,6 +515,7 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidSpearpointPush2);
             sink.RegisterOwnedActionId(AidExplosion2);
             sink.RegisterOwnedHeadmarkerId(IconSpearpointPush);
+            sink.RegisterOwnedTetherId(TetherSpearpointPush);
         }
 
         public override void OnActorPlayActionTimeline(in EncounterActor actor, ushort timelineId, float nowSec)
@@ -1548,6 +1590,7 @@ public sealed class Ex72EncounterScript : EncounterModule, IEncounterScript
         public override void RegisterOwnedIds(IMechanicSink sink)
         {
             sink.RegisterOwnedActionId(AidEncirclingThorns);
+            sink.RegisterOwnedTetherId(TetherThornyVine);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

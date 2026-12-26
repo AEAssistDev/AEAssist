@@ -140,7 +140,7 @@ public sealed class T02bismarckEncounterScript : EncounterModule, IEncounterScri
             {
                 _initialized = true;
                 _lastShellUp = shellUp;
-                Module.SetCurrentBounds(shellUp ? ShellBounds : DeckBounds);
+                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, shellUp ? ShellBounds : DeckBounds);
             }
         }
 
@@ -461,6 +461,11 @@ public sealed class T02bismarckEncounterScript : EncounterModule, IEncounterScri
         private bool _tethered;
 
         public override void Reset() => _tethered = false;
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedTetherId(SanuwaLinkTetherId);
+        }
 
         public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
         {

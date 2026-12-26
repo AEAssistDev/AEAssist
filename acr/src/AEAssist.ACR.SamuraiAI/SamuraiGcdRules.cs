@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using static AEAssist.ACR.SamuraiAI.SamuraiPolicy;
 using static AEAssist4.Jobs.Samurai.SamuraiActions;
 using static AEAssist4.Jobs.Samurai.SamuraiJobFacts;
@@ -302,7 +303,7 @@ internal static class SamuraiGcdRules
     private static ResolverResult MeikyoCombo(in SamuraiContext ctx)
     {
         var meikyoSkill = PickMeikyoWeaponskill(ctx.Frame, ctx.Level, ctx.Target, ctx.WithinMelee,
-            ctx.Sen, ctx.UseAoeRotation, ctx.CircleHits, ctx.Forecast);
+            ctx.Sen, ctx.UseAoeRotation, ctx.CircleHits, ctx.ApproachingMeleeSoon, ctx.Forecast);
         return meikyoSkill is { } selectedMeikyo
             ? WeaponSkill(selectedMeikyo, ctx.Hostile)
             : ResolverResult.NoDecision;
@@ -318,7 +319,7 @@ internal static class SamuraiGcdRules
         }
 
         var comboSkill = PickNormalCombo(ctx.Frame, ctx.Target, ctx.Level, ctx.Distance, ctx.WithinMelee,
-            ctx.Sen, ctx.SenCount, ctx.NeedsHiganbanaPrep, ctx.UseAoeRotation, ctx.CircleHits, ctx.Forecast);
+            ctx.Sen, ctx.SenCount, ctx.NeedsHiganbanaPrep, ctx.UseAoeRotation, ctx.CircleHits, ctx.ApproachingMeleeSoon, ctx.Forecast);
         return comboSkill is { } selectedCombo
             ? WeaponSkill(selectedCombo, ctx.Hostile)
             : ResolverResult.NoDecision;
@@ -343,6 +344,7 @@ internal static class SamuraiGcdRules
         SamuraiSen sen,
         bool useAoe,
         int circleHits,
+        bool approachingMeleeSoon,
         bool forecast)
     {
         if (useAoe && level >= MangetsuLevel)
@@ -350,6 +352,29 @@ internal static class SamuraiGcdRules
 
         var fugetsuLeft = Remaining(frame, FugetsuStatus);
         var fukaLeft = Remaining(frame, FukaStatus);
+
+        // 双 buff 均充足且同时缺少月闪与花闪时，结合机制安全推荐与当前站位重排月光↔花车（零威力损失、免真北）。
+        if (target is { } meikyoEnemy
+            && level >= KashaLevel
+            && (sen & SamuraiSen.Getsu) == 0
+            && (sen & SamuraiSen.Ka) == 0
+            && fugetsuLeft > 12_000
+            && fukaLeft > 12_000)
+        {
+            var defaultSide = fugetsuLeft <= fukaLeft ? JobActionPositional.Rear : JobActionPositional.Flank;
+            if (MeleePositionalQuery.TryGetRecommendedSide(
+                frame,
+                in meikyoEnemy,
+                defaultSide,
+                JobActionPositional.OppositePositionalSide(defaultSide),
+                out var chosenSide))
+            {
+                if (chosenSide == JobActionPositional.Flank && ReadyOnTarget(frame, Kasha, target, withinMelee, forecast))
+                    return Kasha;
+                if (chosenSide == JobActionPositional.Rear && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
+                    return Gekko;
+            }
+        }
 
         if (level >= GekkoLevel && (sen & SamuraiSen.Getsu) == 0
             && (!HasStatus(frame, FugetsuStatus) || fugetsuLeft <= fukaLeft || level < KashaLevel)
@@ -383,7 +408,7 @@ internal static class SamuraiGcdRules
         if (level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
             return Yukikaze;
 
-        if (!frame.AoeDisabled && circleHits >= 2 && level >= MangetsuLevel)
+        if (!frame.AoeDisabled && circleHits >= 2 && !approachingMeleeSoon && level >= MangetsuLevel)
             return PickAoeFinisher(frame, level, sen, forecast);
 
         return null;
@@ -425,14 +450,17 @@ internal static class SamuraiGcdRules
         bool needsHiganbana,
         bool useAoe,
         int circleHits,
+        bool approachingMeleeSoon,
         bool forecast)
     {
         var lastCombo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
 
-        // AoE 续段（风雅 / 风光 -> 满月 / 樱花）
+        // AoE 续段（风雅 / 风光 -> 满月 / 樱花）：单首领或超距单目标时不续群攻，避免把小怪残留连段打在单首领上。
+        var allowAoeComboContinue = circleHits >= 2
+            || (circleHits > 0 && withinMelee && target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(frame, in enemy));
         if ((lastCombo == Fuga.CanonicalId || lastCombo == Fuko.CanonicalId)
             && !frame.AoeDisabled
-            && circleHits > 0
+            && allowAoeComboContinue
             && PickAoeFinisher(frame, level, sen, forecast) is { } aoeFinisher)
         {
             return aoeFinisher;
@@ -460,6 +488,29 @@ internal static class SamuraiGcdRules
                 && level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
             {
                 return Yukikaze;
+            }
+
+            // 双 buff 均健康且月/花双闪皆缺时，结合机制推荐安全扇区与当前站位选择阵风(背)或士风(侧)分支。
+            if (target is { } branchEnemy
+                && level >= ShifuLevel
+                && (sen & SamuraiSen.Getsu) == 0
+                && (sen & SamuraiSen.Ka) == 0
+                && fugetsuMs > 12_000
+                && fukaMs > 12_000)
+            {
+                var defaultSide = fugetsuMs <= fukaMs + 4_000 ? JobActionPositional.Rear : JobActionPositional.Flank;
+                if (MeleePositionalQuery.TryGetRecommendedSide(
+                    frame,
+                    in branchEnemy,
+                    defaultSide,
+                    JobActionPositional.OppositePositionalSide(defaultSide),
+                    out var chosenSide))
+                {
+                    if (chosenSide == JobActionPositional.Flank && ReadyOnTarget(frame, Shifu, target, withinMelee, forecast))
+                        return Shifu;
+                    if (chosenSide == JobActionPositional.Rear && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
+                        return Jinpu;
+                }
             }
 
             if (level >= JinpuLevel && (sen & SamuraiSen.Getsu) == 0
@@ -497,7 +548,7 @@ internal static class SamuraiGcdRules
         if (ReadyOnTarget(frame, Hakaze, target, withinMelee, forecast))
             return Hakaze;
 
-        return !frame.AoeDisabled && circleHits >= 2 && level >= FukoLevel && Ready(frame, Fuko, forecast)
+        return !frame.AoeDisabled && circleHits >= 2 && !approachingMeleeSoon && level >= FukoLevel && Ready(frame, Fuko, forecast)
             ? Fuko
             : null;
     }

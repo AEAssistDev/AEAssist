@@ -147,9 +147,9 @@ public sealed class TurretP0V2SafetyTests
         coordinator.OnCombatFrame(in frame, isCombatPaused: false, isCombatStopped: false);
 
         var mobility = hintsChannel.LatestOutput.WorldHints.CasterMobility;
-        Assert.True(mobility.HasActiveLeyLinesCenter);
-        Assert.True(mobility.IsLeyLinesCenterSafe);
-        Assert.False(mobility.IsBetweenTheLinesPathSafe);
+        Assert.True(mobility.HasActiveStationAnchor);
+        Assert.True(mobility.IsStationAnchorCenterSafe);
+        Assert.True(mobility.IsStationReturnPathSafe);
     }
 
     [Fact]
@@ -244,9 +244,9 @@ public sealed class TurretP0V2SafetyTests
         coordinator.OnCombatFrame(in frame, isCombatPaused: false, isCombatStopped: false);
 
         var ringMobility = hintsChannel.LatestOutput.WorldHints.CasterMobility;
-        Assert.True(ringMobility.HasActiveLeyLinesCenter);
-        Assert.False(ringMobility.IsLeyLinesCenterSafe);
-        Assert.False(ringMobility.IsBetweenTheLinesPathSafe);
+        Assert.True(ringMobility.HasActiveStationAnchor);
+        Assert.False(ringMobility.IsStationAnchorCenterSafe);
+        Assert.False(ringMobility.IsStationReturnPathSafe);
 
         // 魔纹圆心在安全内圈时圆心安全，但穿越 5.7s 读条月环的弦路径仍必须拒绝穿线。
         EntitySnapshot leyLinesInHole = leyLinesInRing with { PositionYalms = new Vector3(93.19f, 0f, 93.61f) };
@@ -254,9 +254,9 @@ public sealed class TurretP0V2SafetyTests
         coordinator.OnCombatFrame(in holeFrame, isCombatPaused: false, isCombatStopped: false);
 
         var holeMobility = hintsChannel.LatestOutput.WorldHints.CasterMobility;
-        Assert.True(holeMobility.HasActiveLeyLinesCenter);
-        Assert.True(holeMobility.IsLeyLinesCenterSafe);
-        Assert.False(holeMobility.IsBetweenTheLinesPathSafe);
+        Assert.True(holeMobility.HasActiveStationAnchor);
+        Assert.True(holeMobility.IsStationAnchorCenterSafe);
+        Assert.True(holeMobility.IsStationReturnPathSafe);
     }
 
     [Fact]
@@ -272,7 +272,7 @@ public sealed class TurretP0V2SafetyTests
             Regime = CasterMovementRegime.TurretHold,
             TargetPoint = new Vector2(115f, 100f)
         };
-        Assert.False(MechanicsCoordinator.IsSolverLeavingLeyLines(in hold, center, radius));
+        Assert.False(MechanicsCoordinator.IsSolverLeavingStationAnchor(in hold, center, radius));
 
         var microAdjustInside = new SolverResult
         {
@@ -281,7 +281,7 @@ public sealed class TurretP0V2SafetyTests
             Regime = CasterMovementRegime.SlidecastRatchet,
             TargetPoint = new Vector2(102f, 100f)
         };
-        Assert.False(MechanicsCoordinator.IsSolverLeavingLeyLines(in microAdjustInside, center, radius));
+        Assert.False(MechanicsCoordinator.IsSolverLeavingStationAnchor(in microAdjustInside, center, radius));
 
         var plannedExitOutside = new SolverResult
         {
@@ -290,7 +290,7 @@ public sealed class TurretP0V2SafetyTests
             Regime = CasterMovementRegime.SlidecastRatchet,
             TargetPoint = new Vector2(106f, 100f)
         };
-        Assert.True(MechanicsCoordinator.IsSolverLeavingLeyLines(in plannedExitOutside, center, radius));
+        Assert.True(MechanicsCoordinator.IsSolverLeavingStationAnchor(in plannedExitOutside, center, radius));
 
         var emergencyExitOutside = new SolverResult
         {
@@ -299,7 +299,7 @@ public sealed class TurretP0V2SafetyTests
             Regime = CasterMovementRegime.EmergencyBreak,
             TargetPoint = new Vector2(112f, 100f)
         };
-        Assert.True(MechanicsCoordinator.IsSolverLeavingLeyLines(in emergencyExitOutside, center, radius));
+        Assert.True(MechanicsCoordinator.IsSolverLeavingStationAnchor(in emergencyExitOutside, center, radius));
     }
 
     [Fact]
@@ -629,9 +629,9 @@ public sealed class TurretP0V2SafetyTests
 
         coordinator.OnCombatFrame(in frame, isCombatPaused: false, isCombatStopped: false);
         var mobility = hintsChannel.LatestOutput.WorldHints.CasterMobility;
-        Assert.True(mobility.HasActiveLeyLinesCenter);
-        Assert.False(mobility.IsLeyLinesCenterSafe);
-        Assert.False(mobility.IsBetweenTheLinesPathSafe);
+        Assert.True(mobility.HasActiveStationAnchor);
+        Assert.False(mobility.IsStationAnchorCenterSafe);
+        Assert.False(mobility.IsStationReturnPathSafe);
         Assert.InRange(mobility.ExpectedSafeDwellAtTargetMs, 1, 8_000);
         Assert.Equal(10_000, mobility.ExpectedSafeDwellAtCurrentMs);
     }

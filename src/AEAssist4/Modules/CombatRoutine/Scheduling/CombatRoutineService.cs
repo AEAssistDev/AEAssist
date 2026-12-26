@@ -57,6 +57,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly IPreTargetFrameConsumer[] _preTargetFrameConsumers;
     private readonly ICombatFrameConsumer[] _frameConsumers;
     private readonly MeleePositionalSnapshotChannel? _positionalChannel;
+    private readonly IMeleePositionalPlanChannel? _positionalPlanChannel;
     private readonly ICasterMoveCommitmentChannel? _moveCommitment;
     private readonly IMobilityLeaseChannel? _mobilityLeaseChannel;
     private readonly AEAssist4.Movement.IMicroMovementSource? _microMovement;
@@ -182,7 +183,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         MechanicsActuationCoordinator? mechanicsActuation = null,
         IEnumerable<IPreTargetFrameConsumer>? preTargetFrameConsumers = null,
         MeleePositionalSnapshotChannel? positionalChannel = null,
-        IMobilityLeaseChannel? mobilityLeaseChannel = null)
+        IMobilityLeaseChannel? mobilityLeaseChannel = null,
+        IMeleePositionalPlanChannel? positionalPlanChannel = null)
     {
         _moveCommitment = moveCommitment;
         _mobilityLeaseChannel = mobilityLeaseChannel;
@@ -190,6 +192,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _movementArbiter = movementArbiter;
         _mechanicsActuation = mechanicsActuation;
         _positionalChannel = positionalChannel;
+        _positionalPlanChannel = positionalPlanChannel;
         _actions = actions;
         _faceAway = new TimelineFaceAwayController(combat, delegateFacingToArbiter: movementArbiter is not null);
         _data = data;
@@ -918,6 +921,24 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
     }
 
+    private byte ResolveDesiredPositionalWithPlan(in CombatFrame frame, uint resolvedGcdActionId, byte? acrForecastPositional)
+    {
+        if (resolvedGcdActionId == 0u
+            && _positionalPlanChannel is { } planChannel
+            && frame.CurrentTarget.ObjectId is > 0UL and var targetId)
+        {
+            var plan = planChannel.Current;
+            if (plan.HasSteps
+                && (plan.TargetObjectId == 0UL || plan.TargetObjectId == targetId)
+                && plan.Primary.HasPositional)
+            {
+                return MeleePositionalAdvisor.Evaluate(in frame, resolvedGcdActionId: 0u, acrForecastPositional: plan.Primary.RequiredSide);
+            }
+        }
+
+        return MeleePositionalAdvisor.Evaluate(in frame, resolvedGcdActionId, acrForecastPositional);
+    }
+
     private void PublishMeleePositionalSnapshot(in CombatFrame frame, byte desiredPositional, uint resolvedGcdActionId)
     {
         var targetId = frame.CurrentTarget.ObjectId ?? 0UL;
@@ -1085,6 +1106,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _burstSuppressedUntilMs = long.MinValue;
             _movementCastHoldUntilMs = long.MinValue;
             _moveCommitment?.Clear();
+            _positionalPlanChannel?.Clear();
             _mobilityLeaseChannel?.ClearAcrLease();
             _execution.SetStopFlushState(false);
             if (scopeChanged || leftCombat)
@@ -1241,15 +1263,34 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
 
         // 在空间求解等下游消费者运行前发布基于已确认新目标的身位评估快照，供同帧直接复用。
+        // 必须传 resolvedGcdActionId: 0，防止上一周期已打出的非身位 GCD 短路当前帧的身位前瞻。
         var preConsumerPositionalActive = executionEnabled && !IsPaused && !IsStopped && !preActionsSuppressed && _rotation is not null;
         var preConsumerDesiredPositional = preConsumerPositionalActive
-            ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId, _rotation!.Rotation.TryReadDesiredPositional())
+            ? ResolveDesiredPositionalWithPlan(in frame, resolvedGcdActionId: 0u, _rotation!.Rotation.TryReadDesiredPositional())
             : MeleePositionalAdvisor.None;
-        PublishMeleePositionalSnapshot(in frame, preConsumerDesiredPositional, preConsumerPositionalActive ? _execution.LastGcdActionId : 0u);
+        PublishMeleePositionalSnapshot(in frame, preConsumerDesiredPositional, resolvedGcdActionId: 0u);
 
         // 3. 同步帧观察回调槽：显式解耦 !IsPaused && !IsStopped 门控，暂停或停机时仍可执行避险求解、雷达快照刷新与副本流程感知。
+        var schedulerNowMs = frame.Header.SampledAtMs;
+        var pendingCastTotalMs = 0L;
+        var pendingCastRemainingMs = 0L;
+        var hasPendingQueuedHardcast = executionEnabled && !IsPaused && !IsStopped
+            && _execution.TryGetPendingQueuedHardcast(schedulerNowMs, out pendingCastTotalMs, out pendingCastRemainingMs);
+        var hasRecentMobilityAction = executionEnabled && !IsPaused && !IsStopped
+            && _execution.HasRecentMobilitySubmission(schedulerNowMs);
         foreach (var consumer in _frameConsumers)
+        {
+            if (consumer is MechanicsCoordinator mechanicsCoordinator)
+            {
+                mechanicsCoordinator.ObjectiveBuilder.UpdateSchedulerRuntimeHints(
+                    schedulerNowMs,
+                    hasPendingQueuedHardcast,
+                    pendingCastTotalMs,
+                    pendingCastRemainingMs,
+                    hasRecentMobilityAction);
+            }
             consumer.OnCombatFrame(in frame, IsPaused, IsStopped);
+        }
         _frameConsumersNotified = true;
 
         if (_mechanicsActuation is not null)
@@ -1357,7 +1398,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             executionEnabled && !IsPaused && !IsStopped && !actionsSuppressed,
             isAnyCasting);
         _execution.SetCastSettleHold(castSettleHold, worldHintsOutput.HoldCasts || movementHoldCasts);
-        SyncStopFlushState(frame.Header.SampledAtMs, executionEnabled && !IsPaused && !IsStopped);
+        SyncStopFlushState(frame.Header.SampledAtMs, executionEnabled && !IsPaused && !IsStopped, frame.Player.IsMoving == true);
 
         var gcdRemainingMs = gcdRemMsForPonr;
         var state = new ExecutionHostState(
@@ -1568,9 +1609,19 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ObserveQueuedGcdQueueState(in frame, state, deliver: true);
         FinalizePendingQueuedGcd(_execution.LastResult);
         var positionalActive = executionEnabled && !effectivePaused && !IsStopped && _rotation is not null;
-        var desiredPositional = positionalActive
-            ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId, _rotation!.Rotation.TryReadDesiredPositional())
+        var baseDesiredPositional = positionalActive
+            ? ResolveDesiredPositionalWithPlan(in frame, _execution.LastGcdActionId, _rotation!.Rotation.TryReadDesiredPositional())
             : MeleePositionalAdvisor.None;
+        var posFeedback = frame.WorldHints.MeleePositional;
+        var desiredPositional = positionalActive
+            && posFeedback.IsAvailable
+            && (posFeedback.TargetObjectId == 0UL || posFeedback.TargetObjectId == (frame.CurrentTarget.ObjectId ?? 0UL))
+            ? (posFeedback.IsWallOrGeometricallyOmni
+                ? MeleePositionalAdvisor.None
+                : (JobActionPositional.IsPositionalSide(posFeedback.EffectiveDesiredSide)
+                    ? posFeedback.EffectiveDesiredSide
+                    : baseDesiredPositional))
+            : baseDesiredPositional;
         PublishMeleePositionalSnapshot(in frame, desiredPositional, positionalActive ? _execution.LastGcdActionId : 0u);
         _ipcProvider?.PublishDesiredPositional(desiredPositional);
         var loopActive = executionEnabled && !effectivePaused && !IsStopped && _rotation is not null;
@@ -1841,6 +1892,24 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return (isAnyCasting, false);
         }
 
+        // 同 ActionId 背靠背连读且中间未采样到空读条帧时，按剩余读条时间回跳识别新读条并重置确认态，避免旧确认吞掉新读条强断。
+        var currentCastEndsAtMs = combatCast is not null && frame.Player.CastRemainingMs is { } currentCastRemMs
+            ? nowMs + Math.Max(0L, currentCastRemMs)
+            : long.MaxValue;
+        var restartedSameActionCast = combatCast is { } activeForRestart
+            && _trackedCastActionId == activeForRestart.ActionId
+            && _trackedCastEndsAtMs != long.MaxValue
+            && currentCastEndsAtMs != long.MaxValue
+            && currentCastEndsAtMs > _trackedCastEndsAtMs + 250L;
+        if (restartedSameActionCast)
+        {
+            _trackedCastConfirmed = false;
+            _trackedCastSawMovement = false;
+            _lastBossModCancelCastMs = long.MinValue;
+            _pendingHostCancelReason = null;
+            _pendingHostCancelActionId = 0;
+        }
+
         if (_trackedCastActionId != 0 && !_trackedCastConfirmed)
         {
             foreach (ref readonly var evt in frame.Events.Events.Span)
@@ -1929,9 +1998,15 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
             if (cancelReason is { } reason)
             {
-                if (_lastBossModCancelCastMs == long.MinValue
-                    || nowMs < _lastBossModCancelCastMs
-                    || nowMs - _lastBossModCancelCastMs >= BossModCancelCastCooldownMs)
+                // 本读条已收到服务器 ActionEffect 确认（仅剩客户端读条视觉尾段）时不再重复触发 BossModForceCancelCast 断条噪声。
+                var alreadyConfirmedVisualTail = reason == CastCancelReason.BossModForceCancelCast
+                    && _trackedCastConfirmed
+                    && _trackedCastActionId == currentCast.ActionId
+                    && frame.Player.CastRemainingMs is null or <= 500L;
+                if (!alreadyConfirmedVisualTail
+                    && (_lastBossModCancelCastMs == long.MinValue
+                        || nowMs < _lastBossModCancelCastMs
+                        || nowMs - _lastBossModCancelCastMs >= BossModCancelCastCooldownMs))
                 {
                     if (_actions.TryCancelCast(frame.Player.ObjectId))
                     {
@@ -2045,7 +2120,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         return false;
     }
 
-    private void SyncStopFlushState(long sampledAtMs, bool active)
+    internal bool IsStopFlushDeferringCastNow => _execution.IsStopFlushDeferringCast(_execution.LastHostState);
+
+    private void SyncStopFlushState(long sampledAtMs, bool active, bool playerIsMoving = false)
     {
         if (!active)
         {
@@ -2053,8 +2130,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return;
         }
 
+        var localMovementActive = _movementArbiter is not null && _movementArbiter.LastDecision.LocalMovementActive;
+        var microRequestActive = _microMovement is not null && _microMovement.LatestMicroRequest.IsActive;
+        // 玩家与本地运动仲裁均已静止时无需再做读条前刹停延后，避免 450ms 队列窗内产生不必要的 sched.cast.block。
+        if (!playerIsMoving && !localMovementActive && !microRequestActive)
+        {
+            _execution.SetStopFlushState(false);
+            return;
+        }
+
         var awaitingArbiterStop = _movementArbiter is not null
-            && _movementArbiter.LastDecision.LocalMovementActive
+            && localMovementActive
             && !_movementArbiter.IsStopFlushActive;
 
         if (_microMovement is not null)
@@ -2386,6 +2472,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         // rotation 切换是 publication 边界：先去掉旧包状态，才能允许其 session 关闭和 ALC 回收。
         _execution.UnloadPublication();
         _moveCommitment?.Clear();
+        _positionalPlanChannel?.Clear();
         _mobilityLeaseChannel?.ClearAcrLease();
         _execution.SetStopFlushState(false);
         ResetCastTracking();

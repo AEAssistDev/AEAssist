@@ -337,6 +337,21 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
     public ulong? GetExclusiveTarget(in CombatFrame frame) =>
         _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules) ? GetExclusiveTarget(rules, frame, out _) : null;
 
+    internal bool ShouldBypassStatusDamageGate(in CombatFrame frame, in EntitySnapshot candidate)
+    {
+        if (!_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules))
+            return false;
+        for (var i = 0; i < rules.Length; i++)
+        {
+            if (rules[i].BypassStatusDamageGate(in frame, in candidate))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsTimelineTargetActiveForSelector(TimelineTarget target, long? combatElapsedMs) =>
+        IsTimelineTargetActive(target, combatElapsedMs);
+
     internal bool IsMechanicTargetEntity(in CombatFrame frame, in EntitySnapshot entity) =>
         _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules) && IsMechanicTarget(rules, frame, entity);
 

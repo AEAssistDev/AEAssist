@@ -181,14 +181,14 @@ public struct HardConstraintBuffer
         }
     }
 
-    /// <summary>是否存在至少一条分摊/踩塔圆盘硬约束。</summary>
+    /// <summary>是否存在至少一条分摊/踩塔圆盘或直线分摊走廊硬约束。</summary>
     public readonly bool HasSoakDiskConstraint
     {
         get
         {
             for (var i = 0; i < _count; i++)
             {
-                if (_entries[i].Goal.Kind == GoalKind.SoakDisk)
+                if (_entries[i].Goal.Kind is GoalKind.SoakDisk or GoalKind.SoakCorridor)
                     return true;
             }
             return false;
@@ -282,30 +282,30 @@ public struct HardConstraintBuffer
     }
 
     /// <summary>判断候选坐标是否同时满足缓冲内全部空间硬约束交集。</summary>
-    public readonly bool IsAllSatisfiedAt(Vector2 pos, bool inActiveLeyLines = false, float nowSec = float.NaN)
+    public readonly bool IsAllSatisfiedAt(Vector2 pos, bool inActiveStationAnchor = false, float nowSec = float.NaN)
     {
         for (var i = 0; i < _count; i++)
         {
-            if (!IsEntrySpatiallySatisfiedAt(_entries[i], pos, inActiveLeyLines, nowSec))
+            if (!IsEntrySpatiallySatisfiedAt(_entries[i], pos, inActiveStationAnchor, nowSec))
                 return false;
         }
         return true;
     }
 
     /// <summary>统计候选坐标满足的空间硬约束条数。</summary>
-    public readonly int CountSatisfiedAt(Vector2 pos, bool inActiveLeyLines = false, float nowSec = float.NaN)
+    public readonly int CountSatisfiedAt(Vector2 pos, bool inActiveStationAnchor = false, float nowSec = float.NaN)
     {
         var satisfied = 0;
         for (var i = 0; i < _count; i++)
         {
-            if (IsEntrySpatiallySatisfiedAt(_entries[i], pos, inActiveLeyLines, nowSec))
+            if (IsEntrySpatiallySatisfiedAt(_entries[i], pos, inActiveStationAnchor, nowSec))
                 satisfied++;
         }
         return satisfied;
     }
 
     /// <summary>计算多约束分层优先级惩罚（交集全满足时严格返回 0；交集不可行时高优先级约束严格压倒低优先级）。</summary>
-    public readonly float EvaluatePenalty(Vector2 candidate, bool inActiveLeyLines = false, float nowSec = float.NaN)
+    public readonly float EvaluatePenalty(Vector2 candidate, bool inActiveStationAnchor = false, float nowSec = float.NaN)
     {
         if (_count == 0)
             return 0f;
@@ -314,10 +314,14 @@ public struct HardConstraintBuffer
         for (var i = 0; i < _count; i++)
         {
             var e = _entries[i];
-            if (IsEntrySpatiallySatisfiedAt(in e, candidate, inActiveLeyLines, nowSec))
+            if (IsEntrySpatiallySatisfiedAt(in e, candidate, inActiveStationAnchor, nowSec))
+            {
+                if (e.Goal.EntryRadiusYalms > 0f)
+                    total += e.Goal.ComputeInnerPullPenalty(candidate);
                 continue;
+            }
 
-            var distViolation = ComputeEntryViolationDistance(in e, candidate, inActiveLeyLines, nowSec);
+            var distViolation = ComputeEntryViolationDistance(in e, candidate, inActiveStationAnchor, nowSec);
             GetPriorityPenaltyScale(e.Priority, out var basePenalty, out var slope);
             total += basePenalty + (slope * distViolation);
         }
@@ -325,7 +329,7 @@ public struct HardConstraintBuffer
     }
 
     /// <summary>计算多硬约束对位置 <paramref name="p"/> 的加权解析次梯度（引导 L2 精修走入约束交集）。</summary>
-    public readonly Vector2 ComputeGradient(Vector2 p, Vector2 selfPos, bool inActiveLeyLines = false, float nowSec = float.NaN)
+    public readonly Vector2 ComputeGradient(Vector2 p, Vector2 selfPos, bool inActiveStationAnchor = false, float nowSec = float.NaN)
     {
         if (_count == 0)
             return Vector2.Zero;
@@ -334,11 +338,18 @@ public struct HardConstraintBuffer
         for (var i = 0; i < _count; i++)
         {
             var e = _entries[i];
-            if (IsEntrySpatiallySatisfiedAt(in e, p, inActiveLeyLines, nowSec))
+            if (IsEntrySpatiallySatisfiedAt(in e, p, inActiveStationAnchor, nowSec))
+            {
+                if (e.Goal.EntryRadiusYalms > 0f && e.Goal.ComputeInnerPullPenalty(p) > 0f)
+                {
+                    var pullGoal = e.Goal with { DistanceWeight = 0f };
+                    grad += pullGoal.ComputeGradient(p, selfPos);
+                }
                 continue;
+            }
 
             GetPriorityPenaltyScale(e.Priority, out _, out var slope);
-            if (e.Goal.Kind != GoalKind.None && !e.Goal.IsSatisfiedAt(p, inActiveLeyLines))
+            if (e.Goal.Kind != GoalKind.None && !e.Goal.IsSatisfiedAt(p, inActiveStationAnchor))
             {
                 var goalNoSelfDist = e.Goal with { DistanceWeight = 0f };
                 var g = goalNoSelfDist.ComputeGradient(p, selfPos);
@@ -431,7 +442,7 @@ public struct HardConstraintBuffer
     }
 
     /// <summary>向候选缓冲发射多硬约束理想点、两两圆盘交集透镜点以及交替投影（POCS）交集候选点（零堆分配）。</summary>
-    public readonly int EmitIntersectionCandidates(Vector2 selfPos, bool inActiveLeyLines, float nowSec, Span<Vector2> dest)
+    public readonly int EmitIntersectionCandidates(Vector2 selfPos, bool inActiveStationAnchor, float nowSec, Span<Vector2> dest)
     {
         if (_count == 0 || dest.IsEmpty)
             return 0;
@@ -456,32 +467,32 @@ public struct HardConstraintBuffer
 
         // 2. 交替投影（POCS）：分别从自身位置与各约束几何质心出发，收敛至多约束交集内距起点最近点。
         if (count < dest.Length)
-            AddUniqueFinite(dest, ref count, ProjectOntoAll(selfPos, inActiveLeyLines, nowSec));
+            AddUniqueFinite(dest, ref count, ProjectOntoAll(selfPos, inActiveStationAnchor, nowSec));
 
         var centroid = Vector2.Zero;
         var spatialCenters = 0;
         for (var i = 0; i < _count; i++)
         {
-            if (_entries[i].Goal.Kind != GoalKind.None)
+            if (_entries[i].Goal.Kind is not (GoalKind.None or GoalKind.StayOutside))
             {
                 centroid += _entries[i].Goal.TargetPosition;
                 spatialCenters++;
             }
         }
         if (spatialCenters > 0 && count < dest.Length)
-            AddUniqueFinite(dest, ref count, ProjectOntoAll(centroid / spatialCenters, inActiveLeyLines, nowSec));
+            AddUniqueFinite(dest, ref count, ProjectOntoAll(centroid / spatialCenters, inActiveStationAnchor, nowSec));
 
         // 3. 两两圆盘/锚点约束解析求交：显式生成交集透镜中点与圆交点，避免两圆心互不在对方圆内时漏解。
         for (var i = 0; i < _count && count < dest.Length; i++)
         {
             var a = _entries[i];
-            if (!TryGetDiskRepresentation(in a, inActiveLeyLines, out var cA, out var rA))
+            if (!TryGetDiskRepresentation(in a, inActiveStationAnchor, out var cA, out var rA))
                 continue;
 
             for (var j = i + 1; j < _count && count < dest.Length; j++)
             {
                 var b = _entries[j];
-                if (!TryGetDiskRepresentation(in b, inActiveLeyLines, out var cB, out var rB))
+                if (!TryGetDiskRepresentation(in b, inActiveStationAnchor, out var cB, out var rB))
                     continue;
 
                 var delta = cB - cA;
@@ -495,7 +506,7 @@ public struct HardConstraintBuffer
                 if (lo <= hi)
                 {
                     var lensMid = cA + (unit * ((lo + hi) * 0.5f));
-                    AddUniqueFinite(dest, ref count, ProjectOntoAll(lensMid, inActiveLeyLines, nowSec));
+                    AddUniqueFinite(dest, ref count, ProjectOntoAll(lensMid, inActiveStationAnchor, nowSec));
                 }
 
                 if (d > MathF.Abs(rA - rB) + 1e-3f && count < dest.Length)
@@ -507,8 +518,8 @@ public struct HardConstraintBuffer
                         var h = MathF.Sqrt(hSq) * 0.85f;
                         var chordMid = cA + (unit * aDist);
                         var perp = new Vector2(-unit.Y, unit.X) * h;
-                        AddUniqueFinite(dest, ref count, ProjectOntoAll(chordMid + perp, inActiveLeyLines, nowSec));
-                        AddUniqueFinite(dest, ref count, ProjectOntoAll(chordMid - perp, inActiveLeyLines, nowSec));
+                        AddUniqueFinite(dest, ref count, ProjectOntoAll(chordMid + perp, inActiveStationAnchor, nowSec));
+                        AddUniqueFinite(dest, ref count, ProjectOntoAll(chordMid - perp, inActiveStationAnchor, nowSec));
                     }
                 }
             }
@@ -518,13 +529,13 @@ public struct HardConstraintBuffer
     }
 
     /// <summary>对任意起始点执行多硬约束交替投影（高优先级约束最后投影，冲突时天然服从高优先级）。</summary>
-    public readonly Vector2 ProjectOntoAll(Vector2 seed, bool inActiveLeyLines, float nowSec)
+    public readonly Vector2 ProjectOntoAll(Vector2 seed, bool inActiveStationAnchor, float nowSec)
     {
         var p = seed;
         for (var iter = 0; iter < 4; iter++)
         {
             for (var i = _count - 1; i >= 0; i--)
-                p = ProjectOntoEntry(_entries[i], p, inActiveLeyLines, nowSec);
+                p = ProjectOntoEntry(_entries[i], p, inActiveStationAnchor, nowSec);
         }
         return p;
     }
@@ -553,9 +564,9 @@ public struct HardConstraintBuffer
         return nowSec >= arc.ActivateAtSec && nowSec <= arc.ExpireAtSec;
     }
 
-    private static bool IsEntrySpatiallySatisfiedAt(in HardConstraintEntry entry, Vector2 pos, bool inActiveLeyLines, float nowSec)
+    private static bool IsEntrySpatiallySatisfiedAt(in HardConstraintEntry entry, Vector2 pos, bool inActiveStationAnchor, float nowSec)
     {
-        if (entry.Goal.Kind != GoalKind.None && !entry.Goal.IsSatisfiedAt(pos, inActiveLeyLines))
+        if (entry.Goal.Kind != GoalKind.None && !entry.Goal.IsSatisfiedAt(pos, inActiveStationAnchor))
             return false;
 
         if (entry.HasForbiddenFacingArc && entry.EnforcePositionOutsideFacingArc && IsArcActiveAt(entry.ForbiddenFacingArc, nowSec))
@@ -571,13 +582,13 @@ public struct HardConstraintBuffer
         return true;
     }
 
-    private static float ComputeEntryViolationDistance(in HardConstraintEntry entry, Vector2 pos, bool inActiveLeyLines, float nowSec)
+    private static float ComputeEntryViolationDistance(in HardConstraintEntry entry, Vector2 pos, bool inActiveStationAnchor, float nowSec)
     {
         var v = 0f;
         if (entry.Goal.Kind != GoalKind.None)
         {
-            var evalGoal = inActiveLeyLines && !entry.Goal.IsInActiveLeyLines
-                ? entry.Goal with { IsInActiveLeyLines = true }
+            var evalGoal = inActiveStationAnchor && !entry.Goal.IsInActiveStationAnchor
+                ? entry.Goal with { IsInActiveStationAnchor = true }
                 : entry.Goal;
             v += evalGoal.ComputeRangePenalty(pos) + evalGoal.ComputePositionalPenalty(pos);
         }
@@ -602,7 +613,7 @@ public struct HardConstraintBuffer
         return v;
     }
 
-    private static Vector2 ProjectOntoEntry(in HardConstraintEntry entry, Vector2 p, bool inActiveLeyLines, float nowSec)
+    private static Vector2 ProjectOntoEntry(in HardConstraintEntry entry, Vector2 p, bool inActiveStationAnchor, float nowSec)
     {
         if (entry.Goal.Kind != GoalKind.None)
         {
@@ -614,13 +625,39 @@ public struct HardConstraintBuffer
                 case GoalKind.NpcOracleGoal:
                 {
                     var maxR = g.Kind == GoalKind.PointAnchor && !g.RequiresExactOccupancy
-                        ? MathF.Max(g.DeadbandYalms, (inActiveLeyLines || g.IsInActiveLeyLines) ? 6.0f : 4.0f)
+                        ? MathF.Max(g.DeadbandYalms, (inActiveStationAnchor || g.IsInActiveStationAnchor) ? 6.0f : 4.0f)
                         : MathF.Max(g.DeadbandYalms, g.MaxRangeYalms);
-                    var safeR = MathF.Max(0f, maxR - 0.05f);
+                    var safeR = g.Kind == GoalKind.SoakDisk && g.EntryRadiusYalms > 0f
+                        ? g.EntryRadiusYalms
+                        : MathF.Max(0f, maxR - 0.05f);
                     var delta = p - g.TargetPosition;
                     var len = delta.Length();
                     if (len > safeR && len > 1e-5f)
                         p = g.TargetPosition + ((delta / len) * safeR);
+                    break;
+                }
+                case GoalKind.SoakCorridor:
+                {
+                    g.ProjectOntoCorridor(p, out var along, out var lateral, out var fwd, out var right);
+                    var endBuffer = MathF.Min(0.5f, (g.CorridorLengthYalms - g.MinRangeYalms) * 0.25f);
+                    var safeAlong = Math.Clamp(along, g.MinRangeYalms + endBuffer, g.CorridorLengthYalms - endBuffer);
+                    var safeHalfW = g.EntryRadiusYalms > 0f
+                        ? g.EntryRadiusYalms
+                        : MathF.Max(0f, g.MaxRangeYalms - 0.1f);
+                    var safeLat = Math.Clamp(lateral, -safeHalfW, safeHalfW);
+                    p = g.TargetPosition + (fwd * safeAlong) + (right * safeLat);
+                    break;
+                }
+                case GoalKind.StayOutside:
+                {
+                    var safeMin = g.MinRangeYalms + 0.35f;
+                    var delta = p - g.TargetPosition;
+                    var len = delta.Length();
+                    if (len < safeMin)
+                    {
+                        var dir = len > 1e-5f ? delta / len : Vector2.UnitX;
+                        p = g.TargetPosition + (dir * safeMin);
+                    }
                     break;
                 }
                 case GoalKind.MeleeTargetRing:
@@ -636,17 +673,12 @@ public struct HardConstraintBuffer
 
                     if (g.Kind == GoalKind.PositionalSector && g.DesiredPositional != PositionalSide.Any && g.ComputePositionalPenalty(p) > 0.01f)
                     {
-                        var fwd = HazardPrimitive.DirectionFromFacing(g.TargetFacingRadians);
-                        var right = new Vector2(fwd.Y, -fwd.X);
-                        if (g.DesiredPositional == PositionalSide.Rear)
-                        {
-                            p = g.TargetPosition - (fwd * clampedR);
-                        }
-                        else
-                        {
-                            var sideSign = Vector2.Dot(dir, right) >= 0f ? 1f : -1f;
-                            p = g.TargetPosition + (right * (sideSign * clampedR));
-                        }
+                        var rel = MechanicsMath.AngleDelta(g.TargetFacingRadians, MechanicsMath.FacingFromDirection(dir));
+                        var sign = rel >= 0f ? 1f : -1f;
+                        const float rearCorner = CombatValueField.PositionalCornerAngleRad + CombatValueField.PositionalAngularInsetRad + CombatValueField.PositionalCornerTargetExtraRad;
+                        const float flankCorner = CombatValueField.PositionalCornerAngleRad - CombatValueField.PositionalAngularInsetRad - CombatValueField.PositionalCornerTargetExtraRad;
+                        var targetAngle = g.TargetFacingRadians + (sign * (g.DesiredPositional == PositionalSide.Rear ? rearCorner : flankCorner));
+                        p = g.TargetPosition + (MechanicsMath.DirectionFromFacing(targetAngle) * clampedR);
                     }
                     break;
                 }
@@ -695,7 +727,7 @@ public struct HardConstraintBuffer
         AddUniqueFinite(dest, ref count, source + (MechanicsMath.DirectionFromFacing(arc.CenterAngleRad + MathF.PI) * dist));
     }
 
-    private static bool TryGetDiskRepresentation(in HardConstraintEntry entry, bool inActiveLeyLines, out Vector2 center, out float radius)
+    private static bool TryGetDiskRepresentation(in HardConstraintEntry entry, bool inActiveStationAnchor, out Vector2 center, out float radius)
     {
         var g = entry.Goal;
         switch (g.Kind)
@@ -705,7 +737,7 @@ public struct HardConstraintBuffer
             case GoalKind.NpcOracleGoal:
                 center = g.TargetPosition;
                 radius = g.Kind == GoalKind.PointAnchor && !g.RequiresExactOccupancy
-                    ? MathF.Max(g.DeadbandYalms, (inActiveLeyLines || g.IsInActiveLeyLines) ? 6.0f : 4.0f)
+                    ? MathF.Max(g.DeadbandYalms, (inActiveStationAnchor || g.IsInActiveStationAnchor) ? 6.0f : 4.0f)
                     : MathF.Max(g.DeadbandYalms, g.MaxRangeYalms);
                 return radius > 0.05f;
             case GoalKind.MeleeTargetRing:

@@ -86,7 +86,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
                 {
                     _shrunk = true;
                     _warningActive = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
+                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f));
                 }
             }
 
@@ -727,7 +727,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
                 {
                     _shrunk = true;
                     _warningActive = false;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, 20f, 20f));
+                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(ArenaCenterXZ, 20f, 20f));
                 }
             }
 
@@ -1097,13 +1097,14 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
                     return;
 
                 var srcPos = world.PrimaryBoss.PosXZ;
-                var dir = MechanicsMath.NormalizeOrDefault(target.PosXZ - srcPos, new Vector2(0f, 1f));
-                var stackPos = srcPos + dir * MathF.Min(Vector2.Distance(srcPos, target.PosXZ), 25f);
                 sink.SubmitGoal(new GoalHintSpec
                 {
-                    Kind = GoalHintKind.StackOnAlly,
-                    TargetXZ = stackPos,
+                    Kind = GoalHintKind.LineStack,
+                    OriginXZ = srcPos,
+                    TargetXZ = target.PosXZ,
                     RadiusYalms = 2.5f,
+                    LengthYalms = 50f,
+                    MinAlongYalms = 1.5f,
                     TargetEntityId = _targetId,
                     TargetPartyMask = PartyBitMask.All8,
                     Weight = 5f,

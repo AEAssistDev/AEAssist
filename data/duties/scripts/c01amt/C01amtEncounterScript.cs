@@ -76,7 +76,7 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
     // =========================================================================
     // Boss 1: C013PariOfPlenty (0x4A70, Center (-760, -805), Square half 20)
     // =========================================================================
-    private sealed class C013PariOfPlentyModule : EncounterModule
+    private sealed class C013PariOfPlentyModule : EcsEncounterModule
     {
         public static readonly Vector2 ArenaCenter = new(-760f, -805f);
         private static readonly Vector2 NorthSpawn = new(-760f, -824.9f);
@@ -181,7 +181,27 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             RegisterComponents();
         }
 
-        protected override void OnInitializeComponents() => RegisterComponents();
+        public override string DutyKey => Key;
+        public override uint TerritoryId => MapTerritoryId;
+
+        protected override void BuildBlueprint(DutyEcsBuilder b)
+        {
+            b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenter, 20f, 20f));
+            b.SimpleAoe(AidImpassionedSparksPuddle, HazardShape.Circle, 8f, origin: AoeOriginSource.CastLocation);
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidHeatBurst, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidParisCurse, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidSpurningFlames, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidScouringScorn, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidSpurningFlamesPreEnrage, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidScouringScornEnrageCast, severity: 5, hintCode: "enrage");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidScouringScornEnrage, severity: 5, hintCode: "enrage");
+        }
+
+        protected override void OnInitializeComponents()
+        {
+            base.OnInitializeComponents();
+            RegisterComponents();
+        }
 
         private void RegisterComponents()
         {
@@ -193,20 +213,10 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new GleamComponent(this));
             ActivatePersistentComponent(new BurningPillarComponent(this));
             ActivatePersistentComponent(new DoublingAndFableflightComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidImpassionedSparksPuddle, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 4f, 0f, actionId: AidFireOfVictory, iconId: 0u, tetherId: 0u, isTankBuster: true));
             ActivatePersistentComponent(new TetherComponent(this, TetherChain, TetherMechanicKind.Chains, distanceYalms: 35f));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, IconSpread10, 10f, durationSec: 5.2f, clearActionId: AidHotFoot));
             ActivatePersistentComponent(new StackWithIconComponent(this, IconStack, AidKindledFlame2, 6f, durationSec: 5.2f));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidHeatBurst, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidParisCurse, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSpurningFlames, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidScouringScorn, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSpurningFlamesPreEnrage, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidScouringScornEnrageCast, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidScouringScornEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            ]));
         }
 
         private sealed class FireflightAndEmberPyreComponent(EncounterModule module) : EncounterComponent(module)
@@ -263,6 +273,7 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(AidFireflightByEmberlightStack);
                 sink.RegisterOwnedActionId(AidFireflightByPyrelightSpread);
                 sink.RegisterOwnedActionId(AidSunCirclet);
+                sink.RegisterOwnedTetherId(TetherRug);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -1662,6 +1673,7 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(AidCarpetRideTetherRight);
                 sink.RegisterOwnedActionId(AidCarpetRideTetherLeft);
                 sink.RegisterOwnedHeadmarkerId(IconRug);
+                sink.RegisterOwnedTetherId(TetherGeneric);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2006,7 +2018,7 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
     // =========================================================================
     // Boss 2: C011DaryaTheSeaMaid (0x4A99, Center (375, 530), Square half 20)
     // =========================================================================
-    private sealed class C011DaryaTheSeaMaidModule : EncounterModule
+    private sealed class C011DaryaTheSeaMaidModule : EcsEncounterModule
     {
         public static readonly Vector2 ArenaCenter = new(375f, 530f);
 
@@ -2081,7 +2093,24 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             RegisterComponents();
         }
 
-        protected override void OnInitializeComponents() => RegisterComponents();
+        public override string DutyKey => Key;
+        public override uint TerritoryId => MapTerritoryId;
+
+        protected override void BuildBlueprint(DutyEcsBuilder b)
+        {
+            b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenter, 20f, 20f));
+            b.SimpleAoe(AidAquaBall1, HazardShape.Circle, 5f, origin: AoeOriginSource.CastLocation);
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidPiercingPlunge, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidAlluringOrder, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidPiercingPlungeEnrage, severity: 5, hintCode: "enrage");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidPiercingPlungeEnrage1, severity: 5, hintCode: "enrage");
+        }
+
+        protected override void OnInitializeComponents()
+        {
+            base.OnInitializeComponents();
+            RegisterComponents();
+        }
 
         private void RegisterComponents()
         {
@@ -2095,14 +2124,7 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CeaselessCurrentComponent(this));
             ActivatePersistentComponent(new CrossCurrentComponent(this));
             ActivatePersistentComponent(new AquaSpearComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidAquaBall1, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SeaShacklesComponent(this));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidPiercingPlunge, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidAlluringOrder, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidPiercingPlungeEnrage, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidPiercingPlungeEnrage1, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            ]));
         }
 
         private sealed class SurgingCurrentComponent(EncounterModule module) : EncounterComponent(module)
@@ -2786,6 +2808,13 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
 
             public override void Reset() => _count = 0;
 
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedTetherId(TetherFar);
+                sink.RegisterOwnedTetherId(TetherNear);
+                sink.RegisterOwnedTetherId(TetherSafe);
+            }
+
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
             {
                 if (tether.TetherId is not (TetherFar or TetherNear or TetherSafe))
@@ -2860,7 +2889,7 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
     // =========================================================================
     // Boss 3: C012LoneSwordmaster (0x4B1A, Center (170, -815), Square half 20)
     // =========================================================================
-    private sealed class C012LoneSwordmasterModule : EncounterModule
+    private sealed class C012LoneSwordmasterModule : EcsEncounterModule
     {
         public static readonly Vector2 ArenaCenter = new(170f, -815f);
         private const float RockRadius = 1.8f;
@@ -2997,6 +3026,9 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             public void Reset() => Array.Clear(Sides, 0, Sides.Length);
         }
 
+        private const ushort ModIdLavaRect = 10;
+        private const short ModPrioLavaRect = 20;
+
         private readonly MaleficState _malefic = new();
 
         public C012LoneSwordmasterModule()
@@ -3005,7 +3037,49 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             RegisterComponents();
         }
 
-        protected override void OnInitializeComponents() => RegisterComponents();
+        public override string DutyKey => Key;
+        public override uint TerritoryId => MapTerritoryId;
+
+        protected override void BuildBlueprint(DutyEcsBuilder b)
+        {
+            b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenter, 20f, 20f));
+            b.SimpleAoe(AidLashOfLight, HazardShape.Cone, 40f, Deg45, origin: AoeOriginSource.CastLocation);
+            b.SimpleAoe(AidEchoingHush, HazardShape.Circle, 8f, origin: AoeOriginSource.CastLocation);
+            b.SimpleAoe(AidWaitingWounds, HazardShape.Circle, 10f, origin: AoeOriginSource.CastLocation);
+            b.SimpleAoe(AidMawOfTheWolf, HazardShape.Rect, 80f, 40f, origin: AoeOriginSource.CastLocation);
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidSteelsbreathReleaseCast, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidSteelsbreathReleaseLavaCast, severity: 3, hintCode: "raidwide");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidMortalFateCast, severity: 5, hintCode: "enrage");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: AidMortalFate, severity: 5, hintCode: "enrage");
+        }
+
+        internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+        {
+            SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+            TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+            MechWorld.FlushDestroyQueue();
+            ArenaCompositionSystem.Run(MechWorld, Blueprint);
+            CurrentBounds = MechWorld.EffectiveArenaBounds;
+        }
+
+        internal void ClearArenaModifierSynced(ushort modifierId)
+        {
+            ClearArenaModifier(modifierId);
+            var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+            if (idx >= 0)
+            {
+                MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+                MechWorld.FlushDestroyQueue();
+            }
+            ArenaCompositionSystem.Run(MechWorld, Blueprint);
+            CurrentBounds = MechWorld.EffectiveArenaBounds;
+        }
+
+        protected override void OnInitializeComponents()
+        {
+            base.OnInitializeComponents();
+            RegisterComponents();
+        }
 
         private void RegisterComponents()
         {
@@ -3017,20 +3091,10 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new PlummetComponent(this));
             ActivatePersistentComponent(new FromHeavenComponent(this));
             ActivatePersistentComponent(new FangsOfTheUnderworldComponent(this));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidLashOfLight, HazardShape.Cone, 40f, Deg45, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidEchoingHush, HazardShape.Circle, 8f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidWaitingWounds, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, AidMawOfTheWolf, HazardShape.Rect, 80f, 40f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SpreadFromIconComponent(this, IconSpread, 8f, durationSec: 5f, clearActionId: AidResoundingSilenceSpread));
             ActivatePersistentComponent(new VoidzoneComponent(this, 8f, entityDataId: OidResoundingSilencePuddle, dropActionId: AidResoundingSilenceSpread));
             ActivatePersistentComponent(new TetherComponent(this, TetherChains, TetherMechanicKind.Chains, distanceYalms: 30f));
             ActivatePersistentComponent(new VoidzoneComponent(this, 2.5f, entityDataId: OidRockPuddle, dropActionId: 0u));
-            ActivatePersistentComponent(new CombatHintsComponent(this, [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSteelsbreathReleaseCast, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSteelsbreathReleaseLavaCast, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMortalFateCast, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidMortalFate, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-            ]));
         }
 
         private sealed class MaleficComponent(EncounterModule module, MaleficState state) : EncounterComponent(module)
@@ -3147,6 +3211,7 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             {
                 sink.RegisterOwnedActionId(AidUnyieldingWillWall);
                 sink.RegisterOwnedActionId(AidUnyieldingWillGround);
+                sink.RegisterOwnedTetherId(TetherUnyieldingWill);
             }
 
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
@@ -3661,7 +3726,8 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
             {
                 _active = false;
                 _endSec = 0f;
-                Module.SetCurrentBounds(Module.DefaultBounds);
+                if (Module is C012LoneSwordmasterModule ecs)
+                    ecs.ClearArenaModifierSynced(ModIdLavaRect);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -3681,12 +3747,14 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
                 if (state == 0x00010002u)
                 {
                     _active = false;
-                    Module.SetCurrentBounds(LavaBounds);
+                    if (Module is C012LoneSwordmasterModule ecs)
+                        ecs.SetArenaModifierSynced(ModIdLavaRect, ModPrioLavaRect, ArenaModifierOp.ReplaceOuter, in LavaBounds);
                 }
                 else if (state == 0x00040008u)
                 {
                     _active = false;
-                    Module.SetCurrentBounds(Module.DefaultBounds);
+                    if (Module is C012LoneSwordmasterModule ecs)
+                        ecs.ClearArenaModifierSynced(ModIdLavaRect);
                 }
             }
 
@@ -4000,15 +4068,16 @@ public sealed class C01amtEncounterScript : MultiBossEncounterScript
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                if (!_active || !world.HasPrimaryBoss || !world.TryFindActor(_targetId, out var tgt))
+                if (!_active || !world.HasPrimaryBoss || _targetId == world.Player.EntityId || !world.TryFindActor(_targetId, out var tgt) || tgt.IsDead)
                     return;
-                var dir = tgt.PosXZ - world.PrimaryBoss.PosXZ;
-                var mid = world.PrimaryBoss.PosXZ + Vector2.Normalize(dir.LengthSquared() > 0.01f ? dir : Vector2.UnitY) * 8f;
                 sink.SubmitGoal(new GoalHintSpec
                 {
-                    Kind = GoalHintKind.StackOnAlly,
-                    TargetXZ = mid,
+                    Kind = GoalHintKind.LineStack,
+                    OriginXZ = world.PrimaryBoss.PosXZ,
+                    TargetXZ = tgt.PosXZ,
                     RadiusYalms = 5f,
+                    LengthYalms = 40f,
+                    MinAlongYalms = 1.5f,
                     TargetEntityId = _targetId,
                     TargetPartyMask = AllAlivePartyMask(in world),
                     Weight = 1.8f,

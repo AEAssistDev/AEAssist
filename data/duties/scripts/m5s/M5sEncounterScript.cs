@@ -9,13 +9,25 @@ namespace AEAssist4.DutyScripts.M5s;
 /// AAC Cruiserweight M1 (Savage) - Dancing Green (Territory 1257, CFC 1020).
 /// Complete zero-allocation encounter script covering all M05SDancingGreen mechanics.
 /// </summary>
-public sealed class M5sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M5sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m5s";
     public const uint MapTerritoryId = 1257u;
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
     public const float ArenaHalfExtentYalms = 20f;
     private const float DegToRad = MathF.PI / 180f;
+
+    internal const ushort TagDiscoInfernal = 10;
+    internal const ushort TagSpotlightPatternA = 11;
+    internal const ushort TagSpotlightPatternB = 12;
+    internal const ushort TagFunkyFloor = 13;
+    internal const ushort TagFlipASide = 14;
+    internal const ushort TagFlipBSide = 15;
+
+    internal const ushort TellDiscoPhase = 10;
+    internal const ushort TellSpotlightPattern = 11;
+    internal const ushort TellSideMode = 12;
+    internal const ushort TellFunkyFloorParity = 13;
 
     // Object IDs (BMR M05SDancingGreenEnums.cs)
     public const uint OidBoss = 0x47B9u;
@@ -124,8 +136,8 @@ public sealed class M5sEncounterScript : EncounterModule, IEncounterScript
     // Action timeline event IDs
     private const ushort TimelineSpotlightAppear = 0x11DC;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M5sEncounterScript()
         : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms))
@@ -133,36 +145,52 @@ public sealed class M5sEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
+
+        b.SimpleAoe(AidGetDownCone, HazardShape.Cone, 40f, 22.5f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 2.5f);
+        b.SimpleAoe(AidMoonburn1, HazardShape.Rect, 40f, 7.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 10.5f);
+        b.SimpleAoe(AidMoonburn2, HazardShape.Rect, 40f, 7.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 10.5f);
+        b.SimpleAoe(AidDoTheHustle1, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
+        b.SimpleAoe(AidDoTheHustle2, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
+        b.SimpleAoe(AidDoTheHustle3, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
+        b.SimpleAoe(AidDoTheHustle4, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
+
+        // Fact-only declarations consumed by M5sArenaRuleTransformer.
+        b.Action(AidDiscoInfernal, TagDiscoInfernal);
+        b.Action(AidFunkyFloor, TagFunkyFloor);
+        b.Action(AidFlipToASide, TagFlipASide);
+        b.Action(AidFlipToBSide, TagFlipBSide);
+        b.MapEffect(0x03, 0x00020001u, TagSpotlightPatternA);
+        b.MapEffect(0x03, 0x00200010u, TagSpotlightPatternB);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidCelebrateGoodTimes, severity: 3, hintCode: "celebrate_good_times");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDiscoInfernal, severity: 3, hintCode: "disco_infernal");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidLetsPose, severity: 3, hintCode: "lets_pose");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidLetsPoseRemix, severity: 3, hintCode: "lets_pose_remix");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidHiNRGFever, severity: 5, hintCode: "enrage");
+
+        b.Transformer(new M5sArenaRuleTransformer());
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
-        // Standard built-in components (22 persistent components total <= 32)
+        // Standard built-in components
         ActivatePersistentComponent(new BaitAwayComponent(
             this, HazardShape.Cone, 60f, 22.5f * DegToRad,
             actionId: AidDeepCut, iconId: IconDeepCut, tetherId: 0u,
             isTankBuster: true, defaultDurationSec: 5.7f));
-        ActivatePersistentComponent(new SimpleAoeComponent(
-            this, AidGetDownCone, HazardShape.Cone, 40f, 22.5f * DegToRad, 0f,
-            AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 2.5f));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidEighthBeats, 5f));
         ActivatePersistentComponent(new StackWithCastComponent(this, AidQuarterBeats, 4f, isDonutStack: false, donutInnerRadiusYalms: 0f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidMoonburn1, HazardShape.Rect, 40f, 7.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 10.5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidMoonburn2, HazardShape.Rect, 40f, 7.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 10.5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidDoTheHustle1, HazardShape.Cone, 50f, 90f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidDoTheHustle2, HazardShape.Cone, 50f, 90f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidDoTheHustle3, HazardShape.Cone, 50f, 90f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5f));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidDoTheHustle4, HazardShape.Cone, 50f, 90f * DegToRad, 0f, AoeOriginSource.CastLocation, isChargeRect: false, defaultDurationSec: 5f));
-        ActivatePersistentComponent(new CombatHintsComponent(this,
-        [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidCelebrateGoodTimes, StatusId = 0u, Severity = 3, HintCode = "celebrate_good_times" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidDiscoInfernal, StatusId = 0u, Severity = 3, HintCode = "disco_infernal" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidLetsPose, StatusId = 0u, Severity = 3, HintCode = "lets_pose" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidLetsPoseRemix, StatusId = 0u, Severity = 3, HintCode = "lets_pose_remix" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidHiNRGFever, StatusId = 0u, Severity = 5, HintCode = "enrage" },
-        ]));
 
         // Custom zero-allocation components
         var getDownBait = ActivatePersistentComponent(new GetDownBaitComponent(this));
@@ -1657,5 +1685,95 @@ public sealed class M5sEncounterScript : EncounterModule, IEncounterScript
                     HazardCertainty.AllyOwnedDynamic, closest.EntityId, 0x59000000u ^ (uint)i, dangerWeight: 2f));
             }
         }
+    }
+}
+
+/// <summary>
+/// Stateless ECS rule transformer for M5S spotlight pattern, disco phase,
+/// A/B side mode, and funky-floor parity tell tokens (SSEC006 compliant: zero fields).
+/// </summary>
+public sealed class M5sArenaRuleTransformer : IDutyRuleTransformer
+{
+    private const byte GlobalSlot = 255;
+
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var ev = ref events[i];
+            switch (ev.Kind)
+            {
+                case MechEventKind.CastStarted when ev.Id == M5sEncounterScript.AidDiscoInfernal:
+                {
+                    var phaseIdx = world.TellTokens.Find(M5sEncounterScript.TellDiscoPhase, GlobalSlot);
+                    var nextPhase = phaseIdx >= 0 ? (byte)Math.Min(byte.MaxValue, world.TellTokens.ValueByte[phaseIdx] + 1) : (byte)1;
+                    UpsertGlobalTell(world, M5sEncounterScript.TellDiscoPhase, nextPhase, ev.SourceEntityId, ev.TimeSec);
+                    ClearGlobalTell(world, M5sEncounterScript.TellSpotlightPattern);
+                    break;
+                }
+                case MechEventKind.CastStarted when ev.Id == M5sEncounterScript.AidFlipToASide:
+                    UpsertGlobalTell(world, M5sEncounterScript.TellSideMode, 1, ev.SourceEntityId, ev.TimeSec);
+                    break;
+                case MechEventKind.CastStarted when ev.Id == M5sEncounterScript.AidFlipToBSide:
+                    UpsertGlobalTell(world, M5sEncounterScript.TellSideMode, 2, ev.SourceEntityId, ev.TimeSec);
+                    break;
+                case MechEventKind.MapEffect when (ev.Id & 0xFFu) == 0x03u:
+                {
+                    if (ev.AuxParam == 0x00020001u)
+                    {
+                        UpsertGlobalTell(world, M5sEncounterScript.TellSpotlightPattern, 1, ev.SourceEntityId, ev.TimeSec);
+                        UpsertGlobalTell(world, M5sEncounterScript.TellFunkyFloorParity, 1, ev.SourceEntityId, ev.TimeSec);
+                    }
+                    else if (ev.AuxParam == 0x00200010u)
+                    {
+                        UpsertGlobalTell(world, M5sEncounterScript.TellSpotlightPattern, 2, ev.SourceEntityId, ev.TimeSec);
+                        UpsertGlobalTell(world, M5sEncounterScript.TellFunkyFloorParity, 2, ev.SourceEntityId, ev.TimeSec);
+                    }
+                    break;
+                }
+                case MechEventKind.EventCast when ev.Id == M5sEncounterScript.AidFunkyFloor:
+                {
+                    var parityIdx = world.TellTokens.Find(M5sEncounterScript.TellFunkyFloorParity, GlobalSlot);
+                    var nextParity = parityIdx >= 0 && world.TellTokens.ValueByte[parityIdx] == 1 ? (byte)2 : (byte)1;
+                    UpsertGlobalTell(world, M5sEncounterScript.TellFunkyFloorParity, nextParity, ev.SourceEntityId, ev.TimeSec);
+                    break;
+                }
+            }
+        }
+    }
+
+    private static void UpsertGlobalTell(MechWorld world, ushort tagId, byte value, ulong refEntityId, float timeSec)
+    {
+        var existing = world.TellTokens.Find(tagId, GlobalSlot);
+        if (existing >= 0)
+        {
+            world.TellTokens.ValueByte[existing] = value;
+            world.TellTokens.RefEntityId[existing] = refEntityId;
+            world.TellTokens.PosXZ[existing] = M5sEncounterScript.ArenaCenterXZ;
+            world.TellTokens.RecordedAtSec[existing] = timeSec;
+            return;
+        }
+
+        var h = world.Spawn(LifecycleScope.RunPersistent);
+        if (h.IsNull)
+            return;
+        var idx = world.TellTokens.TryAddOrGet(h.Index, world);
+        if (idx < 0)
+            return;
+        world.SetMaskBit(h.Index, MechCompMask.TellToken);
+        world.TellTokens.TagId[idx] = tagId;
+        world.TellTokens.PartySlot[idx] = GlobalSlot;
+        world.TellTokens.ValueByte[idx] = value;
+        world.TellTokens.RefEntityId[idx] = refEntityId;
+        world.TellTokens.PosXZ[idx] = M5sEncounterScript.ArenaCenterXZ;
+        world.TellTokens.FacingRad[idx] = 0f;
+        world.TellTokens.RecordedAtSec[idx] = timeSec;
+    }
+
+    private static void ClearGlobalTell(MechWorld world, ushort tagId)
+    {
+        var existing = world.TellTokens.Find(tagId, GlobalSlot);
+        if (existing >= 0)
+            world.MarkDestroyBySlot(world.TellTokens.DenseToSlot[existing]);
     }
 }

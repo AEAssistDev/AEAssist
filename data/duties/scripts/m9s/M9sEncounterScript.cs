@@ -9,13 +9,39 @@ namespace AEAssist4.DutyScripts.M9s;
 /// Encounter script for M9S Vamp Fatale (CFC 1069, Territory 1321).
 /// Zero-alloc implementation covering all BossModReborn mechanics and IDs.
 /// </summary>
-public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M9sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m9s";
     public const uint MapTerritoryId = 1321u;
 
     private static readonly Vector2 DefaultCenter = new(100f, 100f);
     private const float DegToRad = MathF.PI / 180f;
+
+    private const ushort TagNarrowRectOn = 10;
+    private const ushort TagNarrowRectOff = 11;
+    private const ushort TagCircleOn = 12;
+    private const ushort TagCircleOff = 13;
+    private const ushort TagShrink15 = 14;
+    private const ushort TagShrink10 = 15;
+    private const ushort TagShrink5 = 16;
+
+    internal const ushort ModIdNarrowRect = 10;
+    internal const short ModPrioNarrowRect = 20;
+    internal const ushort ModIdCircle = 20;
+    internal const short ModPrioCircle = 30;
+    internal const ushort ModIdShrink15 = 30;
+    internal const short ModPrioShrink15 = 40;
+    internal const ushort ModIdShrink10 = 40;
+    internal const short ModPrioShrink10 = 50;
+    internal const ushort ModIdShrink5 = 50;
+    internal const short ModPrioShrink5 = 60;
+
+    public static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.Rect(DefaultCenter, 20f, 20f);
+    public static readonly ArenaBoundsSpec NarrowRectArena = ArenaBoundsSpec.Rect(DefaultCenter, 10f, 20f);
+    public static readonly ArenaBoundsSpec CircleArena = ArenaBoundsSpec.Circle(DefaultCenter, 20f);
+    public static readonly ArenaBoundsSpec Shrink15Arena = ArenaBoundsSpec.Rect(new Vector2(100f, 105f), 10f, 15f);
+    public static readonly ArenaBoundsSpec Shrink10Arena = ArenaBoundsSpec.Rect(new Vector2(100f, 110f), 10f, 10f);
+    public static readonly ArenaBoundsSpec Shrink5Arena = ArenaBoundsSpec.Rect(new Vector2(100f, 115f), 10f, 5f);
 
     // Object IDs (OID)
     private const uint OidVampFatale = 0x4ADFu;
@@ -103,31 +129,141 @@ public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
     private const uint TetherChains = 353u;
     private const uint TetherChainsStretched = 354u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M9sEncounterScript()
-        : base(ArenaBoundsSpec.Rect(DefaultCenter, 20f, 20f))
+        : base(DefaultArena)
     {
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(DefaultArena);
+
+        b.SimpleAoe(AidVampStomp, HazardShape.Circle, 10f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidDeadWake, HazardShape.Rect, 10f, 10f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+        b.SimpleAoe(AidPulpingPulse, HazardShape.Circle, 5f, 0f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false);
+
+        b.MapEffect(0x00, 0x00020001u, TagNarrowRectOn);
+        b.MapEffect(0x00, 0x00080004u, TagNarrowRectOff);
+        b.MapEffect(0x10, 0x00020001u, TagCircleOn);
+        b.MapEffect(0x10, 0x00080004u, TagCircleOff);
+        b.MapEffect(0x11, 0x00020001u, TagShrink15);
+        b.MapEffect(0x11, 0x00200010u, TagShrink10);
+        b.MapEffect(0x11, 0x00800040u, TagShrink5);
+
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdCircle);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdShrink15);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .ClearArenaModifier(ModIdShrink5);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOn)
+            .SetArenaModifier(ModIdNarrowRect, ModPrioNarrowRect, ArenaModifierOp.ReplaceOuter, NarrowRectArena);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOff)
+            .ClearArenaModifier(ModIdNarrowRect);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOff)
+            .ClearArenaModifier(ModIdCircle);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOff)
+            .ClearArenaModifier(ModIdShrink15);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOff)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagNarrowRectOff)
+            .ClearArenaModifier(ModIdShrink5);
+
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdNarrowRect);
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdShrink15);
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .ClearArenaModifier(ModIdShrink5);
+        b.On(MechEventKind.MapEffect, TagCircleOn)
+            .SetArenaModifier(ModIdCircle, ModPrioCircle, ArenaModifierOp.ReplaceOuter, CircleArena);
+        b.On(MechEventKind.MapEffect, TagCircleOff)
+            .ClearArenaModifier(ModIdCircle);
+        b.On(MechEventKind.MapEffect, TagCircleOff)
+            .ClearArenaModifier(ModIdNarrowRect);
+        b.On(MechEventKind.MapEffect, TagCircleOff)
+            .ClearArenaModifier(ModIdShrink15);
+        b.On(MechEventKind.MapEffect, TagCircleOff)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagCircleOff)
+            .ClearArenaModifier(ModIdShrink5);
+
+        b.On(MechEventKind.MapEffect, TagShrink15)
+            .ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagShrink15)
+            .ClearArenaModifier(ModIdShrink5);
+        b.On(MechEventKind.MapEffect, TagShrink15)
+            .SetArenaModifier(ModIdShrink15, ModPrioShrink15, ArenaModifierOp.ReplaceOuter, Shrink15Arena);
+        b.On(MechEventKind.MapEffect, TagShrink10)
+            .ClearArenaModifier(ModIdShrink5);
+        b.On(MechEventKind.MapEffect, TagShrink10)
+            .SetArenaModifier(ModIdShrink10, ModPrioShrink10, ArenaModifierOp.ReplaceOuter, Shrink10Arena);
+        b.On(MechEventKind.MapEffect, TagShrink5)
+            .SetArenaModifier(ModIdShrink5, ModPrioShrink5, ArenaModifierOp.ReplaceOuter, Shrink5Arena);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidKillerVoice, severity: 3, hintCode: "killer_voice");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidHardcoreCast, severity: 4, hintCode: "hardcore_tb");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBrutalRainCast, severity: 3, hintCode: "brutal_rain");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidSadisticScreech, severity: 3, hintCode: "sadistic_screech");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearAllArenaModifiersSynced(ushort keepModifierId = 0)
+    {
+        if (keepModifierId != ModIdNarrowRect) ClearArenaModifierSynced(ModIdNarrowRect);
+        if (keepModifierId != ModIdCircle) ClearArenaModifierSynced(ModIdCircle);
+        if (keepModifierId != ModIdShrink15) ClearArenaModifierSynced(ModIdShrink15);
+        if (keepModifierId != ModIdShrink10) ClearArenaModifierSynced(ModIdShrink10);
+        if (keepModifierId != ModIdShrink5) ClearArenaModifierSynced(ModIdShrink5);
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
         var arena = ActivatePersistentComponent(new ArenaChangesComponent(this));
         ActivatePersistentComponent(new HardcoreComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidVampStomp, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new BombpyreRingComponent(this, arena));
         ActivatePersistentComponent(new BlastBeatComponent(this, arena));
         ActivatePersistentComponent(new CurseOfTheBombpyreComponent(this));
         ActivatePersistentComponent(new BrutalRainComponent(this));
         ActivatePersistentComponent(new CoffinfillerComponent(this));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidDeadWake, HazardShape.Rect, 10f, 10f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new HalfMoonComponent(this, arena));
-        ActivatePersistentComponent(new SimpleAoeComponent(this, AidPulpingPulse, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
         ActivatePersistentComponent(new AetherlettingConeComponent(this));
         var aetherPuddles = ActivatePersistentComponent(new AetherlettingPuddleComponent(this, arena));
         ActivatePersistentComponent(new AetherlettingCrossComponent(this, aetherPuddles));
@@ -141,24 +277,22 @@ public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new AddsPriorityComponent(this, [OidDeadlyDoornail], priority: 15, reasonCode: "deadly_doornail"));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [OidFatalFlail], priority: 10, reasonCode: "fatal_flail"));
         ActivatePersistentComponent(new AddsPriorityComponent(this, [OidCoffinmaker], priority: 10, reasonCode: "coffinmaker"));
-        ActivatePersistentComponent(new CombatHintsComponent(this, [
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidKillerVoice, StatusId = 0u, Severity = 3, HintCode = "killer_voice" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidHardcoreCast, StatusId = 0u, Severity = 4, HintCode = "hardcore_tb" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidBrutalRainCast, StatusId = 0u, Severity = 3, HintCode = "brutal_rain" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidSadisticScreech, StatusId = 0u, Severity = 3, HintCode = "sadistic_screech" },
-        ]));
         ActivatePersistentComponent(new DelayedRaidwideComponent(this));
     }
 
     private sealed class ArenaChangesComponent : EncounterComponent
     {
+        private readonly M9sEncounterScript _script;
         private bool _showSideWarning;
         private float _warningStartSec;
 
         public bool Active { get; private set; }
         public Vector2 Center { get; private set; } = DefaultCenter;
 
-        public ArenaChangesComponent(EncounterModule module) : base(module) { }
+        public ArenaChangesComponent(M9sEncounterScript module) : base(module)
+        {
+            _script = module;
+        }
 
         public override void Reset()
         {
@@ -166,7 +300,7 @@ public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
             _warningStartSec = 0f;
             Active = false;
             Center = DefaultCenter;
-            Module.SetCurrentBounds(Module.DefaultBounds);
+            _script.ClearAllArenaModifiersSynced();
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -179,14 +313,15 @@ public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
                         _showSideWarning = false;
                         Active = true;
                         Center = DefaultCenter;
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(Center, 10f, 20f));
+                        _script.ClearAllArenaModifiersSynced(ModIdNarrowRect);
+                        _script.SetArenaModifierSynced(ModIdNarrowRect, ModPrioNarrowRect, ArenaModifierOp.ReplaceOuter, in NarrowRectArena);
                     }
                     else if (mapEffect.State == 0x00080004u)
                     {
                         _showSideWarning = false;
                         Active = false;
                         Center = DefaultCenter;
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(Center, 20f, 20f));
+                        _script.ClearAllArenaModifiersSynced();
                     }
                     break;
 
@@ -206,12 +341,13 @@ public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
                     if (mapEffect.State == 0x00020001u)
                     {
                         Center = DefaultCenter;
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Circle(Center, 20f));
+                        _script.ClearAllArenaModifiersSynced(ModIdCircle);
+                        _script.SetArenaModifierSynced(ModIdCircle, ModPrioCircle, ArenaModifierOp.ReplaceOuter, in CircleArena);
                     }
                     else if (mapEffect.State == 0x00080004u)
                     {
                         Center = DefaultCenter;
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(Center, 20f, 20f));
+                        _script.ClearAllArenaModifiersSynced();
                     }
                     break;
 
@@ -219,17 +355,20 @@ public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
                     if (mapEffect.State == 0x00020001u)
                     {
                         Center = new Vector2(100f, 105f);
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(Center, 10f, 15f));
+                        _script.ClearAllArenaModifiersSynced(ModIdShrink15);
+                        _script.SetArenaModifierSynced(ModIdShrink15, ModPrioShrink15, ArenaModifierOp.ReplaceOuter, in Shrink15Arena);
                     }
                     else if (mapEffect.State == 0x00200010u)
                     {
                         Center = new Vector2(100f, 110f);
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(Center, 10f, 10f));
+                        _script.ClearAllArenaModifiersSynced(ModIdShrink10);
+                        _script.SetArenaModifierSynced(ModIdShrink10, ModPrioShrink10, ArenaModifierOp.ReplaceOuter, in Shrink10Arena);
                     }
                     else if (mapEffect.State == 0x00800040u)
                     {
                         Center = new Vector2(100f, 115f);
-                        Module.SetCurrentBounds(ArenaBoundsSpec.Rect(Center, 10f, 5f));
+                        _script.ClearAllArenaModifiersSynced(ModIdShrink5);
+                        _script.SetArenaModifierSynced(ModIdShrink5, ModPrioShrink5, ArenaModifierOp.ReplaceOuter, in Shrink5Arena);
                     }
                     break;
             }
@@ -2463,6 +2602,8 @@ public sealed class M9sEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidBreakwingBeat1);
             sink.RegisterOwnedActionId(AidBreakdownDrop2);
             sink.RegisterOwnedActionId(AidBreakwingBeat2);
+            sink.RegisterOwnedTetherId(TetherChains);
+            sink.RegisterOwnedTetherId(TetherChainsStretched);
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)

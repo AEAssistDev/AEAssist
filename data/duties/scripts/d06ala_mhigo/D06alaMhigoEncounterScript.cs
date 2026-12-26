@@ -229,6 +229,11 @@ public sealed class D06alaMhigoEncounterScript : MultiBossEncounterScript
                 _count = 0;
             }
 
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedTetherId(TetherMindJack);
+            }
+
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
             {
                 if (tether.TetherId != TetherMindJack || tether.TargetEntityId == 0UL)
@@ -395,7 +400,7 @@ public sealed class D06alaMhigoEncounterScript : MultiBossEncounterScript
                 if (!_shrunk && actor.DataId == OidArenaVoidzone && param1 == 0x0004u && param2 == 0x0008u)
                 {
                     _shrunk = true;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenter, 20f));
+                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(ArenaCenter, 20f));
                 }
             }
 
@@ -694,6 +699,7 @@ public sealed class D06alaMhigoEncounterScript : MultiBossEncounterScript
             public override void RegisterOwnedIds(IMechanicSink sink)
             {
                 sink.RegisterOwnedActionId(AidLightlessSpark);
+                sink.RegisterOwnedTetherId(TetherBaitAway);
             }
 
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)

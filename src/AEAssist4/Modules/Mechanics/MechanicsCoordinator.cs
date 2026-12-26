@@ -94,7 +94,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         CombatObjectiveBuilder? objectiveBuilder = null,
         TacticalPlannerRuntime? plannerRuntime = null,
         TacticalActuationBridge? actuationBridge = null,
-        IMobilityLeaseChannel? mobilityLeaseChannel = null)
+        IMobilityLeaseChannel? mobilityLeaseChannel = null,
+        IMeleePositionalPlanChannel? positionalPlanChannel = null,
+        ITimelinePositionalGuidanceChannel? positionalGuidance = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
@@ -125,7 +127,10 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             actions,
             auras,
             movementArbiter,
-            timelineSnapshot);
+            timelineSnapshot,
+            services,
+            positionalPlanChannel,
+            positionalGuidance);
 
         _ownsPlannerRuntime = plannerRuntime is null;
         _plannerRuntime = plannerRuntime ?? new TacticalPlannerRuntime(
@@ -187,6 +192,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
     /// <summary>最近一帧构造的全职业连续战斗输出价值场。</summary>
     public CombatValueField LastCombatValueField => _objectiveBuilder.LastCombatValueField;
+
+    /// <summary>最近一帧宿主与机制协同产出的近战身位可行性与真北规划反馈。</summary>
+    public MeleePositionalFeedback LastMeleePositionalFeedback => _objectiveBuilder.LastMeleePositionalFeedback;
 
     /// <summary>最近一帧映射的可用离散位移能力缓冲。</summary>
     public MobilityOptionBuffer LastMobilityOptions => _objectiveBuilder.LastMobilityOptions;
@@ -429,8 +437,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         Vector2 playerXZ,
         float nowSec,
         bool selfIsCasting,
-        bool selfHasActiveLeyLines,
-        Vector2 selfLeyLinesCenterXZ,
+        bool selfHasActiveStationAnchor,
+        Vector2 selfStationCenterXZ,
+        float selfStationRadiusYalms,
         out GoalSpec slotGoal,
         out bool slotGoalMandatory,
         out float slotGoalDeadlineSec,
@@ -445,8 +454,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             playerXZ,
             nowSec,
             selfIsCasting,
-            selfHasActiveLeyLines,
-            selfLeyLinesCenterXZ,
+            selfHasActiveStationAnchor,
+            selfStationCenterXZ,
+            selfStationRadiusYalms,
             out slotGoal,
             out slotGoalMandatory,
             out slotGoalDeadlineSec,
@@ -459,8 +469,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         in PartyRosterSnapshot partyRoster,
         Vector2 playerXZ,
         bool selfIsCasting,
-        bool selfHasActiveLeyLines,
-        Vector2 selfLeyLinesCenterXZ,
+        bool selfHasActiveStationAnchor,
+        Vector2 selfStationCenterXZ,
+        float selfStationRadiusYalms,
         Span<SlotMemberState> dest) =>
         CombatObjectiveBuilder.FillSlotMembers(
             in frame,
@@ -468,8 +479,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             _perception.AllyKinematics,
             playerXZ,
             selfIsCasting,
-            selfHasActiveLeyLines,
-            selfLeyLinesCenterXZ,
+            selfHasActiveStationAnchor,
+            selfStationCenterXZ,
+            selfStationRadiusYalms,
             dest);
 
     internal static bool ShouldTakeOverMovement(
@@ -531,20 +543,18 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         in CombatFrame frame,
         out bool hasAntiKb,
         out float antiKbRemainingSec,
-        out bool hasSprint,
-        out bool hasLeyLines) =>
+        out bool hasSprint) =>
         EncounterPerceptionPipeline.ReadPlayerMobilityStatuses(
             in frame,
             out hasAntiKb,
             out antiKbRemainingSec,
-            out hasSprint,
-            out hasLeyLines);
+            out hasSprint);
 
-    internal static bool IsSolverLeavingLeyLines(
+    internal static bool IsSolverLeavingStationAnchor(
         in SolverResult result,
-        Vector2 leyLinesCenterXZ,
+        Vector2 stationCenterXZ,
         float effectiveRadiusYalms) =>
-        TacticalActuationBridge.IsSolverLeavingLeyLines(in result, leyLinesCenterXZ, effectiveRadiusYalms);
+        TacticalActuationBridge.IsSolverLeavingStationAnchor(in result, stationCenterXZ, effectiveRadiusYalms);
 
     internal static bool IsSegmentSafeForTeleport(
         in WalkableDomain domain,
@@ -635,8 +645,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         float configuredExtraYalms,
         bool isTurretMode,
         bool isCasting,
-        bool hasLeyLinesCenter,
-        Vector2 leyLinesCenterXZ,
+        bool hasActiveStationAnchor,
         bool targetInAttackRing) =>
         CombatObjectiveBuilder.ComputeDynamicExtraSafetyClearance(
             in goal,
@@ -647,8 +656,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             configuredExtraYalms,
             isTurretMode,
             isCasting,
-            hasLeyLinesCenter,
-            leyLinesCenterXZ,
+            hasActiveStationAnchor,
             targetInAttackRing);
 
     #endregion

@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Ex70a;
 /// Hand-translated from BossModReborn Dawntrail/Extreme/Ex1Valigarmanda.
 /// Zero-alloc hot paths, full phase dispatch, dynamic bounds management, and complete ID ownership.
 /// </summary>
-public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
+public sealed class Ex70aEncounterScript : EcsEncounterModule
 {
     public const string Key = "ex70a";
     public const uint MapTerritoryId = 1196u;
@@ -40,6 +40,7 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
     public const uint TetherArcaneLightning = 6u;
 
     private const float DegToRad = MathF.PI / 180f;
+    internal const ushort ModIdDynamicArena = 10;
 
     public Ex70aEncounterScript()
         : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfWidthYalms, ArenaHalfLengthYalms, 0f))
@@ -47,11 +48,35 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
-    protected override void OnInitializeComponents() => RegisterComponents();
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfWidthYalms, ArenaHalfLengthYalms, 0f));
+        b.StayMoveStatus(SidFreezingUp, StatusFactPolarity.Freezing);
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -71,7 +96,6 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new RuinfallComponent(this));
         ActivatePersistentComponent(new BeaconsAndCalamitousCryComponent(this));
         ActivatePersistentComponent(new VoidzoneComponent(this, 5f, entityDataId: OidScourgeOfFireVoidzone, dropActionId: 36847u));
-        ActivatePersistentComponent(new StayMoveComponent(this, freezingStatusId: SidFreezingUp));
         ActivatePersistentComponent(new BaitAwayComponent(this, HazardShape.Circle, 6f, 0f, actionId: 36859u, iconId: IconIceTalon, tetherId: 0u, isTankBuster: true, defaultDurationSec: 5.1f));
     }
 
@@ -100,17 +124,19 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
         private const int MaxHints = 8;
         private readonly HintEntry[] _hints = new HintEntry[MaxHints];
         private int _hintCount;
+        private readonly Ex70aEncounterScript _script;
         private readonly ThunderPlatformComponent _thunderPlatform;
         private readonly StanceAndCataclysmComponent _stanceCataclysm;
 
         public ValiPhase CurrentPhase { get; private set; }
 
         public PhaseAndRaidwideComponent(
-            EncounterModule module,
+            Ex70aEncounterScript module,
             ThunderPlatformComponent thunderPlatform,
             StanceAndCataclysmComponent stanceCataclysm)
             : base(module)
         {
+            _script = module;
             _thunderPlatform = thunderPlatform;
             _stanceCataclysm = stanceCataclysm;
         }
@@ -119,7 +145,7 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
         {
             CurrentPhase = ValiPhase.None;
             _hintCount = 0;
-            Module.SetCurrentBounds(Module.DefaultBounds);
+            _script.ClearArenaModifierSynced(ModIdDynamicArena);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -178,7 +204,7 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
                 case 36823u: // DisasterZoneThunder
                 case 36824u: // DisasterZoneThunderAOE
                     _thunderPlatform.ClearRequirements();
-                    Module.SetCurrentBounds(Module.DefaultBounds);
+                    _script.ClearArenaModifierSynced(ModIdDynamicArena);
                     AddHint(cast.ActionId, end, 4, "disaster_zone");
                     break;
                 case 36839u: // Triscourge
@@ -227,7 +253,7 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
                 case 36822u: // DisasterZoneIceAOE
                 case 36824u: // DisasterZoneThunderAOE
                     _thunderPlatform.ClearRequirements();
-                    Module.SetCurrentBounds(Module.DefaultBounds);
+                    _script.ClearArenaModifierSynced(ModIdDynamicArena);
                     RemoveHint(36825u);
                     RemoveHint(36826u);
                     RemoveHint(36821u);
@@ -294,7 +320,7 @@ public sealed class Ex70aEncounterScript : EncounterModule, IEncounterScript
             CurrentPhase = phase;
             _stanceCataclysm.SetActivePhase(phase);
             _thunderPlatform.ClearRequirements();
-            Module.SetCurrentBounds(Module.DefaultBounds);
+            _script.ClearArenaModifierSynced(ModIdDynamicArena);
         }
 
         private void AddHint(uint actionId, float triggerAtSec, byte severity, string code)

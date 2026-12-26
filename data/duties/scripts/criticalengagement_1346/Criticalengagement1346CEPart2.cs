@@ -151,7 +151,7 @@ public sealed partial class Criticalengagement1346EncounterScript
 
         protected override void OnInitializeComponents()
         {
-            SetCurrentBounds(DefaultBounds);
+            SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, DefaultBounds);
             RegisterComponents();
         }
 
@@ -405,6 +405,7 @@ public sealed partial class Criticalengagement1346EncounterScript
             {
                 sink.RegisterOwnedActionId(BadBreathId);
                 sink.RegisterOwnedActionId(PlaincrackerId);
+                sink.RegisterOwnedTetherId(SwapTetherId);
             }
 
             public override void Update(in EncounterWorldView world)
@@ -795,6 +796,7 @@ public sealed partial class Criticalengagement1346EncounterScript
             {
                 sink.RegisterOwnedActionId(TinyFlareId);
                 sink.RegisterOwnedActionId(TinyHolyId);
+                sink.RegisterOwnedTetherId(MergeTetherId);
             }
 
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
@@ -1212,7 +1214,11 @@ public sealed partial class Criticalengagement1346EncounterScript
 
             public override void Reset() => _count = 0;
 
-            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(RipperId);
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(RipperId);
+                sink.RegisterOwnedHeadmarkerId(WindIconId);
+            }
 
             public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
             {
@@ -1277,7 +1283,7 @@ public sealed partial class Criticalengagement1346EncounterScript
 
         protected override void OnInitializeComponents()
         {
-            SetCurrentBounds(DefaultBounds);
+            SetArenaModifier(11, 21, ArenaModifierOp.ReplaceOuter, DefaultBounds);
             RegisterComponents();
         }
 
@@ -1534,6 +1540,8 @@ public sealed partial class Criticalengagement1346EncounterScript
             {
                 sink.RegisterOwnedActionId(ConeStartId);
                 sink.RegisterOwnedActionId(ConeStepId);
+                sink.RegisterOwnedHeadmarkerId(TurnRightIcon);
+                sink.RegisterOwnedHeadmarkerId(TurnLeftIcon);
             }
 
             public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)

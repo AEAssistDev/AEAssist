@@ -321,8 +321,8 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
 
         var boss = BuildBoss(new Vector3(0f, 0f, -10f));
 
-        // 初始无洞完整扫描。
-        for (var i = 0; i < 16; i++)
+        // 初始无洞完整扫描（包含地面与平地空气墙边探测）。
+        for (var i = 0; i < 32; i++)
         {
             rig.Clock.ElapsedMs = 1_000L + (i * 50L);
             var frame = BuildFrame(rig.Clock.ElapsedMs, new Vector3(-8f, 0f, 0f), entities: [boss]);
@@ -336,12 +336,12 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
         // 中部挖穿一条 5y 宽（半宽 2.5y）纵贯全场的裂谷，触发 MapEffect 重采样。
         rig.Collision.AddHoleRect(Vector2.Zero, halfW: 2.5f, halfH: 21f);
         var mapEv = new CombatEvent(CombatEventKind.MapEffect, 0UL, 0x00080004u, rig.Clock.ElapsedMs + 50L, 0, 100UL, AuxiliaryValue: 1u);
-        for (var i = 0; i < 20; i++)
+        for (var i = 0; i < 40; i++)
         {
             rig.Clock.ElapsedMs += 50L;
             var frame = BuildFrame(rig.Clock.ElapsedMs, new Vector3(-8f, 0f, 0f), entities: [boss], events: i == 0 ? [mapEv] : null);
             rig.Sampler.UpdateFrame(in frame, in arena, new Vector3(-8f, 0f, 0f), rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
-            if (i > 2 && rig.Grid.HasCompletedInitialScan && rig.Sampler.LastFrameStats.RaysIssued == 0)
+            if (i > 6 && rig.Grid.HasCompletedInitialScan && rig.Sampler.LastFrameStats.RaysIssued == 0)
                 break;
         }
 
@@ -408,7 +408,7 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
 
         var playerPos = new Vector3(0f, 0f, 0f);
         var maxRaysSeen = 0;
-        for (var i = 0; i < 24; i++)
+        for (var i = 0; i < 32; i++)
         {
             rig.Clock.ElapsedMs = 1_000L + (i * 16L);
             var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos);
@@ -545,5 +545,270 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
         Assert.Equal(ArenaPhysicsValidator.KindScriptWalkableFloorMissing, mismatches[1].GetProperty("d").GetProperty("kind").GetString());
         Assert.True(mismatches[0].GetProperty("d").GetProperty("durationSec").GetDouble() >= 1.5);
         Assert.True(mismatches[1].GetProperty("d").GetProperty("insideBlockedCells").GetInt32() >= 9);
+    }
+
+    [Fact]
+    public void DynamicFloorSampler_FlatGroundAirWall_DetectedAndIsolatesConnectivity()
+    {
+        using var rig = new TestRig();
+        var arena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 8f, halfLengthYalms: 8f);
+        rig.Collision.SetArenaFloor(arena, floorY: 0f);
+        // 平地 (Y=0) 在 X=0 处竖立贯穿全场的空气墙。
+        rig.Collision.AddBarrierSegment(new Vector2(0f, -10f), new Vector2(0f, 10f));
+
+        var playerPos = new Vector3(-4f, 0f, 0f);
+        for (var i = 0; i < 24; i++)
+        {
+            rig.Clock.ElapsedMs = 1_000L + (i * 50L);
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
+            if (rig.Grid.HasCompletedInitialScan)
+                break;
+        }
+
+        Assert.True(rig.Grid.HasCompletedInitialScan);
+        Assert.Equal(FloorReachability.Reachable, rig.Grid.GetReachability(new Vector2(-4f, 0f)));
+        Assert.Equal(FloorReachability.DisconnectedIsland, rig.Grid.GetReachability(new Vector2(4f, 0f)));
+    }
+
+    [Fact]
+    public void DynamicFloorSampler_StairStep_UsesMaxElevationAndDoesNotMarkFalseWall()
+    {
+        var stairCollision = new StairStepCollisionStub();
+        var grid = new DynamicFloorGrid();
+        var sampler = new DynamicFloorSampler(stairCollision, grid, new TestClock());
+        var arena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 6f, halfLengthYalms: 6f);
+
+        var playerPos = new Vector3(-3f, 0f, 0f);
+        for (var i = 0; i < 24; i++)
+        {
+            var ms = 1_000L + (i * 50L);
+            var frame = BuildFrame(ms, playerPos);
+            sampler.UpdateFrame(in frame, in arena, playerPos, ms / 1000f, "test_duty", "p1", false, false);
+            if (grid.HasCompletedInitialScan)
+                break;
+        }
+
+        Assert.True(grid.HasCompletedInitialScan);
+        Assert.Equal(FloorReachability.Reachable, grid.GetReachability(new Vector2(3f, 0f)));
+        Assert.Equal(0, grid.DisconnectedWalkableCellCount);
+    }
+
+    private sealed class StairStepCollisionStub : IMemApiCollision
+    {
+        public bool IsAvailable => true;
+
+        public bool TryRaycast(Vector3 origin, Vector3 direction, float maxDistance, out CollisionRaycastHit hit)
+        {
+            hit = default;
+            return false;
+        }
+
+        public bool TryProbeFloor(
+            Vector2 worldXZ,
+            float referenceY,
+            out CollisionRaycastHit hit,
+            float probeUpYalms = 1.5f,
+            float maxDropYalms = 4.0f,
+            float minNormalY = 0.7f)
+        {
+            var y = worldXZ.X >= 0f ? 1.0f : 0.0f;
+            hit = new CollisionRaycastHit(new Vector3(worldXZ.X, y, worldXZ.Y), Vector3.UnitY, MathF.Max(0f, referenceY + probeUpYalms - y), 1UL);
+            return true;
+        }
+
+        public bool TryProbeHorizontalBarrier(
+            Vector2 fromXZ,
+            Vector2 toXZ,
+            float referenceY,
+            out CollisionRaycastHit hit,
+            float waistHeightYalms = 0.9f)
+        {
+            hit = default;
+            // 仅在 [0, 1.0] 垂直范围存在台阶踢脚板：用较低端 0.0 作为参考时会误判，用较高端 1.0 则不会。
+            var rayY = referenceY + waistHeightYalms;
+            var crosses = (fromXZ.X < 0f && toXZ.X >= 0f) || (fromXZ.X >= 0f && toXZ.X < 0f);
+            if (crosses && rayY <= 1.0f)
+            {
+                hit = new CollisionRaycastHit(new Vector3(0f, rayY, fromXZ.Y), new Vector3(-1f, 0f, 0f), 0.5f, 0UL);
+                return true;
+            }
+            return false;
+        }
+    }
+
+    [Fact]
+    public void DynamicFloorSampler_UnboundedSeedAllFiveMiss_Retries3x3Neighborhood()
+    {
+        using var rig = new TestRig();
+        var grid = rig.Grid;
+        grid.SetAnchorCenteredAt(Vector2.Zero, 0f);
+        var diagCenter = grid.GetCellCenter(25, 25);
+        grid.Reset();
+
+        // 仅在玩家所在格的对角邻格 (25,25) 存在地面，十字 5 格全部 miss。
+        rig.Collision.SetFloorEvaluator((xz, _) =>
+        {
+            var dx = MathF.Abs(xz.X - diagCenter.X);
+            var dz = MathF.Abs(xz.Y - diagCenter.Y);
+            return dx < 0.6f && dz < 0.6f ? (true, 0f, Vector3.UnitY, 1UL) : (false, 0f, Vector3.UnitY, 0UL);
+        });
+
+        var unbounded = ArenaBounds.CreateUnbounded();
+        var playerPos = new Vector3(0.1f, 0f, 0.1f);
+        for (var i = 0; i < 6; i++)
+        {
+            rig.Clock.ElapsedMs = 1_000L + (i * 50L);
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in unbounded, playerPos, rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
+            if (rig.Grid.HasCompletedInitialScan)
+                break;
+        }
+
+        Assert.True(rig.Grid.WalkableCellCount >= 1);
+        Assert.Equal(DynamicFloorCellState.Walkable, rig.Grid.GetCellState(diagCenter));
+    }
+
+    [Fact]
+    public void DynamicFloorSampler_LegacyMapEffect_DecodesSequenceAndParamCorrectly()
+    {
+        using var rig = new TestRig();
+        var logPath = BeginFight(rig.Clock);
+        var session = CombatLog.Current!;
+
+        var arena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 10f, halfLengthYalms: 10f);
+        rig.Collision.SetArenaFloor(arena, floorY: 0f);
+        var playerPos = new Vector3(-5f, 0f, 0f);
+
+        for (var i = 0; i < 24; i++)
+        {
+            rig.Clock.ElapsedMs += 50L;
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
+            if (rig.Grid.HasCompletedInitialScan)
+                break;
+        }
+
+        // sequence = 0x12, param = 0x34 -> actionId = 0x3412。
+        rig.Collision.AddHoleRect(new Vector2(2f, 0f), halfW: 2.0f, halfH: 2.0f);
+        var legacyEv = new CombatEvent(CombatEventKind.LegacyMapEffect, 0UL, 0x00003412u, rig.Clock.ElapsedMs + 50L, 0, 400UL, AuxiliaryValue: 0x0A0Bu);
+        for (var i = 0; i < 24; i++)
+        {
+            rig.Clock.ElapsedMs += 50L;
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos, events: i == 0 ? [legacyEv] : null);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
+        }
+
+        session.EndFight(CombatEndReason.CombatEnded);
+        var records = ReadRecords(logPath);
+        var diffEvents = records.Where(r => r.TryGetProperty("ev", out var ev) && ev.GetString() == "trust.terrain.diff").ToList();
+        Assert.NotEmpty(diffEvents);
+        var me = diffEvents[0].GetProperty("d").GetProperty("mapEffects")[0];
+        Assert.Equal(0x12, me.GetProperty("index").GetInt32());
+        Assert.Equal(0x12, me.GetProperty("s1").GetInt32());
+        Assert.Equal(0x34, me.GetProperty("s2").GetInt32());
+        Assert.Equal(0x0A0Bu, me.GetProperty("state").GetUInt32());
+    }
+
+    [Fact]
+    public void DynamicFloorSampler_DelayedVerify_HandlesClockRollback()
+    {
+        using var rig = new TestRig();
+        var arena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 10f, halfLengthYalms: 10f);
+        rig.Collision.SetArenaFloor(arena, floorY: 0f);
+        var playerPos = new Vector3(-5f, 0f, 0f);
+
+        for (var i = 0; i < 24; i++)
+        {
+            rig.Clock.ElapsedMs = 10_000L + (i * 50L);
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
+            if (rig.Grid.HasCompletedInitialScan)
+                break;
+        }
+
+        // 发送 MapEffect（此时未挖洞），然后把时钟倒流回 1.0s，并挖洞，验证二次校验仍能在 1.3s 触发。
+        var mapEv = new CombatEvent(CombatEventKind.MapEffect, 0UL, 0x00020001u, rig.Clock.ElapsedMs + 50L, 0, 500UL, AuxiliaryValue: 1u);
+        rig.Clock.ElapsedMs += 50L;
+        var f1 = BuildFrame(rig.Clock.ElapsedMs, playerPos, events: [mapEv]);
+        rig.Sampler.UpdateFrame(in f1, in arena, playerPos, 15.0f, "test_duty", "p1", false, false);
+
+        rig.Collision.AddHoleRect(new Vector2(2f, 0f), halfW: 2.0f, halfH: 2.0f);
+        for (var i = 0; i < 20; i++)
+        {
+            var tSec = 1.0f + (i * 0.05f);
+            rig.Clock.ElapsedMs += 50L;
+            var frame = BuildFrame(rig.Clock.ElapsedMs, playerPos);
+            rig.Sampler.UpdateFrame(in frame, in arena, playerPos, tSec, "test_duty", "p1", false, false);
+        }
+
+        Assert.Equal(DynamicFloorCellState.Blocked, rig.Grid.GetCellState(new Vector2(2f, 0f)));
+    }
+
+    [Fact]
+    public void ArenaPhysicsValidator_CachesInsideBlockedCells_AndExemptsDegradedVoidzones()
+    {
+        using var rig = new TestRig();
+        var arena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 15f, halfLengthYalms: 15f);
+        rig.Grid.SetAnchorCenteredAt(Vector2.Zero, 0f);
+        for (var gz = 0; gz < DynamicFloorGrid.GridSide; gz++)
+            for (var gx = 0; gx < DynamicFloorGrid.GridSide; gx++)
+                rig.Grid.SetCellState(gx, gz, DynamicFloorCellState.Walkable, 0f);
+
+        for (var i = -1; i <= 1; i++)
+            for (var j = -1; j <= 1; j++)
+                rig.Grid.SetCellState(new Vector2(i * 1.25f, j * 1.25f), DynamicFloorCellState.Blocked, 0f);
+        rig.Grid.RecomputeConnectivity(new Vector2(8f, 0f), isArenaUnbounded: false);
+        rig.Grid.HasCompletedInitialScan = true;
+
+        // 连续 5 帧拓扑与场地不变时，仅第 1 帧重算 insideBlockedCells。
+        for (var i = 0; i < 5; i++)
+        {
+            rig.Validator.Observe(in arena, rig.Grid, new Vector2(8f, 0f), nowSec: 1.0f + (i * 0.1f), inCombat: true, bossEngaged: true, "test_duty", "p1");
+        }
+        Assert.Equal(1, rig.Validator.InsideBlockedRecomputeCount);
+
+        // 构造覆盖全部 9 个 Blocked 格的地砖超 16 洞降级 Voidzone，验证豁免误报。
+        rig.Validator.Reset();
+        var degradedVz = HazardPrimitive.CreateRect(
+            Vector2.Zero,
+            facingRadians: 0f,
+            lengthYalms: 3.0f,
+            halfWidthYalms: 3.0f,
+            backLengthYalms: 3.0f,
+            startSec: 1.0f,
+            endSec: 4.0f,
+            id: ArenaPhysicsValidator.TileGridVoidzoneIdBase + 1u);
+        ReadOnlySpan<HazardPrimitive> vzSpan = [degradedVz];
+        rig.Validator.Observe(in arena, rig.Grid, new Vector2(0f, 0f), nowSec: 1.0f, inCombat: true, bossEngaged: true, "test_duty", "p1", vzSpan);
+        rig.Validator.Observe(in arena, rig.Grid, new Vector2(0f, 0f), nowSec: 3.0f, inCombat: true, bossEngaged: true, "test_duty", "p1", vzSpan);
+        Assert.Equal(0, rig.Validator.MismatchCount);
+    }
+
+    [Fact]
+    public void DynamicFloorSampler_UnboundedShift_ForcesConnectivityRecompute()
+    {
+        using var rig = new TestRig();
+        var arena = ArenaBounds.CreateRect(Vector2.Zero, halfWidthYalms: 40f, halfLengthYalms: 40f);
+        rig.Collision.SetArenaFloor(arena, floorY: 0f);
+        var unbounded = ArenaBounds.CreateUnbounded();
+
+        var startPos = new Vector3(0f, 0f, 0f);
+        for (var i = 0; i < 6; i++)
+        {
+            rig.Clock.ElapsedMs = 1_000L + (i * 50L);
+            var frame = BuildFrame(rig.Clock.ElapsedMs, startPos);
+            rig.Sampler.UpdateFrame(in frame, in unbounded, startPos, rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
+        }
+        var hashBefore = rig.Grid.TopologyHash;
+
+        // 水平移动超过 UnboundedReanchorDistYalms (12.0y)，验证平移帧强制重算连通性并更新拓扑指纹。
+        var shiftedPos = new Vector3(15f, 0f, 0f);
+        rig.Clock.ElapsedMs += 50L;
+        var shiftFrame = BuildFrame(rig.Clock.ElapsedMs, shiftedPos);
+        rig.Sampler.UpdateFrame(in shiftFrame, in unbounded, shiftedPos, rig.Clock.ElapsedMs / 1000f, "test_duty", "p1", false, false);
+
+        Assert.True(rig.Grid.HasConnectivity);
+        Assert.NotEqual(hashBefore, rig.Grid.TopologyHash);
     }
 }

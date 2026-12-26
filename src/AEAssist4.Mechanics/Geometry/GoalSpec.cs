@@ -18,7 +18,11 @@ public enum GoalKind : byte
     /// <summary>分摊/踩塔圆盘。</summary>
     SoakDisk = 5,
     /// <summary>亲信 NPC 软势场参考目标。</summary>
-    NpcOracleGoal = 6
+    NpcOracleGoal = 6,
+    /// <summary>直线分摊定向走廊（起点 <c>TargetPosition</c>、方向 <c>TargetFacingRadians</c>、沿轴 <c>[MinRangeYalms, CorridorLengthYalms]</c>、半宽 <c>MaxRangeYalms</c>）。</summary>
+    SoakCorridor = 7,
+    /// <summary>远离目标点/禁区中心（要求距 <c>TargetPosition</c> 至少 <c>MinRangeYalms</c>）。</summary>
+    StayOutside = 8
 }
 
 /// <summary>近战期望身位方向。</summary>
@@ -61,10 +65,16 @@ public readonly struct GoalSpec
     public float DeadbandYalms { get; init; }
     /// <summary>是否要求精确站位占格（为 false 时允许大范围宽松锚点）。</summary>
     public bool RequiresExactOccupancy { get; init; }
-    /// <summary>目标求值时玩家是否处于活跃黑魔纹圆盘内。</summary>
-    public bool IsInActiveLeyLines { get; init; }
+    /// <summary>目标求值时玩家是否处于活跃驻留锚点圆盘内。</summary>
+    public bool IsInActiveStationAnchor { get; init; }
     /// <summary>目标绝对截止时刻（秒；0 或非有限值表示无截止死线）。</summary>
     public float DeadlineSec { get; init; }
+    /// <summary>移动分摊入区拉深半径或走廊内半宽（&gt; 0 时启用入区/驻留双阈值迟滞，防止停在边缘抖动）。</summary>
+    public float EntryRadiusYalms { get; init; }
+    /// <summary>直线分摊走廊沿射线最大有效长度（仅 <see cref="GoalKind.SoakCorridor"/> 使用）。</summary>
+    public float CorridorLengthYalms { get; init; }
+    /// <summary>动态分摊锚点实体 ID（0 表示静态目标；非 0 时供运动学速度前瞻使用）。</summary>
+    public ulong TargetEntityId { get; init; }
 
     private readonly byte _requiredIslandIdPlusOne;
 
@@ -162,6 +172,94 @@ public readonly struct GoalSpec
         RequiresExactOccupancy = true
     };
 
+    /// <summary>
+    /// 创建带入区/驻留双阈值迟滞的移动队友分摊圆盘：
+    /// 原地已在 <paramref name="stayRadiusYalms"/> 内时保持不动，需要走入时拉深至 <paramref name="entryRadiusYalms"/> 以内避免贴边追跑。
+    /// </summary>
+    public static GoalSpec CreateStackDisk(
+        Vector2 center,
+        float stayRadiusYalms,
+        float entryRadiusYalms = 0f,
+        float soakWeight = 8.0f,
+        ulong targetEntityId = 0UL)
+    {
+        var stayR = MathF.Max(1.0f, stayRadiusYalms);
+        var defaultEntry = Math.Clamp(stayR * 0.40f, 0.35f, MathF.Max(0.35f, stayR - 0.50f));
+        var entryR = entryRadiusYalms > 0f ? Math.Clamp(entryRadiusYalms, 0.25f, stayR) : defaultEntry;
+        return new GoalSpec
+        {
+            Kind = GoalKind.SoakDisk,
+            TargetPosition = center,
+            MaxRangeYalms = stayR,
+            DeadbandYalms = stayR,
+            EntryRadiusYalms = entryR,
+            TargetEntityId = targetEntityId,
+            DistanceWeight = 1.0f,
+            UptimeWeight = soakWeight,
+            EdgeSoftWeight = 1.5f,
+            SoftMarginYalms = 0.6f,
+            RequiresExactOccupancy = true
+        };
+    }
+
+    /// <summary>创建直线分摊定向走廊规约（沿轴任意安全段均满足，入区时垂直拉向中轴线）。</summary>
+    public static GoalSpec CreateSoakCorridor(
+        Vector2 originXZ,
+        float facingRadians,
+        float minAlongYalms,
+        float maxAlongYalms,
+        float halfWidthYalms,
+        float entryHalfWidthYalms = 0f,
+        float soakWeight = 8.0f,
+        ulong targetEntityId = 0UL)
+    {
+        var halfW = MathF.Max(1.0f, halfWidthYalms);
+        var minA = MathF.Max(0.5f, minAlongYalms);
+        var maxA = MathF.Max(minA + 1.0f, maxAlongYalms);
+        var defaultEntry = Math.Clamp(halfW * 0.40f, 0.35f, MathF.Max(0.35f, halfW - 0.50f));
+        var entryW = entryHalfWidthYalms > 0f ? Math.Clamp(entryHalfWidthYalms, 0.25f, halfW) : defaultEntry;
+        return new GoalSpec
+        {
+            Kind = GoalKind.SoakCorridor,
+            TargetPosition = originXZ,
+            TargetFacingRadians = facingRadians,
+            MinRangeYalms = minA,
+            CorridorLengthYalms = maxA,
+            MaxRangeYalms = halfW,
+            DeadbandYalms = halfW,
+            EntryRadiusYalms = entryW,
+            TargetEntityId = targetEntityId,
+            DistanceWeight = 1.0f,
+            UptimeWeight = soakWeight,
+            EdgeSoftWeight = 1.5f,
+            SoftMarginYalms = 0.6f,
+            RequiresExactOccupancy = true
+        };
+    }
+
+    /// <summary>按直线起点与被点名队友位置创建直线分摊走廊规约（起点与目标重合时自动退化为分摊圆盘）。</summary>
+    public static GoalSpec CreateLineStackCorridor(
+        Vector2 originXZ,
+        Vector2 targetXZ,
+        float halfWidthYalms,
+        float lengthYalms = 0f,
+        float minAlongYalms = 1.5f,
+        float entryHalfWidthYalms = 0f,
+        float soakWeight = 8.0f,
+        ulong targetEntityId = 0UL)
+    {
+        var delta = targetXZ - originXZ;
+        var dist = delta.Length();
+        var halfW = MathF.Max(1.0f, halfWidthYalms);
+        if (dist < 1e-3f)
+            return CreateStackDisk(targetXZ, halfW, entryHalfWidthYalms, soakWeight, targetEntityId);
+
+        var facing = MechanicsMath.FacingFromDirection(delta);
+        var minA = minAlongYalms > 0f ? minAlongYalms : 1.5f;
+        var maxA = lengthYalms > minA ? lengthYalms : MathF.Max(minA + 2.0f, dist + 4.0f);
+        return CreateSoakCorridor(originXZ, facing, minA, maxA, halfW, entryHalfWidthYalms, soakWeight, targetEntityId);
+    }
+
     /// <summary>创建亲信 NPC 软势场参考目标。</summary>
     public static GoalSpec CreateNpcOracleGoal(Vector2 npcReferencePos, float oracleWeight = 0.35f, float deadbandYalms = 2.0f) => new()
     {
@@ -170,16 +268,42 @@ public readonly struct GoalSpec
         SoftMarginYalms = 0.75f, DeadbandYalms = MathF.Max(0.5f, deadbandYalms)
     };
 
-    /// <summary>判断候选位置是否已满足当前目标要求。</summary>
-    public bool IsSatisfiedAt(Vector2 pos) => IsSatisfiedAt(pos, IsInActiveLeyLines);
+    /// <summary>创建远离目标点/禁区中心的排斥目标规约（要求距 <paramref name="center"/> 至少 <paramref name="minDistanceYalms"/>）。</summary>
+    public static GoalSpec CreateStayOutside(
+        Vector2 center,
+        float minDistanceYalms,
+        float weight = 8.0f,
+        ulong targetEntityId = 0UL)
+    {
+        var minR = MathF.Max(0.5f, minDistanceYalms);
+        return new GoalSpec
+        {
+            Kind = GoalKind.StayOutside,
+            TargetPosition = center,
+            MinRangeYalms = minR,
+            MaxRangeYalms = float.PositiveInfinity,
+            DeadbandYalms = 0.25f,
+            TargetEntityId = targetEntityId,
+            DistanceWeight = 1.0f,
+            UptimeWeight = MathF.Max(0.1f, weight),
+            EdgeSoftWeight = 1.5f,
+            SoftMarginYalms = 0.6f,
+            RequiresExactOccupancy = false
+        };
+    }
 
-    /// <summary>判断候选位置是否已满足当前目标要求（支持黑魔纹宽松锚点）。</summary>
-    public bool IsSatisfiedAt(Vector2 pos, bool inActiveLeyLines) => Kind switch
+    /// <summary>判断候选位置是否已满足当前目标要求。</summary>
+    public bool IsSatisfiedAt(Vector2 pos) => IsSatisfiedAt(pos, IsInActiveStationAnchor);
+
+    /// <summary>判断候选位置是否已满足当前目标要求（支持驻留锚点宽松容差）。</summary>
+    public bool IsSatisfiedAt(Vector2 pos, bool inActiveStationAnchor) => Kind switch
     {
         GoalKind.None => true,
         GoalKind.PointAnchor when !RequiresExactOccupancy =>
-            Vector2.Distance(pos, TargetPosition) <= ((inActiveLeyLines || IsInActiveLeyLines) ? 6.0f : 4.0f),
+            Vector2.Distance(pos, TargetPosition) <= ((inActiveStationAnchor || IsInActiveStationAnchor) ? 6.0f : 4.0f),
         GoalKind.PointAnchor or GoalKind.SoakDisk => Vector2.Distance(pos, TargetPosition) <= MathF.Max(DeadbandYalms, MaxRangeYalms) + 0.02f,
+        GoalKind.SoakCorridor => IsInsideCorridor(pos),
+        GoalKind.StayOutside => Vector2.Distance(pos, TargetPosition) >= MathF.Max(0f, MinRangeYalms - 0.02f),
         GoalKind.NpcOracleGoal => UptimeWeight <= 0f || Vector2.Distance(pos, TargetPosition) <= DeadbandYalms,
         GoalKind.MeleeTargetRing or GoalKind.RangedCircle => Vector2.Distance(pos, TargetPosition) is var d && d <= MaxRangeYalms + 0.02f && d >= MathF.Max(0f, MinRangeYalms - 0.02f),
         GoalKind.PositionalSector => Vector2.Distance(pos, TargetPosition) is var d && d <= MaxRangeYalms + 0.02f && d >= MathF.Max(0f, MinRangeYalms - 0.02f) && ComputePositionalPenalty(pos) <= 0.01f,
@@ -189,7 +313,8 @@ public readonly struct GoalSpec
     /// <summary>计算连续目标代价函数。</summary>
     public float EvaluateCost(Vector2 candidate, Vector2 selfPos, float minHazardSdf, float extraPenalty = 0f)
     {
-        var distCost = DistanceWeight * Vector2.Distance(candidate, selfPos);
+        var effDistWeight = Kind == GoalKind.None && DistanceWeight <= 0f ? 1.0f : DistanceWeight;
+        var distCost = effDistWeight * Vector2.Distance(candidate, selfPos);
         var rangePenalty = UptimeWeight * ComputeRangePenalty(candidate);
         var posPenalty = PositionalWeight * ComputePositionalPenalty(candidate);
         var edgePenalty = 0f;
@@ -198,7 +323,65 @@ public readonly struct GoalSpec
             var deficit = SoftMarginYalms - MathF.Max(0f, minHazardSdf);
             edgePenalty = EdgeSoftWeight * deficit * deficit;
         }
-        return distCost + rangePenalty + posPenalty + edgePenalty + extraPenalty;
+        return distCost + rangePenalty + posPenalty + edgePenalty + ComputeInnerPullPenalty(candidate) + extraPenalty;
+    }
+
+    /// <summary>计算移动分摊/直线走廊的入区拉深软代价（仅在已满足外边界但偏离内核心区时生效，用于抵消贴边停步）。</summary>
+    public float ComputeInnerPullPenalty(Vector2 candidate)
+    {
+        if (EntryRadiusYalms <= 0f)
+            return 0f;
+
+        if (Kind == GoalKind.SoakDisk)
+        {
+            var d = Vector2.Distance(candidate, TargetPosition);
+            if (d <= MaxRangeYalms + 0.02f && d > EntryRadiusYalms)
+                return 2.5f * (d - EntryRadiusYalms);
+            return 0f;
+        }
+
+        if (Kind == GoalKind.SoakCorridor)
+        {
+            ProjectOntoCorridor(candidate, out var along, out var lateral, out _, out _);
+            if (along < MinRangeYalms - 0.02f || along > CorridorLengthYalms + 0.02f || MathF.Abs(lateral) > MaxRangeYalms + 0.02f)
+                return 0f;
+
+            var latExcess = MathF.Max(0f, MathF.Abs(lateral) - EntryRadiusYalms);
+            var endBuffer = MathF.Min(0.75f, (CorridorLengthYalms - MinRangeYalms) * 0.25f);
+            var endExcess = MathF.Max(0f, MathF.Max((MinRangeYalms + endBuffer) - along, along - (CorridorLengthYalms - endBuffer)));
+            return (2.5f * latExcess) + (1.5f * endExcess);
+        }
+
+        return 0f;
+    }
+
+    /// <summary>将坐标投影到直线分摊走廊的局部（沿轴、横向）坐标系。</summary>
+    internal void ProjectOntoCorridor(Vector2 pos, out float along, out float lateral, out Vector2 fwd, out Vector2 right)
+    {
+        fwd = HazardPrimitive.DirectionFromFacing(TargetFacingRadians);
+        right = new Vector2(-fwd.Y, fwd.X);
+        var rel = pos - TargetPosition;
+        along = Vector2.Dot(rel, fwd);
+        lateral = Vector2.Dot(rel, right);
+    }
+
+    private bool IsInsideCorridor(Vector2 pos)
+    {
+        ProjectOntoCorridor(pos, out var along, out var lateral, out _, out _);
+        return along >= MinRangeYalms - 0.02f
+            && along <= CorridorLengthYalms + 0.02f
+            && MathF.Abs(lateral) <= MaxRangeYalms + 0.02f;
+    }
+
+    private float ComputeCorridorViolation(Vector2 pos)
+    {
+        ProjectOntoCorridor(pos, out var along, out var lateral, out _, out _);
+        var dAlong = along < MinRangeYalms
+            ? MinRangeYalms - along
+            : (along > CorridorLengthYalms ? along - CorridorLengthYalms : 0f);
+        var dLat = MathF.Max(0f, MathF.Abs(lateral) - MaxRangeYalms);
+        var dOut = MathF.Sqrt((dAlong * dAlong) + (dLat * dLat));
+        return dOut > 0f ? 10f + (dOut * 3f) : 0f;
     }
 
     /// <summary>计算距离/锚点惩罚项。</summary>
@@ -209,34 +392,24 @@ public readonly struct GoalSpec
         var d = Vector2.Distance(candidate, TargetPosition);
         return Kind switch
         {
-            GoalKind.PointAnchor when !RequiresExactOccupancy => MathF.Max(0f, d - MathF.Max(DeadbandYalms, IsInActiveLeyLines ? 6.0f : 4.0f)),
+            GoalKind.PointAnchor when !RequiresExactOccupancy => MathF.Max(0f, d - MathF.Max(DeadbandYalms, IsInActiveStationAnchor ? 6.0f : 4.0f)),
             GoalKind.PointAnchor or GoalKind.NpcOracleGoal => MathF.Max(0f, d - DeadbandYalms),
             GoalKind.SoakDisk => d > MaxRangeYalms ? 10f + ((d - MaxRangeYalms) * 3f) : 0f,
+            GoalKind.SoakCorridor => ComputeCorridorViolation(candidate),
+            GoalKind.StayOutside => d < MinRangeYalms ? 10f + ((MinRangeYalms - d) * 3f) : 0f,
             GoalKind.MeleeTargetRing or GoalKind.PositionalSector => MathF.Max(0f, d - MaxRangeYalms) + (MathF.Max(0f, MinRangeYalms - d) * 0.5f),
             GoalKind.RangedCircle => MathF.Max(0f, d - MaxRangeYalms),
             _ => 0f
         };
     }
 
-    /// <summary>计算近战身位偏离惩罚项。</summary>
+    /// <summary>计算近战身位偏离惩罚项（含 8° 安全内缩，避免停在 45°/135° 交界线上）。</summary>
     public float ComputePositionalPenalty(Vector2 candidate)
     {
         if (Kind != GoalKind.PositionalSector || DesiredPositional == PositionalSide.Any)
             return 0f;
-        var delta = candidate - TargetPosition;
-        var len = delta.Length();
-        if (len < 1e-4f)
-            return 0.5f;
-        var cosAngle = Math.Clamp(Vector2.Dot(HazardPrimitive.DirectionFromFacing(TargetFacingRadians), delta / len), -1f, 1f);
-        var angle = MathF.Acos(cosAngle);
-        const float q = MathF.PI * 0.25f;
-        const float tq = MathF.PI * 0.75f;
-        return DesiredPositional switch
-        {
-            PositionalSide.Rear => MathF.Max(0f, tq - angle),
-            PositionalSide.Flank => angle < q ? q - angle : (angle > tq ? angle - tq : 0f),
-            _ => 0f
-        };
+        return CombatValueField.ComputeAngleErrorForSide(
+            candidate, TargetPosition, TargetFacingRadians, DesiredPositional, CombatValueField.PositionalAngularInsetRad);
     }
 
     /// <summary>向候选缓冲发射目标理想点。</summary>
@@ -254,8 +427,49 @@ public readonly struct GoalSpec
                 if (count < dest.Length) dest[count++] = TargetPosition;
                 var delta = selfPos - TargetPosition;
                 var len = delta.Length();
-                if (len > MaxRangeYalms && MaxRangeYalms > 0.1f && count < dest.Length)
+                if (EntryRadiusYalms > 0f)
+                {
+                    if (len > EntryRadiusYalms && count < dest.Length)
+                        dest[count++] = TargetPosition + ((delta / len) * EntryRadiusYalms);
+                    if (len > MaxRangeYalms * 0.75f && MaxRangeYalms > 0.1f && count < dest.Length)
+                        dest[count++] = TargetPosition + ((delta / len) * (MaxRangeYalms * 0.75f));
+                }
+                else if (len > MaxRangeYalms && MaxRangeYalms > 0.1f && count < dest.Length)
+                {
                     dest[count++] = TargetPosition + ((delta / len) * (MaxRangeYalms * 0.9f));
+                }
+                break;
+            }
+            case GoalKind.SoakCorridor:
+            {
+                ProjectOntoCorridor(selfPos, out var along, out var lateral, out var fwd, out var right);
+                var endBuffer = MathF.Min(0.75f, (CorridorLengthYalms - MinRangeYalms) * 0.25f);
+                var alongClamped = Math.Clamp(along, MinRangeYalms + endBuffer, CorridorLengthYalms - endBuffer);
+                if (count < dest.Length)
+                    dest[count++] = TargetPosition + (fwd * alongClamped);
+                if (EntryRadiusYalms > 0f && MathF.Abs(lateral) > EntryRadiusYalms && count < dest.Length)
+                {
+                    var side = lateral >= 0f ? 1f : -1f;
+                    dest[count++] = TargetPosition + (fwd * alongClamped) + (right * (side * EntryRadiusYalms));
+                }
+                var midAlong = Math.Clamp((MinRangeYalms + MathF.Min(CorridorLengthYalms, 14f)) * 0.5f, MinRangeYalms + endBuffer, CorridorLengthYalms - endBuffer);
+                if (MathF.Abs(midAlong - alongClamped) > 0.5f && count < dest.Length)
+                    dest[count++] = TargetPosition + (fwd * midAlong);
+                break;
+            }
+            case GoalKind.StayOutside:
+            {
+                var rOut = MinRangeYalms + 0.5f;
+                var delta = selfPos - TargetPosition;
+                var len = delta.Length();
+                if (len > 1e-4f && count < dest.Length)
+                    dest[count++] = TargetPosition + ((delta / len) * rOut);
+                for (var k = 0; k < 8 && count < dest.Length; k++)
+                {
+                    var ang = k * (MathF.PI * 0.25f);
+                    var (sin, cos) = MathF.SinCos(ang);
+                    dest[count++] = TargetPosition + new Vector2(sin * rOut, cos * rOut);
+                }
                 break;
             }
             case GoalKind.MeleeTargetRing:
@@ -271,20 +485,26 @@ public readonly struct GoalSpec
             case GoalKind.PositionalSector:
             {
                 var idealR = MathF.Max(MinRangeYalms, MaxRangeYalms - 0.3f);
-                var fwd = HazardPrimitive.DirectionFromFacing(TargetFacingRadians);
-                var right = new Vector2(fwd.Y, -fwd.X);
-                if (DesiredPositional == PositionalSide.Rear && count < dest.Length)
-                    dest[count++] = TargetPosition - (fwd * idealR);
+                const float rearCorner = CombatValueField.PositionalCornerAngleRad + CombatValueField.PositionalAngularInsetRad + CombatValueField.PositionalCornerTargetExtraRad;
+                const float flankCorner = CombatValueField.PositionalCornerAngleRad - CombatValueField.PositionalAngularInsetRad - CombatValueField.PositionalCornerTargetExtraRad;
+                if (DesiredPositional == PositionalSide.Rear)
+                {
+                    if (count < dest.Length) dest[count++] = TargetPosition + (MechanicsMath.DirectionFromFacing(TargetFacingRadians + rearCorner) * idealR);
+                    if (count < dest.Length) dest[count++] = TargetPosition + (MechanicsMath.DirectionFromFacing(TargetFacingRadians - rearCorner) * idealR);
+                    if (count < dest.Length) dest[count++] = TargetPosition + (MechanicsMath.DirectionFromFacing(TargetFacingRadians + MathF.PI) * idealR);
+                }
                 else if (DesiredPositional == PositionalSide.Flank)
                 {
-                    if (count < dest.Length) dest[count++] = TargetPosition + (right * idealR);
-                    if (count < dest.Length) dest[count++] = TargetPosition - (right * idealR);
+                    if (count < dest.Length) dest[count++] = TargetPosition + (MechanicsMath.DirectionFromFacing(TargetFacingRadians + flankCorner) * idealR);
+                    if (count < dest.Length) dest[count++] = TargetPosition + (MechanicsMath.DirectionFromFacing(TargetFacingRadians - flankCorner) * idealR);
+                    if (count < dest.Length) dest[count++] = TargetPosition + (MechanicsMath.DirectionFromFacing(TargetFacingRadians + (MathF.PI * 0.5f)) * idealR);
+                    if (count < dest.Length) dest[count++] = TargetPosition + (MechanicsMath.DirectionFromFacing(TargetFacingRadians - (MathF.PI * 0.5f)) * idealR);
                 }
                 else if (count < dest.Length)
                 {
                     var delta = selfPos - TargetPosition;
                     var len = delta.Length();
-                    dest[count++] = TargetPosition + ((len > 1e-5f ? delta / len : -fwd) * idealR);
+                    dest[count++] = TargetPosition + ((len > 1e-5f ? delta / len : -HazardPrimitive.DirectionFromFacing(TargetFacingRadians)) * idealR);
                 }
                 break;
             }
@@ -301,7 +521,34 @@ public readonly struct GoalSpec
         if (distSelf > 1e-4f && DistanceWeight > 0f)
             grad += (diffSelf / distSelf) * DistanceWeight;
 
-        if (Kind != GoalKind.None && UptimeWeight > 0f)
+        if (Kind == GoalKind.SoakCorridor)
+        {
+            ProjectOntoCorridor(p, out var along, out var lateral, out var fwd, out var right);
+            var outGrad = Vector2.Zero;
+            if (along < MinRangeYalms)
+                outGrad -= fwd * (MinRangeYalms - along);
+            else if (along > CorridorLengthYalms)
+                outGrad += fwd * (along - CorridorLengthYalms);
+            if (MathF.Abs(lateral) > MaxRangeYalms)
+                outGrad += right * ((lateral >= 0f ? 1f : -1f) * (MathF.Abs(lateral) - MaxRangeYalms));
+
+            var outLen = outGrad.Length();
+            if (outLen > 1e-4f && UptimeWeight > 0f)
+                grad += (outGrad / outLen) * (UptimeWeight * 3f);
+            else if (EntryRadiusYalms > 0f && MathF.Abs(lateral) > EntryRadiusYalms)
+                grad += right * ((lateral >= 0f ? 1f : -1f) * 2.5f);
+        }
+        else if (Kind == GoalKind.StayOutside && UptimeWeight > 0f)
+        {
+            var diffTarget = p - TargetPosition;
+            var distTarget = diffTarget.Length();
+            if (distTarget < MinRangeYalms)
+            {
+                var unit = distTarget > 1e-4f ? diffTarget / distTarget : Vector2.UnitX;
+                grad -= unit * (UptimeWeight * 3f);
+            }
+        }
+        else if (Kind != GoalKind.None && UptimeWeight > 0f)
         {
             var diffTarget = p - TargetPosition;
             var distTarget = diffTarget.Length();
@@ -309,12 +556,14 @@ public readonly struct GoalSpec
             {
                 var unit = diffTarget / distTarget;
                 var anchorDeadband = Kind == GoalKind.PointAnchor && !RequiresExactOccupancy
-                    ? MathF.Max(DeadbandYalms, IsInActiveLeyLines ? 6.0f : 4.0f)
+                    ? MathF.Max(DeadbandYalms, IsInActiveStationAnchor ? 6.0f : 4.0f)
                     : DeadbandYalms;
                 if (Kind is GoalKind.PointAnchor or GoalKind.NpcOracleGoal && distTarget > anchorDeadband)
                     grad += unit * UptimeWeight;
                 else if (Kind == GoalKind.SoakDisk && distTarget > MaxRangeYalms)
                     grad += unit * (UptimeWeight * 3f);
+                else if (Kind == GoalKind.SoakDisk && EntryRadiusYalms > 0f && distTarget > EntryRadiusYalms)
+                    grad += unit * 2.5f;
                 else if (distTarget > MaxRangeYalms)
                     grad += unit * UptimeWeight;
                 else if (Kind is GoalKind.MeleeTargetRing or GoalKind.PositionalSector && distTarget < MinRangeYalms)

@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Tea;
 /// Preserves TeaLimitCutComponent and TeaFateCalibrationComponent while completing
 /// full-phase mechanics from BMR with zero hot-path allocations.
 /// </summary>
-public sealed class TeaEncounterScript : EncounterModule, IEncounterScript
+public sealed class TeaEncounterScript : EcsEncounterModule
 {
     public const string Key = "tea";
     public const uint MapTerritoryId = 887u;
@@ -213,8 +213,8 @@ public sealed class TeaEncounterScript : EncounterModule, IEncounterScript
     public const uint IconCompressedLightning = 69u;
     public const uint IconOpticalSightSpread = 139u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public TeaEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
@@ -222,9 +222,43 @@ public sealed class TeaEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+        b.Oid(OidBossP1, 1, isBoss: true);
+        b.Oid(OidBruteJustice, 2, isBoss: true);
+        b.Oid(OidCruiseChaser, 3, isBoss: true);
+        b.Oid(OidAlexanderPrime, 4, isBoss: true);
+        b.Oid(OidPerfectAlexander, 5, isBoss: true);
+
+        b.Action(AidCascade, 10);
+        b.Action(AidJKick, 11);
+        b.Action(AidLimitCut, 12);
+        b.Action(AidTemporalStasis, 13);
+        b.Action(AidInceptionFormation, 14);
+        b.Action(AidWormholeFormation, 15);
+        b.Action(AidDivineJudgmentRaidwide, 16);
+        b.Action(AidFinalWord, 17);
+        b.Action(AidFateCalibrationAlpha, 18);
+        b.Action(AidFateCalibrationBeta, 19);
+        b.Action(AidTemporalPrison, 20);
+
+        b.Icon(IconLimitCutBase, 30);
+        b.Icon(IconEnumeration, 31);
+        b.Icon(IconCompressedWater, 32);
+        b.Icon(IconCompressedLightning, 33);
+
+        b.Transformer(new TeaArenaRuleTransformer());
+    }
+
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -452,6 +486,7 @@ public sealed class TeaEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidSplash);
             sink.RegisterOwnedActionId(AidDrainageP1);
             sink.RegisterOwnedActionId(AidExhaust);
+            sink.RegisterOwnedTetherId(TetherDrainage);
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -1299,6 +1334,8 @@ public sealed class TeaEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidFlarethrowerP3);
             sink.RegisterOwnedActionId(AidChasteningHeat);
             sink.RegisterOwnedActionId(AidDivineSpear);
+            sink.RegisterOwnedTetherId(TetherHouseArrest);
+            sink.RegisterOwnedTetherId(TetherRestrainingOrder);
         }
 
         public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -2132,6 +2169,7 @@ public sealed class TeaEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidAlmightyJudgmentAoe);
             sink.RegisterOwnedActionId(AidTemporalInterference);
             sink.RegisterOwnedActionId(AidTemporalPrison);
+            sink.RegisterOwnedTetherId(TetherFateProjection);
         }
 
         private static string CloneKey(int slot) => slot switch
@@ -2370,5 +2408,18 @@ public sealed class TeaEncounterScript : EncounterModule, IEncounterScript
                 });
             }
         }
+    }
+}
+
+/// <summary>Stateless ECS rule transformer enforcing TEA arena boundary invariants.</summary>
+public sealed class TeaArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        if (blueprint.BaseArena.Shape == ArenaShape.Unbounded)
+            return;
+
+        if (world.EffectiveArenaBounds.Shape == ArenaShape.Unbounded)
+            ArenaCompositionSystem.Run(world, blueprint);
     }
 }

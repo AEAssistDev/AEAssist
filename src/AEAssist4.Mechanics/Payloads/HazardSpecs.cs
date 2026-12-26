@@ -119,6 +119,11 @@ public readonly struct HazardSpec
     /// <summary>危险原语的遍历状态免疫/易伤与岛屿作用域条件。</summary>
     public HazardStateCondition StateCondition { get; init; }
 
+    /// <summary>
+    /// 是否抑制 P0 抢占边沿哈希中的 0.5y 连续坐标/速度抖动（仅限移动队友携带型分散/点名圈，禁止用于敌方读条与定向 AoE）。
+    /// </summary>
+    public bool SuppressSpatialPreemptionJitter { get; init; }
+
     /// <summary>创建圆形危险规约。</summary>
     public static HazardSpec Circle(
         Vector2 originXZ,
@@ -357,7 +362,11 @@ public readonly struct HazardSpec
                 OriginXZ, Param1, StartSec, EndSec, Certainty, OwnerEntityId, Id, DangerWeight,
                 IsMovingOrRotating, LinearVelocity, MotionRefSec)
         };
-        return StateCondition.HasAnyCondition ? prim with { StateCondition = StateCondition } : prim;
+        if (StateCondition.HasAnyCondition)
+            prim = prim with { StateCondition = StateCondition };
+        if (SuppressSpatialPreemptionJitter)
+            prim = prim with { SuppressSpatialPreemptionJitter = true };
+        return prim;
     }
 
     private HazardPrimitive ToPolygonPrimitive()
@@ -678,7 +687,9 @@ public enum GoalHintKind : byte
     /// <summary>跟随亲信 NPC 参考点。</summary>
     FollowNpc = 3,
     /// <summary>远离某中心或禁区圆。</summary>
-    StayOutside = 4
+    StayOutside = 4,
+    /// <summary>直线分摊走廊（自起点经被点名队友延伸的定向矩形分摊区）。</summary>
+    LineStack = 5
 }
 
 /// <summary>机制层输出的走位目标规约（纯值类型）。</summary>
@@ -690,7 +701,16 @@ public readonly struct GoalHintSpec
     /// <summary>目标 XZ 坐标。</summary>
     public Vector2 TargetXZ { get; init; }
 
-    /// <summary>作用半径（踩塔半径 / 分摊半径 / 远离最小距离）。</summary>
+    /// <summary>直线分摊走廊起点 XZ 坐标（如首领位置；仅 <see cref="GoalHintKind.LineStack"/> 使用）。</summary>
+    public Vector2 OriginXZ { get; init; }
+
+    /// <summary>直线分摊沿射线最大长度（雅尔姆；&lt;= 0 时按起点至目标距离自动推导）。</summary>
+    public float LengthYalms { get; init; }
+
+    /// <summary>直线分摊沿射线最小距离（雅尔姆，避开站入首领中心；&lt;= 0 时默认 1.5y）。</summary>
+    public float MinAlongYalms { get; init; }
+
+    /// <summary>作用半径（踩塔半径 / 分摊半径 / 直线分摊半宽 / 远离最小距离）。</summary>
     public float RadiusYalms { get; init; }
 
     /// <summary>关联实体 ID（如分摊队友或亲信 NPC）。</summary>

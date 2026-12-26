@@ -634,6 +634,14 @@ public readonly struct WalkableDomain : IWalkableDomain
         (CorridorPatch is null || CorridorPatch.ContainsWalkable(point, nowSec, extraMargin)) &&
         (FloorGrid is not { HasData: true } || FloorGrid.ContainsPhysicalFloor(point, Arena.IsUnbounded, extraMargin));
 
+    /// <summary>严格校验地面滑步/冲刺落点（同时满足已证实物理地面与步行连通，无界模式下绝不盲冲入 Unknown 虚空）。</summary>
+    public bool ContainsConfirmedSlideLanding(Vector2 point, float nowSec, float extraMargin = 0f) =>
+        (Arena.IsUnbounded || Arena.ContainsPlayer(point, extraMargin)) &&
+        (CorridorPatch is null || CorridorPatch.ContainsWalkable(point, nowSec, extraMargin)) &&
+        (FloorGrid is not { HasData: true }
+            || (FloorGrid.ContainsConfirmedPhysicalFloor(point, Arena.IsUnbounded, extraMargin)
+                && FloorGrid.ContainsReachableWalkable(point, Arena.IsUnbounded, extraMargin)));
+
     /// <summary>乐观判断粗格是否与可行走域相交。</summary>
     public bool CellIntersectsWalkable(Vector2 cellCenter, float cellRadius, float nowSec)
     {

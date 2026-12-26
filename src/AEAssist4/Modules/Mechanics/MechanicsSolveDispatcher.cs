@@ -255,6 +255,12 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             && combatValue.HasCombatTarget
             && !combatValue.IsWithinAttackRange(player.Position)
             && !mobilityOptions.IsEmpty;
+        var needsCalmPositional = combatValue.IsActive
+            && combatValue.IsMelee
+            && combatValue.HasCombatTarget
+            && !combatValue.TargetIsOmnidirectional
+            && ((combatValue.ComputeEffectivePositionalWeight() > 0.5f && !combatValue.IsWithinPositionalSector(player.Position))
+                || (combatValue.ComputeEffectiveSecondaryPositionalWeight() > 0.5f && !combatValue.IsWithinSecondaryPositionalSector(player.Position)));
         var isSafeIdle = hazards.IsEmpty
             && futureHazards.IsEmpty
             && nextStageSlotAnchors.IsEmpty
@@ -262,7 +268,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             && !goal.HasIslandOrStateRequirement
             && hardConstraints.IsEmpty
             && !needsReEngageMobility
-            && !(combatValue.IsActive && combatValue.HasSoftPrePosition && !combatValue.IsWithinSoftPrePosition(player.Position))
+            && !needsCalmPositional
+            && !(combatValue.IsActive && combatValue.ValueZones.TryGetSoftDriftZone(out var sd) && !sd.Contains(player.Position))
             && affordances.IsEmpty
             && platformIslands.Length <= 1
             && activeBranchMask == 0
@@ -847,9 +854,26 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         else
             slot.CorridorPatch.Reset();
         if (hasFloorGrid)
-            slot.FloorGrid.CopyFrom(domain.FloorGrid!);
+        {
+            var srcFloor = domain.FloorGrid!;
+            var srcVer = (ulong)srcFloor.TopologyVersion;
+            var srcHash = srcFloor.TopologyHash;
+            var epochChanged = slot.Epoch != (_asyncHost?.CurrentEpoch ?? slot.Epoch);
+            if (epochChanged
+                || slot.CachedFloorTopologyVersion != srcVer
+                || slot.CachedFloorTopologyHash != srcHash)
+            {
+                slot.FloorGrid.CopyFrom(srcFloor);
+                slot.CachedFloorTopologyVersion = srcVer;
+                slot.CachedFloorTopologyHash = srcHash;
+            }
+        }
         else
+        {
             slot.FloorGrid.Reset();
+            slot.CachedFloorTopologyVersion = ulong.MaxValue;
+            slot.CachedFloorTopologyHash = 0UL;
+        }
 
         slot.Goal = goal;
         slot.HardConstraints = hardConstraints;
@@ -869,8 +893,7 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         slot.HasObservedAntiKnockbackImmunity = player.HasObservedAntiKnockbackImmunity;
         slot.AntiKnockbackImmunityRemainingSec = player.AntiKnockbackImmunityRemainingSec;
         slot.EffectiveGcdSec = player.EffectiveGcdSec > 0.1f ? player.EffectiveGcdSec : 2.5f;
-        slot.HasActiveLeyLines = player.HasActiveLeyLines;
-        slot.ActiveLeyLinesCenterXZ = player.ActiveLeyLinesCenterXZ;
+        slot.ValueZones = player.ValueZones;
         slot.CurrentCastTotalSec = player.CurrentCastTotalSec;
         slot.NextCastDurationSec = player.NextCastDurationSec;
         slot.StopFlushMarginSec = player.StopFlushMarginSec;
@@ -1187,12 +1210,12 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         Urgency01 = plan.Urgency01,
         RequiredMoveDistanceYalms = plan.RequiredMoveDistanceYalms,
         PreferredSlidecastDir = plan.PreferredSlidecastDir,
-        StayedInLeyLines = plan.StayedInLeyLines,
+        StayedInStationAnchor = plan.StayedInStationAnchor,
         HasStochasticPrior = plan.HasStochasticPrior,
         StochasticMoveProb = plan.StochasticMoveProb,
         StochasticMoveDistanceP95Yalms = plan.StochasticMoveDistanceP95Yalms,
         StochasticMoveDemandCvarGcds = plan.StochasticMoveDemandCvarGcds,
-        StochasticLeyLinesDwellProb = plan.StochasticLeyLinesDwellProb,
+        StochasticStationDwellProb = plan.StochasticStationDwellProb,
         ExpectedInstantDemandMeanGcds = plan.ExpectedInstantDemandMeanGcds,
         TargetPoint = plan.TargetPointXZ,
         NextWaypoint = plan.NextWaypointXZ,
@@ -1230,24 +1253,55 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             ? plan.Segments[stage0Count - 1].EndXZ
             : plan.TargetPointXZ;
         var elapsedSec = MathF.Max(0f, nowSec - plan.SolvedAtSec);
+        var hasFinitePlanDeadline = float.IsFinite(plan.EarliestThreatSec)
+            || float.IsFinite(plan.SlackToDeadlineSec)
+            || plan.Regime == CasterMovementRegime.EmergencyBreak;
         var timeUntilMandatory = guard.ForceCancelCast
             ? 0f
             : (float.IsFinite(plan.TimeUntilMandatoryMoveSec)
                 ? MathF.Max(0f, plan.TimeUntilMandatoryMoveSec - elapsedSec)
-                : (guard.NeedsMove ? 0f : float.PositiveInfinity));
+                : (guard.NeedsMove && hasFinitePlanDeadline ? 0f : float.PositiveInfinity));
         var slackSec = float.IsFinite(plan.SlackToDeadlineSec)
             ? plan.SlackToDeadlineSec - elapsedSec
             : float.PositiveInfinity;
-        var regime = guard.ForceCancelCast ? CasterMovementRegime.EmergencyBreak : plan.Regime;
-        var emergencyAllowed = guard.ForceCancelCast || regime == CasterMovementRegime.EmergencyBreak;
+        var liveForceCancelCast = false;
+        if (guard.NeedsMove && player.IsCasting && !player.SlidecastWindowActive)
+        {
+            const float SlidecastWindowSec = 0.45f;
+            var castWaitSec = MathF.Max(0f, player.RemainingCastSec - SlidecastWindowSec);
+            if (plan.Tier == SolveTier.Unavoidable)
+            {
+                liveForceCancelCast = true;
+            }
+            else if (float.IsFinite(slackSec) && slackSec < castWaitSec)
+            {
+                liveForceCancelCast = true;
+            }
+            else if (float.IsFinite(plan.EarliestThreatSec))
+            {
+                var speed = player.MoveSpeedYalmsPerSec > 0.1f ? player.MoveSpeedYalmsPerSec : 6.0f;
+                var liveTravelSec = Vector2.Distance(player.Position, target) / speed;
+                if ((plan.EarliestThreatSec - nowSec) < castWaitSec + liveTravelSec)
+                    liveForceCancelCast = true;
+            }
+        }
+        var forceCancelCast = guard.ForceCancelCast || liveForceCancelCast;
+        var regime = forceCancelCast ? CasterMovementRegime.EmergencyBreak : plan.Regime;
+        var emergencyAllowed = forceCancelCast || regime == CasterMovementRegime.EmergencyBreak || plan.Tier == SolveTier.Unavoidable;
         var castBlocksMove = player.IsCasting && !player.SlidecastWindowActive && !emergencyAllowed;
         // M-01: TrackingCommittedPlan 下以 guard.NeedsMove 为当帧唯一移动权威，禁止 || plan.NeedsMove 覆写，
         // 并在停止/等待帧将 NextWaypoint 保持在玩家当前位置，绝不回退 plan.Segments[0].EndXZ。
         var needsMove = guard.NeedsMove && !castBlocksMove;
-        var movePermittedNow = (guard.NeedsMove || guard.ForceCancelCast) && !castBlocksMove;
+        var movePermittedNow = (guard.NeedsMove || forceCancelCast) && !castBlocksMove;
         var nextWp = needsMove ? guard.TargetPointXZ : player.Position;
         if (!planNeedsMove)
             target = player.Position;
+        var liveRemainingDist = Vector2.Distance(player.Position, target);
+        var requiredMoveDist = !planNeedsMove
+            ? 0f
+            : (!guard.NeedsMove || stage0Count <= 1
+                ? liveRemainingDist
+                : MathF.Max(liveRemainingDist, plan.RequiredMoveDistanceYalms));
 
         var urgencyTier = plan.UrgencyTier;
         var urgency01 = plan.Urgency01;
@@ -1260,11 +1314,13 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         {
             urgencyTier = GuideUrgencyTier.PreviewHold;
         }
-        else if (guard.ForceCancelCast && urgencyTier < GuideUrgencyTier.Critical)
+        else if (forceCancelCast && urgencyTier < GuideUrgencyTier.Critical)
         {
             urgencyTier = GuideUrgencyTier.Critical;
             urgency01 = MathF.Max(urgency01, 0.9f);
         }
+
+        var effectiveTimeUntilMandatory = forceCancelCast ? 0f : timeUntilMandatory;
 
         return new SolverResult
         {
@@ -1279,14 +1335,14 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             EstimatedTravelSec = plan.EstimatedTravelSec,
             UrgencyTier = urgencyTier,
             Urgency01 = urgency01,
-            RequiredMoveDistanceYalms = plan.RequiredMoveDistanceYalms,
+            RequiredMoveDistanceYalms = requiredMoveDist,
             PreferredSlidecastDir = plan.PreferredSlidecastDir,
-            StayedInLeyLines = plan.StayedInLeyLines,
+            StayedInStationAnchor = plan.StayedInStationAnchor,
             HasStochasticPrior = plan.HasStochasticPrior,
             StochasticMoveProb = plan.StochasticMoveProb,
             StochasticMoveDistanceP95Yalms = plan.StochasticMoveDistanceP95Yalms,
             StochasticMoveDemandCvarGcds = plan.StochasticMoveDemandCvarGcds,
-            StochasticLeyLinesDwellProb = plan.StochasticLeyLinesDwellProb,
+            StochasticStationDwellProb = plan.StochasticStationDwellProb,
             ExpectedInstantDemandMeanGcds = plan.ExpectedInstantDemandMeanGcds,
             TargetPoint = target,
             NextWaypoint = needsMove ? nextWp : player.Position,
@@ -1294,8 +1350,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             HasSippWait = plan.HasSippWait,
             WaitPoint = plan.WaitPointXZ,
             WaitDurationSec = plan.WaitDurationSec,
-            TimeUntilMandatoryMoveSec = timeUntilMandatory,
-            MustInterruptCast = guard.ForceCancelCast || plan.MustInterruptCast,
+            TimeUntilMandatoryMoveSec = effectiveTimeUntilMandatory,
+            MustInterruptCast = forceCancelCast || plan.MustInterruptCast,
             WantAntiKnockback = guard.WantAntiKnockback || plan.WantAntiKnockback,
             WantSprint = guard.WantSprint || plan.WantSprint,
             Tier = plan.Tier,

@@ -490,22 +490,30 @@ public readonly struct ArenaBounds : IWalkableDomain
 
         var p = _holes[0].ClampInside(point, applyPlayerInset, extraMargin);
         var holeMargin = (applyPlayerInset ? PlayerEdgeInsetYalms : 0f) + extraMargin;
-        for (var i = 1; i < _holes.Length; i++)
+        var maxIterations = _holes.Length > 2 ? 3 : 1;
+        for (var iter = 0; iter < maxIterations; iter++)
         {
-            var hole = _holes[i];
-            if (hole.SignedDistanceInside(p, applyPlayerInset: false, extraMargin: 0f) > -holeMargin)
+            var adjusted = false;
+            for (var i = 1; i < _holes.Length; i++)
             {
-                var projected = hole.ProjectToBoundary(p, applyPlayerInset: false, extraMargin: -holeMargin);
-                var clamped = _holes[0].ClampInside(projected, applyPlayerInset, extraMargin);
-                // 贯穿外框整条边长的洞（如极永暗 MementoMoriSplitArena 中央裂谷）若按短轴投影到外框边缘，
-                // 再被外框夹回后会重新落回洞内；此时改沿非贯穿轴（矩形侧轴/前轴四向）推出并择最近合法点。
-                if (hole.SignedDistanceInside(clamped, applyPlayerInset: false, extraMargin: 0f) > -holeMargin + 1e-3f)
+                var hole = _holes[i];
+                if (hole.SignedDistanceInside(p, applyPlayerInset: false, extraMargin: 0f) > -holeMargin)
                 {
-                    var outer = _holes[0];
-                    clamped = ResolveSpanningHoleExit(in outer, in hole, p, applyPlayerInset, extraMargin, holeMargin);
+                    var projected = hole.ProjectToBoundary(p, applyPlayerInset: false, extraMargin: -holeMargin);
+                    var clamped = _holes[0].ClampInside(projected, applyPlayerInset, extraMargin);
+                    // 贯穿外框整条边长的洞（如极永暗 MementoMoriSplitArena 中央裂谷）若按短轴投影到外框边缘，
+                    // 再被外框夹回后会重新落回洞内；此时改沿非贯穿轴（矩形侧轴/前轴四向）推出并择最近合法点。
+                    if (hole.SignedDistanceInside(clamped, applyPlayerInset: false, extraMargin: 0f) > -holeMargin + 1e-3f)
+                    {
+                        var outer = _holes[0];
+                        clamped = ResolveSpanningHoleExit(in outer, in hole, p, applyPlayerInset, extraMargin, holeMargin);
+                    }
+                    p = clamped;
+                    adjusted = true;
                 }
-                p = clamped;
             }
+            if (!adjusted)
+                break;
         }
         return p;
     }

@@ -514,6 +514,11 @@ public sealed partial class Criticalengagement1346EncounterScript
                 _assignedBossOid = 0u;
             }
 
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedTetherId(BuffetTetherId);
+            }
+
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
             {
                 if (tether.TetherId == BuffetTetherId && source.IsPlayer)
@@ -711,7 +716,7 @@ public sealed partial class Criticalengagement1346EncounterScript
 
         protected override void OnInitializeComponents()
         {
-            SetCurrentBounds(DefaultBounds);
+            SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, DefaultBounds);
             RegisterComponents();
         }
 
@@ -752,9 +757,9 @@ public sealed partial class Criticalengagement1346EncounterScript
                 if (mapEffect.Index != 0x00)
                     return;
                 if (mapEffect.State == 0x00020001u)
-                    Module.SetCurrentBounds(BuildFullArena());
+                    Module.SetArenaModifier(11, 21, ArenaModifierOp.ReplaceOuter, BuildFullArena());
                 else if (mapEffect.State == 0x00080004u)
-                    Module.SetCurrentBounds(BuildInitialArena());
+                    Module.SetArenaModifier(11, 21, ArenaModifierOp.ReplaceOuter, BuildInitialArena());
             }
         }
 
@@ -1038,6 +1043,7 @@ public sealed partial class Criticalengagement1346EncounterScript
             {
                 sink.RegisterOwnedActionId(CleansingId);
                 sink.RegisterOwnedActionId(StarfallId);
+                sink.RegisterOwnedTetherId(TetherId);
             }
 
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
@@ -1670,6 +1676,8 @@ public sealed partial class Criticalengagement1346EncounterScript
                 sink.RegisterOwnedActionId(DragStart);
                 sink.RegisterOwnedActionId(48630u);
                 sink.RegisterOwnedActionId(49747u);
+                sink.RegisterOwnedHeadmarkerId(TurnLeft);
+                sink.RegisterOwnedHeadmarkerId(TurnRight);
             }
 
             public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)

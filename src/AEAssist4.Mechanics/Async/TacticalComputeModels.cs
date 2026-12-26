@@ -417,10 +417,8 @@ public sealed class TacticalInputSlot
     public float AntiKnockbackImmunityRemainingSec;
     /// <summary>当前有效 GCD 时长（秒）。</summary>
     public float EffectiveGcdSec = 2.5f;
-    /// <summary>是否存在活跃己方黑魔纹。</summary>
-    public bool HasActiveLeyLines;
-    /// <summary>活跃己方黑魔纹圆心坐标（X, Z）。</summary>
-    public Vector2 ActiveLeyLinesCenterXZ;
+    /// <summary>多槽并存空间价值区集合（统一表达自身驻留锚点、友方增益阵与软预站位引力）。</summary>
+    public SpatialValueZoneSet ValueZones;
     /// <summary>当前读条总时长（秒，0 表示未知或瞬发）。</summary>
     public float CurrentCastTotalSec;
     /// <summary>下一步计划动作的读条时长（秒，null 表示未知，0 表示瞬发）。</summary>
@@ -445,8 +443,12 @@ public sealed class TacticalInputSlot
     public TacticalArenaSummary ArenaSummary;
     /// <summary>可选走廊滚动可行走位图快照（预分配复用，避免跨线程争用）。</summary>
     public readonly RollingWalkablePatch CorridorPatch = new();
-    /// <summary>可选动态地面物理拓扑网格快照（预分配复用，避免跨线程争用）。</summary>
+    /// <summary>可选动态地面物理拓扑网格快照（与三缓冲槽位 1:1 独占绑定，零跨槽撕裂）。</summary>
     public readonly DynamicFloorGrid FloorGrid = new();
+    /// <summary>本槽已缓存的动态地面拓扑版本号（哨兵值 ulong.MaxValue 表示失效/待拷贝）。</summary>
+    public ulong CachedFloorTopologyVersion = ulong.MaxValue;
+    /// <summary>本槽已缓存的动态地面完整 64 位拓扑指纹。</summary>
+    public ulong CachedFloorTopologyHash;
     /// <summary>静止/热病时间窗。</summary>
     public StillnessWindowSpec StillnessWindow;
     /// <summary>队友位姿缓冲。</summary>
@@ -551,6 +553,11 @@ public sealed class TacticalInputSlot
             h = (h ^ PackQuantized2(Goal.TargetPosition.X, Goal.TargetPosition.Y, 2f)) * prime;
             h = (h ^ PackQuantized2(Goal.MinRangeYalms, Goal.MaxRangeYalms, 2f)) * prime;
             h = (h ^ Quantize(Goal.DeadbandYalms, 4f)) * prime;
+            if (Goal.Kind == GoalKind.SoakCorridor)
+            {
+                h = (h ^ Quantize(Goal.TargetFacingRadians, 5f)) * prime;
+                h = (h ^ Quantize(Goal.CorridorLengthYalms, 2f)) * prime;
+            }
             var goalFlags = (Goal.RequiresExactOccupancy ? 1UL : 0UL)
                 | ((ulong)Goal.DesiredPositional << 1);
             h = (h ^ goalFlags) * prime;
@@ -565,6 +572,11 @@ public sealed class TacticalInputSlot
                 h = (h ^ (((ulong)e.Priority << 16) | ((ulong)e.Goal.Kind << 8) | (e.HasForbiddenFacingArc ? 1UL : 0UL) | (e.EnforcePositionOutsideFacingArc ? 2UL : 0UL))) * prime;
                 h = (h ^ PackQuantized2(e.Goal.TargetPosition.X, e.Goal.TargetPosition.Y, 2f)) * prime;
                 h = (h ^ PackQuantized2(e.Goal.MinRangeYalms, e.Goal.MaxRangeYalms, 2f)) * prime;
+                if (e.Goal.Kind == GoalKind.SoakCorridor)
+                {
+                    h = (h ^ Quantize(e.Goal.TargetFacingRadians, 5f)) * prime;
+                    h = (h ^ Quantize(e.Goal.CorridorLengthYalms, 2f)) * prime;
+                }
                 if (e.HasForbiddenFacingArc)
                 {
                     h = (h ^ PackQuantized2(e.ForbiddenFacingArc.CenterAngleRad, e.ForbiddenFacingArc.HalfAngleRad, 5f)) * prime;
@@ -574,13 +586,37 @@ public sealed class TacticalInputSlot
             }
         }
 
+        // 2b. 近战身位与目标朝向（>= 15° 桶量化）：Boss 显著转向或身位/预站位目标切换时触发异步重排，抑制 < 15° 面向微抖。
+        if (CombatValue.IsActive
+            && CombatValue.IsMelee
+            && CombatValue.HasCombatTarget
+            && !CombatValue.TargetIsOmnidirectional
+            && (CombatValue.DesiredPositional != PositionalSide.Any || CombatValue.SecondaryPositional != PositionalSide.Any))
+        {
+            var posBits = ((ulong)CombatValue.DesiredPositional)
+                | ((ulong)CombatValue.SecondaryPositional << 4)
+                | (CombatValue.TrueNorthSuppressed ? (1UL << 8) : 0UL)
+                | (CombatValue.TrueNorthAvailableWeight >= 0.99f ? (1UL << 9) : 0UL)
+                | ((ulong)(CombatValue.PreferredCornerSign + 1) << 10);
+            h = (h ^ posBits) * prime;
+
+            if (float.IsFinite(CombatValue.TargetFacingRad))
+            {
+                var normFacing = MechanicsMath.NormalizePositiveAngle(CombatValue.TargetFacingRad);
+                var facingBucket = (ulong)((int)MathF.Floor(normFacing * (12f / MathF.PI)) % 24);
+                h = (h ^ (0x504F5300UL | facingBucket)) * prime;
+            }
+        }
+
         // 3. 静止/热病/冻结保护窗状态。
         var stillnessBits = (StillnessWindow.IsActive ? 1UL : 0UL)
             | ((ulong)StillnessWindow.Mode << 1)
             | (StillnessWindow.StatusRemovedOrResolved ? (1UL << 8) : 0UL);
         h = (h ^ stillnessBits) * prime;
 
-        // 4. 活跃危险原语：顺序无关的双累加（sum + xor）归约，移除逐帧漂移的 EndSec。
+        // 4. 活跃危险原语：顺序无关的双累加（sum + xor）归约，移除逐帧漂移的 EndSec；
+        //    仅对移动队友携带型分散/点名圈（Circle/Capsule 且显式标记/AllyOwnedDynamic/归属小队成员）省略 0.5y 连续位移，
+        //    防止 7 名移动队友反复打断在途 P0Critical 求解，同时对所有敌方读条与定向 AoE（即便 OwnerEntityId != 0）保留完整空间哈希。
         var hc = Math.Clamp(HazardCount, 0, MaxHazards);
         h = (h ^ (ulong)hc) * prime;
         var hzSum = 0UL;
@@ -591,12 +627,28 @@ public sealed class TacticalInputSlot
             var item = basis;
             item = (item ^ hz.Id) * prime;
             item = (item ^ (((ulong)hz.Kind) | ((ulong)hz.Certainty << 8) | ((ulong)hz.KnockbackMode << 16))) * prime;
-            item = (item ^ PackQuantized2(hz.Origin.X, hz.Origin.Y, 2f)) * prime;
-            item = (item ^ PackQuantized2(hz.SecondaryPoint.X, hz.SecondaryPoint.Y, 2f)) * prime;
-            item = (item ^ PackQuantized2(hz.Param1, hz.Param2, 2f)) * prime;
-            item = (item ^ PackQuantized2(hz.FacingRadians, hz.Param3, 5f)) * prime;
-            item = (item ^ PackQuantized2(hz.LinearVelocity.X, hz.LinearVelocity.Y, 4f)) * prime;
-            item = (item ^ PackQuantized2(hz.AngularVelocityRadPerSec, hz.DangerWeight, 4f)) * prime;
+            var suppressMovingAllyJitter = hz.OwnerEntityId != 0UL
+                && hz.Kind is HazardKind.Circle or HazardKind.Capsule
+                && (hz.SuppressSpatialPreemptionJitter
+                    || hz.Certainty == HazardCertainty.AllyOwnedDynamic
+                    || IsOwnerInAllies(hz.OwnerEntityId));
+            if (!suppressMovingAllyJitter)
+            {
+                if (hz.OwnerEntityId != 0UL)
+                    item = (item ^ hz.OwnerEntityId) * prime;
+                item = (item ^ PackQuantized2(hz.Origin.X, hz.Origin.Y, 2f)) * prime;
+                item = (item ^ PackQuantized2(hz.SecondaryPoint.X, hz.SecondaryPoint.Y, 2f)) * prime;
+                item = (item ^ PackQuantized2(hz.Param1, hz.Param2, 2f)) * prime;
+                item = (item ^ PackQuantized2(hz.FacingRadians, hz.Param3, 5f)) * prime;
+                item = (item ^ PackQuantized2(hz.LinearVelocity.X, hz.LinearVelocity.Y, 4f)) * prime;
+                item = (item ^ PackQuantized2(hz.AngularVelocityRadPerSec, hz.DangerWeight, 4f)) * prime;
+            }
+            else
+            {
+                item = (item ^ hz.OwnerEntityId) * prime;
+                item = (item ^ PackQuantized2(hz.Param1, hz.Param2, 2f)) * prime;
+                item = (item ^ PackQuantized2(hz.Param3, hz.DangerWeight, 4f)) * prime;
+            }
             var sc = hz.StateCondition;
             item = (item ^ ((ulong)sc.ImmuneWhenAny | ((ulong)sc.VulnerableOnlyWhenAny << 8) | ((ulong)sc.IslandIdPlusOne << 16))) * prime;
             if (hz.Kind == HazardKind.Polygon && hz.VertexCount > 0)
@@ -699,6 +751,17 @@ public sealed class TacticalInputSlot
         return h == 0UL ? 1UL : h;
     }
 
+    private bool IsOwnerInAllies(ulong entityId)
+    {
+        var ac = Math.Clamp(AllyCount, 0, MaxAllies);
+        for (var i = 0; i < ac; i++)
+        {
+            if (Allies[i].EntityId == entityId)
+                return true;
+        }
+        return false;
+    }
+
     private static ulong Quantize(float value, float scale) =>
         float.IsFinite(value) ? unchecked((uint)(int)MathF.Floor(value * scale)) : 0x7FFF_FFFFu;
 
@@ -724,12 +787,14 @@ public sealed class TacticalInputSlot
         SelfPositionXZ = Vector2.Zero; SelfVelocityXZ = Vector2.Zero; SelfFacingRad = 0f; MoveSpeedYalmsPerSec = 6.0f;
         IsCasting = false; RemainingCastSec = 0f; SlidecastWindowActive = false;
         HasObservedAntiKnockbackImmunity = false; AntiKnockbackImmunityRemainingSec = 0f;
-        EffectiveGcdSec = 2.5f; HasActiveLeyLines = false; ActiveLeyLinesCenterXZ = Vector2.Zero;
+        EffectiveGcdSec = 2.5f; ValueZones = SpatialValueZoneSet.Empty;
         CurrentCastTotalSec = 0f; NextCastDurationSec = null; StopFlushMarginSec = 0f;
         Goal = GoalSpec.None(); HardConstraints = HardConstraintBuffer.Empty; CombatValue = CombatValueField.None; MobilityOptions = MobilityOptionBuffer.Empty; GoalDeadlineSec = float.PositiveInfinity; LatencyBudget = LatencyBudgetModel.Default; SolverConfig = SolverConfig.Default;
         ArenaSummary = new TacticalArenaSummary { Arena = ArenaBounds.CreateUnbounded() };
         CorridorPatch.Reset();
         FloorGrid.Reset();
+        CachedFloorTopologyVersion = ulong.MaxValue;
+        CachedFloorTopologyHash = 0UL;
         StillnessWindow = default;
         AllyCount = 0; HazardCount = 0; FutureHazardCount = 0; NextStageSlotCount = 0; ForbiddenArcCount = 0;
         BranchRegions = default; ActiveBranchMask = 0; HasResolvedBranch = false; ResolvedBranchId = 0;
@@ -747,8 +812,7 @@ public sealed class TacticalInputSlot
         HasObservedAntiKnockbackImmunity = HasObservedAntiKnockbackImmunity,
         AntiKnockbackImmunityRemainingSec = AntiKnockbackImmunityRemainingSec,
         EffectiveGcdSec = EffectiveGcdSec > 0.1f ? EffectiveGcdSec : 2.5f,
-        HasActiveLeyLines = HasActiveLeyLines,
-        ActiveLeyLinesCenterXZ = ActiveLeyLinesCenterXZ,
+        ValueZones = ValueZones,
         CurrentCastTotalSec = CurrentCastTotalSec,
         NextCastDurationSec = NextCastDurationSec,
         StopFlushMarginSec = StopFlushMarginSec,
@@ -824,8 +888,8 @@ public sealed class CommittedTrajectoryPlan
     public float RequiredMoveDistanceYalms;
     /// <summary>推荐滑步方向。</summary>
     public Vector2 PreferredSlidecastDir;
-    /// <summary>目标点是否保持在黑魔纹圆盘内。</summary>
-    public bool StayedInLeyLines;
+    /// <summary>目标点是否保持在活跃驻留锚点圆盘内。</summary>
+    public bool StayedInStationAnchor;
     /// <summary>是否存在有效随机分支先验。</summary>
     public bool HasStochasticPrior;
     /// <summary>未来随机窗强制走位概率。</summary>
@@ -834,8 +898,8 @@ public sealed class CommittedTrajectoryPlan
     public float StochasticMoveDistanceP95Yalms;
     /// <summary>未来随机窗 CVaR-20% 瞬发 GCD 当量需求。</summary>
     public float StochasticMoveDemandCvarGcds;
-    /// <summary>黑魔纹 20s 驻留概率。</summary>
-    public float StochasticLeyLinesDwellProb;
+    /// <summary>驻留锚点 20s 驻留概率。</summary>
+    public float StochasticStationDwellProb;
     /// <summary>未来随机窗均值瞬发 GCD 当量需求。</summary>
     public float ExpectedInstantDemandMeanGcds;
     /// <summary>特殊模式标记位。</summary>
@@ -927,12 +991,12 @@ public sealed class CommittedTrajectoryPlan
         Urgency01 = 0f;
         RequiredMoveDistanceYalms = 0f;
         PreferredSlidecastDir = Vector2.Zero;
-        StayedInLeyLines = false;
+        StayedInStationAnchor = false;
         HasStochasticPrior = false;
         StochasticMoveProb = 0f;
         StochasticMoveDistanceP95Yalms = 0f;
         StochasticMoveDemandCvarGcds = 0f;
-        StochasticLeyLinesDwellProb = 0f;
+        StochasticStationDwellProb = 0f;
         ExpectedInstantDemandMeanGcds = 0f;
         SpecialModeFlags = TacticalSpecialModeFlags.None;
         StillnessWindow = default; Tier = SolveTier.None; WantAntiKnockback = false; WantSprint = false;
@@ -971,12 +1035,12 @@ public sealed class CommittedTrajectoryPlan
         Urgency01 = source.Urgency01;
         RequiredMoveDistanceYalms = source.RequiredMoveDistanceYalms;
         PreferredSlidecastDir = source.PreferredSlidecastDir;
-        StayedInLeyLines = source.StayedInLeyLines;
+        StayedInStationAnchor = source.StayedInStationAnchor;
         HasStochasticPrior = source.HasStochasticPrior;
         StochasticMoveProb = source.StochasticMoveProb;
         StochasticMoveDistanceP95Yalms = source.StochasticMoveDistanceP95Yalms;
         StochasticMoveDemandCvarGcds = source.StochasticMoveDemandCvarGcds;
-        StochasticLeyLinesDwellProb = source.StochasticLeyLinesDwellProb;
+        StochasticStationDwellProb = source.StochasticStationDwellProb;
         ExpectedInstantDemandMeanGcds = source.ExpectedInstantDemandMeanGcds;
         SpecialModeFlags = source.SpecialModeFlags; StillnessWindow = source.StillnessWindow;
         Tier = source.Tier; WantAntiKnockback = source.WantAntiKnockback; WantSprint = source.WantSprint;

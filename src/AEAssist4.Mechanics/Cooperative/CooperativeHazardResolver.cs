@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Mechanics;
 
@@ -110,6 +111,34 @@ public sealed class CooperativeHazardResolver
         var earliestSrd = float.PositiveInfinity;
         var bestAlertDir = Vector2.Zero;
         var bestAlertUrgency = float.PositiveInfinity;
+        Span<int> deferredDynamicIndices = stackalloc int[64];
+        var deferredDynamicCount = 0;
+
+        // 统计本帧并发持有动态危险的不同非零归属实体数：多队友并发点名（分散/八方等）需立即暴露给求解器协同避让。
+        Span<ulong> distinctOwners = stackalloc ulong[16];
+        var distinctOwnerCount = 0;
+        if (options.Enabled)
+        {
+            for (var i = 0; i < rawHazards.Length; i++)
+            {
+                ref readonly var h = ref rawHazards[i];
+                if (h.EndSec <= nowSec || h.DangerWeight <= 0f || h.Certainty != HazardCertainty.AllyOwnedDynamic || h.OwnerEntityId == 0UL)
+                    continue;
+                var seen = false;
+                for (var k = 0; k < distinctOwnerCount; k++)
+                {
+                    if (distinctOwners[k] == h.OwnerEntityId)
+                    {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen && distinctOwnerCount < distinctOwners.Length)
+                    distinctOwners[distinctOwnerCount++] = h.OwnerEntityId;
+            }
+        }
+        var multiAllySimultaneous = distinctOwnerCount >= 2;
+        var hasTrackedAllies = kinematicsTracker.TrackedCount > 0;
 
         for (var i = 0; i < MaxTrackedHazards; i++)
             if (_trackSlots[i].Active && (nowSec - _trackSlots[i].LastSeenSec) > 5.0f) _trackSlots[i].Active = false;
@@ -140,11 +169,18 @@ public sealed class CooperativeHazardResolver
 
             var hasKin = kinematicsTracker.TryGetKinematics(h.OwnerEntityId, out var ownerKin);
             var ownerIncap = hasKin && ownerKin.IsIncapacitated;
+            var ownerIsTank = hasKin && ownerKin.Role == JobRole.Tank;
+            // 仅坦克圆圈型死刑（如 5y 顺劈死刑）立即升级为确定性障碍；
+            // 坦克引导的大范围定向扇形/矩形/扇环（如青之冲击 100° 大三角）交由 SRD 与队友运动学解析，避免开局误判方向折返。
+            var ownerIsTankCircle = ownerIsTank && h.Kind == HazardKind.Circle;
+            var ownerMissingOrNonAlly = h.OwnerEntityId == 0UL || (hasTrackedAllies && !hasKin);
+            var immediateDeterministic = ownerIsTankCircle || multiAllySimultaneous || ownerMissingOrNonAlly;
             var clearingRate = hasKin ? kinematicsTracker.ComputeClearingRate(in h, h.OwnerEntityId, selfPos) : 0f;
             var predictedClear = hasKin && kinematicsTracker.PredictWillClear(in h, h.OwnerEntityId, selfPos, MathF.Max(0f, remainingSec), safetyMarginYalms);
 
+            var effectiveClearingRate = predictedClear ? MathF.Max(0f, clearingRate) : clearingRate;
             var vEff = MathF.Max(options.MinEffectiveEscapeSpeedYalmsPerSec > 0.1f ? options.MinEffectiveEscapeSpeedYalmsPerSec : 1.5f,
-                selfSpeed + MathF.Min(0f, clearingRate));
+                selfSpeed + MathF.Min(0f, effectiveClearingRate));
             var tEscape = isCovered ? (exitDist / vEff) + options.SnapshotCushionSec : options.SnapshotCushionSec;
             var tSrd = activationSec - tEscape;
             var timeUntilSrd = tSrd - nowSec;
@@ -166,15 +202,24 @@ public sealed class CooperativeHazardResolver
             var inHysteresis = nowSec < slot.FallbackLockUntilSec;
             var impossible = isCovered && !inHysteresis && slot.LastState != CooperativeHazardState.FallbackEvade &&
                              !canReachWithSprint;
-            var unavoidable = isCovered && (slot.UnavoidableFromStart || impossible);
-            var reverseApproaching = clearingRate < -0.5f;
+            var unavoidable = !immediateDeterministic && isCovered && (slot.UnavoidableFromStart || impossible);
+            var reverseApproaching = !predictedClear && clearingRate < -0.5f;
 
             CooperativeHazardState nextState;
             var emitHard = false;
-            if (unavoidable)
+            if (immediateDeterministic)
             {
+                // 坦克控 Boss 不主动让位、多队友并发点名（分散/八方）需主动避让、归属缺失/非队友无法信赖其移走，
+                // 以上动态危险均立即对求解器可见以便提前自然远离。
+                emitHard = true;
+                nextState = isCovered ? CooperativeHazardState.FallbackEvade : CooperativeHazardState.TrustOwner;
+            }
+            else if (unavoidable)
+            {
+                // 纯步行无法逃出时仍保留进入求解器确定性障碍集合，确保离散位移边（MobilityEdgePlanner）与冲刺逻辑能感知并尝试救援。
                 nextState = CooperativeHazardState.AlertPrepare;
                 anyUnavoidable = true;
+                emitHard = true;
             }
             else if (inHysteresis)
             {
@@ -204,7 +249,9 @@ public sealed class CooperativeHazardResolver
 
             slot.LastState = nextState;
             if (emitHard && resolvedCount < outResolvedHazards.Length)
-                outResolvedHazards[resolvedCount++] = h.WithCertainty(HazardCertainty.DeterministicStatic);
+                outResolvedHazards[resolvedCount++] = h.WithCertainty(HazardCertainty.DeterministicStatic) with { SuppressSpatialPreemptionJitter = true };
+            else if (!emitHard && !unavoidable && deferredDynamicCount < deferredDynamicIndices.Length)
+                deferredDynamicIndices[deferredDynamicCount++] = i;
 
             if (nextState == CooperativeHazardState.FallbackEvade) anyFallback = true;
             else if (nextState == CooperativeHazardState.AlertPrepare && !unavoidable)
@@ -227,6 +274,16 @@ public sealed class CooperativeHazardResolver
                     ClearingRateYalmsPerSec = clearingRate, PredictedClear = predictedClear,
                     UnavoidableByWalking = unavoidable, SuggestedEscapeDir = escapeDir
                 };
+            }
+        }
+
+        // 一旦进入任意队友动态危险硬撤离，必须将同帧其余队友动态圈一并暴露给求解器，防止躲开队友 A 时直接撞进队友 B 的分散/点名圈。
+        if (anyFallback && deferredDynamicCount > 0)
+        {
+            for (var d = 0; d < deferredDynamicCount && resolvedCount < outResolvedHazards.Length; d++)
+            {
+                ref readonly var sibling = ref rawHazards[deferredDynamicIndices[d]];
+                outResolvedHazards[resolvedCount++] = sibling.WithCertainty(HazardCertainty.DeterministicStatic) with { SuppressSpatialPreemptionJitter = true };
             }
         }
 

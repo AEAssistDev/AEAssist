@@ -17,6 +17,25 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
     public const uint OidLindwurmP1 = 0x4AFBu;
     public const uint OidLindwurmP2 = 0x4B02u;
 
+    internal const uint AidP1GrandEntrance1 = 46241u;
+    internal const uint AidP1GrandEntrance2 = 46242u;
+    internal const uint AidP1Constrictor3 = 46274u;
+    internal const uint SidP2HotBlooded = 4768u;
+
+    internal const ushort TokenTagP1Pattern = 100;
+
+    internal const ushort ModIdP1SplitP1Pattern1 = 10;
+    internal const short ModPrioP1SplitP1Pattern1 = 20;
+    internal const ushort ModIdP1SplitP1Pattern2 = 20;
+    internal const short ModPrioP1SplitP1Pattern2 = 30;
+    internal const ushort ModIdP1SplitP2Pattern1 = 30;
+    internal const short ModPrioP1SplitP2Pattern1 = 40;
+    internal const ushort ModIdP1SplitP2Pattern2 = 40;
+    internal const short ModPrioP1SplitP2Pattern2 = 50;
+
+    internal const ushort ModIdP2TwinIslands = 10;
+    internal const short ModPrioP2TwinIslands = 20;
+
     public override string DutyKey => Key;
     public override uint TerritoryId => MapTerritoryId;
 
@@ -74,10 +93,18 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
     // =========================================================================
     // PHASE 1: M12SLindwurm (Boss 0x4AFB)
     // =========================================================================
-    private sealed class M12SLindwurmModule : EncounterModule
+    private sealed class M12SLindwurmModule : EcsEncounterModule
     {
+        private const ushort TagP1GrandEntrance1 = 10;
+        private const ushort TagP1GrandEntrance2 = 11;
+        private const ushort TagP1ArenaResetA = 12;
+        private const ushort TagP1ArenaResetB = 13;
+
         public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
         public static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.Rect(ArenaCenterXZ, 20f, 15f, 0f);
+
+        public override string DutyKey => Key;
+        public override uint TerritoryId => MapTerritoryId;
 
         public M12SLindwurmModule()
             : base(DefaultArena)
@@ -85,7 +112,91 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             RegisterComponents();
         }
 
-        protected override void OnInitializeComponents() => RegisterComponents();
+        protected override void BuildBlueprint(DutyEcsBuilder b)
+        {
+            b.BaseArena(DefaultArena);
+
+            b.Action(AidP1GrandEntrance1, TagP1GrandEntrance1);
+            b.Action(AidP1GrandEntrance2, TagP1GrandEntrance2);
+            b.MapEffect(0, 0x00080004u, TagP1ArenaResetA);
+            b.MapEffect(0, 0x10000004u, TagP1ArenaResetB);
+
+            b.On(MechEventKind.CastStarted, TagP1GrandEntrance1)
+                .SetTellToken(TokenTagP1Pattern, 1);
+            b.On(MechEventKind.CastStarted, TagP1GrandEntrance2)
+                .SetTellToken(TokenTagP1Pattern, 2);
+
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetA)
+                .ClearArenaModifier(ModIdP1SplitP1Pattern1);
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetA)
+                .ClearArenaModifier(ModIdP1SplitP1Pattern2);
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetA)
+                .ClearArenaModifier(ModIdP1SplitP2Pattern1);
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetA)
+                .ClearArenaModifier(ModIdP1SplitP2Pattern2);
+
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetB)
+                .ClearArenaModifier(ModIdP1SplitP1Pattern1);
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetB)
+                .ClearArenaModifier(ModIdP1SplitP1Pattern2);
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetB)
+                .ClearArenaModifier(ModIdP1SplitP2Pattern1);
+            b.On(MechEventKind.MapEffect, TagP1ArenaResetB)
+                .ClearArenaModifier(ModIdP1SplitP2Pattern2);
+
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 44489u, severity: 3, hintCode: "m12s_p1_slaughtershed_0");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46275u, severity: 3, hintCode: "m12s_p1_slaughtershed_1");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46278u, severity: 3, hintCode: "m12s_p1_slaughtershed_2");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 47555u, severity: 3, hintCode: "m12s_p1_splattershed_0");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 47556u, severity: 3, hintCode: "m12s_p1_splattershed_1");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 47558u, severity: 3, hintCode: "m12s_p1_splattershed_2");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46295u, severity: 3, hintCode: "m12s_p1_the_fixer");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46258u, severity: 4, hintCode: "m12s_p1_unmitigated_explosion");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46194u, severity: 3, hintCode: "m12s_p1_raidwide_46194");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46320u, severity: 4, hintCode: "m12s_p1_unmitigated_impact");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46376u, severity: 3, hintCode: "m12s_p1_arcadia_aflame");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 48028u, severity: 3, hintCode: "m12s_p1_raidwide_48028");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46393u, severity: 3, hintCode: "m12s_p1_refreshing_overkill_1");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46394u, severity: 3, hintCode: "m12s_p1_refreshing_overkill_2");
+
+            b.Transformer(new M12sArenaRuleTransformer());
+        }
+
+        internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+        {
+            SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+            TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+            MechWorld.FlushDestroyQueue();
+            ArenaCompositionSystem.Run(MechWorld, Blueprint);
+            CurrentBounds = MechWorld.EffectiveArenaBounds;
+        }
+
+        internal void ClearArenaModifierSynced(ushort modifierId)
+        {
+            ClearArenaModifier(modifierId);
+            var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+            if (idx >= 0)
+            {
+                MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+                MechWorld.FlushDestroyQueue();
+            }
+            ArenaCompositionSystem.Run(MechWorld, Blueprint);
+            CurrentBounds = MechWorld.EffectiveArenaBounds;
+        }
+
+        internal void ClearAllArenaModifiersSynced(ushort keepModifierId = 0)
+        {
+            if (keepModifierId != ModIdP1SplitP1Pattern1) ClearArenaModifierSynced(ModIdP1SplitP1Pattern1);
+            if (keepModifierId != ModIdP1SplitP1Pattern2) ClearArenaModifierSynced(ModIdP1SplitP1Pattern2);
+            if (keepModifierId != ModIdP1SplitP2Pattern1) ClearArenaModifierSynced(ModIdP1SplitP2Pattern1);
+            if (keepModifierId != ModIdP1SplitP2Pattern2) ClearArenaModifierSynced(ModIdP1SplitP2Pattern2);
+        }
+
+        protected override void OnInitializeComponents()
+        {
+            base.OnInitializeComponents();
+            RegisterComponents();
+        }
 
         private void RegisterComponents()
         {
@@ -98,23 +209,6 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new P1GrotesquerieAct3Component(this));
             ActivatePersistentComponent(new P1SplitAndVenomousScourgeComponent(this));
             ActivatePersistentComponent(new P1CurtainCallAndSlaughtershedComponent(this));
-            ActivatePersistentComponent(new CombatHintsComponent(this,
-            [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 44489u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_slaughtershed_0" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46275u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_slaughtershed_1" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46278u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_slaughtershed_2" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 47555u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_splattershed_0" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 47556u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_splattershed_1" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 47558u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_splattershed_2" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46295u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_the_fixer" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46258u, StatusId = 0u, Severity = 4, HintCode = "m12s_p1_unmitigated_explosion" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46194u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_raidwide_46194" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46320u, StatusId = 0u, Severity = 4, HintCode = "m12s_p1_unmitigated_impact" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46376u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_arcadia_aflame" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 48028u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_raidwide_48028" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46393u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_refreshing_overkill_1" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46394u, StatusId = 0u, Severity = 3, HintCode = "m12s_p1_refreshing_overkill_2" },
-            ]));
         }
 
         private sealed class P1SimpleAoesAndIconsComponent(EncounterModule module) : EncounterComponent(module)
@@ -788,8 +882,14 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             }
         }
 
-        private sealed class P1CruelCoilAndConstrictorComponent(EncounterModule module) : EncounterComponent(module)
+        private sealed class P1CruelCoilAndConstrictorComponent : EncounterComponent
         {
+            private readonly M12SLindwurmModule _script;
+
+            public P1CruelCoilAndConstrictorComponent(M12SLindwurmModule module) : base(module)
+            {
+                _script = module;
+            }
             private const uint OidBloodVessel = 0x4AFFu;
             private const uint AidSkinsplitter0 = 46268u;
             private const uint AidConstrictor3 = 46274u;
@@ -826,7 +926,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     _betaExpiry[i] = 0f;
                     _unbreakableBeta[i] = false;
                 }
-                Module.SetCurrentBounds(DefaultArena);
+                _script.ClearAllArenaModifiersSynced();
             }
 
             public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -895,7 +995,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 {
                     _coilActive = false;
                     _constrictorActive = false;
-                    Module.SetCurrentBounds(DefaultArena);
+                    _script.ClearAllArenaModifiersSynced();
                 }
             }
 
@@ -1143,8 +1243,14 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             }
         }
 
-        private sealed class P1GrotesquerieAct3Component(EncounterModule module) : EncounterComponent(module)
+        private sealed class P1GrotesquerieAct3Component : EncounterComponent
         {
+            private readonly M12SLindwurmModule _script;
+
+            public P1GrotesquerieAct3Component(M12SLindwurmModule module) : base(module)
+            {
+                _script = module;
+            }
             private const uint AidGrandEntrance1 = 46241u;
             private const uint AidGrandEntrance2 = 46242u;
             private const uint AidBringDownTheHouse0 = 46244u;
@@ -1185,7 +1291,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                     _dir[i] = 0;
                     _mitoticExpiry[i] = 0f;
                 }
-                Module.SetCurrentBounds(DefaultArena);
+                _script.ClearAllArenaModifiersSynced();
             }
 
             public override void OnStatusGain(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
@@ -1258,7 +1364,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                         _pattern = 0;
                         _phase = 0;
                         _showAoes = false;
-                        Module.SetCurrentBounds(DefaultArena);
+                        _script.ClearAllArenaModifiersSynced();
                         break;
                 }
             }
@@ -1277,44 +1383,30 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 {
                     if (_pattern == 1)
                     {
-                        Span<ArenaCutout> holes = stackalloc ArenaCutout[5];
-                        holes[0] = ArenaCutout.Rect(new Vector2(100f, 100f), 10f, 5f);
-                        holes[1] = ArenaCutout.Rect(new Vector2(87.5f, 90f), 7.5f, 5f);
-                        holes[2] = ArenaCutout.Rect(new Vector2(112.5f, 90f), 7.5f, 5f);
-                        holes[3] = ArenaCutout.Rect(new Vector2(87.5f, 110f), 7.5f, 5f);
-                        holes[4] = ArenaCutout.Rect(new Vector2(112.5f, 110f), 7.5f, 5f);
-                        Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, 20f, 15f, holes));
+                        var bounds = M12sArenaRuleTransformer.BuildP1ArenaBounds(phase: 1, pattern: 1);
+                        _script.ClearAllArenaModifiersSynced(ModIdP1SplitP1Pattern1);
+                        _script.SetArenaModifierSynced(ModIdP1SplitP1Pattern1, ModPrioP1SplitP1Pattern1, ArenaModifierOp.ReplaceOuter, in bounds);
                     }
                     else if (_pattern == 2)
                     {
-                        Span<ArenaCutout> holes = stackalloc ArenaCutout[5];
-                        holes[0] = ArenaCutout.Rect(new Vector2(100f, 90f), 10f, 5f);
-                        holes[1] = ArenaCutout.Rect(new Vector2(100f, 100f), 10f, 5f);
-                        holes[2] = ArenaCutout.Rect(new Vector2(100f, 110f), 10f, 5f);
-                        holes[3] = ArenaCutout.Rect(new Vector2(85f, 100f), 5f, 5f);
-                        holes[4] = ArenaCutout.Rect(new Vector2(115f, 100f), 5f, 5f);
-                        Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, 20f, 15f, holes));
+                        var bounds = M12sArenaRuleTransformer.BuildP1ArenaBounds(phase: 1, pattern: 2);
+                        _script.ClearAllArenaModifiersSynced(ModIdP1SplitP1Pattern2);
+                        _script.SetArenaModifierSynced(ModIdP1SplitP1Pattern2, ModPrioP1SplitP1Pattern2, ArenaModifierOp.ReplaceOuter, in bounds);
                     }
                 }
                 else if (_phase == 2)
                 {
                     if (_pattern == 1)
                     {
-                        Span<ArenaCutout> holes = stackalloc ArenaCutout[4];
-                        holes[0] = ArenaCutout.Rect(new Vector2(85f, 90f), 5f, 5f);
-                        holes[1] = ArenaCutout.Rect(new Vector2(115f, 90f), 5f, 5f);
-                        holes[2] = ArenaCutout.Rect(new Vector2(85f, 110f), 5f, 5f);
-                        holes[3] = ArenaCutout.Rect(new Vector2(115f, 110f), 5f, 5f);
-                        Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, 20f, 15f, holes));
+                        var bounds = M12sArenaRuleTransformer.BuildP1ArenaBounds(phase: 2, pattern: 1);
+                        _script.ClearAllArenaModifiersSynced(ModIdP1SplitP2Pattern1);
+                        _script.SetArenaModifierSynced(ModIdP1SplitP2Pattern1, ModPrioP1SplitP2Pattern1, ArenaModifierOp.ReplaceOuter, in bounds);
                     }
                     else if (_pattern == 2)
                     {
-                        Span<ArenaCutout> holes = stackalloc ArenaCutout[4];
-                        holes[0] = ArenaCutout.Rect(new Vector2(100f, 90f), 5f, 5f);
-                        holes[1] = ArenaCutout.Rect(new Vector2(100f, 110f), 5f, 5f);
-                        holes[2] = ArenaCutout.Rect(new Vector2(85f, 100f), 5f, 5f);
-                        holes[3] = ArenaCutout.Rect(new Vector2(115f, 100f), 5f, 5f);
-                        Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, 20f, 15f, holes));
+                        var bounds = M12sArenaRuleTransformer.BuildP1ArenaBounds(phase: 2, pattern: 2);
+                        _script.ClearAllArenaModifiersSynced(ModIdP1SplitP2Pattern2);
+                        _script.SetArenaModifierSynced(ModIdP1SplitP2Pattern2, ModPrioP1SplitP2Pattern2, ArenaModifierOp.ReplaceOuter, in bounds);
                     }
                 }
             }
@@ -1765,10 +1857,17 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
     // =========================================================================
     // PHASE 2: M12S2TheLindwurm (Boss 0x4B02)
     // =========================================================================
-    private sealed class M12S2TheLindwurmModule : EncounterModule
+    private sealed class M12S2TheLindwurmModule : EcsEncounterModule
     {
+        private const ushort TagP2SplitA = 10;
+        private const ushort TagP2SplitB = 11;
+        private const ushort TagP2Restore = 12;
+
         public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
         public static readonly ArenaBoundsSpec DefaultArena = ArenaBoundsSpec.Circle(ArenaCenterXZ, 20f);
+
+        public override string DutyKey => Key;
+        public override uint TerritoryId => MapTerritoryId;
 
         public M12S2TheLindwurmModule()
             : base(DefaultArena)
@@ -1776,7 +1875,65 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             RegisterComponents();
         }
 
-        protected override void OnInitializeComponents() => RegisterComponents();
+        protected override void BuildBlueprint(DutyEcsBuilder b)
+        {
+            b.BaseArena(DefaultArena);
+
+            // P0 fix: BMR SID 4768 (HotBlooded) is NoMovement, not Pyretic.
+            b.StayMoveStatus(SidP2HotBlooded, StatusFactPolarity.NoMovement);
+
+            b.MapEffect(0x21, 0x00800040u, TagP2SplitA);
+            b.MapEffect(0x21, 0x02000040u, TagP2SplitB);
+            b.MapEffect(0x21, 0x01000001u, TagP2Restore);
+
+            var twinIslandsBounds = M12sArenaRuleTransformer.BuildP2TwinIslandsBounds();
+            b.On(MechEventKind.MapEffect, TagP2SplitA)
+                .SetArenaModifier(ModIdP2TwinIslands, ModPrioP2TwinIslands, ArenaModifierOp.ReplaceOuter, twinIslandsBounds);
+            b.On(MechEventKind.MapEffect, TagP2SplitB)
+                .SetArenaModifier(ModIdP2TwinIslands, ModPrioP2TwinIslands, ArenaModifierOp.ReplaceOuter, twinIslandsBounds);
+            b.On(MechEventKind.MapEffect, TagP2Restore)
+                .ClearArenaModifier(ModIdP2TwinIslands);
+
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46376u, severity: 3, hintCode: "m12s_p2_arcadia_aflame");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46345u, severity: 3, hintCode: "m12s_p2_idyllic_dream");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46322u, severity: 3, hintCode: "m12s_p2_lindwurms_meteor");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46387u, severity: 3, hintCode: "m12s_p2_arcadian_hell_rw");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46388u, severity: 4, hintCode: "m12s_p2_arcadian_hell_4x");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46389u, severity: 4, hintCode: "m12s_p2_arcadian_hell_8x");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 48833u, severity: 4, hintCode: "m12s_p2_arcadian_hell_16x");
+            b.CombatHint(CombatHintKind.Raidwide, actionId: 46391u, severity: 5, hintCode: "m12s_p2_arcadian_hell_enrage");
+            b.CombatHint(CombatHintKind.TankBuster, actionId: 46368u, severity: 4, hintCode: "m12s_p2_double_sobat");
+
+            b.Transformer(new M12sArenaRuleTransformer());
+        }
+
+        internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+        {
+            SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+            TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+            MechWorld.FlushDestroyQueue();
+            ArenaCompositionSystem.Run(MechWorld, Blueprint);
+            CurrentBounds = MechWorld.EffectiveArenaBounds;
+        }
+
+        internal void ClearArenaModifierSynced(ushort modifierId)
+        {
+            ClearArenaModifier(modifierId);
+            var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+            if (idx >= 0)
+            {
+                MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+                MechWorld.FlushDestroyQueue();
+            }
+            ArenaCompositionSystem.Run(MechWorld, Blueprint);
+            CurrentBounds = MechWorld.EffectiveArenaBounds;
+        }
+
+        protected override void OnInitializeComponents()
+        {
+            base.OnInitializeComponents();
+            RegisterComponents();
+        }
 
         private void RegisterComponents()
         {
@@ -1786,20 +1943,6 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new P2BloodManaComponent(this));
             ActivatePersistentComponent(new P2IdyllicDreamArenaAndStoredAoesComponent(this));
             ActivatePersistentComponent(new P2IdyllicDreamMechanicsComponent(this));
-            // P0 fix: BMR SID 4768 (HotBlooded) is NoMovement, not Pyretic.
-            ActivatePersistentComponent(new StayMoveComponent(this, noMovementStatusId: 4768u));
-            ActivatePersistentComponent(new CombatHintsComponent(this,
-            [
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46376u, StatusId = 0u, Severity = 3, HintCode = "m12s_p2_arcadia_aflame" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46345u, StatusId = 0u, Severity = 3, HintCode = "m12s_p2_idyllic_dream" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46322u, StatusId = 0u, Severity = 3, HintCode = "m12s_p2_lindwurms_meteor" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46387u, StatusId = 0u, Severity = 3, HintCode = "m12s_p2_arcadian_hell_rw" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46388u, StatusId = 0u, Severity = 4, HintCode = "m12s_p2_arcadian_hell_4x" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46389u, StatusId = 0u, Severity = 4, HintCode = "m12s_p2_arcadian_hell_8x" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 48833u, StatusId = 0u, Severity = 4, HintCode = "m12s_p2_arcadian_hell_16x" },
-                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 46391u, StatusId = 0u, Severity = 5, HintCode = "m12s_p2_arcadian_hell_enrage" },
-                new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = 46368u, StatusId = 0u, Severity = 4, HintCode = "m12s_p2_double_sobat" },
-            ]));
         }
 
         private sealed class P2SimpleAoesAndTankbustersComponent(EncounterModule module) : EncounterComponent(module)
@@ -2345,6 +2488,11 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 sink.RegisterOwnedActionId(AidNetherwrathNear);
                 sink.RegisterOwnedActionId(AidNetherwrathFar);
                 sink.RegisterOwnedActionId(AidTimelessSpite);
+                sink.RegisterOwnedTetherId(TetherFixed);
+                sink.RegisterOwnedTetherId(TetherRepBoss);
+                sink.RegisterOwnedTetherId(TetherRepCone);
+                sink.RegisterOwnedTetherId(TetherRepSpread);
+                sink.RegisterOwnedTetherId(TetherRepStack);
             }
 
             public override void Reset()
@@ -3082,8 +3230,14 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             }
         }
 
-        private sealed class P2IdyllicDreamArenaAndStoredAoesComponent(EncounterModule module) : EncounterComponent(module)
+        private sealed class P2IdyllicDreamArenaAndStoredAoesComponent : EncounterComponent
         {
+            private readonly M12S2TheLindwurmModule _script;
+
+            public P2IdyllicDreamArenaAndStoredAoesComponent(M12S2TheLindwurmModule module) : base(module)
+            {
+                _script = module;
+            }
             private const uint AidPowerGusherVisual = 46354u;
             private const uint AidSnakingKickCastFirst = 46353u;
             private const uint AidPowerGusher = 46358u;
@@ -3127,7 +3281,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 _visible = false;
                 _watchTeleport = false;
                 _splitArena = false;
-                Module.SetCurrentBounds(DefaultArena);
+                _script.ClearArenaModifierSynced(ModIdP2TwinIslands);
             }
 
             public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -3137,15 +3291,13 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 if (mapEffect.State == 0x00800040u || mapEffect.State == 0x02000040u)
                 {
                     _splitArena = true;
-                    // Twin circular islands at (86, 100) and (114, 100), R=10 -> central gap rect cutout.
-                    Span<ArenaCutout> holes = stackalloc ArenaCutout[1];
-                    holes[0] = ArenaCutout.Rect(ArenaCenterXZ, 4f, 20f);
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, 24f, 12f, holes));
+                    var bounds = M12sArenaRuleTransformer.BuildP2TwinIslandsBounds();
+                    _script.SetArenaModifierSynced(ModIdP2TwinIslands, ModPrioP2TwinIslands, ArenaModifierOp.ReplaceOuter, in bounds);
                 }
                 else if (mapEffect.State == 0x01000001u)
                 {
                     _splitArena = false;
-                    Module.SetCurrentBounds(DefaultArena);
+                    _script.ClearArenaModifierSynced(ModIdP2TwinIslands);
                 }
             }
 
@@ -3504,5 +3656,184 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 }
             }
         }
+    }
+}
+
+/// <summary>
+/// Stateless ECS rule transformer for M12S P1 multi-cutout Grotesquerie Act 3 arenas
+/// and P2 twin-island Idyllic Dream split arena (SSEC006 compliant: zero fields).
+/// </summary>
+public sealed class M12sArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        if (events.IsEmpty)
+            return;
+
+        var isPhase2 = blueprint.BaseArena.Shape == ArenaShape.Circle;
+        var dirty = false;
+
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var ev = ref events[i];
+            if (isPhase2)
+            {
+                if (ev.Kind != MechEventKind.MapEffect || ev.Id != 0x21u)
+                    continue;
+                if (ev.AuxParam == 0x00800040u || ev.AuxParam == 0x02000040u)
+                {
+                    var bounds = BuildP2TwinIslandsBounds();
+                    TriggerRuleSystem.UpsertArenaModifier(
+                        world,
+                        M12sEncounterScript.ModIdP2TwinIslands,
+                        M12sEncounterScript.ModPrioP2TwinIslands,
+                        ArenaModifierOp.ReplaceOuter,
+                        in bounds,
+                        float.NaN);
+                }
+                else if (ev.AuxParam == 0x01000001u)
+                {
+                    dirty |= DestroyModifierIfPresent(world, M12sEncounterScript.ModIdP2TwinIslands);
+                }
+                continue;
+            }
+
+            if (ev.Kind == MechEventKind.EventCast && ev.Id == M12sEncounterScript.AidP1Constrictor3)
+            {
+                dirty |= ClearP1Modifiers(world, keepModifierId: 0);
+                continue;
+            }
+
+            if (ev.Kind != MechEventKind.MapEffect || ev.Id != 0u)
+                continue;
+
+            switch (ev.AuxParam)
+            {
+                case 0x02000100u:
+                case 0x00020001u:
+                    dirty |= ApplyP1SplitPhase(world, phase: 1);
+                    break;
+                case 0x08000400u:
+                case 0x00200010u:
+                    dirty |= ApplyP1SplitPhase(world, phase: 2);
+                    break;
+                case 0x00080004u:
+                case 0x10000004u:
+                    dirty |= ClearP1Modifiers(world, keepModifierId: 0);
+                    dirty |= ClearP1PatternToken(world);
+                    break;
+            }
+        }
+
+        if (dirty)
+            world.FlushDestroyQueue();
+    }
+
+    internal static ArenaBoundsSpec BuildP1ArenaBounds(int phase, int pattern)
+    {
+        var center = new Vector2(100f, 100f);
+        if (phase == 1 && pattern == 1)
+        {
+            Span<ArenaCutout> holes = stackalloc ArenaCutout[5];
+            holes[0] = ArenaCutout.Rect(new Vector2(100f, 100f), 10f, 5f);
+            holes[1] = ArenaCutout.Rect(new Vector2(87.5f, 90f), 7.5f, 5f);
+            holes[2] = ArenaCutout.Rect(new Vector2(112.5f, 90f), 7.5f, 5f);
+            holes[3] = ArenaCutout.Rect(new Vector2(87.5f, 110f), 7.5f, 5f);
+            holes[4] = ArenaCutout.Rect(new Vector2(112.5f, 110f), 7.5f, 5f);
+            return ArenaBoundsSpec.CustomMultiDiff(center, 20f, 15f, holes);
+        }
+        if (phase == 1 && pattern == 2)
+        {
+            Span<ArenaCutout> holes = stackalloc ArenaCutout[5];
+            holes[0] = ArenaCutout.Rect(new Vector2(100f, 90f), 10f, 5f);
+            holes[1] = ArenaCutout.Rect(new Vector2(100f, 100f), 10f, 5f);
+            holes[2] = ArenaCutout.Rect(new Vector2(100f, 110f), 10f, 5f);
+            holes[3] = ArenaCutout.Rect(new Vector2(85f, 100f), 5f, 5f);
+            holes[4] = ArenaCutout.Rect(new Vector2(115f, 100f), 5f, 5f);
+            return ArenaBoundsSpec.CustomMultiDiff(center, 20f, 15f, holes);
+        }
+        if (phase == 2 && pattern == 1)
+        {
+            Span<ArenaCutout> holes = stackalloc ArenaCutout[4];
+            holes[0] = ArenaCutout.Rect(new Vector2(85f, 90f), 5f, 5f);
+            holes[1] = ArenaCutout.Rect(new Vector2(115f, 90f), 5f, 5f);
+            holes[2] = ArenaCutout.Rect(new Vector2(85f, 110f), 5f, 5f);
+            holes[3] = ArenaCutout.Rect(new Vector2(115f, 110f), 5f, 5f);
+            return ArenaBoundsSpec.CustomMultiDiff(center, 20f, 15f, holes);
+        }
+        if (phase == 2 && pattern == 2)
+        {
+            Span<ArenaCutout> holes = stackalloc ArenaCutout[4];
+            holes[0] = ArenaCutout.Rect(new Vector2(100f, 90f), 5f, 5f);
+            holes[1] = ArenaCutout.Rect(new Vector2(100f, 110f), 5f, 5f);
+            holes[2] = ArenaCutout.Rect(new Vector2(85f, 100f), 5f, 5f);
+            holes[3] = ArenaCutout.Rect(new Vector2(115f, 100f), 5f, 5f);
+            return ArenaBoundsSpec.CustomMultiDiff(center, 20f, 15f, holes);
+        }
+        return ArenaBoundsSpec.Rect(center, 20f, 15f, 0f);
+    }
+
+    internal static ArenaBoundsSpec BuildP2TwinIslandsBounds()
+    {
+        var center = new Vector2(100f, 100f);
+        // Twin circular islands at (86, 100) and (114, 100), R=10 -> central gap rect cutout.
+        Span<ArenaCutout> holes = stackalloc ArenaCutout[1];
+        holes[0] = ArenaCutout.Rect(center, 4f, 20f);
+        return ArenaBoundsSpec.CustomMultiDiff(center, 24f, 12f, holes);
+    }
+
+    private static bool ApplyP1SplitPhase(MechWorld world, int phase)
+    {
+        var tokenIdx = world.TellTokens.Find(M12sEncounterScript.TokenTagP1Pattern);
+        if (tokenIdx < 0)
+            return false;
+        var pattern = world.TellTokens.ValueByte[tokenIdx];
+        if (pattern is not (1 or 2))
+            return false;
+
+        var (modId, prio) = (phase, pattern) switch
+        {
+            (1, 1) => (M12sEncounterScript.ModIdP1SplitP1Pattern1, M12sEncounterScript.ModPrioP1SplitP1Pattern1),
+            (1, 2) => (M12sEncounterScript.ModIdP1SplitP1Pattern2, M12sEncounterScript.ModPrioP1SplitP1Pattern2),
+            (2, 1) => (M12sEncounterScript.ModIdP1SplitP2Pattern1, M12sEncounterScript.ModPrioP1SplitP2Pattern1),
+            _ => (M12sEncounterScript.ModIdP1SplitP2Pattern2, M12sEncounterScript.ModPrioP1SplitP2Pattern2)
+        };
+
+        var dirty = ClearP1Modifiers(world, keepModifierId: modId);
+        var bounds = BuildP1ArenaBounds(phase, pattern);
+        TriggerRuleSystem.UpsertArenaModifier(world, modId, prio, ArenaModifierOp.ReplaceOuter, in bounds, float.NaN);
+        return dirty;
+    }
+
+    private static bool ClearP1Modifiers(MechWorld world, ushort keepModifierId)
+    {
+        var dirty = false;
+        if (keepModifierId != M12sEncounterScript.ModIdP1SplitP1Pattern1)
+            dirty |= DestroyModifierIfPresent(world, M12sEncounterScript.ModIdP1SplitP1Pattern1);
+        if (keepModifierId != M12sEncounterScript.ModIdP1SplitP1Pattern2)
+            dirty |= DestroyModifierIfPresent(world, M12sEncounterScript.ModIdP1SplitP1Pattern2);
+        if (keepModifierId != M12sEncounterScript.ModIdP1SplitP2Pattern1)
+            dirty |= DestroyModifierIfPresent(world, M12sEncounterScript.ModIdP1SplitP2Pattern1);
+        if (keepModifierId != M12sEncounterScript.ModIdP1SplitP2Pattern2)
+            dirty |= DestroyModifierIfPresent(world, M12sEncounterScript.ModIdP1SplitP2Pattern2);
+        return dirty;
+    }
+
+    private static bool ClearP1PatternToken(MechWorld world)
+    {
+        var tokenIdx = world.TellTokens.Find(M12sEncounterScript.TokenTagP1Pattern);
+        if (tokenIdx < 0)
+            return false;
+        world.MarkDestroyBySlot(world.TellTokens.DenseToSlot[tokenIdx]);
+        return true;
+    }
+
+    private static bool DestroyModifierIfPresent(MechWorld world, ushort modifierId)
+    {
+        var idx = world.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx < 0)
+            return false;
+        world.MarkDestroyBySlot(world.ArenaModifiers.DenseToSlot[idx]);
+        return true;
     }
 }

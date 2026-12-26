@@ -59,7 +59,7 @@ public sealed class Eurekaorthos1106EncounterScript : EncounterModule, IEncounte
         {
             _warningActive = false;
             _fieldActive = false;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenter, 20f));
+            Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(ArenaCenter, 20f));
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -84,7 +84,7 @@ public sealed class Eurekaorthos1106EncounterScript : EncounterModule, IEncounte
             {
                 _warningActive = false;
                 _fieldActive = true;
-                Module.SetCurrentBounds(ArenaBoundsSpec.CustomDiff(ArenaCenter, 20f, 0f, ArenaCenter, 5f));
+                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.CustomDiff(ArenaCenter, 20f, 0f, ArenaCenter, 5f));
             }
         }
 
@@ -94,7 +94,7 @@ public sealed class Eurekaorthos1106EncounterScript : EncounterModule, IEncounte
             {
                 _fieldActive = false;
                 _warningActive = false;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenter, 20f));
+                Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(ArenaCenter, 20f));
             }
         }
 
@@ -305,6 +305,11 @@ public sealed class Eurekaorthos1106EncounterScript : EncounterModule, IEncounte
         {
             Array.Clear(_tethers, 0, _count);
             _count = 0;
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedTetherId(TetherMagnetism);
         }
 
         public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)

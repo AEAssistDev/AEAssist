@@ -21,7 +21,8 @@ internal sealed class TargetSelectorService(
     CombatTimelineService? timeline = null,
     StatusDamageGate? statusDamageGate = null,
     MechanicsWorldHintsChannel? mechanicsHints = null,
-    IMechanicPriorityTargetSource? priorityTargetSource = null) : ICombatFrameTargetSelector
+    IMechanicPriorityTargetSource? priorityTargetSource = null,
+    BuiltInDutyTargetRuleCatalog? builtInCatalog = null) : ICombatFrameTargetSelector
 {
     private const long EvaluationIntervalMs = 150;
     private const long ManualSelectionHoldMs = 1_200;
@@ -30,11 +31,10 @@ internal sealed class TargetSelectorService(
     private const float SelectionRangeYalms = 30f;
     private const float DefaultDirectionalParryHalfAngleRad = MathF.PI * 0.25f;
 
-    private readonly EnemyTargetRanker _ranker = new(dutyRules, targets.CanAttackUnflaggedBattleNpc);
+    private readonly EnemyTargetRanker _ranker = new(MergeDutyRules(dutyRules, builtInCatalog?.Rules), targets.CanAttackUnflaggedBattleNpc);
     private readonly Func<IReadOnlySet<uint>?>? _invincibleStatus = onlineData is null ? null : () => onlineData.InvincibleStatus;
     private readonly StatusDamageGate? _statusDamageGate = statusDamageGate;
-    // 带专属副本规则的地图由专属规则处理（其中可能有「破狱」这类例外），通用状态限制不介入。
-    private readonly HashSet<uint> _dutyRuleTerritories = dutyRules.SelectMany(static rule => rule.TerritoryIds).ToHashSet();
+    private readonly HashSet<ulong> _statusGateBypassBuffer = new(8);
     private HashSet<ulong> _excludedTargets = [];
     private HashSet<ulong> _nextExcludedTargets = [];
     private HashSet<ulong> _preferredTargets = new(8);
@@ -54,6 +54,9 @@ internal sealed class TargetSelectorService(
     private readonly PriorityTargetIdentity[] _manualHoldKnownPriorityTargets = new PriorityTargetIdentity[EncounterMechanicSink.MaxPriorityTargets];
     private int _manualHoldKnownPriorityTargetCount;
     private bool _hasManualHoldPrioritySnapshot;
+    private readonly ulong[] _manualHoldKnownTimelineFocusKeys = new ulong[16];
+    private int _manualHoldKnownTimelineFocusCount;
+    private bool _hasManualHoldTimelineFocusSnapshot;
     private (bool AutoSelectEnabled, bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
         ushort? ActiveFateId, bool InDeepDungeon, bool AllowUnengagedInDeepDungeon, bool WaitingForDuty,
         bool TimelineSuspended, bool ExternalSuspended, TimelineTargetPriority TimelinePriority,
@@ -90,6 +93,37 @@ internal sealed class TargetSelectorService(
         Func<IReadOnlySet<uint>?> invincibleStatus, IMechanicPriorityTargetSource? priorityTargetSource = null)
         : this(configuration, targets, dutyRules, priorityTargetSource: priorityTargetSource)
         => _invincibleStatus = invincibleStatus;
+
+    internal static IEnumerable<IDutyTargetRule> MergeDutyRules(
+        IEnumerable<IDutyTargetRule> dutyRules,
+        IReadOnlyList<IDutyTargetRule>? builtInRules)
+    {
+        if (builtInRules is null || builtInRules.Count == 0)
+            return dutyRules;
+
+        var merged = new List<IDutyTargetRule>(builtInRules.Count);
+        var seenRefs = new HashSet<IDutyTargetRule>(ReferenceEqualityComparer.Instance);
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var rule in dutyRules)
+        {
+            if (seenRefs.Add(rule))
+            {
+                if (rule.Info is { } info && !string.IsNullOrWhiteSpace(info.Id))
+                    seenIds.Add(info.Id);
+                merged.Add(rule);
+            }
+        }
+        for (var i = 0; i < builtInRules.Count; i++)
+        {
+            var rule = builtInRules[i];
+            if (!seenRefs.Add(rule))
+                continue;
+            if (rule.Info is { } info && !string.IsNullOrWhiteSpace(info.Id) && !seenIds.Add(info.Id))
+                continue;
+            merged.Add(rule);
+        }
+        return merged;
+    }
 
     /// <summary>由外部流程（如副本流程交互/转场阶段）暂缓或恢复自动切目标，不修改用户持久化配置。</summary>
     public void SetExternalSuspendAutoTarget(bool suspended)
@@ -270,12 +304,19 @@ internal sealed class TargetSelectorService(
                 _programmaticSwitchUntilMs = 0;
                 _automaticTarget = null;
                 _preserveCurrentUntilMs = current is > 0 ? now + ManualSelectionHoldMs : now;
-                // 记录手动选敌瞬间已存在的机制优先目标集合（零分配 16 槽）：
-                // 仅当此后新刷出当时尚未在表中的 priority > 0 目标时打破手动锁定，集合减员不误破。
+                // 记录手动选敌瞬间已存在的机制优先目标与时间轴 focus 集合（零分配）：
+                // 仅当此后新刷出当时尚未在表中的 priority > 0 目标或新波次 focus 时打破手动锁定。
                 if (current is > 0)
+                {
                     CaptureManualHoldPrioritySnapshot(prioritySpecs);
+                    CaptureManualHoldTimelineFocusSnapshot(
+                        (_explicitTimelineSchedule ?? timeline?.Current)?.Targets,
+                        frame.Encounter.CombatElapsedMs);
+                }
                 else
+                {
                     ClearManualHoldPrioritySnapshot();
+                }
                 _nextEvaluationAtMs = now;
                 _aoeDecision = default;
                 _aoeHostileCount = 0;
@@ -529,7 +570,7 @@ internal sealed class TargetSelectorService(
             && (liveHostileCount < _aoeHostileCount
                 || liveHostileCount <= 1
                 || !IsCachedAoeActionReady(frame, _aoeDecision.ActionKey));
-        var exclusiveTargetId = _ranker.GetExclusiveTarget(frame);
+        var exclusiveTargetId = settings.Enabled ? _ranker.GetExclusiveTarget(frame) : null;
         var exclusiveTargetReady = exclusiveTargetId is { } reqId
             && TargetSelection.TryFindEntity(frame, reqId, out var reqEntity)
             && reqEntity.IsDead == false
@@ -567,9 +608,11 @@ internal sealed class TargetSelectorService(
         var priorityOverride = MapTimelinePriority(_timelinePriorityOverride);
         // 手动点选保留仅压制同级常规目标切换，当前目标已死/无敌/1HP/不可伤/被定向格挡时不阻塞强制切火。
         var preserveManualTarget = now < _preserveCurrentUntilMs && !currentUrgentSwitch;
+        var hasNewTimelineFocus = HasNewTimelineFocusSinceManual(timelineTargets, frame.Encounter.CombatElapsedMs);
         var suppressTimelineFocusOverride = _manualSelectedTargetId != 0UL
             && _manualSelectedTargetId == currentId
-            && currentAliveAndEligible;
+            && currentAliveAndEligible
+            && !hasNewTimelineFocus;
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: preserveManualTarget,
             out aoeDecision, out var triggeredDutyRule, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
             automaticTargetId: _automaticTarget?.ObjectId,
@@ -1049,8 +1092,20 @@ internal sealed class TargetSelectorService(
             if (entity.CurrentHp == 1 || settings.ExcludeIgnoreMarkedTargets && entity.HasIgnoreMarker
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true)
                 _nextExcludedTargets.Add(entity.ObjectId);
-        if (_statusDamageGate is not null && !_dutyRuleTerritories.Contains(frame.Header.TerritoryId))
-            _statusDamageGate.CollectTargetGates(frame, _nextExcludedTargets, _nextPreferredTargets);
+        if (_statusDamageGate is not null)
+        {
+            _statusGateBypassBuffer.Clear();
+            _statusDamageGate.CollectTargetGates(frame, _statusGateBypassBuffer, _nextPreferredTargets);
+            foreach (var candidateId in _statusGateBypassBuffer)
+            {
+                if (TargetSelection.TryFindEntity(frame, candidateId, out var candidateEntity)
+                    && _ranker.ShouldBypassStatusDamageGate(in frame, in candidateEntity))
+                {
+                    continue;
+                }
+                _nextExcludedTargets.Add(candidateId);
+            }
+        }
         if (mechanicsHints is { IsMechanicsSolverActive: true })
         {
             CollectMechanicsForbiddenTargets(in frame, mechanicsHints.ForbidAllTargets, mechanicsHints.LatestForbiddenTargets);
@@ -1203,7 +1258,52 @@ internal sealed class TargetSelectorService(
     {
         _manualHoldKnownPriorityTargetCount = 0;
         _hasManualHoldPrioritySnapshot = false;
+        _manualHoldKnownTimelineFocusCount = 0;
+        _hasManualHoldTimelineFocusSnapshot = false;
     }
+
+    private void CaptureManualHoldTimelineFocusSnapshot(IReadOnlyList<TimelineTarget>? timelineTargets, long? combatElapsedMs)
+    {
+        _manualHoldKnownTimelineFocusCount = 0;
+        _hasManualHoldTimelineFocusSnapshot = true;
+        if (timelineTargets is null || timelineTargets.Count == 0)
+            return;
+        for (var i = 0; i < timelineTargets.Count && _manualHoldKnownTimelineFocusCount < _manualHoldKnownTimelineFocusKeys.Length; i++)
+        {
+            var t = timelineTargets[i];
+            if (t.Role != TimelineTargetRole.Focus || !EnemyTargetRanker.IsTimelineTargetActiveForSelector(t, combatElapsedMs))
+                continue;
+            _manualHoldKnownTimelineFocusKeys[_manualHoldKnownTimelineFocusCount++] = ComputeTimelineFocusKey(t);
+        }
+    }
+
+    private bool HasNewTimelineFocusSinceManual(IReadOnlyList<TimelineTarget>? timelineTargets, long? combatElapsedMs)
+    {
+        if (!_hasManualHoldTimelineFocusSnapshot || timelineTargets is null || timelineTargets.Count == 0)
+            return false;
+        for (var i = 0; i < timelineTargets.Count; i++)
+        {
+            var t = timelineTargets[i];
+            if (t.Role != TimelineTargetRole.Focus || !EnemyTargetRanker.IsTimelineTargetActiveForSelector(t, combatElapsedMs))
+                continue;
+            var key = ComputeTimelineFocusKey(t);
+            var known = false;
+            for (var k = 0; k < _manualHoldKnownTimelineFocusCount; k++)
+            {
+                if (_manualHoldKnownTimelineFocusKeys[k] == key)
+                {
+                    known = true;
+                    break;
+                }
+            }
+            if (!known)
+                return true;
+        }
+        return false;
+    }
+
+    private static ulong ComputeTimelineFocusKey(TimelineTarget target) =>
+        ((ulong)target.DataId << 32) ^ (uint)target.SpawnMs ^ ((ulong)(target.BnpcNameId ?? 0u) << 16);
 
     private void CaptureManualHoldPrioritySnapshot(ReadOnlySpan<PriorityTargetSpec> prioritySpecs)
     {

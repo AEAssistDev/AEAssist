@@ -296,6 +296,12 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 _baitSuppressUntilSec = 0f;
             }
 
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedHeadmarkerId(IconBaitaway);
+                sink.RegisterOwnedTetherId(TetherCrawling);
+            }
+
             public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
             {
                 if (iconId == IconBaitaway)
@@ -531,7 +537,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 _isCrossArena = false;
                 _telegraphActive = false;
                 _endSec = 0f;
-                Module.SetCurrentBounds(DefaultArenaBounds);
+                Module.ClearArenaModifier(10);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -549,7 +555,7 @@ public sealed class D11heroesGauntletEncounterScript : MultiBossEncounterScript
                 {
                     _isCrossArena = true;
                     _telegraphActive = false;
-                    Module.SetCurrentBounds(CrossArenaBounds);
+                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, CrossArenaBounds);
                 }
             }
 

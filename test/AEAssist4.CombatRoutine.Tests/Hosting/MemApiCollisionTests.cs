@@ -12,6 +12,61 @@ namespace AEAssist4.CombatRoutine.Tests.Hosting;
 public sealed class MemApiCollisionTests
 {
     [Fact]
+    public void RealMemApiCollisionMathHelpersComputeAndValidateNormals()
+    {
+        // 水平地面三角形按客户端绕序派生向上单位法线。
+        Assert.True(MemApiCollision.TryComputeTriangleNormal(
+            new Vector3(0f, 0f, 0f),
+            new Vector3(0f, 0f, 2f),
+            new Vector3(2f, 0f, 0f),
+            out var floorNormal));
+        Assert.Equal(0f, floorNormal.X, 4);
+        Assert.Equal(1f, floorNormal.Y, 4);
+        Assert.Equal(0f, floorNormal.Z, 4);
+
+        // 45 度斜坡三角形法线归一化。
+        Assert.True(MemApiCollision.TryComputeTriangleNormal(
+            new Vector3(0f, 0f, 0f),
+            new Vector3(0f, 1f, 1f),
+            new Vector3(1f, 0f, 0f),
+            out var slopeNormal));
+        Assert.Equal(1f, slopeNormal.Length(), 4);
+        Assert.True(slopeNormal.Y > 0.7f && slopeNormal.Y < 0.72f);
+
+        // 竖直墙三角形法线水平。
+        Assert.True(MemApiCollision.TryComputeTriangleNormal(
+            new Vector3(5f, 0f, 0f),
+            new Vector3(5f, 0f, 2f),
+            new Vector3(5f, 2f, 0f),
+            out var wallNormal));
+        Assert.Equal(0f, wallNormal.Y, 4);
+        Assert.Equal(1f, MathF.Abs(wallNormal.X), 4);
+
+        // 共线退化与非有限顶点均应被拒绝。
+        Assert.False(MemApiCollision.TryComputeTriangleNormal(
+            Vector3.Zero,
+            new Vector3(1f, 0f, 0f),
+            new Vector3(3f, 0f, 0f),
+            out var collinearNormal));
+        Assert.Equal(default, collinearNormal);
+
+        Assert.False(MemApiCollision.TryComputeTriangleNormal(
+            new Vector3(float.NaN, 0f, 0f),
+            Vector3.UnitZ,
+            Vector3.UnitX,
+            out var nanNormal));
+        Assert.Equal(default, nanNormal);
+
+        // 非单位法线归一化及零/非有限向量拒绝。
+        Assert.True(MemApiCollision.TryNormalizeNormal(new Vector3(0f, 5f, 0f), out var unitY));
+        Assert.Equal(Vector3.UnitY, unitY);
+        Assert.False(MemApiCollision.TryNormalizeNormal(Vector3.Zero, out var zeroOut));
+        Assert.Equal(default, zeroOut);
+        Assert.False(MemApiCollision.TryNormalizeNormal(new Vector3(float.PositiveInfinity, 0f, 0f), out var infOut));
+        Assert.Equal(default, infOut);
+    }
+
+    [Fact]
     public void RealMemApiCollisionReportsUnavailableAndReturnsFalseOutOfProcess()
     {
         var collision = new MemApiCollision();
@@ -119,5 +174,58 @@ public sealed class MemApiCollisionTests
 
         mock.ClearBarriers();
         Assert.False(mock.TryProbeHorizontalBarrier(Vector2.Zero, new Vector2(2f, 0f), 0f, out _));
+    }
+
+    [Fact]
+    public void StairRiserCollisionClearsWhenUsingMaxElevationReference()
+    {
+        var stair = new StairRiserCollisionStub();
+
+        // 错误使用较低端 Y=0.0 作为参考时（射线高度 Y=0.9）会误撞台阶立面。
+        Assert.True(stair.TryProbeHorizontalBarrier(Vector2.Zero, new Vector2(1.25f, 0f), referenceY: 0.0f, out _));
+        // 正确使用较高端 Y=1.0 作为参考时（射线高度 Y=1.9）不会误判为墙。
+        Assert.False(stair.TryProbeHorizontalBarrier(Vector2.Zero, new Vector2(1.25f, 0f), referenceY: 1.0f, out _));
+    }
+
+    private sealed class StairRiserCollisionStub : IMemApiCollision
+    {
+        public bool IsAvailable => true;
+
+        public bool TryRaycast(Vector3 origin, Vector3 direction, float maxDistance, out CollisionRaycastHit hit)
+        {
+            hit = default;
+            return false;
+        }
+
+        public bool TryProbeFloor(
+            Vector2 worldXZ,
+            float referenceY,
+            out CollisionRaycastHit hit,
+            float probeUpYalms = 1.5f,
+            float maxDropYalms = 4.0f,
+            float minNormalY = 0.7f)
+        {
+            var y = worldXZ.X >= 0.625f ? 1.0f : 0.0f;
+            hit = new CollisionRaycastHit(new Vector3(worldXZ.X, y, worldXZ.Y), Vector3.UnitY, MathF.Max(0f, referenceY + probeUpYalms - y), 1UL);
+            return true;
+        }
+
+        public bool TryProbeHorizontalBarrier(
+            Vector2 fromXZ,
+            Vector2 toXZ,
+            float referenceY,
+            out CollisionRaycastHit hit,
+            float waistHeightYalms = 0.9f)
+        {
+            hit = default;
+            var rayY = referenceY + waistHeightYalms;
+            var crossesStep = (fromXZ.X < 0.625f && toXZ.X > 0.625f) || (fromXZ.X > 0.625f && toXZ.X < 0.625f);
+            if (crossesStep && rayY <= 1.0f)
+            {
+                hit = new CollisionRaycastHit(new Vector3(0.625f, rayY, fromXZ.Y), new Vector3(-1f, 0f, 0f), 0.625f, 0UL);
+                return true;
+            }
+            return false;
+        }
     }
 }

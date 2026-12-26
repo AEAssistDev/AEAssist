@@ -9,13 +9,16 @@ namespace AEAssist4.DutyScripts.M1s;
 /// AAC Light-heavyweight M1 (Savage) - Black Cat (M1S).
 /// Territory 1226, CFC 986. Complete zero-alloc mechanics translated from BossModReborn.
 /// </summary>
-public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
+public sealed class M1sEncounterScript : EcsEncounterModule
 {
     public const string Key = "m1s";
     public const uint MapTerritoryId = 1226u;
     public static readonly Vector2 ArenaCenterXZ = new(100f, 100f);
     public const float ArenaHalfExtentYalms = 20f;
     private const float DegToRad = MathF.PI / 180f;
+
+    internal const ushort ModIdTileCutouts = 10;
+    internal const short ModPrioTileCutouts = 20;
 
     // Object IDs (BMR M01SBlackCatEnums.cs)
     public const uint OidBoss = 0x4329u;
@@ -139,8 +142,8 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
     public const uint TetherLeap = 12u;
     public const uint TetherRainingCats = 89u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public M1sEncounterScript()
         : base(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms))
@@ -148,9 +151,44 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
+
+        b.CombatHint(CombatHintKind.TankSwap, actionId: AidBiscuitMaker, severity: 5, hintCode: "tank_swap");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidBiscuitMakerSecond, severity: 4, hintCode: "biscuit_maker_2");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBloodyScratch, severity: 3, hintCode: "bloody_scratch");
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -177,12 +215,6 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
         ActivatePersistentComponent(new KnockbackComponent(this, AidGrimalkinGaleShockwaveAoe, 21f, isRadial: true, ignoreImmunity: true, isDrawIn: false));
         ActivatePersistentComponent(new SpreadFromCastComponent(this, AidGrimalkinGaleSpreadAoe, 5f));
         ActivatePersistentComponent(new LineStackComponent(this, 0u, AidOvershadowAoe, lengthYalms: 100f, halfWidthYalms: 2.5f, durationSec: 5.1f, castActionId: AidOvershadowTargetSelect));
-        ActivatePersistentComponent(new CombatHintsComponent(this,
-        [
-            new CombatHintRule { Kind = CombatHintKind.TankSwap, ActionId = AidBiscuitMaker, StatusId = 0u, Severity = 5, HintCode = "tank_swap" },
-            new CombatHintRule { Kind = CombatHintKind.TankBuster, ActionId = AidBiscuitMakerSecond, StatusId = 0u, Severity = 4, HintCode = "biscuit_maker_2" },
-            new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = AidBloodyScratch, StatusId = 0u, Severity = 3, HintCode = "bloody_scratch" },
-        ]));
     }
 
     internal static Vector2 DirectionFromFacing(float facingRad) => new(MathF.Sin(facingRad), MathF.Cos(facingRad));
@@ -237,7 +269,8 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
         {
             DamagedMask = 0;
             DestroyedMask = 0;
-            Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
+            if (Module is M1sEncounterScript script)
+                script.ClearArenaModifierSynced(ModIdTileCutouts);
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -279,9 +312,12 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
 
         private void UpdateBounds()
         {
+            if (Module is not M1sEncounterScript script)
+                return;
+
             if (DestroyedMask == 0 || DestroyedMask == 0xFFFF)
             {
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
+                script.ClearArenaModifierSynced(ModIdTileCutouts);
                 return;
             }
 
@@ -293,13 +329,14 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
                     cutouts[count++] = ArenaCutout.Rect(CellCenter(i), 5f, 5f);
             }
 
-            Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(
+            var bounds = ArenaBoundsSpec.CustomMultiDiff(
                 ArenaCenterXZ,
                 ArenaHalfExtentYalms,
                 ArenaHalfExtentYalms,
                 cutouts[..count],
                 rotationRad: 0f,
-                edgeInsetYalms: ArenaBoundsSpec.DefaultEdgeInsetYalms));
+                edgeInsetYalms: ArenaBoundsSpec.DefaultEdgeInsetYalms);
+            script.SetArenaModifierSynced(ModIdTileCutouts, ModPrioTileCutouts, ArenaModifierOp.ReplaceOuter, in bounds);
         }
     }
 
@@ -369,6 +406,8 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidLeapingQuadrupleCrossingShadeL);
             sink.RegisterOwnedActionId(AidLeapingQuadrupleCrossingShadeProtean);
             sink.RegisterOwnedActionId(AidLeapingQuadrupleCrossingShadeAoe);
+            sink.RegisterOwnedTetherId(TetherLeap);
+            sink.RegisterOwnedTetherId(TetherSoulshade);
         }
 
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
@@ -1334,6 +1373,7 @@ public sealed class M1sEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidRainingCatsLast);
             sink.RegisterOwnedActionId(AidRainingCatsTether);
             sink.RegisterOwnedActionId(AidRainingCatsStack);
+            sink.RegisterOwnedTetherId(TetherRainingCats);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

@@ -7,7 +7,7 @@ namespace AEAssist4.Mechanics;
 /// <summary>Origin source classification for an active hazard primitive.</summary>
 public enum HazardSourceKind : byte
 {
-    /// <summary>Emitted by the declarative JSON encounter engine.</summary>
+    /// <summary>Emitted by a pure C# ECS encounter blueprint.</summary>
     Declarative = 0,
     /// <summary>Emitted by a custom C# encounter script.</summary>
     Script = 1,
@@ -24,7 +24,7 @@ public readonly record struct HazardMetadata(uint ActionId, uint RuleId, HazardS
 public readonly record struct TraversalStateBinding(TraversalStateMask State, uint StatusId);
 
 /// <summary>
-/// Zero-allocation frame-local <see cref="IMechanicSink"/> collecting declarative engine and custom script outputs:
+/// Zero-allocation frame-local <see cref="IMechanicSink"/> collecting pure C# ECS blueprint and encounter script outputs:
 /// hazards, arena bounds, goals, facing locks / special modes, combat hints (raidwide / tank buster / cleanse masks),
 /// priority target recommendations, sprint windows, and radar markers.
 /// </summary>
@@ -32,32 +32,25 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 {
     /// <summary>单帧最多保留的优先目标数量（零堆分配固定容量）。</summary>
     public const int MaxPriorityTargets = 16;
-    /// <summary>单帧最多保留的定向格挡/反击护盾提示数量。</summary>
-    public const int MaxDirectionalParries = 8;
+    private const int MaxDirectionalParries = 8;
     /// <summary>Maximum knockback specs retained per frame.</summary>
     public const int MaxKnockbacks = 8;
     /// <summary>Maximum gaze specs retained per frame.</summary>
     public const int MaxGazes = 8;
-    /// <summary>单帧最多保留的强制移动锁向规约数。</summary>
-    public const int MaxForcedMarches = 4;
-    /// <summary>单帧最多保留的时间回返锚点规约数。</summary>
-    public const int MaxTemporalAnchors = 4;
+    private const int MaxForcedMarches = 4;
+    private const int MaxTemporalAnchors = 4;
     /// <summary>Maximum engine-owned action IDs tracked for per-ID Layer A suppression.</summary>
     public const int MaxEngineOwnedActionIds = 256;
-    /// <summary>Maximum coupled bands retained per frame.</summary>
-    public const int MaxCoupledBands = 8;
-    /// <summary>Maximum clone projections retained per frame.</summary>
-    public const int MaxCloneProjections = 8;
-    /// <summary>Maximum debuff waves retained per frame.</summary>
-    public const int MaxDebuffWaves = 8;
-    /// <summary>Maximum trailing waves retained per frame.</summary>
-    public const int MaxTrailingWaves = 8;
+    private const int MaxKnownRaidwideActionIds = 64;
+    private const int MaxCoupledBands = 8;
+    private const int MaxCloneProjections = 8;
+    private const int MaxDebuffWaves = 8;
+    private const int MaxTrailingWaves = 8;
     /// <summary>单帧最多保留的离散平台岛屿数量。</summary>
     public const int MaxPlatformIslands = TacticalInputSlot.MaxPlatformIslands;
     /// <summary>单帧最多保留的非平面交互物数量。</summary>
     public const int MaxAffordances = TacticalInputSlot.MaxAffordances;
-    /// <summary>单帧最多保留的遍历状态与 StatusId 绑定数量。</summary>
-    public const int MaxStateBindings = 16;
+    private const int MaxStateBindings = 16;
     /// <summary>单帧最多保留的禁止攻击目标数量。</summary>
     public const int MaxForbiddenTargets = 16;
     /// <summary>单帧最多保留的任意禁止朝向弧段数量。</summary>
@@ -83,6 +76,17 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     private readonly TrailingWaveSpec[] _trailingWaves = new TrailingWaveSpec[MaxTrailingWaves];
     private readonly uint[] _engineOwnedActionIds = new uint[MaxEngineOwnedActionIds];
     private readonly uint[] _engineOwnedHeadmarkerIds = new uint[MaxEngineOwnedActionIds];
+    private readonly uint[] _engineOwnedTetherIds = new uint[MaxEngineOwnedActionIds];
+    private const int MaxKnownSpreadActionIds = 16;
+    private const int MaxRecentAvoidableHazardActionIds = 64;
+    private readonly uint[] _knownRaidwideActionIds = new uint[MaxKnownRaidwideActionIds];
+    private readonly float[] _knownRaidwideExpirySec = new float[MaxKnownRaidwideActionIds];
+    private readonly uint[] _knownSpreadActionIds = new uint[MaxKnownSpreadActionIds];
+    private readonly ulong[] _knownSpreadOwnerIds = new ulong[MaxKnownSpreadActionIds];
+    private readonly float[] _knownSpreadExpirySec = new float[MaxKnownSpreadActionIds];
+    private readonly uint[] _recentAvoidableHazardActionIds = new uint[MaxRecentAvoidableHazardActionIds];
+    private readonly float[] _recentAvoidableHazardExpirySec = new float[MaxRecentAvoidableHazardActionIds];
+    private float _expectedSoakExpirySec = float.NegativeInfinity;
     private readonly PlatformIslandSpec[] _platformIslands = new PlatformIslandSpec[MaxPlatformIslands];
     private readonly AffordanceSpec[] _affordances = new AffordanceSpec[MaxAffordances];
     private readonly TraversalStateBinding[] _stateBindings = new TraversalStateBinding[MaxStateBindings];
@@ -105,6 +109,10 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     private int _trailingWaveCount;
     private int _engineOwnedActionIdCount;
     private int _engineOwnedHeadmarkerIdCount;
+    private int _engineOwnedTetherIdCount;
+    private int _knownRaidwideCount;
+    private int _knownSpreadCount;
+    private int _recentAvoidableHazardCount;
     private int _platformIslandCount;
     private int _affordanceCount;
     private int _stateBindingCount;
@@ -171,6 +179,24 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     /// <summary>Fixed-capacity table of engine-owned Headmarker IDs used for Layer A generic headmarker suppression.</summary>
     public ReadOnlySpan<uint> EngineOwnedHeadmarkerIds => _engineOwnedHeadmarkerIds.AsSpan(0, _engineOwnedHeadmarkerIdCount);
 
+    /// <summary>Fixed-capacity table of engine-owned Tether IDs used for Layer A generic tether suppression.</summary>
+    public ReadOnlySpan<uint> EngineOwnedTetherIds => _engineOwnedTetherIds.AsSpan(0, _engineOwnedTetherIdCount);
+
+    /// <summary>已声明全屏伤害（Raidwide）且未过期缓冲窗口的技能 ActionId 切片（零堆分配）。</summary>
+    public ReadOnlySpan<uint> KnownRaidwideActionIds => _knownRaidwideActionIds.AsSpan(0, _knownRaidwideCount);
+
+    /// <summary>已声明为实体系圆圈（供受击追踪器按小队归属识别分散圈）且未过期的技能 ActionId 切片（零堆分配）。</summary>
+    public ReadOnlySpan<uint> KnownSpreadActionIds => _knownSpreadActionIds.AsSpan(0, _knownSpreadCount);
+
+    /// <summary>与 <see cref="KnownSpreadActionIds"/> 一一对应的归属实体 ID 切片（零堆分配）。</summary>
+    public ReadOnlySpan<ulong> KnownSpreadOwnerIds => _knownSpreadOwnerIds.AsSpan(0, _knownSpreadCount);
+
+    /// <summary>近期通过 <see cref="SubmitHazard"/> 提交过的可躲避伤害危险技能 ActionId 切片（防止活跃分摊窗误吞并发可躲避 AoE 吃伤）。</summary>
+    public ReadOnlySpan<uint> RecentAvoidableHazardActionIds => _recentAvoidableHazardActionIds.AsSpan(0, _recentAvoidableHazardCount);
+
+    /// <summary>当前或刚结算完是否处于脚本声明的分摊/直线分摊/必踩塔目标承伤窗口内。</summary>
+    public bool IsExpectedSoakActive(float nowSec) => nowSec <= _expectedSoakExpirySec;
+
     /// <summary>当前帧提交的离散平台岛屿集合（零堆分配）。</summary>
     public ReadOnlySpan<PlatformIslandSpec> PlatformIslands => _platformIslands.AsSpan(0, _platformIslandCount);
 
@@ -182,9 +208,6 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 
     /// <summary>Active stochastic branch safe regions (fixed length 8).</summary>
     public ReadOnlySpan<BranchSafeRegion> BranchRegions => _branchRegions;
-
-    /// <summary>Read-only reference to the inline branch safe region buffer.</summary>
-    public ref readonly BranchSafeRegionBuffer8 BranchRegionBuffer => ref _branchRegions;
 
     /// <summary>Current unresolved stochastic branch bitmask (bit b corresponds to branch b).</summary>
     public byte ActiveBranchMask { get; private set; }
@@ -212,9 +235,6 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 
     /// <summary>Whether the submitted goal is mandatory (stack/spread/tower/move-to).</summary>
     public bool GoalIsMandatory { get; private set; }
-
-    /// <summary>Whether the submitted goal requires exact occupancy (defaults to true).</summary>
-    public bool GoalRequiresExactOccupancy { get; private set; } = true;
 
     /// <summary>Original goal hint kind submitted this frame.</summary>
     public GoalHintKind LastGoalHintKind { get; private set; }
@@ -340,6 +360,9 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     public void RegisterOwnedHeadmarkerId(uint headmarkerId) => RegisterEngineOwnedHeadmarkerId(headmarkerId);
 
     /// <inheritdoc />
+    public void RegisterOwnedTetherId(uint tetherId) => RegisterEngineOwnedTetherId(tetherId);
+
+    /// <inheritdoc />
     public void SubmitLineOfSightShelter(in LineOfSightShelterSpec spec)
     {
         if (_hazardCount >= _hazards.Length)
@@ -393,6 +416,20 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     {
         _engineOwnedActionIdCount = 0;
         _engineOwnedHeadmarkerIdCount = 0;
+        _engineOwnedTetherIdCount = 0;
+    }
+
+    /// <summary>查询指定 ActionId 是否已被当前帧机制模块认领。</summary>
+    public bool ContainsOwnedActionId(uint actionId)
+    {
+        if (actionId == 0u)
+            return false;
+        for (var i = 0; i < _engineOwnedActionIdCount; i++)
+        {
+            if (_engineOwnedActionIds[i] == actionId)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Registers a non-zero encounter-owned Headmarker ID for generic headmarker suppression.</summary>
@@ -408,6 +445,21 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         }
 
         _engineOwnedHeadmarkerIds[_engineOwnedHeadmarkerIdCount++] = headmarkerId;
+    }
+
+    /// <summary>Registers a non-zero encounter-owned Tether ID for generic tether suppression.</summary>
+    public void RegisterEngineOwnedTetherId(uint tetherId)
+    {
+        if (tetherId == 0u || _engineOwnedTetherIdCount >= _engineOwnedTetherIds.Length)
+            return;
+
+        for (var i = 0; i < _engineOwnedTetherIdCount; i++)
+        {
+            if (_engineOwnedTetherIds[i] == tetherId)
+                return;
+        }
+
+        _engineOwnedTetherIds[_engineOwnedTetherIdCount++] = tetherId;
     }
 
     /// <summary>Stores a safe region descriptor for a stochastic branch (0..7).</summary>
@@ -483,6 +535,59 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     /// <summary>Clears all frame-local buffers before calling Emit/ProcessFrame.</summary>
     public void BeginFrame(float nowSec)
     {
+        if (nowSec <= 0f || nowSec < _nowSec - 1f)
+        {
+            _knownRaidwideCount = 0;
+            _knownSpreadCount = 0;
+            _recentAvoidableHazardCount = 0;
+            _expectedSoakExpirySec = float.NegativeInfinity;
+        }
+        else
+        {
+            var r = 0;
+            while (r < _knownRaidwideCount)
+            {
+                if (_knownRaidwideExpirySec[r] < nowSec)
+                {
+                    _knownRaidwideCount--;
+                    _knownRaidwideActionIds[r] = _knownRaidwideActionIds[_knownRaidwideCount];
+                    _knownRaidwideExpirySec[r] = _knownRaidwideExpirySec[_knownRaidwideCount];
+                    continue;
+                }
+
+                r++;
+            }
+
+            var s = 0;
+            while (s < _knownSpreadCount)
+            {
+                if (_knownSpreadExpirySec[s] < nowSec)
+                {
+                    _knownSpreadCount--;
+                    _knownSpreadActionIds[s] = _knownSpreadActionIds[_knownSpreadCount];
+                    _knownSpreadOwnerIds[s] = _knownSpreadOwnerIds[_knownSpreadCount];
+                    _knownSpreadExpirySec[s] = _knownSpreadExpirySec[_knownSpreadCount];
+                    continue;
+                }
+
+                s++;
+            }
+
+            var a = 0;
+            while (a < _recentAvoidableHazardCount)
+            {
+                if (_recentAvoidableHazardExpirySec[a] < nowSec)
+                {
+                    _recentAvoidableHazardCount--;
+                    _recentAvoidableHazardActionIds[a] = _recentAvoidableHazardActionIds[_recentAvoidableHazardCount];
+                    _recentAvoidableHazardExpirySec[a] = _recentAvoidableHazardExpirySec[_recentAvoidableHazardCount];
+                    continue;
+                }
+
+                a++;
+            }
+        }
+
         _nowSec = nowSec;
         _timeOffsetSec = 0f;
         _hazardCount = 0;
@@ -501,6 +606,7 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         _trailingWaveCount = 0;
         _engineOwnedActionIdCount = 0;
         _engineOwnedHeadmarkerIdCount = 0;
+        _engineOwnedTetherIdCount = 0;
         _platformIslandCount = 0;
         _affordanceCount = 0;
         _stateBindingCount = 0;
@@ -518,7 +624,6 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         Goal = GoalSpec.None();
         GoalDeadlineSec = float.PositiveInfinity;
         GoalIsMandatory = false;
-        GoalRequiresExactOccupancy = true;
         LastGoalHintKind = GoalHintKind.PointAnchor;
         LockedFacingRad = null;
         SuppressActions = false;
@@ -579,6 +684,12 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         var actionId = hazard.ActionId != 0u ? hazard.ActionId : MatchRegisteredActionId(hazard.Id);
         _hazardMeta[_hazardCount] = new HazardMetadata(actionId, hazard.Id, _activeSource);
         _hazardCount++;
+        if (actionId != 0u && hazard.DangerWeight > 0f)
+            RecordRecentAvoidableHazard(actionId, MathF.Max(hazard.EndSec, _nowSec) + 2.0f);
+        if (actionId != 0u
+            && hazard.Shape is HazardShape.Circle or HazardShape.Capsule
+            && hazard.OwnerEntityId != 0UL)
+            RecordKnownSpread(actionId, hazard.OwnerEntityId, MathF.Max(hazard.EndSec, _nowSec) + 1.5f);
     }
 
     /// <summary>提交后续波次（Stage +1/+2）的未来威胁，供多波 Cost-to-Go 前瞻与延迟位移校验使用（零堆分配）。</summary>
@@ -631,21 +742,50 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
     {
         HasGoal = true;
         GoalIsMandatory = goal.IsMandatory;
-        GoalRequiresExactOccupancy = goal.RequiresExactOccupancy ?? true;
+        var requiresExactOccupancy = goal.RequiresExactOccupancy ?? true;
         LastGoalHintKind = goal.Kind;
         GoalDeadlineSec = goal.EndSec > 0f && float.IsFinite(goal.EndSec)
             ? goal.EndSec
             : float.PositiveInfinity;
+        if (goal.Kind is GoalHintKind.StackOnAlly or GoalHintKind.LineStack
+            || (goal.Kind == GoalHintKind.SoakDisk && goal.IsMandatory))
+        {
+            var soakEnd = float.IsFinite(GoalDeadlineSec) ? MathF.Max(GoalDeadlineSec, _nowSec) : _nowSec;
+            var expiry = soakEnd + 1.0f;
+            if (expiry > _expectedSoakExpirySec)
+                _expectedSoakExpirySec = expiry;
+        }
         var deadline = float.IsFinite(GoalDeadlineSec) ? GoalDeadlineSec : 0f;
         Goal = (goal.Kind switch
         {
             GoalHintKind.SoakDisk => GoalSpec.CreateSoakDisk(goal.TargetXZ, MathF.Max(0.5f, goal.RadiusYalms), goal.Weight > 0f ? goal.Weight : 12f),
-            GoalHintKind.StackOnAlly => GoalSpec.CreateSoakDisk(goal.TargetXZ, MathF.Max(1.0f, goal.RadiusYalms), goal.Weight > 0f ? goal.Weight : 8f),
+            GoalHintKind.StackOnAlly => GoalSpec.CreateStackDisk(
+                goal.TargetXZ,
+                MathF.Max(1.0f, goal.RadiusYalms),
+                soakWeight: goal.Weight > 0f ? goal.Weight : 8f,
+                targetEntityId: goal.TargetEntityId),
+            GoalHintKind.LineStack => GoalSpec.CreateLineStackCorridor(
+                goal.OriginXZ,
+                goal.TargetXZ,
+                MathF.Max(1.0f, goal.RadiusYalms),
+                goal.LengthYalms,
+                goal.MinAlongYalms > 0f ? goal.MinAlongYalms : 1.5f,
+                soakWeight: goal.Weight > 0f ? goal.Weight : 8f,
+                targetEntityId: goal.TargetEntityId),
+            GoalHintKind.StayOutside => GoalSpec.CreateStayOutside(
+                goal.TargetXZ,
+                MathF.Max(0.5f, goal.RadiusYalms),
+                weight: goal.Weight > 0f ? goal.Weight : 8f,
+                targetEntityId: goal.TargetEntityId),
+            GoalHintKind.FollowNpc => GoalSpec.CreateNpcOracleGoal(
+                goal.TargetXZ,
+                oracleWeight: goal.Weight > 0f ? goal.Weight : 0.35f,
+                deadbandYalms: goal.DeadbandYalms > 0f ? goal.DeadbandYalms : 2.0f),
             _ => GoalSpec.CreatePointAnchor(
                 goal.TargetXZ,
                 goal.DeadbandYalms > 0f ? goal.DeadbandYalms : 0.35f,
                 goal.Weight > 0f ? goal.Weight : 2.5f,
-                requiresExactOccupancy: GoalRequiresExactOccupancy)
+                requiresExactOccupancy: requiresExactOccupancy)
         }) with
         {
             DeadlineSec = deadline,
@@ -682,6 +822,7 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 
         var startSec = shifted.EndSec > shifted.StartSec ? shifted.StartSec : _nowSec;
         var endSec = shifted.EndSec > startSec ? shifted.EndSec : startSec + 1.0f;
+        var snapshotStartSec = MathF.Max(_nowSec, endSec - 0.35f);
         var dangerWeight = shifted.Weight > 0f ? shifted.Weight : 1f;
 
         var radius = shifted.Kind switch
@@ -698,9 +839,9 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
             AddHazardCore(HazardSpec.Circle(
                 shifted.AnchorXZ,
                 radius,
-                startSec,
+                snapshotStartSec,
                 endSec,
-                certainty: shifted.PartnerEntityId != 0UL ? HazardCertainty.AllyOwnedDynamic : HazardCertainty.DeterministicStatic,
+                certainty: HazardCertainty.DeterministicStatic,
                 ownerEntityId: shifted.PartnerEntityId,
                 id: shifted.RuleId,
                 dangerWeight: dangerWeight));
@@ -762,8 +903,8 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
 
         var ownerId = shifted.CloneEntityId != 0UL ? shifted.CloneEntityId : shifted.SourceEntityId;
         var id = unchecked((uint)(ownerId ^ (ownerId >> 32)) ^ 0x434C_0000u);
-        var startSec = _nowSec;
-        var endSec = shifted.ResolveAtSec > startSec ? shifted.ResolveAtSec : startSec + 0.5f;
+        var endSec = shifted.ResolveAtSec > _nowSec ? shifted.ResolveAtSec : _nowSec + 0.5f;
+        var startSec = MathF.Max(_nowSec, endSec - 0.35f);
 
         AddHazardCore(new HazardSpec
         {
@@ -793,8 +934,8 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         if (_debuffWaveCount < _debuffWaves.Length)
             _debuffWaves[_debuffWaveCount++] = shifted;
 
-        var startSec = _nowSec;
-        var endSec = shifted.ResolveAtSec > startSec ? shifted.ResolveAtSec : startSec + 1.0f;
+        var endSec = shifted.ResolveAtSec > _nowSec ? shifted.ResolveAtSec : _nowSec + 1.0f;
+        var startSec = MathF.Max(_nowSec, endSec - 0.35f);
 
         if (shifted.CleanseRequired)
             ShouldCleanseMask |= (byte)(shifted.AffectedPartyMask.Bits & 0xFFu);
@@ -806,7 +947,7 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
                 shifted.RadiusYalms,
                 startSec,
                 endSec,
-                certainty: HazardCertainty.AllyOwnedDynamic,
+                certainty: HazardCertainty.DeterministicStatic,
                 id: shifted.WaveId,
                 dangerWeight: 1f,
                 targetPartyMask: shifted.AffectedPartyMask));
@@ -1096,6 +1237,8 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
         {
             case CombatHintKind.Raidwide:
                 NextRaidwideInSec = MinPositive(NextRaidwideInSec, triggerAtSec - _nowSec);
+                if (hint.ActionOrStatusId != 0u)
+                    RecordKnownRaidwide(hint.ActionOrStatusId, MathF.Max(triggerAtSec, _nowSec) + 2.0f);
                 break;
             case CombatHintKind.TankBuster:
                 NextTankBusterInSec = MinPositive(NextTankBusterInSec, triggerAtSec - _nowSec);
@@ -1125,6 +1268,113 @@ public sealed class EncounterMechanicSink : IMechanicSink, IMechanicPriorityTarg
                 NextMitigationInSec = MinPositive(NextMitigationInSec, triggerAtSec - _nowSec);
                 break;
         }
+    }
+
+    private void RecordKnownRaidwide(uint actionId, float expirySec)
+    {
+        if (!float.IsFinite(expirySec))
+            expirySec = _nowSec + 2.0f;
+
+        var earliestIdx = 0;
+        var earliestExpiry = float.PositiveInfinity;
+        for (var i = 0; i < _knownRaidwideCount; i++)
+        {
+            if (_knownRaidwideActionIds[i] == actionId)
+            {
+                if (expirySec > _knownRaidwideExpirySec[i])
+                    _knownRaidwideExpirySec[i] = expirySec;
+                return;
+            }
+
+            if (_knownRaidwideExpirySec[i] < earliestExpiry)
+            {
+                earliestExpiry = _knownRaidwideExpirySec[i];
+                earliestIdx = i;
+            }
+        }
+
+        if (_knownRaidwideCount < MaxKnownRaidwideActionIds)
+        {
+            _knownRaidwideActionIds[_knownRaidwideCount] = actionId;
+            _knownRaidwideExpirySec[_knownRaidwideCount] = expirySec;
+            _knownRaidwideCount++;
+            return;
+        }
+
+        _knownRaidwideActionIds[earliestIdx] = actionId;
+        _knownRaidwideExpirySec[earliestIdx] = expirySec;
+    }
+
+    private void RecordKnownSpread(uint actionId, ulong ownerEntityId, float expirySec)
+    {
+        if (!float.IsFinite(expirySec))
+            expirySec = _nowSec + 1.5f;
+
+        var earliestIdx = 0;
+        var earliestExpiry = float.PositiveInfinity;
+        for (var i = 0; i < _knownSpreadCount; i++)
+        {
+            if (_knownSpreadActionIds[i] == actionId && _knownSpreadOwnerIds[i] == ownerEntityId)
+            {
+                if (expirySec > _knownSpreadExpirySec[i])
+                    _knownSpreadExpirySec[i] = expirySec;
+                return;
+            }
+
+            if (_knownSpreadExpirySec[i] < earliestExpiry)
+            {
+                earliestExpiry = _knownSpreadExpirySec[i];
+                earliestIdx = i;
+            }
+        }
+
+        if (_knownSpreadCount < MaxKnownSpreadActionIds)
+        {
+            _knownSpreadActionIds[_knownSpreadCount] = actionId;
+            _knownSpreadOwnerIds[_knownSpreadCount] = ownerEntityId;
+            _knownSpreadExpirySec[_knownSpreadCount] = expirySec;
+            _knownSpreadCount++;
+            return;
+        }
+
+        _knownSpreadActionIds[earliestIdx] = actionId;
+        _knownSpreadOwnerIds[earliestIdx] = ownerEntityId;
+        _knownSpreadExpirySec[earliestIdx] = expirySec;
+    }
+
+    private void RecordRecentAvoidableHazard(uint actionId, float expirySec)
+    {
+        if (!float.IsFinite(expirySec))
+            expirySec = _nowSec + 2.0f;
+
+        var earliestIdx = 0;
+        var earliestExpiry = float.PositiveInfinity;
+        for (var i = 0; i < _recentAvoidableHazardCount; i++)
+        {
+            if (_recentAvoidableHazardActionIds[i] == actionId)
+            {
+                if (expirySec > _recentAvoidableHazardExpirySec[i])
+                    _recentAvoidableHazardExpirySec[i] = expirySec;
+                return;
+            }
+
+            if (_recentAvoidableHazardExpirySec[i] < earliestExpiry)
+            {
+                earliestExpiry = _recentAvoidableHazardExpirySec[i];
+                earliestIdx = i;
+            }
+        }
+
+        if (_recentAvoidableHazardCount < MaxRecentAvoidableHazardActionIds)
+        {
+            _recentAvoidableHazardActionIds[_recentAvoidableHazardCount] = actionId;
+            _recentAvoidableHazardExpirySec[_recentAvoidableHazardCount] = expirySec;
+            _recentAvoidableHazardCount++;
+            return;
+        }
+
+        _recentAvoidableHazardActionIds[earliestIdx] = actionId;
+        _recentAvoidableHazardExpirySec[earliestIdx] = expirySec;
     }
 
     /// <inheritdoc />

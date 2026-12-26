@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using static AEAssist4.Jobs.Ninja.NinjaActions;
 using static AEAssist4.Jobs.Ninja.NinjaJobFacts;
 
@@ -687,17 +688,20 @@ internal static class NinjaGcdRules
 
     private static ActionCatalogEntry? PickCombo(in NinjaGcdContext ctx)
     {
-        if (ctx.SelfHits > 0 && ctx.Level >= HakkeMujinsatsuLevel && ctx.Combo == DeathBlossom.CanonicalId
+        var allowAreaComboContinue = ctx.SelfHits >= 2
+            || (ctx.SelfHits > 0 && ctx.WithinMeleeRange && ctx.Target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(ctx.Frame, in enemy));
+        if (allowAreaComboContinue && ctx.Level >= HakkeMujinsatsuLevel && ctx.Combo == DeathBlossom.CanonicalId
             && NinjaPolicy.Ready(ctx.Frame, HakkeMujinsatsu, ctx.Forecast))
         {
             return HakkeMujinsatsu;
         }
 
-        // 94 级单体连击强化后，三目标无土遁时仍以单体为优。够不到单体时保留范围输出。
+        // 94 级单体连击强化后，三目标无土遁时仍以单体为优。够不到单体时仅在 2+ 目标且非临近入圈时保留范围输出。
         var areaThreshold = ctx.Level >= MeleeComboMasteryLevel && !NinjaPolicy.HasStatus(ctx.Frame, DotonStatus) ? 4 : 3;
         var preferAreaCombo = !ctx.Frame.AoeDisabled && ctx.Level >= DeathBlossomLevel
             && (ctx.SelfHits >= areaThreshold
-                || (ctx.SelfHits >= 2 && !NinjaPolicy.CanReach(ctx.Frame, SpinningEdge, ctx.Target, ctx.WithinMeleeRange)));
+                || (ctx.SelfHits >= 2 && !ctx.ApproachingMeleeSoon
+                    && !NinjaPolicy.CanReach(ctx.Frame, SpinningEdge, ctx.Target, ctx.WithinMeleeRange)));
         if (preferAreaCombo && NinjaPolicy.Ready(ctx.Frame, DeathBlossom, ctx.Forecast))
             return DeathBlossom;
 
@@ -707,6 +711,25 @@ internal static class NinjaGcdRules
                 && (ctx.Kazematoi == 0
                     || (ctx.Kazematoi == 1 && !ctx.InBurst && ctx.FightRemainingMs > 5 * ctx.GcdMs)
                     || (ctx.Kazematoi <= 2 && !ctx.InBurst && ctx.FightRemainingMs > 18_000));
+
+            // 风缠处于安全中段（1–3 层，不会清零也不会溢出 5 层上限）时，若机制反馈推荐安全扇区，无损重排旋风刃↔强甲破点突。
+            if (ctx.Level >= ArmorCrushLevel
+                && ctx.Kazematoi is >= 1 and <= 3
+                && ctx.Target is { } finishEnemy)
+            {
+                var defaultSide = needKazematoi ? JobActionPositional.Flank : JobActionPositional.Rear;
+                var feedback = ctx.Frame.WorldHints.MeleePositional;
+                if (MeleePositionalQuery.TryGetRecommendedSide(
+                    in feedback,
+                    finishEnemy.ObjectId,
+                    defaultSide,
+                    JobActionPositional.OppositePositionalSide(defaultSide),
+                    out var chosenSide))
+                {
+                    needKazematoi = chosenSide == JobActionPositional.Flank;
+                }
+            }
+
             if (needKazematoi && NinjaPolicy.ReadyOnTarget(ctx.Frame, ArmorCrush, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast))
                 return ArmorCrush;
 

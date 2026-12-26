@@ -10,7 +10,7 @@ namespace AEAssist4.DutyScripts.Fru;
 /// Uses proper EncounterModule.OnInitializeComponents lifecycle so persistent
 /// components and RegisterOwnedIds(IMechanicSink) execute on every reset and frame.
 /// </summary>
-public sealed class FruEncounterScript : EncounterModule, IEncounterScript
+public sealed class FruEncounterScript : EcsEncounterModule
 {
     public const string Key = "fru";
     public const uint MapTerritoryId = 1238u;
@@ -312,8 +312,20 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
     public const uint TetherMornAfahHpCheck = 1u;
     public const uint TetherMornAfahHpFail = 2u;
 
-    public string DutyKey => Key;
-    public uint TerritoryId => MapTerritoryId;
+    internal const ushort ModIdIceVeilHole = 10;
+    internal const short ModPrioIceVeilHole = 20;
+    private const ushort TagIceVeilHoleOn = 100;
+    private const ushort TagIceVeilHoleOff = 101;
+
+    internal static ArenaBoundsSpec BuildIceVeilArenaBounds()
+    {
+        Span<ArenaCutout> holes = stackalloc ArenaCutout[1];
+        holes[0] = ArenaCutout.Circle(new Vector2(100.5f, 100f), 6f);
+        return ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, ArenaRadiusYalms, 0f, holes);
+    }
+
+    public override string DutyKey => Key;
+    public override uint TerritoryId => MapTerritoryId;
 
     public FruEncounterScript()
         : base(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms))
@@ -321,9 +333,74 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
         RegisterComponents();
     }
 
-    public void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+    protected override void BuildBlueprint(DutyEcsBuilder b)
+    {
+        b.BaseArena(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
 
-    protected override void OnInitializeComponents() => RegisterComponents();
+        b.Oid(OidBossP1, 1, isBoss: true);
+
+        b.MapEffect(0x18, 0x00020001u, TagIceVeilHoleOn);
+        b.MapEffect(0x18, 0x00080004u, TagIceVeilHoleOff);
+        b.On(MechEventKind.MapEffect, TagIceVeilHoleOn)
+            .SetArenaModifier(ModIdIceVeilHole, ModPrioIceVeilHole, ArenaModifierOp.ReplaceOuter, BuildIceVeilArenaBounds());
+        b.On(MechEventKind.MapEffect, TagIceVeilHoleOff)
+            .ClearArenaModifier(ModIdIceVeilHole);
+
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidBurnishedGlory, severity: 4, hintCode: "fru_burnished_glory");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidPowderMarkTrail, severity: 4, hintCode: "fru_powder_mark_tb");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidQuadrupleSlapFirst, severity: 5, hintCode: "fru_quad_slap_1");
+        b.CombatHint(CombatHintKind.TankSwap, actionId: AidQuadrupleSlapFirst, severity: 5, hintCode: "fru_quad_slap_swap");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidQuadrupleSlapSecond, severity: 5, hintCode: "fru_quad_slap_2");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDiamondDust, severity: 4, hintCode: "fru_diamond_dust");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAbsoluteZero, severity: 5, hintCode: "fru_absolute_zero");
+        b.CombatHint(CombatHintKind.HealCheck, actionId: AidHellsJudgment, severity: 5, hintCode: "fru_hells_judgment_1hp");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidShockwavePulsar, severity: 4, hintCode: "fru_shockwave_pulsar");
+        b.CombatHint(CombatHintKind.TankBuster, actionId: AidBlackHalo, severity: 5, hintCode: "fru_black_halo_shared");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidMemorysEnd, severity: 5, hintCode: "fru_enrage_raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidMemorysEndP4, severity: 5, hintCode: "fru_enrage_raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidAbsoluteZeroP4, severity: 5, hintCode: "fru_enrage_raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidEnrageP1, severity: 5, hintCode: "fru_enrage_raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidEdgeOfOblivion, severity: 3, hintCode: "fru_edge_of_oblivion");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidDarklitDragonsongUsurper, severity: 4, hintCode: "fru_darklit_dragonsong");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidCrystallizeTimeOracle, severity: 5, hintCode: "fru_crystallize_time");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidFulgentBlade, severity: 4, hintCode: "fru_fulgent_blade");
+        b.CombatHint(CombatHintKind.Mitigation, actionId: AidPandorasBox, severity: 5, hintCode: "fru_pandoras_box_tank_lb");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidPandorasBox, severity: 5, hintCode: "fru_pandoras_box_raidwide");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidParadiseLostP5, severity: 5, hintCode: "fru_paradise_lost_enrage");
+        b.CombatHint(CombatHintKind.Raidwide, actionId: AidParadiseLostP5Aoe, severity: 5, hintCode: "fru_paradise_lost_enrage");
+
+        b.Transformer(new FruArenaRuleTransformer());
+    }
+
+    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
+    {
+        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
+        MechWorld.FlushDestroyQueue();
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    internal void ClearArenaModifierSynced(ushort modifierId)
+    {
+        ClearArenaModifier(modifierId);
+        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
+        if (idx >= 0)
+        {
+            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
+            MechWorld.FlushDestroyQueue();
+        }
+        ArenaCompositionSystem.Run(MechWorld, Blueprint);
+        CurrentBounds = MechWorld.EffectiveArenaBounds;
+    }
+
+    public override void ApplyStrategy(DutyStrategySelection? selection) => ApplyStrategySelection(selection);
+
+    protected override void OnInitializeComponents()
+    {
+        base.OnInitializeComponents();
+        RegisterComponents();
+    }
 
     private void RegisterComponents()
     {
@@ -406,6 +483,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             _hpCheckFail = false;
             _hpCheckUntilSec = 0f;
             _gaiaHammer = false;
+            ((FruEncounterScript)Module).ClearArenaModifierSynced(ModIdIceVeilHole);
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -439,6 +517,8 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidIcecrusher);
             sink.RegisterOwnedHeadmarkerId(IconPowderMarkTrail);
             sink.RegisterOwnedHeadmarkerId(IconBlackHalo);
+            sink.RegisterOwnedTetherId(TetherMornAfahHpFail);
+            sink.RegisterOwnedTetherId(TetherMornAfahHpCheck);
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -448,81 +528,26 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             {
                 if (mapEffect.State == 0x00020001u)
                 {
-                    Span<ArenaCutout> holes = stackalloc ArenaCutout[1];
-                    holes[0] = ArenaCutout.Circle(new Vector2(100.5f, 100f), 6f);
-                    Module.SetCurrentBounds(ArenaBoundsSpec.CustomMultiDiff(ArenaCenterXZ, ArenaRadiusYalms, 0f, holes));
+                    var iceVeilBounds = BuildIceVeilArenaBounds();
+                    ((FruEncounterScript)Module).SetArenaModifierSynced(ModIdIceVeilHole, ModPrioIceVeilHole, ArenaModifierOp.ReplaceOuter, in iceVeilBounds);
                 }
                 else if (mapEffect.State == 0x00080004u)
                 {
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(ArenaCenterXZ, ArenaRadiusYalms));
+                    ((FruEncounterScript)Module).ClearArenaModifierSynced(ModIdIceVeilHole);
                 }
             }
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
-            switch (cast.ActionId)
+            if (cast.ActionId == AidBlackHalo)
             {
-                case AidBurnishedGlory:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "fru_burnished_glory");
-                    break;
-                case AidPowderMarkTrail:
-                    AddHint(CombatHintKind.TankBuster, caster.EntityId, cast.TargetEntityId, cast.ActionId, endSec, 4, "fru_powder_mark_tb");
-                    break;
-                case AidQuadrupleSlapFirst:
-                    AddHint(CombatHintKind.TankBuster, caster.EntityId, cast.TargetEntityId, cast.ActionId, endSec, 5, "fru_quad_slap_1");
-                    AddHint(CombatHintKind.TankSwap, caster.EntityId, cast.TargetEntityId, cast.ActionId, endSec, 5, "fru_quad_slap_swap");
-                    break;
-                case AidQuadrupleSlapSecond:
-                    AddHint(CombatHintKind.TankBuster, caster.EntityId, cast.TargetEntityId, cast.ActionId, endSec, 5, "fru_quad_slap_2");
-                    break;
-                case AidDiamondDust:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "fru_diamond_dust");
-                    break;
-                case AidAbsoluteZero:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "fru_absolute_zero");
-                    break;
-                case AidHellsJudgment:
-                    AddHint(CombatHintKind.HealCheck, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "fru_hells_judgment_1hp");
-                    break;
-                case AidShockwavePulsar:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "fru_shockwave_pulsar");
-                    break;
-                case AidBlackHalo:
-                    _blackHaloActive = true;
-                    _blackHaloCasterId = caster.EntityId;
-                    _blackHaloTargetId = cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.TargetId;
-                    _blackHaloStartSec = nowSec;
-                    _blackHaloEndSec = endSec;
-                    AddHint(CombatHintKind.TankBuster, caster.EntityId, _blackHaloTargetId, cast.ActionId, endSec, 5, "fru_black_halo_shared");
-                    break;
-                case AidMemorysEnd:
-                case AidMemorysEndP4:
-                case AidAbsoluteZeroP4:
-                case AidEnrageP1:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "fru_enrage_raidwide");
-                    break;
-                case AidEdgeOfOblivion:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 3, "fru_edge_of_oblivion");
-                    break;
-                case AidDarklitDragonsongUsurper:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "fru_darklit_dragonsong");
-                    break;
-                case AidCrystallizeTimeOracle:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "fru_crystallize_time");
-                    break;
-                case AidFulgentBlade:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 4, "fru_fulgent_blade");
-                    break;
-                case AidPandorasBox:
-                    AddHint(CombatHintKind.Mitigation, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "fru_pandoras_box_tank_lb");
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "fru_pandoras_box_raidwide");
-                    break;
-                case AidParadiseLostP5:
-                case AidParadiseLostP5Aoe:
-                    AddHint(CombatHintKind.Raidwide, caster.EntityId, 0UL, cast.ActionId, endSec, 5, "fru_paradise_lost_enrage");
-                    break;
+                var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
+                _blackHaloActive = true;
+                _blackHaloCasterId = caster.EntityId;
+                _blackHaloTargetId = cast.TargetEntityId != 0UL ? cast.TargetEntityId : caster.TargetId;
+                _blackHaloStartSec = nowSec;
+                _blackHaloEndSec = endSec;
             }
         }
 
@@ -1276,6 +1301,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidExplosionBlastburn);
             sink.RegisterOwnedActionId(AidExplosionBurntStrikeLightning);
             sink.RegisterOwnedActionId(AidExplosionBurnout);
+            sink.RegisterOwnedTetherId(TetherFire);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -1562,6 +1588,8 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidBmrFallOfFaithSinsmite);
             sink.RegisterOwnedActionId(AidBmrFallOfFaithBowShock);
             sink.RegisterOwnedActionId(AidBmrFallOfFaithSinblaze);
+            sink.RegisterOwnedTetherId(TetherFire);
+            sink.RegisterOwnedTetherId(TetherLightning);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2655,6 +2683,8 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidHolyLightBurst);
             sink.RegisterOwnedHeadmarkerId(IconBmrLuminousHammer);
             sink.RegisterOwnedHeadmarkerId(IconLuminousHammer);
+            sink.RegisterOwnedTetherId(TetherLightRampantChains);
+            sink.RegisterOwnedTetherId(TetherLightRampantCurse);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -3204,6 +3234,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidUltimateRelativityShadoweye);
             sink.RegisterOwnedActionId(AidShellCrusher);
             sink.RegisterOwnedActionId(AidShellCrusherAoe);
+            sink.RegisterOwnedTetherId(TetherUltimateRelativityQuicken);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -3913,6 +3944,7 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidMornAfahUsurper);
             sink.RegisterOwnedActionId(AidMornAfahOracle);
             sink.RegisterOwnedActionId(AidMornAfahAoe);
+            sink.RegisterOwnedTetherId(TetherLightRampantChains);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -4260,6 +4292,8 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             sink.RegisterOwnedActionId(AidCrystallizeTimeHallowedWings1);
             sink.RegisterOwnedActionId(AidCrystallizeTimeHallowedWings2);
             sink.RegisterOwnedActionId(AidCrystallizeTimeHallowedWingsAoe);
+            sink.RegisterOwnedTetherId(TetherUltimateRelativitySlow);
+            sink.RegisterOwnedTetherId(TetherUltimateRelativityQuicken);
         }
 
         public override void OnActorCreated(in EncounterActor actor, float nowSec)
@@ -4996,6 +5030,24 @@ public sealed class FruEncounterScript : EncounterModule, IEncounterScript
             var rem = _exaCount - idx - 1;
             if (rem > 0) Array.Copy(_exaLines, idx + 1, _exaLines, idx, rem);
             _exaLines[--_exaCount] = default;
+        }
+    }
+}
+
+/// <summary>Stateless ECS rule transformer enforcing FRU Ice Veil cutout cleanup.</summary>
+public sealed class FruArenaRuleTransformer : IDutyRuleTransformer
+{
+    public void Transform(ReadOnlySpan<MechEvent> events, MechWorld world, DutyEcsBlueprint blueprint)
+    {
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var ev = ref events[i];
+            if (ev.Kind == MechEventKind.MapEffect && ev.Id == 0x18u && ev.AuxParam == 0x00080004u)
+            {
+                var idx = world.ArenaModifiers.FindByModifierId(FruEncounterScript.ModIdIceVeilHole);
+                if (idx >= 0)
+                    world.MarkDestroyBySlot(world.ArenaModifiers.DenseToSlot[idx]);
+            }
         }
     }
 }

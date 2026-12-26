@@ -811,7 +811,11 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                 _tetherCount = 0;
             }
 
-            public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidMissileBurst);
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedActionId(AidMissileBurst);
+                sink.RegisterOwnedTetherId(TetherFollow);
+            }
 
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
             {
@@ -934,6 +938,11 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
             {
                 Array.Clear(_tethers, 0, _tetherCount);
                 _tetherCount = 0;
+            }
+
+            public override void RegisterOwnedIds(IMechanicSink sink)
+            {
+                sink.RegisterOwnedTetherId(TetherFollow);
             }
 
             public override void OnTethered(in EncounterActor source, in ActorTetherEvent tether, float nowSec)
@@ -1310,7 +1319,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                 {
                     CenterXZ = best;
                     _resolved = true;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Circle(best, ArenaRadius));
+                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Circle(best, ArenaRadius));
                 }
             }
         }
@@ -3263,6 +3272,8 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
             {
                 sink.RegisterOwnedActionId(AidWaterIII);
                 sink.RegisterOwnedActionId(AidWaterIIIApply);
+                sink.RegisterOwnedTetherId(TetherGood);
+                sink.RegisterOwnedTetherId(TetherStretch);
             }
 
             public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -3788,7 +3799,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
             public override void Reset()
             {
                 _shrunk = false;
-                Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, InitialHalfW, InitialHalfH));
+                Module.ClearArenaModifier(11);
             }
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -3796,7 +3807,7 @@ public sealed class V031quaquaEncounterScript : MultiBossEncounterScript
                 if (!_shrunk && cast.ActionId == AidLongLostLight)
                 {
                     _shrunk = true;
-                    Module.SetCurrentBounds(ArenaBoundsSpec.Rect(ArenaCenterXZ, ShrunkHalfW, ShrunkHalfH));
+                    Module.SetArenaModifier(11, 21, ArenaModifierOp.ReplaceOuter, ArenaBoundsSpec.Rect(ArenaCenterXZ, ShrunkHalfW, ShrunkHalfH));
                 }
             }
 

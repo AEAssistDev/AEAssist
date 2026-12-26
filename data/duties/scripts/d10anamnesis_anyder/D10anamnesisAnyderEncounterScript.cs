@@ -233,7 +233,7 @@ public sealed class D10anamnesisAnyderEncounterScript : MultiBossEncounterScript
             public override void Reset()
             {
                 Mode = ArenaMode.Default;
-                Module.SetCurrentBounds(DefaultArenaBounds);
+                Module.ClearArenaModifier(10);
             }
 
             public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -243,18 +243,18 @@ public sealed class D10anamnesisAnyderEncounterScript : MultiBossEncounterScript
                     if (mapEffect.Index == 0x17)
                     {
                         Mode = ArenaMode.Narrow;
-                        Module.SetCurrentBounds(NarrowArenaBounds);
+                        Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, NarrowArenaBounds);
                     }
                     else if (mapEffect.Index == 0x18)
                     {
                         Mode = ArenaMode.Split;
-                        Module.SetCurrentBounds(SplitArenaBounds);
+                        Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, SplitArenaBounds);
                     }
                 }
                 else if (mapEffect.State == 0x00080004u && mapEffect.Index is 0x17 or 0x18)
                 {
                     Mode = ArenaMode.Default;
-                    Module.SetCurrentBounds(DefaultArenaBounds);
+                    Module.SetArenaModifier(10, 20, ArenaModifierOp.ReplaceOuter, DefaultArenaBounds);
                 }
             }
         }
@@ -678,14 +678,14 @@ public sealed class D10anamnesisAnyderEncounterScript : MultiBossEncounterScript
                         sourcePos = world.PrimaryBoss.PosXZ;
                 }
 
-                var dir = MechanicsMath.NormalizeOrDefault(target.PosXZ - sourcePos, new Vector2(0f, 1f));
-                var dist = MathF.Min(Vector2.Distance(sourcePos, target.PosXZ), LengthYalms * 0.6f);
-                var stackPos = sourcePos + (dir * dist);
                 sink.SubmitGoal(new GoalHintSpec
                 {
-                    Kind = GoalHintKind.StackOnAlly,
-                    TargetXZ = stackPos,
+                    Kind = GoalHintKind.LineStack,
+                    OriginXZ = sourcePos,
+                    TargetXZ = target.PosXZ,
                     RadiusYalms = MathF.Max(1f, HalfWidthYalms * 0.75f),
+                    LengthYalms = LengthYalms,
+                    MinAlongYalms = 1.5f,
                     TargetEntityId = ray.TargetId,
                     TargetPartyMask = PartyBitMask.All8,
                     Weight = 5f,
