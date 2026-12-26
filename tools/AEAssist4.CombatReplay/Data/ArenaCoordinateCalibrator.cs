@@ -112,6 +112,7 @@ public static class ArenaCoordinateCalibrator
         var earlyZs = new List<float>(128);
         var playerXs = new List<float>(192);
         var playerZs = new List<float>(192);
+        var rawPoints = new List<Vector2>(256);
         foreach (var actor in timeline.Actors)
         {
             if (actor.Kind is not (ReplayEntityKind.Player or ReplayEntityKind.Boss))
@@ -125,6 +126,7 @@ public static class ArenaCoordinateCalibrator
                     continue;
                 xs.Add(wp.X);
                 zs.Add(wp.Z);
+                rawPoints.Add(new Vector2(wp.X, wp.Z));
                 if (wp.AtMs <= 60_000L)
                 {
                     earlyXs.Add(wp.X);
@@ -165,14 +167,28 @@ public static class ArenaCoordinateCalibrator
         var spanZ = Percentile(zs, 0.95f) - Percentile(zs, 0.05f);
         var maxSpan = MathF.Max(spanX, spanZ);
 
-        // FFLogs v2 坐标有时以厘米级 ×100 导出（例如 10000 对应 100y，或 UCOB 中心 0 附近跨度 2000~4000）。
-        // 避免将真实 yalm 大型走廊/四人本（120~400y）及远离原点的原生副本（如 q1 中心 (-600,-300)）误缩 100 倍。
+        // 先计算开场 60s 跨度，避免多场地原生副本（如 1048 究极神兵双场地）因总跨度 > 400y 被误缩 100 倍。
+        var earlySpan = maxSpan;
+        if (earlyXs.Count >= 2)
+        {
+            earlyXs.Sort();
+            earlyZs.Sort();
+            earlySpan = MathF.Max(
+                Percentile(earlyXs, 0.95f) - Percentile(earlyXs, 0.05f),
+                Percentile(earlyZs, 0.95f) - Percentile(earlyZs, 0.05f));
+        }
+        else if (earlyXs.Count == 1)
+        {
+            earlySpan = 0f;
+        }
+
+        // FFLogs v2 坐标有时以厘米级 ×100 导出（例如 10000 对应 100y，或 UCOB 中心 0 附近开场跨度 2000~4000）。
+        // 避免将真实 yalm 大型走廊/双场地原生本及远离原点的原生副本（如 q1 中心 (-600,-300)）误缩 100 倍。
         var rawCenter = new Vector2(rawCentroidX, rawCentroidZ);
         var farFromTarget = !hasKnownCenter || Vector2.Distance(rawCenter, targetCenter) > 100f;
-        var scale = (maxSpan > 400f
-            || (farFromTarget && (MathF.Abs(rawCentroidX) > 2000f || MathF.Abs(rawCentroidZ) > 2000f)))
-            ? 0.01f
-            : 1.0f;
+        var shouldScaleDown = (farFromTarget && (MathF.Abs(rawCentroidX) > 2000f || MathF.Abs(rawCentroidZ) > 2000f))
+            || (maxSpan > 400f && (earlySpan > 400f || (maxSpan > 1500f && !HasCompactNativeClusters(rawPoints))));
+        var scale = shouldScaleDown ? 0.01f : 1.0f;
 
         var scaledCx = rawCentroidX * scale;
         var scaledCz = rawCentroidZ * scale;
@@ -181,11 +197,7 @@ public static class ArenaCoordinateCalibrator
         // 避免多场地转场或 Boss 场外驻留导致原生坐标被误平移。
         Vector2? earlyCenter = null;
         if (earlyXs.Count > 0)
-        {
-            earlyXs.Sort();
-            earlyZs.Sort();
             earlyCenter = new Vector2(TrimmedMean(earlyXs, 0.1f) * scale, TrimmedMean(earlyZs, 0.1f) * scale);
-        }
 
         Vector2? playerCenter = null;
         if (playerXs.Count > 0)
@@ -214,12 +226,12 @@ public static class ArenaCoordinateCalibrator
             confidence = Math.Clamp(1f - distToTarget / 24f, 0.65f, 1f);
             source = scale < 0.5f ? "scaled-100x-native" : "native";
         }
-        else if (scale < 0.5f && !hasKnownCenter)
+        else if (!hasKnownCenter)
         {
-            // FFLogs 100x 厘米级世界坐标乘 0.01 后已是真实 FFXIV 世界坐标；未知副本不强行平移至 (100,100)。
+            // 未知副本（含 100x 缩回与原生比例）均保留真实 FFXIV 世界坐标，不强行平移至 (100,100)。
             targetCenter = new Vector2(scaledCx, scaledCz);
             confidence = Math.Clamp(xs.Count / 120f, 0.5f, 0.9f);
-            source = "scaled-100x-native";
+            source = scale < 0.5f ? "scaled-100x-native" : "native";
         }
         else
         {
@@ -342,6 +354,59 @@ public static class ArenaCoordinateCalibrator
         };
 
         return (calibratedTimeline, report);
+    }
+
+    private static bool HasCompactNativeClusters(List<Vector2> points)
+    {
+        const float ClusterAssignRadiusSq = 180f * 180f;
+        const float MaxClusterSpan = 300f;
+        const int MaxClusters = 8;
+
+        if (points.Count == 0)
+            return false;
+
+        Span<float> minX = stackalloc float[MaxClusters];
+        Span<float> maxX = stackalloc float[MaxClusters];
+        Span<float> minZ = stackalloc float[MaxClusters];
+        Span<float> maxZ = stackalloc float[MaxClusters];
+        Span<Vector2> anchors = stackalloc Vector2[MaxClusters];
+        var count = 0;
+
+        for (var i = 0; i < points.Count; i++)
+        {
+            var p = points[i];
+            var matched = -1;
+            for (var c = 0; c < count; c++)
+            {
+                if (Vector2.DistanceSquared(p, anchors[c]) <= ClusterAssignRadiusSq)
+                {
+                    matched = c;
+                    break;
+                }
+            }
+
+            if (matched < 0)
+            {
+                if (count >= MaxClusters)
+                    return false;
+                minX[count] = maxX[count] = p.X;
+                minZ[count] = maxZ[count] = p.Y;
+                anchors[count] = p;
+                count++;
+            }
+            else
+            {
+                if (p.X < minX[matched]) minX[matched] = p.X;
+                if (p.X > maxX[matched]) maxX[matched] = p.X;
+                if (p.Y < minZ[matched]) minZ[matched] = p.Y;
+                if (p.Y > maxZ[matched]) maxZ[matched] = p.Y;
+                if ((maxX[matched] - minX[matched]) > MaxClusterSpan
+                    || (maxZ[matched] - minZ[matched]) > MaxClusterSpan)
+                    return false;
+            }
+        }
+
+        return count >= 2;
     }
 
     private static float TrimmedMean(List<float> sorted, float trimRatio)

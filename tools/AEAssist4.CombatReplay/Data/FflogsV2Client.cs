@@ -590,14 +590,19 @@ public sealed class FflogsV2Client : IDisposable
         string? cacheDir = null,
         bool forceRefresh = false,
         int maxRequestsPerFight = 120,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        long? windowStartMs = null,
+        long? windowEndMs = null,
+        string? explicitOutFile = null)
     {
         ArgumentNullException.ThrowIfNull(fightRef);
         ValidateReportCode(fightRef.ReportCode);
 
-        var cachePath = string.IsNullOrWhiteSpace(cacheDir)
-            ? null
-            : BuildCachePath(cacheDir, fightRef);
+        var cachePath = !string.IsNullOrWhiteSpace(explicitOutFile)
+            ? Path.GetFullPath(explicitOutFile)
+            : string.IsNullOrWhiteSpace(cacheDir)
+                ? null
+                : BuildCachePath(cacheDir, fightRef);
 
         if (!forceRefresh && cachePath is not null && File.Exists(cachePath))
         {
@@ -729,12 +734,20 @@ public sealed class FflogsV2Client : IDisposable
         }
 
         // 2. 分窗拉取敌方事件 + 友方事件（includeResources: true 含坐标）。
+        var effStart = windowStartMs.HasValue ? Math.Max(startTime, windowStartMs.Value) : startTime;
+        var effEnd = windowEndMs.HasValue ? Math.Min(endTime, windowEndMs.Value) : endTime;
+        if (effEnd <= effStart)
+        {
+            throw new ArgumentException(
+                $"Invalid fetch time window [{effStart}, {effEnd}] clamped to fight [{startTime}, {endTime}]: end must be greater than start.");
+        }
+
         var reqBudget = maxRequestsPerFight;
         var events = new List<FflogsEncounterEvent>(4096);
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        var enemiesTruncated = await FetchEventsWindowedAsync(endpoint, token, fightRef, startTime, endTime, "Enemies", RetainedEnemyTypes, events, seen, () => --reqBudget >= 0, cancellationToken).ConfigureAwait(false);
-        var friendliesTruncated = await FetchEventsWindowedAsync(endpoint, token, fightRef, startTime, endTime, "Friendlies", RetainedFriendlyTypes, events, seen, () => --reqBudget >= 0, cancellationToken).ConfigureAwait(false);
+        var enemiesTruncated = await FetchEventsWindowedAsync(endpoint, token, fightRef, effStart, effEnd, "Enemies", RetainedEnemyTypes, events, seen, () => --reqBudget >= 0, cancellationToken).ConfigureAwait(false);
+        var friendliesTruncated = await FetchEventsWindowedAsync(endpoint, token, fightRef, effStart, effEnd, "Friendlies", RetainedFriendlyTypes, events, seen, () => --reqBudget >= 0, cancellationToken).ConfigureAwait(false);
         if (enemiesTruncated || friendliesTruncated)
         {
             throw new InvalidOperationException(
@@ -752,8 +765,8 @@ public sealed class FflogsV2Client : IDisposable
             TerritoryId = gameZoneId > 0 ? (uint)gameZoneId : null,
             ReportCode = fightRef.ReportCode,
             FightId = fightRef.FightId,
-            StartTime = startTime,
-            EndTime = endTime,
+            StartTime = effStart,
+            EndTime = effEnd,
             Kill = kill,
             Actors = actors,
             Events = events,

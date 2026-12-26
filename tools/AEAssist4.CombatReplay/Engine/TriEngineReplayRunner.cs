@@ -402,6 +402,9 @@ public sealed class TriEngineReplayRunner
             var currentTickPriorityAdds = new HashSet<ulong>();
             var endedPriorityAddsBuf = new List<ulong>(8);
             var previousHazards = new List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)>(32);
+            var hazardHistory = new List<(long AtMs, HazardPrimitive Primitive, uint ActionId, uint RuleId)>(128);
+            const long BurstDeduplicationWindowMs = 250L;
+            const long HazardHistoryRetentionMs = 650L;
             var activeStatuses = new Dictionary<(ulong Target, uint StatusId), (ulong Source, uint StatusId, long ExpireAtMs, byte Stacks, ushort ExtraParam)>();
             var activeRaidBuffKeys = new HashSet<(ulong Target, uint StatusId)>();
             var activeSelfMitExpireMs = new Dictionary<uint, long>();
@@ -460,7 +463,7 @@ public sealed class TriEngineReplayRunner
             long? wipedAtMs = null;
 
             var frameActionEffects = new List<ReplayTimelineEvent>(8);
-            var evaluatedActionEffectBuckets = new HashSet<(uint ActionId, long SourceActorId, long Bucket)>(128);
+            var lastEvaluatedActionMs = new Dictionary<uint, long>(128);
             var helperActivityByActor = BuildHelperActivityIndex(worldTracks, timeline.Events);
             var frameEventsBuf = new List<CombatEvent>(16);
             var simEntities = new List<SimEntity>(16);
@@ -1153,9 +1156,12 @@ public sealed class TriEngineReplayRunner
                     if (IsExcludedNonHostileSource(ae.SourceActorId, ae.SourceDataId, actorById))
                         continue;
 
-                    // 同一 200ms 结算窗口内同一来源同一技能的多目标 FFLogs burst 仅评估一次，避免 2x-8x 重复计击。
+                    // 滑动 250ms 窗口内同一技能的多目标/多实例 helper FFLogs burst 仅评估一次，避免跨 200ms 整除边界双计。
                     var shouldEvaluateSpatial = ae.ActionId == 0u
-                        || evaluatedActionEffectBuckets.Add((ae.ActionId, ae.SourceActorId, elapsedMs / 200L));
+                        || !lastEvaluatedActionMs.TryGetValue(ae.ActionId, out var prevEvalMs)
+                        || (elapsedMs - prevEvalMs) >= BurstDeduplicationWindowMs;
+                    if (ae.ActionId != 0u && shouldEvaluateSpatial)
+                        lastEvaluatedActionMs[ae.ActionId] = elapsedMs;
 
                     var mitChecked = false;
                     if (timeline.HitRules.TryGetValue(ae.ActionId, out var rule))
@@ -1220,7 +1226,7 @@ public sealed class TriEngineReplayRunner
                     if (!mitChecked && ae.IsUnavoidable)
                         adjudicator.RecordMitigationCheck(elapsedMs, ae.ActionId, ae.Label, playerHasMitigation, serverNowXZ, ghostXZ);
 
-                    // 独立 Lumina 读条几何基准探针（完全独立于 EncounterHost 与 previousHazards）。
+                    // 独立 Lumina 读条几何基准探针（在读条快照时刻评估服务端位置，并对照近 650ms 危险历史缓冲）。
                     var isExplicitlyUnavoidable = timeline.HitRules.TryGetValue(ae.ActionId, out var gtRule)
                         && gtRule.Kind == ReplayHitRuleKind.Unavoidable;
                     if (shouldEvaluateSpatial && !isExplicitlyUnavoidable && !ae.IsUnavoidable)
@@ -1228,9 +1234,16 @@ public sealed class TriEngineReplayRunner
                         var aeSrcObjId = ResolveObjectId(ae.SourceActorId, actorById, selfObjectId);
                         completedCastSnapshots.TryGetValue((aeSrcObjId, ae.ActionId), out var castSnap);
                         var hasCastSnap = castSnap.ActionId == ae.ActionId && castSnap.EndAtMs > 0L;
+                        var useCastSnapshot = ShouldEvaluateGroundTruthAtCastSnapshot(hasCastSnap, elapsedMs, castSnap.EndAtMs);
+                        var gtServerPosXZ = useCastSnapshot
+                            ? ResolveCastSnapshotServerPosXZ(quantizer, BaseSimTimeMs + castSnap.EndAtMs, serverNowXZ)
+                            : serverNowXZ;
+                        var gtEvalSec = useCastSnapshot
+                            ? castSnap.EndAtMs * 0.001f
+                            : nowSec;
                         EvaluateIndependentGroundTruthHit(
                             adjudicator,
-                            previousHazards,
+                            hazardHistory,
                             actionData,
                             actorById,
                             lastKnownActorPosXZ,
@@ -1238,10 +1251,10 @@ public sealed class TriEngineReplayRunner
                             selfObjectId,
                             estimatedArenaRadius,
                             elapsedMs,
-                            nowSec,
+                            gtEvalSec,
                             ae,
                             hasCastSnap ? castSnap : null,
-                            serverNowXZ,
+                            gtServerPosXZ,
                             ghostXZ);
                     }
                 }
@@ -1518,11 +1531,25 @@ public sealed class TriEngineReplayRunner
                         playerFacing = lockFacing;
                     }
 
+                    var minKeepMs = elapsedMs - HazardHistoryRetentionMs;
+                    var keepIdx = 0;
+                    for (var hi = 0; hi < hazardHistory.Count; hi++)
+                    {
+                        if (hazardHistory[hi].AtMs >= minKeepMs)
+                            hazardHistory[keepIdx++] = hazardHistory[hi];
+                    }
+                    if (keepIdx < hazardHistory.Count)
+                        hazardHistory.RemoveRange(keepIdx, hazardHistory.Count - keepIdx);
+
                     previousHazards.Clear();
                     if (coordinator.TryGetSnapshot(out var radarSnap))
                     {
                         for (var h = 0; h < radarSnap.HazardCount; h++)
-                            previousHazards.Add((radarSnap.Hazards[h].Primitive, radarSnap.Hazards[h].ActionId, radarSnap.Hazards[h].RuleId));
+                        {
+                            var hzItem = (radarSnap.Hazards[h].Primitive, radarSnap.Hazards[h].ActionId, radarSnap.Hazards[h].RuleId);
+                            previousHazards.Add(hzItem);
+                            hazardHistory.Add((elapsedMs, hzItem.Primitive, hzItem.ActionId, hzItem.RuleId));
+                        }
                     }
                 }
 
@@ -2427,9 +2454,47 @@ public sealed class TriEngineReplayRunner
         IsKnockbackPreImageHazard(in primitive, ruleId)
         || primitive.Certainty == HazardCertainty.SelfOwnedDynamic;
 
+    /// <summary>读条结束后允许回溯到读条快照时刻评估独立真值受击的最大窗口（毫秒）。</summary>
+    public const long CastSnapshotEvaluationWindowMs = 650L;
+
     /// <summary>判断独立真值命中的技能是否已被当前危险原语建模（支持 ActionId=0 时回退匹配 RuleId）。</summary>
     public static bool IsGroundTruthModeledByHazard(uint hazardActionId, uint hazardRuleId, uint actionId) =>
         hazardActionId == actionId || (hazardActionId == 0u && hazardRuleId == actionId);
+
+    /// <summary>判断读条结算后的 ActionEffect 是否应回溯到服务端读条完成快照时刻评估。</summary>
+    public static bool ShouldEvaluateGroundTruthAtCastSnapshot(bool hasCastSnap, long elapsedMs, long castEndAtMs) =>
+        hasCastSnap && elapsedMs > castEndAtMs && (elapsedMs - castEndAtMs) <= CastSnapshotEvaluationWindowMs;
+
+    /// <summary>判断独立真值命中的技能在指定评估时刻是否已被滑动危险历史缓冲中的有效原语建模。</summary>
+    public static bool IsGroundTruthModeledInHistory(
+        IReadOnlyList<(long AtMs, HazardPrimitive Primitive, uint ActionId, uint RuleId)> hazardHistory,
+        uint actionId,
+        float evalSec)
+    {
+        for (var h = 0; h < hazardHistory.Count; h++)
+        {
+            var item = hazardHistory[h];
+            if (IsKnockbackPreImageHazard(item.Primitive, item.RuleId))
+                continue;
+            if (IsGroundTruthModeledByHazard(item.ActionId, item.RuleId, actionId)
+                && evalSec >= item.Primitive.StartSec - 0.50f
+                && evalSec <= item.Primitive.EndSec + 0.50f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static Vector2 ResolveCastSnapshotServerPosXZ(
+        ClientPositionPacketQuantizer quantizer,
+        long snapSimTimeMs,
+        Vector2 fallbackServerPosXZ)
+    {
+        var state = quantizer.GetServerStateAt(snapSimTimeMs);
+        return state.HasArrived ? state.PositionXZ : fallbackServerPosXZ;
+    }
 
     /// <summary>计算 Helper 实体的回放渲染标志：不可选中且未施法且活动窗外返回隐藏标志 <c>0x800</c>。</summary>
     public static int? ResolveHelperRenderFlags(
@@ -2617,7 +2682,7 @@ public sealed class TriEngineReplayRunner
 
     private static void EvaluateIndependentGroundTruthHit(
         MechanicAdjudicator adjudicator,
-        List<(HazardPrimitive Primitive, uint ActionId, uint RuleId)> previousHazards,
+        List<(long AtMs, HazardPrimitive Primitive, uint ActionId, uint RuleId)> hazardHistory,
         IMemApiData actionData,
         Dictionary<long, ReplayActorTrack> actorById,
         Dictionary<ulong, Vector2> lastKnownActorPosXZ,
@@ -2625,7 +2690,7 @@ public sealed class TriEngineReplayRunner
         ulong selfObjectId,
         float estimatedArenaRadius,
         long elapsedMs,
-        float nowSec,
+        float evalSec,
         ReplayTimelineEvent ae,
         CompletedCastSnapshot? castSnap,
         Vector2 serverPosXZ,
@@ -2675,7 +2740,7 @@ public sealed class TriEngineReplayRunner
             && lastKnownActorPosXZ.TryGetValue(targetObjId.Value, out var chargeEnd)
             && Vector2.DistanceSquared(origin, chargeEnd) > 1e-4f)
         {
-            prim = HazardPrimitive.CreateCapsule(origin, chargeEnd, halfWidth, nowSec, nowSec + 0.1f, id: ae.ActionId);
+            prim = HazardPrimitive.CreateCapsule(origin, chargeEnd, halfWidth, evalSec, evalSec + 0.1f, id: ae.ActionId);
             shapeLabel = "ChargeCapsule";
         }
         else
@@ -2688,29 +2753,29 @@ public sealed class TriEngineReplayRunner
                     var halfAngleRad = ReplayActionGeometryFactory.TryGetOmenConeHalfAngleRad(geo.OmenId, out var omenHalfAngle)
                         ? omenHalfAngle
                         : MathF.PI / 4f;
-                    prim = HazardPrimitive.CreateCone(origin, facing, range, halfAngleRad, nowSec, nowSec + 0.1f, id: ae.ActionId);
+                    prim = HazardPrimitive.CreateCone(origin, facing, range, halfAngleRad, evalSec, evalSec + 0.1f, id: ae.ActionId);
                     shapeLabel = "Cone";
                     break;
                 }
                 case 4:
                 case 8:
-                    prim = HazardPrimitive.CreateRect(origin, facing, range, halfWidth, 0f, nowSec, nowSec + 0.1f, id: ae.ActionId);
+                    prim = HazardPrimitive.CreateRect(origin, facing, range, halfWidth, 0f, evalSec, evalSec + 0.1f, id: ae.ActionId);
                     shapeLabel = "Rect";
                     break;
                 case 12:
-                    prim = HazardPrimitive.CreateRect(origin, facing, range, halfWidth, range, nowSec, nowSec + 0.1f, id: ae.ActionId);
+                    prim = HazardPrimitive.CreateRect(origin, facing, range, halfWidth, range, evalSec, evalSec + 0.1f, id: ae.ActionId);
                     shapeLabel = "CenteredRect";
                     break;
                 case 10:
-                    prim = HazardPrimitive.CreateDonut(origin, MathF.Min(range * 0.45f, MathF.Max(2f, geo.XAxisModifier)), range, nowSec, nowSec + 0.1f, id: ae.ActionId);
+                    prim = HazardPrimitive.CreateDonut(origin, MathF.Min(range * 0.45f, MathF.Max(2f, geo.XAxisModifier)), range, evalSec, evalSec + 0.1f, id: ae.ActionId);
                     shapeLabel = "Donut";
                     break;
                 case 11:
-                    prim = HazardPrimitive.CreateCross(origin, facing, range, halfWidth, nowSec, nowSec + 0.1f, id: ae.ActionId);
+                    prim = HazardPrimitive.CreateCross(origin, facing, range, halfWidth, evalSec, evalSec + 0.1f, id: ae.ActionId);
                     shapeLabel = "Cross";
                     break;
                 default:
-                    prim = HazardPrimitive.CreateCircle(origin, range, nowSec, nowSec + 0.1f, id: ae.ActionId);
+                    prim = HazardPrimitive.CreateCircle(origin, range, evalSec, evalSec + 0.1f, id: ae.ActionId);
                     shapeLabel = "Circle";
                     break;
             }
@@ -2720,20 +2785,7 @@ public sealed class TriEngineReplayRunner
         if (sdf >= 0f)
             return;
 
-        var modeledInHazards = false;
-        for (var h = 0; h < previousHazards.Count; h++)
-        {
-            var item = previousHazards[h];
-            if (IsKnockbackPreImageHazard(item.Primitive, item.RuleId))
-                continue;
-            if (IsGroundTruthModeledByHazard(item.ActionId, item.RuleId, ae.ActionId)
-                && nowSec >= item.Primitive.StartSec - 0.50f
-                && nowSec <= item.Primitive.EndSec + 0.50f)
-            {
-                modeledInHazards = true;
-                break;
-            }
-        }
+        var modeledInHazards = IsGroundTruthModeledInHistory(hazardHistory, ae.ActionId, evalSec);
 
         adjudicator.RecordIndependentGroundTruthHit(
             elapsedMs,
