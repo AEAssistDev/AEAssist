@@ -694,7 +694,8 @@ public sealed class CombatScheduler
             || replacement.ConfirmPolicy != ConfirmPolicy.AwaitServer || replacement.ExpectedCastTimeMs > 0
             || replacement.TargetObjectId is null
             || FrameQuery.Action(frame, replacement.ActionKey) is not
-                { MaximumCharges: 1, CooldownDurationMs: > ActionAttemptWindowMs, CooldownRemainingMs: 0, IsOffCooldown: true } ready
+                { MaximumCharges: 1, CooldownDurationMs: > ActionAttemptWindowMs and < long.MaxValue,
+                    CooldownRemainingMs: 0, IsOffCooldown: true } ready
             || ready.ResolvedId != replacement.ActualId)
             return;
 

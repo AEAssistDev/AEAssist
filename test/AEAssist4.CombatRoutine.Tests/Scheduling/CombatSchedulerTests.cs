@@ -202,20 +202,18 @@ public sealed partial class CombatSchedulerTests
     [InlineData(1, true, false, null)]
     [InlineData(1, false, false, 209)]
     [InlineData(1, false, false, 210)]
+    [InlineData(1, false, false, null, 0L)]
+    [InlineData(1, false, false, null, 1_000L)]
+    [InlineData(1, false, false, null, 3_000L)]
+    [InlineData(1, false, true, null, 3_001L)]
+    [InlineData(1, false, false, null, long.MaxValue)]
     public void OnlyUndispatchedSingleChargeOgcdIsSupersededOnReadyResubmission(
-        int charges, bool dispatched, bool superseded, int? utilityCycle)
+        int charges, bool dispatched, bool superseded, int? utilityCycle, long durationMs = 15_000)
     {
         var scheduler = new CombatScheduler();
         var host = new Host();
         var arrow = Intent(3558) with { ConfirmPolicy = ConfirmPolicy.AwaitServer };
-        ActionStateSnapshot[] ready =
-        [
-            ItemState(arrow.ActionKey, 0) with
-            {
-                ResolvedId = 3558, CanonicalId = 3558, CooldownDurationMs = 15_000,
-                MaximumCharges = (byte)charges, IsOffCooldown = true, CastTimeMs = 0
-            }
-        ];
+        ActionStateSnapshot[] ready = [ReadyArrow(arrow, charges, durationMs)];
         // 两种调度来源提交相同的意图，连诊断用的来源文本也相同。
         void Submit(long now, int gcd, int cycle)
         {
@@ -236,6 +234,35 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(superseded ? ActionAttemptState.Cancelled : ActionAttemptState.Confirmed, scheduler.Attempts[0].State);
         Assert.Equal(superseded ? ActionAttemptState.Confirmed : ActionAttemptState.Submitted, scheduler.Attempts[1].State);
     }
+
+    [Theory]
+    [InlineData(209, 1_100, false)]
+    [InlineData(210, 999, false)]
+    [InlineData(210, 1_000, true)]
+    public void ReadyOgcdRetryRequiresANewCycleAndTheFullAckWindow(int retryCycle, int delayMs, bool superseded)
+    {
+        // 关闭回执屏障，直接验证重试本身的时间与周期限制。
+        var scheduler = new CombatScheduler(diagnosticsEnabled: true, actions: null, serverActionEffectAvailable: false);
+        var host = new Host();
+        var arrow = Intent(3558) with { ConfirmPolicy = ConfirmPolicy.AwaitServer };
+        var rotation = new TestRotation(arrow);
+        ActionStateSnapshot[] ready = [ReadyArrow(arrow, 1, 15_000)];
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = ready },
+            State(100, gcd: 2_400, cycle: 209), host, rotation, true, false), nowMs: 100);
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = ready },
+            State(100 + delayMs, gcd: 1_300, cycle: retryCycle), host, rotation, true, false), nowMs: 100 + delayMs);
+
+        Assert.Equal(2, scheduler.Attempts.Count);
+        Assert.Equal(superseded ? ActionAttemptState.Cancelled : ActionAttemptState.Submitted, scheduler.Attempts[0].State);
+        Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[1].State);
+    }
+
+    private static ActionStateSnapshot ReadyArrow(ActionIntent arrow, int charges, long durationMs) =>
+        ItemState(arrow.ActionKey, 0) with
+        {
+            ResolvedId = 3558, CanonicalId = 3558, CooldownDurationMs = durationMs,
+            MaximumCharges = (byte)charges, IsOffCooldown = true, CastTimeMs = 0
+        };
 
     [Fact]
     public void WindowsRespectQueueCastingAnimationLockAndReservations()
