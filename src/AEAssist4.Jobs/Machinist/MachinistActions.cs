@@ -41,11 +41,12 @@ public static class MachinistActions
     public static readonly ActionCatalogEntry Robot = Ogcd("automaton-queen", MachinistJobFacts.RookAutoturret, self: true, resolve: true);
     /// <summary>超档指令，随等级从车式浮空炮升级为后式自走人偶。</summary>
     public static readonly ActionCatalogEntry Overdrive = Ogcd("queen-overdrive", MachinistJobFacts.RookOverdrive, resolve: true);
-    /// <summary>双炎弹。</summary>
+    /// <summary>虹吸弹升级为双将后才受群攻开关限制。</summary>
     public static readonly ActionCatalogEntry Gauss = Ogcd("double-check", MachinistJobFacts.GaussRound, resolve: true)
-        with { AreaDamageReplacementId = MachinistJobFacts.DoubleCheck };
-    /// <summary>将死。</summary>
-    public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true) with { DealsAreaDamage = true };
+        with { AreaDamageReplacementId = MachinistJobFacts.DoubleCheck, AoeReplacementId = MachinistJobFacts.DoubleCheck };
+    /// <summary>弹射和将死均受群攻开关限制。</summary>
+    public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true)
+        with { DealsAreaDamage = true, IsOffensiveAoe = true };
     /// <summary>策动。</summary>
     public static readonly ActionCatalogEntry Tactician = Ogcd("tactician", MachinistJobFacts.Tactician, self: true);
     /// <summary>武装解除。</summary>

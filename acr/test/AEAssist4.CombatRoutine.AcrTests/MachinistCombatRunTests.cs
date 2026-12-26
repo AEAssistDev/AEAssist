@@ -2125,19 +2125,26 @@ public sealed partial class MachinistCombatRunTests
         var pack = Run(120_000, enableBurst: true, prepare: world => world.SetEntities(Pack()), enableAoe: false);
         Assert.Equal(single, pack);
         Assert.Contains(pack, action => action.Id == HeatedCleanShot);
-        Assert.Contains(pack, action => action.Id is DoubleCheck or Checkmate);
+        Assert.DoesNotContain(pack, action => action.Id is GaussRound or DoubleCheck or Ricochet or Checkmate);
         Assert.DoesNotContain(pack, action => action.Id is Scattergun or AutoCrossbow or Bioblaster);
     }
 
     [Theory]
-    [InlineData(91, true)]
-    [InlineData(92, false)]
-    public void DisablingFrameworkAoeDistinguishesGaussRoundFromDoubleCheck(byte level, bool usesGauss)
+    [InlineData(50, GaussRound, Ricochet)]
+    [InlineData(91, GaussRound, Ricochet)]
+    [InlineData(92, DoubleCheck, Checkmate)]
+    [InlineData(100, DoubleCheck, Checkmate)]
+    public void FrameworkAoeSwitchOnlyBlocksSplashChargeShots(byte level, uint first, uint second)
     {
+        var enabled = Run(12_000, enableBurst: false, level: level, enableAoe: true);
+        Assert.Contains(enabled, action => action.Id == first);
+        Assert.Contains(enabled, action => action.Id == second);
+
         var trace = Run(12_000, enableBurst: false, level: level, enableAoe: false);
 
-        Assert.Equal(usesGauss, trace.Any(action => action.Id == GaussRound));
-        Assert.Equal(!usesGauss, trace.Any(action => action.Id == DoubleCheck));
+        Assert.Contains(trace, action => action.Kind == SimulatedActionKind.Gcd);
+        Assert.Equal(first == GaussRound, trace.Any(action => action.Id == GaussRound));
+        Assert.DoesNotContain(trace, action => action.Id is DoubleCheck or Ricochet or Checkmate);
         Assert.DoesNotContain(trace, action => action.Id is Scattergun or AutoCrossbow or Bioblaster);
     }
 
