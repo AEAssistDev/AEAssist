@@ -255,7 +255,7 @@ internal sealed class MainWindow : Window
 
         IslandButton.DrawGlyphIcon(drawList, new Vector2(min.X + 14f * scale, (min.Y + max.Y) * 0.5f), 12f * scale, IslandGlyph.Search, ImGui.GetColorU32(UiColors.IslandGrip));
         var textY = min.Y + (height - ImGui.GetTextLineHeight()) * 0.5f;
-        var prompt = App.Loc("global_search.trigger");
+        var prompt = App.Loc("global_search.trigger"); // 搜索…
         UiFont.Text(drawList, new Vector2(min.X + 26f * scale, textY), ImGui.GetColorU32(UiColors.IslandGrip), prompt);
 
         const string Shortcut = "Ctrl+K";

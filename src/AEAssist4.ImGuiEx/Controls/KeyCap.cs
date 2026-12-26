@@ -7,7 +7,7 @@ using Dalamud.Interface.Utility;
 namespace AEAssist4.ImGuiEx.Controls;
 
 /// <summary>
-/// Reserves space for a key binding and draws it at caption size.
+/// 按说明文字字号绘制键位牌并预留布局空间。
 /// </summary>
 public static class KeyCap
 {

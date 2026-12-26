@@ -7,7 +7,7 @@ using Dalamud.Interface.Utility.Raii;
 namespace AEAssist4.ImGuiEx.Primitives;
 
 /// <summary>
-/// Measures and draws pixel-aligned text using the closest suitable baked font.
+/// 按屏幕字号选择烘焙字体，测量文字并对齐像素绘制。
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0011", Justification = "UI-thread-only registered font handles and per-frame resolved pointers.")]
 public static class UiFont
@@ -42,14 +42,16 @@ public static class UiFont
     /// <summary>卡片区段标题字号（屏幕像素）。</summary>
     public static float SectionSize => MathF.Max(ImGui.GetFontSize(), SectionLogicalSize * ImGuiHelpers.GlobalScale);
 
-    /// <summary>Caption size with a logical minimum, capped at body size.</summary>
+    /// <summary>小字取说明字号和 13 逻辑像素中的较大值，以正文字号为上限。</summary>
     public static float SmallSize => MathF.Min(ImGui.GetFontSize(), MathF.Max(CaptionSize, SmallLogicalSize * ImGuiHelpers.GlobalScale));
 
-    /// <summary>Compact labels scale with shortcuts and retain their logical minimum.</summary>
+    /// <summary>极小字取热键提示字号和 11 逻辑像素中的较大值，以正文字号为上限。</summary>
     public static float TinySize => MathF.Min(ImGui.GetFontSize(), MathF.Max(ShortcutSize, TinyLogicalSize * ImGuiHelpers.GlobalScale));
 
+    /// <summary>说明文字的目标字号（屏幕像素）。</summary>
     public static float CaptionSize => MathF.Round(ImGui.GetFontSize() * 0.85f);
 
+    /// <summary>紧凑热键提示的目标字号（屏幕像素）。</summary>
     public static float ShortcutSize => MathF.Round(ImGui.GetFontSize() * 0.80f);
 
     /// <summary>
@@ -78,8 +80,8 @@ public static class UiFont
     public static Vector2 Snap(Vector2 position) => new(MathF.Floor(position.X), MathF.Floor(position.Y));
 
     /// <summary>
-    /// Match baked sizes within half a pixel. Scale down from the next larger font between sizes.
-    /// Returns 0 for body, 1 for small or 2 for tiny.
+    /// 相差半个像素以内时用原生字号，介于两档之间时缩小较大的字体。
+    /// 缺失的字体字号传 0。返回 0 表示正文，1 表示小字，2 表示极小字。
     /// </summary>
     public static int PickFont(float wanted, float bodySize, float smallSize, float tinySize, out float drawSize)
     {
@@ -277,7 +279,7 @@ public static class UiFont
         if (handle is null || !handle.Available)
             return 0f;
 
-        // GetFontSize includes global and window scaling while the font is active.
+        // 字体入栈后读取含全局和当前窗口缩放的屏幕字号。
         using var pushed = handle.Push();
         font = ImGui.GetFont();
         if (font.IsNull)

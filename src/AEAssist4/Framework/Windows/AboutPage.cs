@@ -409,14 +409,16 @@ internal sealed class AboutPage
         var nameGap = 8f * scale;
         var commitsGap = 3f * scale;
         var bottomPad = 4f * scale;
-        var longestCount = string.Empty;
-        foreach (var vm in _viewModels)
-            if (vm.CommitsText.Length > longestCount.Length)
-                longestCount = vm.CommitsText;
-        var countSize = UiFont.Measure(longestCount, smallSize);
+        Span<Vector2> countSizes = stackalloc Vector2[_viewModels.Length];
+        var maxCountSize = Vector2.Zero;
+        for (var i = 0; i < _viewModels.Length; i++)
+        {
+            countSizes[i] = UiFont.Measure(_viewModels[i].CommitsText, smallSize);
+            maxCountSize = Vector2.Max(maxCountSize, countSizes[i]);
+        }
         var grid = AboutLayout.ComputeContributorGrid(availW, scale, _viewModels.Length,
-            countSize.X + 2f * textPadX,
-            avatarTop + avatarSide + nameGap + ImGui.GetTextLineHeight() + commitsGap + countSize.Y + bottomPad);
+            maxCountSize.X + 2f * textPadX,
+            avatarTop + avatarSide + nameGap + ImGui.GetTextLineHeight() + commitsGap + maxCountSize.Y + bottomPad);
         var line = MathF.Max(1f, scale);
 
         for (var i = 0; i < _viewModels.Length; i++)
@@ -498,7 +500,7 @@ internal sealed class AboutPage
             }
 
             var commitsY = nameY + nameSize.Y + commitsGap;
-            var commitsSize = UiFont.Measure(vm.CommitsText, smallSize);
+            var commitsSize = countSizes[i];
             var commitsX = commitsSize.X <= innerW
                 ? tileMin.X + (grid.TileWidth - commitsSize.X) * 0.5f
                 : tileMin.X + textPadX;

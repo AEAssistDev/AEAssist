@@ -130,7 +130,8 @@ internal sealed class HotkeyIconSkin
         var drawMax = max + new Vector2(grow, grow);
 
         var frame = icon.HasValue ? Frame(enabled, active) : null;
-        var badgeMetrics = badge.Length > 0 ? MeasureBadge(badge, cell, scale) : default;
+        var hasBadge = badge.Length > 0;
+        var badgeMetrics = hasBadge ? MeasureBadge(badge, cell, scale, icon.HasValue) : default;
         if (icon is { } handle)
         {
             // 不可用或禁用的图标压暗并半透明；按住时逐渐压暗作为按下反馈。不可用样式优先于按下反馈，压过意图明确的灰。
@@ -149,7 +150,9 @@ internal sealed class HotkeyIconSkin
             drawList.AddRectFilled(drawMin, drawMax, ImGui.GetColorU32(fill), rounding);
             if (!string.IsNullOrEmpty(label))
             {
-                var covered = MathF.Max(0f, badgeMetrics.Text.Y + (2f * BadgePadY - BadgeOverhangY) * scale);
+                var covered = hasBadge
+                    ? MathF.Max(0f, badgeMetrics.Text.Y + (2f * BadgePadY - BadgeOverhangY) * scale)
+                    : 0f;
                 DrawLabel(drawList, min, max - new Vector2(0f, covered), label, enabled && !unavailable, scale);
             }
         }
@@ -176,7 +179,7 @@ internal sealed class HotkeyIconSkin
         else if (active && frame is null)
             drawList.AddRect(min, max, ImGui.GetColorU32(ImGuiCol.ButtonActive), rounding, ImDrawFlags.None, 2f * scale);
 
-        if (badge.Length > 0)
+        if (hasBadge)
             DrawBadge(drawList, max, badge, enabled, scale, badgeMetrics);
 
         if (UiAutomationProbe.Enabled)
@@ -235,17 +238,21 @@ internal sealed class HotkeyIconSkin
         UiFont.Draw(drawList, new Vector2(MathF.Floor(left + (right - left - width) * 0.5f), MathF.Floor(y)), color, text, size);
     }
 
-    private static BadgeMetrics MeasureBadge(string badge, Vector2 cell, float scale)
+    private static BadgeMetrics MeasureBadge(string badge, Vector2 cell, float scale, bool hasIcon)
     {
-        var size = MathF.Min(UiFont.TinySize, cell.Y * 0.4f);
+        var maxHeight = cell.Y * 0.4f;
+        // 冷却秒数居中占半格高，角标只用底部四分之一和伸出格子的空间。
+        if (hasIcon)
+            maxHeight = MathF.Min(maxHeight, cell.Y * 0.25f + (BadgeOverhangY - 2f * BadgePadY) * scale);
+        var size = MathF.Min(UiFont.TinySize, maxHeight);
         var text = UiFont.Measure(badge, size);
-        // Use the overhang for padding before reducing the shortcut size.
+        // 角标伸出格子的部分留给内边距，键位文字超出格宽时再缩小字号。
         if (text.X > cell.X)
         {
             size *= cell.X / text.X;
             text = UiFont.Measure(badge, size);
         }
-        var padX = MathF.Min(BadgePadX * scale, (cell.X + BadgeOverhangX * scale - text.X) * 0.5f);
+        var padX = Math.Clamp((cell.X + BadgeOverhangX * scale - text.X) * 0.5f, 0f, BadgePadX * scale);
         return new BadgeMetrics(size, text, padX);
     }
 

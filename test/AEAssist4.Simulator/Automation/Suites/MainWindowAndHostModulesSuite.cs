@@ -14,6 +14,7 @@ using AEAssist4.Jobs;
 using AEAssist4.Mechanics;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
 using Newtonsoft.Json;
 
@@ -552,7 +553,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.StepFrame(2);
         });
 
-        session.RecordStep("InterfaceModule tabs, appearance, capsule, overlay style, and positional settings", () =>
+        session.RecordStep("Appearance sliders preview changes and save on release", () =>
         {
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.interface")).Click();
             session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
@@ -563,12 +564,43 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.StepFrame(16);
             session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##sr-cb-iface-language").ExpectVisible();
 
+            CheckDrag(UiWidgetRole.SliderInt, "##sr-si-iface-dock-size", c => c.DockIconSize);
+            CheckDrag(UiWidgetRole.SliderFloat, "##sr-sf-iface-glass-win", c => c.GlassOpacity);
+            CheckDrag(UiWidgetRole.SliderFloat, "##sr-sf-iface-glass-panel", c => c.GlassPanelOpacity);
+            CheckDrag(UiWidgetRole.SliderFloat, "##sr-sf-iface-glass-card", c => c.GlassCardOpacity);
+            CheckDrag(UiWidgetRole.SliderFloat, "##sr-sf-iface-glass-blur", c => c.GlassBlur);
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##cfg-glass-reset").Click();
+
             session.Locate(MainWin, UiWidgetRole.SliderInt, idContains: "##sr-si-iface-dock-size").SetSlider("64"); // 悬浮图标大小
             session.StepFrame(2);
             Require(session.Configuration.DockIconSize == 64, "Dock icon size did not change");
+            Require(SavedConfiguration().DockIconSize == 64, "Typed dock icon size did not persist");
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##sr-rst-iface-dock-size").Click(); // 重置大小
             Require(session.Configuration.DockIconSize == 48, "Dock icon size did not reset to 48");
+            Require(SavedConfiguration().DockIconSize == 48, "Dock icon reset did not persist");
 
+            void CheckDrag(UiWidgetRole role, string id, Func<Configuration, float> read)
+            {
+                var slider = session.Locate(MainWin, role, idContains: id);
+                slider.Hover();
+                var node = slider.ExpectVisible();
+                var initial = read(SavedConfiguration());
+                session.Input.MouseButton(ImGuiMouseButton.Left, true);
+                session.StepFrame();
+                session.Input.MoveMouse(node.Center - new Vector2(node.Width * 0.3f, 0f));
+                session.StepFrame(2);
+                var preview = read(session.Configuration);
+                var duringDrag = read(SavedConfiguration());
+                session.Input.MouseButton(ImGuiMouseButton.Left, false);
+                session.StepFrame(2);
+                Require(preview != initial, $"{id} did not preview the drag");
+                Require(duringDrag == initial, $"{id} saved before release");
+                Require(read(SavedConfiguration()) == preview, $"{id} did not save the final value on release");
+            }
+        });
+
+        session.RecordStep("InterfaceModule tabs, appearance, capsule, overlay style, and positional settings", () =>
+        {
             var cr = session.Configuration.CombatRoutine;
             var simulateHotbarCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox,
                 label: App.Loc("combat.simulate_hotbar_press")); // 热键栏模拟按键效果
@@ -1356,12 +1388,14 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
     }
 
     // 模拟插件接口会缓存原对象，从隔离的配置文件重新读取才能验证交互是否真正落盘。
-    private static CombatRoutineSettings SavedCombatRoutineSettings()
+    private static Configuration SavedConfiguration()
     {
         var path = App.Resolve<IDalamudPluginInterface>().ConfigFile.FullName;
-        return JsonConvert.DeserializeObject<Configuration>(File.ReadAllText(path))?.CombatRoutine
-            ?? throw new InvalidOperationException("Missing saved combat routine settings");
+        return JsonConvert.DeserializeObject<Configuration>(File.ReadAllText(path))
+            ?? throw new InvalidOperationException("Missing saved configuration");
     }
+
+    private static CombatRoutineSettings SavedCombatRoutineSettings() => SavedConfiguration().CombatRoutine;
 
     private static MeleePositionalStyle SavedStyle() => SavedCombatRoutineSettings().MeleePositionalStyle;
 
