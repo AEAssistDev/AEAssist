@@ -61,6 +61,8 @@ public sealed class BaitAwayComponent : EncounterComponent
     public uint ActionId { get; }
     /// <summary>触发头顶标点 ID。</summary>
     public uint IconId { get; }
+    /// <summary>Optional caster DataId for markers that only identify the bait target.</summary>
+    public uint IconSourceDataId { get; init; }
     /// <summary>触发连线 ID。</summary>
     public uint TetherId { get; }
     /// <summary>是否为死刑引导。</summary>
@@ -111,7 +113,22 @@ public sealed class BaitAwayComponent : EncounterComponent
     public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
     {
         if (IconId != 0u && iconId == IconId)
-            AddBait(actor.EntityId, targetEntityId, nowSec, nowSec + DefaultDurationSec);
+            AddBait(IconSourceDataId == 0u ? actor.EntityId : 0UL, targetEntityId, nowSec, nowSec + DefaultDurationSec);
+    }
+
+    /// <inheritdoc />
+    public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+    {
+        if (IconSourceDataId == 0u || ActionId == 0u || cast.ActionId != ActionId)
+            return;
+
+        // The effect may name a collateral victim instead of the marked target.
+        for (var i = _count - 1; i >= 0; i--)
+        {
+            var sourceId = _baits[i].SourceId;
+            if (sourceId == 0UL ? caster.DataId == IconSourceDataId : sourceId == caster.EntityId)
+                RemoveAt(i);
+        }
     }
 
     /// <inheritdoc />
@@ -138,8 +155,23 @@ public sealed class BaitAwayComponent : EncounterComponent
     {
         for (var i = _count - 1; i >= 0; i--)
         {
-            if (world.NowSec > _baits[i].EndSec + 0.15f)
+            ref var bait = ref _baits[i];
+            if (world.NowSec > bait.EndSec + 0.15f)
+            {
                 RemoveAt(i);
+                continue;
+            }
+            if (IconSourceDataId == 0u || bait.SourceId != 0UL)
+                continue;
+
+            // Bind once, including untargetable casters during add phases.
+            foreach (ref readonly var actor in world.Actors)
+            {
+                if (actor.DataId != IconSourceDataId || !actor.IsAlive)
+                    continue;
+                bait.SourceId = actor.EntityId;
+                break;
+            }
         }
     }
 
@@ -193,6 +225,8 @@ public sealed class BaitAwayComponent : EncounterComponent
             }
             else if (world.TryFindActor(b.SourceId, out var src))
             {
+                if (IconSourceDataId != 0u && (src.IsDead || src.DataId != IconSourceDataId))
+                    continue;
                 var facing = MechanicsMath.FacingBetween(src.PosXZ, target.PosXZ);
                 var spec = Shape == HazardShape.Rect
                     ? HazardSpec.Rect(src.PosXZ, facing, Param1, Param2, startSec, b.EndSec, certainty: certainty, ownerEntityId: b.TargetId, id: id, actionId: ActionId)

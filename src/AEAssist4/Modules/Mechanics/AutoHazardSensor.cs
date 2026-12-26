@@ -643,8 +643,15 @@ public sealed class AutoHazardSensor
 
     private static bool ShouldEmitAutoGeometry(in ActionGeometryInfo geom, bool isOnlineAoe)
     {
-        if (geom.EffectRange <= 0.5f || geom.EffectRange > AutoAoeMaxRadiusYalms)
+        if (geom.EffectRange == 0)
             return false;
+
+        // For long lines and charges, the escape distance is the half-width.
+        if (geom.EffectRange > AutoAoeMaxRadiusYalms)
+            return geom.CastType is 4 or 8 or 12
+                && (geom.OmenId != 0 || isOnlineAoe)
+                && geom.XAxisModifier > 0
+                && geom.XAxisModifier * 0.5f <= EncounterPerceptionPipeline.UnboundedAutoRaidwideEdgeEscapeReachYalms;
 
         if (!isOnlineAoe
             && geom.CastType == 2
