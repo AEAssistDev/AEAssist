@@ -2,7 +2,7 @@
 
 `acr/src/` 下各 PvE 策略包均采用轻量化、零堆分配的纯优先级架构，依托 `AEAssist4.ACR.Common` 共享查询与 `PriorityChain` 原语实现。行为契约见 `../../openspec/specs/`，发布门禁见 `../combat-routine-release-baseline.md`。
 
-内丹和醒梦由宿主「共通技能」页的 HP、MP 阈值统一控制，设为 0 可分别关闭。职业循环可以读取技能状态，不会自行施放这两项技能。「自动减伤」开关不控制内丹。
+内丹、浴血、醒梦和自动康复由宿主「共通技能」页统一控制（内丹/浴血/醒梦按 HP/MP 阈值，设为 0 关闭；自动康复默认开启，H1 从上到下、H2 从下到上）。职业循环可以读取技能状态，不会自行施放这四项技能。「自动减伤」开关不控制内丹和浴血。
 
 ## 各职业基线与复盘
 
@@ -10,6 +10,8 @@
 
 | 文档 | 外部攻略基线 | 职责 |
 |---|---|---|
+| [level-sync-coverage.md](level-sync-coverage.md) | — | 全职业 1–满级等级同步矩阵测试、动作表等级不变量与低等级覆盖口径 |
+| [base-classes.md](base-classes.md) | — | 独立 BaseClassAI 包中的九个基础职业 1–30 级 rotation 与宿主选择约束 |
 | [strategy-optimization-playbook.md](strategy-optimization-playbook.md) | — | 跨职业纯优先级策略优化方法论、核心 API 杠杆与多轴 A/B 消融实验手册 |
 | [oracle-driven-optimization.md](oracle-driven-optimization.md) | — | 1~3 层预言机驱动策略推导与 Route A/B 闭环体系（`audit-acr` / 微前瞻 / `--grid` / `optimize-acr`）及武僧/黑魔实证读数 |
 | [acr-pitfalls.md](acr-pitfalls.md) | — | ACR 实战与工程错题集及双维度巡检清单 |

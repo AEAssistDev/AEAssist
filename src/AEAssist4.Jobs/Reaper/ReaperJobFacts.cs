@@ -6,7 +6,7 @@ public static class ReaperJobFacts
     /// <summary>
     /// 这份钐镰客事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "b3c34b9927bc8a6c864bf638e345b8132b2eb89cef84aabefcc32b032b62fdff";
+    public const string FactsHash = "06748b12827715ea2fc0edd1c6f45f72af4aadd2e0dd6f488f8d769c71d98d31";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

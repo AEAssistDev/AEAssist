@@ -13,25 +13,718 @@
   "zone": 59,
   "patch": "6.1",
   "schedule": {
-    "lengthMs": 1121000,
+    "lengthMs": 1267520,
     "segments": [],
     "dotBlacklist": [],
     "targets": [
       {
-        "id": "boss",
-        "dataId": 12612,
-        "name": "尼德霍格",
+        "id": "door_adelphel",
+        "dataId": 12601,
+        "bnpcNameId": 3634,
+        "name": "Ser Adelphel",
+        "nameI18n": {
+          "zh-CN": "圣骑士阿代尔斐尔",
+          "en": "Ser Adelphel"
+        },
+        "role": "focus",
+        "spawnMs": 0,
+        "despawnMs": 146520,
+        "targetable": [
+          [
+            0,
+            146520
+          ]
+        ]
+      },
+      {
+        "id": "door_grinnaux",
+        "dataId": 12602,
+        "bnpcNameId": 3639,
+        "name": "Ser Grinnaux",
+        "nameI18n": {
+          "zh-CN": "圣骑士格里诺",
+          "en": "Ser Grinnaux"
+        },
+        "role": "focus",
+        "spawnMs": 0,
+        "despawnMs": 146520,
+        "targetable": [
+          [
+            0,
+            146520
+          ]
+        ]
+      },
+      {
+        "id": "door_charibert",
+        "dataId": 12603,
+        "bnpcNameId": 3642,
+        "name": "Ser Charibert",
+        "nameI18n": {
+          "zh-CN": "圣骑士沙里贝尔",
+          "en": "Ser Charibert"
+        },
+        "role": "aoe",
+        "spawnMs": 0,
+        "despawnMs": 146520,
+        "targetable": [
+          [
+            0,
+            146520
+          ]
+        ]
+      },
+      {
+        "id": "king_thordan",
+        "dataId": 12604,
+        "bnpcNameId": 3632,
+        "name": "King Thordan",
+        "nameI18n": {
+          "zh-CN": "骑神托尔丹",
+          "en": "King Thordan"
+        },
+        "role": "focus",
+        "spawnMs": 146520,
+        "despawnMs": 324844,
+        "targetable": [
+          [
+            146520,
+            180282
+          ],
+          [
+            211466,
+            248411
+          ],
+          [
+            299048,
+            324844
+          ]
+        ]
+      },
+      {
+        "id": "ser_charibert",
+        "dataId": 12603,
+        "bnpcNameId": 3642,
+        "name": "Ser Charibert",
+        "nameI18n": {
+          "zh-CN": "圣骑士沙里贝尔",
+          "en": "Ser Charibert"
+        },
+        "role": "focus",
+        "spawnMs": 552526,
+        "despawnMs": 590182,
+        "targetable": [
+          [
+            552526,
+            590182
+          ]
+        ]
+      },
+      {
+        "id": "nidhogg",
+        "dataId": 12605,
+        "bnpcNameId": 3458,
+        "name": "Nidhogg",
         "nameI18n": {
           "zh-CN": "尼德霍格",
           "en": "Nidhogg"
         },
         "role": "focus",
-        "spawnMs": 0
+        "spawnMs": 331972,
+        "despawnMs": 445844,
+        "targetable": [
+          [
+            331972,
+            445844
+          ]
+        ]
+      },
+      {
+        "id": "left_eye",
+        "dataId": 12609,
+        "bnpcNameId": 11317,
+        "name": "Left Eye",
+        "nameI18n": {
+          "zh-CN": "邪龙的左眼",
+          "en": "Left Eye"
+        },
+        "role": "focus",
+        "spawnMs": 458227,
+        "despawnMs": 532358,
+        "targetable": [
+          [
+            458227,
+            532358
+          ]
+        ]
+      },
+      {
+        "id": "right_eye",
+        "dataId": 12610,
+        "bnpcNameId": 11318,
+        "name": "Right Eye",
+        "nameI18n": {
+          "zh-CN": "邪龙的右眼",
+          "en": "Right Eye"
+        },
+        "role": "focus",
+        "spawnMs": 461171,
+        "despawnMs": 532358,
+        "targetable": [
+          [
+            461171,
+            532358
+          ]
+        ]
+      },
+      {
+        "id": "spear_of_the_fury",
+        "dataId": 11810,
+        "bnpcNameId": 11320,
+        "name": "Spear of the Fury",
+        "nameI18n": {
+          "zh-CN": "战女神之枪",
+          "en": "Spear of the Fury"
+        },
+        "role": "focus",
+        "spawnMs": 590092,
+        "despawnMs": 603543,
+        "targetable": [
+          [
+            590092,
+            603543
+          ]
+        ]
+      },
+      {
+        "id": "king_thordan_12611",
+        "dataId": 12611,
+        "bnpcNameId": 3632,
+        "name": "King Thordan",
+        "nameI18n": {
+          "zh-CN": "骑神托尔丹",
+          "en": "King Thordan"
+        },
+        "role": "focus",
+        "spawnMs": 617160,
+        "despawnMs": 791520,
+        "targetable": [
+          [
+            617160,
+            791520
+          ]
+        ]
+      },
+      {
+        "id": "nidhogg_12612",
+        "dataId": 12612,
+        "bnpcNameId": 3458,
+        "name": "Nidhogg",
+        "nameI18n": {
+          "zh-CN": "尼德霍格",
+          "en": "Nidhogg"
+        },
+        "role": "focus",
+        "spawnMs": 799533,
+        "despawnMs": 961912,
+        "targetable": [
+          [
+            799533,
+            840581
+          ],
+          [
+            841788,
+            851583
+          ],
+          [
+            854674,
+            943733
+          ],
+          [
+            958270,
+            961912
+          ]
+        ]
+      },
+      {
+        "id": "hraesvelgr",
+        "dataId": 12613,
+        "bnpcNameId": 4954,
+        "name": "Hraesvelgr",
+        "nameI18n": {
+          "zh-CN": "赫拉斯瓦尔格",
+          "en": "Hraesvelgr"
+        },
+        "role": "focus",
+        "spawnMs": 799533,
+        "despawnMs": 961912,
+        "targetable": [
+          [
+            799533,
+            865523
+          ],
+          [
+            866684,
+            876474
+          ],
+          [
+            881712,
+            943733
+          ],
+          [
+            958270,
+            961912
+          ]
+        ]
+      },
+      {
+        "id": "dragon_king_thordan",
+        "dataId": 12616,
+        "bnpcNameId": 11319,
+        "name": "Dragon-king Thordan",
+        "nameI18n": {
+          "zh-CN": "龙威骑神托尔丹",
+          "en": "Dragon-king Thordan"
+        },
+        "role": "focus",
+        "spawnMs": 1014066,
+        "despawnMs": 1223817,
+        "targetable": [
+          [
+            1014066,
+            1223817
+          ]
+        ]
       }
     ],
     "phaseGraph": {
-      "initialPhaseId": "p1",
+      "initialPhaseId": "p1-door",
       "phases": [
+        {
+          "id": "p1-door",
+          "name": "P1 教皇厅（门神）",
+          "nameI18n": {
+            "zh-CN": "P1 教皇厅（门神）",
+            "en": "P1 The Vault (Door Boss)"
+          },
+          "expectedDurationMs": 146520,
+          "events": [
+            {
+              "id": "p1-door_25300_1",
+              "offsetMs": 5460,
+              "actionId": 25300,
+              "name": "至圣",
+              "nameI18n": {
+                "zh-CN": "至圣",
+                "en": "Holiest of Holy"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25306_1",
+              "offsetMs": 17560,
+              "actionId": 25306,
+              "name": "无维空间",
+              "nameI18n": {
+                "zh-CN": "无维空间",
+                "en": "Empty Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p1-door_25307_1",
+              "offsetMs": 17560,
+              "actionId": 25307,
+              "name": "全维空间",
+              "nameI18n": {
+                "zh-CN": "全维空间",
+                "en": "Full Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p1-door_25309_1",
+              "offsetMs": 22660,
+              "actionId": 25309,
+              "name": "苍穹炽焰",
+              "nameI18n": {
+                "zh-CN": "苍穹炽焰",
+                "en": "Heavensblaze"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25302_1",
+              "offsetMs": 38060,
+              "actionId": 25302,
+              "name": "多维空间斩",
+              "nameI18n": {
+                "zh-CN": "多维空间斩",
+                "en": "Hyperdimensional Slash"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25308_1",
+              "offsetMs": 55160,
+              "actionId": 25308,
+              "name": "坚定信仰",
+              "nameI18n": {
+                "zh-CN": "坚定信仰",
+                "en": "Faith Unmoving"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Knockback",
+              "damageType": "Physical",
+              "severity": "Medium",
+              "tags": [
+                "knockback-immune-valid"
+              ]
+            },
+            {
+              "id": "p1-door_25300_2",
+              "offsetMs": 56160,
+              "actionId": 25300,
+              "name": "至圣",
+              "nameI18n": {
+                "zh-CN": "至圣",
+                "en": "Holiest of Holy"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25295_1",
+              "offsetMs": 63760,
+              "actionId": 25295,
+              "name": "明光散裂",
+              "nameI18n": {
+                "zh-CN": "明光散裂",
+                "en": "Bright Flare"
+              },
+              "castMs": 1000,
+              "impactOffsetMs": 965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25296_1",
+              "offsetMs": 71260,
+              "actionId": 25296,
+              "name": "至圣祥光",
+              "nameI18n": {
+                "zh-CN": "至圣祥光",
+                "en": "Holiest Hallowing"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low"
+            },
+            {
+              "id": "p1-door_25310_1",
+              "offsetMs": 80260,
+              "actionId": 25310,
+              "name": "天火",
+              "nameI18n": {
+                "zh-CN": "天火",
+                "en": "Heavensflame"
+              },
+              "castMs": 7000,
+              "impactOffsetMs": 6965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25308_2",
+              "offsetMs": 81360,
+              "actionId": 25308,
+              "name": "坚定信仰",
+              "nameI18n": {
+                "zh-CN": "坚定信仰",
+                "en": "Faith Unmoving"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25296_2",
+              "offsetMs": 89460,
+              "actionId": 25296,
+              "name": "至圣祥光",
+              "nameI18n": {
+                "zh-CN": "至圣祥光",
+                "en": "Holiest Hallowing"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low"
+            },
+            {
+              "id": "p1-door_25300_3",
+              "offsetMs": 97660,
+              "actionId": 25300,
+              "name": "至圣",
+              "nameI18n": {
+                "zh-CN": "至圣",
+                "en": "Holiest of Holy"
+              },
+              "castMs": 4000,
+              "impactOffsetMs": 3965,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1-door_25306_2",
+              "offsetMs": 98460,
+              "actionId": 25306,
+              "name": "无维空间",
+              "nameI18n": {
+                "zh-CN": "无维空间",
+                "en": "Empty Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p1-door_25307_2",
+              "offsetMs": 98460,
+              "actionId": 25307,
+              "name": "全维空间",
+              "nameI18n": {
+                "zh-CN": "全维空间",
+                "en": "Full Dimension"
+              },
+              "castMs": 5000,
+              "impactOffsetMs": 4965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p1-door_25314_1",
+              "offsetMs": 107160,
+              "actionId": 25314,
+              "name": "战女神之枪",
+              "nameI18n": {
+                "zh-CN": "战女神之枪",
+                "en": "Spear of the Fury"
+              },
+              "castMs": 10000,
+              "impactOffsetMs": 9965,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1-door_25316_1",
+              "offsetMs": 107660,
+              "actionId": 25316,
+              "name": "纯洁心灵",
+              "nameI18n": {
+                "zh-CN": "纯洁心灵",
+                "en": "Pure of Heart"
+              },
+              "castMs": 35500,
+              "impactOffsetMs": 35465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1-door_25370_1",
+              "offsetMs": 128460,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印",
+                "en": "Skyblind"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25370_2",
+              "offsetMs": 133660,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印",
+                "en": "Skyblind"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25370_3",
+              "offsetMs": 138560,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印",
+                "en": "Skyblind"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1-door_25370_4",
+              "offsetMs": 143560,
+              "actionId": 25370,
+              "name": "苍穹刻印",
+              "nameI18n": {
+                "zh-CN": "苍穹刻印",
+                "en": "Skyblind"
+              },
+              "castMs": 2500,
+              "impactOffsetMs": 2465,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Medium"
+            }
+          ],
+          "transitions": [
+            {
+              "targetPhaseId": "p1",
+              "priority": 3,
+              "trigger": {
+                "kind": "actor-spawn",
+                "entityDataId": 12604
+              }
+            },
+            {
+              "targetPhaseId": "p1",
+              "priority": 2,
+              "entryOffsetMs": 9241,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25544,
+                "occurrence": 1
+              }
+            },
+            {
+              "targetPhaseId": "p1",
+              "priority": 1,
+              "entryOffsetMs": 26698,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25555,
+                "occurrence": 1
+              }
+            },
+            {
+              "targetPhaseId": "p1",
+              "priority": 0,
+              "entryOffsetMs": 52244,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25567,
+                "occurrence": 1
+              }
+            }
+          ],
+          "syncPoints": [
+            {
+              "expectedOffsetMs": 5460,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25300,
+                "occurrence": 1
+              }
+            },
+            {
+              "expectedOffsetMs": 55160,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25308,
+                "occurrence": 1
+              }
+            },
+            {
+              "expectedOffsetMs": 80260,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25310,
+                "occurrence": 1
+              }
+            },
+            {
+              "expectedOffsetMs": 107160,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25314,
+                "occurrence": 1
+              }
+            },
+            {
+              "expectedOffsetMs": 128460,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25370,
+                "occurrence": 1
+              }
+            }
+          ]
+        },
         {
           "id": "p1",
           "name": "P1 骑神托尔丹",
@@ -53,25 +746,6 @@
             }
           ],
           "events": [
-            {
-              "id": "p1_25531_1",
-              "offsetMs": 4104,
-              "actionId": 25531,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "High",
-              "tags": [
-                "hits:2",
-                "tank-swap"
-              ]
-            },
             {
               "id": "p1_25541_1",
               "offsetMs": 15366,
@@ -210,24 +884,6 @@
               "severity": "Lethal"
             },
             {
-              "id": "p1_25531_2",
-              "offsetMs": 75134,
-              "actionId": 25531,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "High",
-              "tags": [
-                "tank-swap"
-              ]
-            },
-            {
               "id": "p1_25543_1",
               "offsetMs": 77181,
               "actionId": 25543,
@@ -338,12 +994,9 @@
               },
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Knockback",
+              "kind": "Mechanic",
               "damageType": "Magical",
-              "severity": "Medium",
-              "tags": [
-                "knockback-immune-valid"
-              ]
+              "severity": "Low"
             },
             {
               "id": "p1_25577_2",
@@ -356,11 +1009,28 @@
               },
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Knockback",
+              "kind": "Mechanic",
               "damageType": "Magical",
+              "severity": "Low",
+              "tags": [
+                "hits:8"
+              ]
+            },
+            {
+              "id": "p1_25308_1",
+              "offsetMs": 141208,
+              "actionId": 25308,
+              "name": "坚定信仰",
+              "nameI18n": {
+                "zh-CN": "坚定信仰",
+                "en": "Faith Unmoving"
+              },
+              "castMs": 3983,
+              "impactOffsetMs": 3965,
+              "kind": "Knockback",
+              "damageType": "Physical",
               "severity": "Medium",
               "tags": [
-                "hits:8",
                 "knockback-immune-valid"
               ]
             },
@@ -393,25 +1063,6 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "Lethal"
-            },
-            {
-              "id": "p1_26416_1",
-              "offsetMs": 190306,
-              "actionId": 26416,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "High",
-              "tags": [
-                "hits:3",
-                "tank-swap"
-              ]
             }
           ],
           "transitions": [
@@ -508,8 +1159,8 @@
             },
             {
               "expectedOffsetMs": 117727,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 25295
@@ -522,6 +1173,16 @@
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 28650
+              }
+            },
+            {
+              "expectedOffsetMs": 141208,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 25308,
+                "stage": "start"
               }
             }
           ]
@@ -704,24 +1365,6 @@
               "severity": "Low"
             },
             {
-              "id": "p2_26416_1",
-              "offsetMs": 47179,
-              "actionId": 26416,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Medium",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p2_26391_1",
               "offsetMs": 56598,
               "actionId": 26391,
@@ -756,39 +1399,6 @@
               "tags": [
                 "hits:2"
               ]
-            },
-            {
-              "id": "p2_26416_2",
-              "offsetMs": 73855,
-              "actionId": 26416,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Medium",
-              "tags": [
-                "hits:4"
-              ]
-            },
-            {
-              "id": "p2_26416_3",
-              "offsetMs": 86291,
-              "actionId": 26416,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low"
             },
             {
               "id": "p2_29750_1",
@@ -881,25 +1491,6 @@
           ],
           "events": [
             {
-              "id": "p3_26811_1",
-              "offsetMs": 1114,
-              "actionId": 26811,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "High",
-              "tags": [
-                "hits:4",
-                "tank-swap"
-              ]
-            },
-            {
               "id": "p3_26810_1",
               "offsetMs": 4142,
               "actionId": 26810,
@@ -913,21 +1504,6 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "High"
-            },
-            {
-              "id": "p3_26811_2",
-              "offsetMs": 6376,
-              "actionId": 26811,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low"
             },
             {
               "id": "p3_26817_1",
@@ -946,21 +1522,6 @@
               "tags": [
                 "hits:3"
               ]
-            },
-            {
-              "id": "p3_26811_3",
-              "offsetMs": 23000,
-              "actionId": 26811,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low"
             },
             {
               "id": "p3_26815_1",
@@ -1017,21 +1578,6 @@
               ]
             },
             {
-              "id": "p3_26811_4",
-              "offsetMs": 45985,
-              "actionId": 26811,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
               "id": "p3_26820_3",
               "offsetMs": 49639,
               "actionId": 26820,
@@ -1081,6 +1627,16 @@
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 25316
+              }
+            },
+            {
+              "targetPhaseId": "p4",
+              "priority": -10,
+              "entryOffsetMs": 446,
+              "trigger": {
+                "kind": "targetable-changed",
+                "targetable": true,
+                "entityDataId": 12603
               }
             }
           ],
@@ -1294,21 +1850,6 @@
               "tags": [
                 "hits:7"
               ]
-            },
-            {
-              "id": "p4_25316_1",
-              "offsetMs": 36023,
-              "actionId": 25316,
-              "name": "纯洁心灵",
-              "nameI18n": {
-                "zh-CN": "纯洁心灵",
-                "en": "Pure of Heart"
-              },
-              "castMs": 35500,
-              "impactOffsetMs": 0,
-              "kind": "Raidwide",
-              "damageType": "Magical",
-              "severity": "Lethal"
             }
           ],
           "transitions": [
@@ -1462,22 +2003,19 @@
               "severity": "Low"
             },
             {
-              "id": "p5_25531_1",
-              "offsetMs": 14309,
-              "actionId": 25531,
-              "name": "攻击",
+              "id": "p5_25316_1",
+              "offsetMs": 6576,
+              "actionId": 25316,
+              "name": "纯洁心灵",
               "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
+                "zh-CN": "纯洁心灵",
+                "en": "Pure of Heart"
               },
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Medium",
-              "tags": [
-                "hits:2"
-              ]
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "Lethal"
             },
             {
               "id": "p5_27529_1",
@@ -1574,21 +2112,6 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "Lethal"
-            },
-            {
-              "id": "p5_25531_2",
-              "offsetMs": 65513,
-              "actionId": 25531,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Medium"
             },
             {
               "id": "p5_25543_1",
@@ -1703,24 +2226,6 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_25531_3",
-              "offsetMs": 149056,
-              "actionId": 25531,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "High",
-              "tags": [
-                "tank-swap"
-              ]
-            },
-            {
               "id": "p5_25543_2",
               "offsetMs": 151102,
               "actionId": 25543,
@@ -1757,22 +2262,6 @@
                 "hits:3",
                 "tank-swap"
               ]
-            },
-            {
-              "id": "p5_25531_4",
-              "offsetMs": 164347,
-              "actionId": 25531,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Medium",
-              "skippable": true
             },
             {
               "id": "p5_27528_1",
@@ -1928,46 +2417,7 @@
               "window": "untargetable"
             }
           ],
-          "events": [
-            {
-              "id": "p5-end_27946_1",
-              "offsetMs": 15544,
-              "actionId": 27946,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "High",
-              "tags": [
-                "hits:2",
-                "tank-swap"
-              ]
-            },
-            {
-              "id": "p5-end_27938_1",
-              "offsetMs": 15588,
-              "actionId": 27938,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "High",
-              "tags": [
-                "hits:2",
-                "tank-swap"
-              ]
-            }
-          ],
+          "events": [],
           "transitions": [
             {
               "targetPhaseId": "p6",
@@ -2041,39 +2491,6 @@
               "severity": "Low"
             },
             {
-              "id": "p6_27946_1",
-              "offsetMs": 10067,
-              "actionId": 27946,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p6_27938_1",
-              "offsetMs": 10112,
-              "actionId": 27938,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p6_27952_1",
               "offsetMs": 14258,
               "actionId": 27952,
@@ -2132,42 +2549,6 @@
               "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
-            },
-            {
-              "id": "p6_27946_2",
-              "offsetMs": 45058,
-              "actionId": 27946,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
-              "id": "p6_27938_2",
-              "offsetMs": 45103,
-              "actionId": 27938,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low",
-              "tags": [
-                "hits:3"
-              ]
             },
             {
               "id": "p6_27953_1",
@@ -2233,42 +2614,6 @@
               "severity": "Lethal"
             },
             {
-              "id": "p6_27938_3",
-              "offsetMs": 71129,
-              "actionId": 27938,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low",
-              "tags": [
-                "hits:4"
-              ]
-            },
-            {
-              "id": "p6_27946_3",
-              "offsetMs": 80361,
-              "actionId": 27946,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p6_27953_2",
               "offsetMs": 82374,
               "actionId": 27953,
@@ -2281,21 +2626,6 @@
               "impactOffsetMs": 0,
               "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p6_27938_4",
-              "offsetMs": 83524,
-              "actionId": 27938,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
               "severity": "Low"
             },
             {
@@ -2347,42 +2677,6 @@
               ]
             },
             {
-              "id": "p6_27946_4",
-              "offsetMs": 111913,
-              "actionId": 27946,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low",
-              "tags": [
-                "hits:3"
-              ]
-            },
-            {
-              "id": "p6_27938_5",
-              "offsetMs": 111958,
-              "actionId": 27938,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low",
-              "tags": [
-                "hits:3"
-              ]
-            },
-            {
               "id": "p6_27953_3",
               "offsetMs": 116435,
               "actionId": 27953,
@@ -2410,36 +2704,6 @@
               "impactOffsetMs": 7000,
               "kind": "Mechanic",
               "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p6_27946_5",
-              "offsetMs": 130409,
-              "actionId": 27946,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p6_27938_6",
-              "offsetMs": 130444,
-              "actionId": 27938,
-              "name": "真龙爪击",
-              "nameI18n": {
-                "zh-CN": "真龙爪击",
-                "en": "Wyrmclaw"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Physical",
               "severity": "Low"
             },
             {
@@ -2585,8 +2849,8 @@
             },
             {
               "expectedOffsetMs": 11939,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2594,8 +2858,8 @@
             },
             {
               "expectedOffsetMs": 24248,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2612,8 +2876,8 @@
             },
             {
               "expectedOffsetMs": 45779,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2630,8 +2894,8 @@
             },
             {
               "expectedOffsetMs": 67301,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2639,8 +2903,8 @@
             },
             {
               "expectedOffsetMs": 79601,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2648,8 +2912,8 @@
             },
             {
               "expectedOffsetMs": 91905,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2657,8 +2921,8 @@
             },
             {
               "expectedOffsetMs": 104207,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2666,8 +2930,8 @@
             },
             {
               "expectedOffsetMs": 116508,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2675,8 +2939,8 @@
             },
             {
               "expectedOffsetMs": 128809,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2684,8 +2948,8 @@
             },
             {
               "expectedOffsetMs": 141118,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2693,8 +2957,8 @@
             },
             {
               "expectedOffsetMs": 153431,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2702,8 +2966,8 @@
             },
             {
               "expectedOffsetMs": 165722,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2711,8 +2975,8 @@
             },
             {
               "expectedOffsetMs": 178102,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -2720,8 +2984,8 @@
             },
             {
               "expectedOffsetMs": 190383,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 29751
@@ -4031,7 +4295,8 @@
                 "actionId": 28051
               }
             }
-          ]
+          ],
+          "transitions": []
         }
       ]
     }
@@ -4039,7 +4304,21 @@
   "evidence": [
     {
       "kind": "phase-spec",
-      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p1 -> p2 -> p3 -> p4 -> p4-end -> p5 -> p5-end -> p6 -> p7 (9 phases, 187 events).",
+      "claim": "教皇厅（门神）段 p1-door 由人工按实测回放补入：开战 0s 起算，21 条事件、5 个校时点，阶段预估 146.5s；与检查点后段（FFLogs 1076）按段合并，检查点后段阶段 ID 与偏移保持不变。",
+      "sources": [
+        "dsr-door"
+      ],
+      "metrics": {
+        "p1-door.events": 21,
+        "p1-door.syncPoints": 5,
+        "p1-door.expectedDurationMs": 146520,
+        "p1-door.minDurationMs": 144870,
+        "p1-door.maxDurationMs": 150660
+      }
+    },
+    {
+      "kind": "phase-spec",
+      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN（检查点后段）: p1 -> p2 -> p3 -> p4 -> p4-end -> p5 -> p5-end -> p6 -> p7 (9 phases, 187 events).",
       "sources": [
         "aeassist4-encounter-analysis-v1",
         "dsr"
@@ -4097,7 +4376,7 @@
     },
     {
       "kind": "phase-boundary",
-      "claim": "p1 P1 骑神托尔丹 starts at 0.0s (initial phase): 按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。",
+      "claim": "p1 P1 骑神托尔丹 starts at 0.0s (检查点起算): 按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。",
       "sources": [
         "dsr"
       ],
@@ -4288,6 +4567,12 @@
       "kind": "unconverged-timing",
       "detail": "Event 死亡轮回剑 in p7 has high timing variance sigma_t=37132ms.",
       "currentDefault": "Using median offset 111154ms."
+    },
+    {
+      "id": "door-focus-concurrency-12603",
+      "kind": "target-role-demoted",
+      "detail": "门神段 12601/12602/12603 同时在场，而焦点目标最多 2 个可选中；尚无三者的可选中边沿观测，暂将 12603 记为 aoe。",
+      "currentDefault": "door_charibert role=aoe, targetable=[0,146520]。"
     }
   ]
 }

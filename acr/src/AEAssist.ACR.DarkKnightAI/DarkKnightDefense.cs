@@ -187,7 +187,11 @@ internal static class DarkKnightDefense
     }
 
     /// <summary>为队友死刑提供至黑之夜/献奉保护，或为自身死刑编排长短分层减伤。</summary>
-    public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? TankBusterMitigation(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MitigationRequest request,
+        AcrTimelineView? timeline = null)
     {
         if (!TryLevel(frame, out var level))
             return null;
@@ -207,8 +211,11 @@ internal static class DarkKnightDefense
                     continue;
                 }
 
+                var tbnPending = PendingEffectQuery.IsActionOnDebounce(
+                    frame, TheBlackestNight.Key, DefensiveDedupWindowMs, target);
                 if (level >= TheBlackestNightLevel
                     && FrameQuery.ActionReadyForExplicitTarget(frame, TheBlackestNight.Key)
+                    && !tbnPending
                     && !TankMitigationQuery.HasStatusCoveringImpact(frame, target, TheBlackestNightStatus, remaining))
                 {
                     return new(TheBlackestNight.Key, ActionTarget.ForObjectId(target));
@@ -216,6 +223,7 @@ internal static class DarkKnightDefense
 
                 if (level >= OblationLevel
                     && FrameQuery.ActionReadyForExplicitTarget(frame, Oblation.Key)
+                    && !tbnPending
                     && !PendingEffectQuery.IsActionOnDebounce(frame, Oblation.Key, DefensiveDedupWindowMs, target)
                     && !TankMitigationQuery.HasStatusCoveringImpact(frame, target, OblationStatus, remaining))
                 {
@@ -245,6 +253,7 @@ internal static class DarkKnightDefense
                 InvulnAction = LivingDead,
                 InvulnStatuses = InvulnStatuses,
                 AllowInvuln = TankMitigationQuery.AutoInvulnEnabled(context)
+                    && !TankMitigationQuery.TimelineControlsInvulnerability(timeline)
             });
     }
 

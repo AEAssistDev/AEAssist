@@ -10,7 +10,7 @@
   },
   "territoryId": 968,
   "encounterId": "dsr",
-  "encounterHash": "4979daa47f1ef89b",
+  "encounterHash": "cb1838d85b3fac98",
   "scripts": [
     "scripts/dsr/P01_P1.cs",
     "scripts/dsr/P02_P2.cs",
@@ -51,12 +51,6 @@
     }
   ],
   "unresolved": [
-    {
-      "id": "uncovered-p1_25577_2",
-      "kind": "uncovered-high-severity",
-      "detail": "No available mitigation for Medium Knockback '神圣彗星' (p1@137725ms).",
-      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
-    },
     {
       "id": "uncovered-p5_27530_1",
       "kind": "uncovered-high-severity",
@@ -514,9 +508,9 @@
       "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
     },
     {
-      "id": "uncovered-p4_25316_1",
+      "id": "uncovered-p5_25316_1",
       "kind": "uncovered-high-severity",
-      "detail": "No available mitigation for Lethal Raidwide '纯洁心灵' (p4@36023ms).",
+      "detail": "No available mitigation for Lethal Raidwide '纯洁心灵' (p5@6576ms).",
       "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
     },
     {

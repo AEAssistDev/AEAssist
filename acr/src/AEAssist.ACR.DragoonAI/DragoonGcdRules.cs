@@ -160,9 +160,10 @@ internal static class DragoonGcdRules
             && ReadyOnTarget(ctx.Frame, SonicThrust, in ctx.Target, ctx.Distance, DoomSpikeLineLength, ctx.Native, ctx.Forecast))
             return HostileGcd(SonicThrust, in ctx.Target);
 
-        var refreshBeforeGap = ctx.FightRemainingMs > 12_000 && powerSurgeLeft <= 20_000
+        var powerSurgeCoversFight = ctx.FightRemainingMs != long.MaxValue && powerSurgeLeft >= ctx.FightRemainingMs;
+        var refreshBeforeGap = ctx.FightRemainingMs > DotBreakEvenThresholdMs && powerSurgeLeft <= 20_000
             && (ctx.DowntimeInMs is > 0 and <= 6_000 || ctx.Policy.AllTargetsUntargetableSoon(ctx.NowMs, 6_000));
-        if (powerSurgeLeft <= 5_400 || refreshBeforeGap)
+        if ((!powerSurgeCoversFight && (ctx.DraconianFire || ctx.FightRemainingMs > 7_500) && powerSurgeLeft <= 5_400) || refreshBeforeGap)
         {
             if (ctx.DraconianFire && ctx.Level >= DraconianFuryLevel
                 && ReadyOnTarget(ctx.Frame, DraconianFury, in ctx.Target, ctx.Distance, DoomSpikeLineLength, ctx.Native, ctx.Forecast))
@@ -177,7 +178,9 @@ internal static class DragoonGcdRules
 
     // 6. 贯穿尖远程过渡兜底。
     private static ResolverResult PiercingTalonFallback(in DragoonGcdContext ctx) =>
-        ctx.Level >= PiercingTalonLevel && ReadyOnTarget(ctx.Frame, PiercingTalon, in ctx.Target, ctx.Distance, RangedReach, ctx.Native, ctx.Forecast)
+        ctx.Level >= PiercingTalonLevel
+        && ctx.AllowLowPotencyRangedFiller
+        && ReadyOnTarget(ctx.Frame, PiercingTalon, in ctx.Target, ctx.Distance, RangedReach, ctx.Native, ctx.Forecast)
             ? HostileGcd(PiercingTalon, in ctx.Target)
             : ResolverResult.NoDecision;
 }

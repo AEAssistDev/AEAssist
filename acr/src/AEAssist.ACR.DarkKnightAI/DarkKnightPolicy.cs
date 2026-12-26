@@ -12,6 +12,7 @@ internal sealed class DarkKnightPolicy
     internal const long ProcMarginMs = 250;
     internal const long DarksideRefreshThresholdMs = 5_000;
     internal const uint MpCapReserveThreshold = 8_800;
+    internal const long TimelineBurstHoldLimitMs = 15_000;
 
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 5_000,
@@ -58,8 +59,9 @@ internal sealed class DarkKnightPolicy
         _outOfMeleeDurationMs = 0;
     }
 
-    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
-    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血抑制窗口，或时间轴接管无敌调度）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame, AcrTimelineView? timeline = null) =>
+        _hpToOne.IsSuppressed(frame) || TankMitigationQuery.TimelineControlsInvulnerability(timeline);
 
     /// <summary>在每帧更新时观测战斗起止、脱战/近战距离时长与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
@@ -95,6 +97,30 @@ internal sealed class DarkKnightPolicy
                 || HasStatus(frame, BloodWeaponStatus)
                 || FrameQuery.RecentlyUsedAction(frame, BloodWeapon.Key, 15_000);
         _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+    }
+
+    internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
+    {
+        if (frame.Encounter.InCombat != true)
+        {
+            context.ClearMobilityLease();
+            return;
+        }
+
+        var hasTarget = TargetQuery.TryAttackTarget(frame, out var targetEntity, out _);
+        EntitySnapshot? target = hasTarget ? targetEntity : null;
+        var inOwnBurst = HasStatus(frame, Delirium3836Status)
+            || HasStatus(frame, Delirium1972Status)
+            || HasStatus(frame, BloodWeaponStatus)
+            || IsLivingShadowActive(frame);
+        var burst = ReadBurstWindow(frame, target, timeline, TimelineNowMs(frame), inOwnBurst);
+        AcrMobilityLeasePublisher.PublishDamagingGapCloserPolicy(
+            frame,
+            context,
+            in burst,
+            actionId: 36926u,
+            minChargesToReserveOutsideBurst: 1,
+            allowEarlyWhenCappedOrOutOfMelee: true);
     }
 
     internal static bool IsLivingShadowActive(ICombatFrame frame) =>
@@ -257,7 +283,9 @@ internal sealed class DarkKnightPolicy
         bool withinMeleeRange, int hits)
     {
         var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
-        if (hits > 0 && combo == Unleash.CanonicalId && Ready(frame, StalwartSoul))
+        var allowAreaComboContinue = hits >= 2
+            || (hits > 0 && withinMeleeRange && target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(frame, in enemy));
+        if (allowAreaComboContinue && combo == Unleash.CanonicalId && Ready(frame, StalwartSoul))
             return StalwartSoul;
 
         // 刚魂解锁后双目标能更快回蓝和积累暗血，94 级近战精通后单体连击反超。
@@ -277,7 +305,7 @@ internal sealed class DarkKnightPolicy
     internal static ActionCatalogEntry? PickDelirium3Step(ICombatFrame frame, DarkKnightDeliriumStep step,
         EntitySnapshot? target, bool withinMeleeRange, int hits, bool preferAreaSpenders)
     {
-        if (hits >= 3 || (hits > 0 && (preferAreaSpenders || !withinMeleeRange)))
+        if (hits >= 3 || (hits > 0 && preferAreaSpenders) || (hits >= 2 && !withinMeleeRange))
         {
             if (Ready(frame, Impalement))
                 return Impalement;
@@ -292,7 +320,7 @@ internal sealed class DarkKnightPolicy
         if (ReadyOnTarget(frame, candidate, target, withinMeleeRange))
             return candidate;
 
-        return hits > 0 && Ready(frame, Impalement) ? Impalement : null;
+        return hits >= 2 && Ready(frame, Impalement) ? Impalement : null;
     }
 
     internal static ActionCatalogEntry? PickBloodSpender(ICombatFrame frame, byte level, EntitySnapshot? target,
@@ -300,7 +328,7 @@ internal sealed class DarkKnightPolicy
     {
         var singleReady = ReadyOnTarget(frame, Bloodspiller, target, withinMeleeRange);
         var singleInRange = singleReady || CanReach(frame, Bloodspiller, target, withinMeleeRange);
-        if (hits > 0 && (preferAreaSpenders || !singleInRange
+        if (hits > 0 && (preferAreaSpenders || (hits >= 2 && !singleInRange)
             || hits * DarkKnightActionTable.QuietusPotency > DarkKnightActionTable.BloodspillerPotency(level))
             && Ready(frame, Quietus))
             return Quietus;
@@ -322,14 +350,19 @@ internal sealed class DarkKnightPolicy
         return edgeReady ? EdgeOfDarkness : null;
     }
 
-    internal static bool NeedsBloodRoomBeforeDelirium(ICombatFrame frame, byte level, byte blood, long gcdMs) =>
+    internal static bool NeedsBloodRoomBeforeDelirium(
+        ICombatFrame frame,
+        byte level,
+        byte blood,
+        long gcdMs,
+        bool raidBuffExpectedSoon = false) =>
         !frame.BurstDisabled
         && level >= BloodspillerLevel
-        && blood > BloodCap - 3 * BloodWeaponBloodGain
+        && blood > (raidBuffExpectedSoon ? BloodCap - 2 * BloodWeaponBloodGain : BloodCap - 3 * BloodWeaponBloodGain)
         && !HasStatus(frame, Delirium3836Status)
         && !HasStatus(frame, Delirium1972Status)
         && !HasStatus(frame, BloodWeaponStatus)
-        && FrameQuery.ActionReadySoon(frame, BloodWeapon.Key, gcdMs);
+        && FrameQuery.ActionReadySoon(frame, BloodWeapon.Key, raidBuffExpectedSoon ? gcdMs : 2 * gcdMs);
 
     internal static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
         action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
@@ -379,7 +412,7 @@ internal sealed class DarkKnightPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
@@ -492,5 +525,20 @@ internal sealed class DarkKnightPolicy
         }
 
         return (hits, includesBoss && hits >= 3);
+    }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
     }
 }

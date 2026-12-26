@@ -51,8 +51,6 @@ public enum RotationLoadState
 {
     /// <summary>加载成功。</summary>
     Loaded,
-    /// <summary>跳过（如非 ACR 文件夹）。</summary>
-    Skipped,
     /// <summary>加载失败。</summary>
     Failed
 }
@@ -83,7 +81,7 @@ public sealed class RotationLoadRecord
 // 已加载的 rotation 会话：元数据 + 回调宿主 + 作者 UI + 稳定身份。
 public sealed class LoadedRotation
 {
-    public LoadedRotation(string folderName, string assemblyPath, IRotationCallbackHost rotation, IRotationUiSession ui, RotationIdentity identity, PackageSessionKey sessionKey)
+    public LoadedRotation(string folderName, string assemblyPath, IRotationCallbackHost rotation, IRotationUiSession ui, RotationIdentity identity, PackageSessionKey sessionKey, bool isBundled = false)
     {
         FolderName = folderName;
         AssemblyPath = assemblyPath;
@@ -91,6 +89,7 @@ public sealed class LoadedRotation
         Ui = ui;
         Identity = identity;
         SessionKey = sessionKey;
+        IsBundled = isBundled;
     }
 
     public string FolderName { get; }
@@ -99,11 +98,14 @@ public sealed class LoadedRotation
     public IRotationUiSession Ui { get; }
     public RotationIdentity Identity { get; }
     public PackageSessionKey SessionKey { get; }
+    /// <summary>是否从插件内置只读 ACR 目录加载。</summary>
+    public bool IsBundled { get; }
     public string Key => Identity.ToString();
     public IReadOnlyList<JobId> SupportedJobs => Rotation.SupportedJobs;
     public int MinLevel => Rotation.MinLevel;
     public int MaxLevel => Rotation.MaxLevel;
     public string Kind => Rotation.Kind;
+    public RotationContentKind ContentKind => Rotation.ContentKind;
     // 内置 ACR 仅显示名称，第三方 ACR 保留作者以便区分同名循环。
     public string DisplayName => string.IsNullOrWhiteSpace(Rotation.Author) || Rotation.Author == "AEAssist4"
         ? Rotation.Name
@@ -114,6 +116,8 @@ public sealed class LoadedRotation
 public sealed class RotationManagerSnapshot
 {
     public required string AcrRootDirectory { get; init; }
+    /// <summary>只读内置 ACR 根目录（与 <see cref="AcrRootDirectory"/> 相同时为 null）。</summary>
+    public string? BundledAcrRootDirectory { get; init; }
     public required int LoadedFolderCount { get; init; }
     public required int LoadedRotationCount { get; init; }
     public required LoadedRotation? CurrentRotation { get; init; }

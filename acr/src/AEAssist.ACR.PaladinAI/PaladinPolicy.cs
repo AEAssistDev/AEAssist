@@ -11,8 +11,10 @@ internal sealed class PaladinPolicy
 {
     internal const long ProcMarginMs = 250;
 
+    internal const long TimelineBurstHoldLimitMs = 5_000;
+
     internal static readonly BurstWindowOptions BurstOptions = new(
-        OpenerDelayMs: 9_000,
+        OpenerDelayMs: 6_000,
         CarryHorizonMs: 15_000,
         AllowNullBossInHighEndDuty: true);
 
@@ -54,8 +56,9 @@ internal sealed class PaladinPolicy
         _combatStartSampledAtMs = long.MinValue;
     }
 
-    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
-    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血抑制窗口，或时间轴接管无敌调度）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame, AcrTimelineView? timeline = null) =>
+        _hpToOne.IsSuppressed(frame) || TankMitigationQuery.TimelineControlsInvulnerability(timeline);
 
     /// <summary>在每帧更新时观测战斗起止与自身战逃反应节拍（60 秒奇偶轮）。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
@@ -72,6 +75,28 @@ internal sealed class PaladinPolicy
             && (HasStatus(frame, FightOrFlightStatus)
                 || FrameQuery.RecentlyUsedAction(frame, FightOrFlight.Key, 15_000));
         _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+    }
+
+    internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
+    {
+        if (frame.Encounter.InCombat != true)
+        {
+            context.ClearMobilityLease();
+            return;
+        }
+
+        var hasTarget = TargetQuery.TryAttackTarget(frame, out var targetEntity, out _);
+        EntitySnapshot? target = hasTarget ? targetEntity : null;
+        var inOwnBurst = HasStatus(frame, FightOrFlightStatus)
+            || FrameQuery.RecentlyUsedAction(frame, FightOrFlight.Key, 15_000);
+        var burst = ReadBurstWindow(frame, target, timeline, TimelineNowMs(frame), inOwnBurst);
+        AcrMobilityLeasePublisher.PublishDamagingGapCloserPolicy(
+            frame,
+            context,
+            in burst,
+            actionId: 16461u,
+            minChargesToReserveOutsideBurst: 1,
+            allowEarlyWhenCappedOrOutOfMelee: true);
     }
 
     internal long? OpenerElapsedMs(ICombatFrame frame)
@@ -278,7 +303,10 @@ internal sealed class PaladinPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
+
+    internal static long CooldownRemaining(ICombatFrame frame, in ActionCatalogEntry action) =>
+        FrameQuery.Action(frame, action.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms } ? Math.Max(0L, ms) : long.MaxValue;
 
     internal static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
@@ -353,5 +381,20 @@ internal sealed class PaladinPolicy
         }
 
         return hits;
+    }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
     }
 }

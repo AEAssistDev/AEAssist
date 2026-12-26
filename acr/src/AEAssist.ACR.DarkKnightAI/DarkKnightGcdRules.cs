@@ -70,7 +70,6 @@ internal static class DarkKnightGcdRules
 
         return countdown <= UnmendLeadMs
             && TargetQuery.IsBossOrHighEndTarget(ctx.Frame, ctx.Target)
-            && SettingQuery.ReadBoolOrDefault(ctx.Context, DarkKnightSettings.CountdownPull, false)
             && ReadyOnTarget(ctx.Frame, Unmend, ctx.Target, ctx.WithinRangedReach)
             ? IntentBuild.Gcd(Unmend.Key, ctx.Hostile, prePull: true)
             : ResolverResult.StopLane;
@@ -93,9 +92,13 @@ internal static class DarkKnightGcdRules
         if (ctx.DisesteemReady)
         {
             var burstRemaining = ctx.BurstClock.RemainingMs;
+            var canLeadDeliriumInBurst = burstRemaining > ProcMarginMs
+                && (ctx.DeliriumNewStacks == 0
+                    || ctx.DeliriumNewRemainingMs is null
+                    || ctx.DeliriumNewRemainingMs > (ctx.DeliriumNewStacks + 1) * ctx.GcdMs + ProcMarginMs);
             if (ctx.DumpBeforeFightEnd
                 || ctx.DowntimeSoon && ctx.ScornRemainingMs <= 18_000
-                || burstRemaining > ProcMarginMs && burstRemaining <= 2 * ctx.GcdMs + ProcMarginMs)
+                || canLeadDeliriumInBurst)
             {
                 return IntentBuild.Gcd(Disesteem.Key, ctx.Hostile);
             }

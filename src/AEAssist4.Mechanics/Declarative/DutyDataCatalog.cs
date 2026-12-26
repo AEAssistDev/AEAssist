@@ -1,0 +1,714 @@
+using System.Text.Json;
+
+namespace AEAssist4.Mechanics;
+
+/// <summary>单一副本聚合数据束（索引元数据 + 懒加载多攻略目录与标点预设）。</summary>
+public sealed class DutyDataBundle
+{
+    private readonly string? _strategiesPath;
+    private readonly string? _waymarksPath;
+    private bool _strategiesLoaded;
+    private DutyStrategyCatalog _strategies = DutyStrategyCatalog.Empty;
+    private bool _waymarksLoaded;
+    private DutyWaymarksDocument? _waymarks;
+
+    /// <summary>构造副本聚合数据束。</summary>
+    public DutyDataBundle(
+        string dutyKey,
+        DutyMetadataEntry metadata,
+        string? strategiesPath = null,
+        string? waymarksPath = null,
+        bool hasCustomScript = false,
+        string? scriptDirectory = null)
+    {
+        DutyKey = dutyKey;
+        Metadata = metadata;
+        _strategiesPath = strategiesPath;
+        _waymarksPath = waymarksPath;
+        HasCustomScript = hasCustomScript;
+        ScriptDirectory = !string.IsNullOrWhiteSpace(scriptDirectory) ? scriptDirectory : $"scripts/{dutyKey}";
+    }
+
+    /// <summary>统一副本键。</summary>
+    public string DutyKey { get; }
+    /// <summary>副本元数据。</summary>
+    public DutyMetadataEntry Metadata { get; }
+    /// <summary>是否包含自定义 C# 机制脚本。</summary>
+    public bool HasCustomScript { get; }
+    /// <summary>脚本相对目录（默认 <c>scripts/&lt;dutyKey&gt;</c>）。</summary>
+    public string ScriptDirectory { get; }
+    /// <summary>多攻略 JSON 解析路径（可空）。</summary>
+    public string? StrategiesPath => _strategiesPath;
+    /// <summary>标点预设 JSON 解析路径（可空）。</summary>
+    public string? WaymarksPath => _waymarksPath;
+    /// <summary>多攻略资产是否已完成懒加载。</summary>
+    public bool IsStrategiesLoaded => _strategiesLoaded;
+    /// <summary>标点预设资产是否已完成懒加载。</summary>
+    public bool IsWaymarksLoaded => _waymarksLoaded;
+
+    /// <summary>多攻略目录（首次访问时懒加载并缓存）。</summary>
+    public DutyStrategyCatalog Strategies
+    {
+        get
+        {
+            if (!_strategiesLoaded)
+                EnsureStrategiesLoaded(reportErrors: null);
+            return _strategies;
+        }
+    }
+
+    /// <summary>标点预设文档（首次访问时懒加载并缓存）。</summary>
+    public DutyWaymarksDocument? Waymarks
+    {
+        get
+        {
+            if (!_waymarksLoaded)
+                EnsureWaymarksLoaded(reportErrors: null);
+            return _waymarks;
+        }
+    }
+
+    /// <summary>强制加载并缓存本副本的攻略与标点 JSON 资产，可选收集解析错误。</summary>
+    public void EnsureAssetsLoaded(List<string>? reportErrors = null)
+    {
+        if (!_strategiesLoaded)
+            EnsureStrategiesLoaded(reportErrors);
+        if (!_waymarksLoaded)
+            EnsureWaymarksLoaded(reportErrors);
+    }
+
+    private void EnsureStrategiesLoaded(List<string>? reportErrors)
+    {
+        _strategiesLoaded = true;
+        if (string.IsNullOrWhiteSpace(_strategiesPath))
+            return;
+
+        if (!File.Exists(_strategiesPath))
+        {
+            reportErrors?.Add($"[{DutyKey}] Missing strategies file '{_strategiesPath}'.");
+            return;
+        }
+
+        try
+        {
+            var stratDoc = JsonSerializer.Deserialize(File.ReadAllText(_strategiesPath), MechanicsJsonContext.Default.DutyStrategiesDocument);
+            if (stratDoc?.Strategies is not null)
+            {
+                foreach (var s in stratDoc.Strategies)
+                {
+                    if (string.IsNullOrWhiteSpace(s.DutyKey))
+                        s.DutyKey = DutyKey;
+                }
+                _strategies = new DutyStrategyCatalog(stratDoc.Strategies);
+            }
+        }
+        catch (Exception ex)
+        {
+            reportErrors?.Add($"[{DutyKey}] Failed to parse strategies '{_strategiesPath}': {ex.Message}");
+        }
+    }
+
+    private void EnsureWaymarksLoaded(List<string>? reportErrors)
+    {
+        _waymarksLoaded = true;
+        if (string.IsNullOrWhiteSpace(_waymarksPath))
+            return;
+
+        if (!File.Exists(_waymarksPath))
+        {
+            reportErrors?.Add($"[{DutyKey}] Missing waymarks file '{_waymarksPath}'.");
+            return;
+        }
+
+        try
+        {
+            _waymarks = JsonSerializer.Deserialize(File.ReadAllText(_waymarksPath), MechanicsJsonContext.Default.DutyWaymarksDocument);
+        }
+        catch (Exception ex)
+        {
+            reportErrors?.Add($"[{DutyKey}] Failed to parse waymarks '{_waymarksPath}': {ex.Message}");
+        }
+    }
+}
+
+/// <summary>目录加载与校验结果摘要。</summary>
+public sealed class DutyCatalogLoadReport
+{
+    /// <summary>已成功索引的副本数。</summary>
+    public int LoadedDutyCount { get; internal set; }
+    /// <summary>加载或校验错误清单（纯 ASCII）。</summary>
+    public List<string> Errors { get; } = [];
+    /// <summary>是否零错误。</summary>
+    public bool IsSuccess => Errors.Count == 0;
+}
+
+/// <summary>
+/// 副本机制数据目录：以 <c>manifest.json</c> + <c>metadata/duties.json</c> 进行高速急切索引加载，
+/// 按副本 TerritoryId/DutyKey 懒加载 <c>strategies</c> 与 <c>waymarks</c>，并支持原子热重载与全量校验。
+/// </summary>
+public sealed class DutyDataCatalog
+{
+    private sealed class CatalogSnapshot
+    {
+        public static readonly CatalogSnapshot Empty = new(
+            new Dictionary<string, DutyDataBundle>(StringComparer.OrdinalIgnoreCase),
+            [],
+            null,
+            null,
+            null,
+            null,
+            0);
+
+        public readonly Dictionary<string, DutyDataBundle> ByKey;
+        public readonly Dictionary<uint, DutyDataBundle> ByTerritory;
+        public readonly DutyManifest? Manifest;
+        public readonly string? RootDirectory;
+        public readonly string? BundledRootDirectory;
+        public readonly string? UserRootDirectory;
+        public readonly int ReloadVersion;
+
+        public CatalogSnapshot(
+            Dictionary<string, DutyDataBundle> byKey,
+            Dictionary<uint, DutyDataBundle> byTerritory,
+            DutyManifest? manifest,
+            string? rootDirectory,
+            string? bundledRootDirectory,
+            string? userRootDirectory,
+            int reloadVersion)
+        {
+            ByKey = byKey;
+            ByTerritory = byTerritory;
+            Manifest = manifest;
+            RootDirectory = rootDirectory;
+            BundledRootDirectory = bundledRootDirectory;
+            UserRootDirectory = userRootDirectory;
+            ReloadVersion = reloadVersion;
+        }
+    }
+
+    private CatalogSnapshot _snapshot = CatalogSnapshot.Empty;
+
+    /// <summary>当前数据目录主根路径（双目录模式下为用户目录）。</summary>
+    public string? RootDirectory => Volatile.Read(ref _snapshot).RootDirectory;
+    /// <summary>只读内置基线数据目录路径（单目录模式下为 null）。</summary>
+    public string? BundledRootDirectory => Volatile.Read(ref _snapshot).BundledRootDirectory;
+    /// <summary>可写用户数据目录路径（单目录模式下等同 <see cref="RootDirectory"/>）。</summary>
+    public string? UserRootDirectory => Volatile.Read(ref _snapshot).UserRootDirectory;
+    /// <summary>当前加载的清单。</summary>
+    public DutyManifest? Manifest => Volatile.Read(ref _snapshot).Manifest;
+    /// <summary>已索引副本总数。</summary>
+    public int Count => Volatile.Read(ref _snapshot).ByKey.Count;
+    /// <summary>热重载版本号（每次成功加载递增）。</summary>
+    public int ReloadVersion => Volatile.Read(ref _snapshot).ReloadVersion;
+
+    /// <summary>从单目录急切加载索引（<c>manifest.json</c> + <c>duties.json</c>），攻略与标点按需懒加载。</summary>
+    public DutyCatalogLoadReport LoadFromDirectory(string rootDirectory, IMechanicLogger? logger = null)
+    {
+        var report = new DutyCatalogLoadReport();
+        var log = logger ?? NullMechanicLogger.Instance;
+
+        if (string.IsNullOrWhiteSpace(rootDirectory) || !Directory.Exists(rootDirectory))
+        {
+            report.Errors.Add($"Manifest root directory not found: {rootDirectory}");
+            return report;
+        }
+
+        var nextByKey = new Dictionary<string, DutyDataBundle>(StringComparer.OrdinalIgnoreCase);
+        var nextByTerritory = new Dictionary<uint, DutyDataBundle>();
+        var manifest = LoadManifestLayer(
+            rootDirectory,
+            overrideRoot: null,
+            nextByKey,
+            nextByTerritory,
+            inheritedMetadata: null,
+            report,
+            required: true,
+            out _);
+        if (manifest is null)
+            return report;
+
+        var nextVersion = Volatile.Read(ref _snapshot).ReloadVersion + 1;
+        Volatile.Write(ref _snapshot, new CatalogSnapshot(
+            nextByKey, nextByTerritory, manifest, rootDirectory, null, rootDirectory, nextVersion));
+        report.LoadedDutyCount = nextByKey.Count;
+
+        if (!report.IsSuccess)
+        {
+            foreach (var err in report.Errors)
+                log.Log(MechanicLogLevel.Warning, $"[DutyDataCatalog] {err}");
+        }
+        return report;
+    }
+
+    /// <summary>
+    /// 从只读内置目录与可写用户目录合并急切加载索引：
+    /// 先载内置基线索引；再叠加用户目录下的 <c>manifest.json</c> 条目及同相对路径覆写路径（攻略与标点仍按需懒加载）。
+    /// </summary>
+    public DutyCatalogLoadReport LoadFromDirectories(
+        string? bundledRootDirectory,
+        string? userRootDirectory,
+        IMechanicLogger? logger = null)
+    {
+        var normalizedBundled = NormalizeOptionalDirectory(bundledRootDirectory);
+        var normalizedUser = NormalizeOptionalDirectory(userRootDirectory);
+        if (normalizedBundled is not null
+            && normalizedUser is not null
+            && string.Equals(normalizedBundled, normalizedUser, StringComparison.OrdinalIgnoreCase))
+        {
+            normalizedBundled = null;
+        }
+
+        if (normalizedBundled is null)
+        {
+            return normalizedUser is null
+                ? new DutyCatalogLoadReport { Errors = { "No duties directory configured." } }
+                : LoadFromDirectory(normalizedUser, logger);
+        }
+
+        var report = new DutyCatalogLoadReport();
+        var log = logger ?? NullMechanicLogger.Instance;
+
+        var hasBundled = Directory.Exists(normalizedBundled) && File.Exists(Path.Combine(normalizedBundled, "manifest.json"));
+        var hasUser = normalizedUser is not null && Directory.Exists(normalizedUser);
+        var hasUserManifest = hasUser && File.Exists(Path.Combine(normalizedUser!, "manifest.json"));
+        if (!hasBundled && !hasUserManifest)
+        {
+            report.Errors.Add($"Manifest root directory not found: {normalizedBundled}");
+            return report;
+        }
+
+        var nextByKey = new Dictionary<string, DutyDataBundle>(StringComparer.OrdinalIgnoreCase);
+        var nextByTerritory = new Dictionary<uint, DutyDataBundle>();
+        var mergedEntries = new List<DutyManifestEntry>();
+        var entryIndexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, DutyMetadataEntry>? bundledMetadata = null;
+        DutyManifest? effectiveManifest = null;
+
+        if (hasBundled)
+        {
+            var bundledManifest = LoadManifestLayer(
+                normalizedBundled,
+                hasUser ? normalizedUser : null,
+                nextByKey,
+                nextByTerritory,
+                inheritedMetadata: null,
+                report,
+                required: true,
+                out bundledMetadata);
+            if (bundledManifest is not null)
+            {
+                effectiveManifest = bundledManifest;
+                foreach (var entry in bundledManifest.Entries)
+                {
+                    if (string.IsNullOrWhiteSpace(entry.DutyKey))
+                        continue;
+                    var key = entry.DutyKey.Trim();
+                    entryIndexByKey[key] = mergedEntries.Count;
+                    mergedEntries.Add(entry);
+                }
+            }
+        }
+
+        if (hasUserManifest)
+        {
+            var userManifest = LoadManifestLayer(
+                normalizedUser!,
+                overrideRoot: null,
+                nextByKey,
+                nextByTerritory,
+                inheritedMetadata: bundledMetadata,
+                report,
+                required: !hasBundled,
+                out _);
+            if (userManifest is not null)
+            {
+                effectiveManifest ??= userManifest;
+                foreach (var entry in userManifest.Entries)
+                {
+                    if (string.IsNullOrWhiteSpace(entry.DutyKey))
+                        continue;
+                    var key = entry.DutyKey.Trim();
+                    if (entryIndexByKey.TryGetValue(key, out var idx))
+                        mergedEntries[idx] = entry;
+                    else
+                    {
+                        entryIndexByKey[key] = mergedEntries.Count;
+                        mergedEntries.Add(entry);
+                    }
+                }
+            }
+        }
+
+        if (effectiveManifest is null)
+            return report;
+
+        var mergedManifest = new DutyManifest
+        {
+            SchemaVersion = effectiveManifest.SchemaVersion,
+            DataVersion = effectiveManifest.DataVersion,
+            DutiesFile = effectiveManifest.DutiesFile,
+            Entries = mergedEntries
+        };
+
+        var nextVersion = Volatile.Read(ref _snapshot).ReloadVersion + 1;
+        Volatile.Write(ref _snapshot, new CatalogSnapshot(
+            nextByKey,
+            nextByTerritory,
+            mergedManifest,
+            normalizedUser ?? normalizedBundled,
+            normalizedBundled,
+            normalizedUser,
+            nextVersion));
+        report.LoadedDutyCount = nextByKey.Count;
+
+        if (!report.IsSuccess)
+        {
+            foreach (var err in report.Errors)
+                log.Log(MechanicLogLevel.Warning, $"[DutyDataCatalog] {err}");
+        }
+        return report;
+    }
+
+    /// <summary>强制全量加载并校验所有已索引副本的攻略与标点 JSON（供 DutyDataGen 离线验证使用）。</summary>
+    public DutyCatalogLoadReport ValidateAllAssets(IMechanicLogger? logger = null)
+    {
+        var snap = Volatile.Read(ref _snapshot);
+        var report = new DutyCatalogLoadReport { LoadedDutyCount = snap.ByKey.Count };
+        var log = logger ?? NullMechanicLogger.Instance;
+
+        foreach (var bundle in snap.ByKey.Values)
+        {
+            bundle.EnsureAssetsLoaded(report.Errors);
+            ValidateChoreography(bundle, report.Errors);
+        }
+
+        if (!report.IsSuccess)
+        {
+            foreach (var err in report.Errors)
+                log.Log(MechanicLogLevel.Warning, $"[DutyDataCatalog] {err}");
+        }
+        return report;
+    }
+
+    private static void ValidateChoreography(DutyDataBundle bundle, List<string> errors)
+    {
+        if (!bundle.Strategies.HasStrategies)
+            return;
+
+        var profiles = bundle.Strategies.Profiles;
+        for (var p = 0; p < profiles.Count; p++)
+        {
+            var profile = profiles[p];
+            if (profile.Choreography is null || profile.Choreography.Count == 0)
+                continue;
+
+            var preset = ChoreographyParsing.ResolveWaymarkPreset(bundle.Waymarks, profile.StrategyId);
+            var scope = $"[{bundle.DutyKey}:{profile.StrategyId}]";
+
+            for (var i = 0; i < profile.Choreography.Count; i++)
+            {
+                var cue = profile.Choreography[i];
+                if (cue is null || string.IsNullOrWhiteSpace(cue.Id))
+                {
+                    errors.Add($"{scope} Choreography cue #{i} has empty id.");
+                    continue;
+                }
+
+                var cueScope = $"{scope} cue '{cue.Id}'";
+                if (cue.PreMoveLeadMs < 0)
+                    errors.Add($"{cueScope} has negative preMoveLeadMs ({cue.PreMoveLeadMs}).");
+                if (cue.HardCommitLeadMs < 0 || cue.HardCommitLeadMs > cue.PreMoveLeadMs)
+                    errors.Add($"{cueScope} has invalid hardCommitLeadMs ({cue.HardCommitLeadMs}) > preMoveLeadMs ({cue.PreMoveLeadMs}).");
+                if (cue.HoldAfterResolveMs < 0)
+                    errors.Add($"{cueScope} has negative holdAfterResolveMs ({cue.HoldAfterResolveMs}).");
+                if (!float.IsFinite(cue.SoftStartWeight) || cue.SoftStartWeight < 0f)
+                    errors.Add($"{cueScope} has invalid softStartWeight ({cue.SoftStartWeight}).");
+                if (!float.IsFinite(cue.SoftPeakWeight) || cue.SoftPeakWeight < 0f)
+                    errors.Add($"{cueScope} has invalid softPeakWeight ({cue.SoftPeakWeight}).");
+                if (!ChoreographyParsing.TryParseCueKind(cue.Kind, out var kind))
+                    errors.Add($"{cueScope} has invalid kind '{cue.Kind}'.");
+
+                if (cue.Assignments is null || cue.Assignments.Count == 0)
+                {
+                    errors.Add($"{cueScope} has no assignments.");
+                    continue;
+                }
+
+                for (var a = 0; a < cue.Assignments.Count; a++)
+                {
+                    var assign = cue.Assignments[a];
+                    if (assign is null || assign.Roles is null || assign.Roles.Count == 0)
+                    {
+                        errors.Add($"{cueScope} assignment #{a} has no roles.");
+                        continue;
+                    }
+
+                    for (var r = 0; r < assign.Roles.Count; r++)
+                    {
+                        if (!ChoreographyParsing.TryParseRoleToken(assign.Roles[r], out _))
+                            errors.Add($"{cueScope} assignment #{a} has invalid role '{assign.Roles[r]}'.");
+                    }
+
+                    if (kind == ChoreographyCueKind.BranchMinimax)
+                    {
+                        var count = assign.Branches?.Count ?? 0;
+                        if (count < 2 || count > 8)
+                            errors.Add($"{cueScope} assignment #{a} BranchMinimax requires 2..8 branches, got {count}.");
+                        if (assign.Branches is not null)
+                        {
+                            for (var b = 0; b < assign.Branches.Count; b++)
+                                ValidateAnchor(cueScope, $"branch #{b}", assign.Branches[b], preset, errors);
+                        }
+                    }
+                    else
+                    {
+                        if (assign.Anchor is null)
+                            errors.Add($"{cueScope} assignment #{a} missing anchor.");
+                        else
+                            ValidateAnchor(cueScope, "anchor", assign.Anchor, preset, errors);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ValidateAnchor(
+        string cueScope,
+        string label,
+        ChoreographyAnchorDto anchor,
+        DutyWaymarkPreset? preset,
+        List<string> errors)
+    {
+        if (anchor is null)
+        {
+            errors.Add($"{cueScope} {label} is null.");
+            return;
+        }
+        if (!ChoreographyParsing.TryParseFrame(anchor.Frame, out var frame))
+            errors.Add($"{cueScope} {label} has invalid frame '{anchor.Frame}'.");
+        if (!float.IsFinite(anchor.X) || !float.IsFinite(anchor.Z))
+            errors.Add($"{cueScope} {label} has non-finite x/z coordinates.");
+        if (!float.IsFinite(anchor.RadiusYalms))
+            errors.Add($"{cueScope} {label} has non-finite radiusYalms.");
+        if (anchor.HitboxOffsetYalms.HasValue && !float.IsFinite(anchor.HitboxOffsetYalms.Value))
+            errors.Add($"{cueScope} {label} has non-finite hitboxOffsetYalms.");
+        if (!float.IsFinite(anchor.ClockwiseDeg))
+            errors.Add($"{cueScope} {label} has non-finite clockwiseDeg.");
+        if (!float.IsFinite(anchor.ToleranceYalms) || anchor.ToleranceYalms <= 0f)
+            errors.Add($"{cueScope} {label} has invalid toleranceYalms ({anchor.ToleranceYalms}).");
+
+        if (frame == ChoreographyReferenceFrame.Waymark)
+        {
+            if (string.IsNullOrWhiteSpace(anchor.Waymark))
+                errors.Add($"{cueScope} {label} uses Waymark frame without waymark key.");
+            else if (preset?.Marks is null || !preset.Marks.ContainsKey(anchor.Waymark.Trim()))
+                errors.Add($"{cueScope} {label} references missing waymark '{anchor.Waymark}'.");
+        }
+    }
+
+    private static DutyManifest? LoadManifestLayer(
+        string rootDirectory,
+        string? overrideRoot,
+        Dictionary<string, DutyDataBundle> nextByKey,
+        Dictionary<uint, DutyDataBundle> nextByTerritory,
+        Dictionary<string, DutyMetadataEntry>? inheritedMetadata,
+        DutyCatalogLoadReport report,
+        bool required,
+        out Dictionary<string, DutyMetadataEntry> loadedMetadata)
+    {
+        loadedMetadata = inheritedMetadata is not null
+            ? new Dictionary<string, DutyMetadataEntry>(inheritedMetadata, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, DutyMetadataEntry>(StringComparer.OrdinalIgnoreCase);
+
+        var manifestPath = Path.Combine(rootDirectory, "manifest.json");
+        if (!File.Exists(manifestPath))
+        {
+            if (required)
+                report.Errors.Add($"Missing manifest.json at: {manifestPath}");
+            return null;
+        }
+
+        DutyManifest? manifest;
+        try
+        {
+            var json = File.ReadAllText(manifestPath);
+            manifest = JsonSerializer.Deserialize(json, MechanicsJsonContext.Default.DutyManifest);
+        }
+        catch (Exception ex)
+        {
+            report.Errors.Add($"Failed to parse manifest.json: {ex.Message}");
+            return null;
+        }
+
+        if (manifest is null)
+        {
+            report.Errors.Add("manifest.json deserialized to null.");
+            return null;
+        }
+
+        var dutiesPath = ResolveLayeredPath(rootDirectory, overrideRoot, manifest.DutiesFile, report, "manifest", "dutiesFile");
+        if (dutiesPath is not null && File.Exists(dutiesPath))
+        {
+            try
+            {
+                var doc = JsonSerializer.Deserialize(File.ReadAllText(dutiesPath), MechanicsJsonContext.Default.DutiesMetadataDocument);
+                if (doc?.Duties is not null)
+                {
+                    foreach (var d in doc.Duties)
+                    {
+                        if (!string.IsNullOrWhiteSpace(d.DutyKey))
+                            loadedMetadata[d.DutyKey.Trim()] = d;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                report.Errors.Add($"Failed to parse duties file '{manifest.DutiesFile}': {ex.Message}");
+            }
+        }
+        else if (inheritedMetadata is null && dutiesPath is not null)
+        {
+            report.Errors.Add($"Missing duties file '{manifest.DutiesFile}' referenced by manifest.json.");
+        }
+
+        foreach (var entry in manifest.Entries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.DutyKey))
+            {
+                report.Errors.Add("Manifest entry has empty dutyKey.");
+                continue;
+            }
+
+            var key = entry.DutyKey.Trim();
+            if (!loadedMetadata.TryGetValue(key, out var meta))
+            {
+                meta = new DutyMetadataEntry
+                {
+                    DutyKey = key,
+                    TerritoryId = entry.TerritoryId,
+                    ContentFinderConditionId = entry.ContentFinderConditionId,
+                    Name = key
+                };
+            }
+
+            string? strategiesPath = null;
+            if (!string.IsNullOrWhiteSpace(entry.StrategiesFile))
+                strategiesPath = ResolveLayeredPath(rootDirectory, overrideRoot, entry.StrategiesFile, report, key, "strategiesFile");
+
+            string? waymarksPath = null;
+            if (!string.IsNullOrWhiteSpace(entry.WaymarksFile))
+                waymarksPath = ResolveLayeredPath(rootDirectory, overrideRoot, entry.WaymarksFile, report, key, "waymarksFile");
+
+            var bundle = new DutyDataBundle(
+                key,
+                meta,
+                strategiesPath,
+                waymarksPath,
+                entry.HasCustomScript,
+                entry.GetEffectiveScriptDirectory());
+
+            if (nextByKey.TryGetValue(key, out var prevBundle))
+            {
+                var prevTid = prevBundle.Metadata.TerritoryId;
+                if (prevTid != 0u && nextByTerritory.TryGetValue(prevTid, out var mapped) && ReferenceEquals(mapped, prevBundle))
+                    nextByTerritory.Remove(prevTid);
+            }
+
+            nextByKey[key] = bundle;
+            var tid = meta.TerritoryId != 0u ? meta.TerritoryId : entry.TerritoryId;
+            if (tid != 0u)
+                nextByTerritory[tid] = bundle;
+        }
+
+        return manifest;
+    }
+
+    private static string? ResolveLayeredPath(
+        string baseRoot,
+        string? overrideRoot,
+        string relativePath,
+        DutyCatalogLoadReport report,
+        string scope,
+        string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+            return null;
+        if (Path.IsPathRooted(relativePath))
+        {
+            report.Errors.Add($"[{scope}] Rejected rooted path in {fieldName}: '{relativePath}'.");
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(overrideRoot))
+        {
+            var overrideFull = TryCombineUnderRoot(overrideRoot, relativePath);
+            if (overrideFull is null)
+            {
+                report.Errors.Add($"[{scope}] Rejected path traversal in {fieldName}: '{relativePath}'.");
+                return null;
+            }
+            if (File.Exists(overrideFull))
+                return overrideFull;
+        }
+
+        var baseFull = TryCombineUnderRoot(baseRoot, relativePath);
+        if (baseFull is null)
+        {
+            report.Errors.Add($"[{scope}] Rejected path traversal in {fieldName}: '{relativePath}'.");
+            return null;
+        }
+        return baseFull;
+    }
+
+    private static string? TryCombineUnderRoot(string root, string relativePath)
+    {
+        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var combined = Path.GetFullPath(Path.Combine(fullRoot, relativePath));
+        var prefix = fullRoot + Path.DirectorySeparatorChar;
+        return combined.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(combined, fullRoot, StringComparison.OrdinalIgnoreCase)
+            ? combined
+            : null;
+    }
+
+    private static string? NormalizeOptionalDirectory(string? path)
+        => string.IsNullOrWhiteSpace(path) ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
+
+    /// <summary>热重载当前目录（单目录或双目录叠加）。</summary>
+    public DutyCatalogLoadReport Reload(IMechanicLogger? logger = null)
+    {
+        var snap = Volatile.Read(ref _snapshot);
+        if (!string.IsNullOrWhiteSpace(snap.BundledRootDirectory))
+            return LoadFromDirectories(snap.BundledRootDirectory, snap.UserRootDirectory, logger);
+
+        return string.IsNullOrWhiteSpace(snap.RootDirectory)
+            ? new DutyCatalogLoadReport { Errors = { "Catalog has not been loaded yet." } }
+            : LoadFromDirectory(snap.RootDirectory, logger);
+    }
+
+    /// <summary>按统一 dutyKey 查询副本束（不会主动加载未访问过的策略/标点 JSON）。</summary>
+    public bool TryGetByDutyKey(string? dutyKey, out DutyDataBundle bundle)
+    {
+        var snap = Volatile.Read(ref _snapshot);
+        if (!string.IsNullOrWhiteSpace(dutyKey) && snap.ByKey.TryGetValue(dutyKey.Trim(), out var found))
+        {
+            bundle = found;
+            return true;
+        }
+        bundle = null!;
+        return false;
+    }
+
+    /// <summary>按真实 TerritoryId 查询副本束（不会主动加载未访问过的策略/标点 JSON）。</summary>
+    public bool TryGetByTerritoryId(uint territoryId, out DutyDataBundle bundle)
+    {
+        var snap = Volatile.Read(ref _snapshot);
+        if (territoryId != 0u && snap.ByTerritory.TryGetValue(territoryId, out var found))
+        {
+            bundle = found;
+            return true;
+        }
+        bundle = null!;
+        return false;
+    }
+}

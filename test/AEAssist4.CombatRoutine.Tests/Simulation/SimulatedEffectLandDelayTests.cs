@@ -89,8 +89,8 @@ public sealed class SimulatedEffectLandDelayTests
         var events = new CombatEvent[16];
         var statuses = new StatusSnapshot[8];
 
-        // 刚刚提交时：RequestAccepted 在序号批里，但 MP/连击/ActionEffect 尚未落地。
-        Assert.Equal(10_000u, world.Player.CurrentMp);
+        // 刚刚提交时（SIM-003）：MP 在提交瞬间原子扣除以防连发超支；连击与 ActionEffect 尚未落地。
+        Assert.Equal(9_600u, world.Player.CurrentMp);
         Assert.Equal(0u, world.ReadCombo()?.LastActionId);
         var countAtSubmit = world.CopyEvents(0, 0, events, out _);
         Assert.DoesNotContain(events.AsSpan(0, countAtSubmit).ToArray(),
@@ -99,14 +99,14 @@ public sealed class SimulatedEffectLandDelayTests
 
         // 推进到 StatusLandDelayMs (300ms < 650ms)：状态应延后至 Max(300, 650) = 650ms，此处仍未落地。
         world.Advance(300);
-        Assert.Equal(10_000u, world.Player.CurrentMp);
+        Assert.Equal(9_600u, world.Player.CurrentMp);
         Assert.Equal(0u, world.ReadCombo()?.LastActionId);
         Assert.True(world.TryCopyStatuses(statuses, out var countAt300));
         Assert.Equal(0, countAt300);
 
         // 推进到 649ms：仍差 1ms，所有战果与 ActionEffect 都不得提前到达。
         world.Advance(349);
-        Assert.Equal(10_000u, world.Player.CurrentMp);
+        Assert.Equal(9_600u, world.Player.CurrentMp);
         Assert.Equal(0u, world.ReadCombo()?.LastActionId);
         Assert.True(world.TryCopyStatuses(statuses, out var countAt649));
         Assert.Equal(0, countAt649);
@@ -320,6 +320,48 @@ public sealed class SimulatedEffectLandDelayTests
         Assert.NotNull(gauge.Warrior);
         var war = gauge.Warrior!.Value;
         Assert.Equal((byte)50, war.Beast);
+    }
+
+    [Fact]
+    public void ResetClearsPhaseStateAndPhaseWindowsMergeOverlappingIntervals()
+    {
+        var graph = new TimelinePhaseGraph(
+            "p1",
+            [
+                new TimelinePhase(
+                    "p1",
+                    "Phase 1",
+                    null,
+                    [
+                        new TimelinePhaseScript(0, 5_000, TimelineWindowFlags.Untargetable),
+                        new TimelinePhaseScript(2_000, 5_000, TimelineWindowFlags.ActionLocked),
+                    ],
+                    [],
+                    [new TimelinePhaseTransition("p2", TimelinePhaseTrigger.Time(7_000))],
+                    []),
+                new TimelinePhase("p2", "Phase 2", null, [], [], [], []),
+            ]);
+        var schedule = new FightSchedule(new TimelineSchedule(10_000, [], [], [], [], [], graph));
+
+        var world = new SimulatedCombatWorld();
+        world.SetSchedule(schedule);
+        Assert.Equal("p1", world.CurrentPhaseId);
+
+        // 重叠全局窗口 [0, 5000) Untargetable 与 [2000, 7000) ActionLocked 并集应为 7000ms（而非 10000ms）。
+        world.Advance(7_000);
+        Assert.Equal(7_000L, world.ForcedIdleMs);
+        Assert.Equal(5_000L, world.UntargetableMs);
+        Assert.Equal(0L, world.ActiveMs);
+        Assert.Equal("p2", world.CurrentPhaseId);
+        Assert.Equal(1, world.PhaseTransitionCount);
+
+        // Reset 须清理阶段图状态与阶段窗口，后续推进不再残留旧窗口统计。
+        world.Reset();
+        Assert.Null(world.CurrentPhaseId);
+        Assert.Equal(0, world.PhaseTransitionCount);
+        world.Advance(2_000);
+        Assert.Equal(0L, world.ForcedIdleMs);
+        Assert.Equal(0L, world.UntargetableMs);
     }
 
     private static void SeedDefaultTarget(SimulatedCombatWorld world, ulong targetId)

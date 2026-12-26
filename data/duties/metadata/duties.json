@@ -1,0 +1,4298 @@
+{
+  "schemaVersion": 1,
+  "duties": [
+    {
+      "dutyKey": "ucob",
+      "territoryId": 733,
+      "contentFinderConditionId": 280,
+      "name": "The Unending Coil of Bahamut (Ultimate)",
+      "localizedNames": {
+        "zh": "巴哈姆特绝境战",
+        "en": "The Unending Coil of Bahamut (Ultimate)",
+        "ja": "絶バハムート討滅戦",
+        "de": "Endlose Schatten von Bahamut (fatal)",
+        "fr": "L'Abîme infini de Bahamut (fatal)"
+      },
+      "contentType": "Ultimate",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 22,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "uwu",
+      "territoryId": 777,
+      "contentFinderConditionId": 539,
+      "name": "The Weapon's Refrain (Ultimate)",
+      "localizedNames": {
+        "zh": "究极神兵绝境战",
+        "en": "The Weapon's Refrain (Ultimate)",
+        "ja": "絶アルテマウェポン破壊作戦",
+        "de": "Heldenlied von Ultima (fatal)",
+        "fr": "La Fantasmagorie d'Ultima (fatal)"
+      },
+      "contentType": "Ultimate",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "tea",
+      "territoryId": 887,
+      "contentFinderConditionId": 694,
+      "name": "The Epic of Alexander (Ultimate)",
+      "localizedNames": {
+        "zh": "亚历山大绝境战",
+        "en": "The Epic of Alexander (Ultimate)",
+        "ja": "絶アレキサンダー討滅戦",
+        "de": "Alexander (fatal)",
+        "fr": "L'Odyssée d'Alexander (fatal)"
+      },
+      "contentType": "Ultimate",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "dsw2",
+      "territoryId": 968,
+      "contentFinderConditionId": 788,
+      "name": "Dragonsong's Reprise (Ultimate)",
+      "localizedNames": {
+        "zh": "幻想龙诗绝境战",
+        "en": "Dragonsong's Reprise (Ultimate)",
+        "ja": "絶竜詩戦争",
+        "de": "Drachenkrieg (fatal)",
+        "fr": "La Guerre du chant des dragons (fatal)"
+      },
+      "contentType": "Ultimate",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 21,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "top",
+      "territoryId": 1122,
+      "contentFinderConditionId": 908,
+      "name": "The Omega Protocol (Ultimate)",
+      "localizedNames": {
+        "zh": "欧米茄绝境验证战",
+        "en": "The Omega Protocol (Ultimate)",
+        "ja": "絶オメガ検証戦",
+        "de": "Omega (fatal)",
+        "fr": "Le Protocole Oméga (fatal)"
+      },
+      "contentType": "Ultimate",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "fru",
+      "territoryId": 1238,
+      "contentFinderConditionId": 1006,
+      "name": "Futures Rewritten (Ultimate)",
+      "localizedNames": {
+        "zh": "光暗未来绝境战",
+        "en": "Futures Rewritten (Ultimate)",
+        "ja": "絶もうひとつの未来",
+        "de": "Eine zweite Zukunft (fatal)",
+        "fr": "Avenirs réécrits (fatal)"
+      },
+      "contentType": "Ultimate",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "dmad",
+      "territoryId": 1363,
+      "contentFinderConditionId": 1094,
+      "name": "Dancing Mad (Ultimate)",
+      "localizedNames": {
+        "zh": "妖星乱舞绝境战",
+        "en": "Dancing Mad (Ultimate)",
+        "ja": "çµ¶å¦\u0096æ\u0098\u009Fä¹±è\u0088\u009E",
+        "de": "Tanzender Wahn (fatal)",
+        "fr": "Danse dÃ©mente (fatal)"
+      },
+      "contentType": "Ultimate",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "a31angramainyu",
+      "territoryId": 151,
+      "contentFinderConditionId": 111,
+      "name": "A31AngraMainyu",
+      "localizedNames": {
+        "zh": "水晶塔 暗之世界",
+        "en": "The World of Darkness",
+        "ja": "クリスタルタワー：闇の世界",
+        "de": "Die Welt der Dunkelheit",
+        "fr": "La Tour de Cristal - Monde des Ténèbres"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -147,
+        "centerZ": 297,
+        "halfWidthOrRadius": 30,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t01caduceus",
+      "territoryId": 241,
+      "contentFinderConditionId": 93,
+      "name": "T01Caduceus",
+      "localizedNames": {
+        "zh": "巴哈姆特大迷宫 邂逅之章1",
+        "en": "The Binding Coil of Bahamut - Turn 1",
+        "ja": "大迷宮バハムート：邂逅編1",
+        "de": "Verschlungene Schatten 1",
+        "fr": "Le Labyrinthe de Bahamut I"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -3,
+        "centerZ": 27,
+        "halfWidthOrRadius": 7,
+        "halfLength": 28,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t02multiads",
+      "territoryId": 242,
+      "contentFinderConditionId": 94,
+      "name": "T02MultiADS",
+      "localizedNames": {
+        "zh": "巴哈姆特大迷宫 邂逅之章2",
+        "en": "The Binding Coil of Bahamut - Turn 2",
+        "ja": "大迷宮バハムート：邂逅編2",
+        "de": "Verschlungene Schatten 2",
+        "fr": "Le Labyrinthe de Bahamut II"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 0,
+        "centerZ": 77,
+        "halfWidthOrRadius": 18,
+        "halfLength": 13,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t04gauntlet",
+      "territoryId": 244,
+      "contentFinderConditionId": 96,
+      "name": "T04Gauntlet",
+      "localizedNames": {
+        "zh": "巴哈姆特大迷宫 邂逅之章4",
+        "en": "The Binding Coil of Bahamut - Turn 4",
+        "ja": "大迷宮バハムート：邂逅編4",
+        "de": "Verschlungene Schatten 4",
+        "fr": "Le Labyrinthe de Bahamut IV"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 25,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t05twintania",
+      "territoryId": 245,
+      "contentFinderConditionId": 97,
+      "name": "T05Twintania",
+      "localizedNames": {
+        "zh": "巴哈姆特大迷宫 邂逅之章5",
+        "en": "The Binding Coil of Bahamut - Turn 5",
+        "ja": "大迷宮バハムート：邂逅編5",
+        "de": "Verschlungene Schatten 5",
+        "fr": "Le Labyrinthe de Bahamut V"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -3,
+        "centerZ": -6.5,
+        "halfWidthOrRadius": 31,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d18copperbell_mines_hard",
+      "territoryId": 349,
+      "contentFinderConditionId": 18,
+      "name": "D18CopperbellMinesHard",
+      "localizedNames": {
+        "zh": "骚乱坑道铜铃铜山",
+        "en": "Copperbell Mines (Hard)",
+        "ja": "騒乱坑道 カッパーベル銅山 (Hard)",
+        "de": "Kupferglocken-Mine (schwer)",
+        "fr": "Les Mines de Clochecuivre (brutal)"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 3,
+        "centerX": 80.5,
+        "centerZ": -70.5,
+        "halfWidthOrRadius": 14.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t02bismarck",
+      "territoryId": 436,
+      "contentFinderConditionId": 88,
+      "name": "T02Bismarck",
+      "localizedNames": {
+        "zh": "俾斯麦歼灭战",
+        "en": "The Limitless Blue (Hard)",
+        "ja": "真ビスマルク討滅戦",
+        "de": "Götterdämmerung - Bismarck",
+        "fr": "L'Immensité bleue (brutal)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -14,
+        "centerZ": 0.75,
+        "halfWidthOrRadius": 14,
+        "halfLength": 18.75,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "a11cetus",
+      "territoryId": 508,
+      "contentFinderConditionId": 120,
+      "name": "A11Cetus",
+      "localizedNames": {
+        "zh": "魔航船虚无方舟",
+        "en": "The Void Ark",
+        "ja": "魔航船ヴォイドアーク",
+        "de": "Die Nichts-Arche",
+        "fr": "L'Arche du néant"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -288,
+        "centerZ": 0,
+        "halfWidthOrRadius": 30,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon",
+      "territoryId": 561,
+      "contentFinderConditionId": 174,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下1～10层",
+        "en": "The Palace of the Dead (Floors 1-10)",
+        "ja": "死者の宮殿 B1～B10",
+        "de": "Palast der Toten (Ebenen 1-10)",
+        "fr": "Le Palais des morts (sous-sols 1-10)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -220,
+        "halfWidthOrRadius": 24.65,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_562",
+      "territoryId": 562,
+      "contentFinderConditionId": 175,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下11～20层",
+        "en": "The Palace of the Dead (Floors 11-20)",
+        "ja": "死者の宮殿 B11～B20",
+        "de": "Palast der Toten (Ebenen 11-20)",
+        "fr": "Le Palais des morts (sous-sols 11-20)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -236,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_563",
+      "territoryId": 563,
+      "contentFinderConditionId": 176,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下21～30层",
+        "en": "The Palace of the Dead (Floors 21-30)",
+        "ja": "死者の宮殿 B21～B30",
+        "de": "Palast der Toten (Ebenen 21-30)",
+        "fr": "Le Palais des morts (sous-sols 21-30)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300.005,
+        "centerZ": -236.87,
+        "halfWidthOrRadius": 24.055,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_564",
+      "territoryId": 564,
+      "contentFinderConditionId": 177,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下31～40层",
+        "en": "The Palace of the Dead (Floors 31-40)",
+        "ja": "死者の宮殿 B31～B40",
+        "de": "Palast der Toten (Ebenen 31-40)",
+        "fr": "Le Palais des morts (sous-sols 31-40)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -226,
+        "halfWidthOrRadius": 24.18,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_565",
+      "territoryId": 565,
+      "contentFinderConditionId": 178,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下41～50层",
+        "en": "The Palace of the Dead (Floors 41-50)",
+        "ja": "死者の宮殿 B41～B50",
+        "de": "Palast der Toten (Ebenen 41-50)",
+        "fr": "Le Palais des morts (sous-sols 41-50)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 300,
+        "centerZ": 374,
+        "halfWidthOrRadius": 24.18,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d16great_gubal_library_hard",
+      "territoryId": 578,
+      "contentFinderConditionId": 196,
+      "name": "D16GreatGubalLibraryHard",
+      "localizedNames": {
+        "zh": "秘本宝库迦巴勒幻想图书馆",
+        "en": "The Great Gubal Library (Hard)",
+        "ja": "稀書回収 グブラ幻想図書館 (Hard)",
+        "de": "Große Gubal-Bibliothek (schwer)",
+        "fr": "La Grande bibliothèque de Gubal (brutal)"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 19.6,
+        "halfLength": 9.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_593",
+      "territoryId": 593,
+      "contentFinderConditionId": 204,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下51～60层",
+        "en": "The Palace of the Dead (Floors 51-60)",
+        "ja": "死者の宮殿 B51～B60",
+        "de": "Palast der Toten (Ebenen 51 - 60)",
+        "fr": "Le Palais des morts (sous-sols 51-60)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -220,
+        "halfWidthOrRadius": 24.94,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_594",
+      "territoryId": 594,
+      "contentFinderConditionId": 205,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下61～70层",
+        "en": "The Palace of the Dead (Floors 61-70)",
+        "ja": "死者の宮殿 B61～B70",
+        "de": "Palast der Toten (Ebenen 61 - 70)",
+        "fr": "Le Palais des morts (sous-sols 61-70)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -220,
+        "halfWidthOrRadius": 24.94,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_595",
+      "territoryId": 595,
+      "contentFinderConditionId": 206,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下71～80层",
+        "en": "The Palace of the Dead (Floors 71-80)",
+        "ja": "死者の宮殿 B71～B80",
+        "de": "Palast der Toten (Ebenen 71 - 80)",
+        "fr": "Le Palais des morts (sous-sols 71-80)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -220,
+        "halfWidthOrRadius": 24.94,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_596",
+      "territoryId": 596,
+      "contentFinderConditionId": 207,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下81～90层",
+        "en": "The Palace of the Dead (Floors 81-90)",
+        "ja": "死者の宮殿 B81～B90",
+        "de": "Palast der Toten (Ebenen 81 - 90)",
+        "fr": "Le Palais des morts (sous-sols 81-90)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -236,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_597",
+      "territoryId": 597,
+      "contentFinderConditionId": 208,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下91～100层",
+        "en": "The Palace of the Dead (Floors 91-100)",
+        "ja": "死者の宮殿 B91～B100",
+        "de": "Palast der Toten (Ebenen 91 - 100)",
+        "fr": "Le Palais des morts (sous-sols 91-100)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 300,
+        "centerZ": 300.315,
+        "halfWidthOrRadius": 24.29,
+        "halfLength": 23.975,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_598",
+      "territoryId": 598,
+      "contentFinderConditionId": 209,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下101～110层",
+        "en": "The Palace of the Dead (Floors 101-110)",
+        "ja": "死者の宮殿 B101～B110",
+        "de": "Palast der Toten (Ebenen 101 - 110)",
+        "fr": "Le Palais des morts (sous-sols 101-110)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -236,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_599",
+      "territoryId": 599,
+      "contentFinderConditionId": 210,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下111～120层",
+        "en": "The Palace of the Dead (Floors 111-120)",
+        "ja": "死者の宮殿 B111～B120",
+        "de": "Palast der Toten (Ebenen 111 - 120)",
+        "fr": "Le Palais des morts (sous-sols 111-120)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -300.02,
+        "centerZ": -235.345,
+        "halfWidthOrRadius": 24.74,
+        "halfLength": 24.305,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_600",
+      "territoryId": 600,
+      "contentFinderConditionId": 211,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下121～130层",
+        "en": "The Palace of the Dead (Floors 121-130)",
+        "ja": "死者の宮殿 B121～B130",
+        "de": "Palast der Toten (Ebenen 121 - 130)",
+        "fr": "Le Palais des morts (sous-sols 121-130)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -300.02,
+        "centerZ": -235.345,
+        "halfWidthOrRadius": 24.74,
+        "halfLength": 24.305,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_601",
+      "territoryId": 601,
+      "contentFinderConditionId": 212,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下131～140层",
+        "en": "The Palace of the Dead (Floors 131-140)",
+        "ja": "死者の宮殿 B131～B140",
+        "de": "Palast der Toten (Ebenen 131 - 140)",
+        "fr": "Le Palais des morts (sous-sols 131-140)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -299.98,
+        "centerZ": -236.05,
+        "halfWidthOrRadius": 24.69,
+        "halfLength": 23.62,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_602",
+      "territoryId": 602,
+      "contentFinderConditionId": 213,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下141～150层",
+        "en": "The Palace of the Dead (Floors 141-150)",
+        "ja": "死者の宮殿 B141～B150",
+        "de": "Palast der Toten (Ebenen 141 - 150)",
+        "fr": "Le Palais des morts (sous-sols 141-150)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -299.98,
+        "centerZ": -236.05,
+        "halfWidthOrRadius": 24.69,
+        "halfLength": 23.62,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_603",
+      "territoryId": 603,
+      "contentFinderConditionId": 214,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下151～160层",
+        "en": "The Palace of the Dead (Floors 151-160)",
+        "ja": "死者の宮殿 B151～B160",
+        "de": "Palast der Toten (Ebenen 151 - 160)",
+        "fr": "Le Palais des morts (sous-sols 151-160)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.256,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_604",
+      "territoryId": 604,
+      "contentFinderConditionId": 215,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下161～170层",
+        "en": "The Palace of the Dead (Floors 161-170)",
+        "ja": "死者の宮殿 B161～B170",
+        "de": "Palast der Toten (Ebenen 161 - 170)",
+        "fr": "Le Palais des morts (sous-sols 161-170)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.256,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_605",
+      "territoryId": 605,
+      "contentFinderConditionId": 216,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下171～180层",
+        "en": "The Palace of the Dead (Floors 171-180)",
+        "ja": "死者の宮殿 B171～B180",
+        "de": "Palast der Toten (Ebenen 171 - 180)",
+        "fr": "Le Palais des morts (sous-sols 171-180)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.256,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_606",
+      "territoryId": 606,
+      "contentFinderConditionId": 217,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "死者宫殿 地下181～190层",
+        "en": "The Palace of the Dead (Floors 181-190)",
+        "ja": "死者の宮殿 B181～B190",
+        "de": "Palast der Toten (Ebenen 181 - 190)",
+        "fr": "Le Palais des morts (sous-sols 181-190)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.256,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d08temple_of_the_fist",
+      "territoryId": 663,
+      "contentFinderConditionId": 236,
+      "name": "D08TempleOfTheFist",
+      "localizedNames": {
+        "zh": "修行古刹星导寺",
+        "en": "The Temple of the Fist",
+        "ja": "壊神修行 星導山寺院",
+        "de": "Tempel der Faust",
+        "fr": "Le Temple du Poing"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 423.15,
+        "centerZ": 460.9,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d12swallows_compass",
+      "territoryId": 768,
+      "contentFinderConditionId": 536,
+      "name": "D12SwallowsCompass",
+      "localizedNames": {
+        "zh": "风水灵庙岩燕庙",
+        "en": "The Swallow's Compass",
+        "ja": "風水霊殿 ガンエン廟",
+        "de": "Kompass der Schwalbe",
+        "fr": "Le Compas de l'Hirondelle"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_770",
+      "territoryId": 770,
+      "contentFinderConditionId": 540,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 1～10层",
+        "en": "Heaven-on-High  (Floors 1-10)",
+        "ja": "アメノミハシラ 1～10層",
+        "de": "Himmelssäule (Ebenen 1-10)",
+        "fr": "Le Pilier des Cieux (étages 1-10)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.448,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_771",
+      "territoryId": 771,
+      "contentFinderConditionId": 541,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 11～20层",
+        "en": "Heaven-on-High  (Floors 11-20)",
+        "ja": "アメノミハシラ 11～20層",
+        "de": "Himmelssäule (Ebenen 11-20)",
+        "fr": "Le Pilier des Cieux (étages 11-20)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.448,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_772",
+      "territoryId": 772,
+      "contentFinderConditionId": 542,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 21～30层",
+        "en": "Heaven-on-High  (Floors 21-30)",
+        "ja": "アメノミハシラ 21～30層",
+        "de": "Himmelssäule (Ebenen 21-30)",
+        "fr": "Le Pilier des Cieux (étages 21-30)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.448,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_773",
+      "territoryId": 773,
+      "contentFinderConditionId": 544,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 41～50层",
+        "en": "Heaven-on-High  (Floors 41-50)",
+        "ja": "アメノミハシラ 41～50層",
+        "de": "Himmelssäule (Ebenen 41-50)",
+        "fr": "Le Pilier des Cieux (étages 41-50)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_774",
+      "territoryId": 774,
+      "contentFinderConditionId": 546,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 61～70层",
+        "en": "Heaven-on-High  (Floors 61-70)",
+        "ja": "アメノミハシラ 61～70層",
+        "de": "Himmelssäule (Ebenen 61-70)",
+        "fr": "Le Pilier des Cieux (étages 61-70)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_775",
+      "territoryId": 775,
+      "contentFinderConditionId": 548,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 81～90层",
+        "en": "Heaven-on-High  (Floors 81-90)",
+        "ja": "アメノミハシラ 81～90層",
+        "de": "Himmelssäule (Ebenen 81-90)",
+        "fr": "Le Pilier des Cieux (étages 81-90)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 25,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_782",
+      "territoryId": 782,
+      "contentFinderConditionId": 543,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 31～40层",
+        "en": "Heaven-on-High  (Floors 31-40)",
+        "ja": "アメノミハシラ 31～40層",
+        "de": "Himmelssäule (Ebenen 31-40)",
+        "fr": "Le Pilier des Cieux (étages 31-40)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.448,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_783",
+      "territoryId": 783,
+      "contentFinderConditionId": 545,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 51～60层",
+        "en": "Heaven-on-High  (Floors 51-60)",
+        "ja": "アメノミハシラ 51～60層",
+        "de": "Himmelssäule (Ebenen 51-60)",
+        "fr": "Le Pilier des Cieux (étages 51-60)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "deepdungeon_784",
+      "territoryId": 784,
+      "contentFinderConditionId": 547,
+      "name": "DeepDungeon",
+      "localizedNames": {
+        "zh": "天之御柱 71～80层",
+        "en": "Heaven-on-High  (Floors 71-80)",
+        "ja": "アメノミハシラ 71～80層",
+        "de": "Himmelssäule (Ebenen 71-80)",
+        "fr": "Le Pilier des Cieux (étages 71-80)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d14saint_mociannes_arboretum_hard",
+      "territoryId": 788,
+      "contentFinderConditionId": 584,
+      "name": "D14SaintMociannesArboretumHard",
+      "localizedNames": {
+        "zh": "污染庭园圣茉夏娜植物园",
+        "en": "Saint Mocianne's Arboretum (Hard)",
+        "ja": "草木汚染 聖モシャーヌ植物園 (Hard)",
+        "de": "Sankt Mocianne-Arboretum (schwer)",
+        "fr": "L'Arboretum Sainte-Mocianne (brutal)"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": -82.15,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d02dohn_mheg",
+      "territoryId": 821,
+      "contentFinderConditionId": 649,
+      "name": "D02DohnMheg",
+      "localizedNames": {
+        "zh": "水妖幻园多恩美格禁园",
+        "en": "Dohn Mheg",
+        "ja": "水妖幻園 ドォーヌ・メグ",
+        "de": "Dohn Mheg",
+        "fr": "Dohn Mheg"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 30,
+        "halfWidthOrRadius": 19.406,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d05mt_gulg",
+      "territoryId": 822,
+      "contentFinderConditionId": 659,
+      "name": "D05MtGulg",
+      "localizedNames": {
+        "zh": "伪造天界格鲁格火山",
+        "en": "Mt. Gulg",
+        "ja": "偽造天界 グルグ火山",
+        "de": "Der Gulg",
+        "fr": "Mont Gulg"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 30,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d03qitana_ravel",
+      "territoryId": 823,
+      "contentFinderConditionId": 651,
+      "name": "D03QitanaRavel",
+      "localizedNames": {
+        "zh": "文明古迹奇坦那神影洞",
+        "en": "The Qitana Ravel",
+        "ja": "古跡探索 キタンナ神影洞",
+        "de": "Irrungen der Qitari",
+        "fr": "L'Enchevêtrement des Qitari"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 0,
+        "centerZ": 640,
+        "halfWidthOrRadius": 17.75,
+        "halfLength": 23.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "ba1art",
+      "territoryId": 827,
+      "contentFinderConditionId": 639,
+      "name": "BA1Art",
+      "localizedNames": {
+        "zh": "禁地优雷卡 丰水之地",
+        "en": "The Forbidden Land, Eureka Hydatos",
+        "ja": "禁断の地 エウレカ：ヒュダトス編",
+        "de": "Eureka Hydatos",
+        "fr": "Eurêka Hydatos"
+      },
+      "contentType": "Special",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -128.98,
+        "centerZ": 748,
+        "halfWidthOrRadius": 29.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d04malikahs_well",
+      "territoryId": 836,
+      "contentFinderConditionId": 656,
+      "name": "D04MalikahsWell",
+      "localizedNames": {
+        "zh": "避暑离宫马利卡大井",
+        "en": "Malikah's Well",
+        "ja": "爽涼離宮 マリカの大井戸",
+        "de": "Malikahs Brunnen",
+        "fr": "Le Puits de Malikah"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 278,
+        "centerZ": 204,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d01holminster",
+      "territoryId": 837,
+      "contentFinderConditionId": 676,
+      "name": "D01Holminster",
+      "localizedNames": {
+        "zh": "遇袭集落水滩村",
+        "en": "Holminster Switch",
+        "ja": "殺戮郷村 ホルミンスター",
+        "de": "Holminster",
+        "fr": "Holminster"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -15,
+        "centerZ": 240,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d06amaurot",
+      "territoryId": 838,
+      "contentFinderConditionId": 652,
+      "name": "D06Amaurot",
+      "localizedNames": {
+        "zh": "末日暗影亚马乌罗提",
+        "en": "Amaurot",
+        "ja": "終末幻想 アーモロート",
+        "de": "Amaurot",
+        "fr": "Amaurote"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -80,
+        "centerZ": 82,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d08akadaemia_anyder",
+      "territoryId": 841,
+      "contentFinderConditionId": 661,
+      "name": "D08AkadaemiaAnyder",
+      "localizedNames": {
+        "zh": "创造机构阿尼德罗学院",
+        "en": "Akadaemia Anyder",
+        "ja": "創造機関 アナイダアカデミア",
+        "de": "Akadaemia Anyder",
+        "fr": "Akadaemia Anydre"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -305,
+        "centerZ": 211.5,
+        "halfWidthOrRadius": 19.473,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d09grand_cosmos",
+      "territoryId": 884,
+      "contentFinderConditionId": 692,
+      "name": "D09GrandCosmos",
+      "localizedNames": {
+        "zh": "魔法宫殿宇宙宫",
+        "en": "The Grand Cosmos",
+        "ja": "魔法宮殿 グラン・コスモス",
+        "de": "Chateau Cosmea",
+        "fr": "Le Cosmos coruscant"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 0,
+        "centerZ": 187,
+        "halfWidthOrRadius": 20.5,
+        "halfLength": 14.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d10anamnesis_anyder",
+      "territoryId": 898,
+      "contentFinderConditionId": 714,
+      "name": "D10AnamnesisAnyder",
+      "localizedNames": {
+        "zh": "黑风海底阿尼德罗追忆馆",
+        "en": "Anamnesis Anyder",
+        "ja": "黒風海底 アニドラス・アナムネーシス",
+        "de": "Anamnesis Anyder",
+        "fr": "Anamnesis Anydre"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -40,
+        "centerZ": 290,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d11heroes_gauntlet",
+      "territoryId": 916,
+      "contentFinderConditionId": 737,
+      "name": "D11HeroesGauntlet",
+      "localizedNames": {
+        "zh": "暗影决战诺弗兰特",
+        "en": "The Heroes' Gauntlet",
+        "ja": "漆黒決戦 ノルヴラント",
+        "de": "Schlacht um Norvrandt",
+        "fr": "La Traversée de Norvrandt"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -680,
+        "centerZ": 450,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "cll1brionac4thlegionhelldiver",
+      "territoryId": 920,
+      "contentFinderConditionId": 735,
+      "name": "CLL1Brionac4thLegionHelldiver",
+      "localizedNames": {
+        "zh": "南方博兹雅战线",
+        "en": "The Bozjan Southern Front",
+        "ja": "南方ボズヤ戦線",
+        "de": "Bozja-Südfront",
+        "fr": "Front sud de Bozja"
+      },
+      "contentType": "Special",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 80,
+        "centerZ": -179.41,
+        "halfWidthOrRadius": 29.58,
+        "halfLength": 24.59,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d12matoyas_relict",
+      "territoryId": 933,
+      "contentFinderConditionId": 746,
+      "name": "D12MatoyasRelict",
+      "localizedNames": {
+        "zh": "魔术工房玛托雅工作室",
+        "en": "Matoya's Relict",
+        "ja": "魔術工房 マトーヤのアトリエ",
+        "de": "Matoyas Atelier",
+        "fr": "L'Atelier abandonné de Matoya"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -180,
+        "centerZ": -140,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d13paglthan",
+      "territoryId": 938,
+      "contentFinderConditionId": 777,
+      "name": "D13Paglthan",
+      "localizedNames": {
+        "zh": "黄金平原帕戈尔赞草原",
+        "en": "Paglth'an",
+        "ja": "黄金平原 パガルザン",
+        "de": "Die Goldene Ebene von Paglth'an",
+        "fr": "La grande prairie de Paglth'an"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -520,
+        "centerZ": 145,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d01tower_of_zot",
+      "territoryId": 952,
+      "contentFinderConditionId": 783,
+      "name": "D01TowerOfZot",
+      "localizedNames": {
+        "zh": "异形楼阁佐特塔",
+        "en": "The Tower of Zot",
+        "ja": "異形楼閣 ゾットの塔",
+        "de": "Der Turm von Zot",
+        "fr": "La tour de Zott"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 68,
+        "centerZ": -124,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d02tower_of_babil",
+      "territoryId": 969,
+      "contentFinderConditionId": 785,
+      "name": "D02TowerOfBabil",
+      "localizedNames": {
+        "zh": "魔导神门巴别塔",
+        "en": "The Tower of Babil",
+        "ja": "魔導神門 バブイルの塔",
+        "de": "Der Turm von Babil",
+        "fr": "La tour de Babil"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": 71,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d03vanaspati",
+      "territoryId": 970,
+      "contentFinderConditionId": 789,
+      "name": "D03Vanaspati",
+      "localizedNames": {
+        "zh": "末日树海万相森国",
+        "en": "Vanaspati",
+        "ja": "終末樹海 ヴァナスパティ",
+        "de": "Vanaspati",
+        "fr": "Vanaspati"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -375,
+        "centerZ": 85,
+        "halfWidthOrRadius": 19.426,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d06dead_ends",
+      "territoryId": 973,
+      "contentFinderConditionId": 792,
+      "name": "D06DeadEnds",
+      "localizedNames": {
+        "zh": "最终幻想末世终迹",
+        "en": "The Dead Ends",
+        "ja": "最終幻想 レムナント",
+        "de": "Das Sternengrab",
+        "fr": "L'Issue aux Impasses"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 266.5,
+        "centerZ": -178,
+        "halfWidthOrRadius": 19.406,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d04ktisis_hyperboreia",
+      "territoryId": 974,
+      "contentFinderConditionId": 787,
+      "name": "D04KtisisHyperboreia",
+      "localizedNames": {
+        "zh": "创造环境极北造物院",
+        "en": "Ktisis Hyperboreia",
+        "ja": "創造環境 ヒュペルボレア造物院",
+        "de": "Ktisis Hyperboreia",
+        "fr": "L'Hyperborée"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -144,
+        "centerZ": 49,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "criticalengagement",
+      "territoryId": 975,
+      "contentFinderConditionId": 778,
+      "name": "CriticalEngagement",
+      "localizedNames": {
+        "zh": "扎杜诺尔高原",
+        "en": "Zadnor",
+        "ja": "ザトゥノル高原",
+        "de": "Zadnor-Hochebene",
+        "fr": "Hauts plateaux de Zadnor"
+      },
+      "contentType": "Special",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -220,
+        "centerZ": 530,
+        "halfWidthOrRadius": 29.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d05aitiascope",
+      "territoryId": 978,
+      "contentFinderConditionId": 786,
+      "name": "D05Aitiascope",
+      "localizedNames": {
+        "zh": "星海深幽寻因星晶镜",
+        "en": "The Aitiascope",
+        "ja": "星海潜航 アイティオン星晶鏡",
+        "de": "Das Aitiaskop",
+        "fr": "Le Prisme de l'Aitia"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -6,
+        "centerZ": 471,
+        "halfWidthOrRadius": 19.426,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t_k5fa_995",
+      "territoryId": 995,
+      "contentFinderConditionId": 790,
+      "name": "Trial 995 (CFC 790)",
+      "localizedNames": {
+        "zh": "海德林歼灭战",
+        "en": "The Mothercrystal",
+        "ja": "ハイデリン討滅戦",
+        "de": "Prophetie - Hydaelyn",
+        "fr": "Le Cristal-mère"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d01sastasha",
+      "territoryId": 1036,
+      "contentFinderConditionId": 4,
+      "name": "D01Sastasha",
+      "localizedNames": {
+        "zh": "天然要害沙斯塔夏溶洞",
+        "en": "Sastasha",
+        "ja": "天然要害 サスタシャ浸食洞",
+        "de": "Sastasha",
+        "fr": "Sastasha"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_f1d1_1037",
+      "territoryId": 1037,
+      "contentFinderConditionId": 2,
+      "name": "Dungeon 1037 (CFC 2)",
+      "localizedNames": {
+        "zh": "地下灵殿塔姆·塔拉墓园",
+        "en": "The Tam-Tara Deepcroft",
+        "ja": "地下霊殿 タムタラの墓所",
+        "de": "Totenacker Tam-Tara",
+        "fr": "L'Hypogée de Tam-Tara"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d_w1d1_1038",
+      "territoryId": 1038,
+      "contentFinderConditionId": 3,
+      "name": "Dungeon 1038 (CFC 3)",
+      "localizedNames": {
+        "zh": "封锁坑道铜铃铜山",
+        "en": "Copperbell Mines",
+        "ja": "封鎖坑道 カッパーベル銅山",
+        "de": "Kupferglocken-Mine",
+        "fr": "Les Mines de Clochecuivre"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d_f1r1_1039",
+      "territoryId": 1039,
+      "contentFinderConditionId": 1,
+      "name": "Dungeon 1039 (CFC 1)",
+      "localizedNames": {
+        "zh": "监狱废墟托托·拉克千狱",
+        "en": "The Thousand Maws of Toto-Rak",
+        "ja": "監獄廃墟 トトラクの千獄",
+        "de": "Tausend Löcher von Toto-Rak",
+        "fr": "Les Mille Gueules de Toto-Rak"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d06haukke",
+      "territoryId": 1040,
+      "contentFinderConditionId": 6,
+      "name": "D06Haukke",
+      "localizedNames": {
+        "zh": "名门府邸静语庄园",
+        "en": "Haukke Manor",
+        "ja": "名門屋敷 ハウケタ御用邸",
+        "de": "Haukke-Herrenhaus",
+        "fr": "Le Manoir des Haukke"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 0.3,
+        "centerZ": 0.1,
+        "halfWidthOrRadius": 21.8,
+        "halfLength": 14.6,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_s1d2_1041",
+      "territoryId": 1041,
+      "contentFinderConditionId": 8,
+      "name": "Dungeon 1041 (CFC 8)",
+      "localizedNames": {
+        "zh": "休养胜地布雷福洛克斯野营地",
+        "en": "Brayflox's Longstop",
+        "ja": "奪還支援 ブレイフロクスの野営地",
+        "de": "Brüllvolx' Langrast",
+        "fr": "Le Bivouac de Brayflox"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d10stone_vigil",
+      "territoryId": 1042,
+      "contentFinderConditionId": 11,
+      "name": "D10StoneVigil",
+      "localizedNames": {
+        "zh": "对龙城塞石卫塔",
+        "en": "The Stone Vigil",
+        "ja": "城塞攻略 ストーンヴィジル",
+        "de": "Steinerne Wacht",
+        "fr": "Le Vigile de Pierre"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 116,
+        "halfWidthOrRadius": 19.7,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_w1d4_1043",
+      "territoryId": 1043,
+      "contentFinderConditionId": 15,
+      "name": "Dungeon 1043 (CFC 15)",
+      "localizedNames": {
+        "zh": "神兵要塞帝国南方堡",
+        "en": "Castrum Meridianum",
+        "ja": "外郭攻略 カストルム・メリディアヌム",
+        "de": "Castrum Meridianum - Außenbereich",
+        "fr": "Castrum Meridianum"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d14praetorium",
+      "territoryId": 1044,
+      "contentFinderConditionId": 16,
+      "name": "D14Praetorium",
+      "localizedNames": {
+        "zh": "最终决战天幕魔导城",
+        "en": "The Praetorium",
+        "ja": "最終決戦 魔導城プラエトリウム",
+        "de": "Castrum Meridianum - Praetorium",
+        "fr": "Le Praetorium"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 192,
+        "centerZ": 0,
+        "halfWidthOrRadius": 14.469,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t_w1fa_1045",
+      "territoryId": 1045,
+      "contentFinderConditionId": 56,
+      "name": "Trial 1045 (CFC 56)",
+      "localizedNames": {
+        "zh": "伊弗利特讨伐战",
+        "en": "The Bowl of Embers",
+        "ja": "イフリート討伐戦",
+        "de": "Das Grab der Lohe",
+        "fr": "Le Cratère des tisons"
+      },
+      "contentType": "Trial",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "t_s1fa_1046",
+      "territoryId": 1046,
+      "contentFinderConditionId": 57,
+      "name": "Trial 1046 (CFC 57)",
+      "localizedNames": {
+        "zh": "泰坦讨伐战",
+        "en": "The Navel",
+        "ja": "タイタン討伐戦",
+        "de": "Der Nabel",
+        "fr": "Le Nombril"
+      },
+      "contentType": "Trial",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "t_r1fa_1047",
+      "territoryId": 1047,
+      "contentFinderConditionId": 58,
+      "name": "Trial 1047 (CFC 58)",
+      "localizedNames": {
+        "zh": "迦楼罗讨伐战",
+        "en": "The Howling Eye",
+        "ja": "ガルーダ討伐戦",
+        "de": "Das Tosende Auge",
+        "fr": "Hurlœil"
+      },
+      "contentType": "Trial",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "t_w1d5_1048",
+      "territoryId": 1048,
+      "contentFinderConditionId": 830,
+      "name": "Trial 1048 (CFC 830)",
+      "localizedNames": {
+        "zh": "究极神兵破坏作战",
+        "en": "The Porta Decumana",
+        "ja": "アルテマウェポン破壊作戦",
+        "de": "Porta Decumana",
+        "fr": "Porta Decumana"
+      },
+      "contentType": "Trial",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d09alzadaals_legacy",
+      "territoryId": 1050,
+      "contentFinderConditionId": 844,
+      "name": "D09AlzadaalsLegacy",
+      "localizedNames": {
+        "zh": "近东秘宝阿尔扎达尔海底遗迹群",
+        "en": "Alzadaal's Legacy",
+        "ja": "近東秘宝 アルザダール海底遺跡群",
+        "de": "Alzadaals Vermächtnis",
+        "fr": "Le legs d'Alzadaal"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 124.05,
+        "centerZ": -89.88,
+        "halfWidthOrRadius": 19.53,
+        "halfLength": 18.46,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d26snowcloak",
+      "territoryId": 1062,
+      "contentFinderConditionId": 27,
+      "name": "D26Snowcloak",
+      "localizedNames": {
+        "zh": "凛冽洞天披雪大冰壁",
+        "en": "Snowcloak",
+        "ja": "氷結潜窟 スノークローク大氷壁",
+        "de": "Das Schneekleid",
+        "fr": "Manteneige"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 56.19,
+        "centerZ": -88.565,
+        "halfWidthOrRadius": 18.1,
+        "halfLength": 18.385,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d29keeper_of_the_lake",
+      "territoryId": 1063,
+      "contentFinderConditionId": 32,
+      "name": "D29KeeperOfTheLake",
+      "localizedNames": {
+        "zh": "幻龙残骸密约之塔",
+        "en": "The Keeper of the Lake",
+        "ja": "幻龍残骸 黙約の塔",
+        "de": "Hüter des Sees",
+        "fr": "Le Gardien du lac"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 18.75,
+        "centerZ": -16.95,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_d2d1_1064",
+      "territoryId": 1064,
+      "contentFinderConditionId": 37,
+      "name": "Dungeon 1064 (CFC 37)",
+      "localizedNames": {
+        "zh": "天山绝顶索姆阿尔灵峰",
+        "en": "Sohm Al",
+        "ja": "霊峰踏破 ソーム・アル",
+        "de": "Sohm Al",
+        "fr": "Sohm Al"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d_d2d2_1065",
+      "territoryId": 1065,
+      "contentFinderConditionId": 39,
+      "name": "Dungeon 1065 (CFC 39)",
+      "localizedNames": {
+        "zh": "邪龙王座龙巢神殿",
+        "en": "The Aery",
+        "ja": "邪竜血戦 ドラゴンズエアリー",
+        "de": "Nest des Drachen",
+        "fr": "L'Aire"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d_r2d2_1066",
+      "territoryId": 1066,
+      "contentFinderConditionId": 34,
+      "name": "Dungeon 1066 (CFC 34)",
+      "localizedNames": {
+        "zh": "圣教中枢伊修加德教皇厅",
+        "en": "The Vault",
+        "ja": "強硬突入 イシュガルド教皇庁",
+        "de": "Erzbasilika",
+        "fr": "La Voûte"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "v1sildihnsubterrane",
+      "territoryId": 1069,
+      "contentFinderConditionId": 868,
+      "name": "V1SildihnSubterrane",
+      "localizedNames": {
+        "zh": "多变迷宫 希拉狄哈水道",
+        "en": "The Sil'dihn Subterrane",
+        "ja": "ヴァリアントダンジョン シラディハ水道",
+        "de": "Die Unterstadt von Sil'dih",
+        "fr": "Les canalisations sildiennes - Donjon à embranchements"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 272.09,
+        "centerZ": 55.15,
+        "halfWidthOrRadius": 17.43,
+        "halfLength": 17.01,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d10fell_court_of_troia",
+      "territoryId": 1070,
+      "contentFinderConditionId": 869,
+      "name": "D10FellCourtOfTroia",
+      "localizedNames": {
+        "zh": "异界孤城特罗亚宫廷",
+        "en": "The Fell Court of Troia",
+        "ja": "異界孤城 トロイアコート",
+        "de": "Der Schwarze Hof von Troia",
+        "fr": "Le Château de Troïa"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 80.35,
+        "centerZ": 146.47,
+        "halfWidthOrRadius": 36.15,
+        "halfLength": 32.72,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "c010trash",
+      "territoryId": 1076,
+      "contentFinderConditionId": 879,
+      "name": "C010Trash",
+      "localizedNames": {
+        "zh": "零式异闻希拉狄哈水道",
+        "en": "Another Sil'dihn Subterrane (Savage)",
+        "ja": "アナザーダンジョン 異聞シラディハ水道 零式",
+        "de": "Die kuriose Unterstadt von Sil'dih (episch)",
+        "fr": "Les canalisations sildiennes annexes - Donjon alternatif (sadique)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -335.24,
+        "centerZ": -87.275,
+        "halfWidthOrRadius": 70.42,
+        "halfLength": 27.655,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d11lapis_manalis",
+      "territoryId": 1097,
+      "contentFinderConditionId": 896,
+      "name": "D11LapisManalis",
+      "localizedNames": {
+        "zh": "雪山奥窟冥魂石洞",
+        "en": "Lapis Manalis",
+        "ja": "雪山冥洞 ラピス・マナリス",
+        "de": "Lapis Manalis",
+        "fr": "Lapis Manalis"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 47,
+        "centerZ": -570.5,
+        "halfWidthOrRadius": 8.5,
+        "halfLength": 11.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos",
+      "territoryId": 1099,
+      "contentFinderConditionId": 897,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下1～10层",
+        "en": "Eureka Orthos (Floors 1-10)",
+        "ja": "オルト・エウレカ B1～B10",
+        "de": "Eureka Orthos (Ebenen 1-10)",
+        "fr": "Eurêka Orthos (sous-sols 1-10)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1100",
+      "territoryId": 1100,
+      "contentFinderConditionId": 898,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下11～20层",
+        "en": "Eureka Orthos (Floors 11-20)",
+        "ja": "オルト・エウレカ B11～B20",
+        "de": "Eureka Orthos (Ebenen 11-20)",
+        "fr": "Eurêka Orthos (sous-sols 11-20)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1101",
+      "territoryId": 1101,
+      "contentFinderConditionId": 899,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下21～30层",
+        "en": "Eureka Orthos (Floors 21-30)",
+        "ja": "オルト・エウレカ B21～B30",
+        "de": "Eureka Orthos (Ebenen 21-30)",
+        "fr": "Eurêka Orthos (sous-sols 21-30)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1102",
+      "territoryId": 1102,
+      "contentFinderConditionId": 900,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下31～40层",
+        "en": "Eureka Orthos (Floors 31-40)",
+        "ja": "オルト・エウレカ B31～B40",
+        "de": "Eureka Orthos (Ebenen 31-40)",
+        "fr": "Eurêka Orthos (sous-sols 31-40)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1103",
+      "territoryId": 1103,
+      "contentFinderConditionId": 901,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下41～50层",
+        "en": "Eureka Orthos (Floors 41-50)",
+        "ja": "オルト・エウレカ B41～B50",
+        "de": "Eureka Orthos (Ebenen 41-50)",
+        "fr": "Eurêka Orthos (sous-sols 41-50)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1104",
+      "territoryId": 1104,
+      "contentFinderConditionId": 902,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下51～60层",
+        "en": "Eureka Orthos (Floors 51-60)",
+        "ja": "オルト・エウレカ B51～B60",
+        "de": "Eureka Orthos (Ebenen 51-60)",
+        "fr": "Eurêka Orthos (sous-sols 51-60)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1105",
+      "territoryId": 1105,
+      "contentFinderConditionId": 903,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下61～70层",
+        "en": "Eureka Orthos (Floors 61-70)",
+        "ja": "オルト・エウレカ B61～B70",
+        "de": "Eureka Orthos (Ebenen 61-70)",
+        "fr": "Eurêka Orthos (sous-sols 61-70)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1106",
+      "territoryId": 1106,
+      "contentFinderConditionId": 904,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下71～80层",
+        "en": "Eureka Orthos (Floors 71-80)",
+        "ja": "オルト・エウレカ B71～B80",
+        "de": "Eureka Orthos (Ebenen 71-80)",
+        "fr": "Eurêka Orthos (sous-sols 71-80)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1107",
+      "territoryId": 1107,
+      "contentFinderConditionId": 905,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下81～90层",
+        "en": "Eureka Orthos (Floors 81-90)",
+        "ja": "オルト・エウレカ B81～B90",
+        "de": "Eureka Orthos (Ebenen 81-90)",
+        "fr": "Eurêka Orthos (sous-sols 81-90)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "eurekaorthos_1108",
+      "territoryId": 1108,
+      "contentFinderConditionId": 906,
+      "name": "EurekaOrthos",
+      "localizedNames": {
+        "zh": "正统优雷卡 地下91～100层",
+        "en": "Eureka Orthos (Floors 91-100)",
+        "ja": "オルト・エウレカ B91～B100",
+        "de": "Eureka Orthos (Ebenen 91-100)",
+        "fr": "Eurêka Orthos (sous-sols 91-100)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_d2d3_1109",
+      "territoryId": 1109,
+      "contentFinderConditionId": 31,
+      "name": "Dungeon 1109 (CFC 31)",
+      "localizedNames": {
+        "zh": "学识宝库迦巴勒幻想图书馆",
+        "en": "The Great Gubal Library",
+        "ja": "禁書回収 グブラ幻想図書館",
+        "de": "Große Gubal-Bibliothek",
+        "fr": "La Grande bibliothèque de Gubal"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d06aetherochemical_research_facility",
+      "territoryId": 1110,
+      "contentFinderConditionId": 38,
+      "name": "D06AetherochemicalResearchFacility",
+      "localizedNames": {
+        "zh": "血战苍穹魔科学研究所",
+        "en": "The Aetherochemical Research Facility",
+        "ja": "蒼天聖戦 魔科学研究所",
+        "de": "Ätherochemisches Forschungslabor",
+        "fr": "Le Laboratoire de magismologie"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -184.925,
+        "centerZ": -371.935,
+        "halfWidthOrRadius": 23.985,
+        "halfLength": 15.445,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d11antitower",
+      "territoryId": 1111,
+      "contentFinderConditionId": 141,
+      "name": "D11Antitower",
+      "localizedNames": {
+        "zh": "星海空间颠倒塔",
+        "en": "The Antitower",
+        "ja": "星海観測 逆さの塔",
+        "de": "Antiturm",
+        "fr": "L'Antitour"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -365,
+        "centerZ": -250,
+        "halfWidthOrRadius": 19.406,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d13sohr_khai",
+      "territoryId": 1112,
+      "contentFinderConditionId": 171,
+      "name": "D13SohrKhai",
+      "localizedNames": {
+        "zh": "天龙宫殿忆罪宫",
+        "en": "Sohr Khai",
+        "ja": "天竜宮殿 ソール・カイ",
+        "de": "Sohr Khai",
+        "fr": "Sohr Khai"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -400.01,
+        "centerZ": 90.185,
+        "halfWidthOrRadius": 16.69,
+        "halfLength": 9.655,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d15xelphatol",
+      "territoryId": 1113,
+      "contentFinderConditionId": 182,
+      "name": "D15Xelphatol",
+      "localizedNames": {
+        "zh": "险峻峡谷塞尔法特尔溪谷",
+        "en": "Xelphatol",
+        "ja": "峻厳渓谷 ゼルファトル",
+        "de": "Xelphatol",
+        "fr": "Xelphatol"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -161.79,
+        "centerZ": 210.19,
+        "halfWidthOrRadius": 56.3,
+        "halfLength": 56.89,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d17baelsars_wall",
+      "territoryId": 1114,
+      "contentFinderConditionId": 219,
+      "name": "D17BaelsarsWall",
+      "localizedNames": {
+        "zh": "坚牢铁壁巴埃萨长城",
+        "en": "Baelsar's Wall",
+        "ja": "巨大防壁 バエサルの長城",
+        "de": "Baelsar-Wall",
+        "fr": "La Muraille de Baelsar"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -174,
+        "centerZ": 73,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d12aetherfont",
+      "territoryId": 1126,
+      "contentFinderConditionId": 822,
+      "name": "D12Aetherfont",
+      "localizedNames": {
+        "zh": "间歇灵泉哈姆岛",
+        "en": "The Aetherfont",
+        "ja": "星霊間欠 ハーム島",
+        "de": "Ätherborn",
+        "fr": "L'île de Haam"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -409.805,
+        "centerZ": 398.01,
+        "halfWidthOrRadius": 33.435,
+        "halfLength": 42.82,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "v20shishuchochin",
+      "territoryId": 1137,
+      "contentFinderConditionId": 945,
+      "name": "V20ShishuChochin",
+      "localizedNames": {
+        "zh": "多变迷宫 六根山",
+        "en": "Mount Rokkon",
+        "ja": "ヴァリアントダンジョン 六根山",
+        "de": "Der Rokkon",
+        "fr": "Le mont Rokkon - Donjon à embranchements"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 709.33,
+        "centerZ": 14.49,
+        "halfWidthOrRadius": 29.13,
+        "halfLength": 44.53,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_o3d1_1142",
+      "territoryId": 1142,
+      "contentFinderConditionId": 238,
+      "name": "Dungeon 1142 (CFC 238)",
+      "localizedNames": {
+        "zh": "漂流海域妖歌海",
+        "en": "The Sirensong Sea",
+        "ja": "漂流海域 セイレーン海",
+        "de": "Sirenen-See",
+        "fr": "La Mer du Chant des sirènes"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d03bardams_mettle",
+      "territoryId": 1143,
+      "contentFinderConditionId": 240,
+      "name": "D03BardamsMettle",
+      "localizedNames": {
+        "zh": "试炼行路巴儿达木霸道",
+        "en": "Bardam's Mettle",
+        "ja": "伝統試練 バルダム覇道",
+        "de": "Bardams Probe",
+        "fr": "La Force de Bardam"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 3.92,
+        "centerZ": 248.71,
+        "halfWidthOrRadius": 24.5,
+        "halfLength": 24.69,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d04doma_castle",
+      "territoryId": 1144,
+      "contentFinderConditionId": 241,
+      "name": "D04DomaCastle",
+      "localizedNames": {
+        "zh": "解放决战多玛王城",
+        "en": "Doma Castle",
+        "ja": "解放決戦 ドマ城",
+        "de": "Burg Doma",
+        "fr": "Le Château de Doma"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 124.64,
+        "centerZ": 17.54,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 1.3352,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_g3d1_1145",
+      "territoryId": 1145,
+      "contentFinderConditionId": 242,
+      "name": "Dungeon 1145 (CFC 242)",
+      "localizedNames": {
+        "zh": "巨炮要塞帝国白山堡",
+        "en": "Castrum Abania",
+        "ja": "巨砲要塞 カストルム・アバニア",
+        "de": "Castrum Abania",
+        "fr": "Castrum Abania"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d06ala_mhigo",
+      "territoryId": 1146,
+      "contentFinderConditionId": 247,
+      "name": "D06AlaMhigo",
+      "localizedNames": {
+        "zh": "鏖战红莲阿拉米格",
+        "en": "Ala Mhigo",
+        "ja": "紅蓮決戦 アラミゴ",
+        "de": "Ala Mhigo",
+        "fr": "Ala Mhigo"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -191,
+        "centerZ": 72,
+        "halfWidthOrRadius": 19.75,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d13lunar_subterrane",
+      "territoryId": 1164,
+      "contentFinderConditionId": 823,
+      "name": "D13LunarSubterrane",
+      "localizedNames": {
+        "zh": "异界深渊月面地下溪谷",
+        "en": "The Lunar Subterrane",
+        "ja": "深淵潜行 月の地下渓谷",
+        "de": "Monduntergrund",
+        "fr": "Le Souterrain lunaire"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -401,
+        "centerZ": -231,
+        "halfWidthOrRadius": 15.5,
+        "halfLength": 15.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_y6d1_1167",
+      "territoryId": 1167,
+      "contentFinderConditionId": 826,
+      "name": "Dungeon 1167 (CFC 826)",
+      "localizedNames": {
+        "zh": "丛林竞流生息河岸",
+        "en": "Ihuykatumu",
+        "ja": "濁流遡上 イフイカ・トゥム",
+        "de": "Ihuykatumu",
+        "fr": "La Remontée de l'Ihuykatumu"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d09drowned_city_of_skalla",
+      "territoryId": 1172,
+      "contentFinderConditionId": 279,
+      "name": "D09DrownedCityOfSkalla",
+      "localizedNames": {
+        "zh": "沉没神殿斯卡拉遗迹",
+        "en": "The Drowned City of Skalla",
+        "ja": "水没遺構 スカラ",
+        "de": "Die versunkene Stadt Skalla",
+        "fr": "La Cité engloutie de Skalla"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -220,
+        "centerZ": 4,
+        "halfWidthOrRadius": 14.5,
+        "halfLength": 14.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d13burn",
+      "territoryId": 1173,
+      "contentFinderConditionId": 585,
+      "name": "D13Burn",
+      "localizedNames": {
+        "zh": "死亡大地终末焦土",
+        "en": "The Burn",
+        "ja": "永久焦土 ザ・バーン",
+        "de": "Das Kargland",
+        "fr": "L'Escarre"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 174,
+        "centerZ": 178,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d15ghimlyt_dark",
+      "territoryId": 1174,
+      "contentFinderConditionId": 611,
+      "name": "D15GhimlytDark",
+      "localizedNames": {
+        "zh": "国境防线基姆利特暗区",
+        "en": "The Ghimlyt Dark",
+        "ja": "境界戦線 ギムリトダーク",
+        "de": "Die Ghimlyt-Finsternis",
+        "fr": "Les Ténèbres de Ghimlyt"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -180.569,
+        "centerZ": 68.523,
+        "halfWidthOrRadius": 19.55,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "v031quaqua",
+      "territoryId": 1176,
+      "contentFinderConditionId": 961,
+      "name": "V031Quaqua",
+      "localizedNames": {
+        "zh": "多变迷宫 阿罗阿罗岛",
+        "en": "Aloalo Island",
+        "ja": "ヴァリアントダンジョン アロアロ島",
+        "de": "Aloalo",
+        "fr": "L'île d'Aloalo - Donjon à embranchements"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d02worqor_zormor",
+      "territoryId": 1193,
+      "contentFinderConditionId": 824,
+      "name": "D02WorqorZormor",
+      "localizedNames": {
+        "zh": "通天绝壁沃刻佐莫山",
+        "en": "Worqor Zormor",
+        "ja": "山嶺登頂 ウォーコー・ゾーモー",
+        "de": "Worqor Zormor",
+        "fr": "Worqor Zormor"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -108,
+        "centerZ": 119,
+        "halfWidthOrRadius": 22.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d03skydeep_cenote",
+      "territoryId": 1194,
+      "contentFinderConditionId": 829,
+      "name": "D03SkydeepCenote",
+      "localizedNames": {
+        "zh": "神圣禁地深空天坑",
+        "en": "The Skydeep Cenote",
+        "ja": "遺産踏査 天深きセノーテ",
+        "de": "Himmelstiefer Cenote",
+        "fr": "Le cénote des Cieux infinis"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -105,
+        "centerZ": -160,
+        "halfWidthOrRadius": 15.5,
+        "halfLength": 15.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t_y6fa_1195",
+      "territoryId": 1195,
+      "contentFinderConditionId": 832,
+      "name": "Trial 1195 (CFC 832)",
+      "localizedNames": {
+        "zh": "艳翼蛇鸟歼灭战",
+        "en": "Worqor Lar Dor",
+        "ja": "ヴァリガルマンダ討滅戦",
+        "de": "Zel Tajaal - Valigarmanda",
+        "fr": "Worqor Lar Dor"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "ex70a",
+      "territoryId": 1196,
+      "contentFinderConditionId": 833,
+      "name": "Worqor Lar Dor (Extreme)",
+      "localizedNames": {
+        "zh": "艳翼蛇鸟歼殛战",
+        "en": "Worqor Lar Dor (Extreme)",
+        "ja": "æ¥µã\u0083´ã\u0082¡ã\u0083ªã\u0082¬ã\u0083«ã\u0083\u009Eã\u0083³ã\u0083\u0080è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Gok Tajaal - Valigarmanda",
+        "fr": "Worqor Lar Dor (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 15,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d04vanguard",
+      "territoryId": 1198,
+      "contentFinderConditionId": 831,
+      "name": "D04Vanguard",
+      "localizedNames": {
+        "zh": "前哨基地先锋营",
+        "en": "Vanguard",
+        "ja": "外征前哨 ヴァンガード",
+        "de": "Der Außenposten",
+        "fr": "L'Avant-garde"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -4.985,
+        "centerZ": 409.665,
+        "halfWidthOrRadius": 12.965,
+        "halfLength": 51.665,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d06alexandria",
+      "territoryId": 1199,
+      "contentFinderConditionId": 827,
+      "name": "D06Alexandria",
+      "localizedNames": {
+        "zh": "忆中金曦亚历山德里亚",
+        "en": "Alexandria",
+        "ja": "記憶幻想 アレクサンドリア",
+        "de": "Alexandria",
+        "fr": "Alexandrie"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 852,
+        "centerZ": 823,
+        "halfWidthOrRadius": 22.5,
+        "halfLength": 17.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t_x6fa_1200",
+      "territoryId": 1200,
+      "contentFinderConditionId": 995,
+      "name": "Trial 1200 (CFC 995)",
+      "localizedNames": {
+        "zh": "佐拉加歼灭战",
+        "en": "Everkeep",
+        "ja": "ゾラージャ討滅戦",
+        "de": "Zel Tajaal - Zoraal Ja",
+        "fr": "Le Pinacle de l'Éternité"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "ex70b",
+      "territoryId": 1201,
+      "contentFinderConditionId": 996,
+      "name": "Everkeep (Extreme)",
+      "localizedNames": {
+        "zh": "佐拉加歼殛战",
+        "en": "Everkeep (Extreme)",
+        "ja": "æ¥µã\u0082¾ã\u0083©ã\u0083¼ã\u0082¸ã\u0083£è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Gok Tajaal - Zoraal Ja",
+        "fr": "Le Pinacle de l'Ã\u0089ternitÃ© (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0.7853982,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d05origenics",
+      "territoryId": 1208,
+      "contentFinderConditionId": 825,
+      "name": "D05Origenics",
+      "localizedNames": {
+        "zh": "魂魄工厂创生设施",
+        "en": "Origenics",
+        "ja": "魂魄工廠 オリジェニクス",
+        "de": "Origenik",
+        "fr": "L'Origenèse"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -88,
+        "centerZ": -180,
+        "halfWidthOrRadius": 17.5,
+        "halfLength": 17.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m1s",
+      "territoryId": 1226,
+      "contentFinderConditionId": 986,
+      "name": "AAC Light-heavyweight M1 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 轻量级1",
+        "en": "AAC Light-heavyweight M1 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083©ã\u0082¤ã\u0083\u0088ã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A1",
+        "de": "Arkadion - HalbÂ­schwerÂ­geÂ­wicht R1 (episch)",
+        "fr": "Poids mi-lourds CCA - match 1 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m2s",
+      "territoryId": 1228,
+      "contentFinderConditionId": 988,
+      "name": "AAC Light-heavyweight M2 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 轻量级2",
+        "en": "AAC Light-heavyweight M2 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083©ã\u0082¤ã\u0083\u0088ã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A2",
+        "de": "Arkadion - HalbÂ­schwerÂ­geÂ­wicht R2 (episch)",
+        "fr": "Poids mi-lourds CCA - match 2 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m3s",
+      "territoryId": 1230,
+      "contentFinderConditionId": 990,
+      "name": "AAC Light-heavyweight M3 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 轻量级3",
+        "en": "AAC Light-heavyweight M3 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083©ã\u0082¤ã\u0083\u0088ã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A3",
+        "de": "Arkadion - HalbÂ­schwerÂ­geÂ­wicht R3 (episch)",
+        "fr": "Poids mi-lourds CCA - match 3 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 15,
+        "halfLength": 15,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m4s",
+      "territoryId": 1232,
+      "contentFinderConditionId": 992,
+      "name": "AAC Light-heavyweight M4 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 轻量级4",
+        "en": "AAC Light-heavyweight M4 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083©ã\u0082¤ã\u0083\u0088ã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A4",
+        "de": "Arkadion - HalbÂ­schwerÂ­geÂ­wicht R4 (episch)",
+        "fr": "Poids mi-lourds CCA - match 4 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "ch01",
+      "territoryId": 1241,
+      "contentFinderConditionId": 1010,
+      "name": "The Cloud of Darkness (Chaotic)",
+      "localizedNames": {
+        "zh": "暗黑之云诛灭战",
+        "en": "the Cloud of Darkness (Chaotic)",
+        "ja": "æ»\u0085æ\u009A\u0097é\u0097\u0087ã\u0081®é\u009B²æ¿\u0080é\u0097\u0098æ\u0088¦",
+        "de": "Die Wolke der Dunkelheit (chaotisch)",
+        "fr": "La Tour de TÃ©nÃ¨bres (chaotique)"
+      },
+      "contentType": "Raid",
+      "partySize": 24,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 40,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d09yuweyawata_field_station",
+      "territoryId": 1242,
+      "contentFinderConditionId": 1008,
+      "name": "D09YuweyawataFieldStation",
+      "localizedNames": {
+        "zh": "废弃据点玉韦亚瓦塔实验站",
+        "en": "Yuweyawata Field Station",
+        "ja": "廃地討究 ユウェヤーワータ",
+        "de": "Forschungsstation Yuweyawata",
+        "fr": "Le centre de recherche de Yuweyawata"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -14.515,
+        "centerZ": 508.6,
+        "halfWidthOrRadius": 21.215,
+        "halfLength": 40.49,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "ex71",
+      "territoryId": 1243,
+      "contentFinderConditionId": 1017,
+      "name": "The Minstrel's Ballad: Sphene's Burden",
+      "localizedNames": {
+        "zh": "永恒女王忆想歼灭战",
+        "en": "the Minstrel's Ballad: Sphene's Burden",
+        "ja": "æ¥µã\u0082¨ã\u0082¿ã\u0083¼ã\u0083\u008Aã\u0083«ã\u0082¯ã\u0082¤ã\u0083¼ã\u0083³è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Gok Tajaal - Ewige KÃ¶nigin",
+        "fr": "Interphos (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_w1d2_1245",
+      "territoryId": 1245,
+      "contentFinderConditionId": 7,
+      "name": "Dungeon 1245 (CFC 7)",
+      "localizedNames": {
+        "zh": "魔兽领域日影地修炼所",
+        "en": "Halatali",
+        "ja": "魔獣領域 ハラタリ修練所",
+        "de": "Halatali",
+        "fr": "Halatali"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "criticalengagement_1252",
+      "territoryId": 1252,
+      "contentFinderConditionId": 1018,
+      "name": "CriticalEngagement",
+      "localizedNames": {
+        "zh": "蜃景幻界新月岛 南征之章",
+        "en": "The Occult Crescent: South Horn",
+        "ja": "蜃気楼の島 クレセントアイル：南征編",
+        "de": "Das südliche Kreszentia",
+        "fr": "Île de Lunule méridionale"
+      },
+      "contentType": "Special",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 450,
+        "centerZ": 357,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m5s",
+      "territoryId": 1257,
+      "contentFinderConditionId": 1020,
+      "name": "AAC Cruiserweight M1 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 中量级1",
+        "en": "AAC Cruiserweight M1 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0082¯ã\u0083«ã\u0083¼ã\u0082¶ã\u0083¼ç´\u009A1",
+        "de": "Arkadion - Schwergewicht R1 (episch)",
+        "fr": "Poids lourds-lÃ©gers CCA - match 1 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m6s",
+      "territoryId": 1259,
+      "contentFinderConditionId": 1022,
+      "name": "AAC Cruiserweight M2 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 中量级2",
+        "en": "AAC Cruiserweight M2 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0082¯ã\u0083«ã\u0083¼ã\u0082¶ã\u0083¼ç´\u009A2",
+        "de": "Arkadion - Schwergewicht R2 (episch)",
+        "fr": "Poids lourds-lÃ©gers CCA - match 2 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m7s",
+      "territoryId": 1261,
+      "contentFinderConditionId": 1024,
+      "name": "AAC Cruiserweight M3 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 中量级3",
+        "en": "AAC Cruiserweight M3 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0082¯ã\u0083«ã\u0083¼ã\u0082¶ã\u0083¼ç´\u009A3",
+        "de": "Arkadion - Schwergewicht R3 (episch)",
+        "fr": "Poids lourds-lÃ©gers CCA - match 3 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m8s",
+      "territoryId": 1263,
+      "contentFinderConditionId": 1026,
+      "name": "AAC Cruiserweight M4 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 中量级4",
+        "en": "AAC Cruiserweight M4 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0082¯ã\u0083«ã\u0083¼ã\u0082¶ã\u0083¼ç´\u009A4",
+        "de": "Arkadion - Schwergewicht R4 (episch)",
+        "fr": "Poids lourds-lÃ©gers CCA - match 4 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 12,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d10underkeep",
+      "territoryId": 1266,
+      "contentFinderConditionId": 1027,
+      "name": "D10Underkeep",
+      "localizedNames": {
+        "zh": "王城古迹永护塔底",
+        "en": "The Underkeep",
+        "ja": "王城旧跡 アンダーキープ",
+        "de": "Unterfried-Ruinen",
+        "fr": "La Gardienne de l'Immémorial"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -248,
+        "centerZ": 122,
+        "halfWidthOrRadius": 14.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_w1d3_1267",
+      "territoryId": 1267,
+      "contentFinderConditionId": 9,
+      "name": "Dungeon 1267 (CFC 9)",
+      "localizedNames": {
+        "zh": "古代遗迹喀恩埋没圣堂",
+        "en": "The Sunken Temple of Qarn",
+        "ja": "遺跡探索 カルン埋没寺院",
+        "de": "Versunkener Tempel von Qarn",
+        "fr": "Le Temple enseveli de Qarn"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "ex72",
+      "territoryId": 1271,
+      "contentFinderConditionId": 1031,
+      "name": "Recollection (Extreme)",
+      "localizedNames": {
+        "zh": "泽莲尼娅歼殛战",
+        "en": "Recollection (Extreme)",
+        "ja": "æ¥µã\u0082¼ã\u0083¬ã\u0083\u008Bã\u0082¢è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Gok Tajaal - Zelenia",
+        "fr": "Le Sanctuaire du Serment (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 16,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "vaultoneiron",
+      "territoryId": 1279,
+      "contentFinderConditionId": 1060,
+      "name": "VaultOneiron",
+      "localizedNames": {
+        "zh": "巡梦金库",
+        "en": "Vault Oneiron",
+        "ja": "宝物庫 ボルト・オネイロン",
+        "de": "Tresor Oneiron",
+        "fr": "Le coffre d'Oneiron"
+      },
+      "contentType": "Unknown",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse",
+      "territoryId": 1281,
+      "contentFinderConditionId": 1032,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第1～10朝圣路",
+        "en": "Pilgrim's Traverse (Stones 1-10)",
+        "ja": "ピルグリム・トラバース 第1～10巡礼路",
+        "de": "Pilgers Pfad (Ebenen 1-10)",
+        "fr": "Le Sanctuaire des pèlerins (zones 1-10)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1282",
+      "territoryId": 1282,
+      "contentFinderConditionId": 1033,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第11～20朝圣路",
+        "en": "Pilgrim's Traverse (Stones 11-20)",
+        "ja": "ピルグリム・トラバース 第11～20巡礼路",
+        "de": "Pilgers Pfad (Ebenen 11-20)",
+        "fr": "Le Sanctuaire des pèlerins (zones 11-20)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 14.709,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1283",
+      "territoryId": 1283,
+      "contentFinderConditionId": 1034,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第21～30朝圣路",
+        "en": "Pilgrim's Traverse (Stones 21-30)",
+        "ja": "ピルグリム・トラバース 第21～30巡礼路",
+        "de": "Pilgers Pfad (Ebenen 21-30)",
+        "fr": "Le Sanctuaire des pèlerins (zones 21-30)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1284",
+      "territoryId": 1284,
+      "contentFinderConditionId": 1035,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第31～40朝圣路",
+        "en": "Pilgrim's Traverse (Stones 31-40)",
+        "ja": "ピルグリム・トラバース 第31～40巡礼路",
+        "de": "Pilgers Pfad (Ebenen 31-40)",
+        "fr": "Le Sanctuaire des pèlerins (zones 31-40)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 16.777,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1285",
+      "territoryId": 1285,
+      "contentFinderConditionId": 1036,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第41～50朝圣路",
+        "en": "Pilgrim's Traverse (Stones 41-50)",
+        "ja": "ピルグリム・トラバース 第41～50巡礼路",
+        "de": "Pilgers Pfad (Ebenen 41-50)",
+        "fr": "Le Sanctuaire des pèlerins (zones 41-50)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -300.115,
+        "centerZ": -299.355,
+        "halfWidthOrRadius": 17.705,
+        "halfLength": 18.595,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1286",
+      "territoryId": 1286,
+      "contentFinderConditionId": 1037,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第51～60朝圣路",
+        "en": "Pilgrim's Traverse (Stones 51-60)",
+        "ja": "ピルグリム・トラバース 第51～60巡礼路",
+        "de": "Pilgers Pfad (Ebenen 51-60)",
+        "fr": "Le Sanctuaire des pèlerins (zones 51-60)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 19.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1287",
+      "territoryId": 1287,
+      "contentFinderConditionId": 1038,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第61～70朝圣路",
+        "en": "Pilgrim's Traverse (Stones 61-70)",
+        "ja": "ピルグリム・トラバース 第61～70巡礼路",
+        "de": "Pilgers Pfad (Ebenen 61-70)",
+        "fr": "Le Sanctuaire des pèlerins (zones 61-70)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 10.002,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1288",
+      "territoryId": 1288,
+      "contentFinderConditionId": 1039,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第71～80朝圣路",
+        "en": "Pilgrim's Traverse (Stones 71-80)",
+        "ja": "ピルグリム・トラバース 第71～80巡礼路",
+        "de": "Pilgers Pfad (Ebenen 71-80)",
+        "fr": "Le Sanctuaire des pèlerins (zones 71-80)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1289",
+      "territoryId": 1289,
+      "contentFinderConditionId": 1040,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第81～90朝圣路",
+        "en": "Pilgrim's Traverse (Stones 81-90)",
+        "ja": "ピルグリム・トラバース 第81～90巡礼路",
+        "de": "Pilgers Pfad (Ebenen 81-90)",
+        "fr": "Le Sanctuaire des pèlerins (zones 81-90)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -300,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0.7854,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "pilgrimstraverse_1290",
+      "territoryId": 1290,
+      "contentFinderConditionId": 1041,
+      "name": "PilgrimsTraverse",
+      "localizedNames": {
+        "zh": "朝圣交错路 第91～100朝圣路",
+        "en": "Pilgrim's Traverse (Stones 91-100)",
+        "ja": "ピルグリム・トラバース 第91～100巡礼路",
+        "de": "Pilgers Pfad (Ebenen 91-100)",
+        "fr": "Le Sanctuaire des pèlerins (zones 91-100)"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 15,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d11meso_terminal",
+      "territoryId": 1292,
+      "contentFinderConditionId": 1028,
+      "name": "D11MesoTerminal",
+      "localizedNames": {
+        "zh": "永久幽界中央终端",
+        "en": "The Meso Terminal",
+        "ja": "永久幽界 メインターミナル",
+        "de": "Das Meso-System",
+        "fr": "Le Mésoterminal"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 270,
+        "centerZ": 12,
+        "halfWidthOrRadius": 21.5,
+        "halfLength": 21.5,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "t_x6fe_1295",
+      "territoryId": 1295,
+      "contentFinderConditionId": 1061,
+      "name": "Trial 1295 (CFC 1061)",
+      "localizedNames": {
+        "zh": "永远之暗歼灭战",
+        "en": "The Ageless Necropolis",
+        "ja": "永遠の闇討滅戦",
+        "de": "Zel Tajaal - Das Ewige Dunkel",
+        "fr": "La Nécropole intemporelle"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "ex73",
+      "territoryId": 1296,
+      "contentFinderConditionId": 1062,
+      "name": "The Minstrel's Ballad: Necron's Embrace",
+      "localizedNames": {
+        "zh": "永远之暗悲惶歼灭战",
+        "en": "the Minstrel's Ballad: Necron's Embrace",
+        "ja": "æ¥µæ°¸é\u0081\u00A0ã\u0081®é\u0097\u0087è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Gok Tajaal - Das Ewige Dunkel",
+        "fr": "La NÃ©cropole intemporelle (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 18,
+        "halfLength": 15,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "quest",
+      "territoryId": 1298,
+      "contentFinderConditionId": 1045,
+      "name": "Quest",
+      "localizedNames": {
+        "zh": "瓦伦提昂蛋糕店",
+        "en": "The Pâtisserie",
+        "ja": "ヴァレンティオンパティスリー",
+        "de": "Die Pâtisserie",
+        "fr": "La Pâtisserie de la Valention"
+      },
+      "contentType": "Special",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 45,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d09cutters_cry",
+      "territoryId": 1303,
+      "contentFinderConditionId": 12,
+      "name": "D09CuttersCry",
+      "localizedNames": {
+        "zh": "流沙迷宫樵鸣洞",
+        "en": "Cutter's Cry",
+        "ja": "流砂迷宮 カッターズクライ",
+        "de": "Sägerschrei",
+        "fr": "Le Gouffre hurlant"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -27.2,
+        "centerZ": 201.49,
+        "halfWidthOrRadius": 23.29,
+        "halfLength": 23.56,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "ex_mh",
+      "territoryId": 1306,
+      "contentFinderConditionId": 1044,
+      "name": "The Windward Wilds (Extreme)",
+      "localizedNames": {
+        "zh": "护锁刃龙上位狩猎战",
+        "en": "the Windward Wilds (Extreme)",
+        "ja": "æ¥µè­·ç«\u009Cã\u0082¢ã\u0083«ã\u0082·ã\u0083¥ã\u0083\u0099ã\u0083«ã\u0083\u0089ç\u008B©ç\u008C\u009Fæ\u0088¦",
+        "de": "Jagd auf WÃ¤chter-Arkveld (schwer)",
+        "fr": "Chasse Ã\u00A0 l'Arkveld Gardien (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "ex74",
+      "territoryId": 1308,
+      "contentFinderConditionId": 1077,
+      "name": "Hell on Rails (Extreme)",
+      "localizedNames": {
+        "zh": "格莱杨拉波尔歼殛战",
+        "en": "Hell on Rails (Extreme)",
+        "ja": "æ¥µã\u0082°ã\u0083©ã\u0082·ã\u0083£ã\u0083©ã\u0083\u009Cã\u0083©ã\u0082¹è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Gok Tajaal - Doomtrain",
+        "fr": "Le Convoi malÃ©fique (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 10.5,
+        "halfLength": 15,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "q1",
+      "territoryId": 1311,
+      "contentFinderConditionId": 1063,
+      "name": "The Final Verse (Quantum)",
+      "localizedNames": {
+        "zh": "卓异的悲寂深想战",
+        "en": "the Final Verse (Quantum)",
+        "ja": "è©©æ\u0083³ã\u0082¨ã\u0083\u009Fã\u0083\u008Dã\u0083³ã\u0083\u0088ã\u0082°ã\u0083ªã\u0083¼ã\u0083\u0095è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Eminente Trauer (variabel)",
+        "fr": "Le Verset final (quantique)"
+      },
+      "contentType": "Trial",
+      "partySize": 4,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -600,
+        "centerZ": -300,
+        "halfWidthOrRadius": 20,
+        "halfLength": 15,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d12mistwake",
+      "territoryId": 1314,
+      "contentFinderConditionId": 1064,
+      "name": "D12Mistwake",
+      "localizedNames": {
+        "zh": "遗忘行路雾之迹",
+        "en": "Mistwake",
+        "ja": "遺忘行路 ミストウェイク",
+        "de": "Die Nebeltrift",
+        "fr": "Le Sillage brumeux"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 84,
+        "centerZ": 370,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "v1merchantstale",
+      "territoryId": 1315,
+      "contentFinderConditionId": 1066,
+      "name": "V1MerchantsTale",
+      "localizedNames": {
+        "zh": "多变迷宫 商客奇谭",
+        "en": "*The Merchant's Tale*",
+        "ja": "ヴァリアントダンジョン 商客物語",
+        "de": "Des Händlers Liebesmüh",
+        "fr": "Contes du Camelot - Donjon à embranchements"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 3,
+        "centerX": 150.655,
+        "centerZ": -635.8,
+        "halfWidthOrRadius": 30.345,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "c01amt",
+      "territoryId": 1317,
+      "contentFinderConditionId": 1079,
+      "name": "Another Merchant's Tale",
+      "localizedNames": {
+        "zh": "异闻商客奇谭",
+        "en": "Another Merchant's Tale",
+        "ja": "ã\u0082¢ã\u0083\u008Aã\u0082¶ã\u0083¼ã\u0083\u0080ã\u0083³ã\u0082¸ã\u0083§ã\u0083³ ç\u0095°è\u0081\u009Eå\u0095\u0086å®¢ç\u0089©èª\u009E",
+        "de": "Des HÃ¤ndlers kuriose LiebesmÃ¼h",
+        "fr": "Contes du Camelot annexes - Donjon alternatif"
+      },
+      "contentType": "DeepDungeon",
+      "partySize": 4,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 375,
+        "centerZ": 530,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m9s",
+      "territoryId": 1321,
+      "contentFinderConditionId": 1069,
+      "name": "AAC Heavyweight M1 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 重量级1",
+        "en": "AAC Heavyweight M1 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A1",
+        "de": "Arkadion - Superschwergewicht R1 (episch)",
+        "fr": "Poids lourds CCA - match 1 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m10s",
+      "territoryId": 1323,
+      "contentFinderConditionId": 1071,
+      "name": "AAC Heavyweight M2 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 重量级2",
+        "en": "AAC Heavyweight M2 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A2",
+        "de": "Arkadion - Superschwergewicht R2 (episch)",
+        "fr": "Poids lourds CCA - match 2 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m11s",
+      "territoryId": 1325,
+      "contentFinderConditionId": 1073,
+      "name": "AAC Heavyweight M3 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 重量级3",
+        "en": "AAC Heavyweight M3 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A3",
+        "de": "Arkadion - Superschwergewicht R3 (episch)",
+        "fr": "Poids lourds CCA - match 3 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "m12s",
+      "territoryId": 1327,
+      "contentFinderConditionId": 1075,
+      "name": "AAC Heavyweight M4 (Savage)",
+      "localizedNames": {
+        "zh": "阿卡狄亚零式登天斗技场 重量级4",
+        "en": "AAC Heavyweight M4 (Savage)",
+        "ja": "è\u0087³å¤©ã\u0081®åº§ã\u0082¢ã\u0083«ã\u0082«ã\u0083\u0087ã\u0082£ã\u0082¢é\u009B¶å¼\u008Fï¼\u009Aã\u0083\u0098ã\u0083\u0093ã\u0083¼ç´\u009A4",
+        "de": "Arkadion - Superschwergewicht R4 (episch)",
+        "fr": "Poids lourds CCA - match 4 (sadique)"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 15,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d11dzemael_darkhold",
+      "territoryId": 1330,
+      "contentFinderConditionId": 13,
+      "name": "D11DzemaelDarkhold",
+      "localizedNames": {
+        "zh": "山中战线泽梅尔要塞",
+        "en": "Dzemael Darkhold",
+        "ja": "掃討作戦 ゼーメル要塞",
+        "de": "Die Feste Dzemael",
+        "fr": "La Forteresse de Dzemael"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 48,
+        "centerZ": 78,
+        "halfWidthOrRadius": 19.5,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d12aurum_vale",
+      "territoryId": 1331,
+      "contentFinderConditionId": 5,
+      "name": "D12AurumVale",
+      "localizedNames": {
+        "zh": "毒雾洞窟黄金谷",
+        "en": "The Aurum Vale",
+        "ja": "霧中行軍 オーラムヴェイル",
+        "de": "Goldklamm",
+        "fr": "Le Val d'Aurum"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 36.69,
+        "centerZ": 6,
+        "halfWidthOrRadius": 22.52,
+        "halfLength": 32.39,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d13the_clyteum",
+      "territoryId": 1345,
+      "contentFinderConditionId": 1011,
+      "name": "D13TheClyteum",
+      "localizedNames": {
+        "zh": "军工要地克吕提俄斯魔导工厂",
+        "en": "The Clyteum",
+        "ja": "妖異侵攻 クルティウス魔導工廠",
+        "de": "Das Klyteum",
+        "fr": "Le Clyteum"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": -615,
+        "centerZ": 575,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "criticalengagement_1346",
+      "territoryId": 1346,
+      "contentFinderConditionId": 1093,
+      "name": "CriticalEngagement",
+      "localizedNames": {
+        "zh": "蜃景幻界新月岛 北征之章",
+        "en": "The Occult Crescent: North Horn",
+        "ja": "蜃気楼の島 クレセントアイル：北征編",
+        "de": "Das nördliche Kreszentia",
+        "fr": "Île de Lunule septentrionale"
+      },
+      "contentType": "Special",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 238,
+        "centerZ": 352,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "ex75",
+      "territoryId": 1362,
+      "contentFinderConditionId": 1116,
+      "name": "The Unmaking (Extreme)",
+      "localizedNames": {
+        "zh": "恩欧歼殛战",
+        "en": "the Unmaking (Extreme)",
+        "ja": "æ¥µã\u0082¨ã\u0083\u008Cã\u0082ªã\u0083¼è¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "Gok Tajaal - Enuo",
+        "fr": "L'AnticrÃ©ation (extrÃªme)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "d_r2d1_1366",
+      "territoryId": 1366,
+      "contentFinderConditionId": 36,
+      "name": "Dungeon 1366 (CFC 36)",
+      "localizedNames": {
+        "zh": "冰雪废堡暮卫塔",
+        "en": "The Dusk Vigil",
+        "ja": "廃砦捜索 ダスクヴィジル",
+        "de": "Abendrot-Wacht",
+        "fr": "Le Vigile du Crépuscule"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false
+    },
+    {
+      "dutyKey": "d02shisui_of_the_violet_tides",
+      "territoryId": 1367,
+      "contentFinderConditionId": 235,
+      "name": "D02ShisuiOfTheVioletTides",
+      "localizedNames": {
+        "zh": "海底宫殿紫水宫",
+        "en": "Shisui of the Violet Tides",
+        "ja": "海底宮殿 紫水宮",
+        "de": "Shisui",
+        "fr": "Le Palais aux Marées violettes"
+      },
+      "contentType": "Dungeon",
+      "partySize": 4,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 1,
+        "centerX": 0,
+        "centerZ": 69.221,
+        "halfWidthOrRadius": 18.016,
+        "halfLength": 0,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
+      "dutyKey": "un5",
+      "territoryId": 1372,
+      "contentFinderConditionId": 1118,
+      "name": "Shinryu's Domain (Unreal)",
+      "localizedNames": {
+        "zh": "神龙幻巧战",
+        "en": "Shinryu's Domain (Unreal)",
+        "ja": "å¹»ç¥\u009Eé¾\u008Dè¨\u008Eæ»\u0085æ\u0088¦",
+        "de": "TraumprÃ¼fung - Heldenlied von Shinryu",
+        "fr": "Le domaine de Shinryu (irrÃ©el)"
+      },
+      "contentType": "Trial",
+      "partySize": 8,
+      "isHighEnd": true,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 0,
+        "centerZ": 0,
+        "halfWidthOrRadius": 30,
+        "halfLength": 30,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    }
+  ]
+}

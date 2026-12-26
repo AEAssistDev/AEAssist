@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Jobs.Monk;
 using static AEAssist4.Jobs.Monk.MonkActions;
 using static AEAssist4.Jobs.Monk.MonkJobFacts;
@@ -102,11 +103,11 @@ internal static class MonkGcdRules
         var target = MonkPolicy.AttackTarget(frame);
 
         if (prePullMs is > 0 and <= PullLeadMs
-            && SettingQuery.ReadBoolOrDefault(context, MonkSettings.CountdownPull, false)
-            && target is ({ IsBoss: true } or { IsDummy: true }))
+            && target is { } pullTarget
+            && TargetQuery.IsBossOrHighEndTarget(frame, in pullTarget))
         {
-            var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target.Value);
-            var hostile = ActionTarget.ForObjectId(target.Value.ObjectId);
+            var distance = FrameQuery.HitboxDistanceYalms(frame.Player, pullTarget);
+            var hostile = ActionTarget.ForObjectId(pullTarget.ObjectId);
             var opener = level >= DragonKickLevel && gauge.OpoOpoFury == 0 ? DragonKick : Bootshine;
             if (MonkPolicy.ReadyOnTarget(frame, opener, target, distance is <= MeleeRange))
                 return IntentBuild.Gcd(opener.Key, hostile, prePull: true);
@@ -116,6 +117,7 @@ internal static class MonkGcdRules
                 && (!holdThunderclapMoving || frame.Player.IsMoving != true)
                 && frame.WorldHints.IsDashSafe != false
                 && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+                && !PendingEffectQuery.WasActionRecentlyRejected(frame, Thunderclap.Key, 500)
                 && distance is > MeleeRange and <= ThunderclapRange
                 && MonkPolicy.ReadyOnTarget(frame, Thunderclap, target, distance is <= ThunderclapRange))
             {
@@ -126,16 +128,14 @@ internal static class MonkGcdRules
             return ResolverResult.NoDecision;
         }
 
-        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoMeditation, true)
-            && level >= SteelPeakLevel
+        if (level >= SteelPeakLevel
             && gauge.Chakra < ChakraCap
             && MonkPolicy.Ready(frame, SteeledMeditation))
         {
             return IntentBuild.Gcd(SteeledMeditation.Key, ActionTarget.Self, prePull: true);
         }
 
-        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoFormShift, true)
-            && level >= FormShiftLevel
+        if (level >= FormShiftLevel
             && MonkPolicy.ReadPerfectBalanceStacks(frame) == 0
             && (level < MasterfulBlitzLevel
                 || (MonkPolicy.CountBeastChakras(in gauge) < BeastChakraCount && gauge.BlitzRemainingMs <= 0))
@@ -161,16 +161,14 @@ internal static class MonkGcdRules
         if (frame.Encounter.DutyState == DutyState.Complete || frame.Encounter.IsBetweenAreas == true)
             return ResolverResult.NoDecision;
 
-        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoMeditation, true)
-            && level >= SteelPeakLevel
+        if (level >= SteelPeakLevel
             && gauge.Chakra < ChakraCap
             && MonkPolicy.Ready(frame, SteeledMeditation))
         {
             return IntentBuild.Gcd(SteeledMeditation.Key, ActionTarget.Self);
         }
 
-        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoFormShift, true)
-            && level >= FormShiftLevel
+        if (level >= FormShiftLevel
             && MonkPolicy.ReadPerfectBalanceStacks(frame) == 0
             && (level < MasterfulBlitzLevel
                 || (MonkPolicy.CountBeastChakras(in gauge) < BeastChakraCount && gauge.BlitzRemainingMs <= 0))
@@ -263,7 +261,7 @@ internal static class MonkGcdRules
             }
 
             if (ctx.WindsReplyLeft > 0
-                && ctx.Gauge.Chakra != 4
+                && (ctx.Hits >= 2 || ctx.Gauge.Chakra != 4)
                 && MonkPolicy.ReadyOnTarget(ctx.Frame, WindsReply, ctx.Target, ctx.Distance is <= EnlightenmentLineLength, ctx.Forecast))
             {
                 return ResolverResult.NoDecision;
@@ -384,6 +382,7 @@ internal static class MonkGcdRules
         var frame = ctx.Frame;
         var target = ctx.Target;
         var forecast = ctx.Forecast;
+        var hasSelfBlitzTarget = ctx.Hits > 0 || ctx.MeleeReachable;
         var blitzState = FrameQuery.Action(frame, MasterfulBlitz.Key);
         var resolvedOk = ActionReadyQuery.TryReadyResolved(blitzState, MasterfulBlitz, frame.AoeDisabled, out var resolvedBlitzId)
             || (forecast && ActionReadyQuery.TryReadyByResolved(blitzState, MasterfulBlitz,
@@ -393,7 +392,7 @@ internal static class MonkGcdRules
             && resolvedBlitzId != MasterfulBlitzId)
         {
             var selfBlitz = resolvedBlitzId is ElixirFieldId or ElixirBurstId or FlintStrikeId or RisingPhoenixId;
-            if (selfBlitz ? ctx.Hits > 0 : MonkPolicy.CanReach(frame, MasterfulBlitz, target, ctx.WithinMeleeRange))
+            if (selfBlitz ? hasSelfBlitzTarget : MonkPolicy.CanReach(frame, MasterfulBlitz, target, ctx.WithinMeleeRange))
             {
                 action = MasterfulBlitz;
                 actionTarget = selfBlitz ? ActionTarget.Self : ActionTarget.ForObjectId(target!.Value.ObjectId);
@@ -428,14 +427,14 @@ internal static class MonkGcdRules
         if (MonkPolicy.IsAllSameBeastChakra(in gauge))
         {
             var elixir = ctx.Level >= BeastChakraMasteryLevel ? ElixirBurst : ElixirField;
-            if (ctx.Hits > 0 && MonkPolicy.Ready(frame, elixir, forecast))
+            if (hasSelfBlitzTarget && MonkPolicy.Ready(frame, elixir, forecast))
             {
                 action = elixir;
                 actionTarget = ActionTarget.Self;
                 return true;
             }
 
-            if (ctx.Level < BeastChakraMasteryLevel && ctx.Hits > 0 && MonkPolicy.Ready(frame, ElixirField, forecast))
+            if (ctx.Level < BeastChakraMasteryLevel && hasSelfBlitzTarget && MonkPolicy.Ready(frame, ElixirField, forecast))
             {
                 action = ElixirField;
                 actionTarget = ActionTarget.Self;
@@ -446,14 +445,14 @@ internal static class MonkGcdRules
         if (MonkPolicy.IsAllDistinctBeastChakra(in gauge))
         {
             var phoenix = ctx.Level >= RisingPhoenixLevel ? RisingPhoenix : FlintStrike;
-            if (ctx.Hits > 0 && MonkPolicy.Ready(frame, phoenix, forecast))
+            if (hasSelfBlitzTarget && MonkPolicy.Ready(frame, phoenix, forecast))
             {
                 action = phoenix;
                 actionTarget = ActionTarget.Self;
                 return true;
             }
 
-            if (ctx.Level < RisingPhoenixLevel && ctx.Hits > 0 && MonkPolicy.Ready(frame, FlintStrike, forecast))
+            if (ctx.Level < RisingPhoenixLevel && hasSelfBlitzTarget && MonkPolicy.Ready(frame, FlintStrike, forecast))
             {
                 action = FlintStrike;
                 actionTarget = ActionTarget.Self;
@@ -486,8 +485,8 @@ internal static class MonkGcdRules
             ctx.UseAoeFinishers,
             ctx.Hits,
             ctx.Forecast);
-        // 已有太阳或双命轮待开时直接同形；开场有团辅/高难时间轴且双命轮皆无时先双太阴（0m 双真空波，1m 凤凰舞，2m 起梦幻斗舞对齐团辅）。
-        var wantDistinct = ctx.IsLunarNadiOpen && !ctx.IsSolarNadiOpen && !ctx.PreferDoubleLunarOpener;
+        // 已有太阳或双命轮待开时直接同形；起手命轮组合由设置决定（自动沿用团辅/高难时间轴的双太阴策略）。
+        var wantDistinct = ctx.WantDistinctBeastChakra;
 
         if (!wantDistinct)
         {
@@ -515,10 +514,109 @@ internal static class MonkGcdRules
             }
         }
 
-        // 需要太阳命轮（或同形已走歪为不同形）：补全尚未拥有的身形
+        // 需要太阳命轮（或同形已走歪为不同形）：按红莲极意状态对缺失身形排序——
+        // 红莲前（预开震脚）先打无功力低威铺垫技，把高威功力技留进红莲；红莲内优先前置高威功力技。
         var hasOpo = MonkPolicy.HasBeastChakra(in gauge, MonkBeastChakra.OpoOpo);
         var hasRaptor = MonkPolicy.HasBeastChakra(in gauge, MonkBeastChakra.Raptor);
         var hasCoeurl = MonkPolicy.HasBeastChakra(in gauge, MonkBeastChakra.Coeurl);
+
+        // 太阳震脚下若猛豹对应身位当前被机制封锁且仍有无身位魔猿/盗龙待补，先补无身位身形，为机制留出 1–2 个 GCD 走位免真北。
+        var expectedCoeurlSide = ctx.Level >= DemolishLevel && gauge.CoeurlFury == 0
+            ? JobActionPositional.Rear
+            : JobActionPositional.Flank;
+        var deferCoeurlForSafety = !ctx.UseAoeCombo
+            && !hasCoeurl
+            && (!hasOpo || !hasRaptor)
+            && ctx.Target is { } pbTarget
+            && ctx.Frame.WorldHints.MeleePositional is { IsAvailable: true } pbFeedback
+            && (pbFeedback.TargetObjectId == 0 || pbFeedback.TargetObjectId == pbTarget.ObjectId)
+            && !pbFeedback.IsWallOrGeometricallyOmni
+            && ((pbFeedback.SafeSectorsNowMask != PositionalSectorMask.None && !pbFeedback.IsSideSafeNow(expectedCoeurlSide))
+                || (pbFeedback.SafeSectorsNowMask == PositionalSectorMask.None
+                    && pbFeedback.SafeSectorsAtHorizonMask != PositionalSectorMask.None
+                    && !pbFeedback.IsSideSafeAtHorizon(expectedCoeurlSide)));
+
+        if (!ctx.UseAoeCombo)
+        {
+            var rofActive = MonkPolicy.HasStatus(ctx.Frame, RiddleOfFireStatus);
+            if (!rofActive)
+            {
+                if (!hasOpo && gauge.OpoOpoFury == 0
+                    && PickOpoOpoSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } preOpoGen)
+                {
+                    return preOpoGen;
+                }
+
+                if (!hasRaptor && gauge.RaptorFury == 0
+                    && PickRaptorSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } preRapGen)
+                {
+                    return preRapGen;
+                }
+
+                if (!hasCoeurl && !deferCoeurlForSafety && gauge.CoeurlFury == 0
+                    && PickCoeurlSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } preCoeGen)
+                {
+                    return preCoeGen;
+                }
+
+                // 缺失身形均持有功力时，由低到高消耗（猛豹 520 → 盗龙 540 → 魔猿 640.55），将最高威魔猿留进红莲。
+                if (!hasCoeurl && !deferCoeurlForSafety
+                    && PickCoeurlSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } preCoeSpend)
+                {
+                    return preCoeSpend;
+                }
+
+                if (!hasRaptor
+                    && PickRaptorSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } preRapSpend)
+                {
+                    return preRapSpend;
+                }
+
+                if (!hasOpo
+                    && PickOpoOpoSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } preOpoSpend)
+                {
+                    return preOpoSpend;
+                }
+            }
+            else
+            {
+                if (!hasOpo && gauge.OpoOpoFury > 0
+                    && PickOpoOpoSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } burstOpo)
+                {
+                    return burstOpo;
+                }
+
+                if (!hasRaptor && gauge.RaptorFury > 0
+                    && PickRaptorSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } burstRap)
+                {
+                    return burstRap;
+                }
+
+                if (!hasCoeurl && !deferCoeurlForSafety && gauge.CoeurlFury > 0
+                    && PickCoeurlSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } burstCoe)
+                {
+                    return burstCoe;
+                }
+
+                if (!hasRaptor
+                    && PickRaptorSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } burstRapGen)
+                {
+                    return burstRapGen;
+                }
+
+                if (!hasCoeurl && !deferCoeurlForSafety
+                    && PickCoeurlSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } burstCoeGen)
+                {
+                    return burstCoeGen;
+                }
+
+                if (!hasOpo
+                    && PickOpoOpoSingle(ctx.Frame, ctx.Level, in gauge, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast) is { } burstOpoGen)
+                {
+                    return burstOpoGen;
+                }
+            }
+        }
 
         if (!hasOpo)
         {
@@ -684,6 +782,18 @@ internal static class MonkGcdRules
     {
         if (level >= DemolishLevel && gauge.CoeurlFury == 0 && MonkPolicy.ReadyOnTarget(frame, Demolish, target, withinMeleeRange, forecast))
             return Demolish;
+
+        // 持有 1 层猛豹功力时，若机制反馈明确指示侧面被锁且允许重排至安全背面，改打破碎拳避免损失 60 威力或耗费真北。
+        if (level >= DemolishLevel
+            && gauge.CoeurlFury == 1
+            && target is { } enemy
+            && frame.WorldHints.MeleePositional is { IsAvailable: true, CanReorderSafely: true, RecommendedSide: JobActionPositional.Rear } feedback
+            && (feedback.TargetObjectId == 0 || feedback.TargetObjectId == enemy.ObjectId)
+            && MonkPolicy.ReadyOnTarget(frame, Demolish, target, withinMeleeRange, forecast))
+        {
+            return Demolish;
+        }
+
         return MonkPolicy.ReadyOnTarget(frame, SnapPunch, target, withinMeleeRange, forecast) ? SnapPunch : null;
     }
 }

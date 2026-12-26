@@ -7,18 +7,38 @@ internal static unsafe class NativeCaptureMemory
 {
     private const uint Committed = 0x1000;
     private const uint Guarded = 0x100;
-    private static readonly nint Process = GetCurrentProcess();
+    private static readonly nint Process = OperatingSystem.IsWindows() ? GetCurrentProcess() : nint.Zero;
 
-    public static bool IsExecutable(nint address) => address != 0
+    public static bool IsExecutable(nint address) =>
+        OperatingSystem.IsWindows()
+        && address != 0
         && VirtualQuery(address, out var region, (nuint)sizeof(MemoryRegion)) != 0
         && region.State == Committed && (region.Protect & Guarded) == 0
         && (region.Protect & 0xFF) is 0x20 or 0x40 or 0x80;
 
     public static bool TryCopy<T>(T* source, Span<T> destination) where T : unmanaged
     {
-        var size = (nuint)(destination.Length * sizeof(T));
+        if (source == null || destination.IsEmpty)
+            return false;
+        if (!OperatingSystem.IsWindows())
+        {
+            // 非 Windows 仅用于无头测试读取托管/栈地址，跳过空页指针。
+            if ((nuint)source < 0x10000)
+                return false;
+            new ReadOnlySpan<T>(source, destination.Length).CopyTo(destination);
+            return true;
+        }
+        nuint size;
+        try
+        {
+            size = checked((nuint)destination.Length * (nuint)sizeof(T));
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
         fixed (T* buffer = destination)
-            return source != null && ReadProcessMemory(Process, source, buffer, size, out var read) && read == size;
+            return ReadProcessMemory(Process, source, buffer, size, out var read) && read == size;
     }
 
     // Windows x64 的 MEMORY_BASIC_INFORMATION；连续布局由系统填充。

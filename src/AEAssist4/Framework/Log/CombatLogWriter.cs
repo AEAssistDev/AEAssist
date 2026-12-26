@@ -48,9 +48,11 @@ public sealed class CombatLogWriter : IDisposable
 
     private readonly FileStream _stream;
     private readonly IClock? _clock;
+    private readonly Action? _startupMaintenance;
     private readonly Channel<CombatLogWriteItem> _channel;
-    private readonly CancellationTokenSource _abortCts = new();
+    private readonly CancellationTokenSource _abortCts;
     private readonly ArrayBufferWriter<byte> _buffer = new(4096);
+    private readonly Utf8JsonWriter _writer;
     private readonly Task _consumerTask;
 
     private CombatLogWriteItem? _fallbackEndItem;
@@ -61,6 +63,11 @@ public sealed class CombatLogWriter : IDisposable
     private int _disposed;
 
     public CombatLogWriter(string filePath, IClock? clock = null)
+        : this(filePath, clock, startupMaintenance: null)
+    {
+    }
+
+    internal CombatLogWriter(string filePath, IClock? clock, Action? startupMaintenance)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
@@ -69,24 +76,37 @@ public sealed class CombatLogWriter : IDisposable
             Directory.CreateDirectory(dir);
 
         _clock = clock;
+        _startupMaintenance = startupMaintenance;
         // 开放 FileShare.ReadWrite | FileShare.Delete，允许打包脚本与实时分析器在战斗进行中读取日志。
         _stream = new FileStream(
             filePath,
-            FileMode.Create,
+            FileMode.CreateNew,
             FileAccess.Write,
             FileShare.ReadWrite | FileShare.Delete,
             bufferSize: 64 * 1024,
             useAsync: false);
 
-        _channel = Channel.CreateBounded<CombatLogWriteItem>(new BoundedChannelOptions(ChannelCapacity)
+        try
         {
-            SingleReader = true,
-            SingleWriter = false,
-            // 满时 TryWrite 必须返回 false；只有显式刷盘请求通过 WriteAsync 等候空位。
-            FullMode = BoundedChannelFullMode.Wait,
-        });
+            _abortCts = new CancellationTokenSource();
+            _channel = Channel.CreateBounded<CombatLogWriteItem>(new BoundedChannelOptions(ChannelCapacity)
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                // 满时 TryWrite 必须返回 false；只有显式刷盘请求通过 WriteAsync 等候空位。
+                FullMode = BoundedChannelFullMode.Wait,
+            });
 
-        _consumerTask = Task.Run(ConsumeLoopAsync);
+            _writer = new Utf8JsonWriter(_buffer, JsonOptions);
+            _consumerTask = Task.Run(ConsumeLoopAsync);
+        }
+        catch
+        {
+            _writer?.Dispose();
+            _abortCts?.Dispose();
+            _stream.Dispose();
+            throw;
+        }
     }
 
     public long DroppedCount => Interlocked.Read(ref _droppedCount);
@@ -264,8 +284,8 @@ public sealed class CombatLogWriter : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
+        // _abortCts 由 ConsumeLoopAsync 的 finally 块负责释放，避免超时未退出时并发触发 ObjectDisposedException。
         CloseAndFlush(TimeSpan.FromSeconds(2));
-        _abortCts.Dispose();
     }
 
     private bool EnqueueItem(CombatLogWriteItem item)
@@ -285,6 +305,18 @@ public sealed class CombatLogWriter : IDisposable
         TaskCompletionSource? activeFlush = null;
         try
         {
+            if (_startupMaintenance is not null)
+            {
+                try
+                {
+                    _startupMaintenance();
+                }
+                catch (Exception ex)
+                {
+                    CoreLogger.Warning($"CombatLogWriter startup maintenance failed: {ex.Message}");
+                }
+            }
+
             var lastFlushMs = _clock?.ElapsedMs ?? 0;
             while (await _channel.Reader.WaitToReadAsync(_abortCts.Token).ConfigureAwait(false))
             {
@@ -355,6 +387,8 @@ public sealed class CombatLogWriter : IDisposable
             }
 
             _stream.Dispose();
+            _writer.Dispose();
+            _abortCts.Dispose();
         }
     }
 
@@ -387,9 +421,24 @@ public sealed class CombatLogWriter : IDisposable
 
     private void WriteItemLine(CombatLogWriteItem item)
     {
-        if (item.Seq > _lastSeq + 1 || item.Kind == WriteItemKind.End)
+        var pendingDrops = DroppedCount - _reportedDropped;
+        if (item.Kind == WriteItemKind.End)
+        {
+            if (pendingDrops > 0)
+                FlushPendingDroppedIfAny(item);
+            _lastSeq = Math.Max(_lastSeq + 1, item.Seq);
+        }
+        else if (pendingDrops > 0 && item.Seq > _lastSeq + 1)
+        {
             FlushPendingDroppedIfAny(item);
-        _lastSeq = Math.Max(_lastSeq + 1, item.Seq);
+            _lastSeq = Math.Max(_lastSeq + 1, item.Seq);
+        }
+        else
+        {
+            // 无实际丢写时按消费者单调递增，避免多线程并发入队乱序造成虚假序号跳变。
+            _lastSeq++;
+        }
+
         WriteEnvelope(
             _lastSeq,
             item.T,
@@ -420,39 +469,38 @@ public sealed class CombatLogWriter : IDisposable
         IReadOnlyList<CombatLogField>? fields)
     {
         _buffer.Clear();
-        using (var writer = new Utf8JsonWriter(_buffer, JsonOptions))
+        _writer.Reset(_buffer);
+        _writer.WriteStartObject();
+        _writer.WriteNumber("seq", seq);
+        _writer.WriteNumber("t", t);
+        _writer.WriteNumber("m", m);
+        if (f != 0)
+            _writer.WriteNumber("f", f);
+
+        _writer.WriteString("lvl", level.ToJsonValue());
+        _writer.WriteString("cat", category.ToJsonValue());
+        _writer.WriteString("ev", ev);
+
+        if (!string.IsNullOrEmpty(phase))
         {
-            writer.WriteStartObject();
-            writer.WriteNumber("seq", seq);
-            writer.WriteNumber("t", t);
-            writer.WriteNumber("m", m);
-            if (f != 0)
-                writer.WriteNumber("f", f);
-
-            writer.WriteString("lvl", level.ToJsonValue());
-            writer.WriteString("cat", category.ToJsonValue());
-            writer.WriteString("ev", ev);
-
-            if (!string.IsNullOrEmpty(phase))
-            {
-                writer.WriteString("phase", phase);
-                writer.WriteNumber("pt", pt);
-            }
-
-            if (!string.IsNullOrEmpty(src))
-                writer.WriteString("src", src);
-
-            if (!string.IsNullOrEmpty(msg))
-                writer.WriteString("msg", msg);
-
-            if (fields is { Count: > 0 })
-            {
-                writer.WritePropertyName("d");
-                WriteFieldsObject(writer, fields);
-            }
-
-            writer.WriteEndObject();
+            _writer.WriteString("phase", phase);
+            _writer.WriteNumber("pt", pt);
         }
+
+        if (!string.IsNullOrEmpty(src))
+            _writer.WriteString("src", LogSanitizer.Sanitize(src));
+
+        if (!string.IsNullOrEmpty(msg))
+            _writer.WriteString("msg", LogSanitizer.Sanitize(msg));
+
+        if (fields is { Count: > 0 })
+        {
+            _writer.WritePropertyName("d");
+            WriteFieldsObject(_writer, fields);
+        }
+
+        _writer.WriteEndObject();
+        _writer.Flush();
 
         var newlineSpan = _buffer.GetSpan(1);
         newlineSpan[0] = (byte)'\n';
@@ -485,7 +533,7 @@ public sealed class CombatLogWriter : IDisposable
                 if (field.StringValue is null)
                     writer.WriteNullValue();
                 else
-                    writer.WriteStringValue(field.StringValue);
+                    writer.WriteStringValue(LogSanitizer.Sanitize(field.StringValue));
                 break;
 
             case CombatLogFieldKind.Int64:

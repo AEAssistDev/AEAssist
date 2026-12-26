@@ -66,7 +66,9 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             .Command("util.anti_kb", GunbreakerCommands.UtilAntiKb, GunbreakerCommands.SpecUtilAntiKb)
             .Command("util.interrupt", GunbreakerCommands.UtilInterrupt, GunbreakerCommands.SpecUtilInterrupt)
             .Mitigation(GunbreakerDefense.Mitigation)
-            .TankBusterMitigation(GunbreakerDefense.TankBusterMitigation, includePartyTargets: true)
+            .TankBusterMitigation(
+                (frame, context, request) => GunbreakerDefense.TankBusterMitigation(frame, context, request, _timeline),
+                includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
@@ -77,9 +79,9 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             })
             .OnUpdate((frame, lifecycle) =>
             {
-                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 policy.Observe(frame, _timeline);
+                policy.PublishMobilityLease(frame, lifecycle, _timeline);
                 monitor.Observe(frame, GunbreakerDebugPanel.Sampler);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;

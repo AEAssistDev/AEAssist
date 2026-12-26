@@ -10,7 +10,7 @@
   },
   "territoryId": 887,
   "encounterId": "tea",
-  "encounterHash": "eab70b2d1f3806b8",
+  "encounterHash": "ed193c0450f54699",
   "scripts": [
     "scripts/tea/P01_P1.cs",
     "scripts/tea/P02_P2.cs",
@@ -214,12 +214,6 @@
       "id": "uncovered-p4_19025_1",
       "kind": "uncovered-high-severity",
       "detail": "No available mitigation for High Raidwide '净化射线' (p4@131178ms).",
-      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
-    },
-    {
-      "id": "uncovered-p5_18550_1",
-      "kind": "uncovered-high-severity",
-      "detail": "No available mitigation for High Raidwide '正义风暴' (p5@9283ms).",
       "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
     },
     {

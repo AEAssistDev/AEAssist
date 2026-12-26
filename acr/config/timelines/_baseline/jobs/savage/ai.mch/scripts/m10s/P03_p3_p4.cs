@@ -11,7 +11,7 @@ public sealed class P03_p3_p4Script : ITimelineJobScript
     {
         plan.Phases("p3", "p4");
 
-        plan.DeclareFlag("delayPrison", true);
+        plan.DeclareOption("delayPrison", "水牢延后爆发", "on", "on", "off");
         plan.DeclareFlag("burstObserved", false);
         plan.DeclareFlag("prisonHoldArmed", false);
         plan.DeclareInt("prisonHoldStartMs", 0);
@@ -20,19 +20,21 @@ public sealed class P03_p3_p4Script : ITimelineJobScript
         plan.AllowBurstWindow("p4", 22_397, 37_397);
         plan.AllowBurstWindow("p4", 142_397, 157_397);
 
-        plan.OnMechanic("p3_48639_8", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
-            .Note("P3 攻击击退 — 击退机制判定，提前 2.5s 亲疏自行防击退", "P3 Attack (Physical Knockback / Medium) - Arm's Length (knockback immunity) [2 hits]")
+        plan.OnMechanic("p3", "p3_46540_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 1500)
+            .Note("P3 惊涛骇浪（全团击退）· 亲疏自行防击退", "P3 Sick Swell (Magical Knockback / Medium) - Arm's Length (knockback immunity)")
             .UseCommand("util.anti_kb")
             .Confirm("arms-length", timeoutMs: 4000, phaseBound: true);
 
         plan.OnMechanic("p3_46538_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 火浪回切 — 全团魔法高伤，提前 3s 策动减伤", "P3 Cutback Blaze (Magical Raidwide / High) - Tactician (party mitigation)")
             .UseCommand("mit.party.tactician")
+            .RetryUntilWindowEnd()
             .Confirm("tactician", timeoutMs: 4000, phaseBound: true);
 
         plan.OnMechanic("p3_44486_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 深海冲击 — 致命物理死刑，提前 3s 武装解除降伤", "P3 Deep Impact (Physical Tankbuster / Lethal) - Dismantle (party mitigation)")
             .UseCommand("mit.party.dismantle")
+            .RetryUntilWindowEnd()
             .Confirm("dismantle", timeoutMs: 4000, phaseBound: true);
 
         plan.OnMechanic("p3", 46570, occurrence: 1, TimelineAnchor.Start, leadMs: 7_000, windowMs: 15_000)
@@ -50,17 +52,23 @@ public sealed class P03_p3_p4Script : ITimelineJobScript
         plan.OnMechanic("p4_46510_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P4 极限火蛇夺浪 — 致命双蛇全团高伤，提前 3s 策动减伤", "P4 Xtreme Firesnaking (Magical Raidwide / Lethal) - Tactician (party mitigation)")
             .UseCommand("mit.party.tactician")
+            .RetryUntilWindowEnd()
             .Confirm("tactician", timeoutMs: 4000, phaseBound: true);
 
         plan.OnMechanic("p4_46586_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P4 立式水浪 — 终盘致命死刑，提前 3s 武装解除降伤", "P4 Vertical Plunge (Magical Tankbuster / Lethal) - Dismantle (party mitigation) [finale]")
             .UseCommand("mit.party.dismantle")
+            .RetryUntilWindowEnd()
             .Confirm("dismantle", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4", "p4_46540_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 1500)
+            .Note("P4 惊涛骇浪（全团击退）· 亲疏自行防击退", "P4 Sick Swell (Magical Knockback / Medium) - Arm's Length (knockback immunity)")
+            .UseCommand("util.anti_kb")
+            .Confirm("arms-length", timeoutMs: 4000, phaseBound: true);
     }
 
     private static bool WaitForJobBurstStatus(in CombatFrame frame, ITimelineJobContext ctx)
     {
-        if (!ctx.GetFlag("delayPrison"))
+        if (!ctx.GetOptionEquals("delayPrison", "on"))
             return true;
 
         if (frame.HasPlayerStatus(HyperchargedStatusId))
@@ -74,7 +82,7 @@ public sealed class P03_p3_p4Script : ITimelineJobScript
 
     private static bool HoldBurstWhenPrisonVisible(in CombatFrame frame, ITimelineJobContext ctx)
     {
-        if (!ctx.GetFlag("delayPrison"))
+        if (!ctx.GetOptionEquals("delayPrison", "on"))
             return true;
 
         if (ctx.GetFlag("burstObserved") && frame.HasTargetableEnemy(WaterPrisonDataId))

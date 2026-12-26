@@ -16,11 +16,11 @@ public static class MachinistActions
     /// <summary>空气锚。</summary>
     public static readonly ActionCatalogEntry Anchor = Gcd("air-anchor", MachinistJobFacts.HotShot, resolve: true);
     /// <summary>回转飞锯。</summary>
-    public static readonly ActionCatalogEntry ChainSaw = Gcd("chain-saw", MachinistJobFacts.ChainSaw, resolve: true) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry ChainSaw = Gcd("chain-saw", MachinistJobFacts.ChainSaw, resolve: true) with { DealsAreaDamage = true };
     /// <summary>掘地飞轮。</summary>
-    public static readonly ActionCatalogEntry Excavator = Gcd("excavator", MachinistJobFacts.Excavator) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Excavator = Gcd("excavator", MachinistJobFacts.Excavator) with { DealsAreaDamage = true };
     /// <summary>全金属爆发。</summary>
-    public static readonly ActionCatalogEntry FullMetal = Gcd("full-metal-field", MachinistJobFacts.FullMetalField) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry FullMetal = Gcd("full-metal-field", MachinistJobFacts.FullMetalField) with { DealsAreaDamage = true };
     /// <summary>烈焰弹。</summary>
     public static readonly ActionCatalogEntry HeatShot = Gcd("blazing-shot", MachinistJobFacts.HeatBlast, resolve: true);
     /// <summary>散射。</summary>
@@ -39,11 +39,13 @@ public static class MachinistActions
     public static readonly ActionCatalogEntry Hypercharge = Ogcd("hypercharge", MachinistJobFacts.Hypercharge, self: true);
     /// <summary>后式自走人偶。</summary>
     public static readonly ActionCatalogEntry Robot = Ogcd("automaton-queen", MachinistJobFacts.RookAutoturret, self: true, resolve: true);
+    /// <summary>超档指令，随等级从车式浮空炮升级为后式自走人偶。</summary>
+    public static readonly ActionCatalogEntry Overdrive = Ogcd("queen-overdrive", MachinistJobFacts.RookOverdrive, resolve: true);
     /// <summary>双炎弹。</summary>
     public static readonly ActionCatalogEntry Gauss = Ogcd("double-check", MachinistJobFacts.GaussRound, resolve: true)
-        with { AoeReplacementId = MachinistJobFacts.DoubleCheck };
+        with { AreaDamageReplacementId = MachinistJobFacts.DoubleCheck };
     /// <summary>将死。</summary>
-    public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true) with { DealsAreaDamage = true };
     /// <summary>策动。</summary>
     public static readonly ActionCatalogEntry Tactician = Ogcd("tactician", MachinistJobFacts.Tactician, self: true);
     /// <summary>武装解除。</summary>
@@ -58,7 +60,7 @@ public static class MachinistActions
     /// <summary>机工士 PvE 动作目录。</summary>
     public static readonly ActionCatalog Catalog = new([
         Split, Slug, Clean, Drill, Anchor, ChainSaw, Excavator, FullMetal, HeatShot, Spread, Crossbow, Bioblaster,
-        Reassemble, Wildfire, Barrel, Hypercharge, Robot, Gauss, Ricochet, Tactician, Dismantle, ArmsLength, HeadGraze, Potion]);
+        Reassemble, Wildfire, Barrel, Hypercharge, Robot, Overdrive, Gauss, Ricochet, Tactician, Dismantle, ArmsLength, HeadGraze, Potion]);
 
     /// <summary>接受同一动作的等级升级，排除姿态替换里的引爆、超档等其他动作。</summary>
     public static bool Accepts(ActionCatalogEntry entry, uint id)

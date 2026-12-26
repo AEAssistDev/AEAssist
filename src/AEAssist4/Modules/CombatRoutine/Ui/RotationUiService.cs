@@ -129,7 +129,8 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
 
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface? _pluginInterface;
-    private bool _capsuleDirty;
+    private bool _hostOverlayDirty;
+    private bool _hostOverlayPreviewDirty;
 
     public RotationUiService(Configuration? configuration = null, IDalamudPluginInterface? pluginInterface = null)
     {
@@ -139,26 +140,187 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
 
     public void FlushCapsuleSettings()
     {
-        if (!_capsuleDirty || _pluginInterface is null)
+        if (!_hostOverlayDirty || _pluginInterface is null)
             return;
-        _capsuleDirty = false;
+        _hostOverlayDirty = false;
+        _hostOverlayPreviewDirty = false;
         _configuration.Save(_pluginInterface);
     }
 
-    public void Dispose() => FlushCapsuleSettings();
+    public void FlushHostOverlaySettings()
+    {
+        if ((!_hostOverlayDirty && !_hostOverlayPreviewDirty) || _pluginInterface is null)
+            return;
+        _hostOverlayDirty = false;
+        _hostOverlayPreviewDirty = false;
+        _configuration.Save(_pluginInterface);
+    }
 
-    private void UpdateCapsule(OverlayLayout layout)
+    public void SyncCurrentOverlay()
+    {
+        if (_current is Session active)
+            active.SyncSharedOverlay();
+    }
+
+    public void Dispose() => FlushHostOverlaySettings();
+
+    public bool IsOverlayControlsOnboardingPending => !_configuration.OverlayControlsOnboardingCompleted;
+
+    public void CompleteOverlayControlsOnboarding()
+    {
+        if (_configuration.OverlayControlsOnboardingCompleted)
+            return;
+        _configuration.OverlayControlsOnboardingCompleted = true;
+        _hostOverlayDirty = true;
+    }
+
+    internal bool ApplyCapsulePreview(OverlayLayout mutated)
+        => _current is Session active && active.ApplyOverlayLayoutPreview(mutated);
+
+    private bool UpdateCapsuleSettings(OverlayLayout layout)
     {
         var settings = new StatusCapsuleSettings
         {
             X = layout.CapsuleX, Y = layout.CapsuleY,
             Visible = layout.CapsuleVisible, Compact = layout.CapsuleCompact,
             CompactHidesOverlays = layout.CapsuleCompactHidesOverlays,
+            ActivityCapsuleVisible = layout.CapsuleActivityVisible,
+            Scale = layout.CapsuleScale,
+            BackgroundAlpha = layout.CapsuleBackgroundAlpha,
         }.Normalize();
         if (_configuration.StatusCapsule == settings)
-            return;
+            return false;
         _configuration.StatusCapsule = settings;
-        _capsuleDirty = true;
+        return true;
+    }
+
+    private void UpdateHostOverlay(OverlayLayout layout, IReadOnlyList<OverlayPane> panes, bool markDirty)
+    {
+        var changed = UpdateCapsuleSettings(layout);
+
+        var primaryControlsKey = OverlayLayoutLimits.FindPrimaryPaneKey(panes, OverlayPaneKind.Controls);
+        var primaryHotkeysKey = OverlayLayoutLimits.FindPrimaryPaneKey(panes, OverlayPaneKind.Hotkeys);
+        var controlsPane = FindPaneLayout(layout, primaryControlsKey);
+        var hotkeysPane = FindPaneLayout(layout, primaryHotkeysKey);
+
+        var currentShared = _configuration.SharedOverlay?.Normalize();
+        var nextControls = controlsPane is null ? currentShared?.Controls : SharedOverlayPaneSettings.FromPaneLayout(controlsPane);
+        var nextHotkeys = hotkeysPane is null ? currentShared?.Hotkeys : SharedOverlayPaneSettings.FromPaneLayout(hotkeysPane);
+        if (nextControls is not null || nextHotkeys is not null)
+        {
+            var nextShared = new SharedOverlaySettings { Controls = nextControls, Hotkeys = nextHotkeys }.Normalize();
+            if (currentShared != nextShared)
+            {
+                _configuration.SharedOverlay = nextShared;
+                changed = true;
+            }
+        }
+
+        var currentStyle = (_configuration.OverlayStyle ??= new OverlayStyleDefaults()).Normalize();
+        var nextPaneAlpha = currentStyle.PaneAlpha;
+        if (controlsPane is not null && hotkeysPane is not null)
+        {
+            if (Math.Abs(controlsPane.Alpha - hotkeysPane.Alpha) <= 1e-6)
+                nextPaneAlpha = SharedOverlayPaneSettings.NormalizeAlpha(controlsPane.Alpha);
+        }
+        else if (controlsPane is not null)
+        {
+            nextPaneAlpha = SharedOverlayPaneSettings.NormalizeAlpha(controlsPane.Alpha);
+        }
+        else if (hotkeysPane is not null)
+        {
+            nextPaneAlpha = SharedOverlayPaneSettings.NormalizeAlpha(hotkeysPane.Alpha);
+        }
+
+        var nextStyle = new OverlayStyleDefaults
+        {
+            AccentColor = OverlayStyleDefaults.NormalizeAccent(layout.AccentColor),
+            IconSize = layout.IconSize,
+            PillHeight = layout.PillHeight,
+            ItemSpacing = layout.ItemSpacing,
+            PaneAlpha = nextPaneAlpha,
+            HideTitleWhenLocked = layout.HideTitleWhenLocked,
+            PaneTitles = layout.PaneTitles,
+            Clickthrough = layout.Clickthrough,
+        }.Normalize();
+
+        if (!currentStyle.ValueEquals(nextStyle))
+        {
+            currentStyle.CopyFrom(nextStyle);
+            changed = true;
+        }
+
+        if (!changed)
+            return;
+
+        if (markDirty)
+            _hostOverlayDirty = true;
+        else
+            _hostOverlayPreviewDirty = true;
+    }
+
+    private void MigrateHostOverlayIfNeeded(OverlayLayout layout, IReadOnlyList<OverlayPane> panes, bool fromStoredFile)
+    {
+        var primaryControlsKey = OverlayLayoutLimits.FindPrimaryPaneKey(panes, OverlayPaneKind.Controls);
+        var primaryHotkeysKey = OverlayLayoutLimits.FindPrimaryPaneKey(panes, OverlayPaneKind.Hotkeys);
+        var controlsPane = FindPaneLayout(layout, primaryControlsKey);
+        var hotkeysPane = FindPaneLayout(layout, primaryHotkeysKey);
+
+        var currentShared = _configuration.SharedOverlay?.Normalize();
+        if (currentShared is null)
+        {
+            var currentStyle = (_configuration.OverlayStyle ??= new OverlayStyleDefaults()).Normalize();
+            if (fromStoredFile && currentStyle.IsBuiltInDefault())
+            {
+                var migratedAlpha = controlsPane?.Alpha ?? hotkeysPane?.Alpha ?? currentStyle.PaneAlpha;
+                currentStyle.CopyFrom(new OverlayStyleDefaults
+                {
+                    AccentColor = OverlayStyleDefaults.NormalizeAccent(layout.AccentColor),
+                    IconSize = layout.IconSize,
+                    PillHeight = layout.PillHeight,
+                    ItemSpacing = layout.ItemSpacing,
+                    PaneAlpha = migratedAlpha,
+                    HideTitleWhenLocked = layout.HideTitleWhenLocked,
+                    PaneTitles = layout.PaneTitles,
+                    Clickthrough = layout.Clickthrough,
+                }.Normalize());
+            }
+
+            if (controlsPane is not null || hotkeysPane is not null)
+            {
+                _configuration.SharedOverlay = new SharedOverlaySettings
+                {
+                    Controls = controlsPane is null ? null : SharedOverlayPaneSettings.FromPaneLayout(controlsPane),
+                    Hotkeys = hotkeysPane is null ? null : SharedOverlayPaneSettings.FromPaneLayout(hotkeysPane),
+                }.Normalize();
+                _hostOverlayDirty = true;
+            }
+            return;
+        }
+
+        var nextControls = currentShared.Controls ?? (controlsPane is null ? null : SharedOverlayPaneSettings.FromPaneLayout(controlsPane));
+        var nextHotkeys = currentShared.Hotkeys ?? (hotkeysPane is null ? null : SharedOverlayPaneSettings.FromPaneLayout(hotkeysPane));
+        if (!ReferenceEquals(nextControls, currentShared.Controls) || !ReferenceEquals(nextHotkeys, currentShared.Hotkeys))
+        {
+            _configuration.SharedOverlay = new SharedOverlaySettings
+            {
+                Controls = nextControls,
+                Hotkeys = nextHotkeys,
+            }.Normalize();
+            _hostOverlayDirty = true;
+        }
+    }
+
+    private static OverlayPaneLayout? FindPaneLayout(OverlayLayout layout, string? paneKey)
+    {
+        if (string.IsNullOrEmpty(paneKey))
+            return null;
+        for (var i = 0; i < layout.Panes.Count; i++)
+        {
+            if (string.Equals(layout.Panes[i].PaneKey, paneKey, StringComparison.Ordinal))
+                return layout.Panes[i];
+        }
+        return null;
     }
 
     private IRotationUiSession? _current;
@@ -168,19 +330,28 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
     private long _lastGateObservedMs;
 
     public IRotationUiSession? Current => _current;
+    internal bool DisableInPvp => _configuration.DisableInPvp;
+
+    internal static IReadOnlyList<StandalonePanelDescriptor> GetStandalonePanels(IRotationUiSession ui)
+        => ui is Session active ? active.StandalonePanels : [];
+
     public HotkeyGateDiagnosisSnapshot LastGateDiagnosis => new(_gateSequence, _lastGateReason, _lastGateChord, _lastGateObservedMs);
     public IRotationUiSession CreateSession(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog? catalog = null, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null) => new Session(identity, sessionKey, directory, definition, commands, catalog ?? ActionCatalog.Empty, standalonePanels ?? [], this);
     public void SetCurrent(IRotationUiSession? session)
     {
         if (!ReferenceEquals(_current, session))
         {
+            if (_current is Session previous)
+                previous.FlushPendingOverlayPreviewIfNeeded();
+            if (_hostOverlayPreviewDirty)
+                _hostOverlayDirty = true;
             _lastGateReason = HotkeyGateReason.None;
             _lastGateChord = default;
             _gateSequence++;
         }
         _current = session;
         if (session is Session active)
-            active.SyncCapsule();
+            active.SyncSharedOverlay();
     }
 
     internal void RecordGateBlock(HotkeyGateReason reason, HotkeyChord blockedChord, long monotonicMs)
@@ -190,6 +361,9 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         _lastGateObservedMs = monotonicMs;
         _gateSequence++;
     }
+
+    internal static bool ApplyOverlayLayoutPreview(IRotationUiSession session, OverlayLayout mutated)
+        => session is Session s && s.ApplyOverlayLayoutPreview(mutated);
 
     // 内部实现：单个 rotation 的作者 UI 会话。
     private sealed partial class Session : IRotationUiSession
@@ -204,6 +378,9 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         // 每个热键上一次"成功派发"的时刻；两次成功派发之间的最小间隔见 MinRefireIntervalMs。
         private readonly Dictionary<string, long> _lastDispatchedMs = new(StringComparer.Ordinal);
         private readonly HashSet<int> _suppressedKeys = [];
+        // 战斗外按住的 CombatOnly 热键按完整和弦记录，避免 F1（CombatOnly）误拦 Ctrl+F1（非 CombatOnly）。
+        private readonly HashSet<HotkeyChord> _suppressedCombatOnlyChords = [];
+        private readonly List<HotkeyChord> _suppressedChordScratch = [];
         // 点击路径（InvokeHotkey）复用的最近一帧状态与宿主允许标志（初值 true）。
         // 会话不单独持有时钟，避免在调度链引入第二时基。
         private long _lastInputMs;
@@ -230,6 +407,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         private IReadOnlyDictionary<string, SettingValue>? _contractSettingsView;
 
         private readonly Dictionary<string, CustomHotkeyDefinition> _customHotkeysByKey = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, UiControl> _controlDefsByKey = new(StringComparer.Ordinal);
         private readonly List<CustomHotkeyDefinition> _customHotkeys = [];
         private IReadOnlyList<RotationHotkey> _allHotkeys;
         private IReadOnlyList<OverlayPane> _effectivePanes;
@@ -249,6 +427,10 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             _ownerService = ownerService;
             ValidateDefinition(definition, commands);
             Definition = Freeze(definition);
+            for (var i = 0; i < Definition.Controls.Count; i++)
+                _controlDefsByKey[Definition.Controls[i].Key] = Definition.Controls[i];
+            for (var i = 0; i < Definition.Settings.Count; i++)
+                _controlDefsByKey[Definition.Settings[i].Key] = Definition.Settings[i];
             _allHotkeys = Definition.Hotkeys;
             // 会话创建时装配一次浮层窗格，布局、设置页与渲染器共用同一份结果。
             _effectivePanes = BuildOverlayPanes(Definition);
@@ -277,6 +459,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         public RotationUi Definition { get; }
         public ActionCatalog Catalog { get; }
         public IReadOnlyList<OverlayPane> Panes => _effectivePanes;
+        internal IReadOnlyList<StandalonePanelDescriptor> StandalonePanels => _standalonePanels;
         public IReadOnlyList<CustomHotkeyDefinition> CustomHotkeys => _customHotkeys;
         public IReadOnlyList<RotationHotkey> AllHotkeys => _allHotkeys;
         public long CustomHotkeysVersion => _customHotkeysVersion;
@@ -321,7 +504,18 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
                 for (var i = 0; i < _suppressedScratch.Count; i++)
                     _suppressedKeys.Remove(_suppressedScratch[i]);
             }
-            // 战斗外将按住的 CombatOnly 热键记入抑制集合，防止进战瞬间误补边沿并记录门控诊断。
+            // 战斗外将按住的 CombatOnly 热键按完整和弦记入抑制集合，防止进战瞬间误补边沿且不误拦同主键的其他组合键。
+            if (_suppressedCombatOnlyChords.Count != 0)
+            {
+                _suppressedChordScratch.Clear();
+                foreach (var chord in _suppressedCombatOnlyChords)
+                {
+                    if (!MatchesHeld(chord, input))
+                        _suppressedChordScratch.Add(chord);
+                }
+                for (var i = 0; i < _suppressedChordScratch.Count; i++)
+                    _suppressedCombatOnlyChords.Remove(_suppressedChordScratch[i]);
+            }
             var outOfCombat = !input.InCombat;
             if (outOfCombat)
             {
@@ -330,7 +524,8 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
                 {
                     var item = hotkeys[i];
                     var chord = _hotkeys[item.Key].Chord;
-                    if (item.CombatOnly && input.IsKeyHeld(chord.KeyCode)) _suppressedKeys.Add(chord.KeyCode);
+                    if (item.CombatOnly && MatchesHeld(chord, input))
+                        _suppressedCombatOnlyChords.Add(chord);
                 }
                 LogHotkeyGate(input);
             }
@@ -348,6 +543,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
 
             RebuildHotkeyOrderIfNeeded();
             // 派发前锁定本帧已按住集合，防止 TryDispatch 写入 _held 后干扰后续候选判断。
+            // 仅抑制与已按住热键共享同一主键的候选（保留同键回退抑制），不阻断完全无关的其他热键。
             var arbitrating = _held.Count != 0;
             if (arbitrating)
             {
@@ -360,8 +556,24 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
                 var item = candidate.Item;
                 if (!_hotkeys.TryGetValue(item.Key, out var value)) continue;
                 if (!PassesActivationGates(item, value, input.InCombat)) continue;
-                if (_suppressedKeys.Contains(value.Chord.KeyCode) || !MatchesHeld(value.Chord, input)) continue;
-                if (arbitrating && !_heldScratch.Contains(item.Key)) continue;
+                if (_suppressedKeys.Contains(value.Chord.KeyCode)
+                    || _suppressedCombatOnlyChords.Contains(value.Chord)
+                    || !MatchesHeld(value.Chord, input))
+                    continue;
+                if (arbitrating && !_heldScratch.Contains(item.Key))
+                {
+                    var blockedBySameKey = false;
+                    foreach (var heldKey in _heldScratch)
+                    {
+                        if (_hotkeys.TryGetValue(heldKey, out var heldValue) && heldValue.Chord.KeyCode == value.Chord.KeyCode)
+                        {
+                            blockedBySameKey = true;
+                            break;
+                        }
+                    }
+                    if (blockedBySameKey)
+                        continue;
+                }
                 // 按键与点击路径共用 TryDispatch（1 秒保底、按住重复、_held、Consume）。
                 var attempt = TryDispatch(item, input.MonotonicMs, dispatch);
                 if (attempt != DispatchAttempt.Skipped)
@@ -540,6 +752,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             _held.Clear();
             _lastDispatchedMs.Clear();
             _suppressedKeys.Clear();
+            _suppressedCombatOnlyChords.Clear();
         }
 
         [SuppressMessage("AEAssist4", "AEAS0010",
@@ -547,39 +760,47 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         public async ValueTask DisposeAsync()
         {
             Close();
-            // 并发等待已取消的异步读取收尾（确保释放文件句柄）；随后仅在存在脏数据时等待并发落盘排空。
-            if (!_controlLoad.IsCompleted || !_settingsLoad.IsCompleted || !_preferenceLoad.IsCompleted
-                || !_hotkeyLoad.IsCompleted || !_overlayLoad.IsCompleted)
+            try
             {
-                try
+                // 并发等待已取消的异步读取收尾（确保释放文件句柄）；随后仅在存在脏数据时等待并发落盘排空。
+                if (!_controlLoad.IsCompleted || !_settingsLoad.IsCompleted || !_preferenceLoad.IsCompleted
+                    || !_hotkeyLoad.IsCompleted || !_overlayLoad.IsCompleted)
                 {
                     await Task.WhenAll(_controlLoad, _settingsLoad, _preferenceLoad, _hotkeyLoad, _overlayLoad).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                CoreLogger.Warning($"RotationUiService load task faulted during dispose ({Owner.Rotation.RotationId.Value}): {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                FlushPendingOverlayPreviewIfNeeded();
+                if (!_loadCtsDisposed)
                 {
+                    _loadCtsDisposed = true;
+                    _loadCts.Dispose();
                 }
-            }
-            if (!_loadCtsDisposed)
-            {
-                _loadCtsDisposed = true;
-                _loadCts.Dispose();
-            }
-            if (_controlDirty || _settingsDirty || _preferencesDirty || _hotkeysDirty || _overlayDirty)
-            {
-                await Task.WhenAll(
-                    _controlStore.DisposeAsync().AsTask(),
-                    _settingsStore.DisposeAsync().AsTask(),
-                    _preferenceStore.DisposeAsync().AsTask(),
-                    _hotkeyStore.DisposeAsync().AsTask(),
-                    _overlayStore.DisposeAsync().AsTask()).ConfigureAwait(false);
-            }
-            else
-            {
-                await _controlStore.DisposeAsync().ConfigureAwait(false);
-                await _settingsStore.DisposeAsync().ConfigureAwait(false);
-                await _preferenceStore.DisposeAsync().ConfigureAwait(false);
-                await _hotkeyStore.DisposeAsync().ConfigureAwait(false);
-                await _overlayStore.DisposeAsync().ConfigureAwait(false);
+                if (_controlDirty || _settingsDirty || _preferencesDirty || _hotkeysDirty || _overlayDirty)
+                {
+                    await Task.WhenAll(
+                        _controlStore.DisposeAsync().AsTask(),
+                        _settingsStore.DisposeAsync().AsTask(),
+                        _preferenceStore.DisposeAsync().AsTask(),
+                        _hotkeyStore.DisposeAsync().AsTask(),
+                        _overlayStore.DisposeAsync().AsTask()).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _controlStore.DisposeAsync().ConfigureAwait(false);
+                    await _settingsStore.DisposeAsync().ConfigureAwait(false);
+                    await _preferenceStore.DisposeAsync().ConfigureAwait(false);
+                    await _hotkeyStore.DisposeAsync().ConfigureAwait(false);
+                    await _overlayStore.DisposeAsync().ConfigureAwait(false);
+                }
             }
         }
 

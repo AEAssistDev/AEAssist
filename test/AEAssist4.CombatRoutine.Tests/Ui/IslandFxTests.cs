@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.Config;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.Framework.Windows;
@@ -383,14 +384,17 @@ public sealed class IslandFxTests
         Assert.Equal(1f, UiAnim.FollowStep(0.3f, 1f, 0.016f, 0f), 3);
     }
 
-    // 选字号：想要的字号有单独烘焙的字体就按它的原尺寸画（清晰），不把大字体缩小；都没有时才缩。
     [Fact]
-    public void SmallTextUsesAFontBakedAtThatSizeInsteadOfShrinkingTheBodyFont()
+    public void SmallTextKeepsRequestedSizeBetweenBakedFonts()
     {
         Assert.Equal(0, UiFont.PickFont(17f, 17f, 13f, 11f, out var size));
         Assert.Equal(17f, size);
-        Assert.Equal(1, UiFont.PickFont(14.4f, 17f, 13f, 11f, out size));
-        Assert.Equal(13f, size);
+        Assert.Equal(0, UiFont.PickFont(14.4f, 17f, 13f, 11f, out size));
+        Assert.Equal(14.4f, size);
+        Assert.Equal(0, UiFont.PickFont(27f, 32f, 19.5f, 16.5f, out size));
+        Assert.Equal(27f, size);
+        Assert.Equal(1, UiFont.PickFont(18f, 32f, 19.5f, 16.5f, out size));
+        Assert.Equal(18f, size);
         Assert.Equal(1, UiFont.PickFont(13f, 17f, 13f, 11f, out size));
         Assert.Equal(13f, size);
         Assert.Equal(2, UiFont.PickFont(11f, 17f, 13f, 11f, out size));
@@ -398,6 +402,48 @@ public sealed class IslandFxTests
         // 没有烘焙小字号字体（模拟器）时退回缩小正文字体。
         Assert.Equal(0, UiFont.PickFont(13f, 17f, 0f, 0f, out size));
         Assert.Equal(13f, size);
+    }
+
+    // 缩放选字：放大优先用标题字，介于小字与正文之间降采样正文，命中烘焙字号用原尺寸。
+    [Fact]
+    public void ScaledTextPicksTheSharpestBakedFontAcrossZoomRanges()
+    {
+        Assert.Equal(3, UiFont.PickScaledFont(22f, 17f, 13f, 11f, 22f, out var size));
+        Assert.Equal(22f, size);
+        Assert.Equal(3, UiFont.PickScaledFont(25.5f, 17f, 13f, 11f, 22f, out size));
+        Assert.Equal(25.5f, size);
+        Assert.Equal(0, UiFont.PickScaledFont(22f, 17f, 13f, 11f, 0f, out size));
+        Assert.Equal(22f, size);
+
+        Assert.Equal(0, UiFont.PickScaledFont(17f, 17f, 13f, 11f, 22f, out size));
+        Assert.Equal(17f, size);
+        Assert.Equal(0, UiFont.PickScaledFont(15f, 17f, 13f, 11f, 22f, out size));
+        Assert.Equal(15f, size);
+        Assert.Equal(1, UiFont.PickScaledFont(13f, 17f, 13f, 11f, 22f, out size));
+        Assert.Equal(13f, size);
+        Assert.Equal(2, UiFont.PickScaledFont(11f, 17f, 13f, 11f, 22f, out size));
+        Assert.Equal(11f, size);
+    }
+
+    [Fact]
+    public void StatusCapsuleSettingsNormalizeScaleAndBackgroundAlpha()
+    {
+        var defaults = new StatusCapsuleSettings();
+        Assert.Same(defaults, defaults.Normalize());
+        Assert.Equal(StatusCapsuleSettings.DefaultScale, defaults.Scale);
+        Assert.Equal(StatusCapsuleSettings.DefaultBackgroundAlpha, defaults.BackgroundAlpha);
+
+        var transparent = new StatusCapsuleSettings { Scale = 0f, BackgroundAlpha = 0f }.Normalize();
+        Assert.Equal(StatusCapsuleSettings.DefaultScale, transparent.Scale);
+        Assert.Equal(0f, transparent.BackgroundAlpha);
+
+        var outOfRange = new StatusCapsuleSettings { Scale = 3f, BackgroundAlpha = -0.2f }.Normalize();
+        Assert.Equal(StatusCapsuleSettings.MaxScale, outOfRange.Scale);
+        Assert.Equal(StatusCapsuleSettings.MinBackgroundAlpha, outOfRange.BackgroundAlpha);
+
+        var nonFinite = new StatusCapsuleSettings { Scale = float.NaN, BackgroundAlpha = float.NegativeInfinity }.Normalize();
+        Assert.Equal(StatusCapsuleSettings.DefaultScale, nonFinite.Scale);
+        Assert.Equal(StatusCapsuleSettings.DefaultBackgroundAlpha, nonFinite.BackgroundAlpha);
     }
 
     // 对勾一笔画出：先画短的那一笔，画完再画长的那一笔。
@@ -535,6 +581,33 @@ public sealed class IslandFxTests
         for (var frame = 0; frame < 10; frame++)
             UiAnim.SpringStep(ref slow, ref slowVelocity, 100f, 0.2f);
         Assert.InRange(slow, 99f, 101f);
+    }
+
+    // 页签先收紧留白，再整枚换行。换行后的总高度需包含可点击的末行。
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void TabsKeepEveryLabelWithinTheAvailableWidth(float scale)
+    {
+        float[] labels = [100f * scale, 110f * scale, 120f * scale];
+        var lefts = new float[3];
+        var tops = new float[3];
+        var widths = labels.ToArray();
+        var full = SegmentedTabs.Arrange(widths, lefts, tops, 500f * scale, 32f * scale, scale);
+        Assert.Equal(new Vector2(414f, 32f) * scale, full);
+
+        labels.CopyTo(widths, 0);
+        var compact = SegmentedTabs.Arrange(widths, lefts, tops, 390f * scale, 32f * scale, scale);
+        Assert.Equal(new Vector2(390f, 32f) * scale, compact);
+        Assert.Equal(136f * scale, widths[2]);
+
+        labels.CopyTo(widths, 0);
+        var wrapped = SegmentedTabs.Arrange(widths, lefts, tops, 300f * scale, 32f * scale, scale);
+        Assert.Equal(new Vector2(264f, 70f) * scale, wrapped);
+        Assert.Equal(0f, lefts[2]);
+        Assert.Equal(38f * scale, tops[2]);
+        for (var i = 0; i < labels.Length; i++)
+            Assert.InRange(widths[i], labels[i], 300f * scale - lefts[i]);
     }
 
     // 页签高亮块：停在某个页签上时正好盖住它；在两个页签之间时左右端各自插值；回弹越过首尾时整体往外多走一点。

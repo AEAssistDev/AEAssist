@@ -14,7 +14,7 @@ internal readonly record struct BlackMagePackState(
     bool PackDying);
 
 /// <summary>国服 7.58 黑魔法师跨帧运行态、共享前瞻查询与 GCD/oGCD 入口调度。</summary>
-internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
+internal sealed class BlackMagePolicy
 {
     internal const byte BuffSwiftcast = 1 << 0;
     internal const byte BuffTriplecast = 1 << 1;
@@ -23,6 +23,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     internal const byte BuffFirestarter = 1 << 4;
     internal const int TriplecastStacksShift = 5;
     internal const byte TriplecastStacksMask = 0b0110_0000;
+    internal const byte BuffCircleOfPower = 1 << 7;
 
     private readonly record struct AdviceEvalState(
         BlackMagePolicy Policy,
@@ -60,39 +61,126 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 state.IgnoreWorldMaxCastTime,
                 out matchedRuleId);
 
+    private readonly ICombatTimeline? _timelineSource;
+    private readonly ICasterMoveCommitmentChannel? _commitmentChannel;
     private readonly AcrTimelineView _timeline = new();
     private readonly BlackMageTracker _tracker = new();
+    private bool _hasObservedCircleOfPowerStatus;
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private FrameSliceMemo<StatusSnapshot, byte> _playerBuffMemo;
     private FrameSliceMemo<StatusSnapshot, long> _dotMemo;
     private FrameSliceMemo<EntitySnapshot, int> _circleHitsMemo;
+    private FrameSliceMemo<EntitySnapshot, bool> _leyLinesPackMemo;
     private GcdForecastMemo _gcdForecastMemo;
+
+    public BlackMagePolicy(ICombatTimeline? timelineSource = null)
+        : this(timelineSource, null)
+    {
+    }
+
+    public BlackMagePolicy(ICombatTimeline? timelineSource, ICasterMoveCommitmentChannel? commitmentChannel)
+    {
+        _timelineSource = timelineSource;
+        _commitmentChannel = commitmentChannel;
+    }
+
+    /// <summary>暴露黑魔法师跨帧追踪器供命名命令写入零分配脚本租约。</summary>
+    internal BlackMageTracker Tracker => _tracker;
+
+    /// <summary>暴露最近一次发布的移动承诺供测试与调试读取。</summary>
+    internal CasterMoveCommitment LatestCommitment => _tracker.LatestCommitment;
+
+    /// <summary>是否已在本场战斗中观测到魔纹加速状态（738），供兼容旧纯旋转单测。</summary>
+    internal bool HasObservedCircleOfPowerStatus => _hasObservedCircleOfPowerStatus;
 
     /// <summary>重置跨帧运行态与单帧缓存。</summary>
     public void Reset()
     {
         _timeline.Reset();
         _tracker.Reset();
+        _commitmentChannel?.Clear();
+        _hasObservedCircleOfPowerStatus = false;
         _packMemo.Reset();
         _raidMemo.Reset();
         _playerBuffMemo.Reset();
         _dotMemo.Reset();
         _circleHitsMemo.Reset();
+        _leyLinesPackMemo.Reset();
         _gcdForecastMemo.Reset();
     }
 
-    /// <summary>在每帧更新时观测战斗状态、咏唱回蓝事件、移动防抖与时间轴。</summary>
+    /// <summary>在每帧更新时观测战斗状态、咏唱回蓝事件、移动防抖、CVaR 预留、时间轴并发布移动承诺。</summary>
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource);
-        _tracker.Observe(frame, TryAttackTarget(frame, null, out _, out _));
+        _timeline.Refresh(_timelineSource);
+        var buffs = GetPlayerBuffMask(frame);
+        var hasAttackTarget = TryAttackTarget(frame, null, out var target, out _);
+        var dotRemainingMs = hasAttackTarget ? GetDotRemainingMs(frame, target.ObjectId) : 0;
+        var inHighBuff = false;
+        if (hasAttackTarget)
+        {
+            var level = frame.Player.Level ?? 0;
+            var timelineNowMs = _tracker.TimelineNowMs(frame);
+            var inOwnBurst = (buffs & BuffLeyLines) != 0 || FrameQuery.RecentlyUsedAction(frame, Amplifier.Key, 20_000);
+            long? ampCd = level >= AmplifierLevel
+                && FrameQuery.Action(frame, Amplifier.Key) is { IsUnlocked: true, CooldownRemainingMs: { } cd }
+                    ? Math.Max(0L, cd)
+                    : null;
+            var cadence = _tracker.BurstCadenceSnapshot;
+            inHighBuff = ReadBurstWindow(frame, in target, timelineNowMs, in cadence, inOwnBurst, ampCd).InActiveBurst;
+        }
+
+        _tracker.Observe(frame, hasAttackTarget, _timeline, buffs, dotRemainingMs, inHighBuff);
+        var commitment = _tracker.LatestCommitment;
+        if (commitment.IsValid)
+            _commitmentChannel?.Publish(in commitment, frame.Header.SampledAtMs);
     }
+
+    /// <summary>计算候选法术在指定 GCD 时长下的零成本可移动时长（秒，含 0.45s 滑步与读条后间隙）。</summary>
+    internal static float FreeMoveSec(long castTimeMs, int gcdMs) =>
+        BlackMageContext.ComputeFreeMoveSec(castTimeMs, gcdMs);
+
+    /// <summary>计算候选法术在指定 GCD 时长下的零成本可移动距离（yalms）。</summary>
+    internal static float FreeMoveYalms(long castTimeMs, int gcdMs) =>
+        BlackMageContext.ComputeFreeMoveYalms(castTimeMs, gcdMs);
+
+    /// <summary>判断非紧急位移是否可由当前候选法术的滑步 + 读条后间隙零成本覆盖。</summary>
+    internal bool CanCoverNonUrgentMove(
+        ICombatFrame frame,
+        byte level,
+        in BlackMageGauge gauge,
+        ActionCatalogEntry spell,
+        int gcdMs)
+    {
+        var mob = frame.WorldHints.CasterMobility;
+        if (!mob.IsAvailable || mob.Regime == CasterMovementRegime.EmergencyBreak)
+            return false;
+
+        var buffs = GetPlayerBuffMask(frame);
+        var instantReady = (buffs & (BuffSwiftcast | BuffTriplecast)) != 0;
+        var firestarter = (buffs & BuffFirestarter) != 0;
+        var thunderhead = (buffs & BuffThunderhead) != 0;
+        var castMs = BlackMageContext.ResolveEffectiveCastTimeMs(
+            frame, level, in gauge, spell, instantReady, firestarter, thunderhead);
+        var freeSec = BlackMageContext.ComputeFreeMoveSec(castMs, gcdMs);
+        var requiredSec = mob.RequiredMoveDurationMs > 0
+            ? mob.RequiredMoveDurationMs * 0.001f
+            : 0f;
+        if (mob.RequiredMoveDistanceYalms > 0f)
+            requiredSec = Math.Max(requiredSec, mob.RequiredMoveDistanceYalms / BlackMageContext.PlayerMoveSpeedYps);
+
+        return requiredSec <= freeSec;
+    }
+
+    /// <summary>查询当前帧生效的非 Boss 小怪转火模式。</summary>
+    internal BlmAddRetargetMode GetActiveAddRetargetMode(ICombatFrame frame) =>
+        _tracker.GetActiveAddRetargetMode(frame.Header.SampledAtMs);
 
     /// <summary>评估脱战拉怪前的星灵移位/灵极魂维持决策。</summary>
     public ResolverResult Pull(ICombatFrame frame, ICallbackContext? context = null)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(_timelineSource);
         var result = PickPull(frame, context);
         _tracker.TrackPostDecision(frame, in result);
         return result;
@@ -105,7 +193,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     /// <summary>评估当前帧 GCD 动作并输出命中的稳定规则标识。</summary>
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(_timelineSource);
         var adviceState = new AdviceEvalState(this, context, ActionKind.Gcd);
         var result = AoeTargetingHelper.TryResolveAdvice(
                 frame,
@@ -124,6 +212,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 ignoreWorldMaxCastTime: false,
                 out matchedRuleId);
         _tracker.TrackPostDecision(frame, in result);
+        PublishDecisionCommitment(frame);
         return result;
     }
 
@@ -134,7 +223,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     /// <summary>评估当前帧 oGCD 动作并输出命中的稳定规则标识。</summary>
     public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(_timelineSource);
         var adviceState = new AdviceEvalState(this, context, ActionKind.Ogcd);
         var result = AoeTargetingHelper.TryResolveAdvice(
                 frame,
@@ -145,7 +234,8 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 out matchedRuleId)
             ? suggested
             : PickOgcd(frame, aimedAt: null, circleHits: null, context, out matchedRuleId);
-        _tracker.TrackPostDecision(frame, in result);
+        _tracker.TrackPostDecision(frame, in result, matchedRuleId);
+        PublishDecisionCommitment(frame);
         return result;
     }
 
@@ -156,11 +246,27 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     /// <summary>在不可正常织入但允许空闲能力技时评估脱战/移动空闲 oGCD 动作并输出规则标识。</summary>
     public ResolverResult IdleOgcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId)
     {
-        _timeline.Refresh(timelineSource);
-        var rawResult = PickOgcd(frame, aimedAt: null, circleHits: null, context, out var rawRuleId);
+        _timeline.Refresh(_timelineSource);
+        var rawResult = PickOgcd(frame, aimedAt: null, circleHits: null, context, out var rawRuleId, idleOnly: true);
         var result = AcrResolverRouter.FilterIdleOgcd(in rawResult, rawRuleId, out matchedRuleId);
-        _tracker.TrackPostDecision(frame, in result);
+        _tracker.TrackPostDecision(frame, in result, matchedRuleId);
+        PublishDecisionCommitment(frame);
         return result;
+    }
+
+    private void PublishDecisionCommitment(ICombatFrame frame)
+    {
+        if (_commitmentChannel is null)
+            return;
+        var commitment = _tracker.LatestCommitment;
+        if (!commitment.IsValid)
+        {
+            var buffs = GetPlayerBuffMask(frame);
+            var hasTarget = TryAttackTarget(frame, null, out var target, out _);
+            var dotRemainingMs = hasTarget ? GetDotRemainingMs(frame, target.ObjectId) : 0;
+            commitment = _tracker.RefreshCommitment(frame, buffs, dotRemainingMs, hasTarget);
+        }
+        _commitmentChannel.Publish(in commitment, frame.Header.SampledAtMs);
     }
 
     /// <summary>路由 GCD 决策与目标前瞻评估至 <see cref="BlackMageGcdRules.Evaluate"/>。</summary>
@@ -204,11 +310,11 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     {
         var targetKey = aimedAt?.ObjectId ?? frame.CurrentTarget.ObjectId ?? 0UL;
         var ignoreCastFlag = ignoreWorldMaxCastTime ? 1UL : 0UL;
-        var saveBurstFlag = ReadBoolSetting(context, BlackMageSettings.DungeonSaveBurst) ? 1UL : 0UL;
+        var saveBurstFlag = !frame.DungeonSaveBurstDisabled ? 1UL : 0UL;
         var circleFlags = circleHits is { } hits
             ? (1UL << 2) | ((ulong)(uint)hits << 3)
             : 0UL;
-        var extraFlags = ignoreCastFlag | (saveBurstFlag << 1) | circleFlags;
+        var extraFlags = ignoreCastFlag | (saveBurstFlag << 1) | circleFlags | ((ulong)BlackMageContext.ReadSettingFlags(context) << 35);
         var evalState = new GcdEvalState(this, context, aimedAt, circleHits, ignoreWorldMaxCastTime);
         return _gcdForecastMemo.GetOrEvaluate(
             frame,
@@ -266,7 +372,8 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         EntitySnapshot? aimedAt,
         int? circleHits,
         ICallbackContext? context,
-        out string? matchedRuleId)
+        out string? matchedRuleId,
+        bool idleOnly = false)
     {
         if (!TryState(frame, out var level, out var gauge))
         {
@@ -288,7 +395,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             aimedAt,
             circleHits,
             in snapshot);
-        return BlackMageOgcdRules.Evaluate(in ctx, out matchedRuleId);
+        return BlackMageOgcdRules.Evaluate(in ctx, out matchedRuleId, idleOnly);
     }
 
     private ResolverResult PickPull(ICombatFrame frame, ICallbackContext? context)
@@ -298,8 +405,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
             || frame.Player.IsDead == true
             || frame.Encounter.IsBetweenAreas == true
-            || frame.Encounter.DutyState == DutyState.Complete
-            || !ReadBoolSetting(context, BlackMageSettings.AutoUmbralSoul))
+            || frame.Encounter.DutyState == DutyState.Complete)
             return ResolverResult.NoDecision;
 
         if (gauge.InAstralFire)
@@ -331,7 +437,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal AcrTimelineView RefreshTimeline()
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(_timelineSource);
         return _timeline;
     }
 
@@ -362,6 +468,10 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 }
                 case LeyLinesStatus:
                     mask |= BuffLeyLines;
+                    break;
+                case CircleOfPowerStatus:
+                    mask |= BuffCircleOfPower;
+                    _hasObservedCircleOfPowerStatus = true;
                     break;
                 case ThunderheadStatus:
                     mask |= BuffThunderhead;
@@ -401,6 +511,51 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         return _dotMemo.Store(frame.Header, frame.Statuses, best, targetId, playerId);
     }
 
+    internal long GetMaxSingleTargetThunderRemainingInCircleMs(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (target.PositionYalms is not { } center)
+            return 0;
+
+        var playerId = frame.Player.ObjectId;
+        var statuses = frame.Statuses.Span;
+        var entities = frame.Entities.Span;
+        long best = 0;
+        var maxDistSq = SplashRadius * SplashRadius;
+
+        for (var i = 0; i < statuses.Length; i++)
+        {
+            ref readonly var status = ref statuses[i];
+            if (status.SourceObjectId != playerId
+                || status.StatusId is not (HighThunderStatus or ThunderIIIStatus or ThunderStatus)
+                || status.RemainingMs is not { } left
+                || left <= best)
+            {
+                continue;
+            }
+
+            if (status.TargetObjectId == target.ObjectId)
+            {
+                best = left;
+                continue;
+            }
+
+            for (var j = 0; j < entities.Length; j++)
+            {
+                ref readonly var entity = ref entities[j];
+                if (entity.ObjectId != status.TargetObjectId)
+                    continue;
+                if (entity.PositionYalms is { } pos
+                    && System.Numerics.Vector3.DistanceSquared(center, pos) <= maxDistSq)
+                {
+                    best = left;
+                }
+                break;
+            }
+        }
+
+        return best;
+    }
+
     internal int GetCircleHits(ICombatFrame frame, in EntitySnapshot target, int? circleHitsInput)
     {
         if (frame.AoeDisabled)
@@ -414,6 +569,35 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
         var hits = TargetQuery.CountHostileInCircle(frame.Entities.Span, target.PositionYalms, SplashRadius);
         return _circleHitsMemo.Store(frame.Header, frame.Entities, hits, targetId);
+    }
+
+    // 只为道中放纹统计当前群攻能覆盖的参战怪，其他爆发和 DoT 仍使用整波指标。
+    internal bool HasHealthyLeyLinesPack(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (target.PositionYalms is not { } center)
+            return false;
+        if (_leyLinesPackMemo.TryGet(frame.Header, frame.Entities, target.ObjectId, out var cached))
+            return cached;
+
+        var circle = new AoeCircle(center, SplashRadius);
+        var count = 0;
+        var hpSum = 0f;
+        foreach (ref readonly var enemy in frame.Entities.Span)
+        {
+            if (!TargetQuery.CanBeHitByAoe(enemy)
+                || (enemy.InCombat != true && enemy.ObjectId != target.ObjectId)
+                || !circle.Contains(enemy))
+                continue;
+
+            // 与 DungeonTrashQuery.Measure 一致，未知血量按满血计。
+            hpSum += enemy.CurrentHp is { } hp && enemy.MaxHp is > 0 and { } maxHp
+                ? Math.Clamp((float)hp / maxHp * 100f, 0f, 100f)
+                : 100f;
+            count++;
+        }
+
+        var healthy = count >= 3 && hpSum / count >= 45f;
+        return _leyLinesPackMemo.Store(frame.Header, frame.Entities, healthy, target.ObjectId);
     }
 
     private static readonly BurstWindowOptions BurstOptions = new(
@@ -483,14 +667,16 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>统一检查技能就绪、AoE 禁用与原生目标准入（可选前瞻 GCD 窗）。</summary>
-    internal static bool Ready(ICombatFrame frame, ActionCatalogEntry action, ulong? native = null, bool forecast = false)
+    internal static bool Ready(ICombatFrame frame, ActionCatalogEntry action, ulong? native = null, bool forecast = false,
+        bool ignoreAoeDisabled = false)
     {
         var state = FrameQuery.Action(frame, action.Key);
-        if (ActionReadyQuery.TryReadyResolved(state, action, frame.AoeDisabled, out var current)
+        var aoeDisabled = !ignoreAoeDisabled && frame.AoeDisabled;
+        if (ActionReadyQuery.TryReadyResolved(state, action, aoeDisabled, out var current)
             && current == action.CanonicalId && ActionReadyQuery.AcceptsNativeTarget(state, native))
             return true;
         return forecast && ActionReadyQuery.TryReadyByResolved(state, action,
-            Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future, native)
+            Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), aoeDisabled, out var future, native)
             && future == action.CanonicalId;
     }
 
@@ -527,8 +713,10 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         return level >= ThunderLevel ? Thunder : null;
     }
 
-    internal static ActionCatalogEntry? PolyglotFor(byte level, bool cleave2)
+    internal static ActionCatalogEntry? PolyglotFor(byte level, bool cleave2, bool aoeDisabled = false)
     {
+        if (aoeDisabled)
+            return level >= XenoglossyLevel ? Xenoglossy : level >= FoulLevel ? Foul : null;
         if (cleave2 && level >= FoulLevel)
             return Foul;
         if (level >= XenoglossyLevel)

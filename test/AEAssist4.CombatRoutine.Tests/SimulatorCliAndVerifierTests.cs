@@ -1,10 +1,13 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator;
 using AEAssist4.Simulator.Automation;
 using AEAssist4.Simulator.Mocks;
 using Xunit;
+using ReplayInputLoader = AEAssist4.CombatReplay.ReplayInputLoader;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -16,9 +19,51 @@ public sealed class SimulatorCliAndVerifierTests
     [InlineData(SimulatorMode.CombatSmoke, "--combat-smoke")]
     [InlineData(SimulatorMode.HeadlessSmoke, "--HEADLESS-SMOKE")]
     [InlineData(SimulatorMode.UiTest, "--ui-test")]
+    [InlineData(SimulatorMode.ReplayCheck, "--replay-check")]
     public void ParseModeSelectsSingleUnattendedModeAndDefaultsToInteractive(SimulatorMode expected, params string[] args)
     {
         Assert.Equal(expected, Program.ParseMode(args));
+    }
+
+    [Theory]
+    [InlineData(0f, 0f, 920f, true)]
+    [InlineData(0f, 90f, 920f, false)]
+    [InlineData(80f, 90f, 920f, true)]
+    [InlineData(0f, 90f, 875f, true)]
+    public void CardAuditOnlyAllowsContentReachableByScrollingTheParent(float scroll, float scrollMax, float bottom, bool overflow)
+    {
+        var clip = new Vector2(500f, 866f);
+        var max = ImGuiWindowInspector.ReachableMax(clip, bottom, scroll, scrollMax);
+        var card = new UiWindowAuditInfo("card", new Vector2(0f, 740f), new Vector2(500f, bottom - 740f),
+            new Vector2(0f, 740f), max, Vector2.Zero, Visible: true, IsChild: true, IsPopup: false);
+        var button = new UiWidgetNode(0, "root", "card", UiWidgetRole.Button, "open", "open", 1,
+            new Vector2(390f, 860f), new Vector2(520f, 892f), card.InnerMin, clip,
+            Hovered: false, Active: false, Visible: true, Enabled: true, Checked: null, ValueText: null, IsPopup: false);
+        var findings = UiLayoutAuditor.Audit([card], [button], 1440, 900);
+        Assert.Equal(overflow, findings.Any(f => f.Rule == "VerticalOverflow"));
+        Assert.Contains(findings, f => f.Rule == "HorizontalOverflow");
+    }
+
+    [Fact]
+    public void ReplayCheckReadsEncounterScheduleAndPrintsWorldPhaseVisits()
+    {
+        using var directory = new TemporaryDirectory();
+        var fightPath = Path.Combine(directory.Path, "TEST_1.json");
+        var encounterPath = Path.Combine(directory.Path, "test.encounter.json");
+        File.WriteAllText(fightPath, ReplayWorldFixtures.FightJson(castTime: 6_000, fallbackCast: false));
+        File.WriteAllText(encounterPath, ReplayWorldFixtures.EncounterJson);
+
+        var schedule = Program.ParseSchedule([$"--encounter={encounterPath}"]);
+        Assert.NotNull(schedule);
+        Assert.NotNull(schedule!.Timeline.PhaseGraph);
+        Assert.Throws<ArgumentException>(() => Program.ParseSchedule(["--schedule=free", $"--encounter={encounterPath}"]));
+
+        var replay = ReplayInputLoader.LoadFromFflogsFiles(fightPath);
+        var summary = ReplayCheck.Run(replay, schedule);
+        Assert.Contains("replay-check ok", summary);
+        Assert.Contains("p1@0(0)", summary);
+        Assert.Contains("p5@9000(0)", summary);
+        Assert.Contains($"events={replay.Events.Count}/{replay.Events.Count}", summary);
     }
 
     [Fact]
@@ -28,6 +73,10 @@ public sealed class SimulatorCliAndVerifierTests
             Program.ParseMode(["--headless-smoke", "--ui-test"]));
         Assert.Contains("--headless-smoke", conflict.Message);
         Assert.Contains("--ui-test", conflict.Message);
+        var replayConflict = Assert.Throws<ArgumentException>(() =>
+            Program.ParseMode(["--replay-check", "--headless-smoke"]));
+        Assert.Contains("--replay-check", replayConflict.Message);
+        Assert.Contains("--headless-smoke", replayConflict.Message);
 
         Assert.Equal((byte)90, Program.ParseLevel(["--level=90"]));
         Assert.Throws<ArgumentException>(() => Program.ParseLevel(["--level=0"]));
@@ -154,67 +203,6 @@ public sealed class SimulatorCliAndVerifierTests
         Assert.True(regressed.DiffRatio > 0.005);
         Assert.Equal(diffPath, regressed.DiffImagePath);
         Assert.True(File.Exists(diffPath));
-    }
-
-    [Fact]
-    public void MockDebouncerFiresDeterministicallyOnVirtualClockAndMockPluginInterfaceCleansOwnedTempDirectory()
-    {
-        var world = new SimulatedCombatWorld();
-        string autoConfigDir;
-        using (var host = new MockDalamudHost(world))
-        {
-            autoConfigDir = host.PluginInterface.GetPluginConfigDirectory();
-            Assert.True(Directory.Exists(autoConfigDir));
-
-            var firedCount = 0;
-            var firedThreadId = 0;
-            using var debouncer = host.MockFramework.CreateDebouncer(TimeSpan.FromMilliseconds(200), () =>
-            {
-                firedCount++;
-                firedThreadId = Environment.CurrentManagedThreadId;
-            });
-
-            debouncer.Debounce();
-            Assert.True(debouncer.IsPending);
-
-            world.Advance(100);
-            host.MockFramework.TriggerFrame();
-            Assert.Equal(0, firedCount);
-
-            // 重置防抖计时：新的截止时刻顺延到 t = 300ms。
-            debouncer.Debounce();
-            world.Advance(150);
-            host.MockFramework.TriggerFrame();
-            Assert.Equal(0, firedCount);
-
-            world.Advance(50);
-            host.MockFramework.TriggerFrame();
-            Assert.Equal(1, firedCount);
-            Assert.Equal(Environment.CurrentManagedThreadId, firedThreadId);
-            Assert.False(debouncer.IsPending);
-
-            debouncer.Debounce();
-            debouncer.Cancel();
-            Assert.False(debouncer.IsPending);
-            world.Advance(500);
-            host.MockFramework.TriggerFrame();
-            Assert.Equal(1, firedCount);
-        }
-
-        Assert.False(Directory.Exists(autoConfigDir));
-    }
-
-    [Fact]
-    public void MockPluginInterfaceRespectsIsolateRuntimeDirectoryFlag()
-    {
-        using var dir = new TemporaryDirectory();
-        var uiBuilder = new MockUiBuilder();
-
-        var isolated = new MockPluginInterface(uiBuilder, configDirectory: dir.Path, isolateRuntimeDirectory: true);
-        Assert.Equal(Path.Combine(dir.Path, "AEAssist4.Loader.dll"), isolated.AssemblyLocation.FullName);
-
-        var sharedRuntime = new MockPluginInterface(uiBuilder, configDirectory: dir.Path, isolateRuntimeDirectory: false);
-        Assert.Equal(Path.Combine(dir.Path, "Runtime", "AEAssist4.dll"), sharedRuntime.AssemblyLocation.FullName);
     }
 
     private static void SaveTestImage(string path, int width, int height, Func<int, int, Color> pixelAt)

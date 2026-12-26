@@ -8,7 +8,6 @@ namespace AEAssist.ACR.DancerAI;
 /// <summary>倒计时起手计划：自动闭式舞姿指定舞伴、预跳标准舞步并在归零前双色结束开怪。</summary>
 internal static class DancerOpener
 {
-    internal const string AutoPull = "countdown-pull";
     private const string PartnerStep = "01.closed-position";
     private const string PotionStep = "02.potion";
     private const string StandardStepStart = "03.standard-step";
@@ -56,7 +55,7 @@ internal static class DancerOpener
 
         if (context.StepKey == StandardStepStart)
         {
-            if (frame.AoeDisabled || gauge.IsDancing || level < StandardStepLevel
+            if (gauge.IsDancing || level < StandardStepLevel
                 || remaining < 4_500
                 || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, StandardFinishStatus) > 15_000
                 || !DancerPolicy.CanStartStandardStep(frame))
@@ -79,7 +78,7 @@ internal static class DancerOpener
 
         if (context.StepKey == PotionStep)
         {
-            if (!SettingQuery.ReadBoolOrDefault(context, DancerSettings.Potion, false)
+            if (!frame.AutoPotionEnabled
                 || frame.BurstDisabled
                 || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
                 || !BurstPotionGuard.CanUse(frame, Potion.Key, in target, long.MaxValue, long.MaxValue))
@@ -93,9 +92,6 @@ internal static class DancerOpener
         }
 
         // 归零前完成标准舞步结束或直接起手
-        if (!SettingQuery.ReadBoolOrDefault(context, AutoPull, true))
-            return PlanStepResult.Skip;
-
         if (remaining > PullLeadMs)
             return PlanStepResult.Wait;
 
@@ -109,7 +105,7 @@ internal static class DancerOpener
                 : PlanStepResult.Wait;
         }
 
-        if (!gauge.IsDancing && !frame.BurstDisabled && !frame.AoeDisabled
+        if (!gauge.IsDancing && !frame.BurstDisabled
             && TargetQuery.TryAttackTarget(frame, out _, out _, FinishRadius)
             && DancerPolicy.CanStartTechnicalStep(frame))
         {

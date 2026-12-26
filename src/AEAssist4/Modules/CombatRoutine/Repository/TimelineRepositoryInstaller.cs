@@ -9,8 +9,14 @@ namespace AEAssist4.CombatRoutine.Repository;
 /// </summary>
 public static class TimelineRepositoryInstaller
 {
-    /// <summary>暂存与备份目录名（位于 <c>Timelines/</c> 下，被加载器忽略）。</summary>
+    /// <summary>暂存目录名（位于 <c>Timelines/</c> 下，被加载器忽略）。</summary>
     public const string StagingFolderName = ".staging";
+
+    /// <summary>仓库更新前的轮转备份目录名（位于 <c>Timelines/</c> 下，被加载器忽略且不被 <see cref="PruneStaleFolders"/> 清理）。</summary>
+    public const string BackupsFolderName = ".backups";
+
+    /// <summary>每个仓库在 <see cref="BackupsFolderName"/> 中最多保留的更新前备份份数。</summary>
+    public const int MaxBackupsPerRepository = 3;
 
     /// <summary>单个归档允许的最大条目数。</summary>
     public const int MaxArchiveEntries = 4096;
@@ -131,12 +137,47 @@ public static class TimelineRepositoryInstaller
         catch
         {
             if (movedOld && !Directory.Exists(target) && Directory.Exists(backup))
-                Directory.Move(backup, target);
+            {
+                try { Directory.Move(backup, target); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             throw;
         }
 
         if (movedOld)
-            TryDelete(backup);
+            ArchivePreviousBackup(root, repositoryId, backup);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0008",
+        Justification = "Backup folder timestamps are generated on a background repository installer path, outside any combat frame.")]
+    private static void ArchivePreviousBackup(string root, string repositoryId, string backupDirectory)
+    {
+        if (!Directory.Exists(backupDirectory))
+            return;
+
+        try
+        {
+            var backupsRoot = Path.Combine(root, BackupsFolderName);
+            Directory.CreateDirectory(backupsRoot);
+
+            var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            var suffix = Guid.NewGuid().ToString("N")[..6];
+            var archivePath = Path.Combine(backupsRoot, $"{repositoryId}-{stamp}-{suffix}");
+            Directory.Move(backupDirectory, archivePath);
+
+            var prefix = repositoryId + "-";
+            var existing = Directory.EnumerateDirectories(backupsRoot, $"{prefix}*", SearchOption.TopDirectoryOnly)
+                .OrderByDescending(static dir => Path.GetFileName(dir), StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            for (var i = MaxBackupsPerRepository; i < existing.Length; i++)
+                TryDelete(existing[i]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            TryDelete(backupDirectory);
+        }
     }
 
     /// <summary>删除第三方仓库目录；官方 <c>_baseline</c> 与无清单目录一律拒绝。</summary>
@@ -170,6 +211,10 @@ public static class TimelineRepositoryInstaller
         var cutoff = DateTime.UtcNow.AddMinutes(-Math.Max(1, maxAgeMinutes));
         foreach (var directory in Directory.EnumerateDirectories(root, ".*", SearchOption.TopDirectoryOnly))
         {
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
+            if (string.Equals(name, BackupsFolderName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
             try
             {
                 if (Directory.GetLastWriteTimeUtc(directory) > cutoff)
@@ -241,14 +286,19 @@ public static class TimelineRepositoryInstaller
                 return;
             }
 
+            if (entry.Length < 0)
+            {
+                error = $"archive entry '{entry.FullName}' has a negative length";
+                return;
+            }
+
             if (entry.Length > MaxEntryBytes)
             {
                 error = $"archive entry '{entry.FullName}' exceeds the {MaxEntryBytes} byte limit";
                 return;
             }
 
-            totalBytes += entry.Length;
-            if (totalBytes > MaxTotalBytes)
+            if (entry.Length > MaxTotalBytes - totalBytes)
             {
                 error = $"archive exceeds the {MaxTotalBytes} byte extraction limit";
                 return;
@@ -260,7 +310,27 @@ public static class TimelineRepositoryInstaller
 
             using var source = entry.Open();
             using var target = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None);
-            source.CopyTo(target);
+            var buffer = new byte[16 * 1024];
+            long entryBytes = 0;
+            int read;
+            while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (read > MaxEntryBytes - entryBytes)
+                {
+                    error = $"archive entry '{entry.FullName}' exceeds the {MaxEntryBytes} byte limit";
+                    return;
+                }
+
+                if (read > MaxTotalBytes - totalBytes)
+                {
+                    error = $"archive exceeds the {MaxTotalBytes} byte extraction limit";
+                    return;
+                }
+
+                entryBytes += read;
+                totalBytes += read;
+                target.Write(buffer, 0, read);
+            }
         }
     }
 
@@ -301,8 +371,14 @@ public static class TimelineRepositoryInstaller
             return null;
 
         var path = fullName.Replace('\\', '/');
-        if (path.StartsWith('/') || path.Length >= 2 && path[1] == ':')
+        if (path.StartsWith('/') || path.Contains(':'))
             return null;
+
+        foreach (var ch in path)
+        {
+            if (ch < 0x20 || ch == 0x7F)
+                return null;
+        }
 
         var segments = path.Split('/');
         foreach (var segment in segments)
@@ -311,7 +387,7 @@ public static class TimelineRepositoryInstaller
                 return null;
         }
 
-        return path.TrimStart('/');
+        return path;
     }
 
     private static bool IsSymbolicLink(ZipArchiveEntry entry)

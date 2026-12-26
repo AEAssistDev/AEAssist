@@ -567,6 +567,25 @@ public sealed class AcrStructureRefactorTests
     }
 
     [Fact]
+    public void HealerPartySnapshotRechecksRangeWhenPlayerHitboxChanges()
+    {
+        var snapshot = new HealerPartySnapshot(30f);
+        var frame = BaseFrame() with
+        {
+            Player = BasePlayer(JobId.WhiteMage, 100),
+            Party = new[] { Ally(20, JobId.DarkKnight, JobRole.Tank, 10_000, 100_000, new(31, 0, 0)) },
+        };
+
+        snapshot.Refresh(frame);
+        Assert.Equal(20ul, snapshot.LowestTank?.Id);
+        // 同一采样时刻，玩家半径缺失时距离从 30 变为 30.5。
+        snapshot.Refresh(frame with { Player = frame.Player with { HitboxRadiusYalms = null } });
+        Assert.Null(snapshot.LowestTank);
+        snapshot.Refresh(frame);
+        Assert.Equal(20ul, snapshot.LowestTank?.Id);
+    }
+
+    [Fact]
     public void HealerPartySnapshotFiltersLivingDeadPrioritizesWalkingDeadAndFindsBestCenter()
     {
         var snapshot = new HealerPartySnapshot(30f);
@@ -615,6 +634,10 @@ public sealed class AcrStructureRefactorTests
         Assert.NotNull(center);
         Assert.InRange(center.Value.Id, 21ul, 23ul);
         Assert.Null(snapshot.BestCenter(radius: 3f, hp: 60, minimumHits: 4));
+
+        var edgeAlly = new HealerAlly(30, 50, JobRole.Tank, new Vector3(5.2f, 0, 0), 0.5f);
+        Assert.True(HealerPartySnapshot.Covered(edgeAlly, Vector3.Zero, PlayerId, 5f, 100));
+        Assert.False(HealerPartySnapshot.Covered(edgeAlly with { HitboxRadius = 0f }, Vector3.Zero, PlayerId, 5f, 100));
     }
 
     [Fact]
@@ -656,7 +679,11 @@ public sealed class AcrStructureRefactorTests
     [Fact]
     public void MachinistActionsCatalogAndAcceptsMatchJobFacts()
     {
-        Assert.Equal(24, MachinistActions.Catalog.Entries.Count);
+        Assert.Equal(25, MachinistActions.Catalog.Entries.Count);
+        Assert.True(MachinistActions.Catalog.TryGetEntry(new("queen-overdrive"), out var overdrive));
+        Assert.Equal(MachinistJobFacts.RookOverdrive, overdrive.CanonicalId);
+        Assert.True(MachinistActions.Accepts(overdrive, MachinistJobFacts.QueenOverdrive));
+        Assert.False(MachinistActions.Accepts(MachinistActions.Robot, MachinistJobFacts.QueenOverdrive));
         Assert.True(MachinistActions.Catalog.TryGetEntry(MachinistActions.Potion.Key, out _));
         Assert.True(MachinistActions.Catalog.TryGetEntry(MachinistActions.Drill.Key, out var drill));
         Assert.Equal(MachinistJobFacts.Drill, drill.CanonicalId);
@@ -689,7 +716,6 @@ public sealed class AcrStructureRefactorTests
         var settings = new Dictionary<string, SettingValue>(StringComparer.Ordinal)
         {
             ["auto-paint"] = SettingValue.FromBool(true),
-            ["countdown-pull"] = SettingValue.FromBool(true),
         };
 
         var creatureFrame = BuildPictomancerCountdownFrame(

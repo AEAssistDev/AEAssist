@@ -18,15 +18,122 @@
     "dotBlacklist": [],
     "targets": [
       {
-        "id": "boss",
+        "id": "enuo",
         "dataId": 19905,
+        "bnpcNameId": 14749,
         "name": "Enuo",
         "nameI18n": {
           "zh-CN": "恩欧",
           "en": "Enuo"
         },
         "role": "focus",
-        "spawnMs": 0
+        "spawnMs": 0,
+        "despawnMs": 498834,
+        "targetable": [
+          [
+            0,
+            155478
+          ],
+          [
+            251789,
+            498834
+          ]
+        ]
+      },
+      {
+        "id": "looming_shadow",
+        "dataId": 19911,
+        "bnpcNameId": 14752,
+        "name": "Looming Shadow",
+        "nameI18n": {
+          "zh-CN": "虚无巨影",
+          "en": "Looming Shadow"
+        },
+        "role": "aoe",
+        "spawnMs": 175704,
+        "despawnMs": 235507,
+        "targetable": [
+          [
+            175704,
+            235507
+          ]
+        ]
+      },
+      {
+        "id": "aggressive_shadow",
+        "dataId": 19913,
+        "bnpcNameId": 14756,
+        "name": "Aggressive Shadow",
+        "nameI18n": {
+          "zh-CN": "虚无之攻影",
+          "en": "Aggressive Shadow"
+        },
+        "role": "aoe",
+        "spawnMs": 185364,
+        "despawnMs": 239769,
+        "targetable": [
+          [
+            185364,
+            239769
+          ]
+        ]
+      },
+      {
+        "id": "protective_shadow",
+        "dataId": 19912,
+        "bnpcNameId": 14755,
+        "name": "Protective Shadow",
+        "nameI18n": {
+          "zh-CN": "虚无之防影",
+          "en": "Protective Shadow"
+        },
+        "role": "aoe",
+        "spawnMs": 185364,
+        "despawnMs": 235507,
+        "targetable": [
+          [
+            185364,
+            235507
+          ]
+        ]
+      },
+      {
+        "id": "soothing_shadow",
+        "dataId": 19914,
+        "bnpcNameId": 14757,
+        "name": "Soothing Shadow",
+        "nameI18n": {
+          "zh-CN": "虚无之疗影",
+          "en": "Soothing Shadow"
+        },
+        "role": "aoe",
+        "spawnMs": 185364,
+        "despawnMs": 235507,
+        "targetable": [
+          [
+            185364,
+            235507
+          ]
+        ]
+      },
+      {
+        "id": "beacon_in_the_dark",
+        "dataId": 19915,
+        "bnpcNameId": 14754,
+        "name": "Beacon in the Dark",
+        "nameI18n": {
+          "zh-CN": "光之征兆",
+          "en": "Beacon in the Dark"
+        },
+        "role": "focus",
+        "spawnMs": 238880,
+        "despawnMs": 251789,
+        "targetable": [
+          [
+            238880,
+            251789
+          ]
+        ]
       }
     ],
     "phaseGraph": {
@@ -49,25 +156,6 @@
           ],
           "events": [
             {
-              "id": "p1_49937_1",
-              "offsetMs": 760,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "High",
-              "tags": [
-                "hits:4",
-                "tank-swap"
-              ]
-            },
-            {
               "id": "p1_50049_1",
               "offsetMs": 9887,
               "actionId": 50049,
@@ -81,24 +169,6 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "Low"
-            },
-            {
-              "id": "p1_49937_2",
-              "offsetMs": 17911,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "High",
-              "tags": [
-                "tank-swap"
-              ]
             },
             {
               "id": "p1_49984_1",
@@ -116,42 +186,6 @@
               "severity": "Lethal"
             },
             {
-              "id": "p1_49937_3",
-              "offsetMs": 33472,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
-              "id": "p1_49937_4",
-              "offsetMs": 45554,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p1_50042_1",
               "offsetMs": 45728,
               "actionId": 50042,
@@ -167,24 +201,6 @@
               "severity": "High",
               "tags": [
                 "hits:8"
-              ]
-            },
-            {
-              "id": "p1_49937_5",
-              "offsetMs": 71532,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
               ]
             },
             {
@@ -272,24 +288,6 @@
               ]
             },
             {
-              "id": "p1_49937_6",
-              "offsetMs": 125402,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p1_50044_1",
               "offsetMs": 128524,
               "actionId": 50044,
@@ -308,21 +306,6 @@
               ]
             },
             {
-              "id": "p1_49937_7",
-              "offsetMs": 136495,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
               "id": "p1_50049_2",
               "offsetMs": 136673,
               "actionId": 50049,
@@ -336,24 +319,6 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "Lethal"
-            },
-            {
-              "id": "p1_49937_8",
-              "offsetMs": 144573,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
             }
           ],
           "transitions": [
@@ -372,6 +337,16 @@
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 50013
+              }
+            },
+            {
+              "targetPhaseId": "p2",
+              "priority": -10,
+              "entryOffsetMs": 6102,
+              "trigger": {
+                "kind": "targetable-changed",
+                "targetable": true,
+                "entityDataId": 19911
               }
             }
           ],
@@ -477,9 +452,12 @@
               },
               "castMs": 5982,
               "impactOffsetMs": 5980,
-              "kind": "TankBuster",
+              "kind": "Knockback",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "knockback-immune-valid"
+              ]
             },
             {
               "id": "p2_50013_1",
@@ -518,24 +496,6 @@
               ]
             },
             {
-              "id": "p2_50016_1",
-              "offsetMs": 17146,
-              "actionId": 50016,
-              "name": "Enhanced Vitality III",
-              "nameI18n": {
-                "zh-CN": "Enhanced Vitality III",
-                "en": "Enhanced Vitality III"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:4"
-              ]
-            },
-            {
               "id": "p2_50023_1",
               "offsetMs": 17381,
               "actionId": 50023,
@@ -549,126 +509,6 @@
               "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
-            },
-            {
-              "id": "p2_50016_2",
-              "offsetMs": 29262,
-              "actionId": 50016,
-              "name": "Enhanced Vitality III",
-              "nameI18n": {
-                "zh-CN": "Enhanced Vitality III",
-                "en": "Enhanced Vitality III"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_50751_1",
-              "offsetMs": 38502,
-              "actionId": 50751,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
-              "id": "p2_50753_1",
-              "offsetMs": 38502,
-              "actionId": 50753,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
-              "id": "p2_50016_3",
-              "offsetMs": 42844,
-              "actionId": 50016,
-              "name": "Enhanced Vitality III",
-              "nameI18n": {
-                "zh-CN": "Enhanced Vitality III",
-                "en": "Enhanced Vitality III"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:4"
-              ]
-            },
-            {
-              "id": "p2_50753_2",
-              "offsetMs": 43529,
-              "actionId": 50753,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
-              "id": "p2_50751_2",
-              "offsetMs": 46158,
-              "actionId": 50751,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_50016_4",
-              "offsetMs": 54974,
-              "actionId": 50016,
-              "name": "Enhanced Vitality III",
-              "nameI18n": {
-                "zh-CN": "Enhanced Vitality III",
-                "en": "Enhanced Vitality III"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
             }
           ],
           "transitions": [
@@ -745,24 +585,6 @@
               "severity": "Medium"
             },
             {
-              "id": "p3_49937_1",
-              "offsetMs": 16041,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p3_49972_1",
               "offsetMs": 20182,
               "actionId": 49972,
@@ -793,42 +615,6 @@
               "severity": "Low"
             },
             {
-              "id": "p3_49937_2",
-              "offsetMs": 41971,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
-              "id": "p3_49937_3",
-              "offsetMs": 50030,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:6"
-              ]
-            },
-            {
               "id": "p3_50046_1",
               "offsetMs": 66467,
               "actionId": 50046,
@@ -842,24 +628,6 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "High",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
-              "id": "p3_49937_4",
-              "offsetMs": 74502,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
               "tags": [
                 "hits:2"
               ]
@@ -880,21 +648,6 @@
               "severity": "Lethal"
             },
             {
-              "id": "p3_49937_5",
-              "offsetMs": 90917,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
               "id": "p3_50048_1",
               "offsetMs": 99527,
               "actionId": 50048,
@@ -913,24 +666,6 @@
               ]
             },
             {
-              "id": "p3_49937_6",
-              "offsetMs": 103572,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Medium",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p3_50042_1",
               "offsetMs": 119157,
               "actionId": 50042,
@@ -946,24 +681,6 @@
               "severity": "High",
               "tags": [
                 "hits:8"
-              ]
-            },
-            {
-              "id": "p3_49937_7",
-              "offsetMs": 120067,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:3"
               ]
             },
             {
@@ -1033,24 +750,6 @@
               ]
             },
             {
-              "id": "p3_49937_8",
-              "offsetMs": 161325,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p3_49972_2",
               "offsetMs": 165543,
               "actionId": 49972,
@@ -1064,24 +763,6 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "High"
-            },
-            {
-              "id": "p3_49937_9",
-              "offsetMs": 172420,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:2"
-              ]
             }
           ],
           "transitions": [
@@ -1230,42 +911,6 @@
               "severity": "Low"
             },
             {
-              "id": "p4_49937_1",
-              "offsetMs": 8021,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:4"
-              ]
-            },
-            {
-              "id": "p4_49937_2",
-              "offsetMs": 20145,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low",
-              "tags": [
-                "hits:3"
-              ]
-            },
-            {
               "id": "p4_49985_1",
               "offsetMs": 21300,
               "actionId": 49985,
@@ -1296,24 +941,6 @@
               "severity": "Low"
             },
             {
-              "id": "p4_49937_3",
-              "offsetMs": 36364,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Medium",
-              "tags": [
-                "hits:2"
-              ]
-            },
-            {
               "id": "p4_49992_2",
               "offsetMs": 39567,
               "actionId": 49992,
@@ -1327,37 +954,6 @@
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
-            },
-            {
-              "id": "p4_49937_4",
-              "offsetMs": 48431,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p4_49937_5",
-              "offsetMs": 60547,
-              "actionId": 49937,
-              "name": "攻击",
-              "nameI18n": {
-                "zh-CN": "攻击",
-                "en": "Attack"
-              },
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Medium",
-              "skippable": true
             },
             {
               "id": "p4_49985_3",
@@ -1420,7 +1016,8 @@
                 "actionId": 49992
               }
             }
-          ]
+          ],
+          "transitions": []
         }
       ]
     }

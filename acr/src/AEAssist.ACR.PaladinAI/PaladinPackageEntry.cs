@@ -66,7 +66,9 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("util.anti_kb", PaladinCommands.UtilAntiKb, PaladinCommands.SpecUtilAntiKb)
             .Command("util.interrupt", PaladinCommands.UtilInterrupt, PaladinCommands.SpecUtilInterrupt)
             .Mitigation(PaladinDefense.Mitigation)
-            .TankBusterMitigation(PaladinDefense.TankBusterMitigation, includePartyTargets: true)
+            .TankBusterMitigation(
+                (frame, context, request) => PaladinDefense.TankBusterMitigation(frame, context, request, _timeline),
+                includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
@@ -77,9 +79,9 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             })
             .OnUpdate((frame, lifecycle) =>
             {
-                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 policy.Observe(frame, _timeline);
+                policy.PublishMobilityLease(frame, lifecycle, _timeline);
                 monitor.Observe(frame, PaladinDebugPanel.Sampler);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;

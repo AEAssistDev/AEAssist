@@ -2,8 +2,8 @@
 
 宿主侧离线模拟由三个工程协作，整体职业无关：
 
-- `test/AEAssist4.Simulation`：`SimulatedCombatWorld`，模拟环境下唯一持有可变战斗状态的对象，零 Dalamud/Lumina 依赖；实现 `ICombatFrameSnapshotSource` 与 `IMemApiAction`，由虚拟时钟显式推进时间。
-- `test/AEAssist4.Simulator.Mocks`：独立纯库，封装全部 Dalamud 服务 Mock、`WorldGameObject` 视图与 `SimulatorEnvironment`（环境面与适配器替换清单）。
+- `test/AEAssist4.Simulation`：`SimulatedCombatWorld`（`net10.0-windows`，直接引用 `AEAssist4`、`Contracts`、`Jobs`、`CombatReplay.Core`），模拟环境下唯一持有可变战斗状态的对象；实现 `ICombatFrameSnapshotSource` 并由 `MockMemApiAction` 包装应答 `IMemApiAction`，由虚拟时钟显式推进时间（另暴露 `CastTotalMs` 供对象视图快照填充总咏唱时长）。
+- `test/AEAssist4.Simulator.Mocks`：独立纯库，封装全部 Dalamud 服务 Mock、`WorldGameObject` 视图与 `SimulatorEnvironment`（环境面与适配器替换清单）；`MockMemApiMovement.StopLagMs` 提供切片无关的显式停步延迟（毫秒，覆盖 `StopLagFrames`）。
 - `test/AEAssist4.Simulator`：WinExe 壳与职业无关验证模式（`--headless-smoke` / `--combat-smoke` / `--ui-test`），组合 Core、`Simulation` 与 `Simulator.Mocks`。
 
 ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.AcrTests/`（`BardCombatRunTests`、`MachinistCombatRunTests` 等）及 `acr/tools/AEAssist4.Timeline.Validator/`（`verify-acr`）。
@@ -59,7 +59,7 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 - **窄口子绑定（`Ports`）**：`ITargetFacts` → `MockTargetFacts(world)`，回答 `MemApiTarget` 中涉及内存与 `BNpcBase` 表的三处读取（`CanUseActionOn`、`ShieldPercent`、`HasPositional`）。
 - **每帧槽抑制**：抑制真实 `MemApiAction` 的 `IFrameworkUpdate` 槽位（优先级 3），避免离线读 `ActionManager` 内存。
 
-### 适配器归属与降级形态（`SimulatorEnvironment.Ledger`）
+### 适配器归属与降级形态（`SimulatorEnvironment.Ledger`，26/26）
 
 | 接口 | 归属 | 模拟环境形态 |
 |---|---|---|
@@ -67,16 +67,27 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 | `IMemApiClient` | 真实实现 | 读 `MockClientState` / `MockPlayerState` / `MockObjectTable` |
 | `IMemApiTextures` / `IMemApiTexture` | 真实实现 | 读 `MockTextureProvider` |
 | `IMemApiTarget` | 窄口子后真实实现 | 几何与硬目标走 Mock 对象表/目标管理器，三处撞墙读取走 `MockTargetFacts` |
-| `IMemApiAction` | 整体替换 | 由 `SimulatedCombatWorld` 接管，真实每帧槽位被抑制 |
+| `IMemApiWorldProjection` | 真实实现（不可用时返回 false） | 模拟角色的 `Address == 0`，跳过原生相机读取 |
+| `IMemApiTargetOutline` | 真实实现（空操作） | 模拟对象 `Address == 0`，适配器直接跳过 |
+| `IMemApiAction` | 整体替换 | `MockMemApiAction` 透传 `SimulatedCombatWorld`，真实每帧槽位被抑制 |
 | `IMemApiData` | 整体替换 | `MockMemApiData`：内置静态技能/物品名与 5 瓶测试药水 |
+| `IMemApiEnemyActionEffects` | 真实实现（未启动） | 离线入口不启动原生动作效果采集 |
+| `IMemApiCombatEventCapture` | 整体替换 | `MockMemApiCombatEventCapture`：空实现采集器；模拟事件由世界直接发布 |
+| `IMemApiDamageVfx` | 真实实现（未启动） | 离线入口不启动在线名单与监听 |
 | `IMemApiIcon` | 整体替换 | `MockMemApiIcon`：图标 ID 返回 `0`、纹理返回 `null`，UI 走降级分支 |
 | `IMemApiJobGauge` | 整体替换 | `MockMemApiJobGauge`：返回世界当前量谱，其余职业返回空值 |
-| `IMemApiDuty` | 整体替换 | 随战斗变化字段读世界遭遇快照，副本名与人数为固定夹具 |
-| `IMemApiCombat` | 整体替换 | `MockMemApiCombat`：从世界读取移动、可选中、GCD 剩余与 Boss/训练假人判定 |
-| `IMemApiTargetOutline` | 真实实现（空操作） | 模拟对象 `Address == 0`，适配器直接跳过 |
-| `IMemApiWorldProjection` | 真实实现（不可用时返回 false） | 模拟角色的 `Address == 0`，跳过原生相机读取 |
-| `IMemApiEnemyActionEffects` / `IMemApiDamageVfx` | 真实实现（未启动） | 离线入口不启动采集与监听 |
+| `IMemApiDuty` | 整体替换 | `MockMemApiDuty`：随战斗变化字段读世界遭遇快照，副本名与人数为固定夹具 |
+| `IMemApiCombat` | 整体替换 | `MockMemApiCombat`：从世界读取移动、可选中、GCD 剩余与 Boss/训练假人判定（已同步移除 `IsBehind`/`IsFront`/`IsFlanking`/`FaceTarget`/`FaceAwayFromTarget`/`CurrentHpPercent`） |
 | `IMemApiCountdown` | 真实实现（无替身） | 未被离线路径调用 |
+| `IMemApiFieldMarkers` | 整体替换 | `MockMemApiFieldMarkers`：8 槽位内存标点表，默认全未激活 |
+| `IMemApiMovement` | 整体替换 | `MockMemApiMovement`：按 dt × speed 回写玩家坐标与 `IsMoving`，支持按键抢占、`SetFacing` 与 `StopLagMs` |
+| `IMemApiWorldInteraction` | 整体替换 | `MockMemApiWorldInteraction`：枚举非战斗交互体并模拟距离校验与宝箱开启 |
+| `IMemApiDutyControl` | 整体替换 | `MockMemApiDutyControl`：离线模拟排本、确认、退本、复活、过场跳过、掷骰与耐久/修理 |
+| `IMemApiNpcRepair` | 整体替换 | `MockMemApiNpcRepair`：模拟修理 NPC、修理窗口、费用确认与关闭 |
+| `IMemApiEventDialog` | 整体替换 | `MockMemApiEventDialog`：由测试弹出确认框并区分交互前后 |
+| `IMemApiReturn` | 整体替换 | `MockMemApiReturn`：模拟返回确认框与确认结果 |
+| `IMemApiManualActions` | 整体替换 | `MockMemApiManualActions`：空操作替身并支持合成按键注入 |
+| `IMemApiNavigation` | 整体替换 | `MockMemApiNavigation`：可配置可行走边界、障碍物、自定义路径与 `SessionEpoch` |
 
 ## 模拟器运行模式（`AEAssist4.Simulator`）
 
@@ -88,6 +99,9 @@ dotnet run --project test/AEAssist4.Simulator -p:Platform=x64
 
 # 无头健康验证（不开窗口、不碰 OpenGL，推进 10 步 × 100ms 并校验管线）
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
+
+# 无头回放校验：用 FFLogs 缓存回放驱动模拟世界并打印阶段轨迹（可配 --encounter 提供阶段图）
+dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --replay-check --replay=<FFLogs 缓存.json> --encounter=<副本轴.encounter.json>
 
 # 窗口战斗面板烟雾校验（切到战斗模块并校验 ACR 切换链）
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke
@@ -104,6 +118,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.p
 | `--headless-smoke` | 无头模式：装配 Core + `SimulatorEnvironment` + `SimulatedCombatWorld`，重载 ACR 并推进 10 帧（100ms/步），输出帧数与加载数量 |
 | `--combat-smoke` | 窗口模式：切到 `CombatRoutineModule`，切换并校验指定（或首个）已加载 ACR |
 | `--ui-test` | 离屏 FBO 自动化 UI 测试模式（支持 `--suite` / `--lang` / `--out` / `--viewport` / `--headed` / `--annotate` / `--baseline` / `--update-baselines`） |
+| `--replay-check` | 无头回放模式：配合 `--replay=<缓存.json>` 运行整场回放，输出事件数、仿真时长与阶段轨迹 |
 | `--smoke` | 窗口首帧渲染完成后即退出（也可设环境变量 `AEASSIST_SIMULATOR_SMOKE=1`） |
 | `--acr=<目录>` | 指定 ACR 根目录 |
 | `--folder=<目录名>` | 配合 `--combat-smoke` 指定目标 ACR 包目录 |
@@ -111,5 +126,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.p
 | `--skill-speed=<1..5000>` / `--spell-speed=<1..5000>` | 设置技速/咏速 |
 | `--crit=<1..10000>` / `--dh=<1..10000>` / `--det=<1..10000>` | 设置暴击/直击/信念 |
 | `--schedule=<free\|demo\|immune\|boss-id>` | 加载内置或 `test/AEAssist4.Simulation/Schedules/` 下的副本轴 |
+| `--encounter=<path>` | 读取 `*.encounter.json` 的 `schedule`（含阶段图）；与 `--schedule` 互斥 |
+| `--replay=<path>` | 用共享回放核心加载 FFLogs 缓存并驱动模拟世界；交互模式面板可逐步或一次推进回放 |
 
-`--combat-smoke`、`--headless-smoke` 与 `--ui-test` 互斥，同时传入会抛出 `ArgumentException`。窗口模式运行后应检查 `Output/<配置>/Log/Simulator/Log-*.log` 中 `Framework update ... threw` 与 `OnUpdateFrame error` 均为 0。
+`--combat-smoke`、`--headless-smoke`、`--ui-test` 与 `--replay-check` 互斥，同时传入会抛出 `ArgumentException`。窗口模式运行后应检查 `Output/<配置>/Log/Simulator/Log-*.log` 中 `Framework update ... threw` 与 `OnUpdateFrame error` 均为 0。
+
+## 日志回放（共享核心与模拟世界驱动器）
+
+回放输入复用 `AEAssist4.CombatReplay` 的共享核心（`src/AEAssist4.CombatReplay.Core/`：`FflogsCachedFightBundle`、`ReplayFightTimeline`、`ReplayTimelineEvent`、`ReplayInputLoader`），不再维护第二套 FFLogs 解析。`tools/AEAssist4.CombatReplay` 与本仓库模拟器、时间轴校验器共用同一份输入模型。
+
+- `ReplayWorldPlayer`（`test/AEAssist4.Simulation/Replay/`）：把 `ReplayFightTimeline` 按事件时刻、世界内部事件时刻与步长上界切点喂给 `SimulatedCombatWorld`；读条开始与完成、`ActionEffect`、状态、可选中、血量、死亡、天气与入场边全部来自上游时间线。只有开始边、没有完成边的读条走一次性 `CastStarted` 帧事件，不保留实体读条状态，也不伪造完成边。
+- 已按 `(AtMs, Sequence)` 排好序的上游事件直接复用，不复制排序；上游轨道的 `SpawnAtMs`/`DespawnAtMs` 与事件时刻一起纳入切点，即使没有独立事件边也能准时触发 `ActorSpawn`/`ActorDespawn`。
+- 帧事件按回放事件时刻打时间戳（不再落在上一个切点）；演员生命周期窗口外的事件不会改状态或触发阶段；`PlayActionTimeline`、`Headmarker`、`Tether`、`MapEffect`、`NpcYell` 与 `ActionEffect` 均走统一帧事件流。回放只装载本场事件、显式生命周期或轨迹涉及的演员，避免多 Pull 报告里大量无关演员放大实体扫描；显式初始实体按开战在场，零长度/倒置生命周期按从未存在处理，`EventObj` 支持同一 ActorId 重生。
+- 开战 0ms 事件与当前时刻状态变化会在当前时刻立即求值；下一排队动作时刻纳入切点，避免世界在事件时刻前切段时提前观测未来帧事件；实体提交保留世界当前不可选中窗口语义。
+- `ReplayWorldSchedule.WithoutTargets`：回放用时间轴去掉静态目标表，避免时间轴再造实体并覆盖回放记录的可选中边沿。
+- 无头回放每步经 `CopyEvents`/`OnPublished` 回收已投递帧事件，避免长场次累积到事件容量上限后丢事件；交互模式由宿主发布器回收。
+- `ReplayFightTimeline` 的离散事件与轨迹采样都携带可选血量字段（`SourceHp`/`TargetHp`/`Waypoints.CurrentHp` 等），供 `HpBelow` 等阶段触发消费；EventObj 的未知最大血量保持未知，不被伪造成固定满血；模拟世界阶段图现已支持 `weather-changed` 触发器。
+- FFLogs 与 `combat-log-v1` 两条输入通路都会传递这些事件血量字段；`combat-log-v1` 导出器同步写出 `sourceHp`/`sourceMaxHp`/`targetHp`/`targetMaxHp` 与轨迹 `hp`。
+
+时间轴侧用 `replay-simulator` 子命令对账（同一份独立判据与 500ms 容差，判定对象是模拟世界阶段图）：
+
+```powershell
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll replay-simulator `
+  --encounter acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json `
+  --oracle acr/config/timelines/tools/specs/savage/m9s.replay.json --cache-dir <缓存根>/m9s --set training
+```
+
+`replay-simulator` 与 `replay-encounter` 共用 `ReplayOracle`/`ReplayBoundary` 语义（含 `Pool`、`Effect`、`Weather`、`Retirement`、`Recovery`、`Optional` 与 `--drop-first-cast`）；前者跑模拟世界阶段图，后者投影到生产 `EncounterPhaseTracker`。`--step-ms` 限定在 `1..500` 毫秒内，与判据容差一致。
+
+> 回放执行层是一份基准实现（模板）：事件范围、步长与对账口径按最小可用集给出，具体取舍由后续开发者按目标副本调整。
+
+高难 FFLogs 影子替换三引擎闭环仿真（使用 `SimulationMode.MechanicsOnly` 无伤害模式 + `MockMemApiFieldMarkers` 可选标点）详见 [docs/mechanics-and-dutyflow.md](mechanics-and-dutyflow.md) 与 `tools/AEAssist4.CombatReplay/`。

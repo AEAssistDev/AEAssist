@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
@@ -30,7 +31,7 @@ internal sealed class StatusCapsule
     private const string DutyModePopupId = "##aeassist-quick-duty-mode";
     private const string PartyPositionPopupId = "##aeassist-quick-party-position";
     private static readonly CombatDutyMode[] DutyModes = [CombatDutyMode.Auto, CombatDutyMode.Casual, CombatDutyMode.HighEnd];
-    internal static readonly PartyPosition[] AllPartyPositions =
+    internal static readonly System.Collections.Immutable.ImmutableArray<PartyPosition> AllPartyPositions =
     [
         PartyPosition.MT,
         PartyPosition.ST,
@@ -55,20 +56,24 @@ internal sealed class StatusCapsule
     private const float PopupGap = 8f;
     private const float KeepVisible = 48f;
 
-    // 快捷面板（设计稿）：宽 560、内边距 16；每行内边距 9×10，行内右侧按钮间距 6；页脚与上一行隔 10。
-    private const float QuickWidth = 560f;
+    // 快捷面板（精简减宽）：宽 410、内边距 16；每行内边距 9×10，行内右侧按钮间距 6；页脚与上一行隔 10。
+    private const float QuickWidth = 410f;
     private const float QuickRowPadX = 10f;
     private const float QuickRowPadY = 9f;
     private const float QuickButtonGap = 6f;
     private const float QuickFooterGap = 10f;
     private const float OptionPopupPadding = 8f;
+    private const string CapsuleContextPopupId = "##aeassist-capsule-ctx";
 
     private readonly ICombatRoutineService _combatRoutine;
     private readonly Func<OverlayLayout> _current;
     private readonly Func<OverlayLayout, bool> _apply;
     private readonly SettingsDrawer _drawer;
     private readonly ILocalization? _localization;
+    private readonly HostWindowSwitchboard? _hostWindows;
+    private readonly HudEditModeService? _hudEditMode;
     private readonly Action _drawQuick;
+    private readonly Action _drawCapsuleContextMenu;
     private readonly Action _drawOpenerOptions;
     private readonly Action _drawTimelineOptions;
     private readonly Action _drawDutyModeOptions;
@@ -78,24 +83,30 @@ internal sealed class StatusCapsule
     private string? _cachedQuickPositionLang;
     private string? _cachedQuickPositionLabel;
     private readonly IslandFlyout _quick = new(QuickWindowId);
+    private readonly ActivityCapsule _activity;
     private IRotationUiSession? _session;
     private Vector4 _accent;
     private bool _dragging;
     private Vector2 _dragStart;
     private float _tailWidth;
+    private UiToastState _hideToast;
 
-    public StatusCapsule(ICombatRoutineService combatRoutine, SettingsDrawer drawer, Func<OverlayLayout> current, Func<OverlayLayout, bool> apply, ILocalization? localization = null)
+    public StatusCapsule(ICombatRoutineService combatRoutine, SettingsDrawer drawer, Func<OverlayLayout> current, Func<OverlayLayout, bool> apply, ILocalization? localization = null, HostWindowSwitchboard? hostWindows = null, HudEditModeService? hudEditMode = null)
     {
         _combatRoutine = combatRoutine;
         _drawer = drawer;
         _current = current;
         _apply = apply;
         _localization = localization;
+        _hostWindows = hostWindows;
+        _hudEditMode = hudEditMode;
         _drawQuick = DrawQuick;
+        _drawCapsuleContextMenu = DrawCapsuleContextMenu;
         _drawOpenerOptions = DrawOpenerOptions;
         _drawTimelineOptions = DrawTimelineOptions;
         _drawDutyModeOptions = DrawDutyModeOptions;
         _drawPartyPositionOptions = DrawPartyPositionOptions;
+        _activity = new ActivityCapsule(combatRoutine, localization);
     }
 
     private string? CurrentUiLanguage =>
@@ -125,12 +136,42 @@ internal sealed class StatusCapsule
             Math.Clamp(position.X, viewportPos.X, viewportPos.X + MathF.Max(0f, viewportSize.X - keepVisible)),
             Math.Clamp(position.Y, viewportPos.Y, viewportPos.Y + MathF.Max(0f, viewportSize.Y - keepVisible)));
 
+    // 纯函数：归一化状态胶囊缩放比例（0.7..1.5；非有限或 <= 0 回退默认 1.0）。
+    internal static float NormalizeScale(float scale)
+        => StatusCapsuleSettings.NormalizeScale(scale);
+
+    // 纯函数：归一化状态胶囊背景不透明度（0.0..1.0；非有限回退默认 0.78，0 为合法全透明）。
+    internal static float NormalizeBackgroundAlpha(float alpha)
+        => StatusCapsuleSettings.NormalizeBackgroundAlpha(alpha);
+
+    /// <summary>清空持有的会话引用并收起浮层（切换或卸载 ACR 时调用）。</summary>
+    public void Reset()
+    {
+        _session = null;
+        _dragging = false;
+        _quick.Reset();
+        _activity.Reset();
+    }
+
     public void Draw(IRotationUiSession session, OverlayLayout layout, string acrName)
     {
         if (!layout.CapsuleVisible)
         {
-            _dragging = false;
-            _quick.Reset();
+            Reset();
+            var nowMs = (long)(ImGui.GetTime() * 1000.0);
+            if (_hideToast.IsVisible(nowMs))
+            {
+                var vp = ImGui.GetMainViewport();
+                ImGui.SetNextWindowPos(new Vector2(vp.Pos.X + vp.Size.X * 0.5f, vp.Pos.Y + TopMargin * ImGuiHelpers.GlobalScale), ImGuiCond.Always, new Vector2(0.5f, 0f));
+                var toastStyle = new IslandPanelStyle(UiGlass.SurfaceAlpha(1f, 0.92f), 12f, 12f, 6f, Border: UiColors.IslandBorder, Shadow: true);
+                using var ts = IslandPanel.PushWindowStyle(toastStyle);
+                using var tw = UiWindow.Begin("###aeassist-capsule-hidden-toast", IslandPanel.WindowFlags | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoSavedSettings);
+                if (tw.Visible)
+                {
+                    using (IslandPanel.Begin(toastStyle))
+                        UiToast.DrawSameLine(ref _hideToast, nowMs);
+                }
+            }
             return;
         }
 
@@ -138,9 +179,14 @@ internal sealed class StatusCapsule
         _accent = OverlayItemHelper.ToVector4(layout.AccentColor);
         if (DrawCapsule(layout, acrName, out var quickX))
         {
+            // 先拷贝垫底矩形：后续绘制快捷面板或实时提示胶囊都会改写 IslandPanel 的静态 LastBacking*。
+            var capsuleMin = IslandPanel.LastBackingMin;
+            var capsuleMax = IslandPanel.LastBackingMax;
             // 快捷面板与设置面板都贴着胶囊展开：下方放得下就往下，放不下而上方更宽敞就往上。
-            _drawer.SetAnchor(IslandPanel.LastBackingMin, IslandPanel.LastBackingMax);
-            _quick.Draw(quickX, IslandPanel.LastBackingMin, IslandPanel.LastBackingMax, QuickWidth, _accent, _drawQuick, PopupGap);
+            _drawer.SetAnchor(capsuleMin, capsuleMax);
+            _quick.Draw(quickX, capsuleMin, capsuleMax, QuickWidth, _accent, _drawQuick, PopupGap);
+            var suppressedByFlyout = _quick.IsOpen || _quick.Progress > 0.01f || _drawer.IsOpen || _drawer.Progress > 0.01f;
+            _activity.Draw(layout, capsuleMin, capsuleMax, _accent, suppressedByFlyout);
         }
     }
 
@@ -153,7 +199,13 @@ internal sealed class StatusCapsule
     private bool DrawCapsule(OverlayLayout layout, string acrName, out float quickX)
     {
         quickX = 0f;
-        var scale = ImGuiHelpers.GlobalScale;
+        var uiScale = ImGuiHelpers.GlobalScale;
+        var capsuleScale = NormalizeScale(layout.CapsuleScale);
+        var scale = uiScale * capsuleScale;
+        var backgroundAlpha = NormalizeBackgroundAlpha(layout.CapsuleBackgroundAlpha);
+        var isScaled = MathF.Abs(capsuleScale - 1f) >= 0.001f;
+        var fontSize = isScaled ? ImGui.GetFontSize() * capsuleScale : 0f;
+        var iconSide = IslandButton.IconSide * capsuleScale;
 
         // 拖动期间位置由拖动本身决定；其余时候以存档为准，没摆过就贴屏幕顶部居中。
         if (!_dragging)
@@ -171,7 +223,7 @@ internal sealed class StatusCapsule
             else
             {
                 ImGui.SetNextWindowPos(
-                    new Vector2(viewport.Pos.X + viewport.Size.X * 0.5f, viewport.Pos.Y + TopMargin * scale),
+                    new Vector2(viewport.Pos.X + viewport.Size.X * 0.5f, viewport.Pos.Y + TopMargin * uiScale),
                     ImGuiCond.Always,
                     new Vector2(0.5f, 0f));
             }
@@ -179,7 +231,17 @@ internal sealed class StatusCapsule
 
         // 胶囊刚出现（开插件、从隐藏恢复）时淡入。
         using var appear = UiLayout.WithAlpha(MathF.Max(0.02f, UiAnim.Enter(0xAE00CA95u, UiAnim.EnterSeconds)));
-        var style = new IslandPanelStyle(UiGlass.SurfaceAlpha(1f, UiGlass.PanelSurfaceAlpha), Radius, PaddingX, PaddingY, Border: UiColors.IslandBorder, Shadow: true);
+        var borderColor = backgroundAlpha > 0f
+            ? UiColors.IslandBorder with { W = UiColors.IslandBorder.W * backgroundAlpha }
+            : (Vector4?)null;
+        // IslandPanel 内部会再乘一次 GlobalScale，因此这里只传乘 capsuleScale 后的逻辑像素。
+        var style = new IslandPanelStyle(
+            backgroundAlpha,
+            Radius * capsuleScale,
+            PaddingX * capsuleScale,
+            PaddingY * capsuleScale,
+            Border: borderColor,
+            Shadow: backgroundAlpha > 0f);
         using var windowStyle = IslandPanel.PushWindowStyle(style);
         using var spacing = UiLayout.WithItemSpacing(new Vector2(Gap * scale, 0f));
         using var window = UiWindow.Begin(
@@ -236,7 +298,7 @@ internal sealed class StatusCapsule
             UiFx.DrawStatusDot(drawList, (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) * 0.5f, DotDiameter * 0.5f * scale, stateColor, time, running);
 
             ImGui.SameLine();
-            RowText(drawList, stateText, UiColors.IslandText with { W = 0.25f + 0.75f * stateSwitch }, row);
+            RowText(drawList, stateText, UiColors.IslandText with { W = 0.25f + 0.75f * stateSwitch }, row, fontSize);
             // 精简模式下胶囊上没有 ACR 名：停在状态文字上时用提示补上当前 ACR 与起手（只在悬停那几帧拼字符串）。
             if (layout.CapsuleCompact && ImGui.IsItemHovered())
                 UiTooltip.ForLast(App.Loc("combat.capsule_compact_tip", acrName, CurrentOpenerLabel())); // {0}\n起手：{1}
@@ -248,12 +310,12 @@ internal sealed class StatusCapsule
             if (expanded)
             {
                 ImGui.SameLine();
-                RowText(drawList, acrName, UiColors.IslandGrip with { W = MathF.Max(0.02f, UiAnim.Enter(ImGui.GetID("##capsule-name-fade"))) }, row);
+                RowText(drawList, acrName, UiColors.IslandGrip with { W = MathF.Max(0.02f, UiAnim.Enter(ImGui.GetID("##capsule-name-fade"))) }, row, fontSize);
             }
             else if (full > 0f)
             {
                 ImGui.SameLine(0f, Gap * scale * full);
-                UiLayout.Placeholder(new Vector2(MathF.Floor(ImGui.CalcTextSize(acrName).X * full), row));
+                UiLayout.Placeholder(new Vector2(MathF.Floor(MeasureTextSize(acrName, fontSize).X * full), row));
             }
 
             ImGui.SameLine();
@@ -265,22 +327,22 @@ internal sealed class StatusCapsule
                 : App.Loc("combat.capsule_resume");  // 继续运行
             // 悬停时染上"点下去会变成的状态"的颜色：暂停琥珀、继续绿、停止红。
             if (IslandButton.Icon("##capsule-toggle", running ? IslandGlyph.Pause : IslandGlyph.Play, filled: true, toggleLabel,
-                    hoverColor: running ? UiColors.IslandPaused : UiColors.IslandRunning))
+                    sideLogical: iconSide, hoverColor: running ? UiColors.IslandPaused : UiColors.IslandRunning))
                 RotationPanel.ApplyControlState(_combatRoutine, running ? CombatControlState.Paused : CombatControlState.Running);
             UiTooltip.ForLast(toggleLabel);
 
             ImGui.SameLine();
             var stopLabel = App.Loc("combat.state_stop"); // 停止
-            if (IslandButton.Icon("##capsule-stop", IslandGlyph.Stop, filled: false, stopLabel, enabled: state != CombatControlState.Stopped, hoverColor: UiColors.Error))
+            if (IslandButton.Icon("##capsule-stop", IslandGlyph.Stop, filled: false, stopLabel, enabled: state != CombatControlState.Stopped, sideLogical: iconSide, hoverColor: UiColors.Error))
                 RotationPanel.ApplyControlState(_combatRoutine, CombatControlState.Stopped);
             UiTooltip.ForLast(stopLabel);
 
             ImGui.SameLine();
             var allowAttack = _combatRoutine.IsProactiveAttackEnabled;
             var attackLabel = allowAttack
-                ? App.Loc("combat.capsule_attack_on")  // 主动攻击：开
-                : App.Loc("combat.capsule_attack_off"); // 主动攻击：关
-            if (IslandButton.Draw("##capsule-proactive-attack", attackLabel, IslandButtonKind.Tab, _accent, isOn: allowAttack, rowHeight: row))
+                ? App.Loc("combat.capsule_attack_short_on")  // 主动:开
+                : App.Loc("combat.capsule_attack_short_off"); // 主动:关
+            if (IslandButton.Draw("##capsule-proactive-attack", attackLabel, IslandButtonKind.Tab, _accent, isOn: allowAttack, rowHeight: row, contentScale: capsuleScale))
                 _combatRoutine.IsProactiveAttackEnabled = !allowAttack;
             UiTooltip.ForLast(App.Loc("combat.proactive_attack_hint")); // 主动攻击仅在调度运行时生效
 
@@ -293,7 +355,7 @@ internal sealed class StatusCapsule
                 ImGui.SameLine();
 
                 // 快捷：再点一次收起；箭头跟着面板的开合进度转半圈。
-                if (IslandButton.Draw("##capsule-quick", App.Loc("combat.capsule_quick"), IslandButtonKind.Chip, _accent, isOn: _quick.IsOpen, chevron: true, rowHeight: row, chevronTurn: _quick.Progress)) // 快捷
+                if (IslandButton.Draw("##capsule-quick", App.Loc("combat.capsule_quick"), IslandButtonKind.Chip, _accent, isOn: _quick.IsOpen, chevron: true, rowHeight: row, chevronTurn: _quick.Progress, contentScale: capsuleScale)) // 快捷
                 {
                     // 快捷面板和设置面板都从胶囊展开，同一时间只开一个。
                     _quick.Toggle();
@@ -303,7 +365,7 @@ internal sealed class StatusCapsule
 
                 ImGui.SameLine();
                 var settingsLabel = App.Loc("combat.capsule_all_settings"); // 全部设置
-                if (IslandButton.Icon("##capsule-settings", IslandGlyph.Menu, filled: false, settingsLabel))
+                if (IslandButton.Icon("##capsule-settings", IslandGlyph.Menu, filled: false, settingsLabel, sideLogical: iconSide))
                 {
                     _drawer.Toggle();
                     if (_drawer.IsOpen)
@@ -328,7 +390,7 @@ internal sealed class StatusCapsule
                 : (compact
                     ? App.Loc("combat.capsule_expand")                  // 展开胶囊
                     : App.Loc("combat.capsule_collapse"));              // 收成精简模式
-            if (IslandButton.Icon("##capsule-fold", compact ? IslandGlyph.ChevronRight : IslandGlyph.ChevronLeft, filled: false, foldLabel))
+            if (IslandButton.Icon("##capsule-fold", compact ? IslandGlyph.ChevronRight : IslandGlyph.ChevronLeft, filled: false, foldLabel, sideLogical: iconSide))
             {
                 _apply(OverlayLayoutEdit.SetCapsuleCompact(_current(), !compact));
                 if (!compact)
@@ -344,15 +406,28 @@ internal sealed class StatusCapsule
         var backingMin = IslandPanel.LastBackingMin;
         var backingMax = IslandPanel.LastBackingMax;
 
-        // 环绕光：沿胶囊整圈描边匀速转（运行与暂停同步当前 ACR 主题色，停止保持中性灰）。垫底矩形每帧取，所以胶囊拖到哪光跟到哪；描边在窗口内边距里，放开裁剪再画。
+        var hudEditing = _hudEditMode?.IsActive == true;
+        // 环绕光：沿胶囊整圈描边匀速转（HUD 编辑态显示高亮虚线框）。
         var orbit = OrbitFor(state);
         using (ClipRectScope.FullScreen(drawList))
         {
-            UiFx.DrawOrbit(drawList, backingMin, backingMax, Radius * scale, _shownOrbitColor, time, orbit.PeriodSeconds, orbit.TailFraction, orbit.Comets, orbit.Intensity * (0.2f + 0.8f * stateSwitch));
+            if (hudEditing)
+                UiFx.AddDashedRoundedRect(drawList, backingMin - new Vector2(2f * scale), backingMax + new Vector2(2f * scale), Radius * scale + 2f * scale, ImGui.GetColorU32(_accent), 6f * scale, 4f * scale, MathF.Max(1.5f, 1.8f * scale), (float)(time * 24.0 % 10.0) * scale);
+            else
+                UiFx.DrawOrbit(drawList, backingMin, backingMax, Radius * scale, _shownOrbitColor, time, orbit.PeriodSeconds, orbit.TailFraction, orbit.Comets, orbit.Intensity * (0.2f + 0.8f * stateSwitch));
         }
 
+        // 右键胶囊任意位置弹出快捷菜单。
+        if (ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem)
+            && ImGui.IsMouseClicked(ImGuiMouseButton.Right)
+            && ImGui.IsMouseHoveringRect(backingMin, backingMax))
+        {
+            IslandPanel.OpenPopup(CapsuleContextPopupId);
+        }
+        IslandPanel.Popup(CapsuleContextPopupId, ImGui.GetMousePos(), _drawCapsuleContextMenu, paddingLogical: OptionPopupPadding);
+
         var mainViewport = ImGui.GetMainViewport();
-        quickX = MathF.Floor(QuickPanelX(backingMin.X, QuickWidth * scale, mainViewport.Pos.X, mainViewport.Pos.X + mainViewport.Size.X, PopupGap * scale));
+        quickX = MathF.Floor(QuickPanelX(backingMin.X, QuickWidth * uiScale, mainViewport.Pos.X, mainViewport.Pos.X + mainViewport.Size.X, PopupGap * uiScale));
 
         var dragging = IslandPanel.DragSurface("##capsule-drag", out var released);
         if (dragging && !_dragging)
@@ -360,12 +435,55 @@ internal sealed class StatusCapsule
         if (released)
         {
             var position = ImGui.GetWindowPos();
-            if (position != _dragStart)
-                _apply(OverlayLayoutEdit.SetCapsulePosition(_current(), position.X, position.Y));
+            if (_hudEditMode is { IsActive: true })
+                position = _hudEditMode.Snap(position, scale);
+            if (position != _dragStart && float.IsFinite(position.X) && float.IsFinite(position.Y))
+            {
+                var clamped = ClampToViewport(position, mainViewport.Pos, mainViewport.Size, KeepVisible * scale);
+                _apply(OverlayLayoutEdit.SetCapsulePosition(_current(), clamped.X, clamped.Y));
+            }
         }
 
         _dragging = dragging;
         return true;
+    }
+
+    private void DrawCapsuleContextMenu()
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        using var spacing = UiLayout.WithItemSpacing(new Vector2(8f * scale, 4f * scale));
+        var view = _current();
+        if (_hostWindows is { CanOpenMain: true } main)
+        {
+            if (UiSelect.Selectable(App.Loc(main.IsMainOpen ? "combat.drawer_close_main_tip" : "combat.drawer_open_main_tip"), false)) // 关闭 / 打开主界面
+                main.ToggleMain();
+        }
+        if (UiSelect.Selectable(App.Loc("combat.capsule_ctx_acr_settings"), false)) // 当前 ACR 设置
+        {
+            _drawer.Open();
+            _quick.Close();
+        }
+        if (_hudEditMode is not null)
+        {
+            if (UiSelect.Selectable(App.Loc(_hudEditMode.IsActive ? "hud_edit.done" : "hud_edit.enter"), _hudEditMode.IsActive)) // 完成并锁定 / HUD 布局编辑
+                _hudEditMode.Toggle();
+        }
+        UiLayout.Divider();
+        if (UiSelect.Selectable(App.Loc(view.CapsuleCompact ? "combat.capsule_expand" : "combat.capsule_collapse"), view.CapsuleCompact)) // 展开 / 精简模式
+        {
+            _apply(OverlayLayoutEdit.SetCapsuleCompact(view, !view.CapsuleCompact));
+            if (!view.CapsuleCompact)
+            {
+                _quick.Close();
+                _drawer.Close();
+            }
+        }
+        if (UiSelect.Selectable(App.Loc("combat.capsule_hide"), false)) // 隐藏状态胶囊
+        {
+            _apply(OverlayLayoutEdit.SetCapsuleVisible(view, false));
+            _quick.Close();
+            _hideToast.Show(App.Loc("combat.capsule_hidden_tip"), (long)(ImGui.GetTime() * 1000.0)); // 已隐藏状态胶囊，输入 /ae 可打开主界面恢复
+        }
     }
 
     // 快捷面板：起手、当前时间轴、浮层的显隐与锁定，以及进入全部设置。只在展开时绘制。
@@ -449,25 +567,26 @@ internal sealed class StatusCapsule
             scale,
             App.Loc("combat.party_position.tip")); // 为当前场次指定队内站位（MT..D4），允许战斗中临时切换。
 
-        // 浮层一行：先量出右侧整组按钮的宽度，再靠右排。
+        // 浮层按钮能放下时整组靠右，放不下时按按钮换行。
         var hotkeysLabel = App.Loc("combat.capsule_pane_hotkeys"); // 热键面板
         var controlsLabel = App.Loc("combat.launcher_controls"); // 开关面板
         // "调整位置"是一个开关：开着 = 浮层解锁、按住空白处或边缘即可拖动（里面的开关和热键仍可正常点击）；关掉 = 锁定。
         var anyUnlocked = OverlayLayoutEdit.AnyPaneUnlocked(view);
         var lockLabel = App.Loc("combat.capsule_adjust"); // 调整位置
         var panes = session.Panes;
-        var groupWidth = IslandButton.Measure(lockLabel, IslandButtonKind.Check).X;
+        var lockWidth = IslandButton.Measure(lockLabel, IslandButtonKind.Check).X;
+        var hotkeysWidth = IslandButton.Measure(hotkeysLabel, IslandButtonKind.Check).X;
+        var controlsWidth = IslandButton.Measure(controlsLabel, IslandButtonKind.Check).X;
+        var groupWidth = lockWidth;
         for (var index = 0; index < panes.Count; index++)
         {
             if (FindPane(view, panes[index].Key) is null)
                 continue;
-            var label = panes[index].Kind == OverlayPaneKind.Hotkeys ? hotkeysLabel : controlsLabel;
-            groupWidth += IslandButton.Measure(label, IslandButtonKind.Check).X + QuickButtonGap * scale;
+            groupWidth += (panes[index].Kind == OverlayPaneKind.Hotkeys ? hotkeysWidth : controlsWidth) + QuickButtonGap * scale;
         }
 
         ImGui.SetCursorPosX(left);
         RowText(drawList, App.Loc("combat.capsule_panes"), UiColors.IslandText, row); // 浮层
-        ImGui.SameLine(right - groupWidth, 0f);
         // 热键面板排在前面（与设计稿一致），其余面板按声明顺序跟在后面。
         for (var pass = 0; pass < 2; pass++)
         {
@@ -479,21 +598,37 @@ internal sealed class StatusCapsule
                     continue;
 
                 using var id = ImRaii.PushId(index);
+                var width = isHotkeys ? hotkeysWidth : controlsWidth;
+                PlaceQuickButton(right, width, groupWidth);
                 if (IslandButton.Draw("##quick-pane", isHotkeys ? hotkeysLabel : controlsLabel, IslandButtonKind.Check, _accent, isOn: paneLayout.Visible, rowHeight: row))
                     _apply(OverlayLayoutEdit.Update(_current(), pane.Key, static p => p with { Visible = !p.Visible }));
-                ImGui.SameLine();
+                groupWidth -= width + QuickButtonGap * scale;
             }
         }
 
+        PlaceQuickButton(right, lockWidth);
         if (IslandButton.Draw("##quick-lock", lockLabel, IslandButtonKind.Check, _accent, isOn: anyUnlocked, rowHeight: row))
             _apply(OverlayLayoutEdit.SetAllLocked(_current(), anyUnlocked));
         UiTooltip.ForLast(App.Loc("combat.capsule_adjust_tip")); // 开启后拖动浮层空白处或边缘即可移动位置，摆好后关闭。
+
+        if (_hudEditMode is not null)
+        {
+            ImGui.SetCursorPosX(left);
+            RowText(drawList, App.Loc("hud_edit.title"), UiColors.IslandText, row); // HUD 布局编辑
+            var editLabel = App.Loc(_hudEditMode.IsActive ? "hud_edit.done" : "hud_edit.enter");
+            PlaceQuickButton(right, IslandButton.Measure(editLabel, IslandButtonKind.Bordered).X);
+            if (IslandButton.Draw("##quick-hud-edit", editLabel, IslandButtonKind.Bordered, _accent, isOn: _hudEditMode.IsActive, rowHeight: row))
+            {
+                _hudEditMode.Toggle();
+                _quick.Close();
+            }
+        }
 
         var compactHideLabel = App.Loc("combat.capsule_compact_hide_overlays"); // 隐藏其他浮层
         var compactHideWidth = IslandButton.Measure(compactHideLabel, IslandButtonKind.Check).X;
         ImGui.SetCursorPosX(left);
         RowText(drawList, App.Loc("combat.capsule_compact_mode"), UiColors.IslandText, row); // 精简模式
-        ImGui.SameLine(right - compactHideWidth, 0f);
+        PlaceQuickButton(right, compactHideWidth);
         if (IslandButton.Draw("##quick-compact-hide", compactHideLabel, IslandButtonKind.Check, _accent, isOn: view.CapsuleCompactHidesOverlays, rowHeight: row))
             _apply(OverlayLayoutEdit.SetCapsuleCompactHidesOverlays(_current(), !view.CapsuleCompactHidesOverlays));
         UiTooltip.ForLast(App.Loc("combat.capsule_compact_hide_overlays_tip")); // 收成精简模式时一并隐藏其他浮层与独立面板，展开后恢复。
@@ -507,10 +642,11 @@ internal sealed class StatusCapsule
         {
             _apply(OverlayLayoutEdit.SetCapsuleVisible(_current(), false));
             _quick.Close();
+            _hideToast.Show(App.Loc("combat.capsule_hidden_tip"), (long)(ImGui.GetTime() * 1000.0)); // 已隐藏状态胶囊，输入 /ae 可打开主界面恢复
         }
 
         var settingsLabel = App.Loc("combat.capsule_all_settings"); // 全部设置
-        ImGui.SameLine(right - IslandButton.Measure(settingsLabel, IslandButtonKind.Primary).X, 0f);
+        PlaceQuickButton(right, IslandButton.Measure(settingsLabel, IslandButtonKind.Primary).X);
         if (IslandButton.Draw("##quick-settings", settingsLabel, IslandButtonKind.Primary, _accent))
         {
             _drawer.Open();
@@ -518,14 +654,28 @@ internal sealed class StatusCapsule
         }
     }
 
-    // 行右侧的下拉按钮：靠右对齐，点开后在按钮正下方弹出选项列表。
+    private static void PlaceQuickButton(float right, float width, float groupWidth = 0f)
+    {
+        var next = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + ImGui.GetStyle().ItemSpacing.X;
+        var start = right - MathF.Max(width, groupWidth);
+        if (next + width <= right)
+            ImGui.SameLine(MathF.Max(next, start), 0f);
+        else
+            ImGui.SetCursorPosX(MathF.Max(ImGui.GetCursorPosX() + QuickRowPadX * ImGuiHelpers.GlobalScale, start));
+    }
+
+    // 行右侧的下拉按钮：靠右对齐，超长文案自动中间省略并在悬停时显示完整文字。
     private void DrawSelectButton(string id, string label, string popupId, Action drawOptions, float right, float row, float buttonHeight, bool enabled, float scale, string? tooltip = null)
     {
-        var size = IslandButton.Measure(label, IslandButtonKind.Select, chevron: true);
-        ImGui.SameLine(right - size.X, 0f);
-        if (IslandButton.Draw(id, label, IslandButtonKind.Select, _accent, chevron: true, rowHeight: row, enabled: enabled))
+        var display = UiText.MiddleEllipsis(label, 24);
+        var size = IslandButton.Measure(display, IslandButtonKind.Select, chevron: true);
+        var width = MathF.Min(size.X, right - ImGui.GetCursorPosX() - QuickRowPadX * scale);
+        PlaceQuickButton(right, width);
+        if (IslandButton.Draw(id, display, IslandButtonKind.Select, _accent, chevron: true, rowHeight: row, enabled: enabled, contentScale: width / size.X))
             IslandPanel.OpenPopup(popupId);
-        if (!string.IsNullOrEmpty(tooltip))
+        if (!string.Equals(display, label, StringComparison.Ordinal))
+            UiTooltip.ForLast(string.IsNullOrEmpty(tooltip) ? label : $"{label}\n{tooltip}");
+        else if (!string.IsNullOrEmpty(tooltip))
             UiTooltip.ForLast(tooltip);
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
@@ -698,15 +848,21 @@ internal sealed class StatusCapsule
         return null;
     }
 
+    private static Vector2 MeasureTextSize(string text, float fontSize)
+        => fontSize > 0f ? UiFont.MeasureScaled(text, fontSize) : ImGui.CalcTextSize(text);
+
     // 在一行里垂直居中画一段文字；坐标取整到像素，免得发虚。
-    private static void RowText(ImDrawListPtr drawList, string text, Vector4 color, float rowHeight)
+    private static void RowText(ImDrawListPtr drawList, string text, Vector4 color, float rowHeight, float fontSize = 0f)
     {
-        var size = ImGui.CalcTextSize(text);
+        var size = MeasureTextSize(text, fontSize);
         UiLayout.Placeholder(new Vector2(size.X, rowHeight));
         var min = ImGui.GetItemRectMin();
         var position = new Vector2(MathF.Floor(min.X), MathF.Floor(min.Y + (rowHeight - size.Y) * 0.5f));
         var ink = ImGui.GetColorU32(color);
-        drawList.AddText(position, ink, text);
+        if (fontSize > 0f)
+            UiFont.DrawScaled(drawList, position, ink, text, fontSize);
+        else
+            drawList.AddText(position, ink, text);
     }
 
     private static void Separator(ImDrawListPtr drawList, float rowHeight, float scale)

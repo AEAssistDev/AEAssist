@@ -112,6 +112,23 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         _inCombat = inCombat;
     }
 
+    internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context)
+    {
+        if (frame.Encounter.InCombat != true)
+        {
+            context.ClearMobilityLease();
+            return;
+        }
+
+        var nowMs = TimelineNowMs(frame);
+        var fightRemainingMs = FightRemainingMs(nowMs);
+        var holdForTarget = TargetQuery.TryAttackTarget(frame, out var target, out _)
+            && ShouldHoldBurst(frame, in target, context, fightRemainingMs);
+        var reserveNow = frame.BurstDisabled || holdForTarget || IsTimelineBurstHeld(nowMs, fightRemainingMs);
+        // 仅针对正义飞踢（18325u）发布租约，避免影响 Tier-1 绒绒织。
+        AcrMobilityLeasePublisher.PublishBurstPoolOnlyRevoke(frame, context, reserveNow, actionId: 18325u);
+    }
+
     public ResolverResult Pull(ICombatFrame frame, ICallbackContext? context = null) =>
         PickPull(frame, context);
 
@@ -216,7 +233,6 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             {
                 return PickPrecombatGcd(
                     frame,
-                    ReadBoolSetting(context, BlueMageSettings.Heal),
                     ReadBoolSetting(context, BlueMageSettings.Cleanse),
                     out matchedRuleId);
             }
@@ -317,7 +333,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal bool ShouldHoldBurst(ICombatFrame frame, in EntitySnapshot target, ICallbackContext? context, long fightRemainingMs)
     {
-        if (!ReadBoolSetting(context, BlueMageSettings.DungeonSaveBurst))
+        if (frame.DungeonSaveBurstDisabled)
             return false;
 
         var pack = MeasurePack(frame, in target);
@@ -438,12 +454,11 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
         return PickPrecombatGcd(
             frame,
-            ReadBoolSetting(context, BlueMageSettings.Heal),
             ReadBoolSetting(context, BlueMageSettings.Cleanse),
             out _);
     }
 
-    private static ResolverResult PickPrecombatGcd(ICombatFrame frame, bool healEnabled, bool cleanseEnabled, out string? matchedRuleId)
+    private static ResolverResult PickPrecombatGcd(ICombatFrame frame, bool cleanseEnabled, out string? matchedRuleId)
     {
         matchedRuleId = null;
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
@@ -458,12 +473,6 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         {
             matchedRuleId = "blu.gcd.cleanse";
             return cleanse;
-        }
-
-        if (healEnabled && BlueMageHealing.SelectRaiseGcd(frame) is { } raise)
-        {
-            matchedRuleId = "blu.gcd.raise";
-            return raise;
         }
 
         // 脱战时若尚未模仿进攻职能且队友中有可模仿目标，自动复制进攻以太。
@@ -538,13 +547,16 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal static bool HasAnyDeepFreeze(ICombatFrame frame)
     {
+        if (frame.Player.PositionYalms is not { } origin)
+            return false;
+        var circle = new AoeCircle(origin, UltravibrationRadius);
         foreach (ref readonly var entity in frame.Entities.Span)
         {
             if (entity.IsHostile != true || entity.IsDead == true || entity.IsTargetable != true || entity.IsDummy == true)
                 continue;
-            if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not <= UltravibrationRadius)
+            if (!circle.Contains(entity))
                 continue;
-            if (FrameQuery.Status(frame, entity.ObjectId, DeepFreezeStatus) is not null)
+            if (StatusQuery.HasActiveStatus(frame, entity.ObjectId, DeepFreezeStatus))
                 return true;
         }
 
@@ -692,8 +704,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;

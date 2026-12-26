@@ -22,6 +22,7 @@ public sealed class GitHubContributorsTests
     {
         const string json = """
         [
+          null,
           {
             "id": 20,
             "login": "SecondAuthor",
@@ -64,6 +65,28 @@ public sealed class GitHubContributorsTests
         Assert.Equal(120, parsed[0].Contributions);
         Assert.Equal("SecondAuthor", parsed[1].Login);
         Assert.Equal(15, parsed[1].Contributions);
+    }
+
+    [Fact]
+    public async Task RestoreIgnoresNullCacheItemsAndKeepsValidContributors()
+    {
+        using var dir = new TemporaryDirectory();
+        using var handler = new StubHandler(_ => throw new InvalidOperationException());
+        using var client = new HttpClient(handler, disposeHandler: false);
+        using var service = new GitHubContributorsService(dir.Path, client);
+        var path = Path.Combine(dir.Path, "GitHubContributors.json");
+        await File.WriteAllTextAsync(path, """
+            {"formatVersion":1,"revision":1,"payload":{"items":null}}
+            """, TestCancellation);
+        await service.RestoreFromCacheAsync(TestCancellation);
+        Assert.Empty(service.Snapshot.Contributors);
+
+        await File.WriteAllTextAsync(path, """
+            {"formatVersion":1,"revision":2,"payload":{"items":[null,
+              {"id":1,"login":"Alice","contributions":5,"avatarUrl":"https://avatars.githubusercontent.com/u/1","htmlUrl":"https://github.com/Alice"}]}}
+            """, TestCancellation);
+        await service.RestoreFromCacheAsync(TestCancellation);
+        Assert.Equal("Alice", Assert.Single(service.Snapshot.Contributors).Login);
     }
 
     [Fact]
@@ -126,11 +149,23 @@ public sealed class GitHubContributorsTests
         Assert.EndsWith(".jpg", snap1.Contributors[1].AvatarFilePath, StringComparison.Ordinal);
         Assert.True(File.Exists(snap1.Contributors[1].AvatarFilePath));
 
-        string? seenIfNoneMatch = null;
+        string? seenGraphIfNoneMatch = null;
+        string? seenApiIfNoneMatch = null;
         using var client2 = new HttpClient(new StubHandler(req =>
         {
-            seenIfNoneMatch = req.Headers.IfNoneMatch.FirstOrDefault()?.ToString();
-            return new HttpResponseMessage(HttpStatusCode.NotModified);
+            if (req.RequestUri == GitHubContributorsService.ContributorsGraphDataUri)
+            {
+                seenGraphIfNoneMatch = req.Headers.IfNoneMatch.FirstOrDefault()?.ToString();
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (req.RequestUri == GitHubContributorsService.ContributorsApiUri)
+            {
+                seenApiIfNoneMatch = req.Headers.IfNoneMatch.FirstOrDefault()?.ToString();
+                return new HttpResponseMessage(HttpStatusCode.NotModified);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }));
 
         using var service2 = new GitHubContributorsService(dir.Path, client2);
@@ -139,7 +174,8 @@ public sealed class GitHubContributorsTests
         Assert.Equal(snap1.Contributors[0].AvatarFilePath, service2.Snapshot.Contributors[0].AvatarFilePath);
 
         Assert.False(await service2.FetchAndCacheAsync(TestCancellation));
-        Assert.Equal("\"contrib-v1\"", seenIfNoneMatch);
+        Assert.Null(seenGraphIfNoneMatch);
+        Assert.Equal("\"contrib-v1\"", seenApiIfNoneMatch);
         Assert.Equal(2, service2.Snapshot.Contributors.Length);
         Assert.Null(service2.Snapshot.Failure);
     }
@@ -197,6 +233,12 @@ public sealed class GitHubContributorsTests
         Assert.Equal(1, narrow.Columns);
         Assert.Equal(120f, narrow.TileWidth);
 
+        var scaled = AboutLayout.ComputeContributorGrid(1020f, 1.5f, 7, minWidthPx: 260f, minHeightPx: 190.5f);
+        Assert.Equal(3, scaled.Columns);
+        Assert.True(scaled.TileWidth >= 260f);
+        Assert.Equal(191f, scaled.TileHeight);
+        Assert.Equal(3f * scaled.TileHeight + 2f * scaled.GapY, scaled.TotalHeight);
+
         Assert.True(AboutLayout.TryValidateExternalUrl("https://github.com/AEAssistDev/AEAssist", out _));
         Assert.False(AboutLayout.TryValidateExternalUrl("http://github.com/AEAssistDev/AEAssist", out _));
         Assert.False(AboutLayout.TryValidateExternalUrl("javascript:alert(1)", out _));
@@ -213,6 +255,7 @@ public sealed class GitHubContributorsTests
     {
         const string graphJson = """
         [
+          null,
           {
             "total": 1,
             "author": {

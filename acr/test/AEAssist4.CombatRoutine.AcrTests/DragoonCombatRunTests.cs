@@ -130,10 +130,7 @@ public sealed class DragoonCombatRunTests
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["countdown-pull"] = SettingValue.FromBool(false)
-        });
+        var emptyCtx = new ResolverContext(1, default);
         var dummy = new EntitySnapshot[]
         {
             new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
@@ -143,22 +140,22 @@ public sealed class DragoonCombatRunTests
 
         var idleFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0), inCombat: false, targetInCombat: false, entities: dummy);
         frozen.Update?.Invoke(idleFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, emptyCtx).Outcome);
 
         var activeCountdownFrame = idleFrame with
         {
-            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
-            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 800 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 800 },
         };
         frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
+        Assert.Equal(ResolverOutcome.StopLane, gcd(activeCountdownFrame, emptyCtx).Outcome);
 
         var pullWindowFrame = idleFrame with
         {
             ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
         };
         frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
-        var decision = gcd(pullWindowFrame, noCountdownPullCtx);
+        var decision = gcd(pullWindowFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("true-thrust", decision.Intent.ActionKey.Value);
 
@@ -168,7 +165,7 @@ public sealed class DragoonCombatRunTests
             ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
         };
         frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
-        var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
+        var zeroDecision = gcd(zeroCountdownFrame, emptyCtx);
         Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
         Assert.Equal("true-thrust", zeroDecision.Intent.ActionKey.Value);
     }
@@ -573,6 +570,47 @@ public sealed class DragoonCombatRunTests
     }
 
     [Fact]
+    public void AutoRangedFillerAndAutoDamageDashTogglesSuppressFallbackAndDives()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var defaultCtx = new ResolverContext(1, default);
+        var fillerOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false) });
+        var dashOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoDamageDash] = SettingValue.FromBool(false) });
+
+        // 脱离近战且关闭 auto-ranged-filler 时抑制战斗中贯穿尖。
+        var farEntity = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 8f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null);
+        var rangedFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            entities: [farEntity]);
+        frozen.Update?.Invoke(rangedFrame, lifecycleCtx);
+        Assert.Equal("piercing-talon", frozen.ResolverHandlers["Gcd:dragoon-gcd"](rangedFrame, defaultCtx).Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:dragoon-gcd"](rangedFrame, fillerOffCtx).Outcome);
+
+        // 关闭 auto-damage-dash 时同时抑制龙炎冲与坠星冲（包括龙血临期抢救路径）。
+        var meleeEntity = farEntity with { PositionYalms = new Vector3(0f, 0f, 2f) };
+        var diveFrame = BuildResolverFrame(
+            frozen.ActionCatalog,
+            new DragoonGauge(0, 0, true, 5_000),
+            inCombat: true,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1), new(1, BattleLitanyStatus, 1, 15_000, 1)],
+            canSubmitGcd: false,
+            canSubmitOgcd: true,
+            entities: [meleeEntity],
+            actionOverride: state => state.CanonicalId is DragonfireDiveId or StardiverId
+                ? state with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 }
+                : state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 });
+        frozen.Update?.Invoke(diveFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](diveFrame, defaultCtx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](diveFrame, dashOffCtx).Outcome);
+    }
+
+    [Fact]
     public void PrecombatTeammatePullUsesRaidenThrustAndDraconianFuryWithDraconianFire()
     {
         var frozen = LoadFrozenRotation();
@@ -708,6 +746,50 @@ public sealed class DragoonCombatRunTests
         var bossDecision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](bossFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, bossDecision.Outcome);
         Assert.Equal("life-surge", bossDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonTrashNeverUsesDragonfireDiveButBossStillDoes()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new DragoonGauge(0, 0, true, 12_000);
+
+        // 除龙炎冲外全部能力技压进长冷却，隔离出龙炎冲这一条规则。
+        static ActionStateSnapshot OnlyDragonfireDive(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "dragonfire-dive"
+                ? state
+                : state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 45_000 };
+
+        var pack = BuildLineHostilePack(3, inCombat: true, hp: 100_000, maxHp: 100_000);
+        var trashFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: pack,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            comboLastActionId: SonicThrustId,
+            actionOverride: OnlyDragonfireDive);
+        frozen.Update?.Invoke(trashFrame, lifecycleCtx);
+        var trashDecision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](trashFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, trashDecision.Outcome);
+
+        // 同一组就绪条件放到四人本首领战：龙炎冲照常使用，证明门控只落在小怪阶段。
+        var boss = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 200_000, 1_000_000, 0, 0, null)
+            { IsBoss = true }
+        };
+        var bossFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: true, entities: boss,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            comboLastActionId: SonicThrustId,
+            actionOverride: OnlyDragonfireDive);
+        frozen.Update?.Invoke(bossFrame, lifecycleCtx);
+        var bossDecision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](bossFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, bossDecision.Outcome);
+        Assert.Equal("dragonfire-dive", bossDecision.Intent.ActionKey.Value);
     }
 
     [Fact]
@@ -985,19 +1067,16 @@ public sealed class DragoonCombatRunTests
 
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
-            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["hold-jump-moving"].Bool);
 
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
-            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["hold-jump-moving"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
         });
 
-        Assert.Equal(new[] { "countdown-pull", "potion", "dungeon-save-burst" }, result.Item1);
+        Assert.Equal(new[] { "auto-ranged-filler", "auto-damage-dash" }, result.Item1);
         Assert.Equal(new[] { "mit.party.feint", "util.true_north", "util.anti_kb" }, result.Item2);
     }
 
@@ -1013,7 +1092,7 @@ public sealed class DragoonCombatRunTests
         var (attempts, sawMedicated) = InRotation(world, mitigate: false, (host, combat, _) =>
         {
             var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
-            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             loaded.Ui.PublishFrame();
             combat.IsBurstEnabled = true;
             combat.IsAoeEnabled = true;
@@ -1082,7 +1161,7 @@ public sealed class DragoonCombatRunTests
             ExecutionWindow = readyBase.ExecutionWindow with { GcdRemainingMs = 1_200 }
         };
         frozen.Update?.Invoke(sufficientWeaveFrame, lifecycleCtx);
-        var allowed = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](sufficientWeaveFrame, potionCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](sufficientWeaveFrame with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
         Assert.Equal("potion", allowed.Intent.ActionKey.Value);
 
@@ -1293,6 +1372,207 @@ public sealed class DragoonCombatRunTests
     }
 
     [Fact]
+    public void HighJumpFiresOnCooldownAndOnlyShiftsIntoTheBurstGcd()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"];
+
+        static ActionStateSnapshot BuildJumpStates(ActionStateSnapshot s) => s.ActionKey.Value switch
+        {
+            "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+            "lance-charge" or "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 4_000 },
+            "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 4_500 },
+            _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+        };
+
+        // 1. 核心爆发还在本 GCD 剩余时间 + 下一个 GCD 首插位之外（4s/4.5s）时，高跳在转好的当下就打，不再提前扣留。
+        var readyFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: BuildJumpStates);
+        frozen.Update?.Invoke(readyFrame, lifecycleCtx);
+        var readyDecision = ogcd(readyFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, readyDecision.Outcome);
+        Assert.Equal("jump", readyDecision.Intent.ActionKey.Value);
+
+        // 1b. 核心爆发会在本 GCD 内/下一个 GCD 首插位前转好（2s）时，仍只顺延到同一批 GCD，不顺延整轮。
+        var narrowFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "lance-charge" or "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_000 },
+                "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_500 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(narrowFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(narrowFrame, resolverCtx).Outcome);
+
+        // 1c. GCD 剩余 1s 时窗口只有 1.6s：核心爆发 2.5s 后转好不再扣留高跳（旧固定 3s 逻辑会扣留）。
+        var lateGcdFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_000,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "lance-charge" or "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_500 },
+                "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_600 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(lateGcdFrame, lifecycleCtx);
+        Assert.Equal("jump", ogcd(lateGcdFrame, resolverCtx).Intent.ActionKey.Value);
+
+        // 1d. 没有 GCD 周期（剩余 0）时退回 1.2s 窗口：1s 后转好的爆发仍会顺延高跳，1.4s 后转好的不会。
+        var idleFallbackHoldFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 0,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "lance-charge" or "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_000 },
+                "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 4_000 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(idleFallbackHoldFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(idleFallbackHoldFrame, resolverCtx).Outcome);
+
+        var idleFallbackReadyFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 0,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "lance-charge" or "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_400 },
+                "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 4_000 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(idleFallbackReadyFrame, lifecycleCtx);
+        Assert.Equal("jump", ogcd(idleFallbackReadyFrame, resolverCtx).Intent.ActionKey.Value);
+
+        // 1e. 团辅预测顺延上限保持原来的 2.5s：战斗连祷 2.8s 后转好时高跳立即打出（不会因整体 3s 上限被顺延）。
+        var boss = new EntitySnapshot(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null) { IsBoss = true };
+        var raidHorizonFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 50_000, combatElapsedMs: 50_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900, entities: [boss],
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "battle-litany" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_800 },
+                "lance-charge" or "geirskogul" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 5_000 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(raidHorizonFrame, lifecycleCtx);
+        Assert.Equal("jump", ogcd(raidHorizonFrame, resolverCtx).Intent.ActionKey.Value);
+
+        // 2. 核心爆发当回合已经转好时：猛枪先占首插位，高跳在同一 GCD 的后续插槽跟上，不会因为等待而滑到下一个 GCD。
+        var burstFirstFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "lance-charge" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(burstFirstFrame, lifecycleCtx);
+        Assert.Equal("lance-charge", ogcd(burstFirstFrame, resolverCtx).Intent.ActionKey.Value);
+
+        var burstSecondFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 60_100, combatElapsedMs: 60_100, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_200, confirmedWeaveCount: 1,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1), new(1, LanceChargeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "stardiver" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 10_000 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(burstSecondFrame, lifecycleCtx);
+        Assert.Equal("jump", ogcd(burstSecondFrame, resolverCtx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PendingMirageDiveIsSpentBeforeNextHighJump()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"];
+
+        // 合成帧：幻象冲预备与高跳同时就绪（真实循环中预备 15s 过期、高跳 30s 冷却，不会同时转好），
+        // 用于覆盖异常冷却重置时的防覆盖保护：高跳让位，先把预备消费掉。
+        var frame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 40_000, combatElapsedMs: 40_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses:
+            [
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(1, AEAssist4.Jobs.Dragoon.DragoonJobFacts.DiveReadyStatus, 1, 12_000, 1)
+            ],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" or "mirage-dive" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        var decision = ogcd(frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("mirage-dive", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MirageDiveDoesNotPreemptBurstAbilities()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"];
+        const uint DiveReadyStatus = AEAssist4.Jobs.Dragoon.DragoonJobFacts.DiveReadyStatus;
+
+        // 1. 有幻象冲预备时，坠星冲（干净首插位）仍先于幻象冲结算。
+        var stardiverFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, true, 16_000),
+            inCombat: true, nowMs: 40_000, combatElapsedMs: 40_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1), new(1, DiveReadyStatus, 1, 12_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "stardiver" or "mirage-dive" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(stardiverFrame, lifecycleCtx);
+        var stardiverDecision = ogcd(stardiverFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, stardiverDecision.Outcome);
+        Assert.Equal("stardiver", stardiverDecision.Intent.ActionKey.Value);
+
+        // 2. 坠星冲不可用时，龙炎冲同样先于幻象冲结算。
+        var dragonfireFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 40_000, combatElapsedMs: 40_000, canSubmitGcd: false, canSubmitOgcd: true,
+            gcdRemainingMs: 1_900,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1), new(1, DiveReadyStatus, 1, 12_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "dragonfire-dive" or "mirage-dive" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "jump" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 },
+                _ => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+            });
+        frozen.Update?.Invoke(dragonfireFrame, lifecycleCtx);
+        var dragonfireDecision = ogcd(dragonfireFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, dragonfireDecision.Outcome);
+        Assert.Equal("dragonfire-dive", dragonfireDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void OffTargetChaoticSpringSkipsSecondaryTargetLeavingSoon()
     {
         static uint RunFirstGcdWithSecondaryTargetEnd(long secondaryEndMs)
@@ -1462,6 +1742,56 @@ public sealed class DragoonCombatRunTests
     }
 
     [Fact]
+    public void HighJumpFiresBeforeImminentDowntimeAndPowerSurgeCoveringFightEndSkipsDisembowel()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"];
+
+        // 1. 经 WorldHints 收到距停手 2.5s（DowntimeImminent 为真但 > 800ms 动画落地）时，高跳正常打出而非被误阻断。
+        var preDowntimeJumpFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 65_500, combatElapsedMs: 65_500, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "jump" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                _ => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            }) with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 2_500 }
+        };
+        frozen.Update?.Invoke(preDowntimeJumpFrame, lifecycleCtx);
+        var jumpDecision = ogcd(preDowntimeJumpFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, jumpDecision.Outcome);
+        Assert.Equal("jump", jumpDecision.Intent.ActionKey.Value);
+
+        // 2. 终战剩余 7.5s 且龙枪剩余 10s（已覆盖至终战）时，精准刺后选前冲刺而非螺旋击。
+        var world = World();
+        Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, ResolvedActionTarget.ForObjectId(Enemy)).Succeeded);
+        world.Advance(2_500);
+        world.SetStatuses([new(world.Player.ObjectId, PowerSurgeStatus, world.Player.ObjectId, 10_000, 1)]);
+        var schedule = new TimelineSchedule(lengthMs: 10_000, segments: [], dotBlacklist: [], targets: [], burstWindows: []);
+        var attempts = Run(world, 3_000, timeline: new TestCombatTimeline(schedule));
+        var firstGcd = attempts.First(a => a.ActionKind == ActionKind.Gcd);
+        Assert.True(firstGcd.ActualId is VorpalThrustId or LanceBarrageId,
+            $"Expected Vorpal/LanceBarrage when Power Surge covers fight end, got {firstGcd.ActualId}.");
+
+        // 3. 牵制刚提交 500ms 内触发 1500ms 防抖，避免重复施放牵制。
+        var feintFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 30_500, combatElapsedMs: 30_500, canSubmitGcd: false, canSubmitOgcd: true) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[]
+            {
+                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("feint"), FeintId,
+                    1, 7, null, 30_000, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+            })
+        };
+        var mitReq = new MitigationRequest(7, 1_000, 32_500);
+        Assert.Null(frozen.Mitigation?.Invoke(feintFrame, resolverCtx, mitReq));
+    }
+
+    [Fact]
     public void SimulationRequiresLifeOfTheDragonForStarcrossReadyExecution()
     {
         var world = World();
@@ -1546,6 +1876,137 @@ public sealed class DragoonCombatRunTests
         {
             Assert.Equal(0, report.TrueNorthCasts);
         }
+    }
+
+    [Fact]
+    public void PostRevivePowerSurgeDiveRejectionBackoffSafetyAndDyingAddGuardsWork()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gcd = frozen.ResolverHandlers["Gcd:dragoon-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"];
+
+        var bossEntity = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: false)
+        {
+            IsBoss = true,
+        };
+
+        // 1. 150s 复活/长停手复工无龙枪（PowerSurge=0, combo=0）：暂缓猛枪/武神枪/高跳/龙炎冲，先补龙枪；但若队友团辅已在身允许交战斗连祷惠及全队。
+        var postReviveNoRaid = BuildResolverFrame(
+            frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 150_000, combatElapsedMs: 150_000,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            entities: [bossEntity],
+            actionOverride: s => s.ActionKey.Value is "true-north" or "potion" or "life-surge"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(postReviveNoRaid, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(postReviveNoRaid, resolverCtx).Outcome);
+
+        var postReviveWithRaidBuff = postReviveNoRaid with
+        {
+            Statuses = new[] { new StatusSnapshot(1, 141, 20, 15_000, 1) } // 队友团辅（战斗之声）
+        };
+        var litanyForParty = ogcd(postReviveWithRaidBuff, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, litanyForParty.Outcome);
+        Assert.Equal("battle-litany", litanyForParty.Intent.ActionKey.Value);
+
+        // 2. 坠星冲刚被 Rejected（200ms 前）：500ms 退避期内不刷屏重发，自动让位给下游高跳/死者之岸防饿死。
+        var rejectedStardiver = new ExecutionHistoryEntry(
+            Sequence: 1,
+            AttemptId: new AttemptId(1, 1),
+            RequestId: null,
+            ActionKey: new ActionCatalogKey("stardiver"),
+            ActualId: StardiverId,
+            ActorObjectId: 1,
+            TargetObjectId: 7,
+            TargetLocationYalms: null,
+            OccurredAtMs: 150_800,
+            State: ExecutionHistoryState.Rejected,
+            Evidence: ExecutionEvidenceKind.HostCancellation);
+        var stardiverBackoffFrame = BuildResolverFrame(
+            frozen.ActionCatalog, new DragoonGauge(0, 0, true, 4_000),
+            inCombat: true, nowMs: 151_000, combatElapsedMs: 151_000,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            entities: [bossEntity],
+            statuses:
+            [
+                new(1, PowerSurgeStatus, 1, 25_000, 1),
+                new(1, LanceChargeStatus, 1, 15_000, 1),
+                new(1, BattleLitanyStatus, 1, 15_000, 1),
+                new(1, 3844u, 1, 12_000, 1), // NastrondReady
+            ],
+            actionOverride: s => s.ActionKey.Value is "battle-litany" or "lance-charge" or "geirskogul"
+                or "life-surge" or "starcross" or "wyrmwind-thrust" or "true-north" or "potion"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { rejectedStardiver })
+        };
+        frozen.Update?.Invoke(stardiverBackoffFrame, lifecycleCtx);
+        var fallbackAfterReject = ogcd(stardiverBackoffFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, fallbackAfterReject.Outcome);
+        Assert.NotEqual("stardiver", fallbackAfterReject.Intent.ActionKey.Value);
+
+        // 3. 脚下危险（IsPositionSafe == false）与脱离近战面对读条 Boss（IsDashSafe == null）：阻止坠星冲/龙炎冲/高跳自锁撞机制。
+        var unsafePosFrame = stardiverBackoffFrame with
+        {
+            ExecutionHistory = default,
+            Statuses = new StatusSnapshot[] { new(1, PowerSurgeStatus, 1, 25_000, 1) },
+            WorldHints = new WorldHints { IsAvailable = true, IsPositionSafe = false }
+        };
+        frozen.Update?.Invoke(unsafePosFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(unsafePosFrame, resolverCtx).Outcome);
+
+        var farCastingBoss = bossEntity with { PositionYalms = new Vector3(0f, 0f, 9f), IsCasting = true };
+        var outOfMeleeCastingFrame = BuildResolverFrame(
+            frozen.ActionCatalog, new DragoonGauge(0, 0, true, 12_000),
+            inCombat: true, nowMs: 152_000, combatElapsedMs: 152_000,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            entities: [farCastingBoss],
+            statuses: [new(1, PowerSurgeStatus, 1, 25_000, 1), new(1, LanceChargeStatus, 1, 15_000, 1)],
+            actionOverride: s => s.ActionKey.Value is "stardiver" or "dragonfire-dive"
+                ? s
+                : s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 });
+        frozen.Update?.Invoke(outOfMeleeCastingFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(outOfMeleeCastingFrame, resolverCtx).Outcome);
+
+        // 4. 团本/Boss 战内残血非首领小怪（8% HP，InBossBattle=true）：保留猛枪/连祷/武神枪/龙炎冲，且龙枪健康时不走 24s 樱花 DoT 分支。
+        var dyingRaidAdd = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 8_000, 100_000, 0, 0, null, IsDummy: false)
+        {
+            IsBoss = false,
+            IsPlayerCharacter = false,
+        };
+        var dyingAddOgcdFrame = BuildResolverFrame(
+            frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 60_000, combatElapsedMs: 60_000,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            inBossBattle: true,
+            entities: [dyingRaidAdd],
+            statuses: [new(1, PowerSurgeStatus, 1, 22_000, 1)],
+            actionOverride: s => s.ActionKey.Value is "lance-charge" or "battle-litany" or "geirskogul" or "dragonfire-dive"
+                ? s
+                : s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 });
+        frozen.Update?.Invoke(dyingAddOgcdFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(dyingAddOgcdFrame, resolverCtx).Outcome);
+
+        var dyingAddBranchFrame = BuildResolverFrame(
+            frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 60_500, combatElapsedMs: 60_500,
+            canSubmitGcd: true, canSubmitOgcd: false,
+            inBossBattle: true,
+            comboLastActionId: TrueThrustId,
+            entities: [dyingRaidAdd],
+            statuses: [new(1, PowerSurgeStatus, 1, 22_000, 1)]);
+        frozen.Update?.Invoke(dyingAddBranchFrame, lifecycleCtx);
+        var branchDecision = gcd(dyingAddBranchFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, branchDecision.Outcome);
+        Assert.Equal("vorpal-thrust", branchDecision.Intent.ActionKey.Value);
     }
 
     private static FrozenRotation LoadFrozenRotation()

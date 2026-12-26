@@ -75,7 +75,7 @@ internal sealed class BeastmasterSimulationHooks : IJobSimulationHooks
 
         if (actionId == ShieldSplitter.CanonicalId)
         {
-            var combo = world.LastComboActionId == ShieldSplitter.CanonicalId;
+            var combo = world.LastActionMatchedCombo;
             Add(world, mutator, TpGaugeSlot, combo ? ShieldSplitterComboTpGain : ShieldSplitterOffComboTpGain);
             if (Read(world, ActiveBattlehornSlot) > 0)
             {
@@ -144,6 +144,13 @@ internal sealed class BeastmasterSimulationHooks : IJobSimulationHooks
                 mutator.ApplyPlayerStatus(PlantSeedStatus, BeastSkinDurationMs);
             else if (world.HasPlayerStatus(InstinctScaleStatus))
                 mutator.ApplyPlayerStatus(ScaleSkinStatus, BeastSkinDurationMs);
+            else if (world.HasPlayerStatus(InstinctWingStatus)
+                || world.HasPlayerStatus(InstinctAquaticStatus)
+                || world.HasPlayerStatus(InstinctCursedStatus)
+                || world.HasPlayerStatus(InstinctUndeadStatus))
+            {
+                // 有翼（3 号角/有翼飞掠突进）、水栖、咒具、死尸本能的魔兽技为直接攻击/功能技，不赋予额外防护皮状态；威力已在 BeastmasterActionTable 结算。
+            }
             return;
         }
 

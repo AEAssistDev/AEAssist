@@ -1,4 +1,3 @@
-using System.Threading;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.BlueMage.BlueMageActions;
 using static AEAssist4.Jobs.BlueMage.BlueMageJobFacts;
@@ -9,16 +8,9 @@ namespace AEAssist4.Jobs.BlueMage;
 public static class BlueMageActionTable
 {
     private const float HalfSplash = 0.50f;
-    private static readonly IReadOnlyList<SimulatedActionSpec>?[] ByLevel = new IReadOnlyList<SimulatedActionSpec>?[MaxLevel + 1];
+    private static readonly SimulatedActionTable LevelCache = new(MaxLevel, Create);
 
-    public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level)
-    {
-        level = Math.Min(level, MaxLevel);
-        if (Volatile.Read(ref ByLevel[level]) is { } cached)
-            return cached;
-        var actions = Create(level);
-        return Interlocked.CompareExchange(ref ByLevel[level], actions, null) ?? actions;
-    }
+    public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level) => LevelCache.ForLevel(level);
 
     private static IReadOnlyList<SimulatedActionSpec> Create(byte level)
     {
@@ -261,7 +253,7 @@ public static class BlueMageActionTable
             },
             RoleAbility(LucidDreaming, LucidLevel, LucidRecastMs, 0, group: 45) with
             {
-                AppliedStatuses = [new(LucidStatus, LucidDurationMs, Side: SimulatedStatusSide.Self)]
+                AppliedStatuses = [new SimulatedAppliedStatus(LucidStatus, LucidDurationMs, Side: SimulatedStatusSide.Self) with { MpPerTick = 550 }]
             },
             RoleAbility(Swiftcast, SwiftcastLevel, SwiftcastRecastMs, 0, group: 44) with
             {
@@ -273,7 +265,7 @@ public static class BlueMageActionTable
             }
         ];
 
-        return Array.AsReadOnly(actions.Where(action => action.Level <= level).ToArray());
+        return SimulatedActionTable.FilterForLevel(actions, level);
     }
 
     private static SimulatedActionSpec Spell(ActionCatalogEntry action, long castMs, uint mpCost, float range, float potency = 0) =>

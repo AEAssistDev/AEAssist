@@ -6,7 +6,7 @@ public static class NinjaJobFacts
     /// <summary>
     /// 这份忍者事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "cae95b7227676e377d0f931e9f44f5023228917b3674f46045a5541fa4d74afd";
+    public const string FactsHash = "fc8b2a289cb96292ea2733953dbcbc86a8a59b146a066f947f98384bbda95465";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using Dalamud.Plugin;
@@ -24,12 +25,16 @@ internal readonly record struct BossModFrameHints(
     bool HasActiveModule = false);
 
 // 在当前副本帧读取 BMR 提示；高频提示每帧实时读取，低频 Timeline.* 通道在短窗内按经过时间线性递减节流。
+[Service]
 internal sealed class BossModRebornIpc : IDisposable
 {
     private const long TimelineThrottleMs = 50;
     private const int StateUnknown = 0;
     private const int StateNotLoaded = 1;
     private const int StateLoaded = 2;
+    // 未加载结果只缓存一个短窗：插件列表瞬时不可用或 BMR 晚于 AE4 加载时，
+    // 不能把“未接入”钉死到下一次插件装卸事件；已加载仍走事件失效，不做周期枚举。
+    private const long NotLoadedRecheckMs = 1_000;
     // BMR AIHints.SpecialMode：1=Pyretic（热病），2=NoMovement（禁移动），3=Freezing（冻结）。
     private const int SpecialModePyretic = 1;
     private const int SpecialModeNoMovement = 2;
@@ -69,6 +74,19 @@ internal sealed class BossModRebornIpc : IDisposable
     private const int DamageTypeTankbuster = 1;
     private const int DamageTypeRaidwide = 2;
     private const int DamageTypeShared = 3;
+    // 通过 BMR 预设接口驱动自动身位：GoToPositional 预设模块与身位轨道。
+    private const string PresetGoToPositionalModule = "BossMod.Autorotation.MiscAI.GoToPositional";
+    private const string PresetPositionalTrack = "Positional";
+    private const long PresetPositionalPollIntervalMs = 1_000;
+    private const string PositionalBridgeConfigOwner = "AEAssist4.PositionalBridge";
+    private const string CompatibilityConfigOwner = "AEAssist4.Compatibility";
+    private const string FollowRsrDesiredPositionalConfigPath = "ai.FollowRSRDesiredPositional";
+    private const string SmartTargetingConfigPath = "actions.tweaks.SmartTargeting";
+    private const string PreventMovingWhileCastingConfigPath = "actions.tweaks.PreventMovingWhileCasting";
+    private const string AiEnabledConfigPath = "ai.Enabled";
+    private const string AiForbidMovementConfigPath = "ai.ForbidMovement";
+    private const long AiStatusPollIntervalMs = 500;
+    private const long CompatibilityPollIntervalMs = 1_000;
     // 与 BMR 默认热病保护阈值（1.0s）对齐；<= 0 表示机制已生效，同样需持续停手。
     internal const float PyreticSuppressLeadSeconds = 1f;
     internal const long KnockbackLeadMs = 3_000;
@@ -78,7 +96,9 @@ internal sealed class BossModRebornIpc : IDisposable
     private const float MaxDerivedCastHorizonSeconds = 10f;
 
     private readonly IDalamudPluginInterface _plugins;
+    private readonly BossModRebornReflectionFallback _reflectionFallback;
     private int _bmrLoadedState;
+    private long _nextLoadedRecheckAtMs = long.MinValue;
     private ulong _unavailableChannels;
     private bool _subscribed;
     private bool _disposed;
@@ -113,6 +133,30 @@ internal sealed class BossModRebornIpc : IDisposable
     private ICallGateSubscriber<bool>? _hasActiveModule;
     private ICallGateSubscriber<string?>? _activeModuleName;
     private ICallGateSubscriber<string?>? _activeModuleType;
+    private ICallGateSubscriber<string?>? _activePresetName;
+    private ICallGateSubscriber<string?>? _aiPresetName;
+    private ICallGateSubscriber<string, string, string, string, bool>? _addTransientStrategy;
+    private ICallGateSubscriber<string, string, string, bool>? _clearTransientStrategy;
+    private ICallGateSubscriber<string, string, string, bool>? _setTemporaryConfig;
+    private ICallGateSubscriber<string, int>? _clearTemporaryConfig;
+    private ICallGateSubscriber<string, string?>? _getConfig;
+    private bool _aiPresetUnavailable;
+    private bool _configApiUnavailable;
+    private bool _getConfigUnavailable;
+    private bool _positionalBridgeConfigApplied;
+    private bool _compatChecked;
+    private bool _compatConfigApplied;
+    private long _compatNextPollAtMs = long.MinValue;
+    private int _lastPluginsQueryFailed;
+    private long _aiStatusNextPollAtMs = long.MinValue;
+    private bool? _cachedAiEnabled;
+    private bool? _cachedAiMovementPaused;
+    private string? _cachedActivePresetName;
+    private string? _presetPositionalPreset;
+    private byte _presetPositionalValue;
+    private bool _presetPositionalApplied;
+    private bool _presetBridgeEnabled;
+    private long _presetPositionalNextPollAtMs = long.MinValue;
     private long _lastWorldTimelineSampledAtMs = long.MinValue;
     private uint? _lastTimelineTerritoryId;
     private DutyState? _lastTimelineDutyState;
@@ -138,8 +182,14 @@ internal sealed class BossModRebornIpc : IDisposable
     private BossModLoggedHintState _lastLoggedHint;
 
     public BossModRebornIpc(IDalamudPluginInterface plugins)
+        : this(plugins, null)
+    {
+    }
+
+    internal BossModRebornIpc(IDalamudPluginInterface plugins, BossModRebornReflectionFallback? reflectionFallback)
     {
         _plugins = plugins;
+        _reflectionFallback = reflectionFallback ?? new BossModRebornReflectionFallback();
         try
         {
             _plugins.ActivePluginsChanged += OnActivePluginsChanged;
@@ -164,7 +214,7 @@ internal sealed class BossModRebornIpc : IDisposable
             return default;
         }
 
-        if (!IsLoaded())
+        if (!IsLoaded(frame.Header.SampledAtMs))
         {
             if (CombatLog.IsActive)
             {
@@ -207,6 +257,9 @@ internal sealed class BossModRebornIpc : IDisposable
             };
         }
         var suppressActions = imminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing;
+        // 原版 BMR 未装 RSR 时不会置位 ForceCancelCastMechanic，热病进入阈内时在 AE4 侧兜底强断读条。
+        if (imminentSpecialMode == WorldSpecialMode.Pyretic)
+            forceCancelCast = true;
         var castTime = Read(ref _maxCastTime, "BossMod.Hints.MaxCastTime", ChannelMaxCastTime) * 1000f;
         // float.MaxValue 表示不限制，0 表示只允许瞬发。向下取整，避免放行超过时限的读条。
         long? maxCastTimeMs = castTime is >= 0 and < long.MaxValue
@@ -217,6 +270,7 @@ internal sealed class BossModRebornIpc : IDisposable
         float? rawVulnerableIn;
         float? rawVulnerableEndIn;
         bool hasActiveModule;
+        // 仅在时间戳严格递增的帧间节流；同时间戳重读允许刷新（既有单测与显式同帧重采样依赖此语义）。
         if (sameScope && _lastWorldTimelineSampledAtMs != long.MinValue
             && now > _lastWorldTimelineSampledAtMs && now - _lastWorldTimelineSampledAtMs < TimelineThrottleMs)
         {
@@ -274,7 +328,8 @@ internal sealed class BossModRebornIpc : IDisposable
         var gazeBlocksDash = false;
         if (forbiddenDirectionsActive)
         {
-            var forbiddenDirIn = Read(ref _forbiddenDirectionsNextActivation, "BossMod.Hints.ForbiddenDirectionsNextActivation", ChannelForbiddenDirectionsNextActivation);
+            var forbiddenDirIn = Read(ref _forbiddenDirectionsNextActivation, "BossMod.Hints.ForbiddenDirectionsNextActivation", ChannelForbiddenDirectionsNextActivation)
+                ?? _reflectionFallback.TryReadForbiddenDirectionsNextActivation(now);
             _lastForbiddenDirInSeconds = forbiddenDirIn;
             if (forbiddenDirIn is { } dirSec && float.IsFinite(dirSec))
             {
@@ -410,12 +465,24 @@ internal sealed class BossModRebornIpc : IDisposable
         var tankBusterPlayersMask = 0UL;
         if (tankBuster.HasValue)
         {
-            tankBusterPlayersMask = Read(ref _nextTankbusterDamagePlayers, "BossMod.Hints.NextTankbusterDamagePlayers", ChannelNextTankbusterDamagePlayers) ?? 0UL;
+            var rawTbMask = Read(ref _nextTankbusterDamagePlayers, "BossMod.Hints.NextTankbusterDamagePlayers", ChannelNextTankbusterDamagePlayers)
+                ?? _reflectionFallback.TryReadNextTankbusterDamagePlayers(now);
+            tankBusterPlayersMask = rawTbMask ?? 0UL;
             if (tankBusterPlayersMask == 0UL && nextDamageType == DamageTypeTankbuster
                 && nextDamageIn is > 0f && nextDamageIn <= tankBusterLeadMs / 1000f)
             {
                 tankBusterPlayersMask = Read(ref _predictedDamagePlayers, "BossMod.Hints.PredictedDamagePlayers", ChannelPredictedDamagePlayers) ?? 0UL;
             }
+        }
+        var nextRaidwideInMs = RemainingFromImpact(raidwide, now);
+        var nextTankBusterInMs = RemainingFromImpact(tankBuster, now);
+        if (nextRaidwideInMs.HasValue || nextTankBusterInMs.HasValue)
+        {
+            worldHints = worldHints with
+            {
+                NextRaidwideInMs = nextRaidwideInMs,
+                NextTankBusterInMs = nextTankBusterInMs
+            };
         }
         var activeHints = new BossModFrameHints(
             raidwide, holdCasts, tankBuster, maxCastTimeMs, forceCancelCast, suppressActions, knockback,
@@ -427,7 +494,7 @@ internal sealed class BossModRebornIpc : IDisposable
 
     internal bool IsPositionSafe(in CombatFrame frame, Vector3 destination)
     {
-        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
+        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded(frame.Header.SampledAtMs))
             return true;
 
         return Read(ref _isPositionSafe, "BossMod.Hints.IsPositionSafe", destination, ChannelIsPositionSafe) ?? true;
@@ -435,7 +502,7 @@ internal sealed class BossModRebornIpc : IDisposable
 
     internal bool IsDashSafe(in CombatFrame frame, Vector3 from, Vector3 to)
     {
-        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
+        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded(frame.Header.SampledAtMs))
             return true;
 
         if (frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
@@ -446,7 +513,7 @@ internal sealed class BossModRebornIpc : IDisposable
 
     internal bool IsFixedDashSafe(in CombatFrame frame, float range, bool backwards)
     {
-        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
+        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded(frame.Header.SampledAtMs))
             return true;
 
         if (frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
@@ -457,7 +524,7 @@ internal sealed class BossModRebornIpc : IDisposable
 
     internal bool IsBackdashSafe(in CombatFrame frame, Vector3 enemyPos, float range)
     {
-        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
+        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded(frame.Header.SampledAtMs))
             return true;
 
         if (frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
@@ -478,7 +545,7 @@ internal sealed class BossModRebornIpc : IDisposable
             || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false }
             || !MovementActionCatalog.TryGet(actionId, out var spec)
             || (skipActionIds is not null && skipActionIds.Contains(actionId))
-            || !IsLoaded())
+            || !IsLoaded(frame.Header.SampledAtMs))
         {
             return true;
         }
@@ -531,15 +598,280 @@ internal sealed class BossModRebornIpc : IDisposable
 
     internal void Reset() => ResetTimelineCache();
 
+    /// <summary>循环运行期间把 AE4 期望身位写入 BMR 当前预设的「移动至指定身位」模块；停手、关闭或卸载时清除瞬态身位。</summary>
+    internal void SyncPresetPositional(byte desiredPositional, bool loopActive, bool enabled, long nowMs)
+    {
+        if (_disposed)
+            return;
+
+        if (!enabled || !loopActive)
+        {
+            ReleasePresetPositional();
+            _presetPositionalValue = 0;
+            _presetBridgeEnabled = false;
+            return;
+        }
+
+        if (!IsLoaded(nowMs))
+        {
+            _presetPositionalPreset = null;
+            _presetPositionalValue = 0;
+            _presetPositionalApplied = false;
+            _presetBridgeEnabled = false;
+            return;
+        }
+
+        // AE4 的 0/1/2/3 对应 无/背/侧/正；未知值按不绕位处理。
+        var wanted = desiredPositional is 1 or 2 or 3 ? desiredPositional : (byte)0;
+        var positionalChanged = wanted != _presetPositionalValue;
+        if (!positionalChanged && _presetBridgeEnabled && nowMs < _presetPositionalNextPollAtMs)
+            return;
+
+        _presetPositionalValue = wanted;
+        _presetBridgeEnabled = true;
+        _presetPositionalNextPollAtMs = nowMs + PresetPositionalPollIntervalMs;
+
+        var preset = ReadActivePresetName();
+        var presetChanged = !string.Equals(preset, _presetPositionalPreset, StringComparison.Ordinal);
+        if (presetChanged)
+        {
+            // 切换预设后清掉旧预设上由 AE4 写入的瞬态身位。
+            ReleasePresetPositional();
+            _presetPositionalPreset = preset;
+        }
+
+        if (string.IsNullOrEmpty(preset))
+            return;
+        if (!presetChanged && !positionalChanged && _presetPositionalApplied)
+            return;
+
+        _presetPositionalApplied = TryAddPresetPositional(preset!, wanted);
+        if (_presetPositionalApplied && !_positionalBridgeConfigApplied)
+            _positionalBridgeConfigApplied = TrySetTemporaryConfig(PositionalBridgeConfigOwner, FollowRsrDesiredPositionalConfigPath, "false");
+    }
+
+    /// <summary>检测到原版或未修改第三方 BMR 时，经官方临时配置通道避让智能选敌与咏唱阻止移动；退出或卸载时自动清理。</summary>
+    internal void SyncOriginalBmrCompatibility(bool loopActive, bool integrationEnabled, long nowMs)
+    {
+        if (_disposed)
+            return;
+
+        if (!integrationEnabled || !loopActive)
+        {
+            ReleaseCompatibilityOverrides();
+            return;
+        }
+
+        if (!IsLoaded(nowMs))
+        {
+            // 插件列表查询瞬态异常时保留 _compatConfigApplied，避免丢失后续临时配置清理状态。
+            if (Volatile.Read(ref _lastPluginsQueryFailed) == 0)
+            {
+                _compatChecked = false;
+                _compatConfigApplied = false;
+                _compatNextPollAtMs = long.MinValue;
+            }
+            return;
+        }
+
+        if (_compatChecked && nowMs < _compatNextPollAtMs)
+            return;
+
+        _compatChecked = true;
+        _compatNextPollAtMs = nowMs + CompatibilityPollIntervalMs;
+
+        var isCustomizedBmr = HasChannelFunction(
+                ref _forbiddenDirectionsNextActivation,
+                "BossMod.Hints.ForbiddenDirectionsNextActivation",
+                ChannelForbiddenDirectionsNextActivation)
+            || HasChannelFunction(
+                ref _predictedKnockback,
+                "BossMod.Hints.NextKnockbackIn",
+                ChannelPredictedKnockback);
+
+        if (isCustomizedBmr)
+        {
+            ReleaseCompatibilityOverrides();
+            return;
+        }
+
+        if (_compatConfigApplied)
+            return;
+
+        var smartTargetDisabled = TrySetTemporaryConfig(CompatibilityConfigOwner, SmartTargetingConfigPath, "false");
+        var preventMoveDisabled = TrySetTemporaryConfig(CompatibilityConfigOwner, PreventMovingWhileCastingConfigPath, "false");
+        _compatConfigApplied = smartTargetDisabled || preventMoveDisabled;
+    }
+
+    private void ReleaseCompatibilityOverrides()
+    {
+        var applied = _compatConfigApplied;
+        _compatConfigApplied = false;
+        _compatChecked = false;
+        _compatNextPollAtMs = long.MinValue;
+        if (applied)
+            ClearTemporaryConfig(CompatibilityConfigOwner);
+    }
+
+    private void ReleasePresetPositional()
+    {
+        if (_positionalBridgeConfigApplied)
+        {
+            _positionalBridgeConfigApplied = false;
+            ClearTemporaryConfig(PositionalBridgeConfigOwner);
+        }
+
+        var preset = _presetPositionalPreset;
+        var applied = _presetPositionalApplied;
+        _presetPositionalApplied = false;
+        if (!applied || string.IsNullOrEmpty(preset))
+            return;
+
+        try
+        {
+            _clearTransientStrategy ??= _plugins.GetIpcSubscriber<string, string, string, bool>("BossMod.Presets.ClearTransientStrategy");
+            if (_clearTransientStrategy is { HasFunction: true })
+                _clearTransientStrategy.InvokeFunc(preset!, PresetGoToPositionalModule, PresetPositionalTrack);
+        }
+        catch (Exception)
+        {
+            // BMR 卸载或通道不可用时忽略清理失败。
+        }
+    }
+
+    private string? ReadActivePresetName()
+    {
+        var primaryAvailable = false;
+        try
+        {
+            _activePresetName ??= _plugins.GetIpcSubscriber<string?>("BossMod.Presets.GetActive");
+            if (_activePresetName is { HasFunction: true })
+            {
+                primaryAvailable = true;
+                var name = _activePresetName.InvokeFunc();
+                return string.IsNullOrEmpty(name) ? null : name;
+            }
+        }
+        catch (Exception)
+        {
+            primaryAvailable = false;
+        }
+
+        if (primaryAvailable || _aiPresetUnavailable)
+            return null;
+
+        try
+        {
+            _aiPresetName ??= _plugins.GetIpcSubscriber<string?>("BossMod.AI.GetPreset");
+            if (_aiPresetName is { HasFunction: true })
+            {
+                var name = _aiPresetName.InvokeFunc();
+                return string.IsNullOrEmpty(name) ? null : name;
+            }
+        }
+        catch (Exception)
+        {
+            _aiPresetUnavailable = true;
+        }
+
+        return null;
+    }
+
+    private bool TrySetTemporaryConfig(string owner, string path, string value)
+    {
+        if (_configApiUnavailable)
+            return false;
+
+        try
+        {
+            _setTemporaryConfig ??= _plugins.GetIpcSubscriber<string, string, string, bool>("BossMod.Config.SetTemporary");
+            return _setTemporaryConfig is { HasFunction: true }
+                && _setTemporaryConfig.InvokeFunc(owner, path, value);
+        }
+        catch (Exception)
+        {
+            _configApiUnavailable = true;
+            return false;
+        }
+    }
+
+    private void ClearTemporaryConfig(string owner)
+    {
+        if (_configApiUnavailable)
+            return;
+
+        try
+        {
+            _clearTemporaryConfig ??= _plugins.GetIpcSubscriber<string, int>("BossMod.Config.ClearTemporary");
+            if (_clearTemporaryConfig is { HasFunction: true })
+                _clearTemporaryConfig.InvokeFunc(owner);
+        }
+        catch (Exception)
+        {
+            _configApiUnavailable = true;
+        }
+    }
+
+    private bool TryAddPresetPositional(string preset, byte positional)
+    {
+        var option = positional switch
+        {
+            1 => "Rear",
+            2 => "Flank",
+            3 => "Front",
+            _ => "Any",
+        };
+
+        try
+        {
+            _addTransientStrategy ??= _plugins.GetIpcSubscriber<string, string, string, string, bool>("BossMod.Presets.AddTransientStrategy");
+            return _addTransientStrategy is { HasFunction: true }
+                && _addTransientStrategy.InvokeFunc(preset, PresetGoToPositionalModule, PresetPositionalTrack, option);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private bool? TryReadConfigBool(string path)
+    {
+        if (_getConfigUnavailable)
+            return null;
+
+        try
+        {
+            _getConfig ??= _plugins.GetIpcSubscriber<string, string?>("BossMod.Config.Get");
+            if (_getConfig is not { HasFunction: true })
+                return null;
+
+            var raw = _getConfig.InvokeFunc(path);
+            return bool.TryParse(raw, out var parsed) ? parsed : null;
+        }
+        catch (Exception)
+        {
+            _getConfigUnavailable = true;
+            return null;
+        }
+    }
+
     // 非热路径 UI 状态查询：按需读取当前活跃 Boss 模块名称与类型，避免在每帧热路径分配字符串。
     internal BossModStatusSnapshot ReadStatusSnapshot(bool integrationEnabled, long nowMs)
     {
         if (_disposed)
             return default;
 
-        var loaded = IsLoaded();
+        var loaded = IsLoaded(nowMs);
         if (!integrationEnabled || !loaded)
             return new(integrationEnabled, loaded, false, null, null, false, false, false, false, null, WorldSpecialMode.None, false, null, false, null, null, null, null, null, null, null, null, null, null);
+
+        if (_aiStatusNextPollAtMs == long.MinValue || nowMs >= _aiStatusNextPollAtMs)
+        {
+            _cachedActivePresetName = ReadActivePresetName();
+            _cachedAiEnabled = TryReadConfigBool(AiEnabledConfigPath) ?? _reflectionFallback.TryReadAiEnabled();
+            _cachedAiMovementPaused = TryReadConfigBool(AiForbidMovementConfigPath);
+            _aiStatusNextPollAtMs = nowMs + AiStatusPollIntervalMs;
+        }
 
         if (_cachedHasActiveModule
             && (_cachedActiveModuleTerritoryId != _lastReadTerritoryId || _cachedActiveModuleName is null))
@@ -585,13 +917,21 @@ internal sealed class BossModRebornIpc : IDisposable
             KnockbackInMs: RemainingFromImpact(hints.KnockbackAtMs, effectiveNowMs),
             NextDowntimeInMs: world.NextDowntimeInMs,
             NextVulnerableInMs: world.NextVulnerableInMs,
-            NextVulnerableEndInMs: world.NextVulnerableEndInMs);
+            NextVulnerableEndInMs: world.NextVulnerableEndInMs,
+            AiEnabled: _cachedAiEnabled,
+            AiMovementPaused: _cachedAiMovementPaused,
+            ActivePresetName: _cachedActivePresetName);
     }
 
     public void Dispose()
     {
         if (_disposed)
             return;
+        ReleasePresetPositional();
+        ReleaseCompatibilityOverrides();
+        _reflectionFallback.Reset();
+        _presetPositionalPreset = null;
+        _presetBridgeEnabled = false;
         _disposed = true;
         if (_subscribed)
         {
@@ -605,6 +945,7 @@ internal sealed class BossModRebornIpc : IDisposable
                 // 卸载期间忽略插件接口异常。
             }
         }
+        Volatile.Write(ref _nextLoadedRecheckAtMs, long.MinValue);
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
         Volatile.Write(ref _unavailableChannels, 0);
         ResetTimelineCache();
@@ -612,13 +953,73 @@ internal sealed class BossModRebornIpc : IDisposable
 
     private void OnActivePluginsChanged(IActivePluginsChangedEventArgs _)
     {
+        ReleasePresetPositional();
+        ReleaseCompatibilityOverrides();
+        _reflectionFallback.Reset();
+        Volatile.Write(ref _nextLoadedRecheckAtMs, long.MinValue);
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
+        Volatile.Write(ref _lastPluginsQueryFailed, 0);
         Volatile.Write(ref _unavailableChannels, 0);
+        ClearSubscribers();
+        _presetPositionalPreset = null;
+        _presetPositionalValue = 0;
+        _presetPositionalApplied = false;
+        _presetBridgeEnabled = false;
+        _presetPositionalNextPollAtMs = long.MinValue;
         ResetTimelineCache();
+    }
+
+    private void ClearSubscribers()
+    {
+        _movement = null;
+        _timelineRaidwide = null;
+        _predictedRaidwide = null;
+        _timelineTankBuster = null;
+        _predictedTankBuster = null;
+        _maxCastTime = null;
+        _forceCancelCast = null;
+        _forceCancelCastAi = null;
+        _specialModeType = null;
+        _specialModeIn = null;
+        _timelineKnockback = null;
+        _predictedKnockback = null;
+        _timelineDowntimeIn = null;
+        _timelineDowntimeEndIn = null;
+        _timelineVulnerableIn = null;
+        _timelineVulnerableEndIn = null;
+        _shouldCleansePlayers = null;
+        _forbiddenDirectionsCount = null;
+        _isPositionSafe = null;
+        _isDashSafe = null;
+        _isFixedDashSafe = null;
+        _isBackdashSafe = null;
+        _nextDamageIn = null;
+        _nextDamageType = null;
+        _predictedDamagePlayers = null;
+        _nextTankbusterDamagePlayers = null;
+        _forbiddenZonesNextActivation = null;
+        _forbiddenDirectionsNextActivation = null;
+        _hasActiveModule = null;
+        _activeModuleName = null;
+        _activeModuleType = null;
+        _activePresetName = null;
+        _aiPresetName = null;
+        _addTransientStrategy = null;
+        _clearTransientStrategy = null;
+        _setTemporaryConfig = null;
+        _clearTemporaryConfig = null;
+        _getConfig = null;
+        _aiPresetUnavailable = false;
+        _configApiUnavailable = false;
+        _getConfigUnavailable = false;
     }
 
     private void ResetTimelineCache()
     {
+        _aiStatusNextPollAtMs = long.MinValue;
+        _cachedAiEnabled = null;
+        _cachedAiMovementPaused = null;
+        _cachedActivePresetName = null;
         _lastWorldTimelineSampledAtMs = long.MinValue;
         _lastCombatTimelineSampledAtMs = long.MinValue;
         _lastTimelineTerritoryId = null;
@@ -794,26 +1195,67 @@ internal sealed class BossModRebornIpc : IDisposable
         return value - elapsedMs / 1000f;
     }
 
-    private bool IsLoaded()
+    private bool IsLoaded(long nowMs)
     {
         var cached = Volatile.Read(ref _bmrLoadedState);
-        if (cached != StateUnknown)
-            return cached == StateLoaded;
+        if (cached == StateLoaded)
+            return true;
+        if (cached == StateNotLoaded && nowMs < Volatile.Read(ref _nextLoadedRecheckAtMs))
+            return false;
 
         bool loaded;
         try
         {
-            loaded = _plugins.InstalledPlugins?.Any(static plugin => plugin is { IsLoaded: true, InternalName: "BossModReborn" }) == true;
+            loaded = _plugins.InstalledPlugins?.Any(static plugin => IsBossModPlugin(plugin)) == true;
+            Volatile.Write(ref _lastPluginsQueryFailed, 0);
         }
         catch (Exception)
         {
-            // 插件列表不可用时按未接入继续处理当前战斗帧。
+            // 插件列表不可用时按未接入继续处理当前战斗帧，并标记瞬态查询失败。
+            Volatile.Write(ref _lastPluginsQueryFailed, 1);
+            Volatile.Write(ref _nextLoadedRecheckAtMs, nowMs + NotLoadedRecheckMs);
             Volatile.Write(ref _bmrLoadedState, StateNotLoaded);
             return false;
         }
 
+        // 先发布重查时间，再发布状态，避免其他线程看到未加载状态却读到旧的截止时间。
+        Volatile.Write(ref _nextLoadedRecheckAtMs, nowMs + NotLoadedRecheckMs);
         Volatile.Write(ref _bmrLoadedState, loaded ? StateLoaded : StateNotLoaded);
         return loaded;
+    }
+
+    private static bool IsBossModPlugin(IExposedPlugin? plugin) =>
+        plugin is { IsLoaded: true }
+        && (string.Equals(plugin.InternalName, "BossModReborn", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(plugin.InternalName, "BossMod", StringComparison.OrdinalIgnoreCase));
+
+    private bool HasChannelFunction<T>(ref ICallGateSubscriber<T>? subscriber, string channel, int channelIndex) where T : struct
+    {
+        var mask = 1ul << channelIndex;
+        if ((Volatile.Read(ref _unavailableChannels) & mask) != 0)
+            return false;
+
+        if (subscriber is null)
+        {
+            try
+            {
+                subscriber = _plugins.GetIpcSubscriber<T>(channel);
+            }
+            catch (Exception)
+            {
+                Volatile.Write(ref _unavailableChannels, Volatile.Read(ref _unavailableChannels) | mask);
+                return false;
+            }
+        }
+
+        try
+        {
+            return subscriber is { HasFunction: true };
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private T? Read<T>(ref ICallGateSubscriber<T>? subscriber, string channel, int channelIndex) where T : struct

@@ -24,6 +24,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class FrameworkActionTests
 {
     private const uint SecondWind = 7541;
+    private const uint Bloodbath = 7542;
+    private const uint BloodbathStatus = 84;
     private const uint LucidDreaming = 7562;
     private const uint Peloton = 7557;
     private const uint PelotonStatus = 1199;
@@ -190,6 +192,77 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
+    [InlineData(JobRole.MeleeDps, 500u, null, true, false, 100, true, false, false, false, true, true)]
+    [InlineData(JobRole.MeleeDps, 500u, 50, true, false, 100, true, false, false, false, true, true)]
+    [InlineData(JobRole.MeleeDps, 501u, 50, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 0, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.RangedDps, 100u, 50, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.Tank, 100u, 50, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, false, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, true, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 11, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, false, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, true, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, false, true, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, false, false, true, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, false, false, false, false, false)]
+    public void SchedulesBloodbathFromTheFrameworkWithoutARotation(
+        JobRole role, uint hp, int? threshold, bool inCombat, bool pvp, byte syncedLevel,
+        bool enabled, bool paused, bool cooldown, bool statusActive, bool hasHostile, bool expected)
+    {
+        var world = new SimulatedCombatWorld();
+        var job = role switch { JobRole.MeleeDps => JobId.Monk, JobRole.Tank => JobId.Warrior, _ => JobId.Bard };
+        world.SetPlayer(world.Player with { Job = job, Role = role, Level = 100, CurrentHp = hp, MaxHp = 1_000 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        List<SimEntity> entities = [new(player, "Player")];
+        if (hasHostile)
+        {
+            entities.Add(new(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 1f, 0f,
+                null, false, null, null, true, true, false, true, 100_000, 100_000, null, null, null), "Boss"));
+        }
+        world.SetEntities([.. entities]);
+        world.SetCurrentTarget(hasHostile ? 50UL : null);
+        world.SetEncounter(world.Encounter with { InCombat = inCombat, IsPvp = pvp, IsLevelSynced = true, SyncedLevel = syncedLevel });
+        world.DeclareRange([SimulatedActionSpec.Ogcd(Bloodbath, recastMs: 90_000, rangeYalms: 0) with { Level = 12 }]);
+        if (cooldown)
+            world.PutOnRecast(Bloodbath, 0);
+        if (statusActive)
+            world.SetStatuses([new(world.Player.ObjectId, BloodbathStatus, world.Player.ObjectId, 20_000, 1)]);
+
+        var attempts = Run(world, new() { IsEnabled = enabled, BloodbathHpThresholdPercent = threshold, SecondWindHpThresholdPercent = 0 }, paused);
+        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(Bloodbath, attempt.ActualId);
+            Assert.Equal("host.action.bloodbath", attempt.ActionKey.Value);
+            Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+            Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        }
+    }
+
+    [Fact]
+    public void FrameworkPrefersSecondWindOverBloodbathWhenBothQualify()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.Samurai, Role = JobRole.MeleeDps, Level = 100, CurrentHp = 250, MaxHp = 1_000 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 1f, 0f,
+            null, false, null, null, true, true, false, true, 100_000, 100_000, null, null, null), "Boss");
+        world.SetEntities([new(player, "Player"), enemy]);
+        world.SetCurrentTarget(50UL);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, IsLevelSynced = true, SyncedLevel = 100 });
+        world.DeclareRange([
+            SimulatedActionSpec.Ogcd(SecondWind, recastMs: 120_000, rangeYalms: 0) with { Level = 8 },
+            SimulatedActionSpec.Ogcd(Bloodbath, recastMs: 90_000, rangeYalms: 0) with { Level = 12 }
+        ]);
+
+        var attempts = Run(world, new() { IsEnabled = true }, frameCount: 1);
+        var attempt = Assert.Single(attempts);
+        Assert.Equal(SecondWind, attempt.ActualId);
+    }
+
+    [Theory]
     [InlineData(true, true, false, false, 20, JobRole.RangedDps, false, null, false, true)]
     [InlineData(false, true, false, false, 20, JobRole.RangedDps, false, null, false, false)]
     [InlineData(true, false, false, false, 20, JobRole.RangedDps, false, null, false, false)]
@@ -244,7 +317,7 @@ public sealed class FrameworkActionTests
     public void UsesTheRoleInterruptOnTheCurrentTargetWithoutARotation(JobId job, JobRole role, byte syncedLevel,
         uint expectedAction, string expectedKey)
     {
-        var world = InterruptWorld(CastingEnemy(20, 1_200));
+        var world = InterruptWorld(CastingEnemy(20, 1_800));
         world.SetPlayer(world.Player with { Job = job, Role = role });
         world.SetEncounter(world.Encounter with { SyncedLevel = syncedLevel });
         world.SetCurrentTarget(20);
@@ -262,15 +335,16 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
-    [InlineData(false, true, false, 24, true, false, true, true, 1_200L)]
-    [InlineData(true, false, false, 24, true, false, true, true, 1_200L)]
-    [InlineData(true, true, true, 24, true, false, true, true, 1_200L)]
-    [InlineData(true, true, false, 23, true, false, true, true, 1_200L)]
-    [InlineData(true, true, false, 24, false, false, true, true, 1_200L)]
-    [InlineData(true, true, false, 24, true, true, true, true, 1_200L)]
-    [InlineData(true, true, false, 24, true, false, false, true, 1_200L)]
-    [InlineData(true, true, false, 24, true, false, true, false, 1_200L)]
-    [InlineData(true, true, false, 24, true, false, true, null, 1_200L)]
+    [InlineData(false, true, false, 24, true, false, true, true, 1_800L)]
+    [InlineData(true, false, false, 24, true, false, true, true, 1_800L)]
+    [InlineData(true, true, true, 24, true, false, true, true, 1_800L)]
+    [InlineData(true, true, false, 23, true, false, true, true, 1_800L)]
+    [InlineData(true, true, false, 24, false, false, true, true, 1_800L)]
+    [InlineData(true, true, false, 24, true, true, true, true, 1_800L)]
+    [InlineData(true, true, false, 24, true, false, false, true, 1_800L)]
+    [InlineData(true, true, false, 24, true, false, true, false, 1_800L)]
+    [InlineData(true, true, false, 24, true, false, true, null, 1_800L)]
+    [InlineData(true, true, false, 24, true, false, true, true, 699L)]
     [InlineData(true, true, false, 24, true, false, true, true, 0L)]
     public void SkipsInterruptWhenTheActionOrCastIsIneligible(bool autoInterrupt, bool enabled, bool paused,
         byte syncedLevel, bool inCombat, bool pvp, bool ready, bool? interruptible, long remainingMs)
@@ -287,10 +361,27 @@ public sealed class FrameworkActionTests
     }
 
     [Fact]
+    public void InterruptsAtTheMinimumRemainingCastWindow()
+    {
+        var world = InterruptWorld(CastingEnemy(20, 700));
+        world.SetCurrentTarget(20);
+
+        var attempt = Assert.Single(Run(world, new()
+        {
+            IsEnabled = true,
+            AutoInterrupt = true,
+        }));
+
+        Assert.Equal(HeadGraze, attempt.ActualId);
+        Assert.Equal(20UL, attempt.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+    }
+
+    [Fact]
     public void InterruptsCurrentTargetFirstThenFallsBackToEarliestReachableEngagedEnemy()
     {
         // 当前目标（20）在射程内且可打断时，即使其余敌人（21）剩余读条更短，也优先打断当前目标。
-        var worldPreferCurrent = InterruptWorld(CastingEnemy(20, 2_000, distance: 10), CastingEnemy(21, 600, distance: 5));
+        var worldPreferCurrent = InterruptWorld(CastingEnemy(20, 2_000, distance: 10), CastingEnemy(21, 1_800, distance: 5));
         worldPreferCurrent.SetCurrentTarget(20);
         worldPreferCurrent.SetEnemyList([20, 21]);
 
@@ -300,8 +391,8 @@ public sealed class FrameworkActionTests
         Assert.Equal(20UL, worldPreferCurrent.CurrentTargetObjectId);
 
         // 当前目标超距时回退到射程内、视线可达且剩余读条最短的敌对目标。
-        var worldFallback = InterruptWorld(CastingEnemy(20, 400, distance: 30), CastingEnemy(21, 600),
-            CastingEnemy(22, 800), CastingEnemy(23, 1_200), CastingEnemy(24, 2_000));
+        var worldFallback = InterruptWorld(CastingEnemy(20, 1_600, distance: 30), CastingEnemy(21, 1_700),
+            CastingEnemy(22, 1_800), CastingEnemy(23, 1_900), CastingEnemy(24, 2_500));
         worldFallback.SetCurrentTarget(20);
         worldFallback.SetEnemyList([21, 23, 24]);
         worldFallback.DeclareLineOfSightBlocked(21, true);
@@ -348,8 +439,9 @@ public sealed class FrameworkActionTests
         var world = InterruptWorld(CastingEnemy(20, 2_000, distance: 5));
         world.SetCurrentTarget(20);
 
+        using var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(DispatchProxyStub.Create<ICombatHotkeyInput>((method, args) =>
@@ -672,6 +764,134 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
+    [InlineData(JobId.WhiteMage, null, null, true, false, false, 1UL)]    // 内置默认 H1，含自己：先驱散自己（1 号位）
+    [InlineData(JobId.WhiteMage, null, null, true, true, false, 20UL)]    // 内置默认 H1，自己干净：先驱散 2 号位
+    [InlineData(JobId.Scholar, null, null, true, false, false, 22UL)]     // 内置默认 H2，含自己：从下到上先驱散 4 号位
+    [InlineData(JobId.Scholar, null, null, true, false, true, 21UL)]      // 内置默认 H2，4 号位阻挡：顺延到 3 号位
+    [InlineData(JobId.Scholar, PartyPosition.H1, null, true, false, false, 1UL)]    // 偏好覆写 SCH→H1：从上到下先驱散自己
+    [InlineData(JobId.WhiteMage, null, PartyPosition.H2, true, false, false, 22UL)] // 运行时覆写 WHM→H2：从下到上先驱散 4 号位
+    [InlineData(JobId.WhiteMage, null, null, false, false, false, 1UL)]   // 队伍不含自己 + H1：先驱散自己
+    [InlineData(JobId.WhiteMage, null, null, false, true, false, 20UL)]   // 队伍不含自己 + H1，自己干净：先驱散 2 号位
+    [InlineData(JobId.Scholar, null, null, false, false, false, 22UL)]    // 队伍不含自己 + H2：先驱散 4 号位
+    public void AutoCleanseOrdersTargetsByPartyPosition(
+        JobId job,
+        PartyPosition? preferredPosition,
+        PartyPosition? overridePosition,
+        bool includeSelfInParty,
+        bool selfClean,
+        bool blockSlot4,
+        ulong expectedTargetId)
+    {
+        var world = CleanseOrderWorld(job, includeSelfInParty, out var selfId, out var slot2Id, out var slot3Id, out var slot4Id);
+        List<StatusSnapshot> statuses =
+        [
+            new(slot2Id, 9991, 99, 10_000, 1) { CanDispel = true },
+            new(slot3Id, 9992, 99, 10_000, 1) { CanDispel = true },
+            new(slot4Id, 9993, 99, 10_000, 1) { CanDispel = true }
+        ];
+        if (!selfClean)
+            statuses.Insert(0, new(selfId, 9990, 99, 10_000, 1) { CanDispel = true });
+        world.SetStatuses([.. statuses]);
+        if (blockSlot4)
+            world.DeclareLineOfSightBlocked(slot4Id, true);
+
+        var settings = new CombatRoutineSettings { IsEnabled = true, AutoCleanse = true };
+        if (preferredPosition is { } pref)
+            settings.JobPartyPositions[job] = pref;
+
+        var attempt = Assert.Single(Run(world, settings, beforeFrame: (routine, _) =>
+        {
+            if (overridePosition is { } over)
+                routine.PartyPositionOverride = over;
+        }));
+        Assert.Equal(Esuna, attempt.ActualId);
+        Assert.Equal(expectedTargetId, attempt.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoCleanseH2FallsBackToSelfWhenOnlySelfIsDispellable()
+    {
+        var world = CleanseOrderWorld(JobId.Scholar, includeSelfInParty: false, out var selfId, out _, out _, out _);
+        world.SetStatuses([new(selfId, 9990, 99, 10_000, 1) { CanDispel = true }]);
+
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoCleanse = true }));
+        Assert.Equal(Esuna, attempt.ActualId);
+        Assert.Equal(selfId, attempt.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoCleanseSkipsAstrologianWhileCollectiveUnconsciousIsActive()
+    {
+        var world = CleanseOrderWorld(JobId.Astrologian, includeSelfInParty: true, out var selfId, out var slot2Id, out _, out _);
+        world.SetStatuses([
+            new(selfId, 848, selfId, 10_000, 1), // 命运之轮引导中
+            new(slot2Id, 9991, 99, 10_000, 1) { CanDispel = true }
+        ]);
+
+        var attempts = Run(world, new() { IsEnabled = true, AutoCleanse = true });
+        Assert.Empty(attempts);
+        Assert.Equal(0, world.ActionRequests);
+    }
+
+    [Theory]
+    [InlineData(JobId.WhiteMage, 0b1010UL, 20UL)] // BMR 标记 2 与 4 号位：H1 选 2 号位
+    [InlineData(JobId.Scholar, 0b1010UL, 22UL)]   // BMR 标记 2 与 4 号位：H2 选 4 号位
+    [InlineData(JobId.WhiteMage, 0b0101UL, 1UL)]  // BMR 标记 1（自己）与 3 号位：H1 选自己
+    [InlineData(JobId.Scholar, 0b0101UL, 21UL)]   // BMR 标记 1（自己）与 3 号位：H2 选 3 号位
+    public void AutoCleanseBmrMaskRespectsPartyPositionOrder(JobId job, ulong mask, ulong expectedTargetId)
+    {
+        var world = CleanseOrderWorld(job, includeSelfInParty: true, out var selfId, out var slot2Id, out var slot3Id, out var slot4Id);
+        world.SetStatuses([
+            new(selfId, 9990, 99, 10_000, 1) { CanDispel = true },
+            new(slot2Id, 9991, 99, 10_000, 1) { CanDispel = true },
+            new(slot3Id, 9992, 99, 10_000, 1) { CanDispel = true },
+            new(slot4Id, 9993, 99, 10_000, 1) { CanDispel = true }
+        ]);
+
+        var bmrPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, shouldCleanseMask: mask);
+        var attempt = Assert.Single(RunWithPlugins(world, new() { IsEnabled = true, AutoCleanse = true }, bmrPlugins));
+        Assert.Equal(Esuna, attempt.ActualId);
+        Assert.Equal(expectedTargetId, attempt.TargetObjectId);
+    }
+
+    private static SimulatedCombatWorld CleanseOrderWorld(
+        JobId job, bool includeSelfInParty, out ulong selfId, out ulong slot2Id, out ulong slot3Id, out ulong slot4Id)
+    {
+        var world = new SimulatedCombatWorld();
+        selfId = world.Player.ObjectId;
+        slot2Id = 20UL;
+        slot3Id = 21UL;
+        slot4Id = 22UL;
+        world.SetPlayer(world.Player with { Job = job, Role = JobRole.Healer, Level = 100, CurrentHp = 100, MaxHp = 100, CurrentMp = 10_000, MaxMp = 10_000 });
+        world.SetCurrentTarget(null);
+        var selfMember = new PartyMemberSnapshot(1, selfId, job, 100, 100, 100, 10_000, 10_000, false)
+        {
+            Role = JobRole.Healer, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f, IsTargetable = true
+        };
+        var allySlot2 = new PartyMemberSnapshot(2, slot2Id, JobId.Warrior, 100, 100, 100, 10_000, 10_000, false)
+        {
+            Role = JobRole.Tank, PositionYalms = new Vector3(4, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
+        };
+        var allySlot3 = new PartyMemberSnapshot(3, slot3Id, JobId.Samurai, 100, 100, 100, 10_000, 10_000, false)
+        {
+            Role = JobRole.MeleeDps, PositionYalms = new Vector3(5, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
+        };
+        var allySlot4 = new PartyMemberSnapshot(4, slot4Id, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)
+        {
+            Role = JobRole.RangedDps, PositionYalms = new Vector3(6, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
+        };
+        world.SetParty(includeSelfInParty ? [selfMember, allySlot2, allySlot3, allySlot4] : [allySlot2, allySlot3, allySlot4]);
+        Assert.True(world.TryReadLiveEntity(selfId, out var player));
+        Assert.True(world.TryReadLiveEntity(slot2Id, out var ally2Entity));
+        Assert.True(world.TryReadLiveEntity(slot3Id, out var ally3Entity));
+        Assert.True(world.TryReadLiveEntity(slot4Id, out var ally4Entity));
+        world.SetEntities([new(player, "Player"), new(ally2Entity, "Ally2"), new(ally3Entity, "Ally3"), new(ally4Entity, "Ally4")]);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([SimulatedActionSpec.Gcd(Esuna, rangeYalms: 30, castMs: 0) with { Level = 10, ResourceCost = 400 }]);
+        return world;
+    }
+
+    [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, false, true)]
     [InlineData(true, true, true)]
@@ -729,6 +949,204 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
+    [InlineData(10f, null, 0)]
+    [InlineData(10f, 0f, 1)]
+    [InlineData(10f, 12f, 1)]
+    [InlineData(2f, null, 1)]
+    [InlineData(10f, float.NaN, 0)]
+    [InlineData(10f, float.PositiveInfinity, 0)]
+    [InlineData(10f, float.NegativeInfinity, 0)]
+    public void DamageDashRangeGuardLimitsAutomaticDamagingTargetDashByJobRange(float enemyDistance, float? configuredRange, int expectedSubmitted)
+    {
+        const uint forkedRaiju = 25777u;
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with
+        {
+            Job = JobId.Ninja,
+            Role = JobRole.MeleeDps,
+            Level = 100,
+            PositionYalms = Vector3.Zero
+        });
+        var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(0, 0, enemyDistance), 1f, 0f,
+            null, false, null, null, true, true, false, true, 100, 100, null, null, null), "Boss");
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player"), enemy]);
+        world.SetCurrentTarget(50UL);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([SimulatedActionSpec.Gcd(forkedRaiju, rangeYalms: 20) with { Level = 90 }]);
+
+        var bmrPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
+        var settings = new CombatRoutineSettings { IsEnabled = true, DamageDashMaxRangeYalms = configuredRange };
+
+        var attempts = RunWithPlugins(world, settings, bmrPlugins, frameCount: 3, beforeFrame: (service, frame) =>
+        {
+            if (frame == 0)
+                InstallTestDashRotation(service, JobId.Ninja, forkedRaiju, emitDash: true);
+        });
+
+        Assert.Equal(expectedSubmitted, attempts.Length);
+        if (expectedSubmitted > 0)
+            Assert.Equal(forkedRaiju, attempts[0].ActualId);
+    }
+
+    [Fact]
+    public void DamageDashRangeGuardPublishesRangeLimitWithoutTouchingDashSafety()
+    {
+        static SimulatedCombatWorld BuildWorld(JobId job, JobRole role, float enemyDistance)
+        {
+            var world = new SimulatedCombatWorld();
+            world.SetPlayer(world.Player with
+            {
+                Job = job,
+                Role = role,
+                Level = 100,
+                PositionYalms = Vector3.Zero
+            });
+            var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(0, 0, enemyDistance), 1f, 0f,
+                null, false, null, null, true, true, false, true, 100, 100, null, null, null), "Boss");
+            Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+            world.SetEntities([new(player, "Player"), enemy]);
+            world.SetCurrentTarget(50UL);
+            world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+            world.DeclareRange([SimulatedActionSpec.Gcd(25777u, rangeYalms: 20) with { Level = 90 }]);
+            return world;
+        }
+
+        // 近战：帧内下发 3 码上限；WorldHints.IsDashSafe 保持 BMR 的安全判定，不被距离限制污染。
+        var meleeWorld = BuildWorld(JobId.Ninja, JobRole.MeleeDps, 10f);
+        var meleePlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
+        float? meleeLimit = null;
+        bool? meleeDashSafe = null;
+        RunWithPlugins(meleeWorld, new CombatRoutineSettings { IsEnabled = true }, meleePlugins, frameCount: 2,
+            beforeFrame: (service, frame) =>
+            {
+                if (frame == 1)
+                {
+                    var lastFrame = service.Snapshot.LastFrame;
+                    meleeLimit = lastFrame.DamageDashMaxRangeYalms;
+                    meleeDashSafe = lastFrame.WorldHints.IsDashSafe;
+                }
+            });
+        Assert.Equal(5f, meleeLimit);
+        Assert.True(meleeDashSafe);
+
+        // 法系：默认按职业攻击射程 25 码。
+        var casterWorld = BuildWorld(JobId.RedMage, JobRole.MagicDps, 10f);
+        var casterPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
+        float? casterLimit = null;
+        bool? casterDashSafe = null;
+        RunWithPlugins(casterWorld, new CombatRoutineSettings { IsEnabled = true }, casterPlugins, frameCount: 2,
+            beforeFrame: (service, frame) =>
+            {
+                if (frame == 1)
+                {
+                    var lastFrame = service.Snapshot.LastFrame;
+                    casterLimit = lastFrame.DamageDashMaxRangeYalms;
+                    casterDashSafe = lastFrame.WorldHints.IsDashSafe;
+                }
+            });
+        Assert.Equal(25f, casterLimit);
+        Assert.NotEqual(false, casterDashSafe);
+    }
+
+    [Fact]
+    public void DamageDashRangeGuardDoesNotBlockNonDamagingTargetDash()
+    {
+        const uint thunderclap = 25762u;
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with
+        {
+            Job = JobId.Monk,
+            Role = JobRole.MeleeDps,
+            Level = 100,
+            PositionYalms = Vector3.Zero
+        });
+        var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(0, 0, 10f), 1f, 0f,
+            null, false, null, null, true, true, false, true, 100, 100, null, null, null), "Boss");
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player"), enemy]);
+        world.SetCurrentTarget(50UL);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([SimulatedActionSpec.Gcd(thunderclap, rangeYalms: 20) with { Level = 90 }]);
+
+        var bmrPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
+        var attempts = RunWithPlugins(world, new CombatRoutineSettings { IsEnabled = true }, bmrPlugins, frameCount: 3,
+            beforeFrame: (service, frame) =>
+            {
+                if (frame == 0)
+                    InstallTestDashRotation(service, JobId.Monk, thunderclap, emitDash: true);
+            });
+
+        Assert.Single(attempts);
+        Assert.Equal(thunderclap, attempts[0].ActualId);
+    }
+
+    [Fact]
+    public void DamageDashRangeGuardLeavesManualQueuedDashAlone()
+    {
+        const uint forkedRaiju = 25777u;
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with
+        {
+            Job = JobId.Ninja,
+            Role = JobRole.MeleeDps,
+            Level = 100,
+            PositionYalms = Vector3.Zero
+        });
+        var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(0, 0, 10f), 1f, 0f,
+            null, false, null, null, true, true, false, true, 100, 100, null, null, null), "Boss");
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player"), enemy]);
+        world.SetCurrentTarget(50UL);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([SimulatedActionSpec.Gcd(forkedRaiju, rangeYalms: 20) with { Level = 90 }]);
+
+        var bmrPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
+        var settings = new CombatRoutineSettings
+        {
+            IsEnabled = true,
+            QueueManualActions = true
+        };
+        var manualCapture = new StubManualActionCapture();
+        var attempts = RunWithPlugins(world, settings, bmrPlugins, frameCount: 4, beforeFrame: (service, frame) =>
+        {
+            if (frame == 0)
+            {
+                InstallTestDashRotation(service, JobId.Ninja, forkedRaiju, emitDash: false);
+            }
+            else if (frame == 1)
+            {
+                Assert.NotNull(manualCapture.Capture);
+                var lastFrame = service.Snapshot.LastFrame;
+                Assert.True(manualCapture.Capture!(new ManualActionPress(
+                    forkedRaiju, forkedRaiju, true,
+                    ResolvedActionTarget.ForObjectId(50UL) with { FrozenDataId = 500u },
+                    world.Player.ObjectId, lastFrame.Header.TerritoryId, JobId.Ninja, world.MonotonicTimeMs)));
+            }
+        }, manualActionsOverride: manualCapture);
+
+        Assert.Single(attempts);
+        Assert.Equal(forkedRaiju, attempts[0].ActualId);
+    }
+
+    [Fact]
+    public void MovementActionCatalogMarksDamagingTargetDashes()
+    {
+        Assert.True(MovementActionCatalog.TryGet(16461, out var intervene));
+        Assert.True(intervene is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
+        Assert.True(MovementActionCatalog.TryGet(96, out var dragonfireDive));
+        Assert.True(dragonfireDive is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
+        Assert.True(MovementActionCatalog.TryGet(16480, out var stardiver));
+        Assert.True(stardiver is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
+        Assert.False(MovementActionCatalog.TryGet(92, out _));
+        Assert.False(MovementActionCatalog.TryGet(16478, out _));
+        Assert.True(MovementActionCatalog.TryGet(25762, out var thunderclap));
+        Assert.True(thunderclap is { Kind: MovementActionKind.TargetDash, DealsDamage: false });
+        Assert.True(MovementActionCatalog.TryGet(7506, out var corps));
+        Assert.True(corps is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
     public void AutoDashSafetyBlocksUnsafeRotationDashUnlessSkipped(bool skipAction, bool expectedSubmitted)
@@ -742,7 +1160,7 @@ public sealed class FrameworkActionTests
             Level = 100,
             PositionYalms = Vector3.Zero
         });
-        var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(0, 0, 10), 1f, 0f,
+        var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(0, 0, 2), 1f, 0f,
             null, false, null, null, true, true, false, true, 100, 100, null, null, null), "Boss");
         Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
         world.SetEntities([new(player, "Player"), enemy]);
@@ -991,8 +1409,9 @@ public sealed class FrameworkActionTests
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
 
+        using var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(spyActions);
@@ -1090,8 +1509,9 @@ public sealed class FrameworkActionTests
         Action<CombatRoutineService, int>? beforeFrame = null,
         IMemApiManualActions? manualActionsOverride = null)
     {
+        using var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(pluginsOverride);
@@ -1198,8 +1618,9 @@ public sealed class FrameworkActionTests
     private static ActionAttempt[] Run(SimulatedCombatWorld world, CombatRoutineSettings settings, bool paused = false,
         int frameCount = 10, Action<CombatRoutineService, int>? beforeFrame = null)
     {
+        using var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(new Configuration
@@ -1282,6 +1703,34 @@ public sealed class FrameworkActionTests
         duty.Dispose();
         dutyState.RaiseCompleted(new StubDutyEventArgs());
         Assert.False(duty.IsOver());
+    }
+
+    [Fact]
+    public void MemApiDutyMembersNumberFallbackTreatsFourPartyMembersAsFullParty()
+    {
+        var world = new SimulatedCombatWorld();
+        using var duty = new MemApiDuty(
+            new StubDutyCondition(),
+            new StubDutyClientState { TerritoryType = 0 },
+            new MockDataManager(),
+            new MockPartyList(world),
+            new StubDutyState());
+
+        // IPartyList.Length 不含自己：3 名队友 -> 4 人本；4 名队友 -> 8 人本。
+        world.SetParty([
+            new PartyMemberSnapshot(0, 10, null, 100, 100, 100, 100, 100, false),
+            new PartyMemberSnapshot(1, 11, null, 100, 100, 100, 100, 100, false),
+            new PartyMemberSnapshot(2, 12, null, 100, 100, 100, 100, 100, false),
+        ]);
+        Assert.Equal(4, duty.DutyMembersNumber());
+
+        world.SetParty([
+            new PartyMemberSnapshot(0, 10, null, 100, 100, 100, 100, 100, false),
+            new PartyMemberSnapshot(1, 11, null, 100, 100, 100, 100, 100, false),
+            new PartyMemberSnapshot(2, 12, null, 100, 100, 100, 100, 100, false),
+            new PartyMemberSnapshot(3, 13, null, 100, 100, 100, 100, 100, false),
+        ]);
+        Assert.Equal(8, duty.DutyMembersNumber());
     }
 
     private sealed class StubDutyCondition : ICondition

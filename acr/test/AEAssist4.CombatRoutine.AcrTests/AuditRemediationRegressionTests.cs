@@ -656,9 +656,9 @@ public sealed class AuditRemediationRegressionTests
         Assert.NotEqual(BlueMageActions.WhiteWind.Key, bluGcd.Intent.ActionKey);
     }
 
-    /// <summary>五职业引导状态下，宿主的减伤与死刑回调也不得打断当前引导。</summary>
+    /// <summary>需持续引导的技能保护减伤与死刑回调，命运之轮则按减伤覆盖时间决策。</summary>
     [Fact]
-    public void ChannelGuard_BlocksMitigationCallbacksWhileChannelingAcrossFiveJobs()
+    public void ChannelGuard_ProtectsSustainedChannelsAndResumesAfterCollectiveUnconscious()
     {
         var req = new MitigationRequest(EnemyId, 1001u, 7_500) { Severity = TimelineEventSeverity.High, IsMultiHit = true };
         var ctx = new ResolverContext(1, default);
@@ -671,7 +671,7 @@ public sealed class AuditRemediationRegressionTests
         Assert.Null(pld.Mitigation!(pldFrame, ctx, req));
         Assert.Null(pld.TankBusterMitigation!(pldFrame, ctx, req with { MarkerKind = DamageMarkerKind.TankBuster }));
 
-        // 占星命运之轮（848）：即使减伤 buff 849 即将过期也不打断引导。
+        // 命运之轮的引导（848）不妨碍后续减伤，但不重复交轮，且已有减伤（849）能覆盖落点时不叠交。
         var ast = LoadFrozenRotation("AstrologianAI", "AstrologianAI.dll", out _);
         var astFrame = BuildFrame(ast.ActionCatalog, JobId.Astrologian, JobRole.Healer, 100,
             new JobGaugePayload(JobGaugeKind.Astrologian, 1, null)
@@ -679,7 +679,14 @@ public sealed class AuditRemediationRegressionTests
                 Astrologian = new AstrologianGauge(AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianDraw.Astral)
             },
             inCombat: true, statuses: [new StatusSnapshot(PlayerId, 848u, PlayerId, 10_000, 1)]);
-        Assert.Null(ast.Mitigation!(astFrame, ctx, req));
+        var next = Assert.IsType<MitigationAction>(ast.Mitigation!(astFrame, ctx, req));
+        Assert.Equal(AstrologianActions.NeutralSect.Key, next.ActionKey);
+        var covered = astFrame with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, AstrologianJobFacts.CollectiveUnconsciousMitStatus, PlayerId, 5_000, 1) },
+            StatusIndex = default
+        };
+        Assert.Null(ast.Mitigation!(covered, ctx, req));
 
         // 武士默想（1231）
         var sam = LoadFrozenRotation("SamuraiAI", "SamuraiAI.dll", out _);
@@ -775,7 +782,7 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(SummonerActions.Addle.Key, smnMit.ActionKey);
     }
 
-    /// <summary>贤者均衡激活期间：优先救治死而不僵而非65%群盾，且可驱散状态先于非紧急65%群盾。</summary>
+    /// <summary>贤者均衡激活期间：优先救治死而不僵而非65%群盾，且不再由 ACR 自身发出康复（收归宿主 AutoCleanse）。</summary>
     [Fact]
     public void SageHealing_EukrasiaPrioritizesWalkingDeadAndEsunaOverNonEmergencyGroupShield()
     {
@@ -829,7 +836,7 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(SageActions.EukrasianDiagnosis.Key, wdGcd.Intent.ActionKey);
         Assert.Equal(ActionTarget.ForObjectId(2), wdGcd.Intent.Target);
 
-        // 场景 B：3 名队友 64% 血（非紧急）且玩家有可驱散减益，应先打康复而非被非紧急群盾抢走。
+        // 场景 B：自动康复已收归宿主 AutoCleanse，SageAI 自身 GCD 决策不再发出康复。
         var esunaFrame = BuildFrame(
             sge.ActionCatalog,
             JobId.Sage,
@@ -852,11 +859,10 @@ public sealed class AuditRemediationRegressionTests
             ],
             hasAnyDispellableStatus: true);
         var esunaGcd = InvokeLane(sge, ResolverLane.Gcd, esunaFrame, ctx);
-        Assert.Equal(ResolverOutcome.Execute, esunaGcd.Outcome);
-        Assert.Equal(SageActions.Esuna.Key, esunaGcd.Intent.ActionKey);
+        Assert.True(esunaGcd.Outcome != ResolverOutcome.Execute || esunaGcd.Intent.ActionKey != SageActions.Esuna.Key);
     }
 
-    /// <summary>绘灵法师：TemperaGrassa 命令可通过 TemperaCoat 替换变体触发；AoeDisabled 战中对活跃目标不硬读 0 威力画布。</summary>
+    /// <summary>绘灵法师：TemperaGrassa 命令可通过 TemperaCoat 替换变体触发；AoeDisabled 下仍允许绘制单体必打溅射技所需的生物/武器画布，且不放纯群攻。</summary>
     [Fact]
     public void Pictomancer_TemperaGrassaReplacementCommandAndAoeDisabledCombatGuard()
     {
@@ -885,7 +891,7 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(NamedCommandOutcome.Execute, cmdResult.Outcome);
         Assert.Equal(PictomancerActions.TemperaCoat.Key, cmdResult.Intent.ActionKey);
 
-        // 战中持有有效目标且开启 AoeDisabled 时，不浪费 3s GCD 硬画生物/武器画布，应打基础攻击魔法。
+        // 战中关闭 AoeDisabled 时，对应生物/武器技能均为单体必打溅射技（DealsAreaDamage），应允许正常绘制画布而不放纯群攻。
         var combatAoeDisabled = BuildFrame(
             pct.ActionCatalog,
             JobId.Pictomancer,
@@ -899,7 +905,76 @@ public sealed class AuditRemediationRegressionTests
             aoeDisabled: true);
         var combatGcd = InvokeLane(pct, ResolverLane.Gcd, combatAoeDisabled, new ResolverContext(1, default));
         Assert.Equal(ResolverOutcome.Execute, combatGcd.Outcome);
-        Assert.Equal(PictomancerActions.Red.Key, combatGcd.Intent.ActionKey);
+        Assert.NotEqual(PictomancerActions.AreaRed.Key, combatGcd.Intent.ActionKey);
+        Assert.NotEqual(PictomancerActions.AreaCyan.Key, combatGcd.Intent.ActionKey);
+        Assert.Equal(PictomancerActions.PomMotif.Key, combatGcd.Intent.ActionKey);
+    }
+
+    /// <summary>跨职业 IsOffensiveAoe 与 DealsAreaDamage 拆分契约：纯多目标替换技受 AoeDisabled 拦截，单体必打溅射终结技放行，自身中心范围伤害脱战仍受防误开怪保护。</summary>
+    [Fact]
+    public void DealsAreaDamageSplit_CatalogDistinguishesPureAoeFromSingleTargetSplash()
+    {
+        ActionCatalogEntry[] pureAoeEntries =
+        [
+            PictomancerActions.AreaRed,
+            PictomancerActions.AreaCyan,
+            AEAssist4.Jobs.Dancer.DancerActions.Windmill,
+            AEAssist4.Jobs.Warrior.WarriorActions.Overpower,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.Holy,
+            AEAssist4.Jobs.Astrologian.AstrologianActions.Gravity,
+            AEAssist4.Jobs.Sage.SageActions.Dyskrasia,
+            AEAssist4.Jobs.Scholar.ScholarActions.ArtOfWar,
+            AEAssist4.Jobs.Viper.ViperActions.SteelMaw,
+            AEAssist4.Jobs.Dragoon.DragoonActions.DoomSpike,
+            AEAssist4.Jobs.Machinist.MachinistActions.Spread,
+            AEAssist4.Jobs.Samurai.SamuraiActions.Fuko,
+        ];
+        foreach (var entry in pureAoeEntries)
+        {
+            Assert.True(entry.IsOffensiveAoe, $"{entry.Key.Value} should be IsOffensiveAoe");
+            Assert.True(entry.HasAreaDamage, $"{entry.Key.Value} should have HasAreaDamage");
+            Assert.True(entry.HasOffensiveAoe(), $"{entry.Key.Value} should match HasOffensiveAoe()");
+        }
+
+        ActionCatalogEntry[] singleTargetSplashEntries =
+        [
+            PictomancerActions.Comet,
+            AEAssist4.Jobs.Dancer.DancerActions.StandardFinish,
+            AEAssist4.Jobs.Gunbreaker.GunbreakerActions.DoubleDown,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.GlareIV,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.Misery,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.Assize,
+            AEAssist4.Jobs.Astrologian.AstrologianActions.EarthlyStar,
+            AEAssist4.Jobs.DarkKnight.DarkKnightActions.SaltedEarth,
+            AEAssist4.Jobs.Viper.ViperActions.Reawaken,
+            AEAssist4.Jobs.Paladin.PaladinActions.Confiteor,
+            AEAssist4.Jobs.Warrior.WarriorActions.Rend,
+            AEAssist4.Jobs.Dragoon.DragoonActions.Geirskogul,
+            AEAssist4.Jobs.Machinist.MachinistActions.ChainSaw,
+            AEAssist4.Jobs.Samurai.SamuraiActions.OgiNamikiri,
+            AEAssist4.Jobs.Sage.SageActions.Phlegma,
+            AEAssist4.Jobs.Scholar.ScholarActions.BanefulImpaction,
+            AEAssist4.Jobs.BlackMage.BlackMageActions.FlareStar,
+            AEAssist4.Jobs.Reaper.ReaperActions.Communio,
+            AEAssist4.Jobs.RedMage.RedMageActions.Verflare,
+        ];
+        foreach (var entry in singleTargetSplashEntries)
+        {
+            Assert.False(entry.IsOffensiveAoe, $"{entry.Key.Value} must not be IsOffensiveAoe");
+            Assert.True(entry.DealsAreaDamage, $"{entry.Key.Value} should be DealsAreaDamage");
+            Assert.True(entry.HasAreaDamage, $"{entry.Key.Value} should have HasAreaDamage");
+            Assert.False(entry.HasOffensiveAoe(), $"{entry.Key.Value} must not be blocked by AoeDisabled");
+            Assert.True(entry.HasAreaDamageAt(), $"{entry.Key.Value} must remain guarded out of combat");
+        }
+
+        // 自身/单体基础动作在替换形态造成单体必打溅射伤害时：不受 AoeDisabled 拦截，但脱战防误开怪可识别替换形态。
+        Assert.False(AEAssist4.Jobs.Astrologian.AstrologianActions.MinorArcana.HasOffensiveAoe(AEAssist4.Jobs.Astrologian.AstrologianActions.LordOfCrownsId));
+        Assert.True(AEAssist4.Jobs.Astrologian.AstrologianActions.MinorArcana.HasAreaDamageAt(AEAssist4.Jobs.Astrologian.AstrologianActions.LordOfCrownsId));
+        Assert.False(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasOffensiveAoe(AEAssist4.Jobs.Reaper.ReaperJobFacts.HarvestMoonId));
+        Assert.True(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasAreaDamageAt(AEAssist4.Jobs.Reaper.ReaperJobFacts.HarvestMoonId));
+        Assert.False(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasAreaDamageAt(AEAssist4.Jobs.Reaper.ReaperJobFacts.SoulsowId));
+        Assert.False(AEAssist4.Jobs.Machinist.MachinistActions.Gauss.HasOffensiveAoe(AEAssist4.Jobs.Machinist.MachinistJobFacts.DoubleCheck));
+        Assert.True(AEAssist4.Jobs.Machinist.MachinistActions.Gauss.HasAreaDamageAt(AEAssist4.Jobs.Machinist.MachinistJobFacts.DoubleCheck));
     }
 
     /// <summary>武僧义结金兰与钐镰客神秘环在队友已开启同职业团辅时不互相顶掉。</summary>

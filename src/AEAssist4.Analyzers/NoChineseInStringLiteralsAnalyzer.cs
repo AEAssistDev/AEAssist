@@ -46,18 +46,33 @@ public sealed class NoChineseInStringLiteralsAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeInterpolatedString(SyntaxNodeAnalysisContext context)
     {
-        // 插值字符串 $"...文本{x}..."：检查每段文本 token
-        foreach (var token in context.Node.DescendantTokens())
+        // 插值字符串 $"...文本{x}..."：仅检查文本段，不下降进入 {x} 表达式子树（嵌套字面量会独立触发）。
+        var interpolated = (InterpolatedStringExpressionSyntax)context.Node;
+        foreach (var content in interpolated.Contents)
         {
-            if (token.IsKind(SyntaxKind.InterpolatedStringTextToken))
-                ReportIfChinese(token.ValueText, token.GetLocation(), context);
+            if (content is InterpolatedStringTextSyntax text)
+                ReportIfChinese(text.TextToken.ValueText, text.TextToken.GetLocation(), context);
         }
     }
 
     private static void ReportIfChinese(string text, Location location, SyntaxNodeAnalysisContext context)
     {
-        foreach (var ch in text)
+        for (var i = 0; i < text.Length; i++)
         {
+            var ch = text[i];
+            if (char.IsHighSurrogate(ch) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                var codePoint = char.ConvertToUtf32(ch, text[i + 1]);
+                i++;
+                if (IsChineseSupplementary(codePoint))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(Rule, location));
+                    return;
+                }
+
+                continue;
+            }
+
             if (IsChinese(ch))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, location));
@@ -73,4 +88,7 @@ public sealed class NoChineseInStringLiteralsAnalyzer : DiagnosticAnalyzer
         or >= '\u3000' and <= '\u303F'      // CJK 符号与标点（，。、等）
         or >= '\uFF00' and <= '\uFF60'      // 全角 ASCII 与全角标点（！？，等，排除半角片假名 U+FF61–FF9F）
         or >= '\uFFE0' and <= '\uFFEF';     // 全角货币与符号
+
+    private static bool IsChineseSupplementary(int codePoint) =>
+        codePoint is >= 0x20000 and <= 0x323AF; // CJK Extension B–I（代理对汉字）
 }

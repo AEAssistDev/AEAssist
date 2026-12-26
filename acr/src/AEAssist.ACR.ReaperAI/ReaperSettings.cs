@@ -7,11 +7,9 @@ namespace AEAssist.ACR.ReaperAI;
 /// <summary>钐镰客面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配开关、策略选项、热键、更新日志与浮层窗格。</summary>
 internal static class ReaperSettings
 {
-    public const string CountdownPull = "countdown-pull";
-    public const string AutoSoulsow = "auto-soulsow";
-    public const string Potion = "potion";
     public const string AutoEnshroud = "auto-enshroud";
-    public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string AutoRangedFiller = MobilitySettingKeys.AutoRangedFiller;
+    public const string AutoArcaneCrest = "auto-arcane-crest";
 
     public const string BurstMode = "burst-mode";
     public const string BurstModeAuto = "auto";
@@ -37,6 +35,7 @@ internal static class ReaperSettings
     public const string HarvestMoonSmart = "smart";
     public const string HarvestMoonRangedAndCleave = "ranged-cleave";
     public const string HarvestMoonRangedOnly = "ranged";
+    public const string HarvestMoonBurstGap = "burst-gap";
 
     public const string DeathsDesignRefreshMs = "deaths-design-refresh-ms";
 
@@ -45,20 +44,18 @@ internal static class ReaperSettings
     public const string HotkeyTrueNorth = ReaperCommands.CommandUtilTrueNorth;
     public const string HotkeyArmsLength = ReaperCommands.CommandUtilAntiKb;
 
-    public const string MutCountdownPullOn = "mut.countdown_pull.on";
-    public const string MutCountdownPullOff = "mut.countdown_pull.off";
-    public const string MutAutoSoulsowOn = "mut.auto_soulsow.on";
     public const string MutAutoEnshroudOn = "mut.auto_enshroud.on";
     public const string MutAutoEnshroudOff = "mut.auto_enshroud.off";
-    public const string MutPotionOff = "mut.potion.off";
+    private const string MutAutoRangedFillerOn = "mut.auto_ranged_filler.on";
+    private const string MutAutoRangedFillerOff = "mut.auto_ranged_filler.off";
+    private const string MutAutoArcaneCrestOn = "mut.auto_arcane_crest.on";
+    private const string MutAutoArcaneCrestOff = "mut.auto_arcane_crest.off";
     public const string MutBurstAuto = "mut.burst_mode.auto";
     public const string MutBurstDouble = "mut.burst_mode.double";
     public const string MutBurstTriple = "mut.burst_mode.triple";
     public const string MutBurstStandard = "mut.burst_mode.standard";
     public const string MutPotionCadence06 = "mut.potion_cadence.06";
     public const string MutPotionCadence28 = "mut.potion_cadence.28";
-    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
-    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
 
     public const string PresetHighEnd = "preset.high_end";
     public const string PresetDungeon = "preset.dungeon";
@@ -73,30 +70,6 @@ internal static class ReaperSettings
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.rpr")
             .AddToggle(
-                CountdownPull,
-                "ai.rpr.countdown_pull", // 倒计时勾刃开怪
-                "ai.rpr.short.countdown_pull", // 倒计时勾刃
-                defaultValue: true,
-                sectionKey: "ai.rpr.section.opener", // 开怪与准备
-                descriptionKey: "ai.rpr.countdown_pull_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                AutoSoulsow,
-                "ai.rpr.auto_soulsow", // 脱战自动播魂种
-                "ai.rpr.short.auto_soulsow", // 自动播魂种
-                defaultValue: true,
-                sectionKey: "ai.rpr.section.opener", // 开怪与准备
-                descriptionKey: "ai.rpr.auto_soulsow_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                Potion,
-                "ai.rpr.potion", // 爆发窗口使用力量药
-                "ai.rpr.short.potion", // 爆发药
-                defaultValue: false,
-                sectionKey: "ai.rpr.section.combat", // 战斗控制
-                descriptionKey: "ai.rpr.potion_hint",
-                includeInOverlay: true)
-            .AddToggle(
                 AutoEnshroud,
                 "ai.rpr.auto_enshroud", // 自动进入夜游魂衣
                 "ai.rpr.short.auto_enshroud", // 自动附体
@@ -105,13 +78,23 @@ internal static class ReaperSettings
                 descriptionKey: "ai.rpr.auto_enshroud_hint",
                 includeInOverlay: true)
             .AddToggle(
-                DungeonSaveBurst,
-                "ai.rpr.dungeon_save_burst", // 副本道中保留爆发
-                "ai.rpr.short.dungeon_save_burst", // 道中留爆发
+                AutoRangedFiller,
+                "ai.rpr.auto_ranged_filler", // 自动读条勾刃
+                "ai.rpr.short.auto_ranged_filler", // 勾刃
                 defaultValue: true,
-                sectionKey: "ai.rpr.section.dungeon", // 副本与日随
-                descriptionKey: "ai.rpr.dungeon_save_burst_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.rpr.section.combat", // 战斗控制
+                descriptionKey: "ai.rpr.auto_ranged_filler_hint",
+                includeInOverlay: true,
+                defaultHidden: true)
+            .AddToggle(
+                AutoArcaneCrest,
+                "ai.rpr.auto_arcane_crest", // 自动神秘纹护盾
+                "ai.rpr.short.auto_arcane_crest", // 神秘纹
+                defaultValue: true,
+                sectionKey: "ai.rpr.section.combat", // 战斗控制
+                descriptionKey: "ai.rpr.auto_arcane_crest_hint",
+                includeInOverlay: true,
+                defaultHidden: true)
             .AddSelectSetting(
                 BurstMode,
                 "ai.rpr.burst_mode", // 120s 附体策略
@@ -165,9 +148,10 @@ internal static class ReaperSettings
                 "ai.rpr.harvest_moon_mode", // 收获月施放策略
                 HarvestMoonSmart,
                 [
-                    new(HarvestMoonSmart, "ai.rpr.harvest_moon_mode.smart"), // 智能（安全爆发空档/顺劈/远离/终战）
+                    new(HarvestMoonSmart, "ai.rpr.harvest_moon_mode.smart"), // 智能（顺劈/远离/停手/终战，不提前消耗）
                     new(HarvestMoonRangedAndCleave, "ai.rpr.harvest_moon_mode.ranged_cleave"), // 远离与多目标优先
                     new(HarvestMoonRangedOnly, "ai.rpr.harvest_moon_mode.ranged"), // 仅远离/停手/终战
+                    new(HarvestMoonBurstGap, "ai.rpr.harvest_moon_mode.burst_gap"), // 爆发空档（附体后/爆发后提前消耗）
                 ],
                 sectionKey: "ai.rpr.section.combat", // 战斗控制
                 descriptionKey: "ai.rpr.harvest_moon_mode_hint",
@@ -203,46 +187,37 @@ internal static class ReaperSettings
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
                 ArmsLength.CanonicalId)
             .AddBoolMutations(
-                MutCountdownPullOn,
-                MutCountdownPullOff,
-                CountdownPull,
-                "Enable countdown Harpe pull on boss targets",
-                "Disable countdown Harpe pull")
-            .AddMutation(MutAutoSoulsowOn, AutoSoulsow, SettingValue.FromBool(true), "Enable out-of-combat Soulsow preparation")
-            .AddBoolMutations(
                 MutAutoEnshroudOn,
                 MutAutoEnshroudOff,
                 AutoEnshroud,
                 "Enable automatic Enshroud entry",
                 "Hold Enshroud for phase pushes or manual control")
-            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
+            .AddBoolMutations(
+                MutAutoRangedFillerOn,
+                MutAutoRangedFillerOff,
+                AutoRangedFiller,
+                "Enable automatic hardcast Harpe fallback when disengaged",
+                "Disable automatic hardcast Harpe fallback")
+            .AddBoolMutations(
+                MutAutoArcaneCrestOn,
+                MutAutoArcaneCrestOff,
+                AutoArcaneCrest,
+                "Enable automatic Arcane Crest before guaranteed hits for barrier and party HoT",
+                "Disable automatic Arcane Crest before guaranteed hits")
             .AddMutation(MutBurstAuto, BurstMode, SettingValue.FromOptionKey(BurstModeAuto), "Auto double Enshroud (0-6) and triple Enshroud on 2-8 potion windows")
             .AddMutation(MutBurstDouble, BurstMode, SettingValue.FromOptionKey(BurstModeDouble), "Always hold 50 Shroud for double Enshroud")
             .AddMutation(MutBurstTriple, BurstMode, SettingValue.FromOptionKey(BurstModeTriple), "Pool 100 Shroud for triple Enshroud in next burst")
             .AddMutation(MutBurstStandard, BurstMode, SettingValue.FromOptionKey(BurstModeStandard), "Gluttony-aligned standard Enshroud cadence")
             .AddMutation(MutPotionCadence06, PotionCadence, SettingValue.FromOptionKey(PotionCadence06), "Use 0-6 double-Enshroud potion cadence")
             .AddMutation(MutPotionCadence28, PotionCadence, SettingValue.FromOptionKey(PotionCadence28), "Use 2-8 triple-Enshroud potion cadence")
-            .AddBoolMutations(
-                MutDungeonSaveBurstOn,
-                MutDungeonSaveBurstOff,
-                DungeonSaveBurst,
-                "Save burst on dying dungeon packs",
-                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
-                MutCountdownPullOn,
-                MutAutoSoulsowOn,
                 MutAutoEnshroudOn,
-                MutBurstAuto,
-                MutDungeonSaveBurstOff)
+                MutBurstAuto)
             .AddPreset(
                 PresetDungeon,
-                MutCountdownPullOff,
-                MutAutoSoulsowOn,
                 MutAutoEnshroudOn,
-                MutBurstAuto,
-                MutDungeonSaveBurstOn,
-                MutPotionOff)
+                MutBurstAuto)
             .AddChangelog(
                 "4.2.0",
                 "2026-12-15",

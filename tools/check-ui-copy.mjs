@@ -188,12 +188,6 @@ function collectLocTargets(repoRoot) {
       isAcr: false,
       type: 'pair',
     },
-    {
-      label: 'src/AEAssist4.Loader/Updater/loader-loc.json',
-      filePath: path.join(repoRoot, 'src/AEAssist4.Loader/Updater/loader-loc.json'),
-      isAcr: false,
-      type: 'nested',
-    },
   ]
 
   const acrSrcDir = path.join(repoRoot, 'acr/src')
@@ -232,6 +226,276 @@ function collectLocTargets(repoRoot) {
 }
 
 /**
+ * 从 C# 源码中提取静态字面量调用 `App.Loc("key")` 与 `_localization.Translate("key")`，
+ * 跳过注释、字符字面量及非调用位置的普通/逐字/原始字符串字面量。
+ */
+export function extractHostLocKeyCalls(source) {
+  const results = []
+  const len = source.length
+  let i = 0
+  let line = 1
+
+  const isIdentStart = ch => (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_'
+  const isIdentPart = ch => isIdentStart(ch) || (ch >= '0' && ch <= '9')
+
+  const skipTrivia = () => {
+    while (i < len) {
+      const ch = source[i]
+      if (ch === '\n') {
+        line++
+        i++
+        continue
+      }
+      if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\f' || ch === '\v') {
+        i++
+        continue
+      }
+      if (ch === '/' && source[i + 1] === '/') {
+        i += 2
+        while (i < len && source[i] !== '\n') i++
+        continue
+      }
+      if (ch === '/' && source[i + 1] === '*') {
+        i += 2
+        while (i < len && !(source[i] === '*' && source[i + 1] === '/')) {
+          if (source[i] === '\n') line++
+          i++
+        }
+        if (i < len) i += 2
+        continue
+      }
+      break
+    }
+  }
+
+  const readIdent = () => {
+    const start = i
+    while (i < len && isIdentPart(source[i])) i++
+    return source.slice(start, i)
+  }
+
+  const skipStringOrChar = () => {
+    const ch = source[i]
+    if (ch === '\'') {
+      i++
+      while (i < len) {
+        if (source[i] === '\\') {
+          if (source[i + 1] === '\n') line++
+          i += 2
+          continue
+        }
+        if (source[i] === '\n') line++
+        if (source[i] === '\'') {
+          i++
+          break
+        }
+        i++
+      }
+      return
+    }
+
+    // 处理 @"..."、$@"..."、@$"..." 逐字字符串
+    if ((ch === '@' && source[i + 1] === '"')
+      || ((ch === '$' && source[i + 1] === '@' && source[i + 2] === '"')
+        || (ch === '@' && source[i + 1] === '$' && source[i + 2] === '"'))) {
+      i += ch === '@' && source[i + 1] === '"' ? 2 : 3
+      while (i < len) {
+        if (source[i] === '\n') line++
+        if (source[i] === '"') {
+          if (source[i + 1] === '"') {
+            i += 2
+            continue
+          }
+          i++
+          break
+        }
+        i++
+      }
+      return
+    }
+
+    // 处理原始字符串字面量 """..."""（含可选前缀 $）
+    if (ch === '"' || (ch === '$' && source[i + 1] === '"')) {
+      let quoteStart = ch === '$' ? i + 1 : i
+      let quoteCount = 0
+      while (quoteStart + quoteCount < len && source[quoteStart + quoteCount] === '"') {
+        quoteCount++
+      }
+      if (quoteCount >= 3) {
+        i = quoteStart + quoteCount
+        while (i < len) {
+          if (source[i] === '\n') line++
+          if (source[i] === '"') {
+            let run = 0
+            while (i + run < len && source[i + run] === '"') run++
+            i += run
+            if (run >= quoteCount) break
+            continue
+          }
+          i++
+        }
+        return
+      }
+
+      // 普通或插值双引号字符串
+      i = quoteStart + 1
+      while (i < len) {
+        if (source[i] === '\\') {
+          if (source[i + 1] === '\n') line++
+          i += 2
+          continue
+        }
+        if (source[i] === '\n') line++
+        if (source[i] === '"') {
+          i++
+          break
+        }
+        i++
+      }
+    }
+  }
+
+  let prevDot = false
+  while (i < len) {
+    const ch = source[i]
+    if (ch === '\n') {
+      line++
+      i++
+      continue
+    }
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\f' || ch === '\v') {
+      i++
+      continue
+    }
+    if (ch === '/' && (source[i + 1] === '/' || source[i + 1] === '*')) {
+      skipTrivia()
+      continue
+    }
+    if (ch === '\'' || ch === '"'
+      || (ch === '@' && (source[i + 1] === '"' || (source[i + 1] === '$' && source[i + 2] === '"')))
+      || (ch === '$' && (source[i + 1] === '"' || (source[i + 1] === '@' && source[i + 2] === '"')))) {
+      skipStringOrChar()
+      prevDot = false
+      continue
+    }
+
+    if (isIdentStart(ch)) {
+      const idLine = line
+      const id = readIdent()
+      const isCandidate = !prevDot && (id === 'App' || id === '_localization')
+      prevDot = false
+      if (!isCandidate) continue
+
+      const savedIndex = i
+      const savedLine = line
+      skipTrivia()
+      if (source[i] !== '.') {
+        i = savedIndex
+        line = savedLine
+        continue
+      }
+      i++
+      skipTrivia()
+      const expectedMember = id === 'App' ? 'Loc' : 'Translate'
+      const member = readIdent()
+      if (member !== expectedMember) {
+        i = savedIndex
+        line = savedLine
+        continue
+      }
+      skipTrivia()
+      if (source[i] !== '(') {
+        i = savedIndex
+        line = savedLine
+        continue
+      }
+      i++
+      skipTrivia()
+      if (source[i] === '"' && !(source[i + 1] === '"' && source[i + 2] === '"')) {
+        const keyStart = i + 1
+        let j = keyStart
+        let escaped = false
+        while (j < len && source[j] !== '"' && source[j] !== '\n') {
+          if (source[j] === '\\') {
+            escaped = true
+            break
+          }
+          j++
+        }
+        if (!escaped && j < len && source[j] === '"') {
+          const key = source.slice(keyStart, j)
+          const afterQuote = j + 1
+          i = afterQuote
+          skipTrivia()
+          if (key.length > 0 && (source[i] === ',' || source[i] === ')')) {
+            results.push({ key, line: idLine, callee: `${id}.${expectedMember}` })
+            continue
+          }
+        }
+      }
+      i = savedIndex
+      line = savedLine
+      continue
+    }
+
+    prevDot = ch === '.'
+    i++
+  }
+
+  return results
+}
+
+function collectCsFiles(rootDir) {
+  const files = []
+  const stack = [rootDir]
+  while (stack.length > 0) {
+    const dir = stack.pop()
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name === 'bin' || entry.name === 'obj') continue
+        stack.push(fullPath)
+      } else if (entry.isFile() && entry.name.endsWith('.cs')) {
+        files.push(fullPath)
+      }
+    }
+  }
+  files.sort((a, b) => a.localeCompare(b))
+  return files
+}
+
+/**
+ * 扫描 `src/AEAssist4` 下全部 `.cs` 文件中的静态 `App.Loc("key")` 与 `_localization.Translate("key")` 引用，
+ * 校验每个键均存在于宿主 `zh-cn.json` 与 `en.json` 中。
+ */
+export function validateHostLocKeyReferences(repoRoot, zhObj, enObj) {
+  const coreRoot = path.join(repoRoot, 'src/AEAssist4')
+  if (!existsSync(coreRoot)) return []
+  if (!zhObj || typeof zhObj !== 'object' || Array.isArray(zhObj)) return []
+  if (!enObj || typeof enObj !== 'object' || Array.isArray(enObj)) return []
+
+  const zhKeys = new Set(Object.keys(zhObj))
+  const enKeys = new Set(Object.keys(enObj))
+  const errors = []
+
+  for (const filePath of collectCsFiles(coreRoot)) {
+    const relPath = path.relative(repoRoot, filePath).replaceAll('\\', '/')
+    const source = readFileSync(filePath, 'utf8')
+    const calls = extractHostLocKeyCalls(source)
+    for (const call of calls) {
+      if (!zhKeys.has(call.key)) {
+        errors.push(`${relPath}:${call.line}: ${call.callee}("${call.key}") 缺少中文词条 (src/AEAssist4/Config/loc/zh-cn.json)`)
+      }
+      if (!enKeys.has(call.key)) {
+        errors.push(`${relPath}:${call.line}: ${call.callee}("${call.key}") 缺少英文词条 (src/AEAssist4/Config/loc/en.json)`)
+      }
+    }
+  }
+
+  return errors
+}
+
+/**
  * 扫描仓库内全部 UI 本地化文件并返回检查统计与违规列表。
  */
 export function checkRepoUiCopy(repoRoot = process.cwd()) {
@@ -259,6 +523,9 @@ export function checkRepoUiCopy(repoRoot = process.cwd()) {
         const zhObj = readJsonFile(t.zhPath)
         const enObj = readJsonFile(t.enPath)
         errors.push(...validateLocPair(t.label, zhObj, enObj, { isAcr: t.isAcr }))
+        if (t.label === 'src/AEAssist4/Config/loc/zh-cn.json') {
+          errors.push(...validateHostLocKeyReferences(repoRoot, zhObj, enObj))
+        }
       }
     } catch (err) {
       errors.push(`${t.label}:<json>: JSON 解析失败：${err.message}`)

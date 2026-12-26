@@ -26,7 +26,7 @@ internal enum BlackMageEndgameAction : byte
     TransposeToFireForFireIII,
 }
 
-/// <summary>黑魔法师第 2 层栈上确定性微前瞻只读状态快照（值类型，48 字节 ≤ 64 字节，零堆分配）。</summary>
+/// <summary>黑魔法师第 2 层栈上确定性微前瞻只读状态快照（值类型，56 字节 ≤ 64 字节，零堆分配）。</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct BlackMageMiniState
 {
@@ -67,6 +67,7 @@ internal readonly struct BlackMageMiniState
     public readonly byte PolyglotStacks;
     public readonly byte ActiveInstantStacks;
     public readonly byte TriplecastCharges;
+    public readonly bool AoeDisabled;
     private readonly byte _flags;
     private readonly byte _flags2;
 
@@ -106,7 +107,8 @@ internal readonly struct BlackMageMiniState
         bool enochianOvercapSoon = false,
         bool isForecastLosslessInstant = false,
         bool isMidFightDowntime = false,
-        bool polyDumpDowntime = false)
+        bool polyDumpDowntime = false,
+        bool aoeDisabled = false)
     {
         Level = level;
         Mp = mp;
@@ -129,6 +131,7 @@ internal readonly struct BlackMageMiniState
             : ushort.MaxValue;
         ActiveInstantStacks = activeInstantStacks;
         TriplecastCharges = triplecastCharges;
+        AoeDisabled = aoeDisabled;
         _flags = (byte)(
             (hasParadox ? FlagParadox : 0)
             | (hasFirestarter ? FlagFirestarter : 0)
@@ -193,8 +196,6 @@ internal static class BlackMageMicroRollout
     private const int FireIIIBasePotency = 290;
     private const int HighThunderDirectPotency = 150;
     private const int HighThunderTickPotency = 60;
-
-    private const uint FlareWithHeartsMpCost = 5_867;
 
     private readonly struct EndgameNode
     {
@@ -332,14 +333,14 @@ internal static class BlackMageMicroRollout
             manafontReady: ctx.Level >= ManafontLevel && ctx.Ready(Manafont),
             gcdMs: ctx.GcdMs,
             windowRemainingMs: windowRemaining,
-            fireIVCastMs: ResolveBaseCastMs(ctx.Frame, FireIV, ctx.LeyLinesActive),
-            flareCastMs: ResolveBaseCastMs(ctx.Frame, Flare, ctx.LeyLinesActive),
-            flareStarCastMs: ResolveBaseCastMs(ctx.Frame, FlareStar, ctx.LeyLinesActive),
+            fireIVCastMs: ResolveBaseCastMs(ctx.Frame, FireIV, ctx.HasLeyLinesHaste),
+            flareCastMs: ResolveBaseCastMs(ctx.Frame, Flare, ctx.HasLeyLinesHaste),
+            flareStarCastMs: ResolveBaseCastMs(ctx.Frame, FlareStar, ctx.HasLeyLinesHaste),
             cannotHardcast: ctx.CannotHardcast,
             instantReady: ctx.InstantReady,
             suppressFinishers: suppressFinishers,
-            blizzardIIICastMs: ResolveBaseCastMs(ctx.Frame, BlizzardIII, ctx.LeyLinesActive, 3_500),
-            blizzardIVCastMs: ResolveBaseCastMs(ctx.Frame, BlizzardIV, ctx.LeyLinesActive),
+            blizzardIIICastMs: ResolveBaseCastMs(ctx.Frame, BlizzardIII, ctx.HasLeyLinesHaste, 3_500),
+            blizzardIVCastMs: ResolveBaseCastMs(ctx.Frame, BlizzardIV, ctx.HasLeyLinesHaste),
             dotRemainingMs: ctx.DotRemainingMs,
             raidBuffRemainingMs: burst.RemainingMs,
             raidBuffExpectedInMs: burst.ExpectedInMs,
@@ -353,7 +354,8 @@ internal static class BlackMageMicroRollout
             enochianOvercapSoon: enochianOvercapSoon,
             isForecastLosslessInstant: ctx.IsForecastLosslessInstant,
             isMidFightDowntime: isMidFightDowntime,
-            polyDumpDowntime: polyDumpDowntime);
+            polyDumpDowntime: polyDumpDowntime,
+            aoeDisabled: ctx.Frame.AoeDisabled);
     }
 
     private static int DefaultWindowSafetyMarginMs => (int)Math.Round(BlackMageTuning.Active.WindowSafetyMarginMs);
@@ -447,8 +449,8 @@ internal static class BlackMageMicroRollout
         if (!TryPickEndgameGcd(in state, out var boostedAction, out var boostedScore, injectStep0Instant: true))
             return false;
 
-        // 仅当额外瞬发使首步从不可/低威动作为更高威读条法术（且总威力严格提升 >= 50p）时才交即刻/三连。
-        return boostedScore >= baseScore + 50.0 && boostedAction != baseAction;
+        // 仅当额外瞬发使终战/停手总期望威力严格提升 >= 50p（含抢救高威读条或将同技能抢入濒灭团辅）时才交即刻/三连。
+        return boostedScore >= baseScore + 50.0;
     }
 
     /// <summary>判断在终战/停手窗口下是否应通过星灵移位切冰以立即释放瞬发悖论收尾。</summary>
@@ -549,7 +551,8 @@ internal static class BlackMageMicroRollout
     /// </summary>
     public static bool ShouldUseFlareToCompleteFlareStar(in BlackMageMiniState state)
     {
-        if (state.Level < FlareStarLevel
+        if (state.AoeDisabled
+            || state.Level < FlareStarLevel
             || state.AstralFireStacks <= 0
             || state.SuppressFinishers
             || state.AstralSoulStacks < 3
@@ -792,11 +795,11 @@ internal static class BlackMageMicroRollout
                 }
             }
 
-            if (state.Level >= FlareStarLevel && node.Soul >= 3 && node.Soul < AstralSoulCap && node.Mp >= FlareMinMp)
+            if (!state.AoeDisabled && state.Level >= FlareStarLevel && node.Soul >= 3 && node.Soul < AstralSoulCap && node.Mp >= FlareMinMp)
             {
                 if (TryResolveCast(in state, in node, depth, canHardcastStep, state.FlareCastMs, rem, out var castMs, out var nextInst, out var nextSwift, out var nextTriple))
                 {
-                    var nextMp = node.Uh > 0 ? (node.Mp > FlareWithHeartsMpCost ? node.Mp - FlareWithHeartsMpCost : 0u) : 0u;
+                    var nextMp = FlareRemainingMp(node.Mp, node.Uh);
                     var nextSoul = (byte)Math.Min(AstralSoulCap, node.Soul + 3);
                     var stepTime = Math.Max(state.GcdMs, castMs);
                     var p = WeightEndgamePotency(in state, node.ElapsedMs, castMs, 240.0 * fireMult, depth);
@@ -838,7 +841,7 @@ internal static class BlackMageMicroRollout
                 }
             }
 
-            if (node.HasFirestarter && (node.Af < ElementStackCap || !canHardcastStep))
+            if (node.HasFirestarter && (node.Af < ElementStackCap || node.Mp < DespairMinMp || !canHardcastStep))
             {
                 var stepTime = state.GcdMs;
                 var p = WeightEndgamePotency(in state, node.ElapsedMs, 0, FireIIIBasePotency * fireMult, depth);
@@ -863,7 +866,8 @@ internal static class BlackMageMicroRollout
                 ConsiderCandidate(BlackMageEndgameAction.FireIII, score, ref bestAction, ref bestScore);
             }
 
-            if (node.Mp < DespairMinMp && (!node.ManafontReady || rem <= 4_000))
+            var minManafontRemMs = state.IsMidFightDowntime ? 4_000L : 1_000L;
+            if (node.Mp < DespairMinMp && (!node.ManafontReady || rem <= minManafontRemMs))
             {
                 var b3Cast = node.Af == ElementStackCap
                     ? Math.Min((int)state.BlizzardIIICastMs, 1_750)
@@ -897,7 +901,6 @@ internal static class BlackMageMicroRollout
 
                 if (state.Level >= ParadoxLevel
                     && node.Af == ElementStackCap
-                    && !node.HasParadox
                     && node.ElapsedMs >= node.TransposeReadyAtMs
                     && rem > 0)
                 {
@@ -985,7 +988,7 @@ internal static class BlackMageMicroRollout
                 }
             }
 
-            if (node.HasFirestarter && node.Mp >= 4_000 && node.ElapsedMs >= node.TransposeReadyAtMs && !node.HasParadox)
+            if (node.HasFirestarter && node.ElapsedMs >= node.TransposeReadyAtMs && !node.HasParadox)
             {
                 var stepTime = state.GcdMs;
                 var p = WeightEndgamePotency(in state, node.ElapsedMs, 0, FireIIIBasePotency * 1.4, depth);
@@ -1009,7 +1012,7 @@ internal static class BlackMageMicroRollout
                 var score = p + SearchEndgame(in state, in nextNode, depth + 1, out _);
                 ConsiderCandidate(BlackMageEndgameAction.TransposeToFireForFireIII, score, ref bestAction, ref bestScore);
             }
-            else if (node.Mp >= 9_000 || (node.HasFirestarter && node.Mp >= 4_000))
+            else if (node.Mp >= 9_000 || node.HasFirestarter)
             {
                 var f3Cast = node.HasFirestarter
                     ? 0
@@ -1135,7 +1138,8 @@ internal static class BlackMageMicroRollout
     {
         var manafontReady = prev.ManafontReady;
         var af = prev.Af;
-        if (manafontReady && af > 0 && mp < DespairMinMp && soul < AstralSoulCap && remAfter > 4_000)
+        var minManafontRemMs = state.IsMidFightDowntime ? 4_000L : 1_000L;
+        if (manafontReady && af > 0 && mp < DespairMinMp && soul < AstralSoulCap && remAfter > minManafontRemMs)
         {
             mp = MaxMp;
             uh = UmbralHeartCap;
@@ -1311,8 +1315,22 @@ internal static class BlackMageMicroRollout
             steps++;
         }
 
+        var grantsAfParadox = state.Level >= ParadoxLevel && uh >= UmbralHeartCap;
+        var afParadox = grantsAfParadox;
         if (firestarter)
         {
+            total += WeightPotency(in state, elapsedMs, 0, FireIIIBasePotency * 1.4);
+            elapsedMs += state.GcdMs;
+            steps++;
+        }
+        else if (afParadox && mp >= ParadoxAfMpCost)
+        {
+            // 7.58 无火苗满 3 心出冰：Transpose(AF1) -> AF1 悖论 (540p, -1600 MP, 赠火苗) -> AF1 火苗爆炎 (406p)。
+            total += WeightPotency(in state, elapsedMs, 0, ParadoxPotency);
+            mp -= ParadoxAfMpCost;
+            afParadox = false;
+            elapsedMs += state.GcdMs;
+            steps++;
             total += WeightPotency(in state, elapsedMs, 0, FireIIIBasePotency * 1.4);
             elapsedMs += state.GcdMs;
             steps++;
@@ -1326,7 +1344,7 @@ internal static class BlackMageMicroRollout
         }
 
         byte soul = 0;
-        var afParadox = true;
+        var gainedFirestarterForNextIce = false;
         for (var i = 0; i < 10; i++)
         {
             if (soul >= AstralSoulCap)
@@ -1345,7 +1363,7 @@ internal static class BlackMageMicroRollout
                 && (mp < f4Cost || (soul + 1 < AstralSoulCap && mp - f4Cost < FlareMinMp)))
             {
                 total += WeightPotency(in state, elapsedMs, state.FlareCastMs, FlarePotency);
-                mp = uh > 0 ? (mp > FlareWithHeartsMpCost ? mp - FlareWithHeartsMpCost : 0u) : 0u;
+                mp = FlareRemainingMp(mp, uh);
                 uh = 0;
                 soul = (byte)Math.Min(AstralSoulCap, soul + 3);
                 elapsedMs += Math.Max(state.GcdMs, state.FlareCastMs);
@@ -1358,6 +1376,7 @@ internal static class BlackMageMicroRollout
                 total += WeightPotency(in state, elapsedMs, 0, ParadoxPotency);
                 mp -= ParadoxAfMpCost;
                 afParadox = false;
+                gainedFirestarterForNextIce = true;
                 elapsedMs += state.GcdMs;
                 steps++;
                 continue;
@@ -1387,6 +1406,7 @@ internal static class BlackMageMicroRollout
                 total += WeightPotency(in state, elapsedMs, 0, ParadoxPotency);
                 mp -= ParadoxAfMpCost;
                 afParadox = false;
+                gainedFirestarterForNextIce = true;
                 elapsedMs += state.GcdMs;
                 steps++;
                 continue;
@@ -1403,6 +1423,9 @@ internal static class BlackMageMicroRollout
 
             break;
         }
+
+        if (gainedFirestarterForNextIce)
+            total += BlackMageTuning.Active.FirestarterTransitionBonus;
 
         return total;
     }
@@ -1451,7 +1474,7 @@ internal static class BlackMageMicroRollout
                 if (CanFitCastBeforeWindowEnd(state.FlareCastMs, rem)
                     && CanFitCastBeforeWindowEnd(state.FlareStarCastMs, afterFlareRem))
                 {
-                    mp = uh > 0 ? (mp > FlareWithHeartsMpCost ? mp - FlareWithHeartsMpCost : 0u) : 0u;
+                    mp = FlareRemainingMp(mp, uh);
                     uh = 0;
                     soul = (byte)Math.Min(AstralSoulCap, soul + 3);
                     potencySum += WeightPotency(in state, elapsedMs, state.FlareCastMs, FlarePotency);
@@ -1534,9 +1557,7 @@ internal static class BlackMageMicroRollout
         out long elapsedMs,
         out bool gainedFirestarter)
     {
-        var mp = state.UmbralHearts > 0
-            ? (state.Mp > FlareWithHeartsMpCost ? state.Mp - FlareWithHeartsMpCost : 0u)
-            : 0u;
+        var mp = FlareRemainingMp(state.Mp, state.UmbralHearts);
         var soul = (byte)Math.Min(AstralSoulCap, state.AstralSoulStacks + 3);
         var paradox = state.HasParadox;
 
@@ -1590,7 +1611,7 @@ internal static class BlackMageMicroRollout
     private static double WeightPotency(in BlackMageMiniState state, long elapsedMs, int castMs, double basePotency)
     {
         var slackMs = (long)Math.Round(BlackMageTuning.Active.ShortFireBurstAlignmentSlackGcds * state.GcdMs);
-        if (slackMs <= 0 || state.Mp > 3_200)
+        if (slackMs <= 0)
             return basePotency;
 
         if (state.RaidBuffRemainingMs > 0
@@ -1645,7 +1666,7 @@ internal static class BlackMageMicroRollout
         return (int)Math.Round(bonus);
     }
 
-    private static bool CanAffordFireIvStacks(uint mp, byte umbralHearts, int stacksNeeded)
+    internal static bool CanAffordFireIvStacks(uint mp, byte umbralHearts, int stacksNeeded)
     {
         if (stacksNeeded <= 0)
             return true;
@@ -1655,6 +1676,10 @@ internal static class BlackMageMicroRollout
         var requiredMp = (uint)(heartCasts * FireIVMpCost + noHeartCasts * FireIVMpCost * 2);
         return mp >= requiredMp;
     }
+
+    /// <summary>核爆结算后的余蓝：持有灵极心时按施放前魔力的 34% 向下取整（与模拟器及国服 100 级木人实测口径一致），无心时清空。</summary>
+    private static uint FlareRemainingMp(uint mp, byte umbralHearts) =>
+        umbralHearts > 0 ? mp * 34 / 100 : 0u;
 
     private static long RemainingWindow(long totalWindowMs, long elapsedMs) =>
         totalWindowMs == long.MaxValue ? long.MaxValue : Math.Max(0L, totalWindowMs - elapsedMs);

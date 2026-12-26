@@ -11,15 +11,11 @@ namespace AEAssist4.ImGuiEx.Primitives;
 /// </summary>
 public static class UiLayout
 {
-    /// <summary>一行两个控件并排。</summary>
-    public static void Row(Action first, Action second)
-    {
-        first();
-        ImGui.SameLine();
-        second();
-    }
+    /// <summary>接在上一项同一行继续绘制后续控件（零闭包分配）。</summary>
+    public static void SameLine(float offsetFromStartX = 0f, float spacing = -1f)
+        => ImGui.SameLine(offsetFromStartX, spacing);
 
-    /// <summary>接在上一项同一行绘制后续内容（用于第二项按条件出现、无法用 <see cref="Row"/> 表达的排版）。</summary>
+    /// <summary>接在上一项同一行绘制后续内容。</summary>
     public static void SameLine(Action content)
     {
         ImGui.SameLine();
@@ -94,20 +90,25 @@ public static class UiLayout
 
     /// <summary>
     /// 换页过渡：同一个 <paramref name="id"/> 下 <paramref name="key"/> 变了（切了导航项或页签），
-    /// 之后画的内容就淡入并从下方 6 像素滑到位。在页面内容开始之前调用，作用域结束时恢复不透明度。
+    /// 之后画的内容就淡入并从下方 12 像素滑到位。在页面内容开始之前调用，作用域结束时恢复不透明度。
     /// </summary>
     public static StyleVarScope PageEnter(string id, int key)
     {
         var enter = AEAssist4.ImGuiEx.Effects.UiAnim.EaseOutCubic(AEAssist4.ImGuiEx.Effects.UiAnim.Switch(ImGui.GetID(id), key, 0.24f));
         if (enter < 1f)
-            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + MathF.Floor((1f - enter) * 12f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale));
+        {
+            var offset = MathF.Floor((1f - enter) * 12f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+            if (offset > 0f)
+                ImGui.Dummy(new Vector2(0f, offset));
+        }
         return WithAlpha(ImGui.GetStyle().Alpha * MathF.Max(0.02f, enter));
     }
 
     /// <summary>临时覆盖整体不透明度的作用域（面板淡入淡出用；须在打开窗口之前调用才会连窗口底一起淡）。</summary>
     public static StyleVarScope WithAlpha(float alpha)
     {
-        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, Math.Clamp(alpha, 0.01f, 1f));
+        var safe = float.IsFinite(alpha) ? Math.Clamp(alpha, 0.01f, 1f) : 1f;
+        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, safe);
         return new StyleVarScope(active: true);
     }
 

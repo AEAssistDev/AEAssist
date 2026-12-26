@@ -32,7 +32,7 @@ public static class IslandSearchBox
         color.Push(ImGuiCol.Border, UiColors.IslandLine);
         color.Push(ImGuiCol.TextDisabled, UiColors.IslandGrip);
 
-        ImGui.SetNextItemWidth(width);
+        ImGui.SetNextItemWidth(MathF.Max(1f, float.IsFinite(width) ? width : 1f));
         if (focus)
             ImGui.SetKeyboardFocusHere();
 #if WINDOWS
@@ -45,7 +45,7 @@ public static class IslandSearchBox
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
         if (UiAutomationProbe.Enabled)
-            UiAutomationProbe.RecordLastItem(UiWidgetRole.TextInput, $"{hint}{id}", valueText: text);
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.TextInput, UiAutomationProbe.CombineRawId(hint, id), valueText: text);
 
         var center = new Vector2(start.X + (PadX + 7.5f) * scale, (min.Y + max.Y) * 0.5f);
         IslandButton.DrawGlyph(ImGui.GetWindowDrawList(), IslandGlyph.Search, center, scale, ImGui.GetColorU32(UiColors.IslandGrip));

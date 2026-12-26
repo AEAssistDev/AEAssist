@@ -381,9 +381,24 @@ public sealed class SamuraiCombatRunTests
                 App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
         });
         Assert.DoesNotContain(stAttempts, a => a.ActualId is FugaId or FukoId or MangetsuId or OkaId
-            or TenkaGokenId or TendoGokenId or KaeshiGokenId or TendoKaeshiGokenId or KyutenId or GurenId
-            or OgiNamikiriId or KaeshiNamikiriId or ZanshinId or ShohaId);
+            or TenkaGokenId or TendoGokenId or KaeshiGokenId or TendoKaeshiGokenId or KyutenId or GurenId);
+        Assert.Contains(stAttempts, a => a.ActualId is OgiNamikiriId or ZanshinId);
         Assert.Contains(stAttempts, a => a.ActualId is GyofuId or GekkoId or KashaId);
+    }
+
+    [Fact]
+    public void AoeDisabledAtFiveYalmsStillUsesIkishotenAndKeepsAoeSkillsDisabled()
+    {
+        var attempts = RunWithFrames(World(enemies: 1, distance: 4.5f), 10_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == IkishotenId);
+        Assert.Contains(attempts, a => a.ActualId == MeikyoShisuiId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is FukoId or MangetsuId or OkaId
+            or TenkaGokenId or TendoGokenId or KaeshiGokenId or TendoKaeshiGokenId or KyutenId or GurenId);
     }
 
     [Fact]
@@ -420,9 +435,9 @@ public sealed class SamuraiCombatRunTests
 
         var ui = Assert.IsType<RotationUi>(frozen.Ui);
         Assert.DoesNotContain(ui.Controls, c => c.Key == "auto-true-north");
-        Assert.Contains(ui.Controls, c => c.Key == "potion");
-        Assert.Contains(ui.Controls, c => c.Key == "countdown-pull");
-        Assert.Contains(ui.Controls, c => c.Key == "dungeon-save-burst");
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "potion");
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "countdown-pull");
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "dungeon-save-burst");
         var holdGyotenSetting = Assert.Single(ui.Settings, s => s.Key == "hold-gyoten-moving");
         Assert.True(holdGyotenSetting.DefaultValue.Bool);
         Assert.Equal(
@@ -737,14 +752,7 @@ public sealed class SamuraiCombatRunTests
             }
         };
         Assert.NotEqual("higanbana", gcd(midLowTrashFrame, emptyCtx).Intent.ActionKey.Value);
-        var highEndCtx = new ResolverContext(
-            1,
-            default,
-            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false)
-            });
-        Assert.NotEqual("higanbana", gcd(midLowTrashFrame, highEndCtx).Intent.ActionKey.Value);
+        Assert.NotEqual("higanbana", gcd(midLowTrashFrame with { DungeonSaveBurstDisabled = true }, emptyCtx).Intent.ActionKey.Value);
 
         // 5. 低等级单层充能明镜止水（MaximumCharges == 1）在残血小怪上同样保留。
         var lowChargeDyingTrash = BuildSamuraiFrame(
@@ -787,13 +795,6 @@ public sealed class SamuraiCombatRunTests
         var frozen = FreezeSamuraiRotation();
         var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
         var defaultCtx = new ResolverContext(1, default);
-        var highEndCtx = new ResolverContext(
-            1,
-            default,
-            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false)
-            });
 
         var frame = BuildSamuraiFrame(
             frozen.ActionCatalog,
@@ -820,7 +821,7 @@ public sealed class SamuraiCombatRunTests
         };
 
         Assert.Equal(expected, IsHiganbana(gcd(frame, defaultCtx)));
-        Assert.Equal(expected, IsHiganbana(gcd(frame, highEndCtx)));
+        Assert.Equal(expected, IsHiganbana(gcd(frame with { DungeonSaveBurstDisabled = true }, defaultCtx)));
     }
 
     [Fact]
@@ -861,13 +862,6 @@ public sealed class SamuraiCombatRunTests
         var frozen = FreezeSamuraiRotation();
         var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
         var defaultCtx = new ResolverContext(1, default);
-        var highEndCtx = new ResolverContext(
-            1,
-            default,
-            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["dungeon-save-burst"] = SettingValue.FromBool(false)
-            });
 
         var frame = BuildSamuraiFrame(
             frozen.ActionCatalog,
@@ -886,7 +880,7 @@ public sealed class SamuraiCombatRunTests
             actionOverride: HiganbanaOnlyStates);
 
         Assert.False(IsHiganbana(gcd(frame, defaultCtx)));
-        Assert.True(IsHiganbana(gcd(frame, highEndCtx)));
+        Assert.True(IsHiganbana(gcd(frame with { DungeonSaveBurstDisabled = true }, defaultCtx)));
     }
 
     [Fact]
@@ -995,6 +989,95 @@ public sealed class SamuraiCombatRunTests
         };
         Assert.Equal(ResolverOutcome.Execute, gcd(resumedFrame, emptyCtx).Outcome);
         Assert.Equal(ResolverOutcome.Execute, ogcd(resumedFrame, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void HostDamageDashMaxRangeLimitsGyotenOutOfMeleeUntilWithinRange()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+        ActionStateSnapshot GyotenOnlyStates(ActionStateSnapshot state) =>
+            state.CanonicalId is IkishotenId or MeikyoShisuiId or SeneiId or GurenId
+                or ZanshinId or ShohaId or HagakureId or ShintenId or KyutenId
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : state;
+
+        var outOfMelee = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(15, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 8f,
+            moving: false,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: GyotenOnlyStates);
+        Assert.Equal("gyoten", ogcd(outOfMelee, emptyCtx).Intent.ActionKey.Value);
+
+        // 宿主下发 3 码上限后，8 码外的离战晓天被拦下；近战位内的爆发尾窗倾泻仍可用。
+        Assert.Equal(ResolverOutcome.NoDecision,
+            ogcd(outOfMelee with { DamageDashMaxRangeYalms = 3f }, emptyCtx).Outcome);
+
+        var burstTailInMelee = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(15, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 2.5f,
+            moving: false,
+            isBoss: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, 141 /* Battle Voice */, 2, 1_500, 1)
+            ],
+            actionOverride: GyotenOnlyStates) with { DamageDashMaxRangeYalms = 3f };
+        Assert.Equal("gyoten", ogcd(burstTailInMelee, emptyCtx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void AutoRangedFillerAndAutoDamageDashTogglesPreserveEnhancedEnpiAndSuppressGyoten()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var fillerOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoRangedFiller] = SettingValue.FromBool(false) });
+        var dashOffCtx = new ResolverContext(1, default,
+            new Dictionary<string, SettingValue> { [MobilitySettingKeys.AutoDamageDash] = SettingValue.FromBool(false) });
+
+        var unenhanced = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 8f,
+            moving: false);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(unenhanced, fillerOffCtx).Outcome);
+
+        var enhanced = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 8f,
+            moving: false,
+            statuses: [new StatusSnapshot(1, 1236 /* EnhancedEnpiStatus */, 1, 10_000, 1)]);
+        Assert.Equal("enpi", gcd(enhanced, fillerOffCtx).Intent.ActionKey.Value);
+
+        var gyotenFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(15, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 8f,
+            moving: false,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state =>
+                state.CanonicalId is IkishotenId or MeikyoShisuiId or SeneiId or GurenId
+                    or ZanshinId or ShohaId or HagakureId or ShintenId or KyutenId
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                    : state);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(gyotenFrame, dashOffCtx).Outcome);
     }
 
     [Fact]
@@ -1164,17 +1247,13 @@ public sealed class SamuraiCombatRunTests
             k => mutations[k].SettingKey,
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
-        Assert.False(highEndValues["dungeon-save-burst"]);
         Assert.True(highEndValues["hold-gyoten-moving"]);
 
         var dungeonValues = dungeon.MutationKeys.ToDictionary(
             k => mutations[k].SettingKey,
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
-        Assert.True(dungeonValues["dungeon-save-burst"]);
         Assert.True(dungeonValues["hold-gyoten-moving"]);
-        Assert.False(dungeonValues["potion"]);
-        Assert.False(dungeonValues["countdown-pull"]);
     }
 
     [Fact]
@@ -1191,7 +1270,9 @@ public sealed class SamuraiCombatRunTests
             inCombat: false,
             prePullOpenMs: 300,
             isDummy: true);
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(prePullFrame, emptyCtx).Outcome);
+        var prePullDecision = gcd(prePullFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, prePullDecision.Outcome);
+        Assert.Equal("enpi", prePullDecision.Intent.ActionKey.Value);
 
         var potionAndTrueNorthFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
@@ -1391,7 +1472,7 @@ public sealed class SamuraiCombatRunTests
             }
         };
         frozen.Update?.Invoke(singleWeaveWithRoom, lifecycleCtx);
-        var allowed = frozen.ResolverHandlers["Ogcd:samurai-ogcd"](singleWeaveWithRoom, potionCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:samurai-ogcd"](singleWeaveWithRoom with { AutoPotionEnabled = true }, potionCtx);
         Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
         Assert.Equal("potion", allowed.Intent.ActionKey.Value);
     }
@@ -1542,23 +1623,23 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
-    public void PullWindowOpenWithoutPrePullCountdownEngagesDummyEvenWhenCountdownPullDisabled()
+    public void PullWindowOpenWithoutPrePullCountdownEngagesDummy()
     {
         var frozen = FreezeSamuraiRotation();
         var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
         var emptyCtx = new ResolverContext(1, default);
 
-        // 1. 倒计时 > 100ms（PrePullOpenMs > 0）且关闭 countdown-pull 时，即使 PullWindowOpen 为 true 也不得提前抢跑。
+        // 1. 倒计时仍超出 500ms 燕飞窗口（PrePullOpenMs == 800）时，即使 PullWindowOpen 为 true 也不得提前抢跑。
         var stillCountdownFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
             inCombat: false,
-            prePullOpenMs: 200,
+            prePullOpenMs: 800,
             pullWindowOpen: true,
             isDummy: true);
         Assert.Equal(ResolverOutcome.NoDecision, gcd(stillCountdownFrame, emptyCtx).Outcome);
 
-        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：即使关闭 countdown-pull 也立即接战。
+        // 2. 倒计时进最后 100ms 开窗（PullWindowOpen == true 且 PrePullOpenMs is not > 0）：立即接战。
         var pullWindowFrame = BuildSamuraiFrame(
             frozen.ActionCatalog,
             new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
@@ -1885,6 +1966,539 @@ public sealed class SamuraiCombatRunTests
         Assert.Equal(expectedActionKey, result.Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void DisengageTwoSenWithTendoPreservesTendoAndDualBossMultiDotsHiganbanaAndWorldHintsDowntimeSkipsDot()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 单目标 4.5y 脱离近战且持天道 + 2 闪时，不得烧掉天道去打单目标天道五剑/天下五剑。
+        var disengageTendoFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None),
+            distance: 4.5f,
+            isBoss: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.TendoStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId is KaeshiGokenId or KaeshiSetsugekkaId
+                or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId or KaeshiNamikiriId or OgiNamikiriId
+                ? s with { IsUsable = false }
+                : s);
+        var disengageResult = gcd(disengageTendoFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, disengageResult.Outcome);
+        Assert.NotEqual("tendo-goken", disengageResult.Intent.ActionKey.Value);
+        Assert.NotEqual("tenka-goken", disengageResult.Intent.ActionKey.Value);
+
+        // 2. 双 Boss 4.5y 范围内主目标已挂彼岸花且持有 1 闪（非明镜止水）时，自动给 6y 内副 Boss 补 1200 威力彼岸花。
+        const ulong secondBossId = Enemy + 1;
+        var dualBossFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.Getsu, SamuraiKaeshi.None),
+            distance: 4.5f,
+            isBoss: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(Enemy, HiganbanaStatus, 1, 45_000, 1)
+            ],
+            actionOverride: HiganbanaOnlyStates);
+        var primaryBoss = dualBossFrame.Entities.Span[0];
+        var offBoss = primaryBoss with { ObjectId = secondBossId, DataId = (uint)secondBossId, PositionYalms = new Vector3(-4.5f, 0f, 0f) };
+        dualBossFrame = dualBossFrame with { Entities = new[] { primaryBoss, offBoss } };
+        var multiDotResult = gcd(dualBossFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, multiDotResult.Outcome);
+        Assert.Equal("higanbana", multiDotResult.Intent.ActionKey.Value);
+        Assert.Equal(ActionTargetKind.ObjectId, multiDotResult.Intent.Target.Kind);
+        Assert.Equal(secondBossId, multiDotResult.Intent.Target.Value);
+
+        // 3. WorldHints 指示 3s 后停手时，即使无时间轴也跳过 60s 彼岸花。
+        var downtimeHintFrame = dualBossFrame with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 3_000 }
+        };
+        var downtimeResult = gcd(downtimeHintFrame, ctx);
+        Assert.NotEqual("higanbana", downtimeResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void OffensiveThirdEyeTriggersForKenkiWithAutoMitOffPreDumpsNearCapAndWorksWhileUntargetable()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var defaultCtx = new ResolverContext(1, default);
+
+        ActionStateSnapshot ThirdEyeFocusedStates(ActionStateSnapshot state) =>
+            state.ActionKey.Value is "ikishoten" or "meikyo-shisui" or "senei" or "guren" or "zanshin" or "shoha"
+                or "gyoten" or "yaten" or "true-north"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 }
+                : state;
+
+        StatusSnapshot[] healthyBuffs =
+        [
+            new(1, FugetsuStatus, 1, 30_000, 1),
+            new(1, FukaStatus, 1, 30_000, 1),
+        ];
+
+        // 1. AutoMitigationEnabled=false 且 WorldHints.NextRaidwideInMs=1600 -> 主动开启心眼/天眼通赚 +10 剑气。
+        var raidwideFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(50, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            statuses: healthyBuffs,
+            actionOverride: ThirdEyeFocusedStates) with
+        {
+            AutoMitigationEnabled = false,
+            WorldHints = new WorldHints { IsAvailable = true, NextRaidwideInMs = 1_600 },
+        };
+        var raidwideDecision = ogcd(raidwideFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, raidwideDecision.Outcome);
+        Assert.Equal("third-eye", raidwideDecision.Intent.ActionKey.Value);
+
+        // 2. AutoMitigationEnabled=false 且 WorldHints.NextPersonalDamageInMs=2000 -> 同样触发心眼/天眼通。
+        var personalFrame = raidwideFrame with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextPersonalDamageInMs = 2_000 },
+        };
+        var personalDecision = ogcd(personalFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, personalDecision.Outcome);
+        Assert.Equal("third-eye", personalDecision.Intent.ActionKey.Value);
+
+        // 3. 玩家显式关闭 auto-third-eye-kenki 开关时，不再因赚剑气自动触发心眼/天眼通。
+        var disabledCtx = new ResolverContext(
+            1,
+            default,
+            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+            {
+                ["auto-third-eye-kenki"] = SettingValue.FromBool(false),
+            });
+        var disabledDecision = ogcd(raidwideFrame, disabledCtx);
+        if (disabledDecision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("third-eye", disabledDecision.Intent.ActionKey.Value);
+
+        // 4. 剑气 >= 95 且距伤害 3.8s（落在预泄窗 <= 4.2s、常规天眼窗 3.4s 外）：先泄震天腾出剑气槽，不白白溢出 +10 剑气。
+        var nearCapFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(95, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            statuses: healthyBuffs,
+            actionOverride: ThirdEyeFocusedStates) with
+        {
+            AutoMitigationEnabled = false,
+            WorldHints = new WorldHints { IsAvailable = true, NextRaidwideInMs = 3_800 },
+        };
+        var preDumpDecision = ogcd(nearCapFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, preDumpDecision.Outcome);
+        Assert.Equal("shinten", preDumpDecision.Intent.ActionKey.Value);
+
+        // 5. Boss 上天/脱目标且距全屏判定 1.2s：UrgentOffensiveThirdEye 依然无目标开启心眼/天眼通。
+        var untargetableFrame = raidwideFrame with
+        {
+            CurrentTarget = default,
+            Player = raidwideFrame.Player with { CurrentTargetObjectId = null },
+            Entities = Array.Empty<EntitySnapshot>(),
+            WorldHints = new WorldHints { IsAvailable = true, NextRaidwideInMs = 1_200 },
+        };
+        var untargetableDecision = ogcd(untargetableFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, untargetableDecision.Outcome);
+        Assert.Equal("third-eye", untargetableDecision.Intent.ActionKey.Value);
+
+        // 6. 无脚本兜底（WorldHints 不可用）：敌对目标正在直接点名本地玩家读条（剩余 1.5s）时仍开启心眼/天眼通。
+        var enemyEntity = raidwideFrame.Entities.Span[0] with
+        {
+            IsCasting = true,
+            CastTargetObjectId = raidwideFrame.Player.ObjectId,
+            CastRemainingMs = 1_500,
+        };
+        var directCastFrame = raidwideFrame with
+        {
+            WorldHints = default,
+            Entities = new[] { enemyEntity },
+        };
+        var directCastDecision = ogcd(directCastFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, directCastDecision.Outcome);
+        Assert.Equal("third-eye", directCastDecision.Intent.ActionKey.Value);
+
+        // 7. 等级同步至 Lv6（仅有心眼、未升级天眼通）时同样正常工作。
+        var lv6Frame = raidwideFrame with
+        {
+            Player = raidwideFrame.Player with { Level = 6 },
+            Encounter = raidwideFrame.Encounter with { IsLevelSynced = true, SyncedLevel = 6 },
+        };
+        var lv6Decision = ogcd(lv6Frame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, lv6Decision.Outcome);
+        Assert.Equal("third-eye", lv6Decision.Intent.ActionKey.Value);
+
+        // 8. 已有心眼/天眼通 Buff 或距离伤害过早（5.0s）/过晚（200ms）时均不误触发。
+        var activeBuffFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(50, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            statuses: [.. healthyBuffs, new(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.TengentsuStatus, 1, 3_000, 1)],
+            actionOverride: ThirdEyeFocusedStates) with
+        {
+            AutoMitigationEnabled = false,
+            WorldHints = new WorldHints { IsAvailable = true, NextRaidwideInMs = 1_600 },
+        };
+        var activeBuffDecision = ogcd(activeBuffFrame, defaultCtx);
+        if (activeBuffDecision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("third-eye", activeBuffDecision.Intent.ActionKey.Value);
+
+        var tooEarlyDecision = ogcd(raidwideFrame with { WorldHints = new WorldHints { IsAvailable = true, NextRaidwideInMs = 5_000 } }, defaultCtx);
+        if (tooEarlyDecision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("third-eye", tooEarlyDecision.Intent.ActionKey.Value);
+
+        var tooLateDecision = ogcd(raidwideFrame with { WorldHints = new WorldHints { IsAvailable = true, NextRaidwideInMs = 200 } }, defaultCtx);
+        if (tooLateDecision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("third-eye", tooLateDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PostDowntimeWithoutFugetsuRestoresBuffBeforeFinishingSenAndSpendingKenki()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        ActionStateSnapshot NoKaeshiOrOgi(ActionStateSnapshot state) =>
+            state.CanonicalId is KaeshiGokenId or KaeshiSetsugekkaId or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId
+                or KaeshiNamikiriId or OgiNamikiriId or TendoSetsugekkaId or TendoGokenId
+                ? state with { IsUsable = false }
+                : state;
+
+        // 1. 复生/长转场后持有月+花两闪且在明镜止水中，但风月+风花均丢失：先打月光补 +13% 风月，严禁直接雪风凑三闪。
+        var meikyoNoBuffsFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(50, 0, SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None),
+            isBoss: true,
+            statuses: [new(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.MeikyoShisuiStatus, 1, 15_000, 2)],
+            actionOverride: NoKaeshiOrOgi);
+        var meikyoGcd = gcd(meikyoNoBuffsFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, meikyoGcd.Outcome);
+        Assert.Equal("gekko", meikyoGcd.Intent.ActionKey.Value);
+
+        // 2. 满三闪但无风月（非斩杀/非即将上天）：先打起手连击补风月，不空打无 +13% 增伤的雪月花。
+        var threeSenNoFugetsuFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(50, 0, SamuraiSen.Getsu | SamuraiSen.Ka | SamuraiSen.Setsu, SamuraiKaeshi.None),
+            isBoss: true,
+            statuses: [new(1, FukaStatus, 1, 20_000, 1)],
+            actionOverride: NoKaeshiOrOgi);
+        var holdMidareGcd = gcd(threeSenNoFugetsuFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, holdMidareGcd.Outcome);
+        Assert.NotEqual("midare-setsugekka", holdMidareGcd.Intent.ActionKey.Value);
+        Assert.NotEqual("tendo-setsugekka", holdMidareGcd.Intent.ActionKey.Value);
+
+        // 3. 无风月且剑气未溢（70 < 90）：不裸泄残心、照破与非防溢出震天。
+        var noFugetsuOgcdFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(70, 3, SamuraiSen.None, SamuraiKaeshi.None),
+            isBoss: true,
+            statuses:
+            [
+                new(1, FukaStatus, 1, 20_000, 1),
+                new(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.ZanshinReadyStatus, 1, 20_000, 1),
+            ],
+            actionOverride: s => s.ActionKey.Value is "ikishoten" or "meikyo-shisui" or "senei" or "guren" or "true-north"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 }
+                : s);
+        var noFugetsuOgcd = ogcd(noFugetsuOgcdFrame, ctx);
+        if (noFugetsuOgcd.Outcome == ResolverOutcome.Execute)
+        {
+            Assert.NotEqual("zanshin", noFugetsuOgcd.Intent.ActionKey.Value);
+            Assert.NotEqual("shoha", noFugetsuOgcd.Intent.ActionKey.Value);
+            Assert.NotEqual("shinten", noFugetsuOgcd.Intent.ActionKey.Value);
+        }
+    }
+
+    [Fact]
+    public void MeikyoProtectsStarterComboAndSkipsDyingAddsAndLastMeikyoStackRefreshesHiganbana()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        StatusSnapshot[] healthyBuffs =
+        [
+            new(1, FugetsuStatus, 1, 30_000, 1),
+            new(1, FukaStatus, 1, 30_000, 1),
+        ];
+
+        ActionStateSnapshot OnlyMeikyoReady(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "meikyo-shisui"
+                ? state with { IsUsable = true, IsOffCooldown = true, CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 40_000 }
+                : state.ActionKey.Value is "ikishoten" or "senei" or "guren" or "zanshin" or "shoha"
+                    or "shinten" or "kyuten" or "gyoten" or "true-north"
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 }
+                    : state;
+
+        // 1. 常规期（非团辅爆发、非明镜满层溢出）已打刃风/晓风起手连击时，不强开明镜断掉连击。
+        var starterComboBase = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(20, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isBoss: true,
+            combatElapsedMs: 35_000,
+            statuses: healthyBuffs,
+            actionOverride: OnlyMeikyoReady);
+        var starterComboFrame = starterComboBase with
+        {
+            Player = starterComboBase.Player with { Combo = new ComboSnapshot(HakazeId, 25_000) },
+        };
+        var starterComboOgcd = ogcd(starterComboFrame, ctx);
+        if (starterComboOgcd.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("meikyo-shisui", starterComboOgcd.Intent.ActionKey.Value);
+
+        // 2. 非 Boss 残血小怪（HP <= 10%）且明镜非即将满层溢出：不把明镜交在残血小怪上。
+        var dyingAddFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(20, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isBoss: false,
+            targetHp: 5_000,
+            targetMaxHp: 100_000,
+            combatElapsedMs: 35_000,
+            statuses: healthyBuffs,
+            actionOverride: OnlyMeikyoReady);
+        var dyingAddOgcd = ogcd(dyingAddFrame, ctx);
+        if (dyingAddOgcd.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("meikyo-shisui", dyingAddOgcd.Intent.ActionKey.Value);
+
+        // 3. 明镜仅剩最后 1 层且持有 1 闪、彼岸花剩余 4s（<= 5s 续花窗）：允许直接补彼岸花防断 Dot。
+        var lastStackDotFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(20, 0, SamuraiSen.Getsu, SamuraiKaeshi.None),
+            isBoss: true,
+            statuses:
+            [
+                .. healthyBuffs,
+                new(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.MeikyoShisuiStatus, 1, 10_000, 1),
+                new(Enemy, HiganbanaStatus, 1, 4_000, 1),
+            ],
+            actionOverride: HiganbanaOnlyStates);
+        var dotResult = gcd(lastStackDotFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, dotResult.Outcome);
+        Assert.Equal("higanbana", dotResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void IaijutsuAndOgiRespectWorldHintsMaxCastTimeAndPostCancelMovePressureDebounce()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var resolverCtx = new ResolverContext(1, default);
+        var lifecycleCtx = new LifecycleContext(1, default);
+
+        StatusSnapshot[] healthyBuffs =
+        [
+            new(1, FugetsuStatus, 1, 30_000, 1),
+            new(1, FukaStatus, 1, 30_000, 1),
+        ];
+
+        ActionStateSnapshot NoKaeshiOrOgi(ActionStateSnapshot state) =>
+            state.CanonicalId is KaeshiGokenId or KaeshiSetsugekkaId or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId
+                or KaeshiNamikiriId or OgiNamikiriId or TendoSetsugekkaId or TendoGokenId
+                ? state with { IsUsable = false }
+                : state;
+
+        // 1. Lv100 读条 1.3s：MaxCastTimeMs = 1100 (< 1300) 时暂缓雪月花，MaxCastTimeMs = 1500 (>= 1300) 时正常读条。
+        var threeSenBase = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(20, 0, SamuraiSen.Getsu | SamuraiSen.Ka | SamuraiSen.Setsu, SamuraiKaeshi.None),
+            isBoss: true,
+            statuses: healthyBuffs,
+            actionOverride: NoKaeshiOrOgi);
+
+        var tightWindowFrame = threeSenBase with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, MaxCastTimeMs = 1_100 },
+        };
+        var tightResult = gcd(tightWindowFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, tightResult.Outcome);
+        Assert.NotEqual("midare-setsugekka", tightResult.Intent.ActionKey.Value);
+
+        var safeWindowFrame = threeSenBase with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, MaxCastTimeMs = 1_500 },
+        };
+        var safeResult = gcd(safeWindowFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, safeResult.Outcome);
+        Assert.Equal("midare-setsugekka", safeResult.Intent.ActionKey.Value);
+
+        // 2. Lv70 同步读条 1.8s（< 74 级特性）：MaxCastTimeMs = 1500 (< 1800) 时依然暂缓雪月花。
+        var lv70TightFrame = safeWindowFrame with
+        {
+            Player = safeWindowFrame.Player with { Level = 70 },
+            Encounter = safeWindowFrame.Encounter with { IsLevelSynced = true, SyncedLevel = 70 },
+        };
+        var lv70TightResult = gcd(lv70TightFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, lv70TightResult.Outcome);
+        Assert.NotEqual("midare-setsugekka", lv70TightResult.Intent.ActionKey.Value);
+
+        // 3. 奥义斩浪同样受 WorldHints.MaxCastTimeMs < 1300 保护。
+        var ogiBase = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(20, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isBoss: true,
+            statuses: [.. healthyBuffs, new(1, AEAssist4.Jobs.Samurai.SamuraiJobFacts.OgiNamikiriReadyStatus, 1, 20_000, 1)],
+            actionOverride: s => s.CanonicalId is KaeshiGokenId or KaeshiSetsugekkaId or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId or KaeshiNamikiriId
+                ? s with { IsUsable = false }
+                : s);
+        var ogiTightResult = gcd(ogiBase with { WorldHints = new WorldHints { IsAvailable = true, MaxCastTimeMs = 1_100 } }, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogiTightResult.Outcome);
+        Assert.NotEqual("ogi-namikiri", ogiTightResult.Intent.ActionKey.Value);
+
+        // 4. 机制走位压力下刚发生 CastCancelled：450ms 防抖窗内不立刻复读雪月花，窗后站稳恢复读条。
+        var castFrame = threeSenBase with
+        {
+            Header = threeSenBase.Header with { SampledAtMs = 5_000 },
+            Player = threeSenBase.Player with { IsCasting = true, CastActionId = MidareSetsugekkaId, CastRemainingMs = 500 },
+            ExecutionWindow = threeSenBase.ExecutionWindow with { CanSubmitGcd = false, GcdRemainingMs = 2_000 },
+        };
+        frozen.Update?.Invoke(castFrame, lifecycleCtx);
+
+        var cancelUnderPressureFrame = threeSenBase with
+        {
+            Header = threeSenBase.Header with { SampledAtMs = 5_200 },
+            Events = new CombatEventBatch(5_000, 5_200, new EventLoss(EventLossKind.Complete, null),
+                new[] { new CombatEvent(CombatEventKind.CastCancelled, 1, MidareSetsugekkaId, 5_150, 1, 10) }),
+            WorldHints = new WorldHints { IsAvailable = true, IsPositionSafe = false, MaxCastTimeMs = 1_500 },
+        };
+        frozen.Update?.Invoke(cancelUnderPressureFrame, lifecycleCtx);
+        var debounceResult = gcd(cancelUnderPressureFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, debounceResult.Outcome);
+        Assert.NotEqual("midare-setsugekka", debounceResult.Intent.ActionKey.Value);
+
+        var settledSafeFrame = threeSenBase with
+        {
+            Header = threeSenBase.Header with { SampledAtMs = 5_800 },
+            WorldHints = new WorldHints { IsAvailable = true, IsPositionSafe = true, MaxCastTimeMs = 2_500 },
+        };
+        frozen.Update?.Invoke(settledSafeFrame, lifecycleCtx);
+        var resumedResult = gcd(settledSafeFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, resumedResult.Outcome);
+        Assert.Equal("midare-setsugekka", resumedResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void GyotenMeleeDoesNotDumpOnSoloSelfCadenceAndHonorsRejectionBackoff()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        StatusSnapshot[] healthyBuffs =
+        [
+            new(1, FugetsuStatus, 1, 30_000, 1),
+            new(1, FukaStatus, 1, 30_000, 1),
+        ];
+
+        ActionStateSnapshot OnlyGyotenReady(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "gyoten"
+                ? state with { IsUsable = true, IsOffCooldown = true }
+                : state.ActionKey.Value is "ikishoten" or "meikyo-shisui" or "senei" or "guren" or "zanshin"
+                    or "shoha" or "shinten" or "kyuten" or "true-north" or "third-eye"
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 }
+                    : state;
+
+        // 1. 近战范围内仅持 10 剑气且无团辅/时间轴爆发/斩杀：不无故在近战贴脸白烧晓天（100 威力/10 剑气劣于震天 100 威力/10 剑气且损失突进）。
+        var meleeSoloFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(10, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 2.5f,
+            isBoss: true,
+            statuses: healthyBuffs,
+            actionOverride: OnlyGyotenReady);
+        var meleeSoloResult = ogcd(meleeSoloFrame, ctx);
+        if (meleeSoloResult.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("gyoten", meleeSoloResult.Intent.ActionKey.Value);
+
+        // 2. 脱离近战（10y）但 200ms 前晓天刚被引擎 Rejected：500ms 退避期内不刷屏重发；退避过期后恢复突进。
+        var disengagedBase = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(50, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 10f,
+            isBoss: true,
+            statuses: healthyBuffs,
+            actionOverride: OnlyGyotenReady);
+        var rejectedEntry = new ExecutionHistoryEntry(
+            Sequence: 1,
+            AttemptId: new AttemptId(1, 1),
+            RequestId: null,
+            ActionKey: new ActionCatalogKey("gyoten"),
+            ActualId: GyotenId,
+            ActorObjectId: 1,
+            TargetObjectId: Enemy,
+            TargetLocationYalms: null,
+            OccurredAtMs: 4_800,
+            State: ExecutionHistoryState.Rejected,
+            Evidence: ExecutionEvidenceKind.HostCancellation);
+
+        var backoffFrame = disengagedBase with
+        {
+            Header = disengagedBase.Header with { SampledAtMs = 5_000 },
+            ExecutionHistory = new ExecutionHistory(new[] { rejectedEntry }),
+        };
+        var backoffResult = ogcd(backoffFrame, ctx);
+        if (backoffResult.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual("gyoten", backoffResult.Intent.ActionKey.Value);
+
+        var afterBackoffFrame = backoffFrame with
+        {
+            Header = disengagedBase.Header with { SampledAtMs = 5_600 },
+        };
+        var afterBackoffResult = ogcd(afterBackoffFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, afterBackoffResult.Outcome);
+        Assert.Equal("gyoten", afterBackoffResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MitigationFeintSetsIsPreparationWhenThirdEyeCanFollowUp()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var ctx = new ResolverContext(1, default);
+
+        var baseFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isBoss: true);
+        var canFollowUpFrame = baseFrame with
+        {
+            Header = new(5_000, 1, 1),
+            ExecutionWindow = baseFrame.ExecutionWindow with
+            {
+                GcdRemainingMs = 1_500,
+                RemainingWeaveCapacity = 2,
+                WeaveLockBudgetMs = 600,
+                EstimatedLatencyMs = 50,
+                SafetyMarginMs = 50,
+            }
+        };
+
+        var prepFeint = frozen.Mitigation!(canFollowUpFrame, ctx, new MitigationRequest(Enemy, 1_000, 7_500));
+        Assert.NotNull(prepFeint);
+        Assert.Equal("feint", prepFeint.Value.ActionKey.Value);
+        Assert.True(prepFeint.Value.IsPreparation);
+
+        var thirdEyeOnCdFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isBoss: true,
+            actionOverride: s => s.CanonicalId == ThirdEyeId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 12_000 }
+                : s) with
+        {
+            Header = new(5_000, 1, 1),
+            ExecutionWindow = canFollowUpFrame.ExecutionWindow,
+        };
+        var soloFeint = frozen.Mitigation!(thirdEyeOnCdFrame, ctx, new MitigationRequest(Enemy, 1_000, 7_500));
+        Assert.NotNull(soloFeint);
+        Assert.Equal("feint", soloFeint.Value.ActionKey.Value);
+        Assert.False(soloFeint.Value.IsPreparation);
+    }
+
     private static FrozenRotation FreezeSamuraiRotation()
     {
         var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
@@ -2078,7 +2692,12 @@ public sealed class SamuraiCombatRunTests
         {
             var ui = loaded.Ui;
             foreach (var (key, enabled) in toggles)
-                Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            {
+                if (key == "potion")
+                    App.Resolve<Configuration>().CombatRoutine.AutoPotion = enabled;
+                else
+                    Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            }
             ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;

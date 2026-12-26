@@ -53,6 +53,15 @@ public static class JobTimelineGenerator
         "mit.party.dismantle",
     };
 
+    // 固定时间轴无法判断无敌是否真的点名当前玩家，基线脚本统一不生成坦克无敌命令。
+    private static readonly HashSet<string> TimelineExcludedMitigationCommands = new(StringComparer.Ordinal)
+    {
+        "mit.self.hallowed_ground",
+        "mit.self.holmgang",
+        "mit.self.superbolide",
+        "mit.self.living_dead",
+    };
+
     /// <summary>从副本轴 JSON 文本生成精简清单与多 <c>.cs</c> 脚本内容（纯内存，不落盘）。</summary>
     public static (JobTimelineDocument Document, IReadOnlyList<(string RelativePath, string Content)> Scripts) GenerateScriptFilesFromEncounterJson(
         string encounterJson,
@@ -201,6 +210,7 @@ public static class JobTimelineGenerator
         // 3. 分组阶段：将紧随 Boss 阶段后的空微阶段（如 wind-end / fire-end / earth-end）折叠进前驱阶段组。
         var groups = BuildPhaseGroups(schedule);
         var localBursts = SplitBurstsToPhaseLocal(schedule, slices, scheduledBursts);
+        var dualFocusPhases = DetectDualFocusPhases(schedule, slices);
 
         var scripts = new List<(string RelativePath, string Content)>(groups.Count);
         var scriptPaths = new List<string>(groups.Count);
@@ -210,6 +220,7 @@ public static class JobTimelineGenerator
             ? "scripts"
             : $"scripts/{SanitizePathSegment(options.ScriptsSubdir!)}";
 
+        var targetBalanceOptionEmitted = false;
         for (var i = 0; i < groups.Count; i++)
         {
             var group = groups[i];
@@ -223,12 +234,21 @@ public static class JobTimelineGenerator
                 suffix++;
             }
 
+            var groupDualPhases = group.PhaseIds
+                .Where(dualFocusPhases.Contains)
+                .ToList();
+            var emitTargetBalanceOption = groupDualPhases.Count > 0 && !targetBalanceOptionEmitted;
+            if (emitTargetBalanceOption)
+                targetBalanceOptionEmitted = true;
+
             var className = Path.GetFileNameWithoutExtension(relPath) + "Script";
             var content = RenderPhaseGroupScript(
                 className,
                 group,
                 localBursts,
-                scheduledMitigations);
+                scheduledMitigations,
+                groupDualPhases,
+                emitTargetBalanceOption);
 
             scriptPaths.Add(relPath);
             scripts.Add((relPath, content));
@@ -357,11 +377,96 @@ public static class JobTimelineGenerator
         return result;
     }
 
+    private static HashSet<string> DetectDualFocusPhases(TimelineSchedule schedule, List<PhaseSlice> slices)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        var focusTargets = schedule.Targets.Where(static t => t.Role == TimelineTargetRole.Focus).ToList();
+        if (focusTargets.Count < 2)
+            return result;
+
+        var phaseWindows = new List<(string PhaseId, long StartMs, long EndMs)>();
+        if (schedule.PhaseGraph is { } graph)
+        {
+            var nominalStarts = ComputeNominalPhaseStarts(graph, schedule.LengthMs);
+            var byId = graph.Phases.ToDictionary(static p => p.Id, StringComparer.Ordinal);
+            foreach (var phase in graph.Phases)
+            {
+                if (!nominalStarts.TryGetValue(phase.Id, out var start))
+                    continue;
+                var duration = EstimatePhaseDurationForBfs(phase);
+                var end = Math.Min(schedule.LengthMs, start + duration);
+                if (end > start)
+                    phaseWindows.Add((phase.Id, start, end));
+            }
+        }
+        else if (slices.Count > 0)
+        {
+            foreach (var s in slices)
+                phaseWindows.Add((s.PhaseId, s.StartMs, s.EndMs));
+        }
+        else
+        {
+            phaseWindows.Add(("global", 0L, schedule.LengthMs));
+        }
+
+        // 对每个阶段窗口执行焦点目标并发扫描，存在 >=5000ms 双焦点并存即判定为双 Boss 阶段。
+        foreach (var (phaseId, pStart, pEnd) in phaseWindows)
+        {
+            var sweep = new List<(long TimeMs, int Delta)>();
+            foreach (var target in focusTargets)
+            {
+                var intervals = target.Targetable.Count > 0
+                    ? target.Targetable
+                    : [new TimelineInterval(target.SpawnMs, target.DespawnMs ?? schedule.LengthMs)];
+                foreach (var iv in intervals)
+                {
+                    var s = Math.Max(iv.StartMs, pStart);
+                    var e = Math.Min(iv.EndMs, pEnd);
+                    if (e > s)
+                    {
+                        sweep.Add((s, 1));
+                        sweep.Add((e, -1));
+                    }
+                }
+            }
+
+            if (sweep.Count < 4)
+                continue;
+
+            sweep.Sort(static (a, b) => a.TimeMs != b.TimeMs ? a.TimeMs.CompareTo(b.TimeMs) : a.Delta.CompareTo(b.Delta));
+            var active = 0;
+            long? dualStart = null;
+            long dualDuration = 0;
+            foreach (var (timeMs, delta) in sweep)
+            {
+                var prevActive = active;
+                active += delta;
+                if (prevActive < 2 && active >= 2)
+                {
+                    dualStart = timeMs;
+                }
+                else if (prevActive >= 2 && active < 2 && dualStart is { } ds)
+                {
+                    dualDuration += timeMs - ds;
+                    dualStart = null;
+                }
+            }
+
+            var phaseDuration = pEnd - pStart;
+            if (dualDuration >= Math.Max(15_000L, phaseDuration / 4))
+                result.Add(phaseId);
+        }
+
+        return result;
+    }
+
     private static string RenderPhaseGroupScript(
         string className,
         PhaseGroup group,
         List<LocalBurstEntry> localBursts,
-        List<ScheduledUse> scheduledMitigations)
+        List<ScheduledUse> scheduledMitigations,
+        List<string> groupDualFocusPhases,
+        bool emitTargetBalanceOption)
     {
         var ownedSet = group.PhaseIds.ToHashSet(StringComparer.Ordinal);
         var groupBursts = localBursts
@@ -386,6 +491,23 @@ public static class JobTimelineGenerator
 
         var phaseArgs = string.Join(", ", group.PhaseIds.Select(QuoteCSharpString));
         sb.AppendLine(CultureInfo.InvariantCulture, $"        plan.Phases({phaseArgs});");
+
+        if (emitTargetBalanceOption)
+        {
+            sb.AppendLine();
+            sb.AppendLine("        plan.DeclareOption(\"target_balance\", \"Dual-Target Balance\", \"highest_hp\", \"highest_hp\", \"default\");");
+        }
+
+        if (groupDualFocusPhases.Count > 0)
+        {
+            sb.AppendLine();
+            foreach (var phaseId in groupDualFocusPhases)
+            {
+                sb.AppendLine(CultureInfo.InvariantCulture, $"        plan.OnPhaseEnter({QuoteCSharpString(phaseId)})");
+                sb.AppendLine("            .Note(\"Dual-focus target balance (HighestCurrentHp)\", \"Dual-focus target balance (HighestCurrentHp)\")");
+                sb.AppendLine("            .Run(ApplyTargetBalance);");
+            }
+        }
 
         if (groupBursts.Count > 0)
         {
@@ -415,15 +537,27 @@ public static class JobTimelineGenerator
                     : $"{enName} ({m.Event.Kind}/{m.Event.Severity})";
 
                 sb.AppendLine(CultureInfo.InvariantCulture,
-                    $"        plan.OnMechanic({QuoteCSharpString(m.Event.Id)}, TimelineAnchor.Impact, leadMs: {m.LeadMs}, windowMs: {DefaultMechanicWindowMs})");
+                    $"        plan.OnMechanic({QuoteCSharpString(m.Event.Id)}, TimelineAnchor.Impact, leadMs: {m.LeadMs}, windowMs: {m.WindowMs})");
                 sb.AppendLine(CultureInfo.InvariantCulture,
                     $"            .Note({QuoteCSharpString(zhNote)}, {QuoteCSharpString(enNote)})");
                 sb.AppendLine(CultureInfo.InvariantCulture,
-                    $"            .UseCommand({QuoteCSharpString(m.Skill.Command)});");
+                    $"            .UseCommand({QuoteCSharpString(m.Skill.Command)})");
+                sb.AppendLine("            .RetryUntilWindowEnd();");
             }
         }
 
         sb.AppendLine("    }");
+
+        if (groupDualFocusPhases.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("    private static void ApplyTargetBalance(in CombatFrame frame, ITimelineJobContext ctx)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        if (ctx.GetOptionEquals(\"target_balance\", \"highest_hp\"))");
+            sb.AppendLine("            ctx.SetTargetSelectorPriority(TimelineTargetPriority.HighestCurrentHp, phaseBound: true);");
+            sb.AppendLine("    }");
+        }
+
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -618,7 +752,10 @@ public static class JobTimelineGenerator
         var allEvents = CollectAllEvents(schedule);
         var phaseDowntime = BuildPhaseDowntimeMap(schedule);
 
-        if (allEvents.Count == 0 || profile.MitigationProfile.Count == 0)
+        var usableMitigation = profile.MitigationProfile
+            .Where(static skill => !TimelineExcludedMitigationCommands.Contains(skill.Command))
+            .ToList();
+        if (allEvents.Count == 0 || usableMitigation.Count == 0)
             return [];
 
         var scheduled = new List<ScheduledUse>();
@@ -628,7 +765,7 @@ public static class JobTimelineGenerator
         {
             TryScheduleSingleForEvent(
                 ev,
-                profile.MitigationProfile.Where(static s => s.EffectiveAgainst.Contains("Knockback", StringComparer.OrdinalIgnoreCase)),
+                usableMitigation.Where(static s => s.EffectiveAgainst.Contains("Knockback", StringComparer.OrdinalIgnoreCase)),
                 navigator,
                 allEvents,
                 phaseDowntime,
@@ -644,7 +781,7 @@ public static class JobTimelineGenerator
             .ThenBy(static e => e.PhaseOrder)
             .ThenBy(static e => e.Event.OffsetMs))
         {
-            var tankSkills = profile.MitigationProfile
+            var tankSkills = usableMitigation
                 .Where(static s => s.EffectiveAgainst.Contains("TankBuster", StringComparer.OrdinalIgnoreCase))
                 .ToList();
 
@@ -695,7 +832,7 @@ public static class JobTimelineGenerator
                 continue;
 
             var kindName = ev.Event.Kind.ToString();
-            var candidates = profile.MitigationProfile
+            var candidates = usableMitigation
                 .Where(s => s.Scope.Equals("party", StringComparison.OrdinalIgnoreCase)
                     && s.EffectiveAgainst.Contains(kindName, StringComparer.OrdinalIgnoreCase));
 
@@ -740,17 +877,27 @@ public static class JobTimelineGenerator
         MitigationSkillSpec? bestSkill = null;
         var bestScore = int.MinValue;
         long bestLead = 0;
+        long bestWindow = DefaultMechanicWindowMs;
         long bestTrigger = 0;
 
         foreach (var skill in candidateSkills)
         {
+            if (target.Event.DamageType != TimelineDamageType.Unknown
+                && skill.EffectiveDamageTypes.Count > 0
+                && !skill.EffectiveDamageTypes.Any(dt => string.Equals(dt, target.Event.DamageType.ToString(), StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
             // 按伤害命中时刻（ImpactAtMs）倒推提前量，避免长读条阶段浪费减伤持续时间。
             var anchorMs = target.Event.ImpactAtMs;
             var lead = Math.Min(skill.LeadMs, anchorMs);
             var triggerOffset = Math.Max(0L, anchorMs - lead);
+            var windowMs = ResolveMechanicWindowMs(skill, lead);
 
             if (EnemyTargetedCommands.Contains(skill.Command)
-                && IsInsideDowntime(phaseDowntime, target.PhaseId, triggerOffset))
+                && (IsInsideDowntime(phaseDowntime, target.PhaseId, triggerOffset)
+                    || IsInsideDowntime(phaseDowntime, target.PhaseId, triggerOffset + windowMs)))
                 continue;
 
             if (scheduled.Any(u => u.Event.Id == target.Event.Id && u.Skill.Command == skill.Command))
@@ -786,6 +933,7 @@ public static class JobTimelineGenerator
                 bestScore = score;
                 bestSkill = skill;
                 bestLead = lead;
+                bestWindow = windowMs;
                 bestTrigger = triggerOffset;
             }
         }
@@ -803,9 +951,14 @@ public static class JobTimelineGenerator
             return false;
         }
 
-        scheduled.Add(new ScheduledUse(target.Event, target.PhaseId, target.PhaseOrder, bestTrigger, bestLead, bestSkill));
+        scheduled.Add(new ScheduledUse(target.Event, target.PhaseId, target.PhaseOrder, bestTrigger, bestLead, bestWindow, bestSkill));
         return true;
     }
+
+    private static long ResolveMechanicWindowMs(MitigationSkillSpec skill, long leadMs) =>
+        string.Equals(skill.Command, "util.anti_kb", StringComparison.Ordinal)
+            ? Math.Min(DefaultMechanicWindowMs, Math.Max(500L, leadMs - 1_000L))
+            : DefaultMechanicWindowMs;
 
     private static bool IsAlreadyCoveredByPartyMit(EventInPhase target, List<ScheduledUse> scheduled)
     {
@@ -827,9 +980,19 @@ public static class JobTimelineGenerator
     private static Dictionary<string, List<TimelineInterval>> BuildPhaseDowntimeMap(TimelineSchedule schedule)
     {
         var map = new Dictionary<string, List<TimelineInterval>>(StringComparer.Ordinal);
-        if (schedule.PhaseGraph is not { } graph)
-            return map;
+        var globalDowntime = schedule.Segments
+            .Where(static s => (s.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) != 0 && s.EndMs > s.StartMs)
+            .Select(static s => new TimelineInterval(s.StartMs, s.EndMs))
+            .ToList();
 
+        if (schedule.PhaseGraph is not { } graph)
+        {
+            if (globalDowntime.Count > 0)
+                map["global"] = MergeIntervals(globalDowntime);
+            return map;
+        }
+
+        var nominalStarts = globalDowntime.Count > 0 ? ComputeNominalPhaseStarts(graph, schedule.LengthMs) : null;
         foreach (var phase in graph.Phases)
         {
             var list = new List<TimelineInterval>();
@@ -842,6 +1005,19 @@ public static class JobTimelineGenerator
                     list.Add(new TimelineInterval(w.OffsetMs, w.OffsetMs + w.DurationMs));
                 }
             }
+
+            if (nominalStarts is not null && nominalStarts.TryGetValue(phase.Id, out var pStart))
+            {
+                var pEnd = pStart + EstimatePhaseDurationForBfs(phase);
+                foreach (var seg in globalDowntime)
+                {
+                    var s = Math.Max(seg.StartMs, pStart);
+                    var e = Math.Min(seg.EndMs, pEnd);
+                    if (e > s)
+                        list.Add(new TimelineInterval(s - pStart, e - pStart));
+                }
+            }
+
             if (list.Count > 0)
                 map[phase.Id] = MergeIntervals(list);
         }
@@ -854,7 +1030,8 @@ public static class JobTimelineGenerator
         string? phaseId,
         long offsetMs)
     {
-        if (string.IsNullOrWhiteSpace(phaseId) || !phaseDowntime.TryGetValue(phaseId, out var intervals))
+        var key = string.IsNullOrWhiteSpace(phaseId) ? "global" : phaseId;
+        if (!phaseDowntime.TryGetValue(key, out var intervals))
             return false;
 
         foreach (var interval in intervals)
@@ -959,41 +1136,67 @@ public static class JobTimelineGenerator
     /// <summary>沿阶段图 BFS 推算各阶段名义起始绝对时刻（与 <c>TimelineScriptPlanExtractor</c> 保持同口径）。</summary>
     internal static Dictionary<string, long> ComputeNominalPhaseStarts(TimelinePhaseGraph graph, long scheduleLengthMs)
     {
-        var starts = new Dictionary<string, long>(StringComparer.Ordinal)
-        {
-            [graph.InitialPhaseId] = 0L,
-        };
+        var starts = new Dictionary<string, long>(StringComparer.Ordinal);
         var byId = new Dictionary<string, TimelinePhase>(graph.Phases.Count, StringComparer.Ordinal);
         for (var i = 0; i < graph.Phases.Count; i++)
             byId[graph.Phases[i].Id] = graph.Phases[i];
+        if (!byId.ContainsKey(graph.InitialPhaseId))
+            return starts;
 
-        var queue = new Queue<string>();
-        queue.Enqueue(graph.InitialPhaseId);
-
-        while (queue.Count > 0)
+        // 1) 典型路径：与 ProjectTypicalPath 同口径按 priority 选下一条未访问边，经过的过渡阶段同样计入耗时。
+        var pathVisited = new HashSet<string>(StringComparer.Ordinal);
+        string? cursorId = graph.InitialPhaseId;
+        var currentStart = 0L;
+        while (cursorId is not null && byId.TryGetValue(cursorId, out var phase) && pathVisited.Add(cursorId))
         {
-            var id = queue.Dequeue();
-            if (!byId.TryGetValue(id, out var phase))
-                continue;
-
-            var currentStart = starts[id];
-            var durationMs = EstimatePhaseDurationForBfs(phase);
+            starts[phase.Id] = scheduleLengthMs > 0 ? Math.Min(scheduleLengthMs, currentStart) : currentStart;
+            currentStart += EstimatePhaseDurationForBfs(phase);
+            string? next = null;
+            var bestPriority = int.MinValue;
             for (var t = 0; t < phase.Transitions.Count; t++)
             {
                 var tr = phase.Transitions[t];
-                if (starts.ContainsKey(tr.TargetPhaseId))
+                if (pathVisited.Contains(tr.TargetPhaseId) || !byId.ContainsKey(tr.TargetPhaseId))
                     continue;
+                if (next is null || tr.Priority > bestPriority)
+                {
+                    next = tr.TargetPhaseId;
+                    bestPriority = tr.Priority;
+                }
+            }
+            cursorId = next;
+        }
 
-                var stepMs = phase.ExpectedDurationMs
-                    ?? (tr.Trigger.Kind == TimelinePhaseTriggerKind.Time && tr.Trigger.AtMs > 0
-                        ? tr.Trigger.AtMs
-                        : durationMs);
-                var nextStart = currentStart + stepMs;
-                if (scheduleLengthMs > 0)
-                    nextStart = Math.Min(scheduleLengthMs, nextStart);
-
-                starts[tr.TargetPhaseId] = nextStart;
-                queue.Enqueue(tr.TargetPhaseId);
+        // 2) 其余分支/池阶段：从已确定起点的阶段按最短耗时向上松弛。
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (var i = 0; i < graph.Phases.Count; i++)
+            {
+                var phase = graph.Phases[i];
+                if (starts.ContainsKey(phase.Id))
+                    continue;
+                long? best = null;
+                for (var s = 0; s < graph.Phases.Count; s++)
+                {
+                    var source = graph.Phases[s];
+                    if (!starts.TryGetValue(source.Id, out var sourceStart))
+                        continue;
+                    for (var t = 0; t < source.Transitions.Count; t++)
+                    {
+                        if (!string.Equals(source.Transitions[t].TargetPhaseId, phase.Id, StringComparison.Ordinal))
+                            continue;
+                        var candidate = sourceStart + EstimatePhaseDurationForBfs(source);
+                        if (best is null || candidate < best.Value)
+                            best = candidate;
+                    }
+                }
+                if (best is { } value)
+                {
+                    starts[phase.Id] = scheduleLengthMs > 0 ? Math.Min(scheduleLengthMs, value) : value;
+                    changed = true;
+                }
             }
         }
 
@@ -1151,6 +1354,7 @@ public static class JobTimelineGenerator
         int PhaseOrder,
         long TriggerOffsetMs,
         long LeadMs,
+        long WindowMs,
         MitigationSkillSpec Skill);
 
     /// <summary>阶段图最短路径可达性计算器（用于验证最坏情况下的技能 CD 冷却是否足够）。</summary>

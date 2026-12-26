@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Dancer.DancerActions;
@@ -35,7 +36,9 @@ internal static class DancerMitigation
         }
 
         var coveredByRanged = RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining);
+        var sambaPending = PendingEffectQuery.IsActionOnDebounce(frame, ShieldSamba.Key, 1_500);
         if (!coveredByRanged
+            && !sambaPending
             && level >= ShieldSambaLevel
             && FrameQuery.ActionReady(frame, ShieldSamba.Key))
         {
@@ -50,12 +53,14 @@ internal static class DancerMitigation
         }
 
         if (!coveredByRanged
+            && !sambaPending
             && !gauge.IsDancing
             && SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true)
             && frame.Player.IsMoving != true
             && level >= ImprovisationLevel
             && remaining <= ImprovisationLeadMs
             && FrameQuery.OwnedStatusRemaining(frame, self, ImprovisedFinishStatus) is not > 0
+            && !PendingEffectQuery.IsActionOnDebounce(frame, Improvisation.Key, 1_500)
             && DancerPolicy.CanStartImprovisation(frame))
         {
             return new(Improvisation.Key, ActionTarget.Self)
@@ -80,21 +85,88 @@ internal static class DancerMitigation
         if (FrameQuery.HpPercent(frame.Player) is < 90)
             return true;
 
+        AoeCircle? selfCircle = frame.Player.PositionYalms is { } origin
+            ? new AoeCircle(origin, CuringWaltzRadius)
+            : null;
+        var partnerCircle = DancePartnerCircle(frame);
+        if (selfCircle is null && partnerCircle is null)
+            return false;
+
         foreach (ref readonly var member in frame.Party.Span)
         {
-            if (member.ObjectId == 0 || member.IsDead == true)
+            var hpPercent = FrameQuery.HpPercent(member);
+            if (member.ObjectId == 0 || member.IsDead == true || hpPercent is <= 0)
                 continue;
-            if (FrameQuery.HpPercent(member) is < 90)
+            if (hpPercent is < 90)
             {
-                var distance = FrameQuery.HitboxDistanceYalms(frame.Player, member)
-                    ?? (FrameQuery.TryPartyEntity(frame, in member, out var entity)
-                        ? FrameQuery.HitboxDistanceYalms(frame.Player, entity)
-                        : null);
-                if (distance is <= CuringWaltzRadius)
+                if ((selfCircle is { } selfArea
+                        && MemberInCuringWaltzCircle(frame, in member, in selfArea))
+                    || (partnerCircle is { } partnerArea
+                        && MemberInCuringWaltzCircle(frame, in member, in partnerArea)))
                     return true;
             }
         }
 
         return false;
+    }
+
+    // 治疗之华尔兹会同时以自身和舞伴为圆心各产生一次范围恢复，不能只检查自身 5 米。
+    private static AoeCircle? DancePartnerCircle(ICombatFrame frame)
+    {
+        var player = frame.Player.ObjectId;
+        ulong partnerId = 0;
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            if (status.StatusId != DancePartnerStatus || status.TargetObjectId == player
+                || !FrameQuery.IsStatusActive(in status))
+                continue;
+            if (status.SourceObjectId == player)
+            {
+                partnerId = status.TargetObjectId;
+                break;
+            }
+            var sourceId = status.SourceObjectId;
+            if ((sourceId is null || sourceId == 0 || sourceId == 0xE0000000UL) && partnerId == 0)
+                partnerId = status.TargetObjectId;
+        }
+        if (partnerId == 0)
+            return null;
+
+        Vector3? position = null;
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == partnerId)
+            {
+                if (member.IsDead == true || FrameQuery.HpPercent(member) is <= 0)
+                    return null;
+                position = member.PositionYalms;
+                break;
+            }
+        }
+        if (position is null)
+        {
+            foreach (ref readonly var entity in frame.Entities.Span)
+            {
+                if (entity.ObjectId == partnerId)
+                {
+                    if (entity.IsDead == true)
+                        return null;
+                    position = entity.PositionYalms;
+                    break;
+                }
+            }
+        }
+
+        return position is { } center ? new AoeCircle(center, CuringWaltzRadius) : null;
+    }
+
+    private static bool MemberInCuringWaltzCircle(
+        ICombatFrame frame, in PartyMemberSnapshot member, in AoeCircle circle)
+    {
+        if (member.PositionYalms is not null)
+            return circle.Contains(member);
+
+        return FrameQuery.TryPartyEntity(frame, in member, out var entity)
+            && circle.Contains(entity);
     }
 }

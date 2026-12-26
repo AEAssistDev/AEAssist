@@ -8,8 +8,14 @@ namespace AEAssist.ACR.SamuraiAI;
 /// <summary>武士跨帧追踪器只读快照：提供进战时间轴参考与自身爆发节拍快照读取（零堆分配）。</summary>
 internal readonly record struct SamuraiTrackerSnapshot(
     long CombatStartSampledAtMs,
-    SelfBurstCadenceSnapshot BurstCadence)
+    SelfBurstCadenceSnapshot BurstCadence,
+    long LastOwnBurstIntervalMs,
+    MeleeEngagementSnapshot MeleeEngagement,
+    long LastCastCancelledAtMs)
 {
+    /// <summary>判断最近 <paramref name="graceMs"/> 毫秒内是否刚发生居合术/奥义斩浪断条，用于防抖避免连环复读被二次打断。</summary>
+    public bool WasCastCancelledRecently(ICombatFrame frame, long graceMs) =>
+        HardcastGuard.WasCastCancelledRecently(frame, LastCastCancelledAtMs, graceMs);
     /// <summary>计算当前时间轴参考时刻（毫秒）；无战斗经过时长时回退本地进战采样差。</summary>
     public long TimelineNowMs(ICombatFrame frame)
     {
@@ -27,6 +33,7 @@ internal readonly record struct SamuraiTrackerSnapshot(
 internal sealed class SamuraiTracker
 {
     internal const long PostCastGraceMs = 1_200;
+    internal const long CastCancelGraceMs = 450;
 
     private bool _hasObservedFrame;
     private uint _lastTerritoryId;
@@ -38,6 +45,11 @@ internal sealed class SamuraiTracker
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
     private SelfBurstCadenceTracker _burstCadence;
+    private MeleeEngagementTracker _meleeEngagement;
+    private long _lastBurstStartSampledAtMs = long.MinValue;
+    private long _lastOwnBurstIntervalMs;
+    private bool _lastOwnBurstActive;
+    private long _lastCastCancelledAtMs = long.MinValue;
 
     private uint _castingActionId;
     private long _castingStartedAtMs;
@@ -54,7 +66,7 @@ internal sealed class SamuraiTracker
     private bool _postCastBaselineOgiReady;
 
     /// <summary>获取当前帧跨帧追踪器只读快照。</summary>
-    public SamuraiTrackerSnapshot Snapshot => new(_combatStartSampledAtMs, _burstCadence.Snapshot);
+    public SamuraiTrackerSnapshot Snapshot => new(_combatStartSampledAtMs, _burstCadence.Snapshot, _lastOwnBurstIntervalMs, _meleeEngagement.Snapshot, _lastCastCancelledAtMs);
 
     /// <summary>重置跨帧读条追踪、防重入状态与自身爆发节拍。</summary>
     public void Reset()
@@ -69,12 +81,17 @@ internal sealed class SamuraiTracker
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         _burstCadence.Reset();
+        _meleeEngagement.Reset();
+        _lastBurstStartSampledAtMs = long.MinValue;
+        _lastOwnBurstIntervalMs = 0;
+        _lastOwnBurstActive = false;
+        _lastCastCancelledAtMs = long.MinValue;
         ClearCasting();
         ClearPostCast();
     }
 
     /// <summary>按帧观测咏唱起止、断条事件、状态回包与自身爆发节拍，维护 1.3s 居合术/斩浪读条后防重入窗口。</summary>
-    public void Observe(ICombatFrame frame)
+    public void Observe(ICombatFrame frame, EntitySnapshot? target = null)
     {
         if (_hasObservedFrame
             && (frame.Header.TerritoryId != _lastTerritoryId
@@ -83,6 +100,8 @@ internal sealed class SamuraiTracker
         {
             Reset();
         }
+
+        _meleeEngagement.Observe(frame, target, MeleeRange);
 
         var isCastingNow = frame.Player.IsCasting == true;
         var castActionNow = frame.Player.CastActionId ?? 0;
@@ -115,16 +134,28 @@ internal sealed class SamuraiTracker
         if (inCombat)
         {
             var ownBurstActive = FrameQuery.RecentlyUsedAction(frame, Ikishoten.Key, 20_000)
-                || SamuraiPolicy.HasStatus(frame, OgiNamikiriReadyStatus);
+                || SamuraiPolicy.HasStatus(frame, OgiNamikiriReadyStatus)
+                || SamuraiPolicy.HasStatus(frame, ZanshinReadyStatus);
+            if (ownBurstActive && !_lastOwnBurstActive)
+            {
+                var nowMs = frame.Header.SampledAtMs;
+                _lastOwnBurstIntervalMs = _lastBurstStartSampledAtMs != long.MinValue
+                    ? Math.Max(0, nowMs - _lastBurstStartSampledAtMs)
+                    : 0;
+                _lastBurstStartSampledAtMs = nowMs;
+            }
+            _lastOwnBurstActive = ownBurstActive;
             _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
         }
         else
         {
+            _lastOwnBurstActive = false;
             _burstCadence.ObserveOwnBurst(frame, false);
         }
 
         if (!inCombat || frame.Player.IsDead == true)
         {
+            _lastCastCancelledAtMs = long.MinValue;
             ClearCasting();
             ClearPostCast();
             return;
@@ -155,10 +186,11 @@ internal sealed class SamuraiTracker
         }
 
         var gauge = frame.JobGauge?.Samurai ?? default;
-        if (sawCastCancelled
-            || (_castingActionId != 0 && IsHistoryTerminallyFailed(frame, _castingActionId, _castingStartedAtMs))
-            || (_postCastActionId != 0 && IsHistoryTerminallyFailed(frame, _postCastActionId, _postCastCompletedAtMs - 2_000)))
+        var historyCancelled = (_castingActionId != 0 && IsHistoryTerminallyFailed(frame, _castingActionId, _castingStartedAtMs))
+            || (_postCastActionId != 0 && IsHistoryTerminallyFailed(frame, _postCastActionId, _postCastCompletedAtMs - 2_000));
+        if (sawCastCancelled || historyCancelled)
         {
+            _lastCastCancelledAtMs = frame.Header.SampledAtMs;
             ClearCasting();
             ClearPostCast();
             return;

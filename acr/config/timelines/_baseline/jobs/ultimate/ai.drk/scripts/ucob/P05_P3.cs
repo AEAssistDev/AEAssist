@@ -12,22 +12,22 @@ public sealed class P05_P3Script : ITimelineJobScript
 
         plan.AllowBurstWindow("p3", 32347, 40347);
         plan.AllowBurstWindow("p3", 92347, 100976);
-        plan.AllowBurstWindow("p3", 212347, 227347);
+        plan.AllowBurstWindow("p3", 212347, 218923);
 
         plan.OnMechanic("p3_9941_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 夷为平地（致命物理死刑开铁壁）", "P3 Flatten (Physical Tankbuster / Lethal) - Rampart (20% personal mitigation)")
             .UseCommand("mit.self.rampart")
+            .RetryUntilWindowEnd()
             .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
-        plan.OnMechanic("p3_9943_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
-            .Note("P3 风暴之翼（死刑交行尸走肉单吃）", "P3 Tempest Wing (Magical Tankbuster / High) - Living Dead (invuln)")
-            .UseCommand("mit.self.living_dead");
         plan.OnMechanic("p3_9940_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P3 核爆吐息（进军后魔法死刑开弃明投暗）", "P3 Flare Breath (Magical Tankbuster / High) - Dark Mind (personal magic mitigation) [tank swap]")
             .UseCommand("mit.self.dark_mind")
+            .RetryUntilWindowEnd()
             .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p3_9941_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 夷为平地（致命物理死刑开暗影墙）", "P3 Flatten (Physical Tankbuster / Lethal) - Shadowed Vigil (major personal mitigation) [tank swap]")
             .UseCommand("mit.self.shadow_wall")
+            .RetryUntilWindowEnd()
             .Confirm("shadow-wall", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p3_9941_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P3 夷为平地（魔力充足时叠加黑盾）", "P3 Flatten (Physical Tankbuster / Lethal) - The Blackest Night (poll until MP ready) [tank swap]")
@@ -37,7 +37,8 @@ public sealed class P05_P3Script : ITimelineJobScript
             .Poll(TryBlackestNight);
         plan.OnMechanic("p3_9942_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 十亿核爆（进军结束致命AOE交雪仇）", "P3 Gigaflare (Magical Raidwide / Lethal) - Reprisal (party mitigation)")
-            .UseCommand("mit.party.reprisal");
+            .UseCommand("mit.party.reprisal")
+            .RetryUntilWindowEnd();
         plan.OnMechanic("p3_9940_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P3 核爆吐息（魔力充足时开启黑盾）", "P3 Flare Breath (Magical Tankbuster / High) - The Blackest Night (poll until MP ready) [tank swap, 3 hits]")
             .Poll(TryBlackestNight);
@@ -46,14 +47,17 @@ public sealed class P05_P3Script : ITimelineJobScript
             .Poll(TryBlackestNight);
         plan.OnMechanic("p3_9942_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 十亿核爆（黑炎结束致命AOE交暗黑布道）", "P3 Gigaflare (Magical Raidwide / Lethal) - Dark Missionary (party magic mitigation)")
-            .UseCommand("mit.party.dark_missionary");
+            .UseCommand("mit.party.dark_missionary")
+            .RetryUntilWindowEnd();
         plan.OnMechanic("p3_9940_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P3 核爆吐息（魔法死刑开弃明投暗）", "P3 Flare Breath (Magical Tankbuster / High) - Dark Mind (personal magic mitigation) [tank swap]")
             .UseCommand("mit.self.dark_mind")
+            .RetryUntilWindowEnd()
             .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p3_9941_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P3 夷为平地（致命物理死刑开奉献）", "P3 Flatten (Physical Tankbuster / Lethal) - Oblation (10% mitigation) [tank swap]")
             .UseCommand("mit.self.oblation")
+            .RetryUntilWindowEnd()
             .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p3_9941_3", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P3 夷为平地（魔力充足时叠加黑盾）", "P3 Flatten (Physical Tankbuster / Lethal) - The Blackest Night (poll until MP ready) [tank swap]")
@@ -61,20 +65,24 @@ public sealed class P05_P3Script : ITimelineJobScript
         plan.OnMechanic("p3_9940_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 核爆吐息（灾厄前死刑开铁壁）", "P3 Flare Breath (Magical Tankbuster / High) - Rampart (20% personal mitigation) [tank swap]")
             .UseCommand("mit.self.rampart")
+            .RetryUntilWindowEnd()
             .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p3_9942_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P3 十亿核爆（灾厄结束致命AOE交雪仇）", "P3 Gigaflare (Magical Raidwide / Lethal) - Reprisal (party mitigation)")
-            .UseCommand("mit.party.reprisal");
+            .UseCommand("mit.party.reprisal")
+            .RetryUntilWindowEnd();
         plan.OnMechanic("p3_9940_5", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P3 核爆吐息（魔力充足时开启黑盾）", "P3 Flare Breath (Magical Tankbuster / High) - The Blackest Night (poll until MP ready) [tank swap, 3 hits]")
             .Poll(TryBlackestNight);
-        plan.OnMechanic("p3_9942_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+        plan.OnMechanic("p3_9942_4", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P3 十亿核爆（天地结束致命AOE交雪仇）", "P3 Gigaflare (Magical Raidwide / Lethal) - Reprisal (party mitigation) [2 hits]")
             .UseCommand("mit.party.reprisal")
+            .RetryUntilWindowEnd()
             .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p3_9941_4", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P3 夷为平地（致命物理死刑开奉献）", "P3 Flatten (Physical Tankbuster / Lethal) - Oblation (10% mitigation)")
             .UseCommand("mit.self.oblation")
+            .RetryUntilWindowEnd()
             .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
         plan.OnMechanic("p3_9941_4", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P3 夷为平地（魔力充足时叠加黑盾）", "P3 Flatten (Physical Tankbuster / Lethal) - The Blackest Night (poll until MP ready)")
@@ -82,6 +90,7 @@ public sealed class P05_P3Script : ITimelineJobScript
         plan.OnMechanic("p3_9940_6", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P3 核爆吐息（魔法死刑开弃明投暗）", "P3 Flare Breath (Magical Tankbuster / Medium) - Dark Mind (personal magic mitigation)")
             .UseCommand("mit.self.dark_mind")
+            .RetryUntilWindowEnd()
             .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
     }
 

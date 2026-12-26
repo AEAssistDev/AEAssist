@@ -1,6 +1,8 @@
+using System.Globalization;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Jobs;
+using AEAssist4.Scripting;
 
 namespace AEAssist4.Timeline.Validator.Validation;
 
@@ -46,6 +48,7 @@ public static class TimelineL2Validator
                     ValidateDuplicateTransitions(graph, findings);
                     ValidateOverlappingSyncPoints(graph, findings);
                     ValidatePacketOnlyTriggerFallbacks(graph, findings);
+                    ValidateWeatherChangedTriggers(graph, findings);
                     if (effectiveContext.EncounterPlan is { } encPlan)
                         ValidateEncounterVariables(graph, encPlan, findings);
                 }
@@ -93,6 +96,12 @@ public static class TimelineL2Validator
 
                     EmitScriptDiagnostics(jobContext.ScriptCompileDiagnostics, findings);
                     EmitPlanDiagnostics(jobContext.PlanExtractionDiagnostics, findings);
+
+                    var positionalPlan = jobContext.PositionalScriptPlan
+                        ?? (jobContext.ResolvedScriptSources.Count > 0
+                            ? TimelinePositionalScriptAnalyzer.Analyze(jobContext.ResolvedScriptSources, jobContext.JobPlan)
+                            : TimelinePositionalScriptPlan.Empty);
+                    ValidateTrueNorthGuidance(positionalPlan, findings);
 
                     if (jobContext.JobPlan is { } jobPlan)
                     {
@@ -500,6 +509,37 @@ public static class TimelineL2Validator
         return false;
     }
 
+    private static void ValidateWeatherChangedTriggers(TimelinePhaseGraph graph, List<ValidationFinding> findings)
+    {
+        foreach (var phase in graph.Phases)
+        {
+            if (phase.EntryTrigger is not null)
+                ValidateWeatherTrigger(phase.Id, phase.EntryTrigger, findings);
+
+            foreach (var tr in phase.Transitions)
+                ValidateWeatherTrigger(phase.Id, tr.Trigger, findings);
+
+            foreach (var sp in phase.SyncPoints)
+                ValidateWeatherTrigger(phase.Id, sp.Trigger, findings);
+        }
+    }
+
+    private static void ValidateWeatherTrigger(string phaseId, TimelinePhaseTrigger trigger, List<ValidationFinding> findings)
+    {
+        if (trigger.Kind == TimelinePhaseTriggerKind.WeatherChanged && trigger.WeatherId is null or 0)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L2,
+                ValidationSeverity.Error,
+                "L2-INVALID-WEATHER-TRIGGER",
+                $"Phase '{phaseId}' has a weather-changed trigger without a positive weatherId.",
+                phaseId));
+        }
+
+        foreach (var child in trigger.Children)
+            ValidateWeatherTrigger(phaseId, child, findings);
+    }
+
     private static void ValidateEncounterVariables(
         TimelinePhaseGraph graph,
         TimelineCompiledEncounterPlan encounterPlan,
@@ -562,6 +602,132 @@ public static class TimelineL2Validator
             ValidateTriggerVariables(phaseId, child, variablesByName, findings);
     }
 
+    private static void ValidateTrueNorthGuidance(
+        TimelinePositionalScriptPlan positionalPlan,
+        List<ValidationFinding> findings)
+    {
+        if (!positionalPlan.HasAny)
+            return;
+
+        foreach (var r in positionalPlan.RawReservations)
+        {
+            var location = TimelinePositionalScriptAnalyzer.FormatSpan(r.SourceSpan);
+            if (r.RawMinCharges is { } minCharges
+                && (minCharges < 1 || minCharges > JobActionPositional.TrueNorthMaxCharges))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-RESERVATION",
+                    $"ReserveTrueNorth in '{r.ScriptClassName}.{r.MethodName}' has minCharges={minCharges} (must be in [1..{JobActionPositional.TrueNorthMaxCharges}]).",
+                    location,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["minCharges"] = minCharges.ToString(CultureInfo.InvariantCulture),
+                    }));
+            }
+
+            if (r.UntilPhaseOffsetMs is < 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-RESERVATION",
+                    $"ReserveTrueNorth in '{r.ScriptClassName}.{r.MethodName}' has negative untilPhaseOffsetMs={r.UntilPhaseOffsetMs.Value} (must be >= 0).",
+                    location,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["untilPhaseOffsetMs"] = r.UntilPhaseOffsetMs.Value.ToString(CultureInfo.InvariantCulture),
+                    }));
+            }
+        }
+
+        foreach (var w in positionalPlan.RawPlannedWindows)
+        {
+            var location = TimelinePositionalScriptAnalyzer.FormatSpan(w.SourceSpan);
+            if (w.StartOffsetMs is < 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-WINDOW",
+                    $"PlanTrueNorthWindow in '{w.ScriptClassName}.{w.MethodName}' has negative startOffsetMs={w.StartOffsetMs.Value} (must be >= 0).",
+                    location,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["startOffsetMs"] = w.StartOffsetMs.Value.ToString(CultureInfo.InvariantCulture),
+                    }));
+            }
+
+            if (w.DurationMs is <= 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-WINDOW",
+                    $"PlanTrueNorthWindow in '{w.ScriptClassName}.{w.MethodName}' has non-positive durationMs={w.DurationMs.Value} (must be > 0).",
+                    location,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["durationMs"] = w.DurationMs.Value.ToString(CultureInfo.InvariantCulture),
+                    }));
+            }
+
+            if (w.RawRequiredCharges is { } reqCharges
+                && (reqCharges < 1 || reqCharges > JobActionPositional.TrueNorthMaxCharges))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-WINDOW",
+                    $"PlanTrueNorthWindow in '{w.ScriptClassName}.{w.MethodName}' has requiredCharges={reqCharges} (must be in [1..{JobActionPositional.TrueNorthMaxCharges}]).",
+                    location,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["requiredCharges"] = reqCharges.ToString(CultureInfo.InvariantCulture),
+                    }));
+            }
+
+            if (w.HasInvalidMode)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-WINDOW",
+                    $"PlanTrueNorthWindow in '{w.ScriptClassName}.{w.MethodName}' specifies invalid PositionalLockMode '{w.RawModeExpression}'.",
+                    location));
+            }
+        }
+
+        foreach (var p in positionalPlan.RawPolicies)
+        {
+            var location = TimelinePositionalScriptAnalyzer.FormatSpan(p.SourceSpan);
+            if (p.HasInvalidMode)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-POLICY",
+                    $"SetTrueNorthPolicy in '{p.ScriptClassName}.{p.MethodName}' specifies invalid TimelineTrueNorthPolicy '{p.RawModeExpression}'.",
+                    location));
+            }
+
+            if (p.TtlMs is <= 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-TRUE-NORTH-POLICY",
+                    $"SetTrueNorthPolicy in '{p.ScriptClassName}.{p.MethodName}' has non-positive ttlMs={p.TtlMs.Value} (must be > 0).",
+                    location,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["ttlMs"] = p.TtlMs.Value.ToString(CultureInfo.InvariantCulture),
+                    }));
+            }
+        }
+    }
+
     private static string BuildTriggerIdentityKey(TimelinePhaseTrigger trigger)
     {
         var entityTag = (trigger.EntityDataId, trigger.BnpcNameId) switch
@@ -595,6 +761,7 @@ public static class TimelineL2Validator
             TimelinePhaseTriggerKind.DirectorUpdate => string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"director {trigger.DirectorUpdateId:X8}{(trigger.DirectorParam1 is { } p1 ? $":{p1:X8}" : string.Empty)}x{trigger.Occurrence}"),
             TimelinePhaseTriggerKind.ActionTimeline => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"action-timeline {trigger.ActionTimelineId}x{trigger.Occurrence}{entityTag}"),
+            TimelinePhaseTriggerKind.WeatherChanged => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"weather {trigger.WeatherId ?? 0}x{trigger.Occurrence}"),
             TimelinePhaseTriggerKind.Variable => $"var {trigger.VariableName}={trigger.VariableValue}",
             TimelinePhaseTriggerKind.Any => $"any({string.Join(",", trigger.Children.Select(BuildTriggerIdentityKey))})",
             TimelinePhaseTriggerKind.All => $"all({string.Join(",", trigger.Children.Select(BuildTriggerIdentityKey))})",

@@ -16,9 +16,12 @@ internal sealed class WarriorPolicy
     // 解放的三次消耗在 15 秒窗口内额外回转 15 秒战嚎。
     internal const long ReleaseChargeHorizonMs = ReleaseDurationMs + ReleaseStacks * InfuriateReductionMs;
 
+    internal const long TimelineBurstHoldLimitMs = 5_000;
+
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 9_000,
         CarryHorizonMs: 24_000,
+        AllowNullBossInHighEndDuty: true,
         TimelineSettleDelayMs: 3_500);
 
     internal static readonly TankEnmitySpec EnmitySpec = new(
@@ -55,8 +58,9 @@ internal sealed class WarriorPolicy
         _hpToOne.Reset();
     }
 
-    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
-    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血抑制窗口，或时间轴接管无敌调度）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame, AcrTimelineView? timeline = null) =>
+        _hpToOne.IsSuppressed(frame) || TankMitigationQuery.TimelineControlsInvulnerability(timeline);
 
     /// <summary>在每帧更新时观测战斗起止与自身核心爆发节拍（60 秒奇偶轮）。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
@@ -68,6 +72,29 @@ internal sealed class WarriorPolicy
                 || HasStatus(frame, BerserkStatus)
                 || FrameQuery.RecentlyUsedAction(frame, Burst.Key, 15_000));
         _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+    }
+
+    internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
+    {
+        if (frame.Encounter.InCombat != true)
+        {
+            context.ClearMobilityLease();
+            return;
+        }
+
+        var hasTarget = TargetQuery.TryAttackTarget(frame, out var targetEntity, out _);
+        EntitySnapshot? target = hasTarget ? targetEntity : null;
+        var inOwnBurst = HasStatus(frame, ReleaseStatus)
+            || HasStatus(frame, BerserkStatus)
+            || FrameQuery.RecentlyUsedAction(frame, Burst.Key, 15_000);
+        var burst = ReadBurstWindow(frame, target, timeline, TimelineNowMs(frame), inOwnBurst);
+        AcrMobilityLeasePublisher.PublishDamagingGapCloserPolicy(
+            frame,
+            context,
+            in burst,
+            actionId: 7386u,
+            minChargesToReserveOutsideBurst: 1,
+            allowEarlyWhenCappedOrOutOfMelee: true);
     }
 
     public ResolverResult Gcd(
@@ -186,7 +213,10 @@ internal sealed class WarriorPolicy
         bool withinMeleeRange, int hits, bool refreshTempest)
     {
         var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
-        if (hits > 0 && combo == Overpower.CanonicalId && Ready(frame, Tempest))
+        var allowAreaComboContinue = hits >= 2
+            || (hits > 0 && withinMeleeRange && target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(frame, in enemy))
+            || (hits > 0 && refreshTempest && level is >= TempestAoeLevel and < TempestSingleLevel);
+        if (allowAreaComboContinue && combo == Overpower.CanonicalId && Ready(frame, Tempest))
             return Tempest;
 
         // 拉小怪时覆盖两只即可起手打范围连击。40–49 级也可用秘银暴风建立战场风暴。
@@ -212,8 +242,8 @@ internal sealed class WarriorPolicy
         bool withinMeleeRange, int hits, bool preferAreaSpenders)
     {
         var singleReady = ReadyOnTarget(frame, SingleSpender, target, withinMeleeRange);
-        var singleInRange = withinMeleeRange || singleReady;
-        if (hits > 0 && (preferAreaSpenders || !singleInRange
+        var areaFallback = AreaFallbackPastMelee(hits, withinMeleeRange, singleReady);
+        if (hits > 0 && (preferAreaSpenders || areaFallback
             || hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
             && Ready(frame, AreaSpender))
             return AreaSpender;
@@ -224,13 +254,17 @@ internal sealed class WarriorPolicy
         bool withinMeleeRange, int hits, bool preferAreaSpenders)
     {
         var singleReady = ReadyOnTarget(frame, InnerChaos, target, withinMeleeRange);
-        var singleInRange = withinMeleeRange || singleReady;
-        if (hits > 0 && (preferAreaSpenders || !singleInRange || level < InnerChaosLevel
+        var areaFallback = AreaFallbackPastMelee(hits, withinMeleeRange, singleReady);
+        if (hits > 0 && (preferAreaSpenders || areaFallback || level < InnerChaosLevel
             || hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
             && Ready(frame, ChaoticCyclone))
             return ChaoticCyclone;
         return singleReady ? InnerChaos : null;
     }
+
+    // 单体战技够不到时，只有附近至少两只目标才值得改打自身中心群攻；单体目标刚出近战距离应改飞斧或等待进近战。
+    private static bool AreaFallbackPastMelee(int hits, bool withinMeleeRange, bool singleReady) =>
+        hits >= 2 && !withinMeleeRange && !singleReady;
 
     internal static bool NeedsInfuriateRoom(ICombatFrame frame, byte? beast, long horizon) =>
         beast is > BeastCap - BeastCost && !HasStatus(frame, NascentChaosStatus)
@@ -294,7 +328,7 @@ internal sealed class WarriorPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
     internal static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
@@ -388,5 +422,20 @@ internal sealed class WarriorPolicy
 
         // 同时命中首领与多个目标时，优先对部位和小怪分摊兽魂伤害。
         return (hits, includesBoss && hits >= 3);
+    }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
     }
 }

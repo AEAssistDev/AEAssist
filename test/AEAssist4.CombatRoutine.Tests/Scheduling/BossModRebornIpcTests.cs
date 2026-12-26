@@ -86,6 +86,33 @@ public sealed class BossModRebornIpcTests
     }
 
     [Fact]
+    public void NotLoadedStateIsRecheckedWithoutPluginChangeEvent()
+    {
+        var loaded = false;
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => loaded,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        using var harness = CreateIpc(plugin, Gate(() => true), Gate(() => float.MaxValue), Gate(() => float.MaxValue));
+        var ipc = harness.Ipc;
+        var frame = DutyFrame();
+
+        Assert.Equal(default, ipc.Read(frame));
+        Assert.Equal(1, harness.InstalledPluginQueries);
+
+        // 未加载结果只在短窗内缓存，同一窗口内不重复枚举插件列表。
+        Assert.Equal(default, ipc.Read(frame with { Header = new(1_500, 1, 1) }));
+        Assert.Equal(1, harness.InstalledPluginQueries);
+
+        // 超过重查窗口后，即使没有 ActivePluginsChanged 事件也能发现晚加载的 BMR。
+        loaded = true;
+        Assert.True(ipc.Read(frame with { Header = new(2_100, 1, 1) }).HoldCasts);
+        Assert.Equal(2, harness.InstalledPluginQueries);
+    }
+
+    [Fact]
     public void ForceCancelCastReadsMechanicAndAiChannelsInOrOutOfCombatAndFallsBackOnError()
     {
         var loaded = true;
@@ -736,6 +763,8 @@ public sealed class BossModRebornIpcTests
             ["BossMod.HasActiveModule"] = [typeof(bool)],
             ["BossMod.ActiveModuleName"] = [typeof(string)],
             ["BossMod.ActiveModuleType"] = [typeof(string)],
+            ["BossMod.Presets.GetActive"] = [typeof(string)],
+            ["BossMod.Config.Get"] = [typeof(string), typeof(string)],
         };
 
         var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
@@ -786,6 +815,616 @@ public sealed class BossModRebornIpcTests
         }
     }
 
+    [Fact]
+    public void PyreticSpecialModeForcesCancelCastEvenWhenMechanicChannelReturnsFalse()
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var modeType = 1; // Pyretic
+        var modeIn = 2.0f;
+        using var harness = CreateIpc(
+            plugin,
+            Gate(() => false),
+            Gate(() => float.MaxValue),
+            Gate(() => float.MaxValue),
+            forceCancelCast: Gate(() => false),
+            forceCancelCastAi: Gate(() => false),
+            specialModeType: Gate(() => modeType),
+            specialModeIn: Gate(() => modeIn));
+        var ipc = harness.Ipc;
+        var frame = DutyFrame();
+
+        Assert.False(ipc.Read(frame).ForceCancelCast);
+
+        modeIn = 0.8f;
+        var hints = ipc.Read(frame);
+        Assert.True(hints.SuppressActions);
+        Assert.True(hints.ForceCancelCast);
+
+        // 非热病（如 Freezing）不强制本地置位 ForceCancelCast。
+        modeType = 3;
+        Assert.False(ipc.Read(frame).ForceCancelCast);
+    }
+
+    [Fact]
+    public void BossModInternalNameVariantAndCaseInsensitiveDetectionWorks()
+    {
+        var internalName = "BossMod";
+        var loaded = true;
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => internalName,
+            "get_IsLoaded" => loaded,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        using var harness = CreateIpc(plugin, Gate(() => true), Gate(() => float.MaxValue), Gate(() => float.MaxValue));
+        var ipc = harness.Ipc;
+        var frame = DutyFrame();
+
+        Assert.True(ipc.Read(frame).HoldCasts);
+
+        internalName = "bossmodreborn";
+        harness.NotifyPluginsChanged();
+        Assert.True(ipc.Read(frame with { Header = new(1_100, 1, 1) }).HoldCasts);
+
+        loaded = false;
+        harness.NotifyPluginsChanged();
+        Assert.Equal(default, ipc.Read(frame with { Header = new(1_200, 1, 1) }));
+    }
+
+    [Fact]
+    public void ReflectionFallbackReadsForbiddenDirectionsAndTankbusterPlayersWhenCustomIpcMissing()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var fakeWs = new FakeWorldState { CurrentTime = now };
+        var fakeHints = new FakeAIHints();
+        fakeHints.ForbiddenDirections.Add((0f, 0.78f, now.AddSeconds(0.55)));
+        fakeHints.PredictedDamage.Add(new FakeDamagePrediction(new FakeBitMask(0b11111111UL), now.AddSeconds(0.4), FakePredictedDamageType.Raidwide));
+        fakeHints.PredictedDamage.Add(new FakeDamagePrediction(new FakeBitMask(0b00000100UL), now.AddSeconds(1.2), FakePredictedDamageType.Tankbuster));
+        FakeActionManagerEx.Instance = new FakeActionManagerEx(fakeHints, fakeWs);
+
+        try
+        {
+            var fallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () => [typeof(FakeActionManagerEx).Assembly],
+                actionManagerExTypeName: typeof(FakeActionManagerEx).FullName!,
+                filterByBossModAssemblyName: false);
+
+            var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+            {
+                "get_InternalName" => "BossModReborn",
+                "get_IsLoaded" => true,
+                _ => DispatchProxyStub.Default(method.ReturnType)
+            });
+
+            IDalamudPluginInterface.ActivePluginsChangedDelegate? pluginsChanged = null;
+            var plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case "get_InstalledPlugins":
+                        return new[] { plugin };
+                    case "add_ActivePluginsChanged":
+                        pluginsChanged += (IDalamudPluginInterface.ActivePluginsChangedDelegate)args![0]!;
+                        return null;
+                    case "remove_ActivePluginsChanged":
+                        pluginsChanged -= (IDalamudPluginInterface.ActivePluginsChangedDelegate)args![0]!;
+                        return null;
+                    case "GetIpcSubscriber":
+                        var channel = (string)args![0]!;
+                        return channel switch
+                        {
+                            "BossMod.Hints.ForbiddenDirectionsCount" => Gate(() => 1),
+                            "BossMod.Hints.ForbiddenDirectionsNextActivation" => MissingGate<float>(),
+                            "BossMod.Timeline.NextTankbusterIn" => Gate(() => 1.2f),
+                            "BossMod.Hints.NextTankbusterDamagePlayers" => MissingGate<ulong>(),
+                            "BossMod.Hints.NextDamageType" => Gate(() => 2), // Raidwide 首条，防止走 PredictedDamagePlayers 兜底
+                            "BossMod.Hints.NextDamageIn" => Gate(() => 0.4f),
+                            "BossMod.Hints.IsDashSafe" => Gate<Vector3, Vector3, bool>((_, _) => true),
+                            "BossMod.Hints.IsBackdashSafe" => Gate<Vector3, float, bool>((_, _) => true),
+                            _ => CreateMissingSubscriberStub(method.GetGenericArguments())
+                        };
+                    default:
+                        return DispatchProxyStub.Default(method.ReturnType);
+                }
+            });
+
+            using var ipc = new BossModRebornIpc(plugins, fallback);
+            var enemyEntity = new EntitySnapshot(
+                55UL, 200u, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 10f), 2f, 0f,
+                false, false, null, null, true, true, false, true, 100, 100, null, null, null);
+            var frame = DutyFrame() with
+            {
+                Header = new(2_000, 1, 1),
+                Player = default(PlayerSnapshot) with { PositionYalms = Vector3.Zero, JobId = JobId.RedMage },
+                CurrentTarget = new(55UL),
+                Entities = new ReadOnlyMemory<EntitySnapshot>([enemyEntity])
+            };
+
+            var hints = ipc.Read(in frame);
+            Assert.True(hints.WorldHints.ForbiddenDirectionsActive);
+            Assert.InRange(hints.ForbiddenDirectionsNextInMs!.Value, 540L, 560L);
+            Assert.Equal(0L, hints.MaxCastTimeMs);
+            Assert.True(hints.SuppressTargetFacingActions);
+            Assert.False(hints.WorldHints.IsDashSafe);
+            Assert.False(hints.WorldHints.IsBackdashSafe);
+            Assert.Equal(0b00000100UL, hints.TankBusterPlayersMask);
+
+            // 插件变化后重置反射缓存，后续更新的新数据仍能正确读出。
+            fakeHints.PredictedDamage.Clear();
+            fakeHints.PredictedDamage.Add(new FakeDamagePrediction(new FakeBitMask(0b00010000UL), now.AddSeconds(1.0), FakePredictedDamageType.Tankbuster));
+            pluginsChanged?.Invoke(null!);
+            var reloaded = ipc.Read(frame with { Header = new(2_200, 1, 1) });
+            Assert.Equal(0b00010000UL, reloaded.TankBusterPlayersMask);
+        }
+        finally
+        {
+            FakeActionManagerEx.Instance = null;
+        }
+    }
+
+    [Fact]
+    public void OriginalBmrCompatibilityAppliesAndClearsTemporaryConfigOverrides()
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var customChannelsPresent = false;
+        var setCalls = new List<(string Owner, string Path, string Value)>();
+        var clearCalls = new List<string>();
+        IDalamudPluginInterface.ActivePluginsChangedDelegate? pluginsChanged = null;
+
+        var plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) =>
+        {
+            switch (method.Name)
+            {
+                case "get_InstalledPlugins":
+                    return new[] { plugin };
+                case "add_ActivePluginsChanged":
+                    pluginsChanged += (IDalamudPluginInterface.ActivePluginsChangedDelegate)args![0]!;
+                    return null;
+                case "remove_ActivePluginsChanged":
+                    pluginsChanged -= (IDalamudPluginInterface.ActivePluginsChangedDelegate)args![0]!;
+                    return null;
+                case "GetIpcSubscriber":
+                    return (string)args![0]! switch
+                    {
+                        "BossMod.Hints.ForbiddenDirectionsNextActivation" => DispatchProxyStub.Create<ICallGateSubscriber<float>>(
+                            (m, _) => m.Name == "get_HasFunction" ? customChannelsPresent : DispatchProxyStub.Default(m.ReturnType)),
+                        "BossMod.Hints.NextKnockbackIn" => DispatchProxyStub.Create<ICallGateSubscriber<float>>(
+                            (m, _) => m.Name == "get_HasFunction" ? customChannelsPresent : DispatchProxyStub.Default(m.ReturnType)),
+                        "BossMod.Config.SetTemporary" => DispatchProxyStub.Create<ICallGateSubscriber<string, string, string, bool>>((m, a) =>
+                        {
+                            if (m.Name == "get_HasFunction")
+                                return true;
+                            if (m.Name == "InvokeFunc")
+                            {
+                                setCalls.Add(((string)a![0]!, (string)a[1]!, (string)a[2]!));
+                                return true;
+                            }
+                            return DispatchProxyStub.Default(m.ReturnType);
+                        }),
+                        "BossMod.Config.ClearTemporary" => DispatchProxyStub.Create<ICallGateSubscriber<string, int>>((m, a) =>
+                        {
+                            if (m.Name == "get_HasFunction")
+                                return true;
+                            if (m.Name == "InvokeFunc")
+                            {
+                                clearCalls.Add((string)a![0]!);
+                                return 2;
+                            }
+                            return DispatchProxyStub.Default(m.ReturnType);
+                        }),
+                        _ => throw new InvalidOperationException($"Unexpected IPC channel {args[0]}")
+                    };
+                default:
+                    return DispatchProxyStub.Default(method.ReturnType);
+            }
+        });
+
+        using var ipc = new BossModRebornIpc(plugins);
+
+        // 原版 BMR（无定制通道）：写入两条临时让权配置，节流窗口内不重复写入。
+        ipc.SyncOriginalBmrCompatibility(loopActive: true, integrationEnabled: true, nowMs: 1_000);
+        ipc.SyncOriginalBmrCompatibility(loopActive: true, integrationEnabled: true, nowMs: 1_200);
+        Assert.Equal(
+        [
+            ("AEAssist4.Compatibility", "actions.tweaks.SmartTargeting", "false"),
+            ("AEAssist4.Compatibility", "actions.tweaks.PreventMovingWhileCasting", "false"),
+        ], setCalls);
+
+        // 停手时自动清理。
+        ipc.SyncOriginalBmrCompatibility(loopActive: false, integrationEnabled: true, nowMs: 1_300);
+        Assert.Equal(["AEAssist4.Compatibility"], clearCalls);
+
+        // 再次开启后遇插件变化也应清理。
+        ipc.SyncOriginalBmrCompatibility(loopActive: true, integrationEnabled: true, nowMs: 2_000);
+        pluginsChanged?.Invoke(null!);
+        Assert.Equal(["AEAssist4.Compatibility", "AEAssist4.Compatibility"], clearCalls);
+
+        // 定制版 BMR（有定制通道）：不应写入临时覆盖。
+        setCalls.Clear();
+        customChannelsPresent = true;
+        ipc.SyncOriginalBmrCompatibility(loopActive: true, integrationEnabled: true, nowMs: 3_000);
+        Assert.Empty(setCalls);
+    }
+
+    [Fact]
+    public void ReflectionFallbackSelectsEarliestUnsortedForbiddenDirectionAndClearsThrowingDelegate()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var fakeWs = new FakeWorldState { CurrentTime = now };
+        var fakeHints = new FakeAIHints();
+        // 乱序列表：最早一条在索引 1（0.35s），而非索引 0（2.5s）。
+        fakeHints.ForbiddenDirections.Add((0f, 0.78f, now.AddSeconds(2.50)));
+        fakeHints.ForbiddenDirections.Add((1f, 0.78f, now.AddSeconds(0.35)));
+        fakeHints.ForbiddenDirections.Add((2f, 0.78f, now.AddSeconds(1.20)));
+        FakeActionManagerEx.Instance = new FakeActionManagerEx(fakeHints, fakeWs);
+
+        try
+        {
+            var fallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () => [typeof(FakeActionManagerEx).Assembly],
+                actionManagerExTypeName: typeof(FakeActionManagerEx).FullName!,
+                filterByBossModAssemblyName: false);
+
+            var sec = fallback.TryReadForbiddenDirectionsNextActivation(1_000L);
+            Assert.NotNull(sec);
+            Assert.InRange(sec!.Value, 0.34f, 0.36f);
+
+            // 验证运行期异常后清空委托不再重复触发（须有至少一条禁区才不会在 Count == 0 处早退）。
+            FakeThrowingActionManagerEx.ResetCount();
+            var throwingHints = new FakeAIHints();
+            throwingHints.ForbiddenDirections.Add((0f, 0.78f, now.AddSeconds(0.50)));
+            FakeThrowingActionManagerEx.Instance = new FakeThrowingActionManagerEx(throwingHints, new ThrowingWorldState());
+            var throwingFallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () => [typeof(FakeThrowingActionManagerEx).Assembly],
+                actionManagerExTypeName: typeof(FakeThrowingActionManagerEx).FullName!,
+                filterByBossModAssemblyName: false);
+
+            Assert.Null(throwingFallback.TryReadForbiddenDirectionsNextActivation(1_000L));
+            Assert.Null(throwingFallback.TryReadForbiddenDirectionsNextActivation(2_000L));
+            Assert.Equal(1, FakeThrowingActionManagerEx.ReadAttempts);
+        }
+        finally
+        {
+            FakeActionManagerEx.Instance = null;
+            FakeThrowingActionManagerEx.Instance = null;
+        }
+    }
+
+    [Fact]
+    public void ReflectionFallbackRetriesAfterThrottleWhenAssemblyInitiallyMissing()
+    {
+        var ready = false;
+        var calls = 0;
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var fakeWs = new FakeWorldState { CurrentTime = now };
+        var fakeHints = new FakeAIHints();
+        fakeHints.ForbiddenDirections.Add((0f, 0.78f, now.AddSeconds(0.80)));
+        FakeActionManagerEx.Instance = new FakeActionManagerEx(fakeHints, fakeWs);
+
+        try
+        {
+            var fallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () =>
+                {
+                    calls++;
+                    return ready ? [typeof(FakeActionManagerEx).Assembly] : [];
+                },
+                actionManagerExTypeName: typeof(FakeActionManagerEx).FullName!,
+                filterByBossModAssemblyName: false);
+
+            // 初次未找到，节流期内不重复扫程序集。
+            Assert.Null(fallback.TryReadForbiddenDirectionsNextActivation(1_000L));
+            Assert.Equal(1, calls);
+            Assert.Null(fallback.TryReadForbiddenDirectionsNextActivation(1_500L));
+            Assert.Equal(1, calls);
+
+            // 超过节流窗口后重试成功绑定。
+            ready = true;
+            var sec = fallback.TryReadForbiddenDirectionsNextActivation(3_100L);
+            Assert.NotNull(sec);
+            Assert.InRange(sec!.Value, 0.79f, 0.81f);
+            Assert.Equal(2, calls);
+        }
+        finally
+        {
+            FakeActionManagerEx.Instance = null;
+        }
+    }
+
+    private sealed class ThrowingWorldState
+    {
+        public DateTime CurrentTime => FakeThrowingActionManagerEx.ReadCurrentTimeAndThrow();
+    }
+
+    private sealed class FakeThrowingActionManagerEx(FakeAIHints hints, ThrowingWorldState ws)
+    {
+        public static FakeThrowingActionManagerEx? Instance;
+        public static int ReadAttempts { get; private set; }
+        private readonly FakeAIHints _hints = hints;
+        private readonly ThrowingWorldState _ws = ws;
+
+        public static void ResetCount() => ReadAttempts = 0;
+
+        public static DateTime ReadCurrentTimeAndThrow()
+        {
+            ReadAttempts++;
+            throw new InvalidOperationException("Simulated signature drift.");
+        }
+    }
+
+    [Fact]
+    public void ReadStatusSnapshotReadsAiStateFromIpcAndCachesWithinPollWindow()
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var aiEnabled = "true";
+        var forbidMovement = "false";
+        var preset = "Movement Only";
+        var configQueries = 0;
+        var presetQueries = 0;
+
+        using var harness = CreateIpc(
+            plugin,
+            Gate(() => false),
+            Gate(() => float.MaxValue),
+            Gate(() => float.MaxValue),
+            activePreset: Gate<string?>(() => { presetQueries++; return preset; }),
+            getConfig: Gate<string, string?>(path =>
+            {
+                configQueries++;
+                return path switch
+                {
+                    "ai.Enabled" => aiEnabled,
+                    "ai.ForbidMovement" => forbidMovement,
+                    _ => null,
+                };
+            }));
+
+        var first = harness.Ipc.ReadStatusSnapshot(integrationEnabled: true, nowMs: 1_000);
+        Assert.True(first.AiEnabled);
+        Assert.False(first.AiMovementPaused);
+        Assert.Equal("Movement Only", first.ActivePresetName);
+        Assert.Equal(2, configQueries);
+        Assert.Equal(1, presetQueries);
+
+        // 500ms 轮询窗内直接命中缓存。
+        aiEnabled = "false";
+        forbidMovement = "true";
+        preset = "";
+        var cached = harness.Ipc.ReadStatusSnapshot(integrationEnabled: true, nowMs: 1_400);
+        Assert.True(cached.AiEnabled);
+        Assert.False(cached.AiMovementPaused);
+        Assert.Equal("Movement Only", cached.ActivePresetName);
+        Assert.Equal(2, configQueries);
+        Assert.Equal(1, presetQueries);
+
+        // 超过轮询窗口后刷新最新状态。
+        var refreshed = harness.Ipc.ReadStatusSnapshot(integrationEnabled: true, nowMs: 1_500);
+        Assert.False(refreshed.AiEnabled);
+        Assert.True(refreshed.AiMovementPaused);
+        Assert.Null(refreshed.ActivePresetName);
+        Assert.Equal(4, configQueries);
+        Assert.Equal(2, presetQueries);
+
+        // 关闭联动时应清空 AI 状态字段。
+        var disabled = harness.Ipc.ReadStatusSnapshot(integrationEnabled: false, nowMs: 2_000);
+        Assert.Null(disabled.AiEnabled);
+        Assert.Null(disabled.AiMovementPaused);
+        Assert.Null(disabled.ActivePresetName);
+    }
+
+    [Fact]
+    public void ReadStatusSnapshotFallsBackToReflectionForAiManagerAndLegacyAiConfig()
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        IDalamudPluginInterface.ActivePluginsChangedDelegate? pluginsChanged = null;
+        var plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) => method.Name switch
+        {
+            "get_InstalledPlugins" => new[] { plugin },
+            "add_ActivePluginsChanged" => AddDelegate(ref pluginsChanged, args![0]!),
+            "remove_ActivePluginsChanged" => RemoveDelegate(ref pluginsChanged, args![0]!),
+            "GetIpcSubscriber" => (string)args![0]! switch
+            {
+                "BossMod.Config.Get" => Gate<string, string?>(_ => null),
+                "BossMod.Presets.GetActive" => Gate<string?>(() => "Movement Only"),
+                _ => MissingGate<string?>(),
+            },
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+        try
+        {
+            // 官方 BMR 形态：AIManager.Instance.Beh != null 表示 AI 已开启，且支持异步延迟初始化与实例重置后自动重绑。
+            FakeAiManager.Instance = null;
+            var managerFallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () => [typeof(FakeAiManager).Assembly],
+                actionManagerExTypeName: "NonExistent.ActionManagerEx",
+                filterByBossModAssemblyName: false,
+                aiManagerTypeName: typeof(FakeAiManager).FullName!,
+                serviceTypeName: "NonExistent.Service",
+                aiConfigTypeName: "NonExistent.AIConfig");
+
+            using (var ipc = new BossModRebornIpc(plugins, managerFallback))
+            {
+                // 异步构造尚未完成时首次返回 null，但不能永久锁死缓存。
+                Assert.Null(ipc.ReadStatusSnapshot(true, 1_000).AiEnabled);
+
+                FakeAiManager.Instance = new FakeAiManager { Beh = null };
+                Assert.False(ipc.ReadStatusSnapshot(true, 1_600).AiEnabled);
+
+                FakeAiManager.Instance.Beh = new FakeAiBehaviour();
+                Assert.True(ipc.ReadStatusSnapshot(true, 2_200).AiEnabled);
+
+                // 热重载期间旧实例置 null，新实例就绪后无需依赖插件变化事件即可自动恢复读取。
+                FakeAiManager.Instance = null;
+                Assert.Null(ipc.ReadStatusSnapshot(true, 2_800).AiEnabled);
+
+                FakeAiManager.Instance = new FakeAiManager { Beh = new FakeAiBehaviour() };
+                Assert.True(ipc.ReadStatusSnapshot(true, 3_400).AiEnabled);
+
+                FakeAiManager.Instance.Beh = null;
+                pluginsChanged?.Invoke(null!);
+                Assert.False(ipc.ReadStatusSnapshot(true, 3_500).AiEnabled);
+            }
+
+            // 原版 vbm 形态：Service.Config.Get<AIConfig>().Enabled。
+            var legacyConfig = new FakeAiConfig { Enabled = false };
+            FakeBossModService.Config = new FakeConfigRoot(legacyConfig);
+            var legacyFallback = new BossModRebornReflectionFallback(
+                assemblyProvider: () => [typeof(FakeBossModService).Assembly],
+                actionManagerExTypeName: "NonExistent.ActionManagerEx",
+                filterByBossModAssemblyName: false,
+                aiManagerTypeName: "NonExistent.AIManager",
+                serviceTypeName: typeof(FakeBossModService).FullName!,
+                aiConfigTypeName: typeof(FakeAiConfig).FullName!);
+
+            using (var legacyIpc = new BossModRebornIpc(plugins, legacyFallback))
+            {
+                Assert.False(legacyIpc.ReadStatusSnapshot(true, 1_000).AiEnabled);
+
+                legacyConfig.Enabled = true;
+                Assert.True(legacyIpc.ReadStatusSnapshot(true, 1_600).AiEnabled);
+            }
+        }
+        finally
+        {
+            FakeAiManager.Instance = null;
+            FakeBossModService.Config = null;
+        }
+
+        static object? AddDelegate(ref IDalamudPluginInterface.ActivePluginsChangedDelegate? target, object handler)
+        {
+            target += (IDalamudPluginInterface.ActivePluginsChangedDelegate)handler;
+            return null;
+        }
+
+        static object? RemoveDelegate(ref IDalamudPluginInterface.ActivePluginsChangedDelegate? target, object handler)
+        {
+            target -= (IDalamudPluginInterface.ActivePluginsChangedDelegate)handler;
+            return null;
+        }
+    }
+
+    private sealed class FakeAiBehaviour;
+
+    private sealed class FakeAiManager
+    {
+        public static FakeAiManager? Instance;
+        public FakeAiBehaviour? Beh;
+    }
+
+    private sealed class FakeAiConfig
+    {
+        public bool Enabled;
+    }
+
+    private sealed class FakeConfigRoot(object aiConfig)
+    {
+        private readonly object _aiConfig = aiConfig;
+
+        public T Get<T>() => (T)_aiConfig;
+    }
+
+    private sealed class FakeBossModService
+    {
+        public static FakeConfigRoot? Config;
+    }
+
+    private static ICallGateSubscriber<T> MissingGate<T>() =>
+        DispatchProxyStub.Create<ICallGateSubscriber<T>>((method, _) => method.Name switch
+        {
+            "get_HasFunction" => false,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+    private static ICallGateSubscriber<TArg, T> MissingGate<TArg, T>() =>
+        DispatchProxyStub.Create<ICallGateSubscriber<TArg, T>>((method, _) => method.Name switch
+        {
+            "get_HasFunction" => false,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+    private static ICallGateSubscriber<TArg1, TArg2, T> MissingGate<TArg1, TArg2, T>() =>
+        DispatchProxyStub.Create<ICallGateSubscriber<TArg1, TArg2, T>>((method, _) => method.Name switch
+        {
+            "get_HasFunction" => false,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+    private static object CreateMissingSubscriberStub(Type[] typeArgs) =>
+        typeArgs.Length switch
+        {
+            1 => typeof(BossModRebornIpcTests)
+                .GetMethod(nameof(MissingGate), 1, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static, null, Type.EmptyTypes, null)!
+                .MakeGenericMethod(typeArgs)
+                .Invoke(null, null)!,
+            2 => typeof(BossModRebornIpcTests)
+                .GetMethod(nameof(MissingGate), 2, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static, null, Type.EmptyTypes, null)!
+                .MakeGenericMethod(typeArgs)
+                .Invoke(null, null)!,
+            3 => typeof(BossModRebornIpcTests)
+                .GetMethod(nameof(MissingGate), 3, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static, null, Type.EmptyTypes, null)!
+                .MakeGenericMethod(typeArgs)
+                .Invoke(null, null)!,
+            _ => throw new InvalidOperationException($"Unexpected GetIpcSubscriber arity {typeArgs.Length}")
+        };
+
+    private enum FakePredictedDamageType
+    {
+        None = 0,
+        Tankbuster = 1,
+        Raidwide = 2,
+    }
+
+    private readonly struct FakeBitMask(ulong raw)
+    {
+        public readonly ulong Raw = raw;
+    }
+
+    private readonly struct FakeDamagePrediction(FakeBitMask players, DateTime activation, FakePredictedDamageType type)
+    {
+        public readonly FakeBitMask Players = players;
+        public readonly DateTime Activation = activation;
+        public readonly FakePredictedDamageType Type = type;
+    }
+
+    private sealed class FakeWorldState
+    {
+        public DateTime CurrentTime { get; set; }
+    }
+
+    private sealed class FakeAIHints
+    {
+        public readonly List<(float Center, float HalfWidth, DateTime Activation)> ForbiddenDirections = [];
+        public readonly List<FakeDamagePrediction> PredictedDamage = [];
+    }
+
+    private sealed class FakeActionManagerEx(FakeAIHints hints, FakeWorldState ws)
+    {
+        public static FakeActionManagerEx? Instance;
+        private readonly FakeAIHints _hints = hints;
+        private readonly FakeWorldState _ws = ws;
+    }
+
     private static object CreateChannelSubscriberStub(string channel, Type[] typeArgs)
     {
         object ReturnForInvoke() => channel switch
@@ -801,6 +1440,8 @@ public sealed class BossModRebornIpcTests
             "BossMod.HasActiveModule" => true,
             "BossMod.ActiveModuleName" => "TestModule",
             "BossMod.ActiveModuleType" => "BossMod.TestModule",
+            "BossMod.Presets.GetActive" => "Movement Only",
+            "BossMod.Config.Get" => "false",
             _ => DispatchProxyStub.Default(typeArgs[^1])!
         };
 
@@ -881,12 +1522,15 @@ public sealed class BossModRebornIpcTests
         ICallGateSubscriber<float>? forbiddenDirectionsNextActivation = null,
         ICallGateSubscriber<bool>? hasActiveModule = null,
         ICallGateSubscriber<string?>? activeModuleName = null,
-        ICallGateSubscriber<string?>? activeModuleType = null) =>
+        ICallGateSubscriber<string?>? activeModuleType = null,
+        ICallGateSubscriber<string?>? activePreset = null,
+        ICallGateSubscriber<string?>? aiPreset = null,
+        ICallGateSubscriber<string, string?>? getConfig = null) =>
         new(plugin, movement, timeline, prediction, tankTimeline, tankPrediction, maxCastTime, forceCancelCast, forceCancelCastAi,
             specialModeType, specialModeIn, knockbackTimeline, knockbackPrediction, downtimeIn, downtimeEndIn, vulnerableIn, vulnerableEndIn,
             shouldCleansePlayers, forbiddenDirectionsCount, isPositionSafe, isDashSafe, isFixedDashSafe, isBackdashSafe,
             nextDamageIn, nextDamageType, predictedDamagePlayers, nextTankbusterDamagePlayers, forbiddenZonesNextActivation,
-            forbiddenDirectionsNextActivation, hasActiveModule, activeModuleName, activeModuleType);
+            forbiddenDirectionsNextActivation, hasActiveModule, activeModuleName, activeModuleType, activePreset, aiPreset, getConfig);
 
     private sealed class IpcHarness : IDisposable
     {
@@ -920,7 +1564,10 @@ public sealed class BossModRebornIpcTests
             ICallGateSubscriber<float>? forbiddenDirectionsNextActivation,
             ICallGateSubscriber<bool>? hasActiveModule,
             ICallGateSubscriber<string?>? activeModuleName,
-            ICallGateSubscriber<string?>? activeModuleType)
+            ICallGateSubscriber<string?>? activeModuleType,
+            ICallGateSubscriber<string?>? activePreset,
+            ICallGateSubscriber<string?>? aiPreset,
+            ICallGateSubscriber<string, string?>? getConfig)
         {
             var plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) =>
             {
@@ -969,6 +1616,9 @@ public sealed class BossModRebornIpcTests
                             "BossMod.HasActiveModule" => hasActiveModule,
                             "BossMod.ActiveModuleName" => activeModuleName,
                             "BossMod.ActiveModuleType" => activeModuleType,
+                            "BossMod.Presets.GetActive" => activePreset,
+                            "BossMod.AI.GetPreset" => aiPreset,
+                            "BossMod.Config.Get" => getConfig,
                             _ => throw new InvalidOperationException("Unexpected IPC.")
                         };
                     default:

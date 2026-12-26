@@ -17,11 +17,14 @@
 | 界面 | 职责 | 入口代码（`src/AEAssist4/`） |
 |---|---|---|
 | 状态胶囊 | 状态点 + 状态文字 + ACR 名 + 暂停/继续 + 停止 + 主动攻击 + 快捷 + 设置；精简模式保留状态、暂停/继续、停止与主动攻击，可选联动暂隐其他战斗浮层 | `Modules/CombatRoutine/Ui/StatusCapsule.cs` |
+| 实时决策提示胶囊 | 有宿主控制或 ACR 关键决策时，在状态胶囊正下方平滑弹出单行浮岛胶囊（图标 + 来源标签、依据 → 动作、可选倒计时与 `+N` 并发角标；不显示推理耗时），静默超时或展开快捷/设置面板时自动上收 | `Modules/CombatRoutine/Ui/ActivityCapsule.cs`、`Scheduling/CombatActivityFeed.cs` |
 | 快捷面板 | 起手选择、当前时间轴、副本模式、浮层显隐开关、「调整位置」开关与精简模式联动隐藏浮层开关 | `StatusCapsule.cs`（经 `IslandFlyout`） |
 | 设置面板 | 循环 / 热键 / 外观 / 日志四页；支持搜索、已修改标记与单项恢复；左下角提供主窗口与宿主设置开关 | `Modules/CombatRoutine/Ui/SettingsDrawer.cs`、`SettingRows.cs` |
 | 热键面板、开关面板 | 战斗浮层：44 像素热键格与 4×2 紧凑胶囊开关 | `Modules/CombatRoutine/Ui/RotationOverlayRenderer.cs` |
-| 主窗口 | 首页与战斗循环页共用「运行 / 暂停 / 停止 / 主动攻击」胶囊栏（与状态胶囊同步）；左导航（含「界面」模块）+ 右内容；宿主设置、[更新日志](runtime-auto-update.md#主窗口更新日志)与关于页均为内嵌页 | `Framework/Windows/MainWindow.cs`、`ConfigWindow.cs`、`ReleaseNotesPage.cs`、`AboutPage.cs`、`Modules/Interface/InterfaceModule.cs` |
+| 主窗口 | 首页与战斗循环页共用「运行 / 暂停 / 停止 / 主动攻击」胶囊栏（与状态胶囊同步）；左导航（含「界面」模块）+ 右内容；宿主设置、[更新日志](github-release-and-custom-repo.md#版本号与主窗口更新日志)与关于页均为内嵌页 | `Framework/Windows/MainWindow.cs`、`ConfigWindow.cs`、`ReleaseNotesPage.cs`、`AboutPage.cs`、`Modules/Interface/InterfaceModule.cs` |
+| 全局搜索 | 主窗口左栏或 Ctrl+K。按中英文名称查找模块、页签、宿主设置与当前职业选项。点击或按回车可展开分组、滚动并短暂高亮目标，不会自动开启上级功能。自定义名称和时间轴参数按提供的名称与键名匹配。 | `Framework/Windows/GlobalSearchOverlay.cs`、`SettingSearchCatalog.cs`、`SettingSearch.cs` |
 | 近战身位提示器 | 在「界面 → 身位与辅助」启用并编辑样式，默认关闭。背后提示一个区域，侧面提示左右两个区域。箭头表示需要调整，勾号表示角度正确。真北生效或目标无需身位时隐藏。 | `Modules/CombatRoutine/Ui/MeleePositionalOverlay.cs`、`Modules/Interface/InterfaceModule.cs` |
+| 坦克支援减热键栏 | 四坦统一的宿主级独立浮层：竖排 7 格对应小队 2–8 号位，骑士在栏头切换干预/保护（保护施放成功后自动切回），键位与位置四坦共享；默认关闭，在「界面 → 浮层与胶囊」启用。 | `Modules/TankSupportBar/TankSupportBarOverlay.cs`、`Modules/Interface/InterfaceModule.cs`、`Config/TankSupportBarSettings.cs` |
 | ACR 总览 | 更新日志、设置、热键、样式与独立面板；设置面板内嵌其页签 | `Modules/CombatRoutine/Ui/AcrHubWindow.cs` |
 
 窗口间的显隐切换关系集中在 `Framework/Windows/HostWindowSwitchboard.cs`。
@@ -34,7 +37,7 @@
 
 大小（50%–200%）调整弧带宽度或扇形超出目标圈的距离，不影响身位判定和辅助圈。已到位和需调整可分别选择颜色和填充不透明度（0%–100%），默认使用绿色和琥珀色。线条粗细为 1–6。启用独立边框后，可单独设置外轮廓的颜色、不透明度和粗细。
 
-辅助显示默认关闭。每一项启用后均可独立调整颜色、不透明度和粗细。目标攻击范围圈以当前可选中的存活敌方目标为中心，按「目标判定半径 + 玩家判定半径 + 职能距离」绘制，表示职业的技能参考射程（坦克与近战也作为自动攻击距离参考）：坦克与近战 3 米，其余战斗职能 25 米，未知或非战斗职业不绘制。长臂猿范围圈需先启用目标攻击范围圈，在同一中心上再叠加「增加距离」数值（0–5 米，默认 2）。「以自身高度绘制范围圈」默认开启，开启时两个范围圈的绘制高度使用玩家自身高度，关闭时跟随目标高度。判定点标记玩家脚下的位置，无需选中目标，可设为仅在战斗中显示，并可在进入范围圈时自动改为对应范围圈颜色。
+辅助显示默认关闭。每一项启用后均可独立调整颜色、不透明度和粗细。目标攻击范围圈以当前可选中的存活敌方目标为中心，按「目标判定半径 + 玩家判定半径 + 职能距离」绘制，表示职业的技能参考射程（坦克与近战也作为自动攻击距离参考）：坦克与近战 3 米，其余战斗职能 25 米，未知或非战斗职业不绘制。长臂猿范围圈需先启用目标攻击范围圈，在同一中心上再叠加「增加距离」数值（0–5 米，默认 2）。「以自身高度绘制范围圈」默认开启，开启时两个范围圈的绘制高度使用玩家自身高度，关闭时跟随目标高度。「远程职业不显示范围圈」默认开启，使用远程物理、法系或治疗职业时隐藏目标攻击范围圈和长臂猿范围圈，不影响玩家判定点；关闭后按 25 米绘制。判定点标记玩家脚下的位置，无需选中目标，可设为仅在战斗中显示，并可在进入范围圈时自动改为对应范围圈颜色。
 
 暂停或停止循环时不再提示技能身位，已勾选的辅助项仍按场景显示。切图、死亡、占用或 PvP 时隐藏辅助项。「恢复身位提示默认样式」会还原外观并关闭附加项，保留提示器总开关。
 
@@ -72,7 +75,7 @@
 ## 5. 存档与默认值
 
 - **悬浮图标与图集回退**：主窗口收起后的悬浮图标默认 48×48，在「界面 → 常规与效果」可调 24–96 逻辑像素。主窗口恢复按钮与模拟器共用内嵌的 `Branding/AE2Logo.png`。热键边框与充能数字分别取自游戏 `IconA_Frame`、`IconA_ChargeIcon` 图集，不可用时由 ImGui 绘制兜底，无需随插件分发图片目录。
-- **布局归属**：状态胶囊的位置、显隐、精简模式与「精简模式隐藏其他浮层」联动开关由宿主 `Configuration.StatusCapsule` 统一保存；切换或重载 ACR 不改变胶囊位置，精简联动仅在渲染层暂隐而不改写各 ACR 的浮层显隐存档。热键、开关与独立面板布局按 ACR 分别保存。
+- **布局归属**：状态胶囊（`Configuration.StatusCapsule`）、AI 控制与 AI 热键主浮窗（`Configuration.SharedOverlay`）的位置、显隐、锁定、每行个数与不透明度，以及全局外观（`Configuration.OverlayStyle`：主色、图标尺寸、胶囊高度、项间距、背景不透明度、锁定时隐藏标题栏、显示浮层标题、鼠标穿透）均由宿主统一保存并在所有 ACR 间共用；主浮窗共用固定的 ImGui 窗口槽位 ID（`###acr-overlay-controls` / `###acr-overlay-hotkeys`），切换或重载 ACR 不改变其位置与外观。状态胶囊大小（70%–150%，默认 100%）与背景不透明度（0%–100%，默认 78%）同步作用于紧贴其下的实时决策提示胶囊（不影响快捷面板与设置面板），精简联动仅在渲染层暂隐而不改写各浮层显隐存档。各 ACR 自身的 `overlay-layout.json` 仅保存该 ACR 的项顺序、隐藏项、独立工具面板、总览开关及额外的非主自定义窗格。
 - **Schema 与迁移**：浮层布局定义在 `Framework/Windows/OverlayLayout.cs`，当前 `SchemaVersion = 7`（暗底 0.72、图标 44、胶囊高 26、间距 10、热键每行 8、默认锁定）。修改默认值时必须同步递增版本号并在 `OverlayLayoutReconcile.cs` 编写仅覆盖旧默认值的兼容迁移，且补充旧存档测试夹具。
 - **界面效果配置**：`Config/Configuration.cs` 的 `KeepWindowsInScreen`（默认开启）在 `CoreEntry` 启动时写入 `UiWindow.KeepInViewport`；`GlassEffect`、`GlassOpacity`、`GlassPanelOpacity`、`GlassCardOpacity`、`GlassBlur` 在 `CoreEntry` 启动时写入 `UiGlass`。
 
@@ -82,7 +85,7 @@
 # 宿主测试（增量构建 + 相关测试）
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope host -Fast
 
-# 模拟器界面自动化：22 步，截图输出至 artifacts/ui-tests/zh-cn/screenshots/
+# 模拟器界面自动化：26 步，截图输出至 artifacts/ui-tests/zh-cn/screenshots/
 dotnet build test/AEAssist4.Simulator -c Debug -p:Platform=x64
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.ps1 -Configuration Debug -NoBuild
 
@@ -92,5 +95,5 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 ```
 
 - 纯逻辑测试位于 `test/AEAssist4.CombatRoutine.Tests/Ui/`（`IslandFxTests`、`SettingsDrawerTests`、`UiAutomationTests`）与 `OverlayLayoutReconcileTests`。
-- 自动化步骤位于 `test/AEAssist4.Simulator/Automation/Suites/`（`MainWindowAndHostModulesSuite`、`CombatRoutineMainPanelSuite`、`BardThreePopupsSuite` 共 22 步，详见 [imgui-ui-automation.md](imgui-ui-automation.md)）。
+- 自动化步骤位于 `test/AEAssist4.Simulator/Automation/Suites/`（`MainWindowAndHostModulesSuite`、`CombatRoutineMainPanelSuite`、`BardThreePopupsSuite` 共 26 步，详见 [imgui-ui-automation.md](imgui-ui-automation.md)）。
 - 真机专属验证项（模拟器底色不透明、无游戏字体系统且点击均经 ImGui）：毛玻璃与鼠标光、字体清晰度、点游戏画面收起面板及实际动画手感。

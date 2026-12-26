@@ -1,0 +1,975 @@
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.DutyFlow;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Diagnostics;
+using AEAssist4.Framework.Lifecycle;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Modules;
+using AEAssist4.Jobs;
+using AEAssist4.Movement;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.Mocks;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using QueueState = AEAssist4.Framework.MemApi.DutyQueueState;
+
+namespace AEAssist4.CombatRoutine.Tests.Hosting;
+
+/// <summary>
+/// 副本流程的整链测试：真实容器、真实战斗帧、真实宿主端口与统一运动，只有游戏内存由模拟世界代替。
+/// </summary>
+public sealed class DutyFlowHostTests : IDisposable
+{
+    private const uint Territory = 1040u;
+    private const uint OutsideTerritory = 132u;
+    private const uint BossId = 272u;
+    private const ulong BossObject = 900UL;
+
+    private readonly string _flows = Directory.CreateTempSubdirectory("ae4-dutyflow-").FullName;
+    private readonly SimulatedCombatWorld _world = new();
+    private readonly MockDalamudHost _host;
+    private readonly ServiceProvider _provider;
+    private readonly CombatRoutineService _routine;
+    private readonly DutyFlowService _duty;
+    private readonly MovementService _movement;
+    private readonly Configuration _configuration;
+    private readonly MockMemApiDutyControl _control;
+    private readonly MockMemApiNavigation _navigation;
+    private readonly MockMemApiNpcRepair _repair;
+
+    public DutyFlowHostTests()
+    {
+        WriteFlow("""
+            { "id": "pull", "kind": "PullAnchor", "position": { "x": 12, "y": 1, "z": 0 } },
+            { "id": "boss", "kind": "BossArena", "position": { "x": 24, "y": 1, "z": 0 }, "primaryBossDataId": 272 }
+            """);
+
+        _host = new MockDalamudHost(_world);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(_host);
+        ServiceRegistrar.Register(services);
+        SimulatorEnvironment.Apply(services, _world);
+        _configuration = new Configuration { Probe = new ProbeSettings { Enabled = false } };
+        _configuration.DutyFlow.CustomFlowsDirectory = _flows;
+        // 模拟上次退出时开关仍为开。
+        _configuration.DutyFlow.Enabled = true;
+        services.AddSingleton(_configuration);
+        _provider = services.BuildServiceProvider();
+
+        _routine = _provider.GetRequiredService<CombatRoutineService>();
+        _duty = _provider.GetRequiredService<DutyFlowService>();
+        _movement = _provider.GetRequiredService<MovementService>();
+        _control = (MockMemApiDutyControl)_provider.GetRequiredService<IMemApiDutyControl>();
+        _navigation = (MockMemApiNavigation)_provider.GetRequiredService<IMemApiNavigation>();
+        _repair = (MockMemApiNpcRepair)_provider.GetRequiredService<IMemApiNpcRepair>();
+        // 直线移动由模拟世界积分，便于让角色真的走到节点。
+        _navigation.IsAvailable = false;
+
+        _world.SetPlayer(_world.Player with { PositionYalms = new Vector3(0f, 1f, 0f) });
+        _world.SetCurrentTarget(null);
+        Outside();
+    }
+
+    [Fact]
+    public void ASavedRunningSwitchDoesNotQueueAfterRestart()
+    {
+        RunSeconds(5f);
+
+        Assert.False(_configuration.DutyFlow.Enabled);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
+        Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
+    }
+
+    [Fact]
+    public void OneFullRunSurvivesAWipeAndStopsAfterTheDefaultSingleClear()
+    {
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.Equal(6u, _control.LastQueuedDutySupportConditionId);
+
+        // 进本后开场屏障未解除：保持等待，不移动。
+        Inside(started: false);
+        RunSeconds(3f);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+        Assert.Equal(0f, _world.Player.PositionYalms.X);
+
+        Inside(started: true);
+        SetBoss(dead: false, inCombat: false);
+        RunUntilNode(1);
+        RunSeconds(5f);
+        Assert.InRange(_world.Player.PositionYalms.X, 20f, 28f);
+
+        // 开打后团灭：仍在同一局，首领节点保留。
+        Inside(started: true, inCombat: true);
+        SetBoss(dead: false, inCombat: true);
+        RunSeconds(1f);
+        SetDead(true);
+        RunSeconds(1f);
+        Inside(started: false);
+        RunSeconds(2f);
+        SetDead(false);
+        _world.SetPlayer(_world.Player with { PositionYalms = new Vector3(0f, 1f, 0f) });
+        Inside(started: true);
+        SetBoss(dead: false, inCombat: false);
+        RunSeconds(10f);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+        Assert.Equal(1, _duty.CurrentNodeIndex);
+
+        // 击杀并通关：客户端此时把“已开始”清掉，不能当成离开副本。
+        Inside(started: true, inCombat: true);
+        SetBoss(dead: false, inCombat: true);
+        RunSeconds(1f);
+        SetBoss(dead: true, inCombat: false);
+        _control.SetPendingLoot([new PendingLootItem(0, 1u, 1u, true, true, true, false)]);
+        Encounter(DutyState.Complete, started: false);
+        RunUntil(DutyCycleState.WaitingExitDelay);
+        Assert.Single(_control.LootRollHistory);
+        RunUntilLeft();
+
+        Outside();
+        RunSeconds(5f);
+        Assert.Equal(DutyCycleState.Finished, _duty.CycleState);
+        Assert.Equal(1, _duty.CompletedRuns);
+        Assert.False(_configuration.DutyFlow.Enabled);
+    }
+
+    [Fact]
+    public void ABossKilledInOneHitAdvancesTheFlow()
+    {
+        WriteFlow("""
+            { "id": "boss", "kind": "BossArena", "primaryBossDataId": 272, "waitForParty": false,
+              "position": { "x": 10, "y": 1, "z": 0 } },
+            { "id": "after", "kind": "PullAnchor", "position": { "x": 40, "y": 1, "z": 0 } }
+            """);
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        SetBoss(dead: false, inCombat: false);
+        RunSeconds(4f);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+
+        // 倒下的敌人不再可攻击，战斗帧会把它归为友方。
+        SetBoss(dead: true, inCombat: false, CombatEntityCategory.Friendly);
+        RunUntilNode(1);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+    }
+
+    [Fact]
+    public void StoppingWhileQueuedCancelsTheQueue()
+    {
+        _control.AutoReadyOnQueue = false;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.WaitingForMatch);
+
+        _duty.StopCycle();
+
+        Assert.Equal(1, _control.CancelQueueCount);
+        Assert.Equal(QueueState.Idle, _control.QueueState);
+    }
+
+    [Fact]
+    public void EnteringADutyWithoutAFlowStopsInsteadOfRunningAnotherDutysFlow()
+    {
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        _world.SetHeader(9999u, 1);
+        Encounter(DutyState.InProgress, started: true);
+        RunSeconds(1f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Contains("9999", _duty.ErrorDetail);
+        Assert.Equal(0f, _world.Player.PositionYalms.X);
+    }
+
+    [Fact]
+    public void LeavingBeforeCompletionStopsAndIsNotCounted()
+    {
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunSeconds(1f);
+        Outside();
+        RunSeconds(1f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Equal(0, _duty.CompletedRuns);
+    }
+
+    [Fact]
+    public void WornGearIsRepairedAtTheRepairNpcBeforeQueueing()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
+        _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
+        _repair.RepairNpcDataIds.Add(2u);
+        _repair.OnPaid = () => _control.Durability = new EquipmentDurabilitySummary(12, 100, 0, false);
+        // 更近的普通 NPC 不能被当成修理 NPC。
+        _world.AddInteractable(77UL, 1u, SimObjectKind.EventNpc, new Vector3(-6f, 1f, 0f), "Npc");
+        _world.AddInteractable(78UL, 2u, SimObjectKind.EventNpc, new Vector3(20f, 1f, 0f), "Mender");
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+
+        Assert.Equal(78UL, _repair.LastNpcObjectId);
+        Assert.False(_repair.IsWindowOpen);
+        Assert.Equal(100, _control.Durability.LowestConditionPercent);
+        Assert.InRange(_world.Player.PositionYalms.X, 15f, 20f);
+    }
+
+    [Fact]
+    public void WornGearWithoutARepairNpcNearbyStopsWithoutWalkingToAnotherNpc()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
+        _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
+        _world.AddInteractable(77UL, 1u, SimObjectKind.EventNpc, new Vector3(20f, 1f, 0f), "Npc");
+        _duty.StartCycle();
+        RunSeconds(5f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Contains("No repair NPC", _duty.ErrorDetail);
+        Assert.Equal(0f, _world.Player.PositionYalms.X);
+    }
+
+    [Fact]
+    public void UnpaidNpcRepairStopsWithTheWindowClosedAndDoesNotQueue()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
+        _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
+        _repair.RepairNpcDataIds.Add(2u);
+        _world.AddInteractable(78UL, 2u, SimObjectKind.EventNpc, new Vector3(3f, 1f, 0f), "Mender");
+        _duty.StartCycle();
+        RunSeconds(30f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.False(_repair.IsWindowOpen);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
+    }
+
+    [Fact]
+    public void StoppingDuringNpcRepairClosesEveryRepairWindow()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
+        _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
+        _repair.RepairNpcDataIds.Add(2u);
+        _world.AddInteractable(78UL, 2u, SimObjectKind.EventNpc, new Vector3(3f, 1f, 0f), "Mender");
+        _duty.StartCycle();
+        RunUntil(() => _repair.IsCostDialogOpen, "cost dialog");
+
+        _duty.StopCycle();
+        RunSeconds(3f);
+
+        Assert.False(_repair.IsCostDialogOpen);
+        Assert.False(_repair.IsWindowOpen);
+        Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
+    }
+
+    [Fact]
+    public void ADutyThatNeverQueuesStopsWithAReason()
+    {
+        _control.QueueSucceeds = false;
+        _duty.StartCycle();
+        RunSeconds(90f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Contains("unlocked", _duty.ErrorDetail);
+    }
+
+    [Fact]
+    public void NavexReceivesOnePlanPerDestination()
+    {
+        _navigation.IsAvailable = true;
+        var plans = 0;
+        _navigation.CustomPathPlanner = (from, to) => { plans++; return [from, to]; };
+        var movement = _provider.GetRequiredService<IMemApiMovement>();
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        // 节点 0 在 12y，本地以 6y/s 移动 1 秒约走 6y，仍在前往节点 0 的路上。
+        RunSeconds(1f);
+
+        Assert.Equal(1, plans);
+        Assert.Equal(0, _navigation.ActivePlanCount);
+        Assert.True(_world.Player.PositionYalms.X > 4f);
+        Assert.True(movement.IsOverrideActive);
+
+        _duty.StopCycle();
+        Frame();
+        Assert.False(movement.IsOverrideActive);
+    }
+
+    [Fact]
+    public void NpcCompanionsFromTheCombatFrameAreWaitedForBeforeTheBoss()
+    {
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        _world.SetParty([
+            Member(1, _world.Player.ObjectId, new Vector3(0f, 1f, 0f)),
+            Member(2, 51UL, new Vector3(100f, 1f, 0f)) with { IsNpcBuddy = true }
+        ]);
+        Frame();
+
+        var sensor = _provider.GetRequiredService<DutyFlowWorldSensor>();
+        Assert.Contains(sensor.Party.ToArray(), actor => actor.GameObjectId == 51UL && actor.IsNpcBuddy);
+    }
+
+    [Fact]
+    public void ADoorDialogIsConfirmedWithoutTouchingAnUnrelatedDialog()
+    {
+        WriteFlow("""
+            { "id": "door", "kind": "Interactable", "interactableKind": "Door", "dataId": 5, "requiresYesNo": true,
+              "position": { "x": 6, "y": 1, "z": 0 } },
+            { "id": "after", "kind": "PullAnchor", "position": { "x": 40, "y": 1, "z": 0 } }
+            """);
+        var dialog = (MockMemApiEventDialog)_provider.GetRequiredService<IMemApiEventDialog>();
+        var interaction = (MockMemApiWorldInteraction)_provider.GetRequiredService<IMemApiWorldInteraction>();
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        _world.AddInteractable(500UL, 5u, SimObjectKind.EventObj, new Vector3(6f, 1f, 0f), "Door");
+
+        // 交互前就开着的确认框（例如组队邀请）与流程无关。
+        dialog.Show();
+        RunUntil(() => interaction.InteractedEntityIds.Count > 0, "interact");
+        RunSeconds(1f);
+        Assert.Equal(0, dialog.AnswerCount);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+
+        dialog.Show();
+        RunUntil(() => dialog.AnswerCount == 1, "dialog answered");
+        RunSeconds(1f);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+
+        _world.TryUpdateEntity(500UL, static e => e with { IsInteractable = false, Snapshot = e.Snapshot with { IsTargetable = false } });
+        RunUntilNode(1);
+        Assert.Equal(1, dialog.AnswerCount);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+    }
+
+    [Fact]
+    public void AReturnNodeConfirmsTheReturnAndContinuesFromTheEntrance()
+    {
+        WriteFlow("""
+            { "id": "far", "kind": "PullAnchor", "position": { "x": 30, "y": 1, "z": 0 } },
+            { "id": "return", "kind": "Transition", "useReturnSpell": true, "position": { "x": 30, "y": 1, "z": 0 } },
+            { "id": "after", "kind": "PullAnchor", "position": { "x": -30, "y": 1, "z": 0 } }
+            """);
+        var returning = (MockMemApiReturn)_provider.GetRequiredService<IMemApiReturn>();
+        returning.OnConfirmed = () => _world.SetPlayer(_world.Player with { PositionYalms = new Vector3(0f, 1f, 0f) });
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunUntilNode(2);
+
+        Assert.Equal(1, returning.ConfirmedCount);
+        Assert.InRange(_world.Player.PositionYalms.X, -5f, 5f);
+    }
+
+    [Fact]
+    public void TheChosenFoodIsEatenOnceBeforeQueueing()
+    {
+        const uint Food = 49248u;
+        _world.Declare(SimulatedActionSpec.Item(Food, recastMs: 5_000f, animationLockMs: 600f) with
+        {
+            AppliedStatuses = [new SimulatedAppliedStatus(48u, 1_800_000L, Side: SimulatedStatusSide.Self)]
+        });
+        _configuration.DutyFlow.GetActiveRunPlan().FoodItemId = Food;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+
+        Assert.Equal(DutyFoodIssue.None, _duty.FoodIssue);
+        Assert.Equal(Food, _world.LastActionId);
+        Assert.Contains(_routine.Snapshot.LastFrame.Statuses.ToArray(), status => status.StatusId == 48u);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DutyFinderOptionsReturnToTheUsersChoiceWhenTheRunEnds(bool stoppedByUser)
+    {
+        var usersChoice = new AEAssist4.Framework.MemApi.DutyQueueOptions(SilenceEcho: true);
+        _control.QueueOptions = usersChoice;
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.EntryMode = DutyEntryMode.DutyFinder;
+        plan.UnrestrictedParty = true;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Assert.True(_control.QueueOptions.UnrestrictedParty);
+
+        if (stoppedByUser)
+        {
+            _duty.StopCycle();
+        }
+        else
+        {
+            // 未通关就离开，循环自行停止。
+            Inside(started: true);
+            RunSeconds(1f);
+            Outside();
+            RunUntil(DutyCycleState.Error);
+        }
+
+        Assert.Equal(usersChoice, _control.QueueOptions);
+    }
+
+    [Fact]
+    public void MissingFoodIsReportedButDoesNotStopTheRun()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().FoodItemId = 49247u;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+
+        Assert.Equal(DutyFoodIssue.NotOwned, _duty.FoodIssue);
+    }
+
+    [Fact]
+    public void SpecificDutyWithUnsupportedEntryModeFailsFastWithoutQueueing()
+    {
+        var plan = _configuration.DutyFlow.GetActiveRunPlan();
+        plan.EntryMode = DutyEntryMode.Trust;
+        plan.SelectionMode = DutySelectionMode.SpecificDuty;
+        plan.TargetTerritoryId = Territory;
+
+        _duty.StartCycle();
+        RunSeconds(1f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Contains("Trust", _duty.ErrorDetail);
+        Assert.Null(_control.LastQueuedDutySupportConditionId);
+    }
+
+    [Fact]
+    public void GameDefaultRosterStrategyLeavesTrustSelectionToTheGame()
+    {
+        var cycle = _provider.GetRequiredService<DutyCycleOrchestrator>();
+        var plan = new DutyCyclePlan { EntryMode = DutyEntryMode.Trust, RosterStrategy = DutyRosterStrategy.GameDefault };
+        Span<byte> dest = stackalloc byte[3];
+        DutyTrustMember[] candidates = [new(1, 70), new(2, 71), new(3, 72)];
+
+        var count = cycle.ResolveTrustRoster(plan, candidates, dest);
+
+        Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public void PausingInDutyFreezesProgressAndMovementWithoutClearingCatalogOrTimers()
+    {
+        WriteFlow("""
+            { "id": "wait_node", "kind": "Wait", "waitCondition": "ManualSignal", "waitTimeoutSec": 6,
+              "position": { "x": 0, "y": 1, "z": 0 } },
+            { "id": "after", "kind": "PullAnchor", "position": { "x": 30, "y": 1, "z": 0 } }
+            """);
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunSeconds(2f);
+        Assert.Equal(DutyFlowState.WaitingTransition, _duty.GetDebugSnapshot().FlowSnapshot.State);
+
+        _duty.PauseCycle();
+        Assert.True(_duty.IsPaused);
+        RunSeconds(10f);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+        Assert.False(_duty.LatestMacroRequest.IsActive);
+
+        // 恢复后时间戳已平移暂停时长，不会立即超时失败。
+        _duty.ResumeCycle();
+        Assert.False(_duty.IsPaused);
+        RunSeconds(1f);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+    }
+
+    [Fact]
+    public void AbortingInDutyStopsWithoutLeavingDutyAndKeepsTraceBuffer()
+    {
+        var trace = _provider.GetRequiredService<DutyFlowTraceBuffer>();
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunSeconds(1f);
+
+        _duty.AbortCycle();
+
+        Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
+        Assert.Equal(0, _control.LeaveDutyCount);
+        Assert.True(trace.Count > 0);
+    }
+
+    [Fact]
+    public void AtomicReloadKeepsPreviousValidDocumentAndExposesMetadata()
+    {
+        var catalog = new DutyFlowCatalog();
+        catalog.LoadFromDirectory(_flows);
+        Assert.True(catalog.TryGetByTerritory(Territory, out _));
+        Assert.True(catalog.TryGetMetadata(Territory, out var originalMeta));
+        Assert.Equal(64, originalMeta.Sha256Hex.Length);
+
+        var filePath = Path.Combine(_flows, "1040.flow.json");
+        File.WriteAllText(filePath, "{ invalid json");
+
+        var ok = catalog.TryReloadAtomic(out var reloadResult, keepLastValidOnError: true);
+
+        Assert.False(ok);
+        Assert.True(reloadResult.ErrorCount > 0);
+        Assert.True(catalog.TryGetByTerritory(Territory, out _));
+        Assert.True(catalog.TryGetMetadata(Territory, out var keptMeta));
+        Assert.Equal(originalMeta.Sha256Hex, keptMeta.Sha256Hex);
+    }
+
+    [Fact]
+    public void ReloadAndResumeSupportsOriginalIdNearestAndManualModes()
+    {
+        WriteFlow("""
+            { "id": "start", "kind": "PullAnchor", "position": { "x": 0, "y": 1, "z": 0 } },
+            { "id": "boss1", "kind": "BossArena", "primaryBossDataId": 272, "waitForParty": false,
+              "position": { "x": 20, "y": 1, "z": 0 } },
+            { "id": "mid", "kind": "PullAnchor", "position": { "x": 40, "y": 1, "z": 0 } },
+            { "id": "end", "kind": "PullAnchor", "position": { "x": 60, "y": 1, "z": 0 } }
+            """);
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunSeconds(1f);
+
+        _duty.PauseCycle();
+        Assert.True(_duty.ReloadAndResume(DutyFlowResumeMode.ManualNodeIndex, 2, out _));
+        Assert.Equal(2, _duty.CurrentNodeIndex);
+
+        _duty.PauseCycle();
+        Assert.True(_duty.ReloadAndResume(DutyFlowResumeMode.ByOriginalNodeId, -1, out _));
+        Assert.Equal(2, _duty.CurrentNodeIndex);
+
+        _world.SetPlayer(_world.Player with { PositionYalms = new Vector3(58f, 1f, 0f) });
+        Frame();
+        _duty.PauseCycle();
+        Assert.True(_duty.ReloadAndResume(DutyFlowResumeMode.NearestValidNode, -1, out _));
+        Assert.Equal(3, _duty.CurrentNodeIndex);
+    }
+
+    [Fact]
+    public void RecorderSamplesWaypointsValidatesAndWritesFlowJson()
+    {
+        var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
+        var outputDir = Directory.CreateTempSubdirectory("ae4-recorder-").FullName;
+        try
+        {
+            recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+            for (var x = 10f; x <= 90f; x += 10f)
+            {
+                recorder.UpdateFrame(
+                    new DutyFlowWorldState(1041u, true, true, false, false, false, false, 1UL, 50, DutyFlowRoleCategory.Melee, new Vector3(x, 1f + (x * 0.01f), 0f), null),
+                    [],
+                    isYesNoOpen: false);
+            }
+            recorder.Stop();
+
+            var save = recorder.ValidateAndSave(outputDir, DutyEntryMode.DutySupport);
+
+            Assert.True(save.Succeeded, save.ErrorMessage);
+            Assert.True(File.Exists(save.FilePath));
+        }
+        finally
+        {
+            Directory.Delete(outputDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RecorderWritesRawRecordingSamplesAndEvents()
+    {
+        var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
+        var outputDir = Directory.CreateTempSubdirectory("ae4-recording-").FullName;
+        try
+        {
+            recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+            // 200y 连续走廊：离线导入需按最大分段切成多个路点才能通过校验。
+            for (var x = 10f; x <= 200f; x += 10f)
+            {
+                recorder.UpdateFrame(
+                    new DutyFlowWorldState(1041u, true, true, false, false, false, false, 1UL, 50, DutyFlowRoleCategory.Melee, new Vector3(x, 1f, 0f), null),
+                    [],
+                    isYesNoOpen: false);
+            }
+            recorder.MarkManualNode(DutyFlowNodeKind.PullAnchor, new Vector3(205f, 1f, 0f), label: "manual");
+            recorder.RecordInteraction(123UL, 456u, DutyInteractableKind.Door, new Vector3(210f, 1f, 0f), requiresYesNo: true);
+            recorder.Stop();
+
+            var save = recorder.ValidateAndSaveRecording(outputDir, DutyEntryMode.DutySupport);
+
+            Assert.True(save.Succeeded, save.ErrorMessage);
+            Assert.True(File.Exists(save.FilePath));
+            var recording = JsonSerializer.Deserialize(
+                File.ReadAllText(save.FilePath),
+                DutyFlowJsonContext.Default.DutyFlowRecordingDocument);
+            Assert.NotNull(recording);
+            Assert.NotEmpty(recording.Samples);
+            Assert.Contains(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.ManualMark);
+            Assert.Contains(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+
+            // 端到端：录制器保存的原始文件经离线导入器生成可通过校验的流程。
+            var imported = new DutyFlowRecordingImporter().Import(File.ReadAllText(save.FilePath));
+            Assert.True(imported.Report.Validation.IsValid,
+                string.Join("; ", imported.Report.Validation.Issues.Select(i => $"{i.Code} {i.NodeId}: {i.Message}")));
+            Assert.True(imported.Report.RouteNodes >= 3);
+            Assert.Equal(1, imported.Report.Interactables);
+            Assert.Equal(1, imported.Report.ManualMarks);
+            var door = Assert.Single(imported.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Interactable);
+            Assert.Equal(456u, door.DataId);
+            Assert.True(door.RequiresYesNo);
+        }
+        finally
+        {
+            Directory.Delete(outputDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RecorderSkipsIdenticalStationarySamplesButKeepsStateChanges()
+    {
+        var clock = new ManualClock();
+        var recorder = new DutyFlowRecorder(clock);
+        recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+        for (var i = 0; i < 5; i++)
+        {
+            clock.ElapsedMs += 1500;
+            recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0f, 1f, 0f), inCombat: false), [], isYesNoOpen: false);
+        }
+        clock.ElapsedMs += 1500;
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        clock.ElapsedMs += 1500;
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(1f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        recorder.Stop();
+
+        var samples = recorder.BuildRecording(DutyEntryMode.DutySupport).Samples;
+
+        // 起点与进战状态断点保留；静止重复采样以及进战后的移动采样均不追加。
+        Assert.Equal(2, samples.Count);
+        Assert.False(samples[0].InCombat);
+        Assert.True(samples[1].InCombat);
+        Assert.Equal(0f, samples[1].Position.X);
+    }
+
+    private sealed class ManualClock : AEAssist4.Framework.Services.IClock
+    {
+        public long ElapsedMs { get; set; }
+        public long ElapsedMicroseconds => ElapsedMs * 1000;
+    }
+
+    [Fact]
+    public void RecorderDoesNotBackfillLateYesNoBeyondInteractionWindow()
+    {
+        var clock = new ManualClock();
+        var recorder = new DutyFlowRecorder(clock);
+        recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+        recorder.RecordInteraction(321UL, 654u, DutyInteractableKind.Door, new Vector3(2f, 1f, 0f), requiresYesNo: false);
+        clock.ElapsedMs += 15_000;
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(2f, 1f, 0f), inCombat: false), [], isYesNoOpen: true);
+        recorder.Stop();
+
+        var interaction = Assert.Single(
+            recorder.BuildRecording(DutyEntryMode.DutySupport).Events,
+            e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+
+        Assert.False(interaction.RequiresYesNo);
+    }
+
+    [Fact]
+    public void RecorderBackfillsShortcutLandingAndLateYesNoIntoRawEvent()
+    {
+        var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
+        var outputDir = Directory.CreateTempSubdirectory("ae4-recording-").FullName;
+        try
+        {
+            recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+            recorder.RecordInteraction(321UL, 654u, DutyInteractableKind.Shortcut, new Vector3(2f, 1f, 0f), requiresYesNo: false);
+            recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(2f, 1f, 0f), inCombat: false), [], isYesNoOpen: true);
+            recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(60f, 4f, 0f), inCombat: false), [], isYesNoOpen: false);
+            recorder.Stop();
+
+            var save = recorder.ValidateAndSaveRecording(outputDir, DutyEntryMode.DutySupport);
+
+            Assert.True(save.Succeeded, save.ErrorMessage);
+            var recording = JsonSerializer.Deserialize(
+                File.ReadAllText(save.FilePath),
+                DutyFlowJsonContext.Default.DutyFlowRecordingDocument);
+            Assert.NotNull(recording);
+            var shortcut = Assert.Single(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+            Assert.Equal(new DutyFlowVector3(60f, 4f, 0f), shortcut.Destination);
+            Assert.Equal(1042u, shortcut.DestinationTerritoryId);
+            Assert.True(shortcut.RequiresYesNo);
+        }
+        finally
+        {
+            Directory.Delete(outputDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RecorderForcesRawSamplesOnCombatChangeAndStop()
+    {
+        var recorder = _provider.GetRequiredService<DutyFlowRecorder>();
+        recorder.Start(1041u, 7u, "rec_test", "Recorded Test", 50, new Vector3(0f, 1f, 0f));
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(0.5f, 1f, 0f), inCombat: true), [], isYesNoOpen: false);
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(2f, 1f, 0f), inCombat: false), [], isYesNoOpen: false);
+        recorder.UpdateFrame(RecorderWorld(1041u, new Vector3(4f, 1f, 0f), inCombat: false), [], isYesNoOpen: false);
+        recorder.Stop();
+
+        var samples = recorder.BuildRecording(DutyEntryMode.DutySupport).Samples;
+
+        // 起点 -> 进战断点（跳过战中 0.5f）-> 脱战重锚 2f -> Stop 强制补采脱战终点 4f。
+        Assert.Equal(4, samples.Count);
+        Assert.False(samples[0].InCombat);
+        Assert.True(samples[1].InCombat);
+        Assert.False(samples[2].InCombat);
+        Assert.Equal(2f, samples[2].Position.X);
+        Assert.False(samples[3].InCombat);
+        Assert.Equal(4f, samples[3].Position.X);
+    }
+
+    [Fact]
+    public void RecorderStampsCurrentTerritoryOnEventsAfterZoneTransition()
+    {
+        var clock = new ManualClock();
+        var recorder = new DutyFlowRecorder(clock);
+        recorder.Start(1041u, 7u, "rec_zone", "Zone Transition Test", 50, new Vector3(0f, 1f, 0f));
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(10f, 2f, 0f), inCombat: false), [], isYesNoOpen: false);
+        clock.ElapsedMs += 500;
+        recorder.RecordInteraction(900UL, 777u, DutyInteractableKind.Shortcut, new Vector3(10f, 2f, 0f), requiresYesNo: false);
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(10.2f, 2f, 0f), inCombat: false), [], isYesNoOpen: false);
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(50f, 3f, 0f), inCombat: false), [], isYesNoOpen: false);
+        clock.ElapsedMs += 500;
+        recorder.UpdateFrame(RecorderWorld(1042u, new Vector3(60f, 3f, 0f), inCombat: false), [], isYesNoOpen: false);
+        recorder.Stop();
+
+        var recording = recorder.BuildRecording(DutyEntryMode.DutySupport);
+        var shortcutEvent = Assert.Single(recording.Events, e => e.Kind == DutyFlowRecordingEventKind.InteractObject);
+        Assert.Equal(1042u, shortcutEvent.TerritoryId);
+        Assert.Equal(new DutyFlowVector3(50f, 3f, 0f), shortcutEvent.Destination);
+
+        var imported = new DutyFlowRecordingImporter().Import(recording);
+        Assert.True(imported.Report.Validation.IsValid,
+            string.Join("; ", imported.Report.Validation.Issues.Select(i => $"{i.Code} {i.NodeId}: {i.Message}")));
+        var shortcutNode = Assert.Single(imported.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Shortcut);
+        Assert.Equal(new DutyFlowVector3(50f, 3f, 0f), shortcutNode.ExpectedDestination);
+        Assert.Single(imported.Document.Nodes, n => n.Kind == DutyFlowNodeKind.Transition);
+    }
+
+    private static DutyFlowWorldState RecorderWorld(uint territoryId, Vector3 position, bool inCombat) =>
+        new(territoryId, true, true, false, inCombat, false, false, 1UL, 50, DutyFlowRoleCategory.Melee, position, null);
+
+    [Fact]
+    public void DebugStateProviderProjectsDutyFlowSectionWithBoundedTrace()
+    {
+        var trace = _provider.GetRequiredService<DutyFlowTraceBuffer>();
+        for (var i = 0; i < 40; i++)
+            trace.Push(i, DutyCycleState.RunningDuty, DutyFlowState.RunningNode, i, $"n{i}", DutyFlowNodeKind.PullAnchor, DutyFlowTraceEventKind.Node, "step");
+
+        var provider = _provider.GetServices<IDebugStateProvider>()
+            .Single(p => p.Sections.Any(s => s.Name == DutyFlowDebugStateProvider.SectionName));
+        var target = new JsonObject();
+        var limits = DebugProjectionLimits.Default;
+
+        var ok = provider.Project(DutyFlowDebugStateProvider.SectionName, target, limits);
+
+        Assert.True(ok);
+        Assert.NotNull(target["cycle"]);
+        Assert.NotNull(target["engine"]);
+        Assert.NotNull(target["watchdog"]);
+        Assert.NotNull(target["movement"]);
+        var traceArr = Assert.IsType<JsonArray>(target["trace"]);
+        Assert.Equal(limits.MaxCollectionItems, traceArr.Count);
+        Assert.True(target["traceTruncated"]?.GetValue<bool>());
+    }
+
+    [Fact]
+    public void EngineNotifiesOnNodeChangedAcrossConsecutiveRunningNodes()
+    {
+        var notified = new List<(int Index, string Id, DutyFlowState State)>();
+        var port = new RecordingFlowPort((i, id, _, st) => notified.Add((i, id, st)));
+        var engine = new DutyFlowEngine(port);
+        var doc = new DutyFlowDocument
+        {
+            TerritoryId = 1040u,
+            ContentFinderConditionId = 6u,
+            DutyKey = "notify_test",
+            Nodes =
+            [
+                new DutyFlowNode { Id = "n0", Kind = DutyFlowNodeKind.PullAnchor, Position = new DutyFlowVector3(0f, 1f, 0f) },
+                new DutyFlowNode { Id = "n1", Kind = DutyFlowNodeKind.PullAnchor, Position = new DutyFlowVector3(10f, 1.5f, 0f) }
+            ]
+        };
+
+        var valid = engine.Start(doc, DutyFlowRoleCategory.Melee, new Vector3(0f, 1f, 0f), 0f);
+        Assert.True(valid.IsValid);
+        engine.Tick(new DutyFlowContext
+        {
+            NowSec = 0.1f,
+            TerritoryId = 1040u,
+            InDuty = true,
+            IsDutyStarted = true,
+            PlayerPosition = new Vector3(0f, 1f, 0f)
+        });
+
+        Assert.Contains(notified, n => n.Index == 0 && n.Id == "n0" && n.State == DutyFlowState.RunningNode);
+        Assert.Contains(notified, n => n.Index == 1 && n.Id == "n1" && n.State == DutyFlowState.RunningNode);
+    }
+
+    private sealed class RecordingFlowPort(Action<int, string, DutyFlowNodeKind, DutyFlowState> onNodeChanged) : IDutyFlowPort
+    {
+        public DutyFlowCapabilities Capabilities => DutyFlowCapabilities.None;
+        public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind) => DutyFlowPortResult.Failed();
+        public DutyFlowPortResult TryConfirmSelectYesNo(bool accept) => DutyFlowPortResult.Failed();
+        public DutyFlowPortResult TryUseReturn() => DutyFlowPortResult.Failed();
+        public DutyFlowPortResult TryConfirmRevive() => DutyFlowPortResult.Failed();
+        public void SetCombatActive(bool active, bool suspendAutoTarget) { }
+        public DutyFlowPortResult TryLeaveDuty(bool forced) => DutyFlowPortResult.Failed();
+        public void OnNodeChanged(int nodeIndex, string nodeId, DutyFlowNodeKind kind, DutyFlowState state) => onNodeChanged(nodeIndex, nodeId, kind, state);
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _host.Dispose();
+        Directory.Delete(_flows, recursive: true);
+    }
+
+    private static PartyMemberSnapshot Member(byte slot, ulong id, Vector3 position) =>
+        new(slot, id, null, 90, 100, 100, 10_000, 10_000, false) { PositionYalms = position };
+
+    [Fact]
+    public void StartingAlreadyInDutyOnLowerFloorAttachesToMatchingFloorNode()
+    {
+        WriteFlow("""
+            { "id": "floor1_start", "kind": "PullAnchor", "position": { "x": 0, "y": 300, "z": 0 } },
+            { "id": "warp_down", "kind": "Transition", "position": { "x": 30, "y": 300, "z": 0 },
+              "expectedDestination": { "x": 0, "y": -120, "z": 0 } },
+            { "id": "floor2_anchor", "kind": "PullAnchor", "position": { "x": 0, "y": -120, "z": 0 } },
+            { "id": "floor2_boss", "kind": "BossArena", "position": { "x": 20, "y": -120, "z": 0 }, "primaryBossDataId": 272 }
+            """);
+        _world.SetPlayer(_world.Player with { PositionYalms = new Vector3(2f, -120f, 0f) });
+        Inside(started: true);
+        _duty.StartCycle();
+        Frame();
+
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+        Assert.Equal(2, _duty.CurrentNodeIndex);
+    }
+
+    [Fact]
+    public void RepeatedNavexFailureLogsTraceErrorAndProjectsDebugTelemetry()
+    {
+        _navigation.IsAvailable = true;
+        _navigation.IsGroundReady = true;
+        _navigation.CustomPathPlanner = (_, _) => null;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunSeconds(2.5f);
+
+        var trace = _provider.GetRequiredService<DutyFlowTraceBuffer>();
+        var entries = new DutyFlowTraceEntry[DutyFlowTraceBuffer.Capacity];
+        var count = trace.CopyRecent(entries, entries.Length);
+        var hasNavError = false;
+        for (var i = 0; i < count; i++)
+        {
+            if (entries[i].EventKind == DutyFlowTraceEventKind.Error
+                && entries[i].Detail.Contains("Navex path failed", StringComparison.Ordinal))
+            {
+                hasNavError = true;
+                break;
+            }
+        }
+
+        Assert.True(hasNavError);
+
+        var debugProvider = _provider.GetServices<IDebugStateProvider>()
+            .Single(p => p.Sections.Any(s => s.Name == DutyFlowDebugStateProvider.SectionName));
+        var node = new JsonObject();
+        Assert.True(debugProvider.Project(DutyFlowDebugStateProvider.SectionName, node, DebugProjectionLimits.Default));
+        var movement = node["movement"]!.AsObject();
+        Assert.True(movement["navexAvailable"]!.GetValue<bool>());
+        Assert.True(movement["isGroundReady"]!.GetValue<bool>());
+        Assert.True(movement["consecutiveFailures"]!.GetValue<int>() >= 2);
+        Assert.Equal(-1, movement["lastPathStatus"]!.GetValue<int>());
+    }
+
+    private void WriteFlow(string nodes) =>
+        File.WriteAllText(Path.Combine(_flows, "1040.flow.json"), $$"""
+            { "schemaVersion": 1, "territoryId": 1040, "contentFinderConditionId": 6, "dutyKey": "test",
+              "minLevel": 28, "partySize": 4, "nodes": [ {{nodes}} ] }
+            """);
+
+    private void Outside()
+    {
+        _world.SetHeader(OutsideTerritory, 1);
+        _world.SetEntities([]);
+        _world.SetEncounter(default(EncounterSnapshot) with { InCombat = false, IsPvp = false, DutyState = DutyState.None });
+    }
+
+    private void Inside(bool started, bool inCombat = false)
+    {
+        _world.SetHeader(Territory, 1);
+        Encounter(DutyState.InProgress, started, inCombat);
+    }
+
+    private void Encounter(DutyState state, bool started, bool inCombat = false) =>
+        _world.SetEncounter(default(EncounterSnapshot) with
+        {
+            InCombat = inCombat, IsPvp = false, DutyState = state, IsDutyStarted = started
+        });
+
+    private void SetBoss(bool dead, bool inCombat, CombatEntityCategory category = CombatEntityCategory.Hostile) =>
+        _world.SetEntities([
+            new SimEntity(EnemyTargetRankerTests.Enemy(BossObject, 5, hp: dead ? 0u : 100u) with
+            {
+                DataId = BossId,
+                Category = category,
+                IsHostile = category == CombatEntityCategory.Hostile,
+                ObjectKind = EntityObjectKind.BattleNpc,
+                PositionYalms = new Vector3(26f, 1f, 0f),
+                IsDead = dead,
+                InCombat = inCombat
+            }, "Boss")
+        ]);
+
+    private void SetDead(bool dead) =>
+        _world.SetPlayer(_world.Player with { IsDead = dead, CurrentHp = dead ? 0u : 100u });
+
+    private void Frame()
+    {
+        _world.Advance(50);
+        _routine.ProcessFrame(
+            _provider.GetRequiredService<CombatRoutineHotkeys>(),
+            _provider.GetRequiredService<TimelineInterpreter>(),
+            _provider.GetRequiredService<IBindingDispatcher>());
+        ((IFrameworkUpdate)_duty).OnFrameworkUpdate();
+        ((IFrameworkUpdate)_movement).OnFrameworkUpdate();
+    }
+
+    private void RunSeconds(float seconds)
+    {
+        for (var i = 0; i < seconds * 20f; i++)
+            Frame();
+    }
+
+    private void RunUntil(DutyCycleState state) => RunUntil(() => _duty.CycleState == state, state.ToString());
+
+    private void RunUntilNode(int index) => RunUntil(() => _duty.CurrentNodeIndex == index, $"node {index}");
+
+    private void RunUntilLeft() => RunUntil(() => _control.LeaveDutyCount > 0, "leave duty");
+
+    private void RunUntil(Func<bool> reached, string what)
+    {
+        for (var i = 0; i < 1200 && !reached(); i++)
+            Frame();
+        Assert.True(reached(), $"{what} not reached; state={_duty.CycleState} node={_duty.CurrentNodeIndex} error={_duty.ErrorDetail}");
+    }
+}

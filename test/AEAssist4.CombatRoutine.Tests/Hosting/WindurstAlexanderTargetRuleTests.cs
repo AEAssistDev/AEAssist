@@ -3,6 +3,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
@@ -22,7 +23,7 @@ public sealed class WindurstAlexanderTargetRuleTests
         var world = World(recording);
         var entities = world.Entities.ToArray().ToDictionary(entity => entity.Snapshot.ObjectId);
         var statuses = new Dictionary<(ulong, uint), StatusSnapshot>();
-        var ranker = new EnemyTargetRanker([new WindurstAlexanderTargetRule()]);
+        var ranker = new EnemyTargetRanker([BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander()]);
         var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.HighestCurrentHp };
         var checkedFrames = 0;
         foreach (var group in recording.Events.GroupBy(entry => entry.ElapsedMs))
@@ -80,14 +81,14 @@ public sealed class WindurstAlexanderTargetRuleTests
         ApplyRecordedShields(world, recording);
         var settings = new TargetSelectorSettings { Priority = priority };
         Assert.Null(Pick(world, new EnemyTargetRanker([]), settings));
-        Assert.Equal(1_073_751_821UL, Pick(world, new EnemyTargetRanker([new WindurstAlexanderTargetRule()]), settings)?.ObjectId);
+        Assert.Equal(1_073_751_821UL, Pick(world, new EnemyTargetRanker([BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander()]), settings)?.ObjectId);
     }
 
     [Fact]
     public void AnyShieldedCornerIsExcludedAndAllShieldedMeansNoCandidate()
     {
         var recording = LoadRecording();
-        var ranker = new EnemyTargetRanker([new WindurstAlexanderTargetRule()]);
+        var ranker = new EnemyTargetRanker([BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander()]);
         for (var mask = 1; mask < 16; mask++)
         {
             var world = World(recording);
@@ -115,7 +116,7 @@ public sealed class WindurstAlexanderTargetRuleTests
     [InlineData(1368u, 1118u, 19805u, 5377u, 0)]
     public void OnlyTheObservedDutyNpcAndDefenseStatusAreSpecial(uint territory, uint content, uint dataId, uint statusId, int? expected)
     {
-        var rule = new WindurstAlexanderTargetRule();
+        var rule = BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander();
         var entity = EnemyTargetRankerTests.Enemy(10, 5) with { DataId = dataId, ShieldPercent = 100 };
         var frame = default(CombatFrame) with
         {
@@ -135,8 +136,9 @@ public sealed class WindurstAlexanderTargetRuleTests
         var world = World(recording);
         ApplyRecordedShields(world, recording);
         world.SetCurrentTarget(recording.Actors[2].ObjectId);
+        using var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        services.AddSingleton<IDalamudHost>(host);
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(new Configuration
@@ -158,7 +160,7 @@ public sealed class WindurstAlexanderTargetRuleTests
         var world = World(recording);
         var entities = world.Entities.ToArray();
         world.SetEntities(entities.Select(entity => entity with { Snapshot = entity.Snapshot with { IsTargetable = false } }).ToArray());
-        var ranker = new EnemyTargetRanker([new WindurstAlexanderTargetRule()]);
+        var ranker = new EnemyTargetRanker([BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander()]);
         var settings = new TargetSelectorSettings();
         Assert.Null(Pick(world, ranker, settings));
 
@@ -177,6 +179,102 @@ public sealed class WindurstAlexanderTargetRuleTests
             Assert.Equal(0, allocated);
         }));
     }
+
+    [Fact]
+    public void LastSwitchTriggeredByDutyRuleReportsFalseForRegularAndNeutralDutySwitches()
+    {
+        // 普通地图无副本专属规则。
+        var normalWorld = new SimulatedCombatWorld();
+        normalWorld.SetHeader(100, 1);
+        normalWorld.SetPlayer(SimulatedPlayer.Default);
+        normalWorld.SetCurrentTarget(null);
+        normalWorld.SetEncounter(default(EncounterSnapshot) with { InCombat = true, IsPvp = false });
+        normalWorld.SetEntities([
+            new SimEntity(EnemyTargetRankerTests.Enemy(10, 5, 100, 100) with { DataId = 1 }, "trash-a"),
+            new SimEntity(EnemyTargetRankerTests.Enemy(11, 8, 100, 100) with { DataId = 2 }, "trash-b"),
+        ]);
+        normalWorld.SetEnemyList([10, 11]);
+        var settings = new Configuration { TargetSelector = new TargetSelectorSettings { Enabled = true } };
+        var normalSelector = new TargetSelectorService(settings, AcceptingTargets, [BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander()]);
+        var switchedNormal = false;
+        Assert.True(new CombatFramePublisher(normalWorld, new TargetMemory()).TryPublish(frame =>
+            switchedNormal = normalSelector.TrySelectTarget(frame, out _)));
+        Assert.True(switchedNormal);
+        Assert.False(normalSelector.LastSwitchTriggeredByDutyRule);
+        Assert.Null(normalSelector.LastSwitchDutyRuleNameKey);
+
+        // 命中副本规则地图但全为无关小怪（规则全返回 0，无独占/机制/排除）。
+        var neutralWorld = new SimulatedCombatWorld();
+        neutralWorld.SetHeader(1368u, 1);
+        neutralWorld.SetPlayer(SimulatedPlayer.Default);
+        neutralWorld.SetCurrentTarget(null);
+        neutralWorld.SetEncounter(default(EncounterSnapshot) with { InCombat = true, IsPvp = false, ContentId = 1117u });
+        neutralWorld.SetEntities([
+            new SimEntity(EnemyTargetRankerTests.Enemy(20, 5, 100, 100) with { DataId = 9999 }, "neutral-a"),
+            new SimEntity(EnemyTargetRankerTests.Enemy(21, 8, 100, 100) with { DataId = 9998 }, "neutral-b"),
+        ]);
+        neutralWorld.SetEnemyList([20, 21]);
+        var neutralSelector = new TargetSelectorService(settings, AcceptingTargets, [BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander()]);
+        var switchedNeutral = false;
+        Assert.True(new CombatFramePublisher(neutralWorld, new TargetMemory()).TryPublish(frame =>
+            switchedNeutral = neutralSelector.TrySelectTarget(frame, out _)));
+        Assert.True(switchedNeutral);
+        Assert.False(neutralSelector.LastSwitchTriggeredByDutyRule);
+        Assert.Null(neutralSelector.LastSwitchDutyRuleNameKey);
+    }
+
+    [Fact]
+    public void LastSwitchTriggeredByDutyRuleReportsTrueForPriorityAndExclusionRules()
+    {
+        // 温达斯第三巡行：排除受绝对防御保护目标并优先戈耳狄系统。
+        var recording = LoadRecording();
+        var world = World(recording);
+        world.SetCurrentTarget(recording.Actors[2].ObjectId);
+        ApplyRecordedShields(world, recording);
+        var settings = new Configuration { TargetSelector = new TargetSelectorSettings { Enabled = true } };
+        var alexRule = BuiltInDutyTargetRuleCatalog.CreateWindurstAlexander();
+        var selector = new TargetSelectorService(settings, AcceptingTargets, [alexRule]);
+        var switched = false;
+        ulong picked = 0;
+        Assert.True(new CombatFramePublisher(world, new TargetMemory()).TryPublish(frame =>
+            switched = selector.TrySelectTarget(frame, out picked)));
+        Assert.True(switched);
+        Assert.Equal(1_073_751_821UL, picked);
+        Assert.True(selector.LastSwitchTriggeredByDutyRule);
+        Assert.Equal(alexRule.Info!.Value.NameKey, selector.LastSwitchDutyRuleNameKey);
+
+        // 朝圣交错路：规则对两只首领仅返回 null / 0（无正负权重），应因排除了错误首领而标记触发。
+        var traverseWorld = new SimulatedCombatWorld();
+        traverseWorld.SetHeader(1290, 1);
+        traverseWorld.SetPlayer(SimulatedPlayer.Default);
+        traverseWorld.SetCurrentTarget(null);
+        traverseWorld.SetEncounter(default(EncounterSnapshot) with { InCombat = true, IsPvp = false, ContentId = 1041 });
+        traverseWorld.SetEntities([
+            new SimEntity(EnemyTargetRankerTests.Enemy(100, 5, 1000, 1000) with { DataId = 18666 }, "grief"),
+            new SimEntity(EnemyTargetRankerTests.Enemy(101, 5, 1000, 1000) with { DataId = 18667 }, "eater"),
+        ]);
+        traverseWorld.SetEnemyList([100, 101]);
+        traverseWorld.SetStatuses([new StatusSnapshot(traverseWorld.Player.ObjectId, 4560, null, 30_000, null)]);
+        var traverseRule = BuiltInDutyTargetRuleCatalog.CreatePilgrimsTraverse();
+        var traverseSelector = new TargetSelectorService(settings, AcceptingTargets, [traverseRule]);
+        var traverseSwitched = false;
+        ulong traversePicked = 0;
+        Assert.True(new CombatFramePublisher(traverseWorld, new TargetMemory()).TryPublish(frame =>
+            traverseSwitched = traverseSelector.TrySelectTarget(frame, out traversePicked)));
+        Assert.True(traverseSwitched);
+        Assert.Equal(100UL, traversePicked);
+        Assert.True(traverseSelector.LastSwitchTriggeredByDutyRule);
+        Assert.Equal(traverseRule.Info!.Value.NameKey, traverseSelector.LastSwitchDutyRuleNameKey);
+    }
+
+    private static readonly IMemApiTarget AcceptingTargets = DispatchProxyStub.Create<IMemApiTarget>((method, _) => method.Name switch
+    {
+        nameof(IMemApiTarget.TrySetHostileTarget) => true,
+        nameof(IMemApiTarget.TrySetMechanicTarget) => true,
+        nameof(IMemApiTarget.TryClearTarget) => true,
+        nameof(IMemApiTarget.CanAttackUnflaggedBattleNpc) => false,
+        _ => DispatchProxyStub.Default(method.ReturnType),
+    });
 
     private static EntitySnapshot? Pick(SimulatedCombatWorld world, EnemyTargetRanker ranker, TargetSelectorSettings settings)
     {

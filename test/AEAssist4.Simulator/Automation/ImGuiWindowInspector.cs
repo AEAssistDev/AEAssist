@@ -70,6 +70,10 @@ internal static unsafe class ImGuiWindowInspector
             var isChild = (win.Flags & ImGuiWindowFlags.ChildWindow) != 0;
             var isPopup = (win.Flags & ImGuiWindowFlags.Popup) != 0;
             var visible = win.Active && !win.Hidden && !win.Collapsed;
+            var parent = win.ParentWindow;
+            var innerMax = win.InnerClipRect.Max;
+            if (isChild && parent.Handle != null && parent.ScrollMax.Y > 0f)
+                innerMax = ReachableMax(innerMax, win.InnerRect.Max.Y, parent.Scroll.Y, parent.ScrollMax.Y);
 
             list.Add(new ImGuiWindowSnapshot(
                 name,
@@ -78,7 +82,7 @@ internal static unsafe class ImGuiWindowInspector
                 win.Pos,
                 win.Size,
                 win.InnerClipRect.Min,
-                win.InnerClipRect.Max,
+                innerMax,
                 win.ContentSize,
                 win.Scroll,
                 win.ScrollMax,
@@ -91,6 +95,10 @@ internal static unsafe class ImGuiWindowInspector
 
         return list;
     }
+
+    // 父窗还能向下滚动时，卡片底部可随之露出，但不能越过卡片自身底边。
+    internal static Vector2 ReachableMax(Vector2 clipMax, float innerBottom, float scroll, float scrollMax)
+        => new(clipMax.X, MathF.Min(innerBottom, clipMax.Y + MathF.Max(0f, scrollMax - scroll)));
 
     /// <summary>按全名、标题、###ID 或子串查找最匹配的窗口（优先返回非子窗口与最近激活窗口）。</summary>
     public static ImGuiWindowSnapshot? FindWindow(IReadOnlyList<ImGuiWindowSnapshot> windows, string selector)
@@ -176,16 +184,6 @@ internal static unsafe class ImGuiWindowInspector
         ImGuiP.SetWindowPos(win, pos, ImGuiCond.Always);
         if (size is { } sz)
             ImGuiP.SetWindowSize(win, sz, ImGuiCond.Always);
-        return true;
-    }
-
-    /// <summary>设置指定窗口/子窗口的纵向滚动偏移（用于自动滚入视口）。</summary>
-    public static bool SetScrollY(string windowName, float scrollY)
-    {
-        var win = FindWindowByExactName(windowName);
-        if (win.Handle == null)
-            return false;
-        ImGuiP.SetScrollY(win, MathF.Max(0f, scrollY));
         return true;
     }
 

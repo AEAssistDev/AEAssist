@@ -88,12 +88,11 @@ internal sealed class WhiteMagePolicy
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
-        var esuna = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Esuna, true);
         var spendLily = FrameQuery.CannotHardcast(frame)
             ? SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.MovingLily, true)
             : SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.BuildBloodLily, true);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DungeonSaveBurst, true);
-        var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
+        var potion = frame.AutoPotionEnabled;
         var lilies = frame.JobGauge?.WhiteMage;
         var tracker = _tracker.CaptureSnapshot();
         // 输出开关关闭时仅提前一轮防溢出，不为填补空转额外消耗蓝花。
@@ -110,7 +109,6 @@ internal sealed class WhiteMagePolicy
             tracker,
             heal,
             delayCaress,
-            esuna,
             allowLilyForDamage,
             dungeonSaveBurst,
             potion,
@@ -132,8 +130,8 @@ internal sealed class WhiteMagePolicy
         var tracker = _tracker.CaptureSnapshot();
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
-        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DungeonSaveBurst, true);
-        var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
+        var dungeonSaveBurst = !frame.DungeonSaveBurstDisabled;
+        var potion = frame.AutoPotionEnabled;
 
         var ctx = new WhiteMageContext(
             Healing,
@@ -145,7 +143,6 @@ internal sealed class WhiteMagePolicy
             tracker,
             heal,
             delayCaress,
-            esuna: false,
             allowLilyForDamage: false,
             dungeonSaveBurst,
             potion);
@@ -154,7 +151,7 @@ internal sealed class WhiteMagePolicy
     }
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
-        FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);
+        StatusQuery.HasActiveStatus(frame, target, id, afterMs);
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry) =>
         ActionReadyQuery.IsReady(frame, entry);

@@ -26,6 +26,7 @@ public sealed class EnemyAoeRecorder : IDisposable
     private readonly Func<IReadOnlySet<uint>?> _onlineActions;
     private readonly Func<IReadOnlySet<uint>?>? _tankBusterActions;
     private readonly AtomicJsonStore<ImmutableSortedSet<uint>> _store;
+    private readonly CancellationTokenSource _shutdown = new();
     private readonly Dictionary<(ulong Caster, uint Action), long> _casts = [];
     private ImmutableSortedSet<uint>? _recorded;
     private (ulong Session, uint Territory, ulong Player)? _scope;
@@ -36,9 +37,9 @@ public sealed class EnemyAoeRecorder : IDisposable
 
     [ActivatorUtilitiesConstructor]
     public EnemyAoeRecorder(IMemApiEnemyActionEffects effects, Configuration configuration, OnlineDataCenter data,
-        IDalamudPluginInterface pluginInterface)
+        IDalamudPluginInterface pluginInterface, RuntimePathLayout? pathLayout = null)
         : this(effects, configuration, () => data.AoeActions,
-            Path.Combine(pluginInterface.GetPluginConfigDirectory(), "OnlineData", "RecordedAoeActions.json"),
+            Path.Combine(OnlineDataCenter.ResolveOnlineDataDirectory(pluginInterface, configuration, pathLayout), "RecordedAoeActions.json"),
             () => data.TankDeathSentence) { }
 
     internal EnemyAoeRecorder(IMemApiEnemyActionEffects effects, Configuration configuration,
@@ -61,11 +62,22 @@ public sealed class EnemyAoeRecorder : IDisposable
     // 免得以后有人把这道门往前挪时留下一条裸 long 的读写。
     private async Task RestoreAsync()
     {
-        var cached = await _store.LoadAsync();
-        // 严格 Release-Acquire 序：先写 _revision 再写 _recorded，确保框架线程看到非空 _recorded 时，
-        // 紧随其后的 Interlocked.Increment(ref _revision) 一定基于恢复后的修订号。
-        Volatile.Write(ref _revision, cached.Revision);
-        Volatile.Write(ref _recorded, cached.Payload ?? ImmutableSortedSet<uint>.Empty);
+        try
+        {
+            var cached = await _store.LoadAsync(_shutdown.Token);
+            // 严格 Release-Acquire 序：先写 _revision 再写 _recorded，确保框架线程看到非空 _recorded 时，
+            // 紧随其后的 Interlocked.Increment(ref _revision) 一定基于恢复后的修订号。
+            Volatile.Write(ref _revision, cached.Revision);
+            Volatile.Write(ref _recorded, cached.Payload ?? ImmutableSortedSet<uint>.Empty);
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.Warning($"Enemy AoE recorder restore failed; continuing with empty recorded set: {ex.Message}");
+            Volatile.Write(ref _recorded, ImmutableSortedSet<uint>.Empty);
+        }
     }
 
     internal void UpdateSetting()
@@ -180,27 +192,93 @@ public sealed class EnemyAoeRecorder : IDisposable
         _disposed = true;
         if (_attempted)
             _effects.Stop();
+        try { _shutdown.Cancel(); }
+        catch (ObjectDisposedException) { }
+
+        var restoreDone = true;
         if (_restore is { } restore)
         {
             try
             {
-                if (!restore.Wait(TimeSpan.FromSeconds(2)))
-                    CoreLogger.Warning("Enemy AoE recorder restore did not finish within 2 s; abandoning it");
+                if (!restore.Wait(TimeSpan.FromMilliseconds(500)))
+                {
+                    restoreDone = false;
+                    CoreLogger.Warning("Enemy AoE recorder restore did not finish within 500 ms; deferring cleanup");
+                    _ = restore.ContinueWith(
+                        completed =>
+                        {
+                            if (completed.IsFaulted)
+                                CoreLogger.Warning($"Enemy AoE recorder restore failed during deferred disposal: {completed.Exception?.GetBaseException().Message}");
+                            DisposeStoreAndShutdown();
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                }
             }
             catch (Exception exception)
             {
                 CoreLogger.Warning($"Enemy AoE recorder restore failed during dispose: {exception.Message}");
             }
         }
+
+        if (restoreDone)
+            DisposeStoreAndShutdown();
+    }
+
+    internal async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        if (_attempted)
+            _effects.Stop();
+        try { _shutdown.Cancel(); }
+        catch (ObjectDisposedException) { }
+
+        if (_restore is { } restore)
+        {
+            try
+            {
+                await restore.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                CoreLogger.Warning($"Enemy AoE recorder restore failed during dispose: {exception.Message}");
+            }
+        }
+
         try
         {
-            var disposeTask = _store.DisposeAsync().AsTask();
-            if (!disposeTask.Wait(TimeSpan.FromSeconds(2)))
-                CoreLogger.Warning("Enemy AoE recorder store dispose did not finish within 2 s; abandoning it");
+            await _store.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             CoreLogger.Warning($"Enemy AoE recorder store dispose failed: {exception.Message}");
+        }
+        finally
+        {
+            try { _shutdown.Dispose(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void DisposeStoreAndShutdown()
+    {
+        try
+        {
+            var disposeTask = _store.DisposeAsync().AsTask();
+            if (!disposeTask.Wait(TimeSpan.FromMilliseconds(3_000)))
+                CoreLogger.Warning("Enemy AoE recorder store dispose did not finish within 3000 ms; abandoning it");
+        }
+        catch (Exception exception)
+        {
+            CoreLogger.Warning($"Enemy AoE recorder store dispose failed: {exception.Message}");
+        }
+        finally
+        {
+            try { _shutdown.Dispose(); }
+            catch (ObjectDisposedException) { }
         }
     }
 }

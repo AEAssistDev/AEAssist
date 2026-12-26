@@ -30,8 +30,8 @@ public static class SimulatorEnvironment
             "读世界：一个环境要能把当前战斗状态按帧回填成纯值"),
         new(
             typeof(IMemApiAction),
-            world => world,
-            "动作机制：读写同一个子系统（它同时是帧的动作状态分区与执行侧的提交入口）"),
+            world => new MockMemApiAction(world),
+            "动作机制：由 MockMemApiAction 透传模拟战斗世界，并支持副本特殊动作与延迟生效测试"),
         new(
             typeof(IClock),
             world => world.Clock,
@@ -116,9 +116,49 @@ public static class SimulatorEnvironment
         new(typeof(IMemApiCountdown), AdapterVerdict.RealImplementationStillLive,
             "纯内存（AgentMap / Director）",
             "今天没有任何替身"),
-        new(typeof(IMemApiFieldMarkers), AdapterVerdict.RealImplementationStillLive,
-            "纯内存（MarkingController），脱离游戏进程时 TryGetController 安全返回 false",
-            "今天没有任何替身")
+        new(typeof(IMemApiFieldMarkers), AdapterVerdict.SubstitutedForSimulator,
+            "纯内存（MarkingController），离线仿真需要可注入的可选场地标点状态",
+            "MockMemApiFieldMarkers：8 槽位内存标点表，默认全未激活（无标点零影响）",
+            Substitute: _ => new MockMemApiFieldMarkers()),
+        new(typeof(IMemApiMovement), AdapterVerdict.SubstitutedForSimulator,
+            "依赖 RMIWalk 原生 Hook、Control/CameraManager/InputManager 内存",
+            "MockMemApiMovement：按 dt * speed 积分回写 SimulatedPlayer.PositionYalms 与 IsMoving，支持模拟用户按键抢占与 SetFacing",
+            Substitute: world => new MockMemApiMovement(world)),
+        new(typeof(IMemApiWorldInteraction), AdapterVerdict.SubstitutedForSimulator,
+            "依赖 TargetSystem.InteractWithObject 原生指针与 GameObject.RenderFlags/EventId 内存",
+            "MockMemApiWorldInteraction：从 SimulatedCombatWorld 枚举非战斗交互体并模拟距离校验与宝箱开启",
+            Substitute: world => new MockMemApiWorldInteraction(world)),
+        new(typeof(IMemApiDutyControl), AdapterVerdict.SubstitutedForSimulator,
+            "依赖 AgentDawn/AgentDawnStory/ContentsFinder/RaptureAtkUnitManager/RepairManager/RecommendEquipModule 原生内存",
+            "MockMemApiDutyControl：离线模拟排本、确认、退本、复活、过场跳过、战利品 Roll 与装备耐久/修理",
+            Substitute: world => new MockMemApiDutyControl(world)),
+        new(typeof(IMemApiNpcRepair), AdapterVerdict.SubstitutedForSimulator,
+            "依赖 ENpcBase 表与 EventHandlerSelector/AgentRepair/RaptureAtkUnitManager 原生内存",
+            "MockMemApiNpcRepair：由测试声明修理 NPC，依次模拟修理窗口、费用确认与关闭",
+            Substitute: world => new MockMemApiNpcRepair(world)),
+        new(typeof(IMemApiEventDialog), AdapterVerdict.SubstitutedForSimulator,
+            "依赖 RaptureAtkUnitManager 与 AgentModule 原生内存",
+            "MockMemApiEventDialog：由测试弹出确认框，区分交互前后",
+            Substitute: _ => new MockMemApiEventDialog()),
+        new(typeof(IMemApiReturn), AdapterVerdict.SubstitutedForSimulator,
+            "依赖 ActionManager 与 AgentReturn 原生内存",
+            "MockMemApiReturn：依次模拟返回确认框与确认结果",
+            Substitute: _ => new MockMemApiReturn()),
+        new(typeof(IMemApiManualActions), AdapterVerdict.SubstitutedForSimulator,
+            "Hooks native RaptureHotbarModule.ExecuteSlot and ActionManager.UseAction",
+            "MockMemApiManualActions: no-op substitute with synthetic press injection",
+            Substitute: _ => new MockMemApiManualActions()),
+        new(typeof(IMemApiStatus), AdapterVerdict.RealImplementationStillLive,
+            "取消自身状态走原生 StatusManager.ExecuteStatusOff；模拟角色 Address 为 0，适配器直接返回 false",
+            "不适用"),
+        new(typeof(IMemApiNavigation), AdapterVerdict.SubstitutedForSimulator,
+            "依赖 Navex 插件 IPC 通道（Navex.*）",
+            "MockMemApiNavigation：支持可配置可行走边界、圆形障碍物、自定义路径与 SessionEpoch 递增",
+            Substitute: world => new MockMemApiNavigation(world)),
+        new(typeof(IMemApiCollision), AdapterVerdict.SubstitutedForSimulator,
+            "依赖原生 BGCollisionModule 场景指针与 RaycastMaterialFilter",
+            "MockMemApiCollision：默认不可用（零行为变更），启用后支持合成地面、挖洞、竖直空气墙与自定义地面求值器",
+            Substitute: _ => new MockMemApiCollision())
     ];
 
     // ── 窄口子的模拟侧绑定 ────────────────────────────────────────
@@ -134,16 +174,42 @@ public static class SimulatorEnvironment
     /// <summary>把三张表里该注册的项注册进容器。这是模拟器唯一的替换入口。</summary>
     public static void Apply(IServiceCollection services, SimulatedCombatWorld world, bool enableFileLogging = false)
     {
+        MockMemApiAction? mockAction = null;
+        MockMemApiMovement? mockMovement = null;
+
         foreach (var member in Face)
         {
             if (member.Provider is { } provider)
-                Register(services, member.Service, provider(world));
+            {
+                var instance = provider(world);
+                if (instance is MockMemApiAction actionMock)
+                    mockAction = actionMock;
+                Register(services, member.Service, instance);
+            }
         }
 
         foreach (var entry in Ledger)
         {
             if (entry.Substitute is { } substitute)
-                Register(services, entry.Service, substitute(world));
+            {
+                var instance = substitute(world);
+                if (instance is MockMemApiMovement movementMock)
+                    mockMovement = movementMock;
+                Register(services, entry.Service, instance);
+            }
+        }
+
+        if (mockMovement is not null)
+        {
+            var mockCondition = services
+                .Select(descriptor => descriptor.ImplementationInstance)
+                .OfType<MockDalamudHost>()
+                .FirstOrDefault()?.MockCondition;
+            if (mockCondition is not null)
+                mockMovement.AttachCondition(mockCondition);
+
+            if (mockAction is not null)
+                mockMovement.RegisterAdvanceCallback(_ => mockAction.FlushDueEffects());
         }
 
         foreach (var port in Ports)

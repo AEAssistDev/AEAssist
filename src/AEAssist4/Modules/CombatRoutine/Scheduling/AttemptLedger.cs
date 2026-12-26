@@ -1,4 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Log;
+using IActionEffectTargetSource = AEAssist4.Framework.MemApi.IActionEffectTargetSource;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
@@ -17,6 +19,8 @@ internal readonly record struct AttemptSequenceBoundaries(
     ulong OtherOrdinalMax,
     ulong FallbackBoundary)
 {
+    internal bool IsHostileTarget { get; init; }
+
     public static AttemptSequenceBoundaries FromFallback(long boundary)
         => new(false, 0, 0, 0, 0, 0, boundary > 0 ? (ulong)boundary : 0UL);
 
@@ -133,14 +137,15 @@ internal sealed class AttemptLedger
         return false;
     }
 
-    // 消费事件批：仅 epoch、分来源提交边界、actor、实际身份兼容且双方 target 相同的 Submitted attempt 被推进/确认/拒绝；
+    // 消费事件批：先校验 epoch、分来源提交边界、actor 与动作身份，再按目标证据推进 Submitted attempt；
     // 一个事件最多完成一个 attempt，重复 batch event 不产生第二次状态变化；未匹配事件记录 External。
     public void Correlate(
         CombatEventBatch batch,
         long epoch,
         AttemptTransitioned onTransitioned,
         bool serverActionEffectAvailable = true,
-        Action<ActionAttempt, long>? onLocallyDispatched = null)
+        Action<ActionAttempt, long>? onLocallyDispatched = null,
+        IActionEffectTargetSource? actionEffectTargetSource = null)
     {
         foreach (var item in batch.Events.Span)
         {
@@ -150,9 +155,25 @@ internal sealed class AttemptLedger
             if (!TryConsumeEvent(item.SourceOrdinal, item.SourceSequence))
                 continue;
 
-            var index = FindMatchingAttempt(item, batch.Events.Span, epoch);
+            scoped ReadOnlySpan<ulong> hitTargets = default;
+            ulong animationTargetId = 0;
+            if (item.Kind == CombatEventKind.ActionEffect && item.ErrorCode == ContractErrorCode.None && actionEffectTargetSource is not null)
+                hitTargets = actionEffectTargetSource.GetActionEffectTargets(in item, out animationTargetId);
+            if (hitTargets.Length < 2 || hitTargets[0] != item.TargetObjectId)
+                hitTargets = default;
+            if (animationTargetId != 0 && !hitTargets.Contains(animationTargetId))
+                animationTargetId = 0;
+
+            var index = FindMatchingAttempt(item, batch.Events.Span, epoch, hitTargets, animationTargetId);
             if (index < 0)
             {
+#if DEBUG
+                if (item.Kind == CombatEventKind.ActionEffect && CombatLog.IsActive && CoreLogger.IsDebugEnabled
+                    && (!hitTargets.IsEmpty || item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969))
+                {
+                    CoreLogger.Debug($"AOEPROBE unmatched action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} first={item.TargetObjectId} animationTargetId={animationTargetId}");
+                }
+#endif
                 // 自动攻击（7/8）由游戏原生周期触发，不记为未关联外部动作噪声。
                 if (item.Kind == CombatEventKind.ActionEffect && item.ActionId is 7 or 8)
                     continue;
@@ -317,7 +338,7 @@ internal sealed class AttemptLedger
             var attempt = _attempts[index];
             if (attempt.Id.Epoch == epoch && attempt.Lane != ActionLane.Gcd && attempt.State == ActionAttemptState.Confirmed && attempt.GcdCycle == gcdCycle)
                 confirmedWeaves++;
-            if (attempt.State != ActionAttemptState.Submitted)
+            if (attempt.Id.Epoch != epoch || attempt.State != ActionAttemptState.Submitted)
                 continue;
             if (attempt.GcdCycle != gcdCycle)
                 continue;
@@ -524,10 +545,14 @@ internal sealed class AttemptLedger
         onTransitioned(index, state, evidence);
     }
 
-    // 事件与 attempt 关联：精确目标优先；无精确匹配时仅采纳唯一缺目标候选，否则记为 External。
-    private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch)
+    // 动画目标凭证优先；没有动画目标凭证时精确目标优先（均为 FIFO），再退到命中列表候选。
+    // 动画目标与精确目标/缺目标通配并存、不同目标的命中列表候选并存时按歧义放弃。
+    private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch, ReadOnlySpan<ulong> hitTargets, ulong animationTargetId)
     {
         var exact = -1;
+        var animationMatch = -1;
+        var areaMatch = -1;
+        var areaMatchDifferingTarget = false;
         var wildcard = -1;
         var wildcardCount = 0;
         var isDispatchEvent = item.Kind == CombatEventKind.RequestAccepted && item.ErrorCode == ContractErrorCode.None;
@@ -549,6 +574,25 @@ internal sealed class AttemptLedger
                 continue;
             if (attempt.TargetObjectId is { } attemptTarget && item.TargetObjectId is { } eventTarget)
             {
+                var boundaries = _boundaries[index];
+                var isHostileTarget = attemptTarget != attempt.ActorId && boundaries.IsHostileTarget;
+                // 有效动画目标约束敌方提交，首位与后续波及目标均不可代认。
+                if (animationTargetId != 0 && isHostileTarget)
+                {
+                    if (attemptTarget == animationTargetId)
+                    {
+                        if (animationMatch < 0)
+                            animationMatch = index;
+                    }
+#if DEBUG
+                    else if (CombatLog.IsActive && CoreLogger.IsDebugEnabled)
+                    {
+                        CoreLogger.Debug($"AOEPROBE reject reason=animation_target_mismatch action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} attempt={attempt.Id.Sequence} submitted={attemptTarget} first={eventTarget} animationTargetId={animationTargetId} dispatched={attempt.IsLocallyDispatched}");
+                    }
+#endif
+                    continue;
+                }
+
                 if (attemptTarget != eventTarget)
                 {
                     // 自身为圆心的范围技能（attempt.TargetObjectId == ActorId）在服务器回包时可能以首个命中敌对目标为 TargetObjectId。
@@ -558,6 +602,21 @@ internal sealed class AttemptLedger
                         if (wildcard < 0)
                             wildcard = index;
                     }
+                    else if (hitTargets.Contains(attemptTarget))
+                    {
+                        // 本地玩家的多目标回包确实包含提交目标：同目标的等价提交按 FIFO，不同目标并存按歧义放弃。
+                        if (areaMatch < 0)
+                            areaMatch = index;
+                        else if (_attempts[areaMatch].TargetObjectId != attempt.TargetObjectId)
+                            areaMatchDifferingTarget = true;
+                    }
+#if DEBUG
+                    else if (isActionEffect && CombatLog.IsActive && CoreLogger.IsDebugEnabled
+                        && (!hitTargets.IsEmpty || item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969))
+                    {
+                        CoreLogger.Debug($"AOEPROBE reject reason=target_mismatch action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} attempt={attempt.Id.Sequence} submitted={attemptTarget} first={eventTarget} animationTargetId={animationTargetId} dispatched={attempt.IsLocallyDispatched}");
+                    }
+#endif
                     continue;
                 }
                 if (exact < 0)
@@ -569,9 +628,29 @@ internal sealed class AttemptLedger
                 wildcard = index;
         }
 
-        // 精确候选优先；没有精确候选才看"缺信息"那一档，而且只在它唯一时采纳。
-        var candidate = exact >= 0 ? exact : wildcardCount == 1 ? wildcard : -1;
-        return candidate >= 0 && IsUnambiguous(_attempts[candidate], _boundaries[candidate], item, batch) ? candidate : -1;
+        // 精确目标与动画目标同时命中不同提交、或缺目标通配与这两类候选并存时按歧义放弃；
+        // 没有动画目标凭证时精确目标优先于命中列表候选（多个同目标精确按 FIFO）。
+        int candidate;
+        if (animationMatch >= 0 && (exact >= 0 || wildcardCount > 0))
+            candidate = -1;
+        else if (exact >= 0)
+            candidate = exact;
+        else if (animationMatch >= 0)
+            candidate = animationMatch;
+        else if (areaMatch >= 0)
+            candidate = wildcardCount == 0 && !areaMatchDifferingTarget ? areaMatch : -1;
+        else
+            candidate = wildcardCount == 1 ? wildcard : -1;
+        if (candidate < 0 || !IsUnambiguous(_attempts[candidate], _boundaries[candidate], item, batch))
+            return -1;
+#if DEBUG
+        if ((candidate == animationMatch || candidate == areaMatch) && CombatLog.IsActive && CoreLogger.IsDebugEnabled)
+        {
+            var attempt = _attempts[candidate];
+            CoreLogger.Debug($"AOEPROBE matched action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} attempt={attempt.Id.Sequence} submitted={attempt.TargetObjectId} first={item.TargetObjectId} animationTargetId={animationTargetId}");
+        }
+#endif
+        return candidate;
     }
 
     // 同一 batch 对同一 attempt 同时给出成功和失败/断条证据时，不猜它到底成没成。

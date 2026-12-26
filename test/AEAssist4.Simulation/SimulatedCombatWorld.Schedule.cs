@@ -13,7 +13,7 @@ public sealed partial class SimulatedCombatWorld
     // 固定常量与阶段状态：时间轴目标默认值与运行期 ID 段避开场景默认目标 7 与玩家 1。
     private const int TimelineTargetCapacity = 16;
     private const int DotBlacklistCapacity = 32;
-    private const int MaxPhaseCount = 32;
+    private const int MaxSyncPointsPerPhase = 32;
     private const int MaxActivePhaseWindows = 64;
     private const uint DefaultTimelineTargetMaxHp = 1_000_000;
     private const ulong TimelineTargetObjectIdBase = 0x4000_0000UL;
@@ -34,21 +34,28 @@ public sealed partial class SimulatedCombatWorld
     private long _phaseStartMs;
     private long _phaseClockOffsetMs;
     private int _phaseTransitionCount;
-    private readonly bool[] _phaseSyncFired = new bool[MaxPhaseCount];
+    private readonly bool[] _phaseSyncFired = new bool[MaxSyncPointsPerPhase];
     private readonly PhaseActiveWindow[] _phaseWindows = new PhaseActiveWindow[MaxActivePhaseWindows];
     private int _phaseWindowCount;
     private readonly ulong[] _phaseKnownActors = new ulong[EntityCapacity];
     private int _phaseKnownActorCount;
     private readonly (ulong ObjectId, bool Targetable)[] _phaseTargetability = new (ulong, bool)[EntityCapacity];
     private int _phaseTargetabilityCount;
-    private readonly Dictionary<TimelinePhaseTrigger, int> _phaseTriggerCounts = new();
-    private readonly List<TimelinePhaseTrigger> _phaseCountedTriggers = [];
-    private readonly HashSet<(ulong Actor, uint Action)> _phaseActiveCasts = new(EntityCapacity);
-    private readonly Dictionary<ulong, (uint DataId, uint? BattleNpcNameId)> _phaseSeenActors = new(EntityCapacity);
-    private Dictionary<(ulong TargetObjectId, uint StatusId), uint> _phasePrevStatuses = new(EntityCapacity);
-    private Dictionary<(ulong TargetObjectId, uint StatusId), uint> _phaseCurrStatuses = new(EntityCapacity);
-    private readonly HashSet<ulong> _phaseStatusDedup = new(64);
+    private Dictionary<TimelinePhaseTrigger, int>? _phaseTriggerCounts;
+    private List<TimelinePhaseTrigger>? _phaseCountedTriggers;
+    private HashSet<(ulong Actor, uint Action)>? _phaseActiveCasts;
+    private Dictionary<ulong, (uint DataId, uint? BattleNpcNameId)>? _phaseSeenActors;
+    private Dictionary<(ulong TargetObjectId, uint StatusId), uint>? _phasePrevStatuses;
+    private Dictionary<(ulong TargetObjectId, uint StatusId), uint>? _phaseCurrStatuses;
+    private HashSet<ulong>? _phaseStatusDedup;
+    private Dictionary<string, int>? _phaseIdToIndex;
     private ulong _phaseObservedEventSequence;
+    private byte? _phaseLastWeatherId;
+    private long _lastPhaseEvalMs = long.MinValue;
+    private ulong _lastPhaseEvalEventWatermark;
+    private int _lastPhaseEvalEntityCount = -1;
+    private int _lastPhaseEvalStatusCount = -1;
+    private byte? _lastPhaseEvalWeatherId;
 
     /// <summary>当前所处的阶段 ID；未配置阶段图时为 null。</summary>
     public string? CurrentPhaseId =>
@@ -146,6 +153,7 @@ public sealed partial class SimulatedCombatWorld
         ResetPhaseState();
         if (schedule.Timeline.PhaseGraph is { } graph)
         {
+            EnsurePhaseCollectionsAllocated(graph);
             var initialIdx = FindPhaseIndex(graph, graph.InitialPhaseId);
             if (initialIdx >= 0)
                 EnterPhase(graph, initialIdx, _clock.ElapsedMs, scheduleEvents: false);
@@ -160,6 +168,19 @@ public sealed partial class SimulatedCombatWorld
         // 为时间轴边界（窗口、目标生命周期、死亡/复活、战斗结束）排入离散事件作为事件驱动求值点。
         ScheduleTimelineEvents();
         ScheduleCurrentPhaseEvents();
+    }
+
+    /// <summary>
+    /// 离线回放专用：在时钟不前进的情况下立即按当前实体/状态/事件重算时间轴阶段。
+    /// 世界时钟推进时由 AdvanceSchedule 自动求值；回放把事件落在当前时刻后需要这个入口，
+    /// 否则同一时刻的状态变化会被推迟到下一个时间推进切点。
+    /// </summary>
+    internal void EvaluateTimelineAtCurrentTime()
+    {
+        if (_schedule.Timeline.PhaseGraph is null || _phaseIndex < 0)
+            return;
+        ResetPhaseEvalMemo();
+        AdvanceSchedule(_clock.ElapsedMs, _clock.ElapsedMs);
     }
 
     /// <summary>某个时刻是否在 DoT 黑名单上（按 live 实体的 DataId 判）。</summary>
@@ -293,7 +314,7 @@ public sealed partial class SimulatedCombatWorld
                 continue;
             if (IndexOfTimelineTarget(entity.ObjectId) >= 0)
                 continue;
-            var targetable = globalTargetable && entity.IsDead != true;
+            var targetable = _nonTimelineBaseTargetable[index] && globalTargetable && entity.IsDead != true;
             if (entity.IsTargetable == targetable)
                 continue;
             _entities[index] = _entities[index] with { Snapshot = entity with { IsTargetable = targetable } };
@@ -530,7 +551,8 @@ public sealed partial class SimulatedCombatWorld
         EnsureCurrentTarget();
     }
 
-    private void SetEntityTargetable(ulong objectId, bool targetable)
+    /// <summary>仅供离线推演/测试覆写单个实体的可选中状态（例如 L5 仿真按阶段窗口而非绝对时间轴区间判定主 Boss 可选中）。</summary>
+    public void SetEntityTargetable(ulong objectId, bool targetable)
     {
         if (objectId == 0)
             return;
@@ -541,6 +563,8 @@ public sealed partial class SimulatedCombatWorld
             var snapshot = _entities[index].Snapshot;
             if (snapshot.IsTargetable == targetable)
                 return;
+            if (IndexOfTimelineTarget(objectId) < 0)
+                _nonTimelineBaseTargetable[index] = targetable;
             _entities[index] = _entities[index] with { Snapshot = snapshot with { IsTargetable = targetable } };
             return;
         }
@@ -716,7 +740,8 @@ public sealed partial class SimulatedCombatWorld
     private void AddEntity(SimEntity entity)
     {
         if (_entityCount >= _entities.Length)
-            throw new InvalidOperationException("实体表满了，时间轴目标放不进去。");
+            throw new InvalidOperationException("Entity table is full; cannot insert timeline target.");
+        _nonTimelineBaseTargetable[_entityCount] = entity.Snapshot.IsTargetable == true;
         _entities[_entityCount++] = entity;
     }
 
@@ -825,7 +850,8 @@ public sealed partial class SimulatedCombatWorld
             else
             {
                 events.Add((target.SpawnMs, 1));
-                events.Add((target.DespawnMs ?? timeline.LengthMs, -1));
+                var despawnMs = target.DespawnMs ?? (timeline.LengthMs > 0 ? timeline.LengthMs : long.MaxValue);
+                events.Add((despawnMs, -1));
             }
         }
 
@@ -856,6 +882,30 @@ public sealed partial class SimulatedCombatWorld
 
     private readonly record struct PhaseActiveWindow(long StartMs, long EndMs, FightWindow Window, string? TargetId);
 
+    private void EnsurePhaseCollectionsAllocated(TimelinePhaseGraph graph)
+    {
+        _phaseTriggerCounts ??= new Dictionary<TimelinePhaseTrigger, int>();
+        _phaseCountedTriggers ??= [];
+        _phaseActiveCasts ??= new HashSet<(ulong Actor, uint Action)>(EntityCapacity);
+        _phaseSeenActors ??= new Dictionary<ulong, (uint DataId, uint? BattleNpcNameId)>(EntityCapacity);
+        _phasePrevStatuses ??= new Dictionary<(ulong TargetObjectId, uint StatusId), uint>(EntityCapacity);
+        _phaseCurrStatuses ??= new Dictionary<(ulong TargetObjectId, uint StatusId), uint>(EntityCapacity);
+        _phaseStatusDedup ??= new HashSet<ulong>(64);
+        _phaseIdToIndex ??= new Dictionary<string, int>(graph.Phases.Count, StringComparer.Ordinal);
+        _phaseIdToIndex.Clear();
+        for (var index = 0; index < graph.Phases.Count; index++)
+            _phaseIdToIndex[graph.Phases[index].Id] = index;
+    }
+
+    private void ResetPhaseEvalMemo()
+    {
+        _lastPhaseEvalMs = long.MinValue;
+        _lastPhaseEvalEventWatermark = 0;
+        _lastPhaseEvalEntityCount = -1;
+        _lastPhaseEvalStatusCount = -1;
+        _lastPhaseEvalWeatherId = null;
+    }
+
     private void ResetPhaseState()
     {
         _phaseIndex = -1;
@@ -865,14 +915,17 @@ public sealed partial class SimulatedCombatWorld
         _phaseWindowCount = 0;
         _phaseKnownActorCount = 0;
         _phaseTargetabilityCount = 0;
-        _phaseTriggerCounts.Clear();
-        _phaseCountedTriggers.Clear();
-        _phaseActiveCasts.Clear();
-        _phaseSeenActors.Clear();
-        _phasePrevStatuses.Clear();
-        _phaseCurrStatuses.Clear();
-        _phaseStatusDedup.Clear();
+        _phaseTriggerCounts?.Clear();
+        _phaseCountedTriggers?.Clear();
+        _phaseActiveCasts?.Clear();
+        _phaseSeenActors?.Clear();
+        _phasePrevStatuses?.Clear();
+        _phaseCurrStatuses?.Clear();
+        _phaseStatusDedup?.Clear();
+        _phaseIdToIndex?.Clear();
         _phaseObservedEventSequence = 0;
+        _phaseLastWeatherId = null;
+        ResetPhaseEvalMemo();
         Array.Clear(_phaseSyncFired);
     }
 
@@ -882,13 +935,16 @@ public sealed partial class SimulatedCombatWorld
         _phaseStartMs = atMs;
         _phaseClockOffsetMs = entryOffsetMs;
         Array.Clear(_phaseSyncFired);
-        _phaseSeenActors.Clear();
+        _phaseSeenActors?.Clear();
 
         var phase = graph.Phases[phaseIndex];
         RebuildPhaseCountedTriggers(phase);
+        if (phase.Windows.Count > _phaseWindows.Length)
+            throw new InvalidOperationException($"Phase '{phase.Id}' has {phase.Windows.Count} windows, exceeding capacity {_phaseWindows.Length}.");
+        if (phase.SyncPoints.Count > _phaseSyncFired.Length)
+            throw new InvalidOperationException($"Phase '{phase.Id}' has {phase.SyncPoints.Count} sync points, exceeding capacity {_phaseSyncFired.Length}.");
         _phaseWindowCount = 0;
-        var limit = Math.Min(phase.Windows.Count, _phaseWindows.Length);
-        for (var index = 0; index < limit; index++)
+        for (var index = 0; index < phase.Windows.Count; index++)
         {
             var script = phase.Windows[index];
             _phaseWindows[_phaseWindowCount++] = new PhaseActiveWindow(
@@ -904,8 +960,10 @@ public sealed partial class SimulatedCombatWorld
 
     private void RebuildPhaseCountedTriggers(TimelinePhase phase)
     {
-        _phaseTriggerCounts.Clear();
-        _phaseCountedTriggers.Clear();
+        var counts = _phaseTriggerCounts!;
+        var counted = _phaseCountedTriggers!;
+        counts.Clear();
+        counted.Clear();
 
         for (var i = 0; i < phase.Transitions.Count; i++)
             Register(phase.Transitions[i].Trigger);
@@ -914,8 +972,8 @@ public sealed partial class SimulatedCombatWorld
 
         void Register(TimelinePhaseTrigger trigger)
         {
-            if (IsPhaseCountedKind(trigger.Kind) && trigger.Occurrence > 1 && _phaseTriggerCounts.TryAdd(trigger, 0))
-                _phaseCountedTriggers.Add(trigger);
+            if (IsPhaseCountedKind(trigger.Kind) && trigger.Occurrence > 1 && counts.TryAdd(trigger, 0))
+                counted.Add(trigger);
             for (var c = 0; c < trigger.Children.Count; c++)
                 Register(trigger.Children[c]);
         }
@@ -947,16 +1005,39 @@ public sealed partial class SimulatedCombatWorld
         }
     }
 
+    private ulong CurrentPendingEventWatermark()
+    {
+        var maxSeq = _phaseObservedEventSequence;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            if (_pendingFrameEvents[index].SourceSequence > maxSeq)
+                maxSeq = _pendingFrameEvents[index].SourceSequence;
+        }
+        return maxSeq;
+    }
+
     private void AdvancePhaseGraph(TimelinePhaseGraph graph, long toMs)
     {
+        var watermarkBefore = CurrentPendingEventWatermark();
+        if (toMs == _lastPhaseEvalMs
+            && watermarkBefore == _lastPhaseEvalEventWatermark
+            && _entityCount == _lastPhaseEvalEntityCount
+            && _statusCount == _lastPhaseEvalStatusCount
+            && _encounter.WeatherId == _lastPhaseEvalWeatherId)
+        {
+            return;
+        }
+
         var phase = graph.Phases[_phaseIndex];
         var elapsed = Math.Max(0L, (toMs - _phaseStartMs) + _phaseClockOffsetMs);
         PopulatePhaseCurrentStatuses();
 
-        for (var index = 0; index < _phaseCountedTriggers.Count; index++)
+        var countedTriggers = _phaseCountedTriggers!;
+        var triggerCounts = _phaseTriggerCounts!;
+        for (var index = 0; index < countedTriggers.Count; index++)
         {
-            var counted = _phaseCountedTriggers[index];
-            _phaseTriggerCounts[counted] += ObservePhaseCountedTrigger(counted);
+            var counted = countedTriggers[index];
+            triggerCounts[counted] += ObservePhaseCountedTrigger(counted);
         }
 
         // 按 Priority 降序、声明顺序竞争（FirstWins，无分配扫描）。
@@ -1009,6 +1090,11 @@ public sealed partial class SimulatedCombatWorld
 
         AdvancePhaseObservedEventWatermark();
         RefreshPhaseEntityCaches();
+        _lastPhaseEvalMs = toMs;
+        _lastPhaseEvalEventWatermark = _phaseObservedEventSequence;
+        _lastPhaseEvalEntityCount = _entityCount;
+        _lastPhaseEvalStatusCount = _statusCount;
+        _lastPhaseEvalWeatherId = _encounter.WeatherId;
     }
 
     private bool EvaluatePhaseTrigger(TimelinePhaseTrigger trigger, long elapsedMs)
@@ -1040,8 +1126,9 @@ public sealed partial class SimulatedCombatWorld
             case TimelinePhaseTriggerKind.MapEffect:
             case TimelinePhaseTriggerKind.DirectorUpdate:
             case TimelinePhaseTriggerKind.ActionTimeline:
+            case TimelinePhaseTriggerKind.WeatherChanged:
                 return trigger.Occurrence > 1
-                    ? _phaseTriggerCounts[trigger] >= trigger.Occurrence
+                    ? _phaseTriggerCounts![trigger] >= trigger.Occurrence
                     : ObservePhaseCountedTrigger(trigger) > 0;
 
             case TimelinePhaseTriggerKind.ActorSpawn:
@@ -1115,9 +1202,13 @@ public sealed partial class SimulatedCombatWorld
 
     private bool EvaluatePhaseActorDespawn(TimelinePhaseTrigger trigger)
     {
+        var seenActors = _phaseSeenActors;
+        if (seenActors is null || seenActors.Count == 0)
+            return false;
+
         if (!trigger.AllCleared)
         {
-            foreach (var (objectId, info) in _phaseSeenActors)
+            foreach (var (objectId, info) in seenActors)
             {
                 if (trigger.NameId != 0 && info.BattleNpcNameId != trigger.NameId)
                     continue;
@@ -1131,7 +1222,7 @@ public sealed partial class SimulatedCombatWorld
         }
 
         var seenAny = false;
-        foreach (var (_, info) in _phaseSeenActors)
+        foreach (var (_, info) in seenActors)
         {
             if (trigger.NameId != 0 && info.BattleNpcNameId != trigger.NameId)
                 continue;
@@ -1190,7 +1281,8 @@ public sealed partial class SimulatedCombatWorld
         or TimelinePhaseTriggerKind.Tether
         or TimelinePhaseTriggerKind.MapEffect
         or TimelinePhaseTriggerKind.DirectorUpdate
-        or TimelinePhaseTriggerKind.ActionTimeline;
+        or TimelinePhaseTriggerKind.ActionTimeline
+        or TimelinePhaseTriggerKind.WeatherChanged;
 
     private int ObservePhaseCountedTrigger(TimelinePhaseTrigger trigger) => trigger.Kind switch
     {
@@ -1202,8 +1294,18 @@ public sealed partial class SimulatedCombatWorld
         TimelinePhaseTriggerKind.MapEffect => ObservePhaseMapEffect(trigger),
         TimelinePhaseTriggerKind.DirectorUpdate => ObservePhaseDirectorUpdate(trigger),
         TimelinePhaseTriggerKind.ActionTimeline => ObservePhaseActionTimeline(trigger),
+        TimelinePhaseTriggerKind.WeatherChanged => ObservePhaseWeatherChanged(trigger),
         _ => 0,
     };
+
+    private int ObservePhaseWeatherChanged(TimelinePhaseTrigger trigger)
+    {
+        if (trigger.WeatherId is not { } expected || expected == 0)
+            return 0;
+        if (_encounter.WeatherId is not { } current || current == 0)
+            return 0;
+        return _phaseLastWeatherId is { } previous && previous != current && current == expected ? 1 : 0;
+    }
 
     private int ObservePhaseAbilityCast(TimelinePhaseTrigger trigger)
     {
@@ -1239,7 +1341,7 @@ public sealed partial class SimulatedCombatWorld
             if (snapshot.IsCasting != true || snapshot.CastActionId != trigger.ActionId
                 || !MatchesPhaseEntityFilter(in snapshot, trigger.EntityDataId, trigger.BnpcNameId, defaultBossOnly: false))
                 continue;
-            if (_phaseActiveCasts.Contains((snapshot.ObjectId, trigger.ActionId)))
+            if (_phaseActiveCasts is not null && _phaseActiveCasts.Contains((snapshot.ObjectId, trigger.ActionId)))
                 continue;
             var seenInEvents = false;
             for (var evIndex = 0; evIndex < _pendingFrameEventCount; evIndex++)
@@ -1278,7 +1380,10 @@ public sealed partial class SimulatedCombatWorld
 
     private int ObservePhaseStatusChanged(TimelinePhaseTrigger trigger)
     {
-        _phaseStatusDedup.Clear();
+        var dedup = _phaseStatusDedup!;
+        var prevStatuses = _phasePrevStatuses!;
+        var currStatuses = _phaseCurrStatuses!;
+        dedup.Clear();
         var expectedEventKind = trigger.StatusGained ? CombatEventKind.StatusApplied : CombatEventKind.StatusRemoved;
         var observed = 0;
 
@@ -1293,7 +1398,7 @@ public sealed partial class SimulatedCombatWorld
                 continue;
             if (!MatchesPhaseEventEntityFilter(in ev, trigger.EntityDataId, trigger.BnpcNameId))
                 continue;
-            _phaseStatusDedup.Add(ev.TargetObjectId ?? ev.ActorObjectId);
+            dedup.Add(ev.TargetObjectId ?? ev.ActorObjectId);
             observed++;
         }
 
@@ -1309,27 +1414,27 @@ public sealed partial class SimulatedCombatWorld
                     continue;
                 if (!MatchesPhaseStatusTargetFilter(status.TargetObjectId, trigger.EntityDataId, trigger.BnpcNameId))
                     continue;
-                var hadPrev = _phasePrevStatuses.TryGetValue((status.TargetObjectId, status.StatusId), out var prevStacks);
+                var hadPrev = prevStatuses.TryGetValue((status.TargetObjectId, status.StatusId), out var prevStacks);
                 var crossed = !hadPrev || (trigger.MinStacks is { } threshold && prevStacks < threshold && stacks >= threshold);
                 if (!crossed)
                     continue;
-                if (_phaseStatusDedup.Add(status.TargetObjectId))
+                if (dedup.Add(status.TargetObjectId))
                     observed++;
             }
         }
         else
         {
-            foreach (var (key, prevStacks) in _phasePrevStatuses)
+            foreach (var (key, prevStacks) in prevStatuses)
             {
                 if (key.StatusId != trigger.StatusId)
                     continue;
                 if (trigger.MinStacks is { } minStacks && prevStacks < minStacks)
                     continue;
-                if (_phaseCurrStatuses.ContainsKey(key))
+                if (currStatuses.ContainsKey(key))
                     continue;
                 if (!MatchesPhaseStatusTargetFilter(key.TargetObjectId, trigger.EntityDataId, trigger.BnpcNameId))
                     continue;
-                if (_phaseStatusDedup.Add(key.TargetObjectId))
+                if (dedup.Add(key.TargetObjectId))
                     observed++;
             }
         }
@@ -1443,7 +1548,7 @@ public sealed partial class SimulatedCombatWorld
             var snapshot = _entities[index].Snapshot;
             return MatchesPhaseEntityFilter(in snapshot, entityDataId, bnpcNameId, defaultBossOnly: false);
         }
-        if (_phaseSeenActors.TryGetValue(targetObjectId, out var seen))
+        if (_phaseSeenActors is { } seenActors && seenActors.TryGetValue(targetObjectId, out var seen))
         {
             if (entityDataId is { } dataId && seen.DataId != dataId)
                 return false;
@@ -1471,14 +1576,16 @@ public sealed partial class SimulatedCombatWorld
 
     private void PopulatePhaseCurrentStatuses()
     {
-        _phaseCurrStatuses.Clear();
+        if (_phaseCurrStatuses is not { } currStatuses)
+            return;
+        currStatuses.Clear();
         for (var index = 0; index < _statusCount; index++)
         {
             var status = _statuses[index];
             var key = (status.TargetObjectId, status.StatusId);
             uint stacks = status.Stacks is > 0 ? status.Stacks.Value : 1u;
-            if (!_phaseCurrStatuses.TryGetValue(key, out var existing) || stacks > existing)
-                _phaseCurrStatuses[key] = stacks;
+            if (!currStatuses.TryGetValue(key, out var existing) || stacks > existing)
+                currStatuses[key] = stacks;
         }
     }
 
@@ -1523,7 +1630,9 @@ public sealed partial class SimulatedCombatWorld
         if (mask == FightWindow.None || toMs <= fromMs)
             return 0;
 
-        var total = 0L;
+        Span<long> starts = stackalloc long[MaxActivePhaseWindows];
+        Span<long> ends = stackalloc long[MaxActivePhaseWindows];
+        var count = 0;
         for (var index = 0; index < _phaseWindowCount; index++)
         {
             var w = _phaseWindows[index];
@@ -1531,14 +1640,51 @@ public sealed partial class SimulatedCombatWorld
                 continue;
             var start = Math.Max(w.StartMs, fromMs);
             var end = Math.Min(w.EndMs, toMs);
-            if (end > start)
-                total += end - start;
+            if (end <= start)
+                continue;
+
+            var pos = count;
+            while (pos > 0 && starts[pos - 1] > start)
+            {
+                starts[pos] = starts[pos - 1];
+                ends[pos] = ends[pos - 1];
+                pos--;
+            }
+            starts[pos] = start;
+            ends[pos] = end;
+            count++;
         }
-        return total;
+
+        if (count == 0)
+            return 0;
+
+        var total = 0L;
+        var curStart = starts[0];
+        var curEnd = ends[0];
+        for (var index = 1; index < count; index++)
+        {
+            var nextStart = starts[index];
+            var nextEnd = ends[index];
+            if (nextStart <= curEnd)
+            {
+                if (nextEnd > curEnd)
+                    curEnd = nextEnd;
+            }
+            else
+            {
+                total += curEnd - curStart;
+                curStart = nextStart;
+                curEnd = nextEnd;
+            }
+        }
+
+        return total + (curEnd - curStart);
     }
 
-    private static int FindPhaseIndex(TimelinePhaseGraph graph, string phaseId)
+    private int FindPhaseIndex(TimelinePhaseGraph graph, string phaseId)
     {
+        if (_phaseIdToIndex is { Count: > 0 } map && map.TryGetValue(phaseId, out var cached))
+            return cached;
         for (var index = 0; index < graph.Phases.Count; index++)
         {
             if (string.Equals(graph.Phases[index].Id, phaseId, StringComparison.Ordinal))
@@ -1574,27 +1720,31 @@ public sealed partial class SimulatedCombatWorld
     private void RefreshPhaseEntityCaches()
     {
         var count = Math.Min(_entityCount, _phaseKnownActors.Length);
-        _phaseActiveCasts.Clear();
-        for (var index = 0; index < count; index++)
-        {
-            var snapshot = _entities[index].Snapshot;
-            _phaseKnownActors[index] = snapshot.ObjectId;
-            if (snapshot.IsCasting == true && snapshot.CastActionId is { } actionId)
-                _phaseActiveCasts.Add((snapshot.ObjectId, actionId));
-            if (snapshot.IsDead != true)
-                _phaseSeenActors[snapshot.ObjectId] = (snapshot.DataId, snapshot.BattleNpcNameId);
-        }
-        _phaseKnownActorCount = count;
+        var activeCasts = _phaseActiveCasts;
+        var seenActors = _phaseSeenActors;
+        activeCasts?.Clear();
 
         var tCount = 0;
-        for (var index = 0; index < _entityCount && tCount < _phaseTargetability.Length; index++)
+        var tLimit = _phaseTargetability.Length;
+        for (var index = 0; index < _entityCount; index++)
         {
             var snapshot = _entities[index].Snapshot;
-            if (snapshot.IsTargetable is { } targetable)
+            if (index < count)
+            {
+                _phaseKnownActors[index] = snapshot.ObjectId;
+                if (activeCasts is not null && snapshot.IsCasting == true && snapshot.CastActionId is { } actionId)
+                    activeCasts.Add((snapshot.ObjectId, actionId));
+                if (seenActors is not null && snapshot.IsDead != true)
+                    seenActors[snapshot.ObjectId] = (snapshot.DataId, snapshot.BattleNpcNameId);
+            }
+            if (tCount < tLimit && snapshot.IsTargetable is { } targetable)
                 _phaseTargetability[tCount++] = (snapshot.ObjectId, targetable);
         }
+        _phaseKnownActorCount = count;
         _phaseTargetabilityCount = tCount;
 
-        (_phasePrevStatuses, _phaseCurrStatuses) = (_phaseCurrStatuses, _phasePrevStatuses);
+        if (_phasePrevStatuses is not null && _phaseCurrStatuses is not null)
+            (_phasePrevStatuses, _phaseCurrStatuses) = (_phaseCurrStatuses, _phasePrevStatuses);
+        _phaseLastWeatherId = _encounter.WeatherId;
     }
 }

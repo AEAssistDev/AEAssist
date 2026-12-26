@@ -1,8 +1,10 @@
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
+using Dalamud.Bindings.ImGui;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -26,9 +28,13 @@ internal sealed partial class RotationPanel
 
         // ── ACR 信息与重载 ──
         var reloadRequested = false;
+        if (SettingSearch.Seeking && SettingSearch.IsTarget("combat.reload_acr"))
+            ImGui.SetNextItemOpen(true);
         UiLayout.TreeNode(App.Loc("combat.dev_acr_info"), () => // ACR 信息
         {
             UiText.Label(App.Loc("combat.acr_root", snapshot.AcrRootDirectory)); // ACR 目录：{0}
+            if (!string.IsNullOrWhiteSpace(snapshot.BundledAcrRootDirectory))
+                UiText.Disabled(App.Loc("combat.acr_bundled_root", snapshot.BundledAcrRootDirectory)); // 内置 ACR 目录：{0}
             UiText.Label(App.Loc("combat.acr_loaded", snapshot.LoadedFolderCount, snapshot.LoadedRotationCount)); // 已加载文件夹：{0}，入口：{1}
             UiText.Label(App.Loc("combat.current_rotation", snapshot.CurrentRotation?.DisplayName ?? App.Loc("combat.none"))); // 当前 ACR：{0}
             if (snapshot.CurrentRotation != null)
@@ -42,7 +48,12 @@ internal sealed partial class RotationPanel
                 UiLayout.Spacer();
                 UiText.Label(App.Loc("combat.acr_entries")); // 已加载 ACR：
                 foreach (var rotation in snapshot.LoadedRotations)
-                    UiText.Bullet($"{rotation.FolderName}: {rotation.DisplayName} [{rotation.Kind}] Lv.{rotation.MinLevel}-{rotation.MaxLevel}");
+                {
+                    var sourceTag = rotation.IsBundled
+                        ? App.Loc("combat.acr_source_bundled")  // 内置
+                        : App.Loc("combat.acr_source_external"); // 外部
+                    UiText.Bullet($"[{sourceTag}] {rotation.FolderName}: {rotation.DisplayName} [{rotation.Kind}] Lv.{rotation.MinLevel}-{rotation.MaxLevel}");
+                }
             }
 
             var records = snapshot.Records;
@@ -80,6 +91,7 @@ internal sealed partial class RotationPanel
                     _rotationManager.Reload(_reloadFolderName);
                     reloadRequested = true;
                 }
+                SettingSearch.MarkLastItem("combat.reload_acr");
             });
 
             UiLayout.SameLine(DrawReloadFolderInput);
@@ -116,8 +128,10 @@ internal sealed partial class RotationPanel
             _configuration.CombatRoutine.AuthoringDiagnosticsExpanded = value;
             SaveConfiguration();
         });
+        SettingSearch.MarkLastItem("combat.authoring_diagnostics_enabled");
 
-        UiLayout.SameLine(() => ConfigCheckbox.Draw(App.Loc("combat.verbose_log"), _configuration.CombatRoutine.VerboseLog, value => // 详细日志（含 Debug 级）
+        UiLayout.SameLine();
+        ConfigCheckbox.Draw(App.Loc("combat.verbose_log"), _configuration.CombatRoutine.VerboseLog, value => // 详细日志（含 Debug 级）
         {
             _configuration.CombatRoutine.VerboseLog = value;
             SaveConfiguration();
@@ -126,7 +140,8 @@ internal sealed partial class RotationPanel
             else
                 CoreLogger.ResetMinimumLevel();
             CoreLogger.Info($"ACR verbose log: {(value ? "on" : "off")}");
-        }));
+        });
+        SettingSearch.MarkLastItem("combat.verbose_log");
 
         DrawCombatLogToolsRow();
 

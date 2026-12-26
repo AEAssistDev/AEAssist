@@ -17,7 +17,6 @@ internal readonly ref struct WhiteMageContext
         WhiteMageTrackerSnapshot tracker,
         bool heal,
         bool delayCaress,
-        bool esuna,
         bool allowLilyForDamage,
         bool dungeonSaveBurst,
         bool potion = false,
@@ -32,7 +31,6 @@ internal readonly ref struct WhiteMageContext
         Tracker = tracker;
         Heal = heal;
         DelayCaress = delayCaress;
-        Esuna = esuna;
         AllowLilyForDamage = allowLilyForDamage;
         DungeonSaveBurst = dungeonSaveBurst;
         Potion = potion;
@@ -49,7 +47,6 @@ internal readonly ref struct WhiteMageContext
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public bool Heal { get; }
     public bool DelayCaress { get; }
-    public bool Esuna { get; }
     public bool AllowLilyForDamage { get; }
     public bool DungeonSaveBurst { get; }
     public bool Potion { get; }

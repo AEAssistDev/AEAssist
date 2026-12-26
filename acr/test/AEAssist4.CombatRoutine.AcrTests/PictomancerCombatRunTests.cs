@@ -48,7 +48,7 @@ public sealed partial class PictomancerCombatRunTests
     [InlineData(15, 1, false, new uint[] { 34650, 34651, 34652 })]
     [InlineData(30, 1, false, new uint[] { 34650, 34651, 34652 })]
     [InlineData(30, 3, false, new uint[] { 34656, 34651, 34652 })]
-    [InlineData(100, 3, true, new uint[] { 34650, 34651, 34652 })]
+    [InlineData(100, 3, true, new uint[] { 34653, 34654, 34655 })]
     public void ColorFillerFollowsEffectiveLevelAndAoeSwitch(byte level, int enemyCount, bool disableAoe, uint[] expected)
     {
         var attempts = Run(level, enemyCount, duration: 17_000, disableAoe: disableAoe,
@@ -496,7 +496,8 @@ public sealed partial class PictomancerCombatRunTests
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null,
         Action<IRotationCallbackHost, long>? inspectRotation = null, bool startsOutOfCombat = false,
-        TimelineSchedule? timeline = null, bool enableProactiveAttack = false, Action<IRotationUiSession>? configure = null)
+        TimelineSchedule? timeline = null, bool enableProactiveAttack = false, Action<IRotationUiSession>? configure = null,
+        bool? burstEnabled = null)
     {
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pictomancer, Level = 100, Role = JobRole.MagicDps });
@@ -579,7 +580,7 @@ public sealed partial class PictomancerCombatRunTests
             }
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
-            combat.IsBurstEnabled = !dutyTargeting;
+            combat.IsBurstEnabled = burstEnabled ?? !dutyTargeting;
             if (enableProactiveAttack)
                 combat.IsProactiveAttackEnabled = true;
             var confirmed = new Dictionary<AttemptId, ActionAttempt>();

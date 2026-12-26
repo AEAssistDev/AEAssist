@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Repository;
+using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Bindings.ImGui;
@@ -30,7 +31,13 @@ internal sealed partial class RotationPanel
 
         var snapshot = _timelineRepositoryService.Snapshot;
 
-        UiText.Label(App.Loc("combat.timeline_repo_root", _timelineRepositoryService.TimelinesRoot)); // 时间轴目录：{0}
+        UiText.Disabled(App.Loc("combat.timeline_repo_root_label")); // 时间轴目录
+        ImGui.SameLine(0f, 6f);
+        UiText.EllipsisPath(_timelineRepositoryService.TimelinesRoot, MathF.Max(120f, ImGui.GetContentRegionAvail().X / Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale - 36f));
+        ImGui.SameLine(0f, 6f);
+        if (IslandButton.Icon("##tl-repo-copy-root", IslandGlyph.Copy, filled: false, App.Loc("combat.copy_path"), sideLogical: 22f)) // 复制路径
+            ImGui.SetClipboardText(_timelineRepositoryService.TimelinesRoot);
+        UiTooltip.ForLast(App.Loc("combat.copy_path")); // 复制路径
 
         if (ScaledButton.Draw(App.Loc("combat.repo_refresh_all"))) // 全部刷新
             _timelineRepositoryService.ProbeAllSources();
@@ -61,17 +68,17 @@ internal sealed partial class RotationPanel
 
     private void DrawAddTimelineRepositoryForm()
     {
-        UiText.Label(App.Loc("combat.timeline_repo_add_title")); // 添加外部时间轴仓库
+        UiText.Label(SettingSearch.Label("combat.timeline_repo_add_title")); // 添加外部时间轴仓库
 
         UiLayout.Width(360f, () =>
         {
-            _ = UiInput.Text(App.Loc("combat.timeline_repo_url_label") + "##ExternalTimelineRepoUrl", ref _timelineRepoUrlInput, 512); // 仓库地址
+            _ = UiInput.Text(SettingSearch.Label("combat.timeline_repo_url_label") + "##ExternalTimelineRepoUrl", ref _timelineRepoUrlInput, 512); // 仓库地址
         });
         UiTooltip.ForLast(App.Loc("combat.timeline_repo_url_hint")); // 支持 GitHub / Gitee 仓库地址；仓库根目录需带 timeline-repo.json
 
         UiLayout.Width(240f, () =>
         {
-            _ = UiInput.Text(App.Loc("combat.timeline_repo_name_label") + "##ExternalTimelineRepoLabel", ref _timelineRepoLabelInput, 64); // 备注名（可选）
+            _ = UiInput.Text(SettingSearch.Label("combat.timeline_repo_name_label") + "##ExternalTimelineRepoLabel", ref _timelineRepoLabelInput, 64); // 备注名（可选）
         });
 
         if (ScaledButton.Draw(App.Loc("combat.timeline_repo_add_btn"))) // 添加并检测
@@ -192,7 +199,7 @@ internal sealed partial class RotationPanel
 
             UiLayout.SameLine(() =>
             {
-                if (DrawTimelineRepoDangerAction(
+                if (DrawDangerAction(
                         _timelineRepoUninstallStates,
                         source.Url,
                         App.Loc("combat.repo_uninstall"), // 卸载
@@ -206,7 +213,7 @@ internal sealed partial class RotationPanel
 
         UiLayout.SameLine(() =>
         {
-            if (DrawTimelineRepoDangerAction(
+            if (DrawDangerAction(
                     _timelineRepoRemoveStates,
                     source.Url,
                     App.Loc("combat.repo_remove"), // 移除
@@ -216,19 +223,6 @@ internal sealed partial class RotationPanel
                 _timelineRepositoryService!.RemoveSource(source.Url);
             }
         });
-    }
-
-    private static bool DrawTimelineRepoDangerAction(
-        Dictionary<string, UiDangerButtonState> states,
-        string key,
-        string label,
-        string confirmLabel,
-        long nowMs)
-    {
-        states.TryGetValue(key, out var state);
-        var confirmed = UiDangerButton.Draw(label, confirmLabel, ref state, nowMs);
-        states[key] = state;
-        return confirmed;
     }
 
     /// <summary>用时间轴编辑器打开指定仓库目录，并优先载入第一个副本轴文件。</summary>
@@ -243,7 +237,8 @@ internal sealed partial class RotationPanel
 
         var encounter = FindFirstTimelineFile(Path.Combine(repositoryDirectory, "encounters"), "*.encounter.json");
         var job = encounter is null ? FindFirstTimelineFile(Path.Combine(repositoryDirectory, "jobs"), "*.job.json") : null;
-        OpenTimelineStudioDirectory(repositoryDirectory, encounter, job);
+        // 始终传顶层 Timelines/ 根目录作为 --timelines-dir，避免编辑器点击「部署」时嵌套写入 Timelines/<repoId>/local/。
+        OpenTimelineStudioDirectory(_timelineRepositoryService!.TimelinesRoot, encounter, job);
     }
 
     private static string? FindFirstTimelineFile(string directory, string pattern)

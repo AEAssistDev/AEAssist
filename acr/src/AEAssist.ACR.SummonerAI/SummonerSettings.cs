@@ -4,36 +4,35 @@ using AEAssist4.Jobs.Summoner;
 
 namespace AEAssist.ACR.SummonerAI;
 
-/// <summary>召唤师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配倒计时开怪开关、防御热键、更新日志与浮层窗格。</summary>
+/// <summary>召唤师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配战斗开关、防御热键、更新日志与浮层窗格。</summary>
 internal static class SummonerSettings
 {
-    public const string AutoPull = SummonerOpener.AutoPull;
-    public const string AutoCarbuncle = "auto-carbuncle";
-    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string AutoCrimsonCyclone = "auto-crimson-cyclone";
     public const string CrimsonCycloneMeleeOnly = "crimson-cyclone-melee-only";
     public const string HoldCrimsonCycloneWhileMoving = "hold-crimson-cyclone-moving";
-    public const string Potion = "potion";
+    public const string AutoSwiftcast = "auto-swiftcast";
+    public const string GarudaSwiftcast = "garuda-swiftcast";
+    public const string IfritSwiftcast = "ifrit-swiftcast";
+    public const string SmartSwiftcast = "smart-swiftcast";
     public const string HotkeyAddle = "mit.party.addle";
     public const string HotkeyRadiantAegis = "mit.self.radiant_aegis";
     public const string HotkeySurecast = "util.anti_kb";
 
-    public const string MutCountdownPullOn = "mut.countdown_pull.on";
-    public const string MutCountdownPullOff = "mut.countdown_pull.off";
-    public const string MutAutoCarbuncleOn = "mut.auto_carbuncle.on";
-    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
-    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
     public const string MutAutoCrimsonCycloneOn = "mut.auto_crimson_cyclone.on";
     public const string MutCrimsonCycloneMeleeOnlyOff = "mut.crimson_cyclone_melee_only.off";
     public const string MutHoldCrimsonCycloneMovingOn = "mut.hold_crimson_cyclone_moving.on";
     public const string MutHoldCrimsonCycloneMovingOff = "mut.hold_crimson_cyclone_moving.off";
-    public const string MutPotionOff = "mut.potion.off";
 
     public const string PresetHighEnd = "preset.high_end";
     public const string PresetDungeon = "preset.dungeon";
 
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
+
+    private static readonly UiDependency[] AutoSwiftcastEnabled =
+    [
+        new(AutoSwiftcast, UiDependencyOperator.Equals, SettingValue.FromBool(true))
+    ];
 
     /// <summary>召唤师声明的完整 UI、热键、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
@@ -42,29 +41,33 @@ internal static class SummonerSettings
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.smn", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
-                AutoPull,
-                "ai.smn.countdown_pull", // 倒计时预读毁荡
-                "ai.smn.short.countdown_pull", // 倒计时开怪
+                AutoSwiftcast,
+                "ai.smn.auto_swiftcast", // 自动即刻
+                "ai.smn.short.auto_swiftcast", // 自动即刻
                 defaultValue: true,
-                sectionKey: "ai.smn.section.opener", // 开怪与起手
-                descriptionKey: "ai.smn.countdown_pull_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                AutoCarbuncle,
-                "ai.smn.auto_carbuncle", // 脱战自动召唤宝石兽
-                "ai.smn.short.auto_carbuncle", // 自动宝石兽
+                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
+                descriptionKey: "ai.smn.auto_swiftcast_hint")
+            .AddToggleSetting(
+                GarudaSwiftcast,
+                "ai.smn.garuda_swiftcast", // 风神即刻
                 defaultValue: true,
-                sectionKey: "ai.smn.section.dungeon", // 副本与日随
-                descriptionKey: "ai.smn.auto_carbuncle_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                DungeonSaveBurst,
-                "ai.smn.dungeon_save_burst", // 副本道中保留爆发
-                "ai.smn.short.dungeon_save_burst", // 道中留爆发
+                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                descriptionKey: "ai.smn.garuda_swiftcast_hint",
+                dependencies: AutoSwiftcastEnabled)
+            .AddToggleSetting(
+                IfritSwiftcast,
+                "ai.smn.ifrit_swiftcast", // 火神即刻
+                defaultValue: false,
+                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                descriptionKey: "ai.smn.ifrit_swiftcast_hint",
+                dependencies: AutoSwiftcastEnabled)
+            .AddToggleSetting(
+                SmartSwiftcast,
+                "ai.smn.smart_swiftcast", // 智能即刻
                 defaultValue: true,
-                sectionKey: "ai.smn.section.dungeon", // 副本与日随
-                descriptionKey: "ai.smn.dungeon_save_burst_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.smn.section.swiftcast", // 即刻咏唱
+                descriptionKey: "ai.smn.smart_swiftcast_hint",
+                dependencies: AutoSwiftcastEnabled)
             .AddToggle(
                 AutoCrimsonCyclone,
                 "ai.smn.auto_crimson_cyclone", // 自动深红旋风突进
@@ -73,28 +76,18 @@ internal static class SummonerSettings
                 sectionKey: "ai.smn.section.combat", // 战斗与蛮神
                 descriptionKey: "ai.smn.auto_crimson_cyclone_hint",
                 includeInOverlay: true)
-            .AddToggle(
+            .AddToggleSetting(
                 CrimsonCycloneMeleeOnly,
-                "ai.smn.crimson_cyclone_melee_only", // 深红旋风仅近战距离释放
-                "ai.smn.short.crimson_cyclone_melee_only", // 近战旋风
+                "ai.smn.crimson_cyclone_melee_only", // 近战旋风
                 defaultValue: false,
-                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
-                descriptionKey: "ai.smn.crimson_cyclone_melee_only_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.smn.section.dash_limits", // 深红旋风限制
+                descriptionKey: "ai.smn.crimson_cyclone_melee_only_hint")
             .AddToggleSetting(
                 HoldCrimsonCycloneWhileMoving,
                 "ai.smn.hold_crimson_cyclone_moving", // 移动时暂停深红旋风突进
                 defaultValue: true,
-                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
+                sectionKey: "ai.smn.section.dash_limits", // 深红旋风限制
                 descriptionKey: "ai.smn.hold_crimson_cyclone_moving_hint")
-            .AddToggle(
-                Potion,
-                "ai.smn.potion", // 双数分钟爆发使用智力药
-                "ai.smn.short.potion", // 爆发药
-                defaultValue: false,
-                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
-                descriptionKey: "ai.smn.potion_hint",
-                includeInOverlay: true)
             .AddOverlayHotkey(
                 HotkeyAddle,
                 "ai.smn.hotkey.addle", // 昏乱
@@ -110,19 +103,6 @@ internal static class SummonerSettings
                 "ai.smn.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
                 SummonerActions.Surecast.CanonicalId)
-            .AddBoolMutations(
-                MutCountdownPullOn,
-                MutCountdownPullOff,
-                AutoPull,
-                "Enable countdown precast Ruin opener",
-                "Disable countdown precast Ruin opener")
-            .AddMutation(MutAutoCarbuncleOn, AutoCarbuncle, SettingValue.FromBool(true), "Enable out-of-combat auto Carbuncle summon")
-            .AddBoolMutations(
-                MutDungeonSaveBurstOn,
-                MutDungeonSaveBurstOff,
-                DungeonSaveBurst,
-                "Save burst on dying dungeon trash and dying dungeon bosses",
-                "Spend burst normally without dungeon hold")
             .AddMutation(MutAutoCrimsonCycloneOn, AutoCrimsonCyclone, SettingValue.FromBool(true), "Enable automatic Crimson Cyclone gap-closer")
             .AddMutation(MutCrimsonCycloneMeleeOnlyOff, CrimsonCycloneMeleeOnly, SettingValue.FromBool(false), "Allow Crimson Cyclone from caster range when safe")
             .AddBoolMutations(
@@ -131,24 +111,16 @@ internal static class SummonerSettings
                 HoldCrimsonCycloneWhileMoving,
                 "Hold Crimson Cyclone while moving when Ifrit favor is not urgent",
                 "Allow Crimson Cyclone while moving")
-            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst intelligence potion")
             .AddPreset(
                 PresetHighEnd,
-                MutCountdownPullOn,
-                MutAutoCarbuncleOn,
-                MutDungeonSaveBurstOff,
                 MutAutoCrimsonCycloneOn,
                 MutCrimsonCycloneMeleeOnlyOff,
                 MutHoldCrimsonCycloneMovingOn)
             .AddPreset(
                 PresetDungeon,
-                MutCountdownPullOff,
-                MutAutoCarbuncleOn,
-                MutDungeonSaveBurstOn,
                 MutAutoCrimsonCycloneOn,
                 MutCrimsonCycloneMeleeOnlyOff,
-                MutHoldCrimsonCycloneMovingOn,
-                MutPotionOff)
+                MutHoldCrimsonCycloneMovingOn)
             .AddChangelog(
                 "4.2.0",
                 "2026-12-15",

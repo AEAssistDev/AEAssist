@@ -16,11 +16,13 @@ namespace AEAssist4.Simulator.Mocks;
 // IDalamudPluginInterface 的模拟实现：默认按实例分配独立临时目录并在释放时清理，避免并行测试共享配置文件冲突。
 public class MockPluginInterface : IDalamudPluginInterface, IDisposable
 {
+    private readonly Dictionary<string, object> _sharedData = new(StringComparer.Ordinal);
     private IPluginConfiguration? _config;
     private readonly string _configDir;
     private readonly string _configFile;
     private readonly string _uiLanguage;
     private readonly bool _ownsConfigDir;
+    private readonly bool _ownedByHost;
     private readonly MockManifest _manifest = new();
     private bool _disposed;
 
@@ -29,14 +31,25 @@ public class MockPluginInterface : IDalamudPluginInterface, IDisposable
         string? configDirectory = null,
         string uiLanguage = "en",
         bool isolateRuntimeDirectory = true)
+        : this(uiBuilder, configDirectory, uiLanguage, isolateRuntimeDirectory, ownedByHost: false)
+    {
+    }
+
+    internal MockPluginInterface(
+        IUiBuilder uiBuilder,
+        string? configDirectory,
+        string uiLanguage,
+        bool isolateRuntimeDirectory,
+        bool ownedByHost)
     {
         UiBuilder = uiBuilder;
         _ownsConfigDir = configDirectory is null;
+        _ownedByHost = ownedByHost;
         _configDir = configDirectory ?? Path.Combine(Path.GetTempPath(), "AEAssist4Sim", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_configDir);
         // 指定隔离目录且启用运行时隔离时，让宿主也从这里解析 ACR，避免并行测试互相覆盖包文件；未启用时回落到产物目录以加载本地 ACR。
         AssemblyLocation = configDirectory is not null && isolateRuntimeDirectory
-            ? new(Path.Combine(_configDir, "AEAssist4.Loader.dll"))
+            ? new(Path.Combine(_configDir, "AEAssist4.dll"))
             : ResolveAssemblyLocation(_configDir);
         _configFile = Path.Combine(_configDir, "config.json");
         _uiLanguage = string.IsNullOrWhiteSpace(uiLanguage) ? "en" : uiLanguage;
@@ -62,6 +75,16 @@ public class MockPluginInterface : IDalamudPluginInterface, IDisposable
     ~MockPluginInterface() => Dispose(disposing: false);
 
     public void Dispose()
+    {
+        // 由 MockDalamudHost 持有时跳过容器级释放，避免 ServiceProvider.Dispose() 在 CoreLogger.Shutdown() 前提前删除临时目录。
+        if (_ownedByHost)
+            return;
+
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    internal void DisposeFromHost()
     {
         Dispose(disposing: true);
         GC.SuppressFinalize(this);
@@ -155,10 +178,30 @@ public class MockPluginInterface : IDalamudPluginInterface, IDisposable
     public IExposedPlugin? GetPlugin(Assembly assembly) => null;
     public IExposedPlugin? GetPlugin(System.Runtime.Loader.AssemblyLoadContext context) => null;
     public IDalamudVersionInfo GetDalamudVersion() => throw new NotImplementedException();
-    public T? GetData<T>(string tag) where T : class => default;
-    public T GetOrCreateData<T>(string tag, Func<T> dataGenerator) where T : class => dataGenerator();
-    public void RelinquishData(string tag) { }
-    public bool TryGetData<T>(string tag, out T data) where T : class { data = null!; return false; }
+    public T? GetData<T>(string tag) where T : class =>
+        _sharedData.TryGetValue(tag, out var value) ? value as T : default;
+
+    public T GetOrCreateData<T>(string tag, Func<T> dataGenerator) where T : class
+    {
+        if (_sharedData.TryGetValue(tag, out var existing) && existing is T typed)
+            return typed;
+        var created = dataGenerator();
+        _sharedData[tag] = created;
+        return created;
+    }
+
+    public void RelinquishData(string tag) => _sharedData.Remove(tag);
+
+    public bool TryGetData<T>(string tag, out T data) where T : class
+    {
+        if (_sharedData.TryGetValue(tag, out var value) && value is T typed)
+        {
+            data = typed;
+            return true;
+        }
+        data = null!;
+        return false;
+    }
 
     public ICallGateProvider<TRet> GetIpcProvider<TRet>(string name) => throw new NotImplementedException();
     public ICallGateProvider<T1, TRet> GetIpcProvider<T1, TRet>(string name) => throw new NotImplementedException();

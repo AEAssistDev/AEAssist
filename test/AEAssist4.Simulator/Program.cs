@@ -1,4 +1,7 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using AEAssist4.CombatReplay;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Automation;
 
@@ -22,10 +25,21 @@ static class Program
         var directHit = ParseStat(args, "dh");
         var determination = ParseStat(args, "det");
         var schedule = ParseSchedule(args);
+        var replayPath = ParseStringOption(args, "replay");
+        if (replayPath is not null && mode is SimulatorMode.HeadlessSmoke or SimulatorMode.UiTest)
+            throw new ArgumentException($"--replay is not supported with mode {mode}.");
 
         if (mode == SimulatorMode.HeadlessSmoke)
         {
             HeadlessSmokeCheck.Run(acrDirectory, level, skillSpeed, spellSpeed, criticalHit, directHit, determination, schedule, effectiveAcrDir);
+            return 0;
+        }
+
+        if (mode == SimulatorMode.ReplayCheck)
+        {
+            if (string.IsNullOrWhiteSpace(replayPath))
+                throw new ArgumentException("--replay-check requires --replay=<fight.json>.");
+            ReplayCheck.Run(LoadReplayFile(replayPath), schedule);
             return 0;
         }
 
@@ -53,7 +67,8 @@ static class Program
             determination,
             schedule,
             acrDirectory,
-            targetFolder);
+            targetFolder,
+            string.IsNullOrWhiteSpace(replayPath) ? null : LoadReplayFile(replayPath));
         window.Run();
         if (smoke && !window.SmokeSucceeded)
             throw new InvalidOperationException("Simulator smoke mode exited before rendering its first frame.");
@@ -62,13 +77,15 @@ static class Program
 
     internal static SimulatorMode ParseMode(string[] args)
     {
-        var modes = new List<(SimulatorMode Mode, string Switch)>(3);
+        var modes = new List<(SimulatorMode Mode, string Switch)>(4);
         if (args.Contains("--combat-smoke", StringComparer.OrdinalIgnoreCase))
             modes.Add((SimulatorMode.CombatSmoke, "--combat-smoke"));
         if (args.Contains("--headless-smoke", StringComparer.OrdinalIgnoreCase))
             modes.Add((SimulatorMode.HeadlessSmoke, "--headless-smoke"));
         if (args.Contains("--ui-test", StringComparer.OrdinalIgnoreCase))
             modes.Add((SimulatorMode.UiTest, "--ui-test"));
+        if (args.Contains("--replay-check", StringComparer.OrdinalIgnoreCase))
+            modes.Add((SimulatorMode.ReplayCheck, "--replay-check"));
 
         if (modes.Count > 1)
         {
@@ -99,17 +116,33 @@ static class Program
 
     internal static FightSchedule? ParseSchedule(string[] args)
     {
-        const string prefix = "--schedule=";
-        var raw = args.FirstOrDefault(x => x.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-        if (raw is null)
-        {
-            if (args.Contains("--schedule", StringComparer.OrdinalIgnoreCase))
-                throw new ArgumentException("--schedule must be written as --schedule=<free|demo|immune|boss-id>.");
+        var schedule = ParseStringOption(args, "schedule");
+        var encounter = ParseStringOption(args, "encounter");
+        if (schedule is not null && encounter is not null)
+            throw new ArgumentException("--schedule and --encounter are mutually exclusive.");
+        if (encounter is not null)
+            return LoadEncounterSchedule(encounter);
+        if (schedule is null)
             return null;
-        }
 
         FightSchedules.LoadDirectory(SchedulesDirectory);
-        return FightSchedules.Resolve(raw[prefix.Length..]);
+        return FightSchedules.Resolve(schedule);
+    }
+
+    /// <summary>按扩展名分派回放输入：<c>.jsonl</c> 走 combat-log-v1，其余按 FFLogs 缓存加载。</summary>
+    internal static ReplayFightTimeline LoadReplayFile(string path) =>
+        string.Equals(Path.GetExtension(path), ".jsonl", StringComparison.OrdinalIgnoreCase)
+            ? ReplayInputLoader.LoadFromCombatLogFile(path)
+            : ReplayInputLoader.LoadFromFflogsFiles(path);
+
+    /// <summary>读取一份 <c>*.encounter.json</c> 的 <c>schedule</c>（含阶段图）作为模拟世界时间轴。</summary>
+    internal static FightSchedule LoadEncounterSchedule(string path)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        if (!document.RootElement.TryGetProperty("schedule", out var scheduleElement))
+            throw new InvalidDataException($"Encounter file '{path}' has no 'schedule' property.");
+        var timeline = TimelineScheduleReader.Read(scheduleElement, path);
+        return new FightSchedule(timeline);
     }
 
     /// <summary>
@@ -143,55 +176,19 @@ static class Program
         }
     }
 
-    internal static byte? ParseLevel(string[] args)
-    {
-        var raw = args.FirstOrDefault(x => x.StartsWith("--level=", StringComparison.OrdinalIgnoreCase));
-        if (raw is null)
-        {
-            if (args.Contains("--level", StringComparer.OrdinalIgnoreCase))
-                throw new ArgumentException("--level must be written as --level=<1..100>.");
-            return null;
-        }
+    internal static byte? ParseLevel(string[] args) =>
+        ParseBoundedUInt(args, "level", 1, 100) is { } value ? (byte)value : null;
 
-        var text = raw["--level=".Length..];
-        if (!byte.TryParse(text, out var level) || level is < 1 or > 100)
-            throw new ArgumentException($"--level must be an integer in 1..100: '{text}'.");
-        return level;
-    }
+    internal static uint? ParseSkillSpeed(string[] args) =>
+        ParseBoundedUInt(args, "skill-speed", 1, 5000);
 
-    internal static uint? ParseSkillSpeed(string[] args)
-    {
-        var raw = args.FirstOrDefault(x => x.StartsWith("--skill-speed=", StringComparison.OrdinalIgnoreCase));
-        if (raw is null)
-        {
-            if (args.Contains("--skill-speed", StringComparer.OrdinalIgnoreCase))
-                throw new ArgumentException("--skill-speed must be written as --skill-speed=<1..5000>.");
-            return null;
-        }
+    internal static uint? ParseSpellSpeed(string[] args) =>
+        ParseBoundedUInt(args, "spell-speed", 1, 5000);
 
-        var text = raw["--skill-speed=".Length..];
-        if (!uint.TryParse(text, out var value) || value is < 1 or > 5000)
-            throw new ArgumentException($"--skill-speed must be an integer in 1..5000: '{text}'.");
-        return value;
-    }
+    internal static uint? ParseStat(string[] args, string name) =>
+        ParseBoundedUInt(args, name, 1, 10_000);
 
-    internal static uint? ParseSpellSpeed(string[] args)
-    {
-        var raw = args.FirstOrDefault(x => x.StartsWith("--spell-speed=", StringComparison.OrdinalIgnoreCase));
-        if (raw is null)
-        {
-            if (args.Contains("--spell-speed", StringComparer.OrdinalIgnoreCase))
-                throw new ArgumentException("--spell-speed must be written as --spell-speed=<1..5000>.");
-            return null;
-        }
-
-        var text = raw["--spell-speed=".Length..];
-        if (!uint.TryParse(text, out var value) || value is < 1 or > 5000)
-            throw new ArgumentException($"--spell-speed must be an integer in 1..5000: '{text}'.");
-        return value;
-    }
-
-    internal static uint? ParseStat(string[] args, string name)
+    private static uint? ParseBoundedUInt(string[] args, string name, uint min, uint max)
     {
         var switchName = $"--{name}";
         var prefix = $"{switchName}=";
@@ -199,13 +196,13 @@ static class Program
         if (raw is null)
         {
             if (args.Contains(switchName, StringComparer.OrdinalIgnoreCase))
-                throw new ArgumentException($"{switchName} must be written as {prefix}<1..10000>.");
+                throw new ArgumentException($"{switchName} must be written as {prefix}<{min}..{max}>.");
             return null;
         }
 
         var text = raw[prefix.Length..];
-        if (!uint.TryParse(text, out var value) || value is < 1 or > 10_000)
-            throw new ArgumentException($"{prefix}<value> must be an integer in 1..10000: '{text}'.");
+        if (!uint.TryParse(text, out var value) || value < min || value > max)
+            throw new ArgumentException($"{switchName} must be an integer in {min}..{max}: '{text}'.");
         return value;
     }
 }

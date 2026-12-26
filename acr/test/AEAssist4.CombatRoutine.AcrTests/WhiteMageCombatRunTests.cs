@@ -104,8 +104,10 @@ public sealed class WhiteMageCombatRunTests
 
         var attempts = Run(world, 12_000, aoeEnabled: false);
 
-        Assert.DoesNotContain(attempts, a => a.ActualId is 139 or 25860 or 37009 or 16535 or 3571);
-        Assert.Contains(attempts, a => a.ActualId == 25859 && a.TargetObjectId == Enemy);
+        Assert.DoesNotContain(attempts, a => a.ActualId is 139 or 25860);
+        Assert.Contains(attempts, a => a.ActualId == 16535 && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 3571);
+        Assert.Contains(attempts, a => a.ActualId == 37009 && a.TargetObjectId == Enemy);
     }
 
     [Theory]
@@ -121,6 +123,26 @@ public sealed class WhiteMageCombatRunTests
         Assert.Equal(mitigate, protection.Length != 0);
         Assert.Equal(heal, recovery.Length != 0);
         Assert.All(protection.Concat(recovery), a => Assert.Equal(tank.ObjectId, a.TargetObjectId));
+    }
+
+    [Theory]
+    [InlineData(0u, 55, true)]
+    [InlineData(HealerStatusQuery.DarkKnightLivingDeadStatus, 55, true)]
+    [InlineData(HealerStatusQuery.DarkKnightWalkingDeadStatus, 55, true)]
+    [InlineData(HealerStatusQuery.DarkKnightWalkingDeadStatus, 56, false)]
+    public void AllyMitigationProtectsLowestEligibleTankDespiteLowerHpPartyMembers(uint drkStatus, byte tankHp, bool expected)
+    {
+        var tank = Ally(FirstAlly, 2, tankHp, 5);
+        var dps = Ally(FirstAlly + 1, 3, 35, 4) with { JobId = JobId.Monk, Role = JobRole.MeleeDps };
+        var drk = Ally(FirstAlly + 2, 4, 15, 6) with { JobId = JobId.DarkKnight };
+        var world = drkStatus == 0 ? World(100, tank, dps) : World(100, tank, dps, drk);
+        if (drkStatus != 0)
+            world.SetStatuses([new(drk.ObjectId, drkStatus, drk.ObjectId, 8_000, 1)]);
+
+        var run = Run(world, 3_500, mitigate: true, heal: false);
+        var protection = run.Where(a => a.ActualId is 25861u or 7432u).ToArray();
+        Assert.Equal(expected, protection.Length != 0);
+        Assert.All(protection, a => Assert.Equal(tank.ObjectId, a.TargetObjectId));
     }
 
     [Theory]
@@ -357,7 +379,7 @@ public sealed class WhiteMageCombatRunTests
             void EnableDelay()
             {
                 var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-                Assert.True(ui.SetControl("delay_caress", SettingValue.FromBool(true)));
+                Assert.True(ui.SetSetting("delay_caress", SettingValue.FromBool(true)));
                 ui.PublishFrame();
                 host.MockFramework.TriggerFrame();
             }
@@ -936,7 +958,7 @@ public sealed class WhiteMageCombatRunTests
     [InlineData(74, true, false, 1, 0, 0)]
     [InlineData(100, false, true, 2, 0, 0)]
     [InlineData(100, false, true, 3, 3, 0)]
-    [InlineData(100, true, false, 3, 3, 0)]
+    [InlineData(100, true, false, 3, 3, 1)]
     public void MovingLilyOffOnlySpendsAtCapWithBloodLilySpace(
         byte level, bool hasTarget, bool aoeEnabled, byte lily, byte bloodLily, int expectedSpent)
     {
@@ -1088,15 +1110,14 @@ public sealed class WhiteMageCombatRunTests
     public void EsunaPrecedesRegularGroupHealingAtEitherSideOfSupportThreshold(byte hp)
     {
         var allies = new[] { Ally(FirstAlly, 2, hp, 4), Ally(FirstAlly + 1, 3, 60, 5), Ally(FirstAlly + 2, 4, 60, 6) };
-        InRotation(World(100, allies), mitigate: false, heal: true, (_, combat, rotation) =>
-        {
-            var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, false, allies,
-                [Hostile(Enemy, 3).Snapshot], [new StatusSnapshot(FirstAlly, 999, Enemy, 15_000, 1) { CanDispel = true }],
-                new WhiteMageGauge(1, 0, 15_000), true, false);
-            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
-            Assert.Equal("esuna", rotation.Resolve(frame, gcd, combat.Snapshot.Epoch).Intent.ActionKey.Value);
-            return true;
-        });
+        var world = World(100, allies);
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 15_000) });
+        world.SetStatuses([new StatusSnapshot(FirstAlly, 999, Enemy, 15_000, 1) { CanDispel = true }]);
+        var run = Run(world, 6_000);
+        var firstGcd = run.First(a => a.Lane == ActionLane.Gcd);
+        Assert.Equal(7568u, firstGcd.ActualId);
+        Assert.Equal("host.action.esuna", firstGcd.ActionKey.Value);
+        Assert.Equal(FirstAlly, firstGcd.TargetObjectId);
     }
 
     [Fact]
@@ -1514,7 +1535,7 @@ public sealed class WhiteMageCombatRunTests
         var run = InRotation(world, mitigate: false, heal: true, (host, combat, _) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("dungeon-save-burst", SettingValue.FromBool(dungeonSaveBurst)));
+            App.Resolve<Configuration>().CombatRoutine.DungeonSaveBurst = dungeonSaveBurst;
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
 
@@ -1556,23 +1577,20 @@ public sealed class WhiteMageCombatRunTests
             Assert.True(ui.ApplyPreset("preset.high_end"));
             ui.PublishFrame();
             Assert.False(ui.ContractSettings["heal"].Bool);
-            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.False(ui.ContractSettings.ContainsKey("esuna"));
             Assert.False(ui.ContractSettings["moving_lily"].Bool);
             Assert.True(ui.ContractSettings["build_blood_lily"].Bool);
-            Assert.False(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.False(ui.ContractSettings["delay_caress"].Bool);
 
             Assert.True(ui.ApplyPreset("preset.dungeon"));
             ui.PublishFrame();
             Assert.True(ui.ContractSettings["heal"].Bool);
-            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.False(ui.ContractSettings.ContainsKey("esuna"));
             Assert.False(ui.ContractSettings["moving_lily"].Bool);
             Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
-            Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.False(ui.ContractSettings["delay_caress"].Bool);
-            Assert.False(ui.ContractSettings["potion"].Bool);
-            Assert.True(ui.SetControl("moving_lily", SettingValue.FromBool(true)));
-            Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("moving_lily", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("build_blood_lily", SettingValue.FromBool(true)));
             ui.PublishFrame();
             Assert.True(ui.ContractSettings["moving_lily"].Bool);
             Assert.True(ui.ContractSettings["build_blood_lily"].Bool);
@@ -1711,7 +1729,7 @@ public sealed class WhiteMageCombatRunTests
         var enabledRun = InRotation(enabledWorld, mitigate: false, heal: true, (host, combat, _) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
 
@@ -1736,7 +1754,7 @@ public sealed class WhiteMageCombatRunTests
         InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
 
@@ -1762,6 +1780,7 @@ public sealed class WhiteMageCombatRunTests
 
             var openWindow = baseFrame with
             {
+                AutoPotionEnabled = true,
                 ExecutionWindow = new ExecutionWindow(0, 2_500, 1_200, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
             };
             var openResult = rotation.Resolve(openWindow, ogcdKey, combat.Snapshot.Epoch);
@@ -2033,7 +2052,7 @@ public sealed class WhiteMageCombatRunTests
         InRotation(World(100, bard), mitigate: false, heal: true, (_, combat, rotation) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("build_blood_lily", SettingValue.FromBool(true)));
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
             var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
@@ -2096,7 +2115,7 @@ public sealed class WhiteMageCombatRunTests
         InRotation(World(100, ally), mitigate: false, heal: true, (_, combat, rotation) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("build_blood_lily", SettingValue.FromBool(true)));
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
             var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
@@ -2120,6 +2139,92 @@ public sealed class WhiteMageCombatRunTests
             Assert.Equal(WhiteMageActions.Rapture.Key, rescueResult.Intent.ActionKey);
             return true;
         });
+    }
+
+    [Fact]
+    public void ThreeTargetBossMultiDotsDiaFinishesBloodLilyInBurstAndBanksLilyBeforeDowntime()
+    {
+        var ally = Ally(FirstAlly, 2, 100, 4);
+        var timeline = new TimelineSchedule(
+            90_000,
+            [new TimelineSegment(50_000, 62_000, TimelineWindowFlags.Untargetable)],
+            [],
+            [],
+            [new TimelineBurstWindow(5_000, 25_000, TimelineBurstMode.Allowed)]);
+
+        InRotation(World(100, ally), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetSetting("build_blood_lily", SettingValue.FromBool(true)));
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+            var selfId = Self().Snapshot.ObjectId;
+
+            // 1. 3 目标首领下即使神圣可用，仍对未挂天辉的副目标施放天辉（935p > 450p）。
+            var boss1 = Hostile(Enemy, 3, dummy: true).Snapshot;
+            var boss2 = Hostile(Enemy + 1, 4, dummy: true).Snapshot;
+            var boss3 = Hostile(Enemy + 2, 5, dummy: true).Snapshot;
+            var threeTargetFrame = BuildWhiteMageResolveFrame(
+                rotation.ActionCatalog,
+                isMoving: false,
+                allies: [ally],
+                enemies: [boss1, boss2, boss3],
+                statuses: [new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, selfId, 25_000, 1)],
+                gauge: new WhiteMageGauge(0, 0, 18_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false) with
+            {
+                Encounter = new EncounterSnapshot(true, 10_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null),
+                EnemyList = new EnemyListSnapshot(
+                    Availability.Available,
+                    new[]
+                    {
+                        new EnemyListEntry(Enemy, 100),
+                        new EnemyListEntry(Enemy + 1, 100),
+                        new EnemyListEntry(Enemy + 2, 100)
+                    })
+            };
+            var multiDotResult = rotation.Resolve(threeTargetFrame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, multiDotResult.Outcome);
+            Assert.Equal(WhiteMageActions.Dot.Key, multiDotResult.Intent.ActionKey);
+            Assert.NotEqual(Enemy, multiDotResult.Intent.Target.Value);
+
+            // 2. 3 目标团辅窗内已有 2 朵红花且剩余窗长足够落苦难（2800p），优先补第 3 朵红花。
+            var threeTargetBurstFinisher = threeTargetFrame with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, selfId, 25_000, 1),
+                    new StatusSnapshot(Enemy + 1, WhiteMageJobFacts.DiaStatus, selfId, 25_000, 1),
+                    new StatusSnapshot(Enemy + 2, WhiteMageJobFacts.DiaStatus, selfId, 25_000, 1),
+                    new StatusSnapshot(selfId, 141u, FirstAlly, 8_000, 1)
+                },
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 2, 15_000) }
+            };
+            var burstFinisherResult = rotation.Resolve(threeTargetBurstFinisher, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, burstFinisherResult.Outcome);
+            Assert.Equal(WhiteMageActions.Rapture.Key, burstFinisherResult.Intent.ActionKey);
+
+            // 3. 临近停手（20s 后停手）且蓝花未临满（1 花 15s）时保留蓝花到停手期白嫖红花，不提前在可读条时烧掉。
+            var preDowntimeBank = BuildWhiteMageResolveFrame(
+                rotation.ActionCatalog,
+                isMoving: false,
+                allies: [ally],
+                enemies: [boss1],
+                statuses: [new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, selfId, 25_000, 1)],
+                gauge: new WhiteMageGauge(1, 0, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false) with
+            {
+                Encounter = new EncounterSnapshot(true, 30_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null)
+            };
+            var bankResult = rotation.Resolve(preDowntimeBank, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, bankResult.Outcome);
+            Assert.Equal(WhiteMageActions.Filler.Key, bankResult.Intent.ActionKey);
+            return true;
+        }, timeline: new StaticCombatTimeline(timeline));
     }
 
     private static CombatFrame BuildWhiteMageResolveFrame(
@@ -2294,9 +2399,9 @@ public sealed class WhiteMageCombatRunTests
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
             if (!movingLily)
-                Assert.True(ui.SetControl("moving_lily", SettingValue.FromBool(false)));
+                Assert.True(ui.SetSetting("moving_lily", SettingValue.FromBool(false)));
             if (!buildBloodLily)
-                Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(false)));
+                Assert.True(ui.SetSetting("build_blood_lily", SettingValue.FromBool(false)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

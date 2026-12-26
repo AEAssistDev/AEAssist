@@ -9,14 +9,15 @@ namespace AEAssist4.Framework.Log;
 
 // 战斗日志会话管理器：管理单场战斗 JSONL 文件生命周期、上下文富化（t/m/f/phase/pt）、计数器与 50 份滚动保留。
 [Service]
-public sealed class CombatLogSession : IDisposable
+public sealed partial class CombatLogSession : IDisposable
 {
     public const int DefaultMaxRetainedFiles = 50;
     private static readonly TimeSpan FlushTimeout = TimeSpan.FromSeconds(2);
 
     private readonly IClock? _clock;
+    private readonly Func<DateTime>? _utcNowProvider;
     private readonly int[] _countsByLevel = new int[4];
-    private readonly int[] _countsByCategory = new int[9];
+    private readonly int[] _countsByCategory = new int[10];
 
     private CombatLogWriter? _writer;
     private LogPeriodicGate _openRetryGate;
@@ -65,13 +66,15 @@ public sealed class CombatLogSession : IDisposable
         string logDirectory,
         string? coreVersion,
         IClock? clock = null,
-        int maxRetainedFiles = DefaultMaxRetainedFiles)
+        int maxRetainedFiles = DefaultMaxRetainedFiles,
+        Func<DateTime>? utcNowProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(logDirectory);
 
         CombatsDirectory = Path.Combine(logDirectory, "combats");
         _defaultCoreVersion = coreVersion;
         _clock = clock;
+        _utcNowProvider = utcNowProvider;
         MaxRetainedFiles = Math.Max(1, maxRetainedFiles);
     }
 
@@ -109,26 +112,40 @@ public sealed class CombatLogSession : IDisposable
         var startedAtUtc = utcNow.ToString("O", CultureInfo.InvariantCulture);
         var fileStamp = utcNow.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
 
-        var fightSeq = ++_fightSequence;
         var rawJobCode = string.IsNullOrWhiteSpace(info.JobCode) ? "UNK" : info.JobCode.Trim().ToUpperInvariant();
         var jobCode = SanitizeFileToken(rawJobCode);
-        var fileName = $"{fileStamp}_T{info.TerritoryId}_{jobCode}_{fightSeq:D4}.jsonl";
-        var fightId = Path.GetFileNameWithoutExtension(fileName);
-        var filePath = Path.Combine(CombatsDirectory, fileName);
-
+        string fileName;
+        string filePath;
         CombatLogWriter writer;
-        try
+        for (var collisions = 0; ; collisions++)
         {
-            writer = new CombatLogWriter(filePath, _clock);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            CoreLogger.Warning($"Cannot start combat log: {ex.Message}");
-            return;
+            var fightSeq = ++_fightSequence;
+            fileName = $"{fileStamp}_T{info.TerritoryId}_{jobCode}_{fightSeq:D4}.jsonl";
+            filePath = Path.Combine(CombatsDirectory, fileName);
+            var targetPath = filePath;
+            try
+            {
+                // 将旧日志文件清理投递到写入器后台线程，避免开战首帧同步扫盘阻塞。
+                writer = new CombatLogWriter(
+                    targetPath,
+                    _clock,
+                    startupMaintenance: () => PruneOldFiles(CombatsDirectory, MaxRetainedFiles - 1, targetPath));
+                break;
+            }
+            catch (IOException) when (collisions < MaxRetainedFiles && File.Exists(filePath))
+            {
+                // 多个会话可能在同一秒开战，只有同名文件冲突才立即尝试下一序号。
+                continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                CoreLogger.Warning($"Cannot start combat log: {ex.Message}");
+                return;
+            }
         }
 
+        var fightId = Path.GetFileNameWithoutExtension(fileName);
         _openRetryGate.Reset();
-        PruneOldFiles(CombatsDirectory, MaxRetainedFiles - 1, filePath);
 
         var hadCombat = info.Trigger == CombatStartTrigger.InCombat || info.CombatElapsedMs.HasValue;
         var hadCountdown = info.Trigger == CombatStartTrigger.Countdown || info.CountdownRemainingMs.HasValue;
@@ -171,9 +188,9 @@ public sealed class CombatLogSession : IDisposable
 
         var coreVersion = !string.IsNullOrWhiteSpace(info.CoreVersion)
             ? info.CoreVersion
-            : _defaultCoreVersion ?? CoreVersionInfo.Create(null).DisplayText;
+            : _defaultCoreVersion ?? CoreVersionInfo.Create().DisplayText;
 
-        var startFields = new List<CombatLogField>(22)
+        var startFields = new List<CombatLogField>(24)
         {
             CombatLogField.Int("schemaVersion", 1),
             CombatLogField.Str("fightId", fightId),
@@ -208,6 +225,8 @@ public sealed class CombatLogSession : IDisposable
             startFields.Add(CombatLogField.Str("dutyMode", info.DutyMode));
         if (!string.IsNullOrWhiteSpace(info.PartyPosition))
             startFields.Add(CombatLogField.Str("partyPosition", info.PartyPosition));
+        if (info.WeatherId is > 0 and var weatherId)
+            startFields.Add(CombatLogField.Int("weatherId", weatherId));
 
         writer.WriteStartRecord(
             seq: 1,
@@ -284,9 +303,12 @@ public sealed class CombatLogSession : IDisposable
         string ev,
         string? src,
         string? msg,
-        params CombatLogField[] fields)
+        params ReadOnlySpan<CombatLogField> fields)
     {
-        WriteCore(level, category, ev, src, msg, fields);
+        if (!_isFightActive || Volatile.Read(ref _writer) is null)
+            return;
+
+        WriteCore(level, category, ev, src, msg, fields.IsEmpty ? null : fields.ToArray());
     }
 
     public void EndFight(CombatEndReason reason)
@@ -330,6 +352,7 @@ public sealed class CombatLogSession : IDisposable
             CombatLogField.Int("enc", Volatile.Read(ref _countsByCategory[(int)CombatLogCategory.Enc])),
             CombatLogField.Int("job", Volatile.Read(ref _countsByCategory[(int)CombatLogCategory.Job])),
             CombatLogField.Int("acr", Volatile.Read(ref _countsByCategory[(int)CombatLogCategory.Acr])),
+            CombatLogField.Int("trust", Volatile.Read(ref _countsByCategory[(int)CombatLogCategory.Trust])),
         };
 
         var endFields = new CombatLogField[]
@@ -530,6 +553,8 @@ public sealed class CombatLogSession : IDisposable
         return len == 0 ? "UNK" : new string(buffer[..len]);
     }
 
+    private DateTime UtcNow() => _utcNowProvider?.Invoke() ?? DefaultUtcNow();
+
     [SuppressMessage("AEAssist4", "AEAS0008", Justification = "Wall-clock UTC metadata for combat log filenames and start/end headers.")]
-    private static DateTime UtcNow() => DateTime.UtcNow;
+    private static DateTime DefaultUtcNow() => DateTime.UtcNow;
 }

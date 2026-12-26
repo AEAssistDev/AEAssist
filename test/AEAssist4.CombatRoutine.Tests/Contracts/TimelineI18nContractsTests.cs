@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -53,6 +53,25 @@ public sealed class TimelineI18nContractsTests
 
         Assert.Equal("fallback", TimelineLocale.Resolve(null, "fallback", "en"));
         Assert.Equal(string.Empty, TimelineLocale.Resolve(null, null, "en"));
+    }
+
+    [Theory]
+    [InlineData(" EN ", "ja", "Target")]
+    [InlineData("en-US", "en", "Target")]
+    [InlineData(" En_gb ", "ja", "Target")]
+    [InlineData("zh-Hans", "en", "Target")]
+    [InlineData("ja-JP", "ja", "Target")]
+    [InlineData("de", "en", "fallback")]
+    [InlineData("english", "ja", "fallback")]
+    public void ResolveDoesNotTreatUnknownMapKeysAsEnglish(string locale, string language, string expected)
+    {
+        var map = new Dictionary<string, string>
+        {
+            ["fr-FR"] = "French",
+            [locale] = "Target",
+        };
+
+        Assert.Equal(expected, TimelineLocale.Resolve(map, "fallback", language));
     }
 
     [Fact]
@@ -400,9 +419,10 @@ public sealed class TimelineI18nContractsTests
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(jobCompile.Success, string.Join(" | ", jobCompile.Diagnostics));
 
-        using (jobCompile.Compiled!)
+        var jobCompiled = jobCompile.Compiled!;
+        using (jobCompiled)
         {
-            var extracted = TimelineScriptPlanExtractor.Extract(jobCompile.Compiled, schedule);
+            var extracted = TimelineScriptPlanExtractor.Extract(jobCompiled, schedule);
             Assert.True(extracted.Success, string.Join(" | ", extracted.Diagnostics));
             Assert.Equal(2, extracted.Plan!.Watches.Count);
 
@@ -426,9 +446,10 @@ public sealed class TimelineI18nContractsTests
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(encCompile.Success, string.Join(" | ", encCompile.Diagnostics));
 
-        using (encCompile.Compiled!)
+        var encCompiled = encCompile.Compiled!;
+        using (encCompiled)
         {
-            var extracted = TimelineEncounterPlanExtractor.Extract(encCompile.Compiled, schedule);
+            var extracted = TimelineEncounterPlanExtractor.Extract(encCompiled, schedule);
             Assert.True(extracted.Success, string.Join(" | ", extracted.Diagnostics));
             var sensor = Assert.Single(extracted.Plan!.Sensors);
             Assert.Equal("\u91CD\u7F6E\u72B6\u6001", sensor.Note);

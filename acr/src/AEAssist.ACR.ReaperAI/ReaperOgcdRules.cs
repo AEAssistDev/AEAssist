@@ -9,6 +9,10 @@ namespace AEAssist.ACR.ReaperAI;
 /// <summary>钐镰客 oGCD 分层优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class ReaperOgcdRules
 {
+    private const long ArcaneCrestMinLeadMs = 450;
+    private const long ArcaneCrestMaxLeadMs = 4_400;
+    private const long ArcaneCrestDebounceMs = 1_500;
+
     /// <summary>团辅与爆发药阶段 oGCD 优先级规则表。</summary>
     internal static readonly PriorityRule<ReaperOgcdContext>[] BurstUtilityRules =
     [
@@ -38,6 +42,10 @@ internal static class ReaperOgcdRules
             ReaperResidualOverride.EvaluateOgcd,
             guard: static (in ReaperOgcdContext ctx) => ReaperResidualOverride.IsActive && IsResidualOgcdEnabled(in ctx)),
         PriorityPhase<ReaperOgcdContext>.Rule("rpr.ogcd.arcane-circle", OgcdArcaneCircle),
+        PriorityPhase<ReaperOgcdContext>.Rule(
+            "rpr.ogcd.true-north-early",
+            OgcdEarlyTrueNorth,
+            static (in ReaperOgcdContext ctx) => !ctx.Enshrouded),
         PriorityPhase<ReaperOgcdContext>.Table(
             static (in ReaperOgcdContext ctx) => ctx.Enshrouded,
             EnshroudedRules),
@@ -52,6 +60,10 @@ internal static class ReaperOgcdRules
         PriorityPhase<ReaperOgcdContext>.Rule(
             "rpr.ogcd.true-north",
             OgcdTrueNorth,
+            static (in ReaperOgcdContext ctx) => !ctx.Enshrouded),
+        PriorityPhase<ReaperOgcdContext>.Rule(
+            "rpr.ogcd.arcane-crest",
+            OgcdArcaneCrest,
             static (in ReaperOgcdContext ctx) => !ctx.Enshrouded),
     ];
 
@@ -90,9 +102,15 @@ internal static class ReaperOgcdRules
             && ctx.FightRemainingMs > 10_000
             && !PartyBuffOverlapQuery.HasOtherPartyMemberBuff(ctx.Frame, ArcaneCircleStatus)
             && ctx.Gauge.EnshroudedRemainingMs > 4_000;
+        var waitForEnshroudDd = ctx.DdRemaining == 0
+            && !ctx.FightEnding
+            && !ctx.PackDying
+            && !ctx.IsDyingSingleNonBossAdd
+            && ctx.Gauge.LemureShroud >= 2
+            && ctx.Gauge.EnshroudedRemainingMs >= 7_000;
         if (ctx.Enshrouded
             && !holdForArcaneCircle
-            && !ctx.Frame.AoeDisabled
+            && !waitForEnshroudDd
             && ReaperPolicy.HasStatus(ctx.Frame, OblatioStatus)
             && ReaperPolicy.PickReplacement(ctx.Frame, Sacrificium, Gluttony, ctx.Native) is { } sacrificium
             && ReaperPolicy.CanReach(ctx.Frame, sacrificium, ctx.Target, ctx.WithinRanged))
@@ -175,12 +193,34 @@ internal static class ReaperOgcdRules
             }
         }
 
-        // 暴食工整轴模式：常规期若暴食即将就绪且灵魂足够则略等齐开
+        // 错峰停手后复工双附体保护：已蓄满 50+ 魂衣且未在附体/连段中时，先让位给夜游魂衣开启一附体，使神秘环落在首格收割后并覆盖完整双附体 + 完人。
         var burstMode = ReaperBudget.ParseBurstMode(SettingQuery.ReadOptionOrDefault(ctx.Context, ReaperSettings.BurstMode, ReaperSettings.BurstModeAuto));
+        if (!ctx.Enshrouded
+            && ctx.CombatElapsedMs > 15_000
+            && burstMode != ReaperBurstMode.StandardGluttony
+            && ctx.Level >= PlentifulHarvestLevel
+            && !ctx.FightEnding
+            && !ctx.DowntimeSoon
+            && ctx.DowntimeInMs > 15_000
+            && !ctx.HasReaverOrExecutioner
+            && !ctx.HasPerfectio
+            && !ctx.PendingSoulOrShroudTransition
+            && !ReaperPolicy.HasStatus(ctx.Frame, BloodsownCircleStatus)
+            && !ReaperPolicy.HasStatus(ctx.Frame, ImmortalSacrificeStatus)
+            && !ReaperPolicy.HasStatus(ctx.Frame, IdealHostStatus)
+            && ctx.Gauge.Shroud >= ShroudCost
+            && ctx.DdRemaining >= 10_000
+            && (ctx.WithinMelee || ctx.HasNearbyHostileInCircle || ctx.ConeHits >= 2)
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, ReaperSettings.AutoEnshroud, true)
+            && ReaperPolicy.Ready(ctx.Frame, Enshroud))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        // 暴食工整轴模式：常规期若暴食即将就绪且灵魂足够则略等齐开
         if (burstMode == ReaperBurstMode.StandardGluttony
             && !ctx.Enshrouded
             && ctx.Level >= GluttonyLevel
-            && !ctx.Frame.AoeDisabled
             && ctx.GluttonyCd is > 0 and <= 2_500
             && ctx.Gauge.Soul >= SoulCost)
         {
@@ -207,7 +247,7 @@ internal static class ReaperOgcdRules
             || ctx.Level < EnshroudLevel
             || ctx.HasReaverOrExecutioner
             || ctx.HasPerfectio
-            || (!ctx.WithinMelee && ctx.CircleHits <= 0 && ctx.ConeHits < 2)
+            || (!ctx.WithinMelee && !ctx.HasNearbyHostileInCircle && ctx.ConeHits < 2)
             || !SettingQuery.ReadBoolOrDefault(ctx.Context, ReaperSettings.AutoEnshroud, true))
         {
             return ResolverResult.NoDecision;
@@ -228,15 +268,14 @@ internal static class ReaperOgcdRules
         if (hasIdealHost)
             return (!tooShortForAnyEnshroud || idealHostExpiring) ? ReaperPolicy.SelfOgcd(Enshroud) : ResolverResult.NoDecision;
 
-        if (ctx.Gauge.Shroud < ShroudCost || tooShortForAnyEnshroud)
+        if (ctx.Gauge.Shroud < ShroudCost || tooShortForAnyEnshroud || ctx.IsDyingSingleNonBossAdd)
             return ResolverResult.NoDecision;
 
         var plan = ctx.EvaluatePlan();
 
         // 三附体 Order B 顺序保护：大丰收已解锁（死亡祭祀已结束）时，常规/三附体窗先打大丰收 → 免费二附体 → 完人再接 50 魂衣附体；
         // 终战最后 23s 内（非三附体）改用 Order A（50 魂衣附体 → 大丰收 → 免费附体 → 瞬发完人收尾），省去完人后 2.5s GCD 拖尾避免末轮附体被截断。
-        if (!ctx.Frame.AoeDisabled
-            && ReaperPolicy.HasStatus(ctx.Frame, ImmortalSacrificeStatus)
+        if (ReaperPolicy.HasStatus(ctx.Frame, ImmortalSacrificeStatus)
             && !ReaperPolicy.HasStatus(ctx.Frame, BloodsownCircleStatus)
             && (plan.TripleBurstActive || ctx.FightRemainingMs > 23_000))
         {
@@ -267,8 +306,8 @@ internal static class ReaperOgcdRules
                 && ReaperPolicy.Remaining(ctx.Frame, BloodsownCircleStatus) <= bloodsownYieldMs);
         if (ctx.Enshrouded
             || ctx.PackDying
+            || ctx.IsDyingSingleNonBossAdd
             || ctx.Level < GluttonyLevel
-            || ctx.Frame.AoeDisabled
             || ctx.HasReaverOrExecutioner
             || ctx.HasPerfectio
             || ReaperPolicy.HasStatus(ctx.Frame, OblatioStatus)
@@ -309,9 +348,15 @@ internal static class ReaperOgcdRules
             return ResolverResult.NoDecision;
 
         var holdForBurstFinisher = (ctx.Level >= EnshroudLevel && ReaperPolicy.HasStatus(ctx.Frame, IdealHostStatus))
-            || (ctx.Level >= PlentifulHarvestLevel && !ctx.Frame.AoeDisabled
+            || (ctx.Level >= PlentifulHarvestLevel
                 && ReaperPolicy.HasStatus(ctx.Frame, ImmortalSacrificeStatus)
                 && ReaperPolicy.Remaining(ctx.Frame, BloodsownCircleStatus) <= 2_500);
+        var ddTooShortForReaver = ctx.DdRemaining <= 0
+            || (ctx.DdRemaining < ctx.GcdRemainingMs
+                && !ctx.DowntimeSoon
+                && !ctx.PackDying
+                && !ctx.IsDyingSingleNonBossAdd
+                && ctx.Gauge.Soul < SoulCap);
         if (ctx.Enshrouded
             || ctx.Level < BloodStalkLevel
             || ctx.HasReaverOrExecutioner
@@ -319,7 +364,7 @@ internal static class ReaperOgcdRules
             || holdForBurstFinisher
             || ctx.Gauge.Soul < SoulCost
             || (ctx.Gauge.Shroud > ShroudCap - 10 && !ctx.FightEnding)
-            || (ctx.DdRemaining <= 0 && !ctx.FightEnding))
+            || (ddTooShortForReaver && !ctx.FightEnding))
         {
             return ResolverResult.NoDecision;
         }
@@ -327,12 +372,11 @@ internal static class ReaperOgcdRules
         var mini = ctx.BuildMiniState();
         var dumpWindow = ReaperMicroRollout.IsEndOrDowntimeDumpWindow(in mini);
         var gluttonyCd = ctx.GluttonyCd;
-        var gluttonySoon = ctx.Level >= GluttonyLevel && !ctx.Frame.AoeDisabled && gluttonyCd <= 4_500;
+        var gluttonySoon = ctx.Level >= GluttonyLevel && gluttonyCd <= 4_500;
         var soulAction = FrameQuery.Action(ctx.Frame, SoulSlice.Key);
         var soulSliceBeforeGluttony = soulAction is { CurrentCharges: >= 1 }
             || (soulAction?.NextChargeRemainingMs is { } nextSoulMs && nextSoulMs <= gluttonyCd);
         var gluttonyNeedsCurrentSoul = ctx.Level >= GluttonyLevel
-            && !ctx.Frame.AoeDisabled
             && gluttonyCd <= 14_000
             && !soulSliceBeforeGluttony
             && ctx.Gauge.Soul < 90;
@@ -347,8 +391,12 @@ internal static class ReaperOgcdRules
         var poolSoulForBurst = !ctx.Frame.BurstDisabled && !dumpWindow && hasUpcomingBurst
             && !needShroudForBurst && plan.TimeToNextBurstMs <= 18_000;
 
+        var medicatedActive = ReaperPolicy.Remaining(ctx.Frame, BurstPotionGuard.MedicatedStatusId) > 0;
+        var soulAtOrNearCap = ctx.Gauge.Soul >= SoulCap
+            || (ctx.Gauge.Soul >= 90 && (!poolSoulForBurst || plan.TimeToNextBurstMs > 3_500));
+
         if ((!gluttonySoon || ctx.Gauge.Soul >= SoulCap || dumpWindow || ctx.FightEnding)
-            && (ctx.Gauge.Soul >= 90 || ctx.InBurst || dumpWindow || ctx.FightEnding || ctx.DowntimeSoon || needShroudForBurst
+            && (soulAtOrNearCap || ctx.InBurst || (medicatedActive && !poolSoulForBurst) || dumpWindow || ctx.FightEnding || ctx.DowntimeSoon || needShroudForBurst
                 || (gluttonyCd > 8_000 && !gluttonyNeedsCurrentSoul && !poolSoulForBurst)))
         {
             var hasUnveiled = ReaperPolicy.HasStatus(ctx.Frame, EnhancedGibbetStatus)
@@ -376,10 +424,12 @@ internal static class ReaperOgcdRules
             if (ReaperPolicy.ReadyOnTarget(ctx.Frame, BloodStalk, ctx.Target, ctx.WithinMelee, ctx.Native))
                 return ReaperPolicy.OgcdIntent(BloodStalk, ctx.Hostile);
 
-            // 脱离 3 码近战但在 8 码扇形内、双目标顺劈或即将溢出灵魂/终战时，回退束缚挥割 + 断首避免空转。
+            // 脱离 3 码近战但在 8 码扇形内且未快速贴近时，仅在双目标顺劈或终战收尾才回退束缚挥割；
+            // 单目标非终战禁止用 140 威力束缚挥割生成无法用断首消耗的妖异之镰（避免离圈后被勾刃顶掉浪费灵魂与魂衣）。
             if (!ctx.WithinMelee
                 && !ctx.Frame.AoeDisabled
-                && (ctx.ConeHits >= 2 || ctx.Gauge.Soul >= 90 || ctx.FightEnding)
+                && !ctx.ApproachingMeleeSoon
+                && (ctx.ConeHits >= 2 || ctx.FightEnding)
                 && ReaperPolicy.ReadyOnTarget(ctx.Frame, GrimSwathe, ctx.Target, ctx.Distance is <= ConeRange, ctx.Native))
             {
                 return ReaperPolicy.OgcdIntent(GrimSwathe, ctx.Hostile);
@@ -389,16 +439,49 @@ internal static class ReaperOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 8. 精准自动真北：目标非全向、下一发真实 GCD 需要背/侧身位（绞决/缢杀及其处刑人强化）且末段插槽仍位于错误扇区时自动开启。
+    // 4b. 爆发拥挤提前真北：仅当宿主全局真北规划器确认身位锁窗并下发 EarlyWeaveNow 时抢先穿插。
+    private static ResolverResult OgcdEarlyTrueNorth(in ReaperOgcdContext ctx)
+    {
+        if (!MeleePositionalQuery.IsEarlyWeaveTrueNorthRequested(ctx.Frame, in ctx.Target, ctx.Frame.WorldHints.MeleePositional))
+            return ResolverResult.NoDecision;
+
+        return EvaluateTrueNorthCore(in ctx);
+    }
+
+    // 8. 精准自动真北：目标非全向、下一发真实 GCD 需要背/侧身位（已持有或在途妖异之镰/处刑人），
+    //    遵循宿主全局真北协同指令，无反馈时回退末段插槽几何判定；未持且未在途时不误抢真北。
     private static ResolverResult OgcdTrueNorth(in ReaperOgcdContext ctx)
     {
-        if (ctx.Level >= TrueNorthLevel
-            && ctx.WithinMelee
-            && ReaperPositional.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in ctx.Target, ctx.DowntimeInMs)
-            && ReaperPositional.NeedsTrueNorth(
-                ctx.Frame.Player,
-                in ctx.Target,
-                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context)))
+        if (!ctx.HasReaverOrExecutioner && !ReaperPolicy.IsReaverOrExecutionerPending(ctx.Frame))
+            return ResolverResult.NoDecision;
+
+        return EvaluateTrueNorthCore(in ctx);
+    }
+
+    private static ResolverResult EvaluateTrueNorthCore(in ReaperOgcdContext ctx)
+    {
+        if (ctx.Level < TrueNorthLevel)
+            return ResolverResult.NoDecision;
+
+        var feedback = ctx.Frame.WorldHints.MeleePositional;
+        if (!MeleePositionalQuery.CanWeaveSelfBuffTrueNorthInRange(
+            ctx.WithinMelee,
+            ctx.Distance,
+            ctx.ApproachingMeleeSoon,
+            in feedback,
+            ctx.Target.ObjectId))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var plan = ctx.Policy.EvaluatePositionalPlan(ctx.Frame, ctx.Context);
+        if (ReaperPositional.ShouldWeaveTrueNorth(
+            ctx.Frame,
+            TrueNorth,
+            in ctx.Target,
+            in plan,
+            in feedback,
+            ctx.DowntimeInMs))
         {
             return ReaperPolicy.SelfOgcd(TrueNorth);
         }
@@ -406,12 +489,49 @@ internal static class ReaperOgcdRules
         return ResolverResult.NoDecision;
     }
 
+    // 9. 常规主动神秘纹：严格排在全部进攻能力技与真北之后（零进攻抢占），无威力损失获取 10% 护盾与破盾后 250 威力全队 HoT。
+    private static ResolverResult OgcdArcaneCrest(in ReaperOgcdContext ctx) =>
+        ctx.AutoArcaneCrestEnabled
+        && TrySelectProactiveArcaneCrest(ctx.Frame, ctx.Policy.RefreshTimeline(), ctx.NowMs, ctx.Level)
+            ? ReaperPolicy.SelfOgcd(ArcaneCrest)
+            : ResolverResult.NoDecision;
+
+    /// <summary>无目标停手/转场期间的主动神秘纹兜底（独立于自动减伤开关，用于接住转场全屏 AoE 并触发全队 HoT）。</summary>
+    internal static ResolverResult TrySelectUntargetableArcaneCrest(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView timeline,
+        long nowMs,
+        byte level) =>
+        SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoArcaneCrest, true)
+        && TrySelectProactiveArcaneCrest(frame, timeline, nowMs, level)
+            ? ReaperPolicy.SelfOgcd(ArcaneCrest)
+            : ResolverResult.NoDecision;
+
+    private static bool TrySelectProactiveArcaneCrest(
+        ICombatFrame frame,
+        AcrTimelineView timeline,
+        long nowMs,
+        byte level) =>
+        level >= ArcaneCrestLevel
+        && !ReaperPolicy.HasStatus(frame, CrestOfTimeBorrowedStatus)
+        && !ReaperPolicy.HasStatus(frame, CrestOfTimeBorrowedAltStatus)
+        && !PendingEffectQuery.IsActionOnDebounce(frame, ArcaneCrest.Key, ArcaneCrestDebounceMs)
+        && ReaperPolicy.Ready(frame, ArcaneCrest)
+        && MeleeMitigationQuery.TryGetGuaranteedIncomingHitMs(
+            frame,
+            timeline,
+            nowMs,
+            ArcaneCrestMinLeadMs,
+            ArcaneCrestMaxLeadMs,
+            out _);
+
     private static long BurstWaitMs(in ReaperOgcdContext ctx) =>
         ctx.TimelineBurstHold ? Math.Max(ctx.ArcaneCircleCd, ctx.NextAllowedBurst) : ctx.ArcaneCircleCd;
 
     internal static bool ShouldDrinkPotion(in ReaperOgcdContext ctx)
     {
-        if (!SettingQuery.ReadBoolOrDefault(ctx.Context, ReaperSettings.Potion, false)
+        if (!ctx.Frame.AutoPotionEnabled
             || (!ctx.WithinMelee && ctx.Distance is not <= ConeRange))
             return false;
 

@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Pictomancer;
 using AEAssist4.Simulation;
@@ -134,6 +135,8 @@ public sealed partial class PictomancerCombatRunTests
 
         var firstGcd = attempts.First(x => x.ActionKind == ActionKind.Gcd);
         Assert.Equal(expectedFirstGcd, firstGcd.ActualId);
+        if (disableAoe)
+            Assert.DoesNotContain(attempts, x => x.ActualId is >= 34656 and <= 34661);
     }
 
     [Fact]
@@ -261,10 +264,7 @@ public sealed partial class PictomancerCombatRunTests
     {
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
-        var disabledBurstCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
-        {
-            ["dungeon-save-burst"] = SettingValue.FromBool(false)
-        });
+        var defaultCtx = new ResolverContext(1, default);
         var healthyPack = BuildHostilePack(3, inCombat: true, hp: 100_000, maxHp: 100_000);
         var gauge = new PictomancerGauge(0, 0,
             PictomancerCanvasFlags.Wing | PictomancerCanvasFlags.Weapon | PictomancerCanvasFlags.Landscape,
@@ -272,21 +272,21 @@ public sealed partial class PictomancerCombatRunTests
 
         var movingFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 1_000,
             canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: true,
-            isDungeon: true, inBossBattle: false, entities: healthyPack);
+            isDungeon: true, inBossBattle: false, entities: healthyPack) with { DungeonSaveBurstDisabled = true };
         frozen.Update?.Invoke(movingFrame, lifecycleCtx);
-        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](movingFrame, disabledBurstCtx), "starry-muse");
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](movingFrame, defaultCtx), "starry-muse");
 
         var stopStartFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 2_000,
             canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
-            isDungeon: true, inBossBattle: false, entities: healthyPack);
+            isDungeon: true, inBossBattle: false, entities: healthyPack) with { DungeonSaveBurstDisabled = true };
         frozen.Update?.Invoke(stopStartFrame, lifecycleCtx);
-        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](stopStartFrame, disabledBurstCtx), "starry-muse");
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](stopStartFrame, defaultCtx), "starry-muse");
 
         var settledFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 3_500,
             canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
-            isDungeon: true, inBossBattle: false, entities: healthyPack);
+            isDungeon: true, inBossBattle: false, entities: healthyPack) with { DungeonSaveBurstDisabled = true };
         frozen.Update?.Invoke(settledFrame, lifecycleCtx);
-        var settledDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](settledFrame, disabledBurstCtx);
+        var settledDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](settledFrame, defaultCtx);
         Assert.Equal(ResolverOutcome.Execute, settledDecision.Outcome);
         Assert.Equal("starry-muse", settledDecision.Intent.ActionKey.Value);
 
@@ -300,9 +300,9 @@ public sealed partial class PictomancerCombatRunTests
         };
         var bossFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 2_000,
             canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
-            isDungeon: true, inBossBattle: true, entities: bossTarget);
+            isDungeon: true, inBossBattle: true, entities: bossTarget) with { DungeonSaveBurstDisabled = true };
         frozen.Update?.Invoke(bossFrame, lifecycleCtx);
-        var bossDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](bossFrame, disabledBurstCtx);
+        var bossDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](bossFrame, defaultCtx);
         Assert.Equal(ResolverOutcome.Execute, bossDecision.Outcome);
         Assert.Equal("starry-muse", bossDecision.Intent.ActionKey.Value);
     }
@@ -313,8 +313,9 @@ public sealed partial class PictomancerCombatRunTests
         Run(100, enemyCount: 1, duration: 0, inspectRotation: (rotation, epoch) =>
         {
             var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
-            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
-            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+            Assert.Empty(loaded.Ui.Definition.Controls);
+            Assert.Empty(loaded.Ui.Definition.Settings);
+            Assert.Empty(loaded.Ui.Definition.Presets);
 
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
             var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
@@ -332,24 +333,11 @@ public sealed partial class PictomancerCombatRunTests
                 isDungeon: true, inBossBattle: false, entities: dyingPack);
             rotation.OnUpdate(dyingOgcdFrame, epoch);
 
-            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
-            loaded.Ui.PublishFrame();
-            Assert.True(loaded.Ui.ContractSettings["countdown-pull"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-paint"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            rotation.SettingsValues = loaded.Ui.ContractSettings;
-            var highEndDecision = rotation.Resolve(dyingOgcdFrame, ogcdKey, epoch);
+            var highEndDecision = rotation.Resolve(dyingOgcdFrame with { DungeonSaveBurstDisabled = true }, ogcdKey, epoch);
             Assert.Equal(ResolverOutcome.Execute, highEndDecision.Outcome);
             Assert.Equal("starry-muse", highEndDecision.Intent.ActionKey.Value);
 
-            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
-            loaded.Ui.PublishFrame();
-            Assert.False(loaded.Ui.ContractSettings["countdown-pull"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-paint"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
-            rotation.SettingsValues = loaded.Ui.ContractSettings;
-            var dungeonDecision = rotation.Resolve(dyingOgcdFrame, ogcdKey, epoch);
+            var dungeonDecision = rotation.Resolve(dyingOgcdFrame with { DungeonSaveBurstDisabled = false }, ogcdKey, epoch);
             AssertNotAction(dungeonDecision, "starry-muse");
         });
     }
@@ -362,7 +350,7 @@ public sealed partial class PictomancerCombatRunTests
 
         var potionUsedInWorld = false;
         var potionAttempts = Run(100, enemyCount: 1, duration: 32_000, countdownMs: 12_000,
-            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            configure: _ => App.Resolve<Configuration>().CombatRoutine.AutoPotion = true,
             inspect: world => potionUsedInWorld = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
 
         Assert.Contains(potionAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
@@ -452,5 +440,60 @@ public sealed partial class PictomancerCombatRunTests
         };
         frozen.Update?.Invoke(musePendingOgcd, lifecycleCtx);
         AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](musePendingOgcd, resolverCtx), "winged-muse");
+    }
+
+    [Fact]
+    public void FinalGcdBeforeFightEndUsesSwiftcastIntoInstantRainbowDrip()
+    {
+        var timeline = new TimelineSchedule(4_600, [], [], [], []);
+        var attempts = Run(100, enemyCount: 1, duration: 4_600, timeline: timeline, prepare: world =>
+        {
+            world.SetGauge(new(JobGaugeKind.Pictomancer, 1, null)
+            {
+                Pictomancer = new(0, 1, PictomancerCanvasFlags.None, PictomancerCreatureFlags.None)
+            });
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == PictomancerActions.Swiftcast.CanonicalId);
+        Assert.Contains(attempts, a => a.ActualId == PictomancerActions.Rainbow.CanonicalId);
+    }
+
+    [Fact]
+    public void PreDowntimeSkipsMotifsWhenLongDowntimeFitsAllMissingCanvases()
+    {
+        var timeline = new TimelineSchedule(
+            35_000,
+            [new TimelineSegment(6_000, 22_000, TimelineWindowFlags.Untargetable)],
+            [],
+            [],
+            []);
+        var attempts = Run(100, enemyCount: 1, duration: 6_000, timeline: timeline, prepare: world =>
+        {
+            world.SetSchedule(new FightSchedule(timeline));
+            world.SetGauge(new(JobGaugeKind.Pictomancer, 1, null)
+            {
+                Pictomancer = new(0, 0, PictomancerCanvasFlags.Landscape, PictomancerCreatureFlags.None)
+            });
+        });
+
+        var preDowntimeGcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd && a.SubmittedAtMs < 6_000).ToArray();
+        Assert.NotEmpty(preDowntimeGcds);
+        Assert.DoesNotContain(preDowntimeGcds, a => a.ActualId is 34664u or 34665u or 34666u or 34667u or 34668u);
+    }
+
+    [Fact]
+    public void FightEndAllowsPortraitCompletingWingMotifWhenTimeRemains()
+    {
+        var timeline = new TimelineSchedule(8_500, [], [], [], []);
+        var attempts = Run(100, enemyCount: 1, duration: 8_500, timeline: timeline, prepare: world =>
+        {
+            world.SetGauge(new(JobGaugeKind.Pictomancer, 1, null)
+            {
+                Pictomancer = new(0, 0, PictomancerCanvasFlags.None, PictomancerCreatureFlags.Pom)
+            });
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == PictomancerActions.WingMotif.CanonicalId);
+        Assert.Contains(attempts, a => a.ActualId == PictomancerActions.Moogle.CanonicalId);
     }
 }

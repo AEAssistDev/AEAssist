@@ -11,7 +11,8 @@ internal static class PaladinOgcdRules
 {
     private const long FightOrFlightHoldWindowMs = 7_000;
     private const long FightOrFlightAreaOrRangedHoldMs = 2_000;
-    private const long FightOrFlightRiotLateHoldMs = 4_500;
+    private const long FightOrFlightRiotLateHoldMs = 6_500;
+    private const long InterveneAnimationLockMs = 800;
 
     internal static readonly PriorityRule<PaladinOgcdContext>[] DefenseAndEnmityRules =
     [
@@ -60,7 +61,7 @@ internal static class PaladinOgcdRules
         ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdDefensePersonal(in PaladinOgcdContext ctx) =>
-        PaladinDefense.Personal(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame))
+        PaladinDefense.Personal(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame, ctx.Timeline))
         ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdDefenseAlly(in PaladinOgcdContext ctx) =>
@@ -86,7 +87,7 @@ internal static class PaladinOgcdRules
 
     private static ResolverResult OgcdFightOrFlight(in PaladinOgcdContext ctx)
     {
-        if (ctx.Frame.BurstDisabled || !ctx.HasUptime || ctx.DowntimeSoon || ctx.HoldBurstForDyingTrash || !Ready(ctx.Frame, FightOrFlight))
+        if (ctx.Frame.BurstDisabled || !ctx.HasUptime || ctx.DowntimeSoon || ctx.TimelineBurstHold || ctx.HoldBurstForDyingTrash || !Ready(ctx.Frame, FightOrFlight))
             return ResolverResult.NoDecision;
 
         // 起手放到王权剑/预备就绪后（约 5.7s），使战逃反应、绝对统治与后续爆发全覆盖 2m 团辅与爆发药窗口；低等级放宽至暴乱剑后。
@@ -112,7 +113,7 @@ internal static class PaladinOgcdRules
 
     private static ResolverResult OgcdImperator(in PaladinOgcdContext ctx)
     {
-        if (ctx.Frame.BurstDisabled || ctx.DowntimeSoon || ctx.HoldBurstForDyingTrash)
+        if (ctx.Frame.BurstDisabled || ctx.DowntimeSoon || ctx.TimelineBurstHold || ctx.HoldBurstForDyingTrash)
             return ResolverResult.NoDecision;
 
         var fofSoon = FrameQuery.ActionReadySoon(ctx.Frame, FightOrFlight.Key, 10_000);
@@ -128,7 +129,7 @@ internal static class PaladinOgcdRules
     {
         if (!ctx.Melee || ctx.FightOrFlightRemainingMs <= 0
             || !IsPotionBurstWindow(in ctx)
-            || !SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.Potion, false)
+            || !ctx.Frame.AutoPotionEnabled
             || !BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
             return ResolverResult.NoDecision;
 
@@ -173,7 +174,7 @@ internal static class PaladinOgcdRules
 
     private static ResolverResult OgcdCircleOfScorn(in PaladinOgcdContext ctx)
     {
-        if ((!ctx.Melee && ctx.Hits == 0) || !Ready(ctx.Frame, CircleOfScorn))
+        if (!ctx.HasUptime || !Ready(ctx.Frame, CircleOfScorn))
             return ResolverResult.NoDecision;
 
         if (!ShouldHoldForFightOrFlight(in ctx))
@@ -191,11 +192,24 @@ internal static class PaladinOgcdRules
             || ctx.Frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
             return ResolverResult.NoDecision;
 
+        if (!DamageDashRangeGuard.Allows(ctx.Frame, ctx.Distance))
+            return ResolverResult.NoDecision;
+
         if (ctx.Frame.Player.IsMoving == true
             && SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.HoldInterveneWhileMoving, true))
             return ResolverResult.NoDecision;
 
+        var gcdLeft = ctx.Frame.ExecutionWindow.GcdRemainingMs;
+        var requiredWeaveMs = InterveneAnimationLockMs
+            + Math.Max(0L, ctx.Frame.ExecutionWindow.EstimatedLatencyMs ?? 0)
+            + Math.Max(0L, ctx.Frame.ExecutionWindow.SafetyMarginMs ?? 0);
+        if (gcdLeft is > 0 && gcdLeft < requiredWeaveMs)
+            return ResolverResult.NoDecision;
+
         var intervene = FrameQuery.Action(ctx.Frame, Intervene.Key);
+        if (!ActionReadyQuery.CanSpendTankDashCharge(ctx.Context, intervene?.CurrentCharges))
+            return ResolverResult.NoDecision;
+
         if (ctx.HoldBurstForDyingTrash)
         {
             return NearChargeCap(intervene, 2 * ctx.GcdMs)
@@ -205,7 +219,12 @@ internal static class PaladinOgcdRules
 
         var burst = ctx.BurstClock;
         var expectedSoon = !ctx.DumpBeforeFightEnd && (burst.ExpectedSoon(ctx.GcdMs) || ShouldHoldForFightOrFlight(in ctx));
-        if (ctx.FightOrFlightRemainingMs > 0
+        var deferInsideEarlyFofForRaid = ctx.FightOrFlightRemainingMs > 3 * ctx.GcdMs
+            && burst.RemainingMs <= ProcMarginMs
+            && burst.ExpectedInMs is > 0 and { } expectedIn
+            && expectedIn <= 2 * ctx.GcdMs
+            && !NearChargeCap(intervene, ctx.GcdMs);
+        if ((ctx.FightOrFlightRemainingMs > 0 && !deferInsideEarlyFofForRaid)
             || burst.RemainingMs > ProcMarginMs
             || ctx.DumpBeforeFightEnd
             || (ctx.DowntimeSoon && NearChargeCap(intervene, 15_000))
@@ -219,6 +238,7 @@ internal static class PaladinOgcdRules
         !ctx.DumpBeforeFightEnd
         && !ctx.Frame.BurstDisabled
         && !ctx.DowntimeSoon
+        && !ctx.TimelineBurstHold
         && ctx.FightOrFlightRemainingMs <= 0
-        && FrameQuery.ActionReadySoon(ctx.Frame, FightOrFlight.Key, ctx.GcdMs);
+        && FrameQuery.ActionReadySoon(ctx.Frame, FightOrFlight.Key, ctx.FightRemainingMs > 30_000 ? 2 * ctx.GcdMs : ctx.GcdMs);
 }

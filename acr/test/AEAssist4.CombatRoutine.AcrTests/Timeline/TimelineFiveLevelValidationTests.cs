@@ -3,7 +3,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using AEAssist4.Timeline.Validator.Validation;
@@ -407,8 +407,149 @@ public sealed class TimelineFiveLevelValidationTests
         }
     }
 
+    [Theory]
+    [InlineData("FrameworkHostCommands.FaceAway, FrameworkHostCommands.FaceAwayDurationArgument, TimelineValue.FromDurationMs(3000)", true)]
+    [InlineData("FrameworkHostCommands.FaceAway, \"duration\", TimelineValue.FromDurationMs(3000)", false)]
+    [InlineData("FrameworkHostCommands.FaceAway, FrameworkHostCommands.FaceAwayDurationArgument, TimelineValue.FromBool(true)", false)]
+    public void L3ValidatesFrameworkFaceAwayCommandArguments(string commandArguments, bool expectedPass)
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, jobDoc) = CreateValidPair(tempDir, "bard");
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "FaceAwayArgs.cs"), $$"""
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class FaceAwayArgsScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 0, windowMs: 2000)
+                            .UseCommand({{commandArguments}});
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/FaceAwayArgs.cs"] }));
+
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L3",
+            });
+
+            if (expectedPass)
+            {
+                Assert.True(report.Passed, string.Join("; ", report.Findings.Select(static f => $"{f.Code}:{f.Message}")));
+            }
+            else
+            {
+                Assert.False(report.Passed);
+                Assert.Contains(report.Findings, static f => f.Level == ValidationLevel.L3 && f.Code == "L3-INVALID-COMMAND-ARGS");
+            }
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
     [Fact]
-    public void L3BurstWarningsFollowTheRetirementPathRatherThanTheRecoveryShortcut()
+    public void L3RejectsConfirmOnFrameworkFaceAway()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, jobDoc) = CreateValidPair(tempDir, "bard");
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "FaceAwayConfirm.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class FaceAwayConfirmScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 0, windowMs: 2000)
+                            .UseCommand(
+                                FrameworkHostCommands.FaceAway,
+                                FrameworkHostCommands.FaceAwayDurationArgument,
+                                TimelineValue.FromDurationMs(3000))
+                            .Confirm("heavy-shot", phaseBound: false);
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/FaceAwayConfirm.cs"] }));
+
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L3",
+            });
+
+            Assert.False(report.Passed);
+            Assert.Contains(report.Findings, static f => f.Level == ValidationLevel.L3 && f.Code == "L3-HOST-COMMAND-CONFIRM");
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void L5AcceptsScheduledFrameworkFaceAwayCommand()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, jobDoc) = CreateValidPair(tempDir, "bard");
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "FaceAwayL5.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class FaceAwayL5Script : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 0, windowMs: 2000)
+                            .UseCommand(
+                                FrameworkHostCommands.FaceAway,
+                                FrameworkHostCommands.FaceAwayDurationArgument,
+                                TimelineValue.FromDurationMs(500));
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/FaceAwayL5.cs"] }));
+
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L5",
+                FastSimulation = true,
+            });
+
+            Assert.True(report.Passed, string.Join("; ", report.Findings.Select(static f => $"{f.Code}:{f.Message}")));
+            Assert.DoesNotContain(report.Findings, static f => f.Code == "L5-MITIGATION-NOT-FIRED");
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void L3BurstWarningsUseTheTypicalPathProjection()
     {
         var dir = CreateTempDir();
         try
@@ -448,8 +589,29 @@ public sealed class TimelineFiveLevelValidationTests
             File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/GapBurst.cs"] }));
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = encPath, JobPath = jobPath, Level = "L3" });
+            // 典型路径 a→gap→b 把 b 的起点投影到 20000ms：b 本地 10s~15s 的允许窗（绝对 30s~35s）不与停手窗 20s~25s 重叠。
+            Assert.DoesNotContain(report.Findings, static f => f.Code == "L3-BURST-DOWNTIME-OVERLAP");
+
+            // 允许窗落进 b 自己的停手窗时仍要告警：按阶段本地窗口比对，不受绝对投影口径影响。
+            File.WriteAllText(Path.Combine(dir, "scripts", "GapBurst.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class GapBurstScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("a", "b");
+                        plan.AllowBurstWindow("a", 10_000, 15_000);
+                        plan.AllowBurstWindow("b", 1_000, 6_000);
+                    }
+                }
+                """);
+            report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = encPath, JobPath = jobPath, Level = "L3" });
             var warning = Assert.Single(report.Findings, static f => f.Code == "L3-BURST-DOWNTIME-OVERLAP");
-            Assert.Contains("[20000,25000)", warning.Message);
+            Assert.Contains("phase 'b'", warning.Message);
+            Assert.Contains("[1000,6000)", warning.Message);
         }
         finally
         {
@@ -950,7 +1112,9 @@ public sealed class TimelineFiveLevelValidationTests
                         plan.Phases("p1", "p2");
                         plan.AtPhaseTime("p1", 2_000, windowMs: 1_000).UseCommand("mit.party.troubadour");
                         plan.OnMechanic("p2", 1002, 1, TimelineAnchor.Start, leadMs: 0, windowMs: 1_000)
-                            .UseCommand("mit.party.troubadour")
+                            .UseCommand("mit.party.troubadour");
+                        plan.OnMechanic("p2", 1002, 1, TimelineAnchor.Start, leadMs: 0, windowMs: 1_000)
+                            .UseCommand("mit.party.natures_minne")
                             .Confirm("troubadour", timeoutMs: 120_000, phaseBound: false);
                     }
                 }

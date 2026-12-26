@@ -53,7 +53,7 @@ if ($Full) {
 function Rel([string]$p) { $p.Substring($root.Length + 1).Replace('\', '/') }
 
 # ── 工程图：ProjectReference 传递闭包 ───────────────────────────────────────
-$allProj = @(git ls-files '*.csproj' 2>$null) + @(git ls-files --others --exclude-standard -- 'tools/*.csproj' 2>$null) |
+$allProj = @(git ls-files '*.csproj' 2>$null) + @(git ls-files --others --exclude-standard -- '*.csproj' 2>$null) |
     Where-Object { $_ -and (Test-Path $_) } | Sort-Object -Unique | ForEach-Object { (Resolve-Path $_).Path }
 $refs = @{}
 foreach ($p in $allProj) {
@@ -75,8 +75,9 @@ function Closure([string]$p) {
 }
 
 $tests = [ordered]@{
-    host = Join-Path $root 'test\AEAssist4.CombatRoutine.Tests\AEAssist4.CombatRoutine.Tests.csproj'
-    acr  = Join-Path $root 'acr\test\AEAssist4.CombatRoutine.AcrTests\AEAssist4.CombatRoutine.AcrTests.csproj'
+    host   = Join-Path $root 'test\AEAssist4.CombatRoutine.Tests\AEAssist4.CombatRoutine.Tests.csproj'
+    native = Join-Path $root 'test\AEAssist4.NativeLayout.Tests\AEAssist4.NativeLayout.Tests.csproj'
+    acr    = Join-Path $root 'acr\test\AEAssist4.CombatRoutine.AcrTests\AEAssist4.CombatRoutine.AcrTests.csproj'
 }
 $closure = @{}
 foreach ($k in $tests.Keys) { $closure[$k] = Closure $tests[$k] }
@@ -120,8 +121,11 @@ if ($Project.Count -gt 0) {
 }
 
 $runTests = New-Object System.Collections.Generic.List[string]
-if ($global -or $Scope -eq 'all') { $runTests.AddRange([string[]]@('host', 'acr')) }
-elseif ($Scope -eq 'host') { $runTests.Add('host') }
+if ($global -or $Scope -eq 'all') { $runTests.AddRange([string[]]@('host', 'native', 'acr')) }
+elseif ($Scope -eq 'host') {
+    $runTests.Add('host')
+    if (-not $Class -and -not $Method) { $runTests.Add('native') }
+}
 elseif ($Scope -eq 'acr') { $runTests.Add('acr') }
 else {
     foreach ($k in $tests.Keys) {
@@ -137,7 +141,7 @@ foreach ($p in $allProj) {
     if ($rel -match '^acr/src/AEAssist\.ACR\.([A-Za-z]+)AI/') { [void]$knownJobs.Add($Matches[1]) }
 }
 
-# 只改一个职业定义、对应职业策略包或对应职业测试时收窄套件：ACR 内循环从 1277 例降到该职业的几十例；
+# 只改一个职业定义、对应职业策略包或对应职业测试时收窄套件：ACR 内循环从全量降到该职业的几十例；
 # 若宿主侧仅改动了 `src/AEAssist4.Jobs/<Job>/`，同步将宿主测试收窄到职业事实相关测试类。
 $jobHint = $null
 $hostOnlyJobs = $false
@@ -203,7 +207,7 @@ foreach ($p in $changedProj) {
 
 # ── UI 文案校验（改到任一 loc JSON 或校验器，或 -Scope all 时立即检查） ──────
 $runUiCopy = ($Scope -eq 'all') -or @($changedFiles | Where-Object {
-        $_ -match '^(src/AEAssist4/Config/loc/.*\.json|src/AEAssist4\.Loader/Updater/loader-loc\.json|acr/src/[^/]+/loc/.*\.json|templates/ExternalAcr/StarterAcr/loc/.*\.json|tools/check-ui-copy(\.test)?\.mjs)$'
+        $_ -match '^(src/AEAssist4/Config/loc/.*\.json|acr/src/[^/]+/loc/.*\.json|templates/.*/loc/.*\.json|tools/check-ui-copy(\.test)?\.mjs)$'
     }).Count -gt 0
 if ($runUiCopy) {
     $uiCopyOut = & node (Join-Path $root 'tools\check-ui-copy.mjs') 2>&1
@@ -302,7 +306,7 @@ foreach ($k in $runTests) {
     $out = @(& powershell @runnerArgs 2>&1 | ForEach-Object { [string]$_ })
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    $out | Set-Content -LiteralPath $log
+    $out | Set-Content -LiteralPath $log -Encoding UTF8
     $out | Where-Object { $_ -match '^(test |  )' } | ForEach-Object { Write-Host $_ }
     if ($code -ne 0) {
         $failed = $true

@@ -8,10 +8,7 @@ namespace AEAssist.ACR.ScholarAI;
 internal static class ScholarSettings
 {
     public const string Heal = "heal";
-    public const string Esuna = "esuna";
-    public const string AutoFairy = "auto_fairy";
-    public const string Potion = "potion";
-    public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string QuickEnergyDrain = "quick-energy-drain";
     public const string AetherflowReserve = "aetherflow-reserve";
     public const string AetherflowReserveAuto = "auto";
     public const string AetherflowReserveOne = "one";
@@ -19,11 +16,8 @@ internal static class ScholarSettings
 
     public const string MutHealOn = "mut.heal.on";
     public const string MutHealOff = "mut.heal.off";
-    public const string MutEsunaOn = "mut.esuna.on";
-    public const string MutAutoFairyOn = "mut.auto_fairy.on";
-    public const string MutPotionOff = "mut.potion.off";
-    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
-    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutQuickEnergyDrainOn = "mut.quick_energy_drain.on";
+    public const string MutQuickEnergyDrainOff = "mut.quick_energy_drain.off";
     public const string MutAetherflowReserveAuto = "mut.aetherflow_reserve.auto";
     public const string MutAetherflowReserveOne = "mut.aetherflow_reserve.one";
     public const string MutAetherflowReserveOff = "mut.aetherflow_reserve.off";
@@ -45,7 +39,7 @@ internal static class ScholarSettings
 
     private static readonly IReadOnlyList<UiOption> AetherflowReserveOptions =
     [
-        new(AetherflowReserveAuto, "ai.sch.aetherflow_reserve_auto"),
+        new(AetherflowReserveAuto, "ai.sch.aetherflow_reserve_auto"), // 自动（治疗优先）
         new(AetherflowReserveOne, "ai.sch.aetherflow_reserve_one"),
         new(AetherflowReserveOff, "ai.sch.aetherflow_reserve_off"),
     ];
@@ -53,9 +47,12 @@ internal static class ScholarSettings
     /// <summary>学者声明的完整 UI、热键、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
 
-    /// <summary>读取「能量吸收保留以太」模式；缺省或未知选项回退到自动。</summary>
+    /// <summary>快速清豆开启时临时覆盖储备策略，关闭后沿用原选项。缺省或未知选项回退到自动。</summary>
     public static ScholarAetherflowReserveMode ReadAetherflowReserveMode(ICallbackContext? context)
     {
+        if (SettingQuery.ReadBoolOrDefault(context, QuickEnergyDrain, false))
+            return ScholarAetherflowReserveMode.QuickDrain;
+
         var option = SettingQuery.ReadOptionOrDefault(context, AetherflowReserve, AetherflowReserveAuto);
         return option switch
         {
@@ -73,49 +70,26 @@ internal static class ScholarSettings
                 "ai.sch.heal", // 自动治疗
                 "ai.sch.short.heal", // 自动治疗
                 defaultValue: true,
-                sectionKey: "ai.sch.section.healing", // 治疗、妖精与驱散
+                sectionKey: "ai.sch.section.healing", // 治疗与妖精
                 descriptionKey: "ai.sch.heal_hint",
-                includeInOverlay: true)
+                includeInOverlay: true,
+                defaultHidden: false)
             .AddToggle(
-                Esuna,
-                "ai.sch.esuna", // 自动康复
-                "ai.sch.short.esuna", // 自动康复
-                defaultValue: true,
-                sectionKey: "ai.sch.section.healing", // 治疗、妖精与驱散
-                descriptionKey: "ai.sch.esuna_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                AutoFairy,
-                "ai.sch.auto_fairy", // 自动召唤朝日小仙女
-                "ai.sch.short.auto_fairy", // 自动召唤
-                defaultValue: true,
-                sectionKey: "ai.sch.section.healing", // 治疗、妖精与驱散
-                descriptionKey: "ai.sch.auto_fairy_hint",
+                QuickEnergyDrain,
+                "ai.sch.quick_energy_drain", // 快速能量吸收
+                "ai.sch.short.quick_energy_drain", // 快速清豆
+                defaultValue: false,
+                sectionKey: "ai.sch.section.healing", // 治疗与妖精
+                descriptionKey: "ai.sch.quick_energy_drain_hint",
                 includeInOverlay: true)
             .AddSelectSetting(
                 AetherflowReserve,
                 "ai.sch.aetherflow_reserve", // 能量吸收保留以太
                 AetherflowReserveAuto,
                 AetherflowReserveOptions,
-                sectionKey: "ai.sch.section.healing", // 治疗、妖精与驱散
+                sectionKey: "ai.sch.section.healing", // 治疗与妖精
                 descriptionKey: "ai.sch.aetherflow_reserve_hint",
                 isControl: true)
-            .AddToggle(
-                Potion,
-                "ai.sch.potion", // 双数分钟爆发使用意念药
-                "ai.sch.short.potion", // 爆发药
-                defaultValue: false,
-                sectionKey: "ai.sch.section.combat", // 战斗与爆发
-                descriptionKey: "ai.sch.potion_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                DungeonSaveBurst,
-                "ai.sch.dungeon_save_burst", // 四人本残血波次保留爆发
-                "ai.sch.short.dungeon_save_burst", // 道中留爆发
-                defaultValue: true,
-                sectionKey: "ai.sch.section.dungeon", // 副本与日随
-                descriptionKey: "ai.sch.dungeon_save_burst_hint",
-                includeInOverlay: true)
             .AddOverlayHotkey(
                 HotkeySacredSoil,
                 "ai.sch.hotkey.sacred_soil", // 野战治疗阵
@@ -147,32 +121,24 @@ internal static class ScholarSettings
                 Heal,
                 "Enable automatic healing",
                 "Silence automatic healing for high-end timeline play")
-            .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna cleanse")
-            .AddMutation(MutAutoFairyOn, AutoFairy, SettingValue.FromBool(true), "Enable automatic Summon Eos")
-            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst mind potion")
-            .AddMutation(MutAetherflowReserveAuto, AetherflowReserve, SettingValue.FromOptionKey(AetherflowReserveAuto), "Scale the Aetherflow healing reserve by party pressure (1/2/3)")
-            .AddMutation(MutAetherflowReserveOne, AetherflowReserve, SettingValue.FromOptionKey(AetherflowReserveOne), "Always keep one Aetherflow stack for healing")
-            .AddMutation(MutAetherflowReserveOff, AetherflowReserve, SettingValue.FromOptionKey(AetherflowReserveOff), "Dump Aetherflow with Energy Drain for DPS")
             .AddBoolMutations(
-                MutDungeonSaveBurstOn,
-                MutDungeonSaveBurstOff,
-                DungeonSaveBurst,
-                "Save burst and DoT on dying dungeon packs",
-                "Spend burst normally without dungeon trash hold")
+                MutQuickEnergyDrainOn,
+                MutQuickEnergyDrainOff,
+                QuickEnergyDrain,
+                "Spend Aetherflow with Energy Drain whenever safe",
+                "Resume the selected Aetherflow reserve policy")
+            .AddMutation(MutAetherflowReserveAuto, AetherflowReserve, SettingValue.FromOptionKey(AetherflowReserveAuto), "Save all stacks for healing until Aetherflow is about to refresh and the party is safe")
+            .AddMutation(MutAetherflowReserveOne, AetherflowReserve, SettingValue.FromOptionKey(AetherflowReserveOne), "Keep one Aetherflow stack outside refresh and end windows")
+            .AddMutation(MutAetherflowReserveOff, AetherflowReserve, SettingValue.FromOptionKey(AetherflowReserveOff), "Dump Aetherflow with Energy Drain for DPS")
             .AddPreset(
                 PresetHighEnd,
                 MutHealOff,
-                MutEsunaOn,
-                MutAutoFairyOn,
-                MutDungeonSaveBurstOff,
+                MutQuickEnergyDrainOff,
                 MutAetherflowReserveOff)
             .AddPreset(
                 PresetDungeon,
                 MutHealOn,
-                MutEsunaOn,
-                MutAutoFairyOn,
-                MutDungeonSaveBurstOn,
-                MutPotionOff,
+                MutQuickEnergyDrainOff,
                 MutAetherflowReserveAuto)
             .AddChangelog(
                 "4.1.1",

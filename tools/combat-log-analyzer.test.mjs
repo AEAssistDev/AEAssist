@@ -446,6 +446,32 @@ test('diagnose suppresses GCD dead zone during combat.toggle disabled window and
   }
 })
 
+test('diagnose only flags GCD dead zones beyond the observed GCD duration', (t) => {
+  const dir = makeTempDir(t)
+  const jsonlPath = join(dir, '20261222_165219_T387_SMN_0018.jsonl')
+  const rows = [
+    { seq: 1, t: 0, m: 1000, lvl: 'inf', cat: 'combat', ev: 'combat.start', d: { schemaVersion: 1, fightId: 'gcd_window', startedAtUtc: '2026-12-22T16:52:19Z', territoryId: 387, jobId: 'Summoner', jobCode: 'SMN' } },
+    { seq: 2, t: 0, m: 1000, lvl: 'inf', cat: 'sched', ev: 'sched.no_decision', d: { gcdRemainMs: 0, gcdDurMs: 3450, forMs: 0 } },
+    { seq: 3, t: 1000, m: 2000, lvl: 'inf', cat: 'sched', ev: 'sched.submit.ok', d: { actionId: 172, kind: 'Gcd' } },
+    { seq: 4, t: 4450, m: 5450, lvl: 'inf', cat: 'sched', ev: 'sched.submit.ok', d: { actionId: 172, kind: 'Gcd' } },
+    { seq: 5, t: 7900, m: 8900, lvl: 'inf', cat: 'sched', ev: 'sched.submit.ok', d: { actionId: 172, kind: 'Gcd' } },
+    { seq: 6, t: 16000, m: 17000, lvl: 'inf', cat: 'sched', ev: 'sched.no_decision', d: { gcdRemainMs: 0, gcdDurMs: 3450, forMs: 5000 } },
+    { seq: 7, t: 16500, m: 17500, lvl: 'inf', cat: 'sched', ev: 'sched.submit.ok', d: { actionId: 172, kind: 'Gcd' } },
+    { seq: 8, t: 17000, m: 18000, lvl: 'inf', cat: 'combat', ev: 'combat.end', d: { endReason: 'combat_ended', hadCombat: true, durationMs: 17000 } },
+  ]
+  writeFileSync(jsonlPath, rows.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8')
+
+  const [fight] = loadCombatLogs(jsonlPath)
+  const diag = diagnoseFight(fight, 'acr')
+  const finding = diag.findings.find(f => f.id === 'gcd_dead_zone')
+  assert.ok(finding)
+  assert.equal(finding.count, 1)
+  assert.equal(finding.samples[0].fromT, 7900)
+  assert.equal(finding.samples[0].toT, 16500)
+  assert.equal(finding.samples[0].gcdMs, 3450)
+  assert.equal(finding.samples[0].thresholdMs, 4950)
+})
+
 test('summary, diagnose, and html track AoE/Burst toggles and distinguish host toggle payloads', (t) => {
   const dir = makeTempDir(t)
   const jsonlPath = join(dir, '20261217_120000_T339_PLD_0001.jsonl')
@@ -602,4 +628,114 @@ test('diagnose emits PROC_CHAIN_DROPPED when proc status is acquired >=2x with 0
   assert.ok(customFinding)
   assert.equal(customFinding.statusId, 9991)
   assert.deepEqual(customFinding.expectedActionIds, [99901])
+})
+
+test('diagnose --focus trust parses trust.context, emits coverage-specific suggestions, and keeps legacy compatibility', (t) => {
+  const dir = makeTempDir(t)
+  const logPath = join(dir, '20261225_020000_T1314_BLM_0001.jsonl')
+  const rows = [
+    { seq: 1, t: 0, m: 1000, lvl: 'inf', cat: 'combat', ev: 'combat.start', d: { schemaVersion: 1, fightId: 'trust_forensics', startedAtUtc: '2026-12-25T02:00:00Z', territoryId: 1314, jobId: 'BlackMage', jobCode: 'BLM' } },
+    { seq: 2, t: 100, m: 1100, lvl: 'inf', cat: 'trust', ev: 'trust.context', d: { dutyKey: 'd12mistwake', scriptState: 'Loaded', activeModule: 'D123ThundergustGriffinModule', stageId: 'P1', controlMovement: true, bossEngaged: true, arenaGateAllows: true, arena: { kind: 'Circle', cx: 281, cz: -620, p1: 20 } } },
+    { seq: 3, t: 2000, m: 3000, lvl: 'wrn', cat: 'trust', ev: 'trust.hit.unplanned', d: { actionId: 45297, actionName: 'Thunderbolt', sourceEntityId: 100, sourceDataId: 19046, damage: 98000, coverage: 'untracked_has_cast', cast: { castType: 4, effectRange: 92, xAxis: 6, omenId: 101, castTotalMs: 5500 }, playerX: 281, playerZ: -620 } },
+    { seq: 4, t: 3000, m: 4000, lvl: 'wrn', cat: 'trust', ev: 'trust.hit.unplanned', d: { actionId: 45337, actionName: 'ThunderclapConcerto', sourceEntityId: 101, sourceDataId: 19063, damage: 99000, coverage: 'script_active_hit_outside', hazards: [{ id: 1, actionId: 45337, kind: 'Cone', sdf: 1.25 }], playerX: 281, playerZ: -285 } },
+    { seq: 5, t: 4000, m: 5000, lvl: 'wrn', cat: 'trust', ev: 'trust.hit.unplanned', d: { actionId: 45304, actionName: 'ElectrogeneticForce', sourceEntityId: 102, sourceDataId: 19046, damage: 162000, coverage: 'script_owned_not_active', playerX: 268, playerZ: -620 } },
+    { seq: 6, t: 5000, m: 6000, lvl: 'wrn', cat: 'trust', ev: 'trust.hit.unplanned', d: { actionId: 45302, actionName: 'Rush', sourceEntityId: 103, sourceDataId: 19046, damage: 109000, coverage: 'script_active_hit_inside', solverState: 'moving_not_arrived', solver: { tier: 'L0Analytic', movementOwner: 'MicroSolver' }, playerX: 280, playerZ: -621 } },
+    { seq: 7, t: 6000, m: 7000, lvl: 'wrn', cat: 'trust', ev: 'trust.hit.unplanned', d: { actionId: 99999, actionName: 'LegacyHit', sourceEntityId: 104, sourceDataId: 1234, damage: 5000, mechanicHint: 'tier=L0Stay', playerX: 0, playerZ: 0 } },
+    { seq: 8, t: 7000, m: 8000, lvl: 'wrn', cat: 'trust', ev: 'trust.hit.unplanned', d: { actionId: 88888, actionName: 'UncastHit', sourceEntityId: 105, sourceDataId: 1235, damage: 12000, coverage: 'untracked_no_cast', playerX: 0, playerZ: 0 } },
+    { seq: 9, t: 8000, m: 9000, lvl: 'inf', cat: 'combat', ev: 'combat.end', d: { endReason: 'combat_ended', hadCombat: true, durationMs: 8000 } },
+  ]
+  writeFileSync(logPath, rows.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8')
+
+  const diag = JSON.parse(runCliCmd(['diagnose', logPath, '--focus', 'trust', '--json']))
+  assert.equal(diag.trust.contexts.length, 1)
+  assert.equal(diag.trust.latestContext.activeModule, 'D123ThundergustGriffinModule')
+  assert.equal(diag.trust.latestContext.arena.kind, 'Circle')
+
+  const byId = new Map(diag.trust.unplannedHits.byAction.map(h => [h.actionId, h]))
+  assert.match(byId.get(45297).suggestion, /Add cast hazard.*CastType=4, EffectRange=92, XAxis=6, OmenId=101, CastTotalMs=5500/)
+  assert.match(byId.get(45337).suggestion, /Geometry\/origin\/facing\/margin mismatch.*minSdf=1\.250y, kind=Cone/)
+  assert.match(byId.get(45304).suggestion, /Owned by script but inactive on hit/)
+  assert.match(byId.get(45302).suggestion, /Hit inside active hazard.*solverState=moving_not_arrived, tier=L0Analytic, owner=MicroSolver/)
+  assert.match(byId.get(88888).suggestion, /Event-driven\/uncast hit.*enc\.event/)
+  assert.match(byId.get(99999).suggestion, /^Patch encounter module for actionId 99999 \(LegacyHit\)/)
+
+  const cliText = runCliCmd(['diagnose', logPath, '--focus', 'trust'])
+  assert.match(cliText, /Trust Context: dutyKey=d12mistwake\s+scriptState=Loaded\s+activeModule=D123ThundergustGriffinModule/)
+  assert.match(cliText, /Coverage/)
+  assert.doesNotMatch(cliText, /Trust Dynamic Terrain Diffs/)
+  assert.doesNotMatch(cliText, /Trust Arena Bounds Mismatches/)
+})
+
+test('diagnose --focus trust parses trust.terrain.diff and trust.arena_mismatch with advice and HTML output', (t) => {
+  const dir = makeTempDir(t)
+  const logPath = join(dir, '20261225_090000_T1295_PLD_0001.jsonl')
+  const rows = [
+    { seq: 1, t: 0, m: 1000, lvl: 'inf', cat: 'combat', ev: 'combat.start', d: { schemaVersion: 1, fightId: 'terrain_arena_test', startedAtUtc: '2026-12-25T09:00:00Z', territoryId: 1295, jobId: 'Paladin', jobCode: 'PLD' } },
+    {
+      seq: 2, t: 12000, m: 13000, lvl: 'inf', cat: 'trust', ev: 'trust.terrain.diff', phase: 'P2',
+      d: {
+        dutyKey: 't_x6fe_1295',
+        stageId: 'P2',
+        mapEffects: [{ index: 4, state: 2 }],
+        disappearedCells: 18,
+        disappearedAabb: { minX: -12, maxX: 12, minZ: 4, maxZ: 20 },
+        restoredCells: 4,
+        restoredAabb: { minX: -4, maxX: 4, minZ: -4, maxZ: 0 },
+        reachableCells: 420,
+        disconnectedCells: 6,
+      },
+    },
+    {
+      seq: 3, t: 15500, m: 16500, lvl: 'wrn', cat: 'trust', ev: 'trust.arena_mismatch', phase: 'P2',
+      d: {
+        dutyKey: 't_x6fe_1295',
+        stageId: 'P2',
+        kind: 'player_outside_bounds',
+        durationSec: 1.75,
+        playerX: 10.5,
+        playerZ: 18.2,
+        signedDistanceInside: -3.4,
+        insideBlockedCells: 2,
+        arenaKind: 'Rect',
+      },
+    },
+    { seq: 4, t: 20000, m: 21000, lvl: 'inf', cat: 'combat', ev: 'combat.end', d: { endReason: 'combat_ended', hadCombat: true, durationMs: 20000 } },
+  ]
+  writeFileSync(logPath, rows.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8')
+
+  const diag = JSON.parse(runCliCmd(['diagnose', logPath, '--focus', 'trust', '--json']))
+  assert.equal(diag.trust.terrainDiffs.count, 1)
+  assert.equal(diag.trust.terrainDiffs.totalDisappearedCells, 18)
+  assert.equal(diag.trust.terrainDiffs.totalRestoredCells, 4)
+  assert.equal(diag.trust.terrainDiffs.maxDisconnectedCells, 6)
+  assert.deepEqual(diag.trust.terrainDiffs.items[0].disappearedAabb, { minX: -12, maxX: 12, minZ: 4, maxZ: 20 })
+  assert.deepEqual(diag.trust.terrainDiffs.items[0].restoredAabb, { minX: -4, maxX: 4, minZ: -4, maxZ: 0 })
+  assert.equal(diag.trust.terrainDiffs.items[0].reachableCells, 420)
+  assert.equal(diag.trust.terrainDiffs.items[0].disconnectedCells, 6)
+
+  assert.equal(diag.trust.arenaMismatches.count, 1)
+  assert.equal(diag.trust.arenaMismatches.maxDurationSec, 1.75)
+  assert.equal(diag.trust.arenaMismatches.kinds.player_outside_bounds, 1)
+  assert.equal(diag.trust.arenaMismatches.items[0].signedDistanceInside, -3.4)
+  assert.equal(diag.trust.arenaMismatches.items[0].insideBlockedCells, 2)
+  assert.equal(diag.trust.arenaMismatches.items[0].arenaKind, 'Rect')
+
+  const mismatchFinding = diag.findings.find(f => f.id === 'trust_arena_mismatch')
+  assert.ok(mismatchFinding)
+  assert.equal(mismatchFinding.severity, 'error')
+  assert.match(mismatchFinding.suggestion, /SetCurrentBounds|DefaultBounds|ArenaCutout/)
+
+  const cliText = runCliCmd(['diagnose', logPath, '--focus', 'trust'])
+  assert.match(cliText, /Trust Dynamic Terrain Diffs/)
+  assert.match(cliText, /Trust Arena Bounds Mismatches/)
+  assert.match(cliText, /player_outside_bounds/)
+
+  const htmlPath = join(dir, 'terrain.html')
+  runCliCmd(['html', logPath, '--out', htmlPath])
+  const html = readFileSync(htmlPath, 'utf8')
+  assert.match(html, /Dynamic Terrain Diffs/)
+  assert.match(html, /Arena Bounds Mismatches/)
+  assert.match(html, /"terrainDiffs":\{"count":1/)
+  assert.match(html, /"arenaMismatches":\{"count":1/)
+  assert.match(html, /player_outside_bounds/)
 })

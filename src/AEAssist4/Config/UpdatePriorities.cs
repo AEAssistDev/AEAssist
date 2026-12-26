@@ -7,7 +7,7 @@ public static class UpdatePriorities
     public const int SyncContextDrain = 0;
     public const int Timer = 1;
     // 槽位 2 与 4 是历史空槽。**编号不复用**：把别的服务塞进去会让已经写进文档与架构图的编号
-    // 变成另一个意思；新增的任何服务都往 7 之后排。
+    // 变成另一个意思；新增的任何服务都往现有最大值之后排。
     public const int MemApiActionTracking = 3;
     public const int CombatRoutine = 5;
     public const int ModuleUpdate = 6;
@@ -17,4 +17,10 @@ public static class UpdatePriorities
     public const int OverlayLayoutFlush = 7;
     public const int DtrBar = 8;
     public const int WaymarkPeerDiscovery = 9;
+    // 副本流程自动化帧驱动：在脱战或 ACR 暂停态按需运行，只产出移动意图。
+    public const int DutyFlowFrameUpdate = 10;
+    // 统一运动仲裁：排在避险求解（随 CombatRoutine）与副本流程之后，用当帧意图驱动移动。
+    public const int MovementArbitration = 11;
+    // 日志脱敏名单同步：低频（约 1 秒）同步本地角色名与真实小队成员名至 LogSanitizer。
+    public const int LogSanitizerSync = 12;
 }

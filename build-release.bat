@@ -1,29 +1,43 @@
 @echo off
 rem =====================================================================
-rem  build-release.bat - build every AEAssist4 Release artifact in one go
+rem  build-release.bat - build AEAssist4 Release artifacts
 rem
-rem  Order is fixed: host AEAssist4.sln first, then acr\AEAssist.ACR.sln.
-rem  ACR packages consume the host build output, so the host must be newer.
+rem  Default fast mode builds only the Dalamud plugin host and built-in
+rem  ACR runtime packages in a single parallel MSBuild graph, skipping
+rem  tests, offline tools, export-api, CLI smoke, and zip packaging.
+rem  Full mode builds both complete solutions, exports API docs, packages
+rem  TimelineSkills with CLI smoke, and builds all release zips.
 rem
 rem  Usage:
-rem    build-release.bat                        incremental build, Release/x64
-rem    build-release.bat clean                  dotnet clean both solutions first
+rem    build-release.bat                        fast incremental build (host + ACRs + data staging)
+rem    build-release.bat host                   fast build, host plugin only (+ data staging)
+rem    build-release.bat acr                    fast build, ACR packages only (+ data staging)
+rem    build-release.bat full                   full build including tests/tools, smoke, and zips
+rem    build-release.bat smoke                  alias for full
+rem    build-release.bat restore                force NuGet restore before building
+rem    build-release.bat clean                  clean build outputs before building
+rem    build-release.bat rebuild                rebuild without incremental compilation
 rem    build-release.bat pause                  keep the window open at the end
-rem    build-release.bat /p:NuGetAudit=false    extra args go to dotnet build
+rem    build-release.bat /p:NuGetAudit=false    extra args go to dotnet msbuild / build
 rem
-rem  Output: Output\Release\ (AEAssist4\, ACR\, Simulator\, Timelines\), tools
-rem  in Output\Tools\ (configuration independent).
-rem
+rem  NOTE: host and acr apply to fast mode only (full always builds all).
 rem  NOTE: keep this file ASCII-only. cmd.exe parses batch files with the
 rem  OEM code page, so non-ASCII text here breaks the parser on some hosts.
 rem =====================================================================
 setlocal
 cd /d "%~dp0"
 
+set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
+set "DOTNET_NOLOGO=1"
+
 set "CONFIG=Release"
 set "PLATFORM=x64"
 set "EXITCODE=0"
 set "DO_CLEAN=0"
+set "DO_FULL=0"
+set "DO_REBUILD=0"
+set "FORCE_RESTORE=0"
+set "FAST_SCOPE=all"
 set "EXTRA="
 
 rem Pause is opt-in ("pause" argument) so automation never blocks on stdin.
@@ -33,6 +47,36 @@ set "INTERACTIVE=0"
 if "%~1"=="" goto run
 if /i "%~1"=="clean" (
   set "DO_CLEAN=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="full" (
+  set "DO_FULL=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="smoke" (
+  set "DO_FULL=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="host" (
+  set "FAST_SCOPE=host"
+  shift
+  goto parse
+)
+if /i "%~1"=="acr" (
+  set "FAST_SCOPE=acr"
+  shift
+  goto parse
+)
+if /i "%~1"=="restore" (
+  set "FORCE_RESTORE=1"
+  shift
+  goto parse
+)
+if /i "%~1"=="rebuild" (
+  set "DO_REBUILD=1"
   shift
   goto parse
 )
@@ -53,12 +97,173 @@ if errorlevel 1 (
   goto done
 )
 
+if "%DO_FULL%"=="1" goto run_full
+
+rem =====================================================================
+rem  Fast mode (default): tools\build-fast.proj + direct robocopy staging
+rem =====================================================================
+set "NEED_HOST_RESTORE=0"
+set "NEED_ACR_RESTORE=0"
+
+if /i not "%FAST_SCOPE%"=="acr" (
+  if "%DO_CLEAN%"=="1" set "NEED_HOST_RESTORE=1"
+  if "%FORCE_RESTORE%"=="1" set "NEED_HOST_RESTORE=1"
+  if not exist "src\AEAssist4\obj\project.assets.json" set "NEED_HOST_RESTORE=1"
+)
+if /i not "%FAST_SCOPE%"=="host" (
+  if "%DO_CLEAN%"=="1" set "NEED_ACR_RESTORE=1"
+  if "%FORCE_RESTORE%"=="1" set "NEED_ACR_RESTORE=1"
+  if not exist "acr\src\AEAssist4.ACR.Common\obj\project.assets.json" set "NEED_ACR_RESTORE=1"
+  for /d %%D in ("acr\src\AEAssist.ACR.*") do (
+    if not exist "%%D\obj\project.assets.json" set "NEED_ACR_RESTORE=1"
+  )
+)
+
+set "FAST_TARGET=Build"
+if "%DO_REBUILD%"=="1" if "%DO_CLEAN%"=="0" set "FAST_TARGET=Rebuild"
+
 echo ============================================================
-echo  AEAssist4 Release build
-echo    repo   : %CD%
-echo    config : %CONFIG% / %PLATFORM%
-echo    clean  : %DO_CLEAN%
-echo    extra  : %EXTRA%
+echo  AEAssist4 Release build ^(fast mode^)
+echo    repo    : %CD%
+echo    config  : %CONFIG% / %PLATFORM%
+echo    scope   : %FAST_SCOPE%
+echo    clean   : %DO_CLEAN%
+echo    rebuild : %DO_REBUILD%
+echo    restore : host=%NEED_HOST_RESTORE% acr=%NEED_ACR_RESTORE%
+echo    extra   : %EXTRA%
+echo ============================================================
+
+if "%DO_CLEAN%"=="1" (
+  echo.
+  echo === [clean] tools\build-fast.proj ^(scope=%FAST_SCOPE%^) ===
+  dotnet msbuild tools\build-fast.proj -t:Clean -nologo -v:q -p:Configuration=%CONFIG% -p:Platform=%PLATFORM% -p:FastScope=%FAST_SCOPE%
+  if errorlevel 1 (
+    echo [ERR] fast clean failed.
+    set "EXITCODE=1"
+    goto done
+  )
+  if /i not "%FAST_SCOPE%"=="acr" if exist "Output\%CONFIG%\AEAssist4" rmdir /s /q "Output\%CONFIG%\AEAssist4"
+  if /i not "%FAST_SCOPE%"=="host" if exist "Output\%CONFIG%\ACR" rmdir /s /q "Output\%CONFIG%\ACR"
+)
+
+rem Remove pre-migration legacy nested Core/ and AEAssist4.Loader.* artifacts so incremental builds stay layout-clean.
+if exist "Output\%CONFIG%\AEAssist4\Core" rmdir /s /q "Output\%CONFIG%\AEAssist4\Core"
+if exist "Output\%CONFIG%\AEAssist4\AEAssist4.Loader.*" del /f /q "Output\%CONFIG%\AEAssist4\AEAssist4.Loader.*"
+
+if "%NEED_HOST_RESTORE%"=="1" (
+  echo.
+  echo === [restore] src\AEAssist4\AEAssist4.csproj ===
+  dotnet restore src\AEAssist4\AEAssist4.csproj -p:Platform=%PLATFORM% -nologo -v:m
+  if errorlevel 1 (
+    echo [ERR] host restore failed.
+    set "EXITCODE=1"
+    goto done
+  )
+)
+
+if "%NEED_ACR_RESTORE%"=="1" (
+  echo.
+  echo === [restore] acr\AEAssist.ACR.sln ===
+  dotnet restore acr\AEAssist.ACR.sln -p:Platform=%PLATFORM% -nologo -v:m
+  if errorlevel 1 (
+    echo [ERR] acr restore failed.
+    set "EXITCODE=1"
+    goto done
+  )
+)
+
+echo.
+echo === [1/2] Build runtime graph ^(tools\build-fast.proj, scope=%FAST_SCOPE%, target=%FAST_TARGET%^) ===
+dotnet msbuild tools\build-fast.proj -t:%FAST_TARGET% -m -nologo -v:q /clp:Summary -p:Configuration=%CONFIG% -p:Platform=%PLATFORM% -p:FastScope=%FAST_SCOPE% %EXTRA%
+if errorlevel 1 (
+  echo.
+  echo [ERR] fast build failed.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo.
+echo === [2/2] Stage official timelines and declarative duty data ===
+if not exist "acr\config\timelines\_baseline\timeline-repo.json" (
+  echo [ERR] acr\config\timelines\_baseline\timeline-repo.json not found.
+  set "EXITCODE=1"
+  goto done
+)
+if not exist "Output\%CONFIG%\Timelines\_baseline" mkdir "Output\%CONFIG%\Timelines\_baseline"
+
+robocopy "acr\config\timelines\_baseline" "Output\%CONFIG%\Timelines\_baseline" "timeline-repo.json" /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+if errorlevel 8 (
+  echo [ERR] baseline timeline-repo.json staging failed.
+  set "EXITCODE=1"
+  goto done
+)
+robocopy "acr\config\timelines\_baseline\encounters" "Output\%CONFIG%\Timelines\_baseline\encounters" /MIR /XD ".cache" /XF "*.tmp-*" /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+if errorlevel 8 (
+  echo [ERR] baseline encounters staging failed.
+  set "EXITCODE=1"
+  goto done
+)
+robocopy "acr\config\timelines\_baseline\i18n" "Output\%CONFIG%\Timelines\_baseline\i18n" /MIR /XD ".cache" /XF "*.tmp-*" /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+if errorlevel 8 (
+  echo [ERR] baseline i18n staging failed.
+  set "EXITCODE=1"
+  goto done
+)
+if exist "acr\config\timelines\_baseline\jobs" (
+  robocopy "acr\config\timelines\_baseline\jobs" "Output\%CONFIG%\Timelines\_baseline\jobs" /MIR /XD ".cache" /XF "*.tmp-*" /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+  if errorlevel 8 (
+    echo [ERR] baseline jobs staging failed.
+    set "EXITCODE=1"
+    goto done
+  )
+) else (
+  if exist "Output\%CONFIG%\Timelines\_baseline\jobs" rmdir /s /q "Output\%CONFIG%\Timelines\_baseline\jobs"
+)
+
+if exist "data\duties\manifest.json" (
+  robocopy "data\duties" "Output\%CONFIG%\Duties" /MIR /XD ".cache" /XF "*.tmp-*" /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+  if errorlevel 8 (
+    echo [ERR] dev Duties staging failed.
+    set "EXITCODE=1"
+    goto done
+  )
+) else (
+  echo [ERR] data\duties\manifest.json not found.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo.
+echo ============================================================
+echo  fast build finished ^(scope=%FAST_SCOPE%^)
+if /i not "%FAST_SCOPE%"=="acr" echo    plugin  Output\%CONFIG%\AEAssist4\  ^(AEAssist4.dll + AEAssist4.json + AEAssist4.deps.json^)
+if /i not "%FAST_SCOPE%"=="host" echo    ACR     Output\%CONFIG%\ACR\  ^(23 built-in ACR packages + BaseClassAI^)
+echo    axes    Output\%CONFIG%\Timelines\_baseline\
+echo    duties  Output\%CONFIG%\Duties\
+echo    skip    tests, tools ^(Simulator/Studio/TimelineSkills^), export-api, smoke, zips
+echo            ^(pass "full" to run the complete release build and package zips^)
+echo ============================================================
+goto done
+
+:run_full
+rem =====================================================================
+rem  Full mode ("full" / "smoke"): complete solutions, smoke, and zips
+rem =====================================================================
+rem Always allow incremental NuGet restore in full mode so newly added ProjectReferences/PackageReferences
+rem in any project (not just sentinel projects) do not fail against stale obj\project.assets.json.
+set "HOST_RESTORE_ARG="
+set "ACR_RESTORE_ARG="
+set "REBUILD_ARG="
+if "%DO_REBUILD%"=="1" if "%DO_CLEAN%"=="0" set "REBUILD_ARG=--no-incremental"
+
+echo ============================================================
+echo  AEAssist4 Release build ^(full mode^)
+echo    repo    : %CD%
+echo    config  : %CONFIG% / %PLATFORM%
+echo    clean   : %DO_CLEAN%
+echo    rebuild : %DO_REBUILD%
+echo    restore : host=%HOST_RESTORE_ARG% acr=%ACR_RESTORE_ARG%
+echo    extra   : %EXTRA%
 echo ============================================================
 
 if "%DO_CLEAN%"=="1" (
@@ -77,11 +282,16 @@ if "%DO_CLEAN%"=="1" (
     set "EXITCODE=1"
     goto done
   )
+  if exist "Output\%CONFIG%\AEAssist4" rmdir /s /q "Output\%CONFIG%\AEAssist4"
 )
 
+rem Remove pre-migration legacy nested Core/ and AEAssist4.Loader.* artifacts so incremental builds stay layout-clean.
+if exist "Output\%CONFIG%\AEAssist4\Core" rmdir /s /q "Output\%CONFIG%\AEAssist4\Core"
+if exist "Output\%CONFIG%\AEAssist4\AEAssist4.Loader.*" del /f /q "Output\%CONFIG%\AEAssist4\AEAssist4.Loader.*"
+
 echo.
-echo === [1/5] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Simulation / Mocks) ===
-dotnet build AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
+echo === [1/5] AEAssist4.sln (host: AEAssist4 / ImGuiEx / Analyzers / Contracts / Jobs / Mechanics / DutyFlow / Scripting / Simulation / Mocks / Studio) ===
+dotnet build AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% %HOST_RESTORE_ARG% %REBUILD_ARG% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
   echo [ERR] host build failed; acr build skipped because it consumes host output.
@@ -91,7 +301,7 @@ if errorlevel 1 (
 
 echo.
 echo === [2/5] acr\AEAssist.ACR.sln (ACR: all ACR entry packages / Common / tools) ===
-dotnet build acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
+dotnet build acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% %ACR_RESTORE_ARG% %REBUILD_ARG% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
   echo [ERR] acr build failed.
@@ -122,17 +332,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [4/5] Package OssRelease bundle ===
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-oss-release.ps1 -Configuration %CONFIG%
-if errorlevel 1 (
-  echo.
-  echo [ERR] OssRelease packaging failed.
-  set "EXITCODE=1"
-  goto done
-)
-
-echo.
-echo === [4b/5] Stage official timelines into the dev runtime layout ===
+echo === [4/5] Stage official timelines and declarative duty data ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\stage-dev-timelines.ps1 -Configuration %CONFIG%
 if errorlevel 1 (
   echo.
@@ -141,12 +341,32 @@ if errorlevel 1 (
   goto done
 )
 
+if exist "data\duties\manifest.json" (
+  robocopy "data\duties" "Output\%CONFIG%\Duties" /MIR /XD ".cache" /XF "*.tmp-*" /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+  if errorlevel 8 (
+    echo [ERR] dev Duties staging failed.
+    set "EXITCODE=1"
+    goto done
+  )
+) else (
+  echo [ERR] data\duties\manifest.json not found.
+  set "EXITCODE=1"
+  goto done
+)
+
 echo.
-echo === [5/5] Package local distribution zip ===
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-local-bundle.ps1 -Configuration %CONFIG%
+echo === [5/5] Package Dalamud plugin zip, studio tools zip, and pluginmaster.json ===
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-dalamud-release.ps1 -Configuration %CONFIG%
 if errorlevel 1 (
   echo.
-  echo [ERR] local distribution zip packaging failed.
+  echo [ERR] Dalamud release packaging failed.
+  set "EXITCODE=1"
+  goto done
+)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-studio-tools.ps1 -Configuration %CONFIG%
+if errorlevel 1 (
+  echo.
+  echo [ERR] Studio tools packaging failed.
   set "EXITCODE=1"
   goto done
 )
@@ -154,13 +374,15 @@ if errorlevel 1 (
 echo.
 echo ============================================================
 echo  build finished
-echo    host    Output\%CONFIG%\AEAssist4\  (Loader in place, Core in AEAssist4\Core\)
-echo    ACR     Output\%CONFIG%\ACR\BardAI\  MachinistAI\  PictomancerAI\  WhiteMageAI\  WarriorAI\
-echo    axes    Output\%CONFIG%\Timelines\_baseline\  (also used by the Simulator)
-echo    oss     Output\%CONFIG%\OssRelease\
-echo    zip     Output\%CONFIG%\AEAssist4-^<version^>-win-x64.zip
-echo    sim     Output\%CONFIG%\Simulator\
+echo    plugin  Output\%CONFIG%\AEAssist4\  ^(AEAssist4.dll + AEAssist4.json + AEAssist4.deps.json^)
+echo    ACR     Output\%CONFIG%\ACR\  ^(23 built-in ACR packages^)
+echo    axes    Output\%CONFIG%\Timelines\_baseline\  ^(also used by the Simulator^)
+echo    duties  Output\%CONFIG%\Duties\  ^(declarative mechanics/strategies/waymarks/flows^)
 echo    skills  Output\%CONFIG%\TimelineSkills\
+echo    zip     Output\%CONFIG%\AEAssist4.zip  ^(flat Dalamud custom repo package^)
+echo    tools   Output\%CONFIG%\AEAssist4-Tools.zip  ^(standalone Timeline Studio + AEAssist4.Studio bundle^)
+echo    master  Output\%CONFIG%\pluginmaster.json
+echo    sim     Output\%CONFIG%\Simulator\
 echo    tools   Output\Tools\
 echo ============================================================
 

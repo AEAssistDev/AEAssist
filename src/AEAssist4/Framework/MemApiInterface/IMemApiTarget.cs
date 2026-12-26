@@ -43,6 +43,12 @@ public interface IMemApiTarget
     /// </summary>
     bool TrySetMechanicTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId);
 
+    /// <summary>
+    /// 静默恢复先前保存的目标（如战斗中交互机关后还原原 Boss 或队友目标）；
+    /// 仅当当前目标仍为 <paramref name="expectedCurrentTargetId"/> 时执行，避免覆盖用户手动切换的新目标。
+    /// </summary>
+    bool TryRestoreTarget(ulong objectId, ulong? expectedCurrentTargetId) => false;
+
     // ── 位置计算 ──────────────────────────────────────────────────────
 
     /// <summary>目标前方位置</summary>
@@ -60,7 +66,7 @@ public interface IMemApiTarget
 
     /// <summary>按数据 ID 查找游戏对象</summary>
     List<IGameObject> FindByDataId(uint dataId);
-    /// <summary>按名称在范围内查找游戏对象</summary>
+    /// <summary>按正则名称在范围内查找最近的可选中非战斗 NPC 对象（排除 BattleNpc）。</summary>
     bool TryFindByName(string name, float range, out IGameObject? result);
 
     // ── 目标判定 ──────────────────────────────────────────────────────
@@ -80,7 +86,7 @@ public interface IMemApiTarget
     float DistanceTo(IGameObject? source, IGameObject? target);
     /// <summary>对象到玩家的距离 (yalms)</summary>
     float DistanceToPlayer(IGameObject? obj);
-    /// <summary>对象是否在指定范围内 (yalms)</summary>
+    /// <summary>对象中心到玩家中心的 3D 距离是否在指定范围内 (yalms，不含碰撞箱半径)。</summary>
     bool InRange(IGameObject? obj, float rangeYalms);
     /// <summary>对象是否是玩家</summary>
     bool IsPlayer(IGameObject? obj);

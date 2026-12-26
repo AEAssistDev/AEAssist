@@ -1,0 +1,307 @@
+{
+  "schemaVersion": 1,
+  "territoryId": 1062,
+  "contentFinderConditionId": 27,
+  "dutyKey": "d26snowcloak",
+  "displayName": "d26snowcloak",
+  "minLevel": 50,
+  "partySize": 4,
+  "supportsTrust": false,
+  "supportsDutySupport": true,
+  "supportsDutyFinder": true,
+  "allowZeroElevation": false,
+  "roleProfiles": [
+    {
+      "role": "Tank",
+      "pullPolicy": "SinglePack",
+      "maxHealerDistanceYalms": 20,
+      "followOffsetFromTankYalms": 4,
+      "dragAggroToTank": false,
+      "engageDistanceYalms": 18,
+      "waitForHealerMpRatio": 0.3,
+      "useSprintBetweenPulls": true
+    },
+    {
+      "role": "Healer",
+      "pullPolicy": "NpcTankLead",
+      "maxHealerDistanceYalms": 30,
+      "followOffsetFromTankYalms": -6,
+      "dragAggroToTank": true,
+      "engageDistanceYalms": 22,
+      "waitForHealerMpRatio": 0.2,
+      "useSprintBetweenPulls": true
+    },
+    {
+      "role": "Melee",
+      "pullPolicy": "NpcTankLead",
+      "maxHealerDistanceYalms": 22,
+      "followOffsetFromTankYalms": -2.5,
+      "dragAggroToTank": true,
+      "engageDistanceYalms": 15,
+      "waitForHealerMpRatio": 0.2,
+      "useSprintBetweenPulls": true
+    },
+    {
+      "role": "Ranged",
+      "pullPolicy": "NpcTankLead",
+      "maxHealerDistanceYalms": 22,
+      "followOffsetFromTankYalms": -7,
+      "dragAggroToTank": true,
+      "engageDistanceYalms": 24,
+      "waitForHealerMpRatio": 0.2,
+      "useSprintBetweenPulls": true
+    },
+    {
+      "role": "Caster",
+      "pullPolicy": "NpcTankLead",
+      "maxHealerDistanceYalms": 22,
+      "followOffsetFromTankYalms": -8,
+      "dragAggroToTank": true,
+      "engageDistanceYalms": 24,
+      "waitForHealerMpRatio": 0.2,
+      "useSprintBetweenPulls": false
+    }
+  ],
+  "nodes": [
+    {
+      "id": "wp_1_entrance",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 116.417,
+        "y": -9.665,
+        "z": 114.241
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "wp_2_eventrange",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 76.044,
+        "y": -5.898,
+        "z": 54.888
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "wp_3_maprange",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 66.464,
+        "y": -2.543,
+        "z": -8.288
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "pull_key1_1",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 106.867,
+        "y": 7.521,
+        "z": -23.726
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 25,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "pull_key1_2",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 82.516,
+        "y": 5.642,
+        "z": -52.476
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 25,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "script_key1_and_door",
+      "kind": "Script",
+      "label": "Tiny Key and Door to Silence",
+      "position": {
+        "x": 82.516,
+        "y": 5.642,
+        "z": -52.476
+      },
+      "toleranceYalms": 3,
+      "allowInCombat": false,
+      "scriptKey": "1062_snowcloak",
+      "scriptStep": "key1_and_door",
+      "scriptTimeoutSec": 60
+    },
+    {
+      "id": "boss_1_d261wandil",
+      "kind": "BossArena",
+      "position": {
+        "x": 48.054,
+        "y": -2.5,
+        "z": -74.312
+      },
+      "toleranceYalms": 3,
+      "bossKey": "d261wandil",
+      "primaryBossDataId": 3335,
+      "arenaBounds": {
+        "shape": "Rect",
+        "center": {
+          "x": 56.19,
+          "y": -2.5,
+          "z": -88.565
+        },
+        "halfWidth": 18.1,
+        "halfDepth": 18.38,
+        "rotationRad": 0
+      },
+      "waitForParty": true,
+      "partyGatherDistanceYalms": 18
+    },
+    {
+      "id": "wp_4_eventrange",
+      "kind": "PullAnchor",
+      "position": {
+        "x": 3.623,
+        "y": -9.975,
+        "z": -126.72
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "pull_sec2_1",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -21.302,
+        "y": -9.627,
+        "z": -167.055
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 25,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "wp_5_eventrange",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -52.035,
+        "y": 2.654,
+        "z": -114.845
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "boss_2_d262yeti",
+      "kind": "BossArena",
+      "position": {
+        "x": -85.716,
+        "y": 10.5,
+        "z": -112.155
+      },
+      "toleranceYalms": 3,
+      "bossKey": "d262yeti",
+      "primaryBossDataId": 14711,
+      "arenaBounds": {
+        "shape": "Rect",
+        "center": {
+          "x": -98.22,
+          "y": 10.5,
+          "z": -115.595
+        },
+        "halfWidth": 19.78,
+        "halfDepth": 19.56,
+        "rotationRad": 0
+      },
+      "waitForParty": true,
+      "partyGatherDistanceYalms": 18
+    },
+    {
+      "id": "wp_6_maprange",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -55.222,
+        "y": 23.064,
+        "z": -48.9
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "script_gauntlet_room",
+      "kind": "Script",
+      "label": "Snowcloak Multi-Wave Gauntlet",
+      "position": {
+        "x": -58.033,
+        "y": 28.4,
+        "z": -9.251
+      },
+      "toleranceYalms": 3,
+      "allowInCombat": true,
+      "scriptKey": "1062_snowcloak",
+      "scriptStep": "gauntlet_room",
+      "scriptTimeoutSec": 120
+    },
+    {
+      "id": "pull_key2",
+      "kind": "PullAnchor",
+      "position": {
+        "x": -71.079,
+        "y": 40.741,
+        "z": 65.207
+      },
+      "toleranceYalms": 2.5,
+      "clearRadiusYalms": 18,
+      "pullPolicy": "NpcTankLead"
+    },
+    {
+      "id": "script_key2_and_door",
+      "kind": "Script",
+      "label": "Finger of the Apostate and Door to Oblivion",
+      "position": {
+        "x": -71.079,
+        "y": 40.741,
+        "z": 65.207
+      },
+      "toleranceYalms": 3,
+      "allowInCombat": false,
+      "scriptKey": "1062_snowcloak",
+      "scriptStep": "key2_and_door",
+      "scriptTimeoutSec": 45
+    },
+    {
+      "id": "boss_3_d263fenrir",
+      "kind": "BossArena",
+      "position": {
+        "x": -16.427,
+        "y": 40.068,
+        "z": 65.71
+      },
+      "toleranceYalms": 3,
+      "bossKey": "d263fenrir",
+      "primaryBossDataId": 14713,
+      "arenaBounds": {
+        "shape": "Rect",
+        "center": {
+          "x": 1.12,
+          "y": 40.068,
+          "z": 65.095
+        },
+        "halfWidth": 25.5,
+        "halfDepth": 25.6,
+        "rotationRad": 0
+      },
+      "waitForParty": true,
+      "partyGatherDistanceYalms": 18
+    }
+  ]
+}

@@ -21,41 +21,80 @@ public sealed class ReleaseNotesTests
         Assert.Null(notes[0].Items[1].Category);
     }
 
-    [Theory]
-    [InlineData(null, false, false, "1.0.3")]
-    [InlineData("1.0.1", false, true, "1.0.1")]
-    [InlineData("1.0.3", false, false, "1.0.3")]
-    [InlineData("1.0.10", false, false, "1.0.10")]
-    [InlineData("1.0.1", true, false, "1.0.1")]
-    [InlineData(null, true, false, null)]
-    public void OnlyUpgradesScheduleNotesAndConstructionDoesNotMarkThemRead(
-        string? previous, bool debug, bool expectedPending, string? expectedBaseline)
+    [Fact]
+    public void CatalogKeepsOnlyThreeMostRecentReleases()
     {
+        using var stream = new MemoryStream("""
+            {"1.0.1":[],"1.0.2":[],"1.0.9":[],"1.0.10":[],"1.2.0":[]}
+            """u8.ToArray());
+        var notes = ReleaseNotes.Read(stream, new Version(1, 2, 0));
+        Assert.Equal(["1.2.0", "1.0.10", "1.0.9"], notes.Select(r => r.Version.ToString()));
+    }
+
+    private static Version LatestEmbeddedVersion()
+    {
+        var loaded = ReleaseNotes.Load(new Version(int.MaxValue, int.MaxValue, int.MaxValue));
+        Assert.NotEmpty(loaded);
+        return loaded[0].Version;
+    }
+
+    private static string PreviousMinorOrPatch(Version version) =>
+        version.Build > 0
+            ? $"{version.Major}.{version.Minor}.{version.Build - 1}"
+            : version.Minor > 0
+                ? $"{version.Major}.{version.Minor - 1}.0"
+                : $"{version.Major - 1}.0.0";
+
+    private static string NextPatch(Version version) =>
+        $"{version.Major}.{version.Minor}.{version.Build + 1}";
+
+    [Theory]
+    [InlineData("none", false, false)]
+    [InlineData("older", false, true)]
+    [InlineData("current", false, false)]
+    [InlineData("newer", false, false)]
+    [InlineData("older", true, false)]
+    [InlineData("none", true, false)]
+    public void OnlyUpgradesScheduleNotesAndConstructionDoesNotMarkThemRead(
+        string previousKind, bool debug, bool expectedPending)
+    {
+        var current = LatestEmbeddedVersion();
+        var previous = previousKind switch
+        {
+            "none" => null,
+            "older" => PreviousMinorOrPatch(current),
+            "current" => current.ToString(),
+            "newer" => NextPatch(current),
+            _ => throw new ArgumentOutOfRangeException(nameof(previousKind), previousKind, null),
+        };
+        var expectedBaseline = previous ?? (debug ? null : current.ToString());
+
         using var directory = new TemporaryDirectory();
         var config = new Configuration { LastSeenReleaseVersion = previous };
         var page = new ReleaseNotesPage(config, new MockPluginInterface(null!, directory.Path),
-            new StubLocalization(), new CoreVersionInfo("v1.0.3", "1.0.3", debug));
+            new StubLocalization(), new CoreVersionInfo($"v{current}", current.ToString(), debug));
         Assert.Equal(expectedPending, page.Pending);
         Assert.Equal(expectedBaseline, config.LastSeenReleaseVersion);
     }
 
     [Fact]
-    public void UpgradeFromLegacyLoaderSurvivesReloadBeforeFirstDraw()
+    public void UpgradeFromPreviousVersionSurvivesReloadBeforeFirstDraw()
     {
+        var current = LatestEmbeddedVersion();
+        var previous = PreviousMinorOrPatch(current);
         using var directory = new TemporaryDirectory();
-        var path = Path.Combine(directory.Path, "runtime-state.json");
-        File.WriteAllText(path, """
-            {"releaseVersion":"1.0.3","pendingApply":{"hasPreviousSnapshot":true,"previousReleaseVersion":"1.0.1"}}
-            """);
-        var version = new CoreVersionInfo("v1.0.3", "1.0.3", false);
-        Assert.Null(ReleaseNotes.PreviousInstallation(directory.Path, new Version(1, 0, 2)));
-        var first = new ReleaseNotesPage(new Configuration(), new MockPluginInterface(null!, directory.Path), new StubLocalization(), version);
-        Assert.True(first.Pending);
-        File.Delete(path);
+        var version = new CoreVersionInfo($"v{current}", current.ToString(), false);
         var plugin = new MockPluginInterface(null!, directory.Path);
-        var saved = Assert.IsType<Configuration>(plugin.GetPluginConfig());
-        Assert.Equal("1.0.1", saved.LastSeenReleaseVersion);
-        Assert.True(new ReleaseNotesPage(saved, plugin, new StubLocalization(), version).Pending);
+        var config = new Configuration { LastSeenReleaseVersion = previous };
+        config.Save(plugin);
+
+        var first = new ReleaseNotesPage(config, plugin, new StubLocalization(), version);
+        Assert.True(first.Pending);
+
+        var reloadedPlugin = new MockPluginInterface(null!, directory.Path);
+        var saved = Assert.IsType<Configuration>(reloadedPlugin.GetPluginConfig());
+        Assert.Equal(previous, saved.LastSeenReleaseVersion);
+        Assert.True(new ReleaseNotesPage(saved, reloadedPlugin, new StubLocalization(), version).Pending);
     }
 
     [Theory]
@@ -123,5 +162,30 @@ public sealed class ReleaseNotesTests
         var enSections = ReleaseNotes.GroupByCategoryAndPrefix(items, chinese: false);
         Assert.Equal("BLM", enSections[0].Groups[0].Prefix);
         Assert.Equal(["First.", "Second."], enSections[0].Groups[0].Entries);
+    }
+
+    [Fact]
+    public void ReadAndGroupKeepUntranslatedForChineseAndFilterChineseOutForEnglish()
+    {
+        using var stream = new MemoryStream("""
+            {"1.2.0":[
+                {"zh":"\u754c\u9762\uff1a\u65b0\u589e\u5f00\u5173\u3002","en":"UI: Added toggle.","category":"feature"},
+                {"zh":"\u6838\u5fc3\uff1a\u4ec5\u4e2d\u6587\u3002","en":"","category":"fix"},
+                {"zh":"\u6218\u6597\uff1a\u8bef\u586b\u4e2d\u6587\u3002","en":"\u6218\u6597\uff1a\u8bef\u586b\u4e2d\u6587\u3002","category":"fix"}
+            ]}
+            """u8.ToArray());
+        var loaded = ReleaseNotes.Read(stream, new Version(1, 2, 0));
+        Assert.Single(loaded);
+        Assert.Equal(3, loaded[0].Items.Length);
+
+        var zhSections = ReleaseNotes.GroupByCategoryAndPrefix(loaded[0].Items, chinese: true);
+        Assert.Equal(2, zhSections.Length);
+        Assert.Equal(2, zhSections[1].Groups.Length);
+
+        var enSections = ReleaseNotes.GroupByCategoryAndPrefix(loaded[0].Items, chinese: false);
+        Assert.Single(enSections);
+        Assert.Equal("feature", enSections[0].Category);
+        Assert.Single(enSections[0].Groups);
+        Assert.Equal("UI: Added toggle.", enSections[0].Groups[0].SingleFullText);
     }
 }

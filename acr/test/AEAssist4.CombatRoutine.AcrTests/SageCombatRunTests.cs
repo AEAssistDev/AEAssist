@@ -153,8 +153,11 @@ public sealed class SageCombatRunTests
 
         var attempts = Run(world, 12_000, aoeEnabled: false, autoKardia: false);
 
-        Assert.DoesNotContain(attempts, a => a.ActualId is 24297u or 24315u or 37032u or 24289u or 24307u or 24313u or 24304u or 24316u or 24318u or 37033u);
-        Assert.Contains(attempts, a => a.ActualId == 24312u && a.TargetObjectId == Enemy);
+        Assert.DoesNotContain(attempts, a => a.ActualId is 24297u or 24315u or 37032u);
+        Assert.Contains(attempts, a => a.ActualId == 24318u && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 37033u && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 24314u && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId is 24289u or 24307u or 24313u && a.TargetObjectId == Enemy);
     }
 
     [Theory]
@@ -787,17 +790,14 @@ public sealed class SageCombatRunTests
             Assert.True(ui.ApplyPreset("preset.high_end"));
             ui.PublishFrame();
             Assert.False(ui.ContractSettings["heal"].Bool);
-            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.False(ui.ContractSettings.ContainsKey("esuna"));
             Assert.True(ui.ContractSettings["auto_kardia"].Bool);
-            Assert.False(ui.ContractSettings["dungeon-save-burst"].Bool);
 
             Assert.True(ui.ApplyPreset("preset.dungeon"));
             ui.PublishFrame();
             Assert.True(ui.ContractSettings["heal"].Bool);
-            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.False(ui.ContractSettings.ContainsKey("esuna"));
             Assert.True(ui.ContractSettings["auto_kardia"].Bool);
-            Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.False(ui.ContractSettings["potion"].Bool);
 
             // P-10：空设置字典（未声明设置键）下求值不抛 SettingAccessException。
             rotation.SettingsValues = null;
@@ -845,7 +845,7 @@ public sealed class SageCombatRunTests
         var enabledRun = InRotation(enabledWorld, mitigate: false, heal: true, autoKardia: false, (host, combat, _) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
 
@@ -870,7 +870,7 @@ public sealed class SageCombatRunTests
         InRotation(World(), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
 
@@ -896,6 +896,7 @@ public sealed class SageCombatRunTests
 
             var openWindow = baseFrame with
             {
+                AutoPotionEnabled = true,
                 ExecutionWindow = new ExecutionWindow(0, 2_500, 1_200, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
             };
             var openResult = rotation.Resolve(openWindow, ogcdKey, combat.Snapshot.Epoch);
@@ -1133,7 +1134,7 @@ public sealed class SageCombatRunTests
         InRotation(World(100, tank), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
         {
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            App.Resolve<Configuration>().CombatRoutine.AutoPotion = true;
             ui.PublishFrame();
             rotation.SettingsValues = ui.ContractSettings;
             var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
@@ -1152,6 +1153,7 @@ public sealed class SageCombatRunTests
                 canSubmitOgcd: true,
                 onCooldownActionKeys: ["psyche"]) with
             {
+                AutoPotionEnabled = true,
                 ExecutionWindow = new ExecutionWindow(0, 2_500, 1_200, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
             };
             var potionDecision = rotation.Resolve(healthyPotionFrame, ogcdKey, epoch);
@@ -1229,6 +1231,99 @@ public sealed class SageCombatRunTests
         }, timeline: new StaticCombatTimeline(timeline));
     }
 
+    [Fact]
+    public void OddMinuteTimelineAllowsPsycheMedicatedDoesNotDumpPhlegmaEarlyAndThreeTargetBossMultiDots()
+    {
+        var bard = new PartyMemberSnapshot(2, FirstAlly, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new Vector3(4, 0, 0),
+            Role = JobRole.RangedDps
+        };
+        var timeline = new TimelineSchedule(
+            240_000,
+            [],
+            [],
+            [],
+            [
+                new TimelineBurstWindow(0, 25_000, TimelineBurstMode.Allowed),
+                new TimelineBurstWindow(120_000, 145_000, TimelineBurstMode.Allowed)
+            ]);
+
+        InRotation(World(100, bard), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+
+            // 1. 奇数分钟（65s，距下轮 120s 爆发 55s）即使不在时间轴 2m 允许窗内，60s 冷却的心神风息仍正常释放。
+            var oddMinutePsycheFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: [bard],
+                enemies: [Hostile(Enemy, 10, dummy: false).Snapshot with { IsBoss = true }],
+                statuses: [new StatusSnapshot(Enemy, SageJobFacts.EukrasianDosisIIIStatus, 1, 20_000, 1)],
+                gauge: new SageGauge(1, 0, false, 15_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true) with
+            {
+                Encounter = new EncounterSnapshot(true, 65_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null)
+            };
+            var oddPsycheResult = rotation.Resolve(oddMinutePsycheFrame, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, oddPsycheResult.Outcome);
+            Assert.Equal(SageActions.Psyche.Key, oddPsycheResult.Intent.ActionKey);
+
+            // 2. 起手 2.5s 喝药获得 Medicated 但 5s 团辅尚未落齐时，不误判为已入爆发提前倾泻发炎。
+            var preBurstMedicatedFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: [bard],
+                enemies: [Hostile(Enemy, 3, dummy: false).Snapshot with { IsBoss = true }],
+                statuses:
+                [
+                    new StatusSnapshot(Enemy, SageJobFacts.EukrasianDosisIIIStatus, 1, 27_000, 1),
+                    new StatusSnapshot(1, SimulatedPotions.MedicatedStatusId, 1, 29_000, 1)
+                ],
+                gauge: new SageGauge(1, 0, false, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false) with
+            {
+                Encounter = new EncounterSnapshot(true, 2_500, null, 1, 1, DutyState.InProgress, 0, false, true, false, null)
+            };
+            var holdPhlegmaResult = rotation.Resolve(preBurstMedicatedFrame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, holdPhlegmaResult.Outcome);
+            Assert.Equal(SageActions.Dosis.Key, holdPhlegmaResult.Intent.ActionKey);
+
+            // 3. 3 目标首领/假人处于均衡态时，优先结算单体均衡注药 III（3×900p > 均衡失衡+2×失衡 II），不提前切 4 目标线均衡失衡。
+            var boss1 = Hostile(Enemy, 3, dummy: true).Snapshot;
+            var boss2 = Hostile(Enemy + 1, 4, dummy: true).Snapshot;
+            var boss3 = Hostile(Enemy + 2, 5, dummy: true).Snapshot;
+            var threeBossEukrasia = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: [bard],
+                enemies: [boss1, boss2, boss3],
+                statuses: [new StatusSnapshot(1, SageJobFacts.EukrasiaStatus, 1, 30_000, 1)],
+                gauge: new SageGauge(1, 0, true, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false) with
+            {
+                Encounter = new EncounterSnapshot(true, 30_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null)
+            };
+            var eukrasiaFinish = rotation.Resolve(threeBossEukrasia, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, eukrasiaFinish.Outcome);
+            Assert.Equal(SageActions.EukrasianDosis.Key, eukrasiaFinish.Intent.ActionKey);
+            return true;
+        }, timeline: new StaticCombatTimeline(timeline));
+    }
+
     private static ActionAttempt[] Run(
         SimulatedCombatWorld world,
         int duration,
@@ -1300,7 +1395,7 @@ public sealed class SageCombatRunTests
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
             if (!autoKardia)
-                Assert.True(ui.SetControl("auto_kardia", SettingValue.FromBool(false)));
+                Assert.True(ui.SetSetting("auto_kardia", SettingValue.FromBool(false)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

@@ -15,6 +15,7 @@ namespace AEAssist4.ImGuiEx.Effects;
 /// 嵌套的滚动区由最里面那个能滚的接住滚轮；拖滚动条、代码里设滚动位置都照常生效。
 /// </para>
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("AEAssist4", "AEAS0011", Justification = "UI-thread-only fixed-capacity scroll glide and edge-fade scratch buffers.")]
 public static class UiScroll
 {
     /// <summary>滚动容器要带的窗口标志：滚轮交给 <see cref="Begin"/> 处理。</summary>
@@ -27,8 +28,29 @@ public static class UiScroll
     public const float FadeHeight = 28f;
 
     private const int StateCapacity = 64;
+    private const int FadedWindowCapacity = 64;
+    private const int KeepShrinkThreshold = 65536;
+    private const int KeepShrinkIdleFrames = 120;
+
     private static readonly StateSlot[] StateSlots = new StateSlot[StateCapacity];
+    private static readonly uint[] FadedWindowIds = new uint[FadedWindowCapacity];
+    private static int _fadedWindowCount;
+    private static int _fadedFrame = -1;
     private static int _wheelFrame = -1;
+    private static int _keepOversizedFrames;
+
+    /// <summary>重置静态滚动状态与暂存缓冲（供测试或上下文重建时调用）。</summary>
+    internal static void ResetState()
+    {
+        Array.Clear(StateSlots);
+        Array.Clear(FadedWindowIds);
+        _fadedWindowCount = 0;
+        _fadedFrame = -1;
+        _wheelFrame = -1;
+        _keepOversizedFrames = 0;
+        if (_keep.Length > 4096)
+            _keep = new byte[4096];
+    }
 
     /// <summary>纯函数：滚轮一格滚多少像素——五行字，但不超过可视高度的三分之二（与 ImGui 自带的一致）。</summary>
     public static float WheelStep(float fontSize, float viewHeight)
@@ -95,13 +117,55 @@ public static class UiScroll
 
         StoreState(id, state, frame);
         // 记下此刻绘制列表里已有多少顶点：窗口自己的滚动条在这之前画好，渐隐时跳过它。
-        return new Region(id, ImGuiP.GetCurrentWindow().DrawList.VtxBuffer.Size);
+        var window = ImGuiP.GetCurrentWindow();
+        var firstVertex = window.IsNull || window.DrawList.IsNull ? 0 : window.DrawList.VtxBuffer.Size;
+        return new Region(id, firstVertex);
     }
+    // 被裁掉的子卡片不会执行内容回调，定位时让它们参与下一帧的布局计算。
+    public static void MeasureClippedChildren() => MeasureClippedChildren(ImGuiP.GetCurrentWindow());
+
+    private static void MeasureClippedChildren(ImGuiWindowPtr window)
+    {
+        if (window.IsNull)
+            return;
+
+        ref var children = ref window.DC.ChildWindows;
+        for (var i = 0; i < children.Size; i++)
+        {
+            var child = children[i];
+            if (child.IsNull || !child.Active)
+                continue;
+            if (child.SkipItems)
+                child.HiddenFramesCannotSkipItems = 2;
+            else
+                MeasureClippedChildren(child);
+        }
+    }
+
+    // 卡片内的控件需要同时带动外层内容区，逐层扣除即将产生的滚动量。
+    public static void Reveal(float screenY)
+    {
+        var window = ImGuiP.GetCurrentWindow();
+        while (!window.IsNull && (window.Flags & ImGuiWindowFlags.ChildWindow) != 0)
+        {
+            if ((window.Flags & ImGuiWindowFlags.NoScrollbar) == 0 && window.ScrollMax.Y > 0)
+            {
+                var center = (window.InnerRect.Min.Y + window.InnerRect.Max.Y) * 0.5f;
+                var scroll = Math.Clamp(window.Scroll.Y + screenY - center, 0f, window.ScrollMax.Y);
+                ImGuiP.SetScrollY(window, scroll);
+                screenY -= scroll - window.Scroll.Y;
+            }
+            window = window.ParentWindow;
+        }
+    }
+
     private static void End(uint id, int firstVertex)
     {
         var max = ImGui.GetScrollMaxY();
         var io = ImGui.GetIO();
         var window = ImGuiP.GetCurrentWindow();
+        if (window.IsNull)
+            return;
         var hovered = OwnsWheel(window);
         var top = window.InnerRect.Min.Y;
         var bottom = window.InnerRect.Max.Y;
@@ -136,7 +200,31 @@ public static class UiScroll
             return;
 
         FadeVertices(window.DrawList, firstVertex, top, bottom, fade, topAmount, bottomAmount);
-        FadeChildren(window, top, bottom, fade, topAmount, bottomAmount, depth: 0);
+        FadeChildren(window, top, bottom, fade, topAmount, bottomAmount, frame, depth: 0);
+        MarkWindowFaded(window.ID, frame);
+    }
+
+    private static void MarkWindowFaded(uint windowId, int frame)
+    {
+        if (frame != _fadedFrame)
+        {
+            _fadedFrame = frame;
+            _fadedWindowCount = 0;
+        }
+        if (_fadedWindowCount < FadedWindowIds.Length)
+            FadedWindowIds[_fadedWindowCount++] = windowId;
+    }
+
+    private static bool WasWindowFadedThisFrame(uint windowId, int frame)
+    {
+        if (frame != _fadedFrame)
+            return false;
+        for (var i = 0; i < _fadedWindowCount; i++)
+        {
+            if (FadedWindowIds[i] == windowId)
+                return true;
+        }
+        return false;
     }
 
     // 这一下滚轮归不归本滚动区：鼠标得停在本窗口或它的子窗口上，而且中间没有别人会自己滚——
@@ -159,8 +247,8 @@ public static class UiScroll
         return false;
     }
 
-    // 嵌套的子窗口（卡片等）各有自己的绘制列表，一并处理；它们这一帧已经画完。
-    private static void FadeChildren(ImGuiWindowPtr window, float top, float bottom, float band, float topAmount, float bottomAmount, int depth)
+    // 嵌套的子窗口（卡片等）各有自己的绘制列表，一并处理；若本帧已自行做过 UiScroll 渐隐则跳过以免双重衰减。
+    private static void FadeChildren(ImGuiWindowPtr window, float top, float bottom, float band, float topAmount, float bottomAmount, int frame, int depth)
     {
         if (depth > 6)
             return;
@@ -170,8 +258,9 @@ public static class UiScroll
             var child = children[index];
             if (child.IsNull || !child.Active)
                 continue;
-            FadeVertices(child.DrawList, 0, top, bottom, band, topAmount, bottomAmount);
-            FadeChildren(child, top, bottom, band, topAmount, bottomAmount, depth + 1);
+            if (!WasWindowFadedThisFrame(child.ID, frame))
+                FadeVertices(child.DrawList, 0, top, bottom, band, topAmount, bottomAmount);
+            FadeChildren(child, top, bottom, band, topAmount, bottomAmount, frame, depth + 1);
         }
     }
 
@@ -189,7 +278,22 @@ public static class UiScroll
         if (count <= 0 || vertices == null)
             return;
         if (_keep.Length < count)
+        {
             _keep = new byte[Math.Max(count, _keep.Length * 2)];
+            _keepOversizedFrames = 0;
+        }
+        else if (_keep.Length > KeepShrinkThreshold && count <= 8192)
+        {
+            if (++_keepOversizedFrames > KeepShrinkIdleFrames)
+            {
+                _keep = new byte[Math.Max(4096, count * 2)];
+                _keepOversizedFrames = 0;
+            }
+        }
+        else
+        {
+            _keepOversizedFrames = 0;
+        }
         Array.Clear(_keep, 0, count);
 
         var indices = drawList.IdxBuffer.Data;
@@ -201,15 +305,15 @@ public static class UiScroll
             var command = commands[c];
             if (command.UserCallback != null)
                 continue;
-            var baseVertex = (int)command.VtxOffset;
-            var start = (int)command.IdxOffset;
-            var end = Math.Min(indexCount, start + (int)command.ElemCount);
+            var baseVertex = (long)command.VtxOffset;
+            var start = (long)command.IdxOffset;
+            var end = Math.Min((long)indexCount, start + command.ElemCount);
             for (var i = start; i + 2 < end; i += 3)
             {
                 var a = baseVertex + indices[i];
                 var b = baseVertex + indices[i + 1];
                 var d = baseVertex + indices[i + 2];
-                if (a >= count || b >= count || d >= count)
+                if ((ulong)a >= (ulong)count || (ulong)b >= (ulong)count || (ulong)d >= (ulong)count)
                     continue;
                 var ya = vertices[a].Pos.Y;
                 var yb = vertices[b].Pos.Y;
@@ -262,7 +366,11 @@ public static class UiScroll
             ref var slot = ref StateSlots[i];
             if (slot.Used && slot.Id == id)
             {
+                // 连续两帧没出现（窗口关闭后重开或上下文重置）时清掉残留惯性。
+                var stale = (uint)(frame - slot.LastAccessFrame) > 1u;
                 slot.LastAccessFrame = frame;
+                if (stale)
+                    slot.State.Active = false;
                 state = slot.State;
                 return true;
             }
@@ -291,7 +399,7 @@ public static class UiScroll
                 break;
             }
 
-            if (StateSlots[victim].Used && slot.LastAccessFrame < StateSlots[victim].LastAccessFrame)
+            if (StateSlots[victim].Used && (uint)(frame - slot.LastAccessFrame) > (uint)(frame - StateSlots[victim].LastAccessFrame))
                 victim = i;
         }
 

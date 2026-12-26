@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 
@@ -31,7 +32,8 @@ public struct UiDangerButtonState
             return true;
         }
 
-        _armedUntilMs = nowMs + Math.Max(1L, confirmWindowMs);
+        var window = Math.Max(1L, confirmWindowMs);
+        _armedUntilMs = nowMs > long.MaxValue - window ? long.MaxValue : nowMs + window;
         return false;
     }
 }
@@ -52,11 +54,21 @@ public static class UiDangerButton
         float heightLogical = 0f)
     {
         var armed = state.IsArmed(nowMs);
-        var activeLabel = armed ? confirmLabel : label;
-        var baseColor = armed ? UiColors.StateStopped : UiColors.Error with { W = 0.25f };
-        var hoverColor = armed ? UiColors.ScaleRgb(UiColors.StateStopped, 1.15f) : UiColors.Error with { W = 0.42f };
-        var activeColor = armed ? UiColors.ScaleRgb(UiColors.StateStopped, 0.85f) : UiColors.Error with { W = 0.55f };
-        var textColor = armed ? UiColors.TextOnAccent : UiColors.TextDefault();
+        var activeLabel = ResolveStableLabel(label, armed ? confirmLabel : label);
+        Vector4 baseColor, hoverColor, activeColor, textColor;
+        if (armed)
+        {
+            baseColor = UiColors.ReadableFill(UiColors.Error, out textColor);
+            hoverColor = UiColors.ScaleRgb(baseColor, 1.12f);
+            activeColor = UiColors.ScaleRgb(baseColor, 0.92f);
+        }
+        else
+        {
+            baseColor = UiColors.Error with { W = 0.25f };
+            hoverColor = UiColors.Error with { W = 0.42f };
+            activeColor = UiColors.Error with { W = 0.55f };
+            textColor = UiColors.TextDefault();
+        }
 
         using var cBtn = UiColors.Push(ImGuiCol.Button, baseColor);
         using var cHov = UiColors.Push(ImGuiCol.ButtonHovered, hoverColor);
@@ -65,5 +77,14 @@ public static class UiDangerButton
 
         return ScaledButton.Draw(activeLabel, widthLogical, heightLogical)
             && state.OnClick(nowMs, confirmWindowMs);
+    }
+
+    private static string ResolveStableLabel(string anchorLabel, string displayLabel)
+    {
+        if (displayLabel.Contains("###", StringComparison.Ordinal))
+            return displayLabel;
+        var sep = displayLabel.IndexOf("##", StringComparison.Ordinal);
+        var visible = sep >= 0 ? displayLabel[..sep] : displayLabel;
+        return string.Concat(visible, "###", anchorLabel);
     }
 }

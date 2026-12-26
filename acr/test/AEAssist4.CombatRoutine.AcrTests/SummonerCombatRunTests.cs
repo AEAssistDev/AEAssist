@@ -384,6 +384,12 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("swiftcast", decision.Intent.ActionKey.Value);
         Assert.True(decision.Intent.AllowIdleOgcd);
+
+        var noSmart = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["smart-swiftcast"] = SettingValue.FromBool(false)
+        });
+        AssertNotAction(frozen.ResolverHandlers["Always:summoner-idle-ogcd"](frame, noSmart), "swiftcast");
     }
 
     [Fact]
@@ -446,13 +452,6 @@ public sealed class SummonerCombatRunTests
         var activeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false, targetInCombat: false,
             canSubmitGcd: true, canSubmitOgcd: false, dutyState: DutyState.InProgress);
         frozen.Update?.Invoke(activeFrame, lifecycleCtx);
-        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
-        {
-            ["auto-carbuncle"] = SettingValue.FromBool(false)
-        });
-        Assert.Equal(ResolverOutcome.NoDecision,
-            frozen.ResolverHandlers["Pull:summoner-pull"](activeFrame, disabledCtx).Outcome);
-
         var defaultPull = frozen.ResolverHandlers["Pull:summoner-pull"](activeFrame, new ResolverContext(1, default));
         Assert.Equal(ResolverOutcome.Execute, defaultPull.Outcome);
         Assert.Equal("summon-carbuncle", defaultPull.Intent.ActionKey.Value);
@@ -573,6 +572,38 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(ResolverOutcome.Execute, endDecision.Outcome);
         Assert.Equal("rekindle", endDecision.Intent.ActionKey.Value);
         Assert.Equal(ActionTarget.Self, endDecision.Intent.Target);
+    }
+
+    [Theory]
+    [InlineData(false, 0, Ally + 1)]
+    [InlineData(true, 5_001, Ally + 1)]
+    [InlineData(true, 5_000, Ally)]
+    [InlineData(null, 0, Ally)]
+    public void RekindleSelectsLowestTargetableUnblockedAlly(bool? targetable, long blockedUntil, ulong expectedTarget)
+    {
+        var frozen = LoadFrozenRotation();
+        var injured = new PartyMemberSnapshot(2, Ally, JobId.Warrior, 100, 40, 100, 0, 0, false)
+        {
+            PositionYalms = new Vector3(0, 0, 15), IsTargetable = targetable
+        };
+        var gauge = new SummonerGauge(
+            0, 0, 12_000, 0, true, SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None, false, false, false, false, false, false, false, false);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 5_000,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            party: [injured, injured with { Slot = 3, ObjectId = Ally + 1, CurrentHp = 60, IsTargetable = true }],
+            actionOverride: state => state.ActionKey.Value == "rekindle"
+                ? state with { Availability = Availability.Available, IsUnlocked = true, IsUsable = true, IsOffCooldown = true }
+                : state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }) with
+        {
+            BlockedTargets = new[] { new BlockedTarget(Ally, blockedUntil) }
+        };
+        var spy = new ReachabilitySpyFrame(frame, (_, _) => true);
+        frozen.Update?.Invoke(spy, new LifecycleContext(1, default));
+        var decision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](spy, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("rekindle", decision.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(expectedTarget), decision.Intent.Target);
     }
 
     [Fact]
@@ -724,6 +755,327 @@ public sealed class SummonerCombatRunTests
     }
 
     [Fact]
+    public void DisablingAutoSwiftcastMasterToggleReservesItForManualUse()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 190_000, configure: ui =>
+        {
+            Assert.True(ui.SetControl("auto-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("garuda-swiftcast", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("ifrit-swiftcast", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("smart-swiftcast", SettingValue.FromBool(true)));
+        });
+        Assert.DoesNotContain(attempts, a => a.ActualId == 7561);
+        Assert.Contains(attempts, a => a.ActualId == 25837 && a.ExpectedCastTimeMs > 0);
+        Assert.Contains(attempts, a => a.ActualId == 25823 && a.ExpectedCastTimeMs > 0);
+    }
+
+    [Fact]
+    public void DisablingAllSwiftcastControlsReservesItForManualUse()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 190_000, configure: ui =>
+        {
+            Assert.True(ui.SetSetting("garuda-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("ifrit-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("smart-swiftcast", SettingValue.FromBool(false)));
+        });
+        Assert.DoesNotContain(attempts, a => a.ActualId == 7561);
+        Assert.Contains(attempts, a => a.ActualId == 25837 && a.ExpectedCastTimeMs > 0);
+        Assert.Contains(attempts, a => a.ActualId == 25823 && a.ExpectedCastTimeMs > 0);
+    }
+
+    [Theory]
+    [InlineData(100, 1, 25823u)] // 红宝石之仪
+    [InlineData(100, 4, 25832u)] // 四目标范围魔法
+    [InlineData(50, 1, 25811u)]  // 等级同步
+    public void IfritSwiftcastWeavesBeforeTheNextRubySpell(byte level, int enemies, uint rubyId)
+    {
+        var attempts = Run(level, enemies, duration: 65_000, configure: ui =>
+        {
+            Assert.True(ui.SetSetting("garuda-swiftcast", SettingValue.FromBool(false)));
+            Assert.True(ui.SetSetting("ifrit-swiftcast", SettingValue.FromBool(true)));
+            Assert.True(ui.SetSetting("smart-swiftcast", SettingValue.FromBool(false)));
+        });
+        var swift = attempts.First(a => a.ActualId == 7561);
+        var next = attempts.First(a => a.SubmittedAtMs > swift.SubmittedAtMs && a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(rubyId, next.ActualId);
+        Assert.Equal(0, next.ExpectedCastTimeMs);
+    }
+
+    [Fact]
+    public void IfritSwiftcastSkipsDyingDungeonTrashAndBoss()
+    {
+        var frozen = LoadFrozenRotation();
+        var settings = new Dictionary<string, SettingValue>
+        {
+            ["auto-swiftcast"] = SettingValue.FromBool(true),
+            ["garuda-swiftcast"] = SettingValue.FromBool(false),
+            ["ifrit-swiftcast"] = SettingValue.FromBool(true),
+            ["smart-swiftcast"] = SettingValue.FromBool(false)
+        };
+        var resolver = new ResolverContext(1, default, settings);
+        var lifecycle = new LifecycleContext(1, default, settings);
+        var fireGauge = ReadyCarbuncleGauge().Summoner!.Value with
+        {
+            IsBahamutReady = false, Attunement = 2, AttunementRemainingMs = 20_000,
+            AttunementType = SummonerAttunement.Ifrit, IsIfritAttuned = true
+        };
+        static EntitySnapshot[] DungeonBoss(uint hp, uint maxHp) =>
+        [
+            new EntitySnapshot(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, hp, maxHp, 0, 0, null, IsDummy: false)
+            { IsBoss = true }
+        ];
+        ActionStateSnapshot OnlySwiftAndRuby(ActionStateSnapshot state) => state.ActionKey.Value switch
+        {
+            "swiftcast" => state,
+            "ruby-rite" => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+            _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+        };
+
+        // 濒死小怪波（非 Boss 且低血量）跳过火神即刻。
+        var dyingTrash = BuildResolverFrame(frozen.ActionCatalog, fireGauge, true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: false,
+            entities: BuildHostilePack(3, inCombat: true, hp: 5_000, maxHp: 100_000),
+            actionOverride: OnlySwiftAndRuby);
+        frozen.Update!(dyingTrash, lifecycle);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](dyingTrash, resolver), "swiftcast");
+
+        // 极残血四人本首领（<= 5%）跳过火神即刻。
+        var dyingBoss = BuildResolverFrame(frozen.ActionCatalog, fireGauge, true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: true,
+            entities: DungeonBoss(4_000, 100_000), actionOverride: OnlySwiftAndRuby);
+        frozen.Update!(dyingBoss, lifecycle);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](dyingBoss, resolver), "swiftcast");
+
+        // 健康四人本首领仍正常触发火神即刻。
+        var healthyBoss = BuildResolverFrame(frozen.ActionCatalog, fireGauge, true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: true,
+            entities: DungeonBoss(50_000, 100_000), actionOverride: OnlySwiftAndRuby);
+        frozen.Update!(healthyBoss, lifecycle);
+        var decision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](healthyBoss, resolver);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("swiftcast", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MovingWithoutFurtherRuinTriggersSmartSwiftcastOnSharedGcd()
+    {
+        var frozen = LoadFrozenRotation();
+        var gauge = ReadyCarbuncleGauge().Summoner!.Value with
+        {
+            IsBahamutReady = false,
+            IsPhoenixReady = false,
+            IsTitanReady = false,
+            IsGarudaReady = false,
+            IsIfritReady = false,
+            Attunement = 2,
+            AttunementRemainingMs = 20_000,
+            AttunementType = SummonerAttunement.Ifrit,
+            IsIfritAttuned = true
+        };
+        // 普通 GCD 共享 1200ms 复唱；亚灵神召唤处于 60s 独立冷却，无毁绝预备与蛮神就绪位时不得误判为有无损瞬发。
+        var gcdKeys = frozen.ActionCatalog.Entries
+            .Where(e => e.Kind == ActionKind.Gcd
+                && e.Key.Value is not ("summon-solar-bahamut" or "summon-bahamut" or "summon-phoenix"
+                    or "dreadwyrm-trance" or "aethercharge"))
+            .Select(e => e.Key)
+            .ToHashSet();
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, moving: true,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "swiftcast" => state,
+                "ruby-rite" => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+                "ruin" => SpellOnGlobalCooldown(state) with { CastTimeMs = 1_500 },
+                _ when gcdKeys.Contains(state.ActionKey) => SpellOnGlobalCooldown(state),
+                _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update!(frame, new LifecycleContext(1, default));
+        var choice = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, choice.Outcome);
+        Assert.Equal("swiftcast", choice.Intent.ActionKey.Value);
+
+        ActionStateSnapshot SharedGcdOverride(ActionStateSnapshot state) => state.ActionKey.Value switch
+        {
+            "swiftcast" => state,
+            "ruby-rite" => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+            "ruin" => SpellOnGlobalCooldown(state) with { CastTimeMs = 1_500 },
+            _ when gcdKeys.Contains(state.ActionKey) => SpellOnGlobalCooldown(state),
+            _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+        };
+
+        var fillerGauge = gauge with
+        {
+            Attunement = 0,
+            AttunementRemainingMs = 0,
+            AttunementType = SummonerAttunement.None,
+            IsIfritAttuned = false
+        };
+        var fillerFrame = BuildResolverFrame(frozen.ActionCatalog, fillerGauge, inCombat: true, moving: true,
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: SharedGcdOverride);
+        frozen.Update!(fillerFrame, new LifecycleContext(1, default));
+        var fillerChoice = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](fillerFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, fillerChoice.Outcome);
+        Assert.Equal("swiftcast", fillerChoice.Intent.ActionKey.Value);
+
+        var withFurtherRuin = BuildResolverFrame(frozen.ActionCatalog, fillerGauge, inCombat: true, moving: true,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: [new(1, SummonerJobFacts.FurtherRuinStatus, 1, 20_000, 1)],
+            actionOverride: SharedGcdOverride);
+        frozen.Update!(withFurtherRuin, new LifecycleContext(1, default));
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](withFurtherRuin, new ResolverContext(1, default)), "swiftcast");
+
+        var withTitanReady = BuildResolverFrame(frozen.ActionCatalog, fillerGauge with { IsTitanReady = true },
+            inCombat: true, moving: true, canSubmitGcd: false, canSubmitOgcd: true, actionOverride: SharedGcdOverride);
+        frozen.Update!(withTitanReady, new LifecycleContext(1, default));
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](withTitanReady, new ResolverContext(1, default)), "swiftcast");
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void SwiftcastControlsSeparateRoutineCastsFromBuffTail(bool garuda, bool ifrit, bool smart)
+    {
+        var frozen = LoadFrozenRotation();
+        var settings = new Dictionary<string, SettingValue>
+        {
+            ["garuda-swiftcast"] = SettingValue.FromBool(garuda),
+            ["ifrit-swiftcast"] = SettingValue.FromBool(ifrit),
+            ["smart-swiftcast"] = SettingValue.FromBool(smart)
+        };
+        var resolver = new ResolverContext(1, default, settings);
+        var lifecycle = new LifecycleContext(1, default, settings);
+        var gauge = ReadyCarbuncleGauge().Summoner!.Value with
+        {
+            IsBahamutReady = false, Attunement = 2, AttunementRemainingMs = 20_000
+        };
+        var wind = gauge with { AttunementType = SummonerAttunement.Garuda, IsGarudaAttuned = true };
+        var fire = gauge with { AttunementType = SummonerAttunement.Ifrit, IsIfritAttuned = true };
+        var favor = new StatusSnapshot(1, SummonerJobFacts.GarudasFavorStatus, 1, 0, 1);
+        var buffTail = new StatusSnapshot(1, SummonerJobFacts.SearingLightStatus, 1, 2_500, 1);
+
+        Assert.Equal(garuda, UsesSwiftcast(wind, "slipstream", [favor]));
+        Assert.Equal(ifrit, UsesSwiftcast(fire, "ruby-rite", []));
+        Assert.Equal(garuda || smart, UsesSwiftcast(wind, "slipstream", [favor, buffTail]));
+        Assert.Equal(ifrit || smart, UsesSwiftcast(fire, "ruby-rite", [buffTail]));
+
+        bool UsesSwiftcast(SummonerGauge current, string spell, StatusSnapshot[] statuses)
+        {
+            var frame = BuildResolverFrame(frozen.ActionCatalog, current, true, statuses: statuses,
+                canSubmitGcd: false, canSubmitOgcd: true, actionOverride: state => state.ActionKey.Value switch
+                {
+                    "swiftcast" => state,
+                    var key when key == spell => SpellOnGlobalCooldown(state) with { CastTimeMs = 2_800 },
+                    _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                });
+            frozen.Update!(frame, lifecycle);
+            var result = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, resolver);
+            return result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "swiftcast";
+        }
+    }
+
+    [Fact]
+    public void GarudaWeavesSwiftcastForSlipstreamAcrossThreeSummonCycles()
+    {
+        // 连续跑过第二次灼热之光，既要防火神技能挤掉风神，也要防团辅尾提前空交即刻。
+        var attempts = Run(100, enemyCount: 1, duration: 190_000);
+        uint[] cycle = [25840, 7561, 25837]; // 风神召唤 II → 即刻咏唱 → 螺旋气流
+        var casts = attempts.Where(a => cycle.Contains(a.ActualId)).Select(a => a.ActualId);
+        Assert.Equal(Enumerable.Repeat(cycle, 3).SelectMany(ids => ids), casts);
+        Assert.All(attempts.Where(a => a.ActualId == 25837), a => Assert.Equal(0, a.ExpectedCastTimeMs));
+    }
+
+    [Theory]
+    [InlineData("crimson-strike")]
+    [InlineData("crimson-cyclone")]
+    public void GarudaForecastIgnoresIfritActionsWithoutTheirProcs(string ifritAction)
+    {
+        var frozen = LoadFrozenRotation();
+        var gauge = new SummonerGauge(4, 0, 0, 20_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle, SummonerAttunement.Garuda,
+            IsBahamutReady: false, IsPhoenixReady: false, IsIfritReady: false, IsTitanReady: false,
+            IsGarudaReady: false, IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: true);
+        var enemies = BuildHostilePack(1, inCombat: true);
+        enemies[0] = enemies[0] with { PositionYalms = new Vector3(0, 0, 2.5f) };
+        // 火神奥义和螺旋气流都随 GCD 转好，但只有风神的状态存在，常驻状态可以显示为 0 ms。
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, entities: enemies,
+            statuses: [new(1, SummonerJobFacts.GarudasFavorStatus, 1, 0, 1)], canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "swiftcast" => state,
+                "slipstream" => SpellOnGlobalCooldown(state) with { CastTimeMs = 3_000 },
+                var key when key == ifritAction => SpellOnGlobalCooldown(state),
+                _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update!(frame, new LifecycleContext(1, default));
+        var choice = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, choice.Outcome);
+        Assert.Equal("swiftcast", choice.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SearingLightTailDoesNotSpendSwiftcastForUnavailableSlipstream()
+    {
+        var frozen = LoadFrozenRotation();
+        var gauge = ReadyCarbuncleGauge().Summoner!.Value with { IsBahamutReady = false };
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            statuses: [new(1, SummonerJobFacts.SearingLightStatus, 1, 2_500, 1)], canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "swiftcast" => state,
+                "slipstream" => SpellOnGlobalCooldown(state) with { CastTimeMs = 3_000 },
+                _ => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update!(frame, new LifecycleContext(1, default));
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, new ResolverContext(1, default)), "swiftcast");
+    }
+
+    private static ActionStateSnapshot SpellOnGlobalCooldown(ActionStateSnapshot state) => state with
+    {
+        IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_200, IsResourceSufficient = true
+    };
+
+    [Fact]
+    public void SwiftcastPendingBlocksDuplicateSwiftcast()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var garudaGauge = new SummonerGauge(
+            4, 0, 0, 20_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.Garuda,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: true);
+        var swiftcast = frozen.ActionCatalog.Entries.Single(e => e.Key.Value == "swiftcast");
+        var pendingSwiftcast = new ExecutionHistoryEntry(
+            1, new(1, 1), null, swiftcast.Key, swiftcast.CanonicalId, 1, 1, null, 4_700,
+            ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, garudaGauge, inCombat: true,
+            statuses: [new StatusSnapshot(1, 2725, 1, 20_000, 1)], moving: false,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "slipstream" => state with { CastTimeMs = 3_000 },
+                "swiftcast" or "emerald-rite" => state,
+                _ => state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+            }) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { pendingSwiftcast })
+        };
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](frame, resolverCtx), "swiftcast");
+    }
+
+    [Fact]
     public void DyingDungeonBossHoldsLongBurstsWhileHealthyDungeonBossSpendsNormally()
     {
         var frozen = LoadFrozenRotation();
@@ -816,16 +1168,26 @@ public sealed class SummonerCombatRunTests
         var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
         var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
 
-        Assert.Contains(ui.Mutations, m => highEnd.MutationKeys.Contains(m.Key) && m.SettingKey == "dungeon-save-burst" && !m.Value.Bool);
-        Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "dungeon-save-burst" && m.Value.Bool);
         Assert.Contains(ui.Mutations, m => highEnd.MutationKeys.Contains(m.Key) && m.SettingKey == "hold-crimson-cyclone-moving" && m.Value.Bool);
         Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "hold-crimson-cyclone-moving" && m.Value.Bool);
-        Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "potion" && !m.Value.Bool);
 
         Assert.Equal(2, ui.Panes.Count);
         var controlsPane = Assert.Single(ui.Panes, p => p.Key == "controls");
         var hotkeysPane = Assert.Single(ui.Panes, p => p.Key == "hotkeys");
-        Assert.Equal(6, controlsPane.ItemKeys.Count);
+        Assert.Equal(["auto-swiftcast", "auto-crimson-cyclone"], controlsPane.ItemKeys);
+        Assert.True(Assert.Single(ui.Controls, c => c.Key == "auto-swiftcast").DefaultValue.Bool);
+        Assert.DoesNotContain(ui.Controls, c => c.Key is "garuda-swiftcast" or "ifrit-swiftcast" or "smart-swiftcast");
+
+        var garudaSetting = Assert.Single(ui.Settings, s => s.Key == "garuda-swiftcast");
+        var ifritSetting = Assert.Single(ui.Settings, s => s.Key == "ifrit-swiftcast");
+        var smartSetting = Assert.Single(ui.Settings, s => s.Key == "smart-swiftcast");
+        Assert.True(garudaSetting.DefaultValue.Bool);
+        Assert.False(ifritSetting.DefaultValue.Bool);
+        Assert.True(smartSetting.DefaultValue.Bool);
+        Assert.All([garudaSetting, ifritSetting, smartSetting], s =>
+            Assert.Contains(s.Dependencies, d => d.SettingKey == "auto-swiftcast" && d.Operator == UiDependencyOperator.Equals && d.Value.Bool));
+
+        Assert.DoesNotContain("dungeon-save-burst", controlsPane.ItemKeys);
         Assert.Equal(3, hotkeysPane.ItemKeys.Count);
     }
 
@@ -837,12 +1199,138 @@ public sealed class SummonerCombatRunTests
 
         var potionUsedInWorld = false;
         var potionAttempts = Run(100, enemyCount: 1, duration: 25_000, countdownMs: 5_000,
-            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            configure: _ => App.Resolve<Configuration>().CombatRoutine.AutoPotion = true,
             inspect: world => potionUsedInWorld = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
 
         Assert.Contains(potionAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
         Assert.Contains(potionAttempts, a => a.ActualId == SummonerActions.SearingLight.CanonicalId);
         Assert.True(potionUsedInWorld);
+    }
+
+    [Fact]
+    public void EndgameLastGcdOverwritesLowPotencyEmeraldWithPrimalSummon()
+    {
+        // 剩余 1.3s 仅容 1 个 GCD（< 绿宝石之仪 1.5s 复唱），800p 泰坦召唤应覆写 280p 绿宝石之仪。
+        var timeline = new TimelineSchedule(1_300, [], [], [], []);
+        var attempts = Run(100, enemyCount: 1, duration: 1_300, timeline: timeline, prepare: world =>
+        {
+            var payload = ReadyCarbuncleGauge();
+            var gauge = payload.Summoner.GetValueOrDefault();
+            world.SetGauge(payload with
+            {
+                Summoner = gauge with
+                {
+                    Attunement = 2,
+                    AttunementType = SummonerAttunement.Garuda,
+                    AttunementRemainingMs = 15_000,
+                    IsBahamutReady = false,
+                    IsTitanReady = true,
+                    IsGarudaAttuned = true,
+                }
+            });
+        });
+
+        var firstGcd = attempts.First(x => x.ActionKind == ActionKind.Gcd);
+        Assert.Equal(25839u, firstGcd.ActualId); // Summon Titan II (800p) overwrites Emerald Rite (280p) on final GCD.
+    }
+
+    [Fact]
+    public void TwoTargetCleavePrefersIfritFirstWhenStationaryAndDashSafe()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var threePrimalGauge = new SummonerGauge(
+            0, 0, 0, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: true, IsTitanReady: true, IsGarudaReady: true,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+        ActionStateSnapshot OnlyPrimalsReady(ActionStateSnapshot s) =>
+            s.ActionKey.Value is "summon-ruby" or "summon-topaz" or "summon-emerald"
+                ? s
+                : s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 };
+
+        static EntitySnapshot[] BuildMeleePack(int count) =>
+            Enumerable.Range(0, count).Select(i => new EntitySnapshot(
+                (ulong)(Dummy + (ulong)i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(i, 0, 2.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: false)).ToArray();
+
+        // 2 目标顺劈且站定近战安全：优先火神（369.1 PPS 2T）高于泰坦。
+        var twoTargetFrame = BuildResolverFrame(frozen.ActionCatalog, threePrimalGauge, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false,
+            entities: BuildMeleePack(2),
+            actionOverride: OnlyPrimalsReady);
+        frozen.Update?.Invoke(twoTargetFrame, lifecycleCtx);
+        var twoTargetDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](twoTargetFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, twoTargetDecision.Outcome);
+        Assert.Equal("summon-ruby", twoTargetDecision.Intent.ActionKey.Value);
+
+        // 单目标常规无轴无团辅：维持泰坦优先。
+        var singleTargetFrame = BuildResolverFrame(frozen.ActionCatalog, threePrimalGauge, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false,
+            entities: BuildMeleePack(1),
+            actionOverride: OnlyPrimalsReady);
+        frozen.Update?.Invoke(singleTargetFrame, lifecycleCtx);
+        var singleTargetDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](singleTargetFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, singleTargetDecision.Outcome);
+        Assert.Equal("summon-topaz", singleTargetDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void StationarySwiftcastRescuesRubyRiteBeforeDowntime()
+    {
+        // 8.0s 进入停手：在 5.0s（GcdRem=1.2s，下个 GCD 残窗 1.8s < 2.8s 红宝石读条）时，站定 oGCD 交即刻咏唱，
+        // 随后在 6.2s 瞬发抢出 620p 红宝石之仪而非退回 400p 毁荡。
+        var timeline = new TimelineSchedule(
+            60_000,
+            [new TimelineSegment(8_000, 18_000, TimelineWindowFlags.Untargetable)],
+            [], [], []);
+        var frozen = LoadFrozenRotation(timeline);
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ifritGauge = new SummonerGauge(
+            2, 0, 0, 15_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.Ifrit,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: true, IsTitanAttuned: false, IsGarudaAttuned: false);
+
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, ifritGauge, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "swiftcast" => s,
+                "ruby-rite" => s with { CastTimeMs = 2_800 },
+                "ruin" => s with { CastTimeMs = 1_500 },
+                _ => s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 },
+            });
+        frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](ogcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogcdDecision.Outcome);
+        Assert.Equal("swiftcast", ogcdDecision.Intent.ActionKey.Value);
+
+        var noSmart = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["smart-swiftcast"] = SettingValue.FromBool(false)
+        });
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](ogcdFrame, noSmart), "swiftcast");
+
+        var gcdFrame = BuildResolverFrame(frozen.ActionCatalog, ifritGauge, inCombat: true,
+            nowMs: 6_200, canSubmitGcd: true, canSubmitOgcd: false,
+            statuses: new[] { new StatusSnapshot(1, 167, 1, 10_000, 1) }, // Swiftcast active
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "ruby-rite" => s with { CastTimeMs = 0 },
+                "ruin" => s with { CastTimeMs = 0 },
+                _ => s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 },
+            });
+        frozen.Update?.Invoke(gcdFrame, lifecycleCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](gcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+        Assert.Equal("ruby-rite", gcdDecision.Intent.ActionKey.Value);
     }
 
     private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
@@ -856,7 +1344,7 @@ public sealed class SummonerCombatRunTests
             (ulong)(Dummy + (ulong)i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(i, 0, 5), 0.5f, 0f,
             false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
 
-    private static FrozenRotation LoadFrozenRotation()
+    private static FrozenRotation LoadFrozenRotation(TimelineSchedule? timeline = null)
     {
         var assemblyPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, PackageFolder + ".dll");
         Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
@@ -864,6 +1352,8 @@ public sealed class SummonerCombatRunTests
         var packageType = assembly.GetTypes()
             .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        if (timeline is not null && package is ICombatRoutinePackageHost hostAware)
+            hostAware.Start(new StubHostAbilities(new StaticCombatTimeline(timeline)));
         var info = Assert.Single(package.GetRotations());
         return package.CreateRotation(info.RotationId).Freeze();
     }
@@ -1358,5 +1848,20 @@ public sealed class SummonerCombatRunTests
     {
         public TimelineSchedule? Current => current;
         public TimelinePhaseState PhaseState => default;
+    }
+
+    private sealed class StubHostAbilities(ICombatTimeline timeline) : ICombatRoutineHostAbilities
+    {
+        public ICombatRoutineHostServices Services { get; } = new StubHostServices(timeline);
+        public IChatCommandHost Commands => throw new NotSupportedException();
+        public IInterPluginHost Ipc => throw new NotSupportedException();
+        public IGameChatHost Chat => throw new NotSupportedException();
+        public IGameLogHost Log => throw new NotSupportedException();
+    }
+
+    private sealed class StubHostServices(ICombatTimeline timeline) : ICombatRoutineHostServices
+    {
+        public T? Get<T>() where T : class => typeof(T) == typeof(ICombatTimeline) ? timeline as T : null;
+        public object? Get(Type serviceType) => serviceType == typeof(ICombatTimeline) ? timeline : null;
     }
 }

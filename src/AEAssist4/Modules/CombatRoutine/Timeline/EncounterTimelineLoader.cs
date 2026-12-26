@@ -1,10 +1,11 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using Dalamud.Plugin;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -108,7 +109,8 @@ internal sealed record TimelineRepositoryScope(
     string DisplayName,
     string DirectoryPath,
     bool Official,
-    IReadOnlyDictionary<string, string>? DisplayNameI18n = null);
+    IReadOnlyDictionary<string, string>? DisplayNameI18n = null,
+    string? RootDirectory = null);
 
 /// <summary>
 /// 从宿主配置目录下的 <c>Timelines/</c> 加载外部 timeline（schema v4），支持以下布局：
@@ -125,8 +127,28 @@ public sealed class EncounterTimelineLoader
     /// <summary>时间轴数据在插件配置目录下的子目录名。</summary>
     public const string TimelinesFolderName = "Timelines";
 
+    // 时间轴 JSON 与脚本源码读取上限，防止损坏或恶意的超大文件导致 OOM。
+    private const int MaxTimelineJsonBytes = 8 * 1024 * 1024;
+    private const int MaxTimelineScriptBytes = 4 * 1024 * 1024;
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+    private static readonly System.Buffers.SearchValues<char> InvalidEncounterIdChars = System.Buffers.SearchValues.Create(Path.GetInvalidFileNameChars());
+
+    private readonly record struct CachedEncounterIdentity(
+        bool Ok,
+        string? EncounterId,
+        uint? TerritoryId,
+        string? Title,
+        IReadOnlyDictionary<string, string>? TitleI18n,
+        string Diagnostic);
+
     private readonly IDalamudPluginInterface? _pluginInterface;
     private readonly RuntimePathLayout? _pathLayout;
+    // 仅在框架线程（候选扫描与重载）读写，非线程安全。
     private readonly HashSet<string> _identityWarnings = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>无参构造（供离线校验器与单元测试直接使用）。</summary>
@@ -156,32 +178,70 @@ public sealed class EncounterTimelineLoader
     /// 列出某个场景下属于该 rotation 的候选时间轴（直接以 <paramref name="timelinesRoot"/> 为 <c>Timelines/</c> 根目录）。
     /// </summary>
     public IReadOnlyList<TimelineCandidate> FindCandidatesInTimelinesRoot(string timelinesRoot, uint territoryId, string rotationId)
+        => FindCandidatesInTimelinesRoots(timelinesRoot, bundledTimelinesRoot: null, territoryId, rotationId);
+
+    /// <summary>
+    /// 跨用户可写目录与插件内置只读目录列出候选时间轴：同名仓库 ID 以用户目录为准，
+    /// 内置 <c>_baseline</c> 作为官方只读基线参与扫描并在跨仓解析 <c>encounterId</c> 时作为兜底。
+    /// </summary>
+    public IReadOnlyList<TimelineCandidate> FindCandidatesInTimelinesRoots(
+        string timelinesRoot,
+        string? bundledTimelinesRoot,
+        uint territoryId,
+        string rotationId)
     {
+        var distinctBundled = NormalizeDistinctRoot(bundledTimelinesRoot, timelinesRoot);
         var candidates = new List<TimelineCandidate>();
-        foreach (var scope in EnumerateRepositoryScopes(timelinesRoot))
-            ScanRepositoryScope(timelinesRoot, scope, territoryId, rotationId, candidates);
+        var encounterIdentityCache = new Dictionary<string, CachedEncounterIdentity>(PathComparer);
+        foreach (var scope in EnumerateRepositoryScopes(timelinesRoot, distinctBundled))
+        {
+            var scopeRoot = scope.RootDirectory ?? timelinesRoot;
+            var fallbackRoot = string.Equals(scopeRoot, timelinesRoot, PathComparison)
+                ? distinctBundled
+                : timelinesRoot;
+            ScanRepositoryScope(scopeRoot, scope, territoryId, rotationId, candidates, fallbackRoot, encounterIdentityCache);
+        }
 
         return candidates;
     }
 
     /// <summary>
     /// 枚举 <c>Timelines/</c> 下的仓库作用域：官方 <c>_baseline</c> 优先，其次旧式扁平布局（隐含 <c>_baseline</c>），
-    /// 最后其它第三方仓库按 id 排序；被拒绝的仓库（保留名/清单不符/空目录）在这里统一告警一次。
+    /// 最后其它第三方仓库按 id 排序；跨双根目录时同名仓库以用户可写目录为准。
     /// </summary>
-    private List<TimelineRepositoryScope> EnumerateRepositoryScopes(string timelinesRoot)
+    private List<TimelineRepositoryScope> EnumerateRepositoryScopes(string timelinesRoot, string? bundledTimelinesRoot)
     {
-        var scopes = new List<TimelineRepositoryScope>();
-        foreach (var repository in TimelineRepositoryLayout.EnumerateRepositories(timelinesRoot))
-        {
-            if (!repository.IsValid)
-            {
-                WarnIdentityOnce(repository.DirectoryPath, $"timeline repository rejected: {repository.Error}");
-                continue;
-            }
+        var scopesById = new Dictionary<string, TimelineRepositoryScope>(StringComparer.OrdinalIgnoreCase);
 
-            scopes.Add(new TimelineRepositoryScope(repository.Id, repository.DisplayName, repository.DirectoryPath, repository.Official, repository.DisplayNameI18n));
+        void CollectFromRoot(string root, bool overwriteExisting)
+        {
+            foreach (var repository in TimelineRepositoryLayout.EnumerateRepositories(root))
+            {
+                if (!repository.IsValid)
+                {
+                    WarnIdentityOnce(repository.DirectoryPath, $"timeline repository rejected: {repository.Error}");
+                    continue;
+                }
+
+                if (!overwriteExisting && scopesById.ContainsKey(repository.Id))
+                    continue;
+
+                scopesById[repository.Id] = new TimelineRepositoryScope(
+                    repository.Id,
+                    repository.DisplayName,
+                    repository.DirectoryPath,
+                    repository.Official,
+                    repository.DisplayNameI18n,
+                    root);
+            }
         }
 
+        if (!string.IsNullOrWhiteSpace(bundledTimelinesRoot))
+            CollectFromRoot(bundledTimelinesRoot, overwriteExisting: true);
+
+        CollectFromRoot(timelinesRoot, overwriteExisting: true);
+
+        var scopes = scopesById.Values.ToList();
         scopes.Sort(static (left, right) =>
         {
             var leftBaseline = TimelineRepositoryLayout.IsBaselineRepositoryId(left.Id) ? 0 : 1;
@@ -191,18 +251,66 @@ public sealed class EncounterTimelineLoader
                 : string.CompareOrdinal(left.Id, right.Id);
         });
 
-        // 旧式扁平布局（Timelines/encounters|jobs 直接挂在根下）只在没有显式官方仓库时读取，避免同一份轴出现两次。
+        // 旧式扁平布局（Timelines/encounters|jobs 直接挂在根下）：
+        // 若内置基线已提供 _baseline，但用户可写根目录自身不含 _baseline 且直接放了扁平目录，仍挂载为 "local" 仓库避免静默忽略。
         var hasExplicitBaseline = scopes.Exists(static scope => TimelineRepositoryLayout.IsBaselineRepositoryId(scope.Id));
-        if (!hasExplicitBaseline && (scopes.Count == 0 || HasLegacyFlatLayout(timelinesRoot)))
+        var userHasExplicitBaseline = TimelineRepositoryLayout.EnumerateRepositories(timelinesRoot)
+            .Any(static r => r.IsValid && TimelineRepositoryLayout.IsBaselineRepositoryId(r.Id));
+        if (!hasExplicitBaseline)
         {
+            if (HasLegacyFlatLayout(timelinesRoot))
+            {
+                scopes.Add(new TimelineRepositoryScope(
+                    TimelineRepositoryLayout.BaselineRepositoryId,
+                    "AEAssist4",
+                    timelinesRoot,
+                    Official: true,
+                    RootDirectory: timelinesRoot));
+            }
+            else if (!string.IsNullOrWhiteSpace(bundledTimelinesRoot) && HasLegacyFlatLayout(bundledTimelinesRoot))
+            {
+                scopes.Add(new TimelineRepositoryScope(
+                    TimelineRepositoryLayout.BaselineRepositoryId,
+                    "AEAssist4",
+                    bundledTimelinesRoot,
+                    Official: true,
+                    RootDirectory: bundledTimelinesRoot));
+            }
+            else if (scopes.Count == 0)
+            {
+                scopes.Add(new TimelineRepositoryScope(
+                    TimelineRepositoryLayout.BaselineRepositoryId,
+                    "AEAssist4",
+                    timelinesRoot,
+                    Official: true,
+                    RootDirectory: timelinesRoot));
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(bundledTimelinesRoot)
+            && !userHasExplicitBaseline
+            && HasLegacyFlatLayout(timelinesRoot))
+        {
+            var flatId = scopesById.ContainsKey("local") ? "local-flat" : "local";
+            var flatDisplayName = scopesById.ContainsKey("local") ? "Local (Flat)" : "Local";
             scopes.Add(new TimelineRepositoryScope(
-                TimelineRepositoryLayout.BaselineRepositoryId,
-                "AEAssist4",
+                flatId,
+                flatDisplayName,
                 timelinesRoot,
-                Official: true));
+                Official: false,
+                RootDirectory: timelinesRoot));
         }
 
         return scopes;
+    }
+
+    private static string? NormalizeDistinctRoot(string? candidate, string primary)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+            return null;
+
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+        var primaryFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(primary));
+        return string.Equals(full, primaryFull, StringComparison.OrdinalIgnoreCase) ? null : full;
     }
 
     private static bool HasLegacyFlatLayout(string timelinesRoot)
@@ -219,11 +327,13 @@ public sealed class EncounterTimelineLoader
         TimelineRepositoryScope scope,
         uint territoryId,
         string rotationId,
-        List<TimelineCandidate> candidates)
+        List<TimelineCandidate> candidates,
+        string? fallbackTimelinesRoot,
+        Dictionary<string, CachedEncounterIdentity> encounterIdentityCache)
     {
         var territoryText = territoryId.ToString(CultureInfo.InvariantCulture);
         var coveredEncounters = new HashSet<string>(StringComparer.Ordinal);
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenFiles = new HashSet<string>(PathComparer);
         var repository = scope.DirectoryPath;
 
         // 1. 双文件职业轴：jobs/{territoryId}/{acrId} -> 回退 jobs/default/{acrId}，外加 jobs/{category}/{acrId}
@@ -231,12 +341,12 @@ public sealed class EncounterTimelineLoader
         var jobsRoot = Path.Combine(repository, TimelineRepositoryLayout.JobsFolderName);
         var directJobDir = Path.Combine(jobsRoot, territoryText, rotationId);
         if (Directory.Exists(directJobDir))
-            ScanJobDirectory(directJobDir, scope, rotationId, requireTerritoryMatch: false, territoryId, timelinesRoot, repository, seenFiles, coveredEncounters, jobCandidates);
+            ScanJobDirectory(directJobDir, scope, rotationId, requireTerritoryMatch: false, territoryId, timelinesRoot, fallbackTimelinesRoot, repository, seenFiles, coveredEncounters, jobCandidates, encounterIdentityCache);
         else
         {
             var defaultJobDir = Path.Combine(jobsRoot, "default", rotationId);
             if (Directory.Exists(defaultJobDir))
-                ScanJobDirectory(defaultJobDir, scope, rotationId, requireTerritoryMatch: false, territoryId, timelinesRoot, repository, seenFiles, coveredEncounters, jobCandidates);
+                ScanJobDirectory(defaultJobDir, scope, rotationId, requireTerritoryMatch: false, territoryId, timelinesRoot, fallbackTimelinesRoot, repository, seenFiles, coveredEncounters, jobCandidates, encounterIdentityCache);
         }
 
         if (Directory.Exists(jobsRoot))
@@ -251,7 +361,7 @@ public sealed class EncounterTimelineLoader
 
                     var categoryJobDir = Path.Combine(zoneDir, rotationId);
                     if (Directory.Exists(categoryJobDir))
-                        ScanJobDirectory(categoryJobDir, scope, rotationId, requireTerritoryMatch: true, territoryId, timelinesRoot, repository, seenFiles, coveredEncounters, jobCandidates);
+                        ScanJobDirectory(categoryJobDir, scope, rotationId, requireTerritoryMatch: true, territoryId, timelinesRoot, fallbackTimelinesRoot, repository, seenFiles, coveredEncounters, jobCandidates, encounterIdentityCache);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -302,12 +412,12 @@ public sealed class EncounterTimelineLoader
         var encountersRoot = Path.Combine(repository, TimelineRepositoryLayout.EncountersFolderName);
         var directEncounterDir = Path.Combine(encountersRoot, territoryText);
         if (Directory.Exists(directEncounterDir))
-            ScanEncounterDirectory(directEncounterDir, scope, rotationId, requireTerritoryMatch: false, territoryId, seenFiles, coveredEncounters, encounterCandidates);
+            ScanEncounterDirectory(directEncounterDir, scope, rotationId, requireTerritoryMatch: false, territoryId, seenFiles, coveredEncounters, encounterCandidates, encounterIdentityCache);
         else
         {
             var defaultEncounterDir = Path.Combine(encountersRoot, "default");
             if (Directory.Exists(defaultEncounterDir))
-                ScanEncounterDirectory(defaultEncounterDir, scope, rotationId, requireTerritoryMatch: false, territoryId, seenFiles, coveredEncounters, encounterCandidates);
+                ScanEncounterDirectory(defaultEncounterDir, scope, rotationId, requireTerritoryMatch: false, territoryId, seenFiles, coveredEncounters, encounterCandidates, encounterIdentityCache);
         }
 
         if (Directory.Exists(encountersRoot))
@@ -320,7 +430,7 @@ public sealed class EncounterTimelineLoader
                     if (!IsCategorySubdirectory(zoneName))
                         continue;
 
-                    ScanEncounterDirectory(zoneDir, scope, rotationId, requireTerritoryMatch: true, territoryId, seenFiles, coveredEncounters, encounterCandidates);
+                    ScanEncounterDirectory(zoneDir, scope, rotationId, requireTerritoryMatch: true, territoryId, seenFiles, coveredEncounters, encounterCandidates, encounterIdentityCache);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -340,10 +450,12 @@ public sealed class EncounterTimelineLoader
         bool requireTerritoryMatch,
         uint expectedTerritoryId,
         string timelinesRoot,
+        string? fallbackTimelinesRoot,
         string repositoryDirectory,
         HashSet<string> seenFiles,
         HashSet<string> coveredEncounters,
-        List<TimelineCandidate> output)
+        List<TimelineCandidate> output,
+        Dictionary<string, CachedEncounterIdentity> encounterIdentityCache)
     {
         try
         {
@@ -366,9 +478,11 @@ public sealed class EncounterTimelineLoader
                         timelinesRoot,
                         repositoryDirectory,
                         expectedTerritoryId.ToString(CultureInfo.InvariantCulture),
-                        encounterId);
+                        encounterId,
+                        fallbackTimelinesRoot,
+                        encounterIdentityCache);
                     if (encPath is not null
-                        && TryReadEncounterIdentity(encPath, out _, out var encTerritoryId, out var encTitle, out var encTitleI18n, out _))
+                        && TryReadEncounterIdentityCached(encPath, encounterIdentityCache, out _, out var encTerritoryId, out var encTitle, out var encTitleI18n, out _))
                     {
                         matchedTerritory ??= encTerritoryId;
                         if (string.IsNullOrWhiteSpace(title))
@@ -403,13 +517,14 @@ public sealed class EncounterTimelineLoader
         uint expectedTerritoryId,
         HashSet<string> seenFiles,
         HashSet<string> coveredEncounters,
-        List<TimelineCandidate> output)
+        List<TimelineCandidate> output,
+        Dictionary<string, CachedEncounterIdentity> encounterIdentityCache)
     {
         try
         {
             foreach (var file in Directory.EnumerateFiles(encounterDir, "*.encounter.json"))
             {
-                if (!TryReadEncounterIdentity(file, out var encounterId, out var docTerritoryId, out var title, out var titleI18n, out var diagnostic))
+                if (!TryReadEncounterIdentityCached(file, encounterIdentityCache, out var encounterId, out var docTerritoryId, out var title, out var titleI18n, out var diagnostic))
                 {
                     WarnIdentityOnce(file, diagnostic);
                     continue;
@@ -483,7 +598,7 @@ public sealed class EncounterTimelineLoader
         bool compileScripts)
     {
         string json;
-        try { json = File.ReadAllText(filePath); }
+        try { json = ReadTextBounded(filePath, MaxTimelineJsonBytes); }
         catch (Exception ex) { return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"File read failed: {ex.Message}"); }
 
         JsonDocument document;
@@ -525,7 +640,7 @@ public sealed class EncounterTimelineLoader
                     encounterFilePath = filePath;
                     encounterScriptPaths = ReadScriptPaths(root);
                 }
-                catch (FormatException ex)
+                catch (Exception ex) when (IsShapeError(ex))
                 {
                     return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}", EncounterFilePath: filePath, IsEncounterOnly: true, EncounterId: encounterId);
                 }
@@ -539,12 +654,16 @@ public sealed class EncounterTimelineLoader
                 {
                     TimelineDocumentValidator.Validate(root, filePath, requireAcrId: true);
                 }
-                catch (FormatException ex)
+                catch (Exception ex) when (IsShapeError(ex))
                 {
                     return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}", EncounterId: encounterId);
                 }
 
                 encounterId ??= root.GetProperty("encounterId").GetString()!;
+                if (!IsSafeEncounterId(encounterId))
+                {
+                    return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: invalid encounterId '{encounterId}'.", EncounterId: encounterId);
+                }
                 if (!TryResolveEncounterSchedule(
                         filePath,
                         encounterId,
@@ -586,9 +705,9 @@ public sealed class EncounterTimelineLoader
             {
                 try
                 {
-                    schedule = TimelineResponseWindows.Bind(existingSchedule, File.ReadAllText(responsePath), responsePath);
+                    schedule = TimelineResponseWindows.Bind(existingSchedule, ReadTextBounded(responsePath, MaxTimelineJsonBytes), responsePath);
                 }
-                catch (FormatException ex)
+                catch (Exception ex) when (IsShapeError(ex))
                 {
                     return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Response error: {ex.Message}", EncounterFilePath: encounterFilePath, IsEncounterOnly: isEncounterOnly, EncounterId: encounterId);
                 }
@@ -835,7 +954,7 @@ public sealed class EncounterTimelineLoader
             }
 
             var candidatePath = Path.GetFullPath(Path.Combine(timelineDir, normalizedRel));
-            if (!candidatePath.StartsWith(timelineDirWithSep, StringComparison.OrdinalIgnoreCase))
+            if (!IsPathWithinDirectory(candidatePath, timelineDirWithSep))
             {
                 failureOutcome = EncounterTimelineLoadOutcome.InvalidReference;
                 failureDiagnostic = $"Script path '{relPath}' escapes timeline directory.";
@@ -849,9 +968,16 @@ public sealed class EncounterTimelineLoader
                 return false;
             }
 
+            if (EscapesDirectoryViaLink(candidatePath, timelineDirWithSep))
+            {
+                failureOutcome = EncounterTimelineLoadOutcome.InvalidReference;
+                failureDiagnostic = $"Script path '{relPath}' escapes timeline directory via link.";
+                return false;
+            }
+
             try
             {
-                var sourceText = File.ReadAllText(candidatePath);
+                var sourceText = ReadTextBounded(candidatePath, MaxTimelineScriptBytes);
                 sources.Add(new TimelineScriptSource(normalizedRel, candidatePath, sourceText));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -862,9 +988,24 @@ public sealed class EncounterTimelineLoader
             }
         }
 
-        var cacheDir = TryLocateTimelinesRootAndTerritory(fullTimelinePath, out var timelinesRoot, out _, out _)
-            ? Path.Combine(timelinesRoot, ".cache")
-            : Path.Combine(timelineDir, ".cache");
+        string cacheDir;
+        if (TryLocateTimelinesRootAndTerritory(fullTimelinePath, out var timelinesRoot, out _, out _))
+        {
+            // 插件内置只读时间轴目录的脚本编译缓存写到用户可写 Timelines/.cache，保持插件安装目录只读。
+            var cacheRoot = !string.IsNullOrWhiteSpace(_pathLayout?.BundledTimelinesDirectory)
+                && !string.IsNullOrWhiteSpace(_pathLayout?.TimelinesDirectory)
+                && string.Equals(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(timelinesRoot)),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(_pathLayout.BundledTimelinesDirectory)),
+                    StringComparison.OrdinalIgnoreCase)
+                ? _pathLayout.TimelinesDirectory
+                : timelinesRoot;
+            cacheDir = Path.Combine(cacheRoot, ".cache");
+        }
+        else
+        {
+            cacheDir = Path.Combine(timelineDir, ".cache");
+        }
 
         var coreDir = ResolveCoreAssemblyDirectory();
         compileRequest = new TimelineScriptCompileRequest(timelineFilePath, sources, cacheDir, coreDir, kind);
@@ -989,6 +1130,14 @@ public sealed class EncounterTimelineLoader
                     if (!commandNames.Contains(cmdName))
                     {
                         diagnostic = $"Timeline watch references undeclared command '{cmdName}'.";
+                        return false;
+                    }
+
+                    if (watch.ConfirmActionKey is not null
+                        && FrameworkHostCommands.IsCommand(cmdName)
+                        && !FrameworkHostCommands.ProducesActionAttempt(cmdName))
+                    {
+                        diagnostic = $"Timeline host command '{cmdName}' does not produce an action attempt and cannot use Confirm.";
                         return false;
                     }
 
@@ -1173,7 +1322,11 @@ public sealed class EncounterTimelineLoader
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
-            seenNames.Add(arg.Name);
+            if (!seenNames.Add(arg.Name))
+            {
+                diagnostic = $"Timeline script handler command '{commandName}' specifies duplicate argument '{arg.Name}'.";
+                return false;
+            }
 
             var param = FindParameter(parameters, arg.Name);
             if (param is null)
@@ -1243,13 +1396,13 @@ public sealed class EncounterTimelineLoader
         var pluginDir = _pluginInterface?.AssemblyLocation.Directory?.FullName;
         if (!string.IsNullOrWhiteSpace(pluginDir))
         {
-            var coreDir = Path.Combine(pluginDir, "Core");
-            if (Directory.Exists(coreDir))
-                return coreDir;
+            if (File.Exists(Path.Combine(pluginDir, "AEAssist4.dll")))
+                return pluginDir;
 
-            var nestedCore = Path.Combine(pluginDir, "AEAssist4");
-            if (Directory.Exists(nestedCore))
-                return nestedCore;
+            var legacyCoreDir = Path.Combine(pluginDir, "Core");
+            if (File.Exists(Path.Combine(legacyCoreDir, "AEAssist4.dll")))
+                return legacyCoreDir;
+
             return pluginDir;
         }
 
@@ -1270,7 +1423,7 @@ public sealed class EncounterTimelineLoader
             : "Timeline script compilation failed.";
     }
 
-    private static bool TryResolveEncounterSchedule(
+    private bool TryResolveEncounterSchedule(
         string jobFilePath,
         string encounterId,
         out TimelineSchedule? schedule,
@@ -1292,7 +1445,8 @@ public sealed class EncounterTimelineLoader
             return false;
         }
 
-        var encounterPath = FindEncounterFileInScopes(timelinesRoot, repositoryDirectory, territoryFolder, encounterId);
+        var fallbackRoot = ResolveFallbackTimelinesRoot(timelinesRoot);
+        var encounterPath = FindEncounterFileInScopes(timelinesRoot, repositoryDirectory, territoryFolder, encounterId, fallbackRoot);
         if (encounterPath is null)
         {
             outcome = EncounterTimelineLoadOutcome.InvalidReference;
@@ -1302,7 +1456,7 @@ public sealed class EncounterTimelineLoader
 
         try
         {
-            var encounterJson = File.ReadAllText(encounterPath);
+            var encounterJson = ReadTextBounded(encounterPath, MaxTimelineJsonBytes);
             using var doc = JsonDocument.Parse(encounterJson);
             TimelineDocumentValidator.Validate(doc.RootElement, encounterPath, requireAcrId: false);
             schedule = TimelineScheduleReader.Read(doc.RootElement.GetProperty("schedule"), encounterPath);
@@ -1324,17 +1478,46 @@ public sealed class EncounterTimelineLoader
         }
     }
 
+    private string? ResolveFallbackTimelinesRoot(string timelinesRoot)
+    {
+        if (_pathLayout is null)
+            return null;
+
+        var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(timelinesRoot));
+        if (!string.IsNullOrWhiteSpace(_pathLayout.BundledTimelinesDirectory))
+        {
+            var bundled = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_pathLayout.BundledTimelinesDirectory));
+            if (!string.Equals(normalized, bundled, StringComparison.OrdinalIgnoreCase))
+                return bundled;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_pathLayout.TimelinesDirectory))
+        {
+            var primary = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_pathLayout.TimelinesDirectory));
+            if (!string.Equals(normalized, primary, StringComparison.OrdinalIgnoreCase))
+                return primary;
+        }
+
+        return null;
+    }
+
     private static string? FindEncounterFileInScopes(
         string timelinesRoot,
         string repositoryDirectory,
         string territoryFolder,
-        string encounterId)
+        string encounterId,
+        string? fallbackTimelinesRoot = null,
+        Dictionary<string, CachedEncounterIdentity>? encounterIdentityCache = null)
     {
-        // 解析顺序：本仓库 → 官方 _baseline 仓库 → 旧式扁平布局；每个仓库均先查指定区/default，再查分类子目录（savage/extreme/ultimate 等）。
-        var searchDirectories = new List<string>(12);
+        if (!IsSafeEncounterId(encounterId))
+            return null;
+
+        // 解析顺序：本仓库 → 同根官方 _baseline 仓库 → 同根旧式扁平布局 → 另一根目录（内置只读基线）的 _baseline 与扁平布局；
+        // 每个仓库均先查指定区/default，再查分类子目录（savage/extreme/ultimate 等）。
+        var searchDirectories = new List<string>(16);
         void AddSearch(string directory)
         {
-            if (!searchDirectories.Contains(directory, StringComparer.OrdinalIgnoreCase))
+            if (!searchDirectories.Contains(directory, PathComparer))
                 searchDirectories.Add(directory);
         }
 
@@ -1360,15 +1543,22 @@ public sealed class EncounterTimelineLoader
         }
 
         AddRepositorySearches(repositoryDirectory);
-        if (!string.Equals(repositoryDirectory, timelinesRoot, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(repositoryDirectory, timelinesRoot, PathComparison))
         {
             AddRepositorySearches(Path.Combine(timelinesRoot, TimelineRepositoryLayout.BaselineRepositoryId));
             AddRepositorySearches(timelinesRoot);
         }
 
+        if (!string.IsNullOrWhiteSpace(fallbackTimelinesRoot)
+            && !string.Equals(fallbackTimelinesRoot, timelinesRoot, PathComparison))
+        {
+            AddRepositorySearches(Path.Combine(fallbackTimelinesRoot, TimelineRepositoryLayout.BaselineRepositoryId));
+            AddRepositorySearches(fallbackTimelinesRoot);
+        }
+
         foreach (var directory in searchDirectories)
         {
-            var encounterPath = FindEncounterFile(directory, encounterId);
+            var encounterPath = FindEncounterFile(directory, encounterId, encounterIdentityCache);
             if (encounterPath is not null)
                 return encounterPath;
         }
@@ -1431,18 +1621,29 @@ public sealed class EncounterTimelineLoader
         return false;
     }
 
-    private static string? FindEncounterFile(string directory, string encounterId)
+    private static string? FindEncounterFile(
+        string directory,
+        string encounterId,
+        Dictionary<string, CachedEncounterIdentity>? encounterIdentityCache = null)
     {
-        if (!Directory.Exists(directory))
+        if (!IsSafeEncounterId(encounterId) || !Directory.Exists(directory))
             return null;
 
-        var direct = Path.Combine(directory, encounterId + ".encounter.json");
-        if (File.Exists(direct))
-            return direct;
-
-        foreach (var file in Directory.EnumerateFiles(directory, "*.encounter.json"))
+        var dirFull = Path.GetFullPath(directory);
+        var dirWithSep = dirFull.EndsWith(Path.DirectorySeparatorChar)
+            ? dirFull
+            : dirFull + Path.DirectorySeparatorChar;
+        var direct = Path.GetFullPath(Path.Combine(dirFull, encounterId + ".encounter.json"));
+        if (IsPathWithinDirectory(direct, dirWithSep)
+            && File.Exists(direct)
+            && !EscapesDirectoryViaLink(direct, dirWithSep))
         {
-            if (TryReadEncounterIdentity(file, out var id, out _, out _, out _, out _)
+            return direct;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(dirFull, "*.encounter.json"))
+        {
+            if (TryReadEncounterIdentityCached(file, encounterIdentityCache, out var id, out _, out _, out _, out _)
                 && string.Equals(id, encounterId, StringComparison.Ordinal))
             {
                 return file;
@@ -1450,6 +1651,96 @@ public sealed class EncounterTimelineLoader
         }
 
         return null;
+    }
+
+    private static bool IsSafeEncounterId(string? encounterId)
+    {
+        if (string.IsNullOrWhiteSpace(encounterId))
+            return false;
+
+        if (encounterId.Contains('\0', StringComparison.Ordinal)
+            || encounterId.Contains('/', StringComparison.Ordinal)
+            || encounterId.Contains('\\', StringComparison.Ordinal)
+            || encounterId.Contains(':', StringComparison.Ordinal)
+            || encounterId.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        return encounterId.AsSpan().IndexOfAny(InvalidEncounterIdChars) < 0;
+    }
+
+    private static bool IsPathWithinDirectory(string candidateFullPath, string directoryWithSep)
+        => candidateFullPath.StartsWith(directoryWithSep, PathComparison);
+
+    private static bool EscapesDirectoryViaLink(string candidateFullPath, string directoryWithSep)
+    {
+        try
+        {
+            var info = new FileInfo(candidateFullPath);
+            if (info.LinkTarget is null && (info.Attributes & FileAttributes.ReparsePoint) == 0)
+                return false;
+
+            var target = info.ResolveLinkTarget(returnFinalTarget: true);
+            if (target is null)
+                return true;
+
+            var resolved = Path.GetFullPath(target.FullName);
+            return !IsPathWithinDirectory(resolved, directoryWithSep);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private static string ReadTextBounded(string path, int maxBytes)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (stream.Length > maxBytes)
+            throw new IOException($"File exceeds maximum allowed size of {maxBytes} bytes.");
+
+        using var memory = new MemoryStream(stream.Length is > 0 and <= int.MaxValue ? (int)stream.Length : 0);
+        var buffer = new byte[Math.Min(81920, maxBytes)];
+        long total = 0;
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+                throw new IOException($"File exceeds maximum allowed size of {maxBytes} bytes.");
+            memory.Write(buffer, 0, read);
+        }
+
+        memory.Position = 0;
+        using var reader = new StreamReader(memory, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    private static bool TryReadEncounterIdentityCached(
+        string filePath,
+        Dictionary<string, CachedEncounterIdentity>? cache,
+        out string? encounterId,
+        out uint? territoryId,
+        out string? title,
+        out IReadOnlyDictionary<string, string>? titleI18n,
+        out string diagnostic)
+    {
+        if (cache is null)
+            return TryReadEncounterIdentity(filePath, out encounterId, out territoryId, out title, out titleI18n, out diagnostic);
+
+        var key = Path.GetFullPath(filePath);
+        if (!cache.TryGetValue(key, out var entry))
+        {
+            var ok = TryReadEncounterIdentity(key, out var id, out var terr, out var t, out var tI18n, out var diag);
+            entry = new CachedEncounterIdentity(ok, id, terr, t, tI18n, diag);
+            cache[key] = entry;
+        }
+
+        encounterId = entry.EncounterId;
+        territoryId = entry.TerritoryId;
+        title = entry.Title;
+        titleI18n = entry.TitleI18n;
+        diagnostic = entry.Diagnostic;
+        return entry.Ok;
     }
 
     private static bool TryReadIdentity(
@@ -1469,7 +1760,7 @@ public sealed class EncounterTimelineLoader
         diagnostic = string.Empty;
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(filePath));
+            using var document = JsonDocument.Parse(ReadTextBounded(filePath, MaxTimelineJsonBytes));
             var root = document.RootElement;
             if (!root.TryGetProperty("schemaVersion", out var version) || version.ValueKind != JsonValueKind.Number)
             {
@@ -1519,7 +1810,7 @@ public sealed class EncounterTimelineLoader
         diagnostic = string.Empty;
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(filePath));
+            using var document = JsonDocument.Parse(ReadTextBounded(filePath, MaxTimelineJsonBytes));
             var root = document.RootElement;
             if (!root.TryGetProperty("schemaVersion", out var version) || version.ValueKind != JsonValueKind.Number)
             {

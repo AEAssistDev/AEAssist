@@ -43,12 +43,13 @@ public sealed class FrameQueryTests
 
     [Theory]
     [InlineData(true, true, true, false)]   // 已死亡
-    [InlineData(false, true, true, false)]
-    [InlineData(true, false, true, false)]
-    [InlineData(true, true, false, false)]
-    public void HasAttackableTarget(bool targetable, bool hostile, bool dead, bool expected)
+    [InlineData(false, true, false, false)] // 不可选中
+    [InlineData(true, false, false, false)] // 非敌对
+    [InlineData(true, true, null, false)]   // 死亡状态未知
+    [InlineData(true, true, false, true)]   // 存活可攻击敌对目标
+    public void HasAttackableTarget(bool targetable, bool hostile, bool? dead, bool expected)
     {
-        var entity = new C.EntitySnapshot(1, 1, 0, null, null, null, null, null, null, null, targetable, hostile, dead ? true : null, null, null, null, null, null, null);
+        var entity = new C.EntitySnapshot(1, 1, 0, null, null, null, null, null, null, null, targetable, hostile, dead, null, null, null, null, null, null);
         var frame = FrameWithEntities([entity]);
         Assert.Equal(expected, FrameQuery.HasAttackableTarget(frame));
     }
@@ -72,6 +73,68 @@ public sealed class FrameQueryTests
         Assert.Equal(800, FrameQuery.CastRemainingMs(frame, 7));
         Assert.Null(FrameQuery.CastRemainingMs(frame, 8));
     }
+
+    [Theory]
+    [InlineData(4.9f, false)]
+    [InlineData(5f, true)]
+    [InlineData(5.1f, true)]
+    public void DistantCastUsesThreeDimensionalDistanceToCasterHitbox(float centerDistance, bool expected)
+    {
+        var caster = CastingEntity() with { PositionYalms = new(0, centerDistance, 0) };
+        var frame = FrameWithEntities([caster]) with
+        {
+            Player = default(PlayerSnapshot) with { PositionYalms = new(0, 0, 0), HitboxRadiusYalms = 10f },
+        };
+
+        Assert.Equal(expected ? 800L : (long?)null, frame.GetDistantCastRemainingMs(1, 42, 4f));
+    }
+
+    [Fact]
+    public void DistantCastRequiresOneMatchingActiveCaster()
+    {
+        var caster = CastingEntity();
+        var frame = FrameWithEntities([caster]) with { Player = default(PlayerSnapshot) with { PositionYalms = new(0, 0, 0) } };
+
+        Assert.Null(frame.GetDistantCastRemainingMs(2, 42, 4f));
+        Assert.Null(frame.GetDistantCastRemainingMs(1, 43, 4f));
+        Assert.Null(frame.GetDistantCastRemainingMs(0, 42, 4f));
+        Assert.Null(frame.GetDistantCastRemainingMs(1, 0, 4f));
+        Assert.Null(frame.GetDistantCastRemainingMs(1, 42, -1f));
+        Assert.Null(frame.GetDistantCastRemainingMs(1, 42, float.NaN));
+
+        var invalidCasters = new[]
+        {
+            caster with { IsDead = true },
+            caster with { IsCasting = false },
+            caster with { IsCasting = null },
+            caster with { CastRemainingMs = null },
+            caster with { CastRemainingMs = 0 },
+            caster with { PositionYalms = null },
+            caster with { PositionYalms = new(float.PositiveInfinity, 0, 0) },
+            caster with { HitboxRadiusYalms = null },
+            caster with { HitboxRadiusYalms = -1f },
+            caster with { HitboxRadiusYalms = float.NaN },
+        };
+
+        foreach (var invalid in invalidCasters)
+            Assert.Null((frame with { Entities = new[] { invalid } }).GetDistantCastRemainingMs(1, 42, 4f));
+
+        var ambiguous = frame with { Entities = new[] { caster, caster with { ObjectId = 8, PositionYalms = new(0, 1, 0) } } };
+        Assert.Null(ambiguous.GetDistantCastRemainingMs(1, 42, 4f));
+
+        var unknownPlayer = frame with { Player = frame.Player with { PositionYalms = null } };
+        Assert.Null(unknownPlayer.GetDistantCastRemainingMs(1, 42, 4f));
+        var invalidPlayer = frame with { Player = frame.Player with { PositionYalms = new(float.NaN, 0, 0) } };
+        Assert.Null(invalidPlayer.GetDistantCastRemainingMs(1, 42, 4f));
+    }
+
+    private static EntitySnapshot CastingEntity()
+        => new()
+        {
+            ObjectId = 7, DataId = 1, PositionYalms = new(0, 5, 0), HitboxRadiusYalms = 1f,
+            IsCasting = true, CastActionId = 42, CastRemainingMs = 800,
+            IsTargetable = false, IsHostile = false,
+        };
 
     [Fact]
     public void ActionBlockedByNamesTheFirstReasonInsteadOfJustUnusable()
@@ -170,6 +233,39 @@ public sealed class FrameQueryTests
         Assert.False(FrameQuery.HasDispellableDebuff(frame, 8));
         Assert.False(FrameQuery.HasDispellableDebuff(frame, 9));
         Assert.False(FrameQuery.HasDispellableDebuff(frame, 0));
+    }
+
+    [Fact]
+    public void CountNearTargetExcludesCenterHitboxRadius()
+    {
+        var boss = Entity(objectId: 1, dataId: 100) with
+        {
+            PositionYalms = new(0, 0, 0),
+            HitboxRadiusYalms = 10f,
+            IsTargetable = true,
+            IsHostile = true,
+            IsDead = false
+        };
+        var outside = Entity(objectId: 2, dataId: 101) with
+        {
+            PositionYalms = new(7f, 0, 0),
+            HitboxRadiusYalms = 1f,
+            IsTargetable = true,
+            IsHostile = true,
+            IsDead = false
+        };
+        var inside = Entity(objectId: 3, dataId: 102) with
+        {
+            PositionYalms = new(5.5f, 0, 0),
+            HitboxRadiusYalms = 1f,
+            IsTargetable = true,
+            IsHostile = true,
+            IsDead = false
+        };
+
+        var frame = FrameWithEntities([boss, outside, inside]);
+        // 仅 boss 自身（距离 0）与 inside（距离 5.5 <= 5 + 1）在 5y 目标圆内；outside（距离 7 > 5 + 1）不应被 centerRadius=10 误计。
+        Assert.Equal(2, FrameQuery.CountNearTarget(frame, 5f));
     }
 
     private static C.CombatFrame FrameWith(C.PartyMemberSnapshot[] party, C.EntitySnapshot[] entities, C.StatusSnapshot[]? statuses = null)

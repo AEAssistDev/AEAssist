@@ -36,6 +36,7 @@ internal readonly ref struct NinjaGcdContext(
     public bool WithinMeleeRange => Distance is <= MeleeRange;
 
     public int SelfHits => Policy.GetSelfHitsCached(Frame);
+    public bool HasNearbyHostile => Policy.GetNearbyHostilesCached(Frame) > 0;
     public int TargetAoeHits => Policy.GetTargetAoeHitsCached(Frame, Target);
 
     public long? PrePullCountdown =>
@@ -67,9 +68,10 @@ internal readonly ref struct NinjaGcdContext(
     public bool IsKassatsuPending => NinjaPolicy.IsKassatsuPending(Frame);
     public bool HasShadowWalker => NinjaPolicy.HasStatus(Frame, ShadowWalkerStatus);
 
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(Context, NinjaSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
     public DungeonPackMetrics Pack => Target is { } trashTarget ? Policy.MeasureTrashCached(Frame, trashTarget) : default;
     public bool TrashDyingSave => Pack.IsDungeonTrash && SaveBurst && Pack.IsDyingPack();
+    public bool IsDyingNonBossTarget => Target is { } dyingTarget && TargetQuery.IsDyingNonBossTarget(in dyingTarget);
     public bool DotonStationaryOk =>
         Frame.Player.IsMoving != true
         && (!Pack.IsDungeonTrash || (NinjaPolicy.IsSettledForDoton(Frame, Motion) && !Pack.IsDyingPack()));
@@ -77,7 +79,7 @@ internal readonly ref struct NinjaGcdContext(
     public long GcdMs => NinjaPolicy.GcdDuration(Frame);
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => NinjaPolicy.EffectiveDowntimeInMs(Frame, Timeline, TimelineNowMs);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 4 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -90,12 +92,49 @@ internal readonly ref struct NinjaGcdContext(
     public long KamaitachiRemaining => NinjaPolicy.Remaining(Frame, PhantomKamaitachiReadyStatus);
     public long KunaiCd => NinjaPolicy.CooldownRemaining(Frame, TrickAttack);
     public long DokumoriCd => NinjaPolicy.CooldownRemaining(Frame, Mug);
+    public long KunaiOrTrickRemainingMs => NinjaPolicy.KunaiOrTrickRemaining(Frame, Target);
     public long EffectiveKunaiWaitMs => NinjaPolicy.EffectiveBurstWaitMs(Timeline, TimelineNowMs, KunaiCd);
 
     public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, Tracker);
     public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
+    public bool HoldBurstForRaid =>
+        BurstClock.ExpectedInMs is > NinjaPolicy.BurstHoldArriveThresholdMs and <= NinjaPolicy.BurstHoldWindowMs
+        && !DumpBeforeFightEnd;
     public bool InBurst => Policy.HasOwnBurst(Frame, Target) || BurstClock.RemainingMs > NinjaPolicy.ProcMarginMs;
+
+    // 仅当介毒已落地（或团辅窗已开不再等待团辅）且百雷铳即将在下一织入窗挂上时，暂缓镰鼬/雷兽/普通雷遁一拍，确保吃到 +10% 增伤且不锁百雷铳与生杀。
+    public bool WaitForKunaiHead =>
+        !DumpBeforeFightEnd
+        && !DowntimeSoon
+        && !Frame.BurstDisabled
+        && !Pack.IsDungeonTrash
+        && !HoldBurstForRaid
+        && (Timeline?.IsBurstAllowed(TimelineNowMs) ?? true)
+        && Level >= TrickAttackLevel
+        && KunaiOrTrickRemainingMs == 0
+        && KunaiCd == 0
+        && (ShadowWalker > 0 || NinjaPolicy.HasStatus(Frame, HideStatus))
+        && WithinMeleeRange;
     public uint Combo => Frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+
+    public bool AutoDamageDashEnabled =>
+        SettingQuery.ReadBoolOrDefault(Context, NinjaSettings.AutoDamageDash, true);
+
+    public bool ApproachingMeleeSoon => Target is { } enemy
+        && Tracker.MeleeEngagement.IsApproachingMeleeSoon(in enemy, Distance, MeleeRange);
+
+    public bool AllowLowPotencyRangedFiller
+    {
+        get
+        {
+            if (Target is not { } enemy)
+                return false;
+            var enabled = SettingQuery.ReadBoolOrDefault(Context, NinjaSettings.AutoRangedFiller, true);
+            return Tracker.MeleeEngagement.ShouldAllowLowPotencyRangedFiller(
+                Frame, in enemy, Distance, DowntimeInMs, enabled, MeleeRange);
+        }
+    }
+
     public NinjaMiniState BuildMiniState(ActionStateSnapshot? mudraState) =>
         NinjaMicroRollout.FromGcdContext(in this, mudraState);
 }
@@ -132,15 +171,18 @@ internal readonly ref struct NinjaOgcdContext(
     public float? Distance => Target is { } enemy ? FrameQuery.HitboxDistanceYalms(Frame.Player, enemy) : null;
     public bool WithinMeleeRange => Distance is <= MeleeRange;
     public bool MeleeReachable => NinjaPolicy.CanReach(Frame, SpinningEdge, Target, WithinMeleeRange);
+    public bool ApproachingMeleeSoon => Target is { } enemy
+        && Tracker.MeleeEngagement.IsApproachingMeleeSoon(in enemy, Distance, MeleeRange);
 
     public int SelfHits => Policy.GetSelfHitsCached(Frame);
+    public bool HasNearbyHostile => Policy.GetNearbyHostilesCached(Frame) > 0;
     public int TargetAoeHits => Policy.GetTargetAoeHitsCached(Frame, Target);
     public int FrogHits => Policy.GetFrogHitsCached(Frame, Target);
 
     public long GcdMs => NinjaPolicy.GcdDuration(Frame);
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => NinjaPolicy.EffectiveDowntimeInMs(Frame, Timeline, TimelineNowMs);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 4 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -168,11 +210,53 @@ internal readonly ref struct NinjaOgcdContext(
     public long KunaiOrTrickRemainingMs => NinjaPolicy.KunaiOrTrickRemaining(Frame, Target);
     public bool BurstAllowed => !Frame.BurstDisabled && (Timeline?.IsBurstAllowed(TimelineNowMs) ?? true);
 
-    public bool SaveBurst => SettingQuery.ReadBoolOrDefault(Context, NinjaSettings.DungeonSaveBurst, true);
+    public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
     public DungeonPackMetrics Pack => Target is { } targetEnemy ? Policy.MeasureTrashCached(Frame, targetEnemy) : default;
     public bool TrashSave => Pack.IsDungeonTrash && SaveBurst;
-    public bool HoldLongTrashBurst => TrashSave && !Pack.HasHealthyPack();
-    public bool HoldShortTrashBurst => TrashSave && Pack.IsDyingPack();
+    public bool BossNearlyDead =>
+        SaveBurst
+        && Frame.Encounter.IsDungeon == true
+        && FightRemainingMs == long.MaxValue
+        && Target is { IsDummy: not true } boss
+        && FrameQuery.HpPercent(boss) is <= 5;
+    private const int TenChiJinSafeDwellMs = 3_200;
+
+    public bool HoldLongTrashBurst => (TrashSave && !Pack.HasHealthyPack()) || BossNearlyDead;
+    public bool HoldShortTrashBurst => (TrashSave && Pack.IsDyingPack()) || BossNearlyDead;
+    public bool IsDyingNonBossTarget => Target is { } dyingTarget && TargetQuery.IsDyingNonBossTarget(in dyingTarget);
+
+    /// <summary>校验当前帧是否满足天地人 3 秒定身安全驻留前提（防走位/机制/冻结打断与早断防抖）。</summary>
+    public bool CanSafelyTenChiJin
+    {
+        get
+        {
+            if (Frame.Player.IsMoving == true)
+                return false;
+            if (Pack.IsDungeonTrash && !NinjaPolicy.IsSettledForDoton(Frame, Motion))
+                return false;
+
+            var hints = Frame.WorldHints;
+            if (hints.IsAvailable)
+            {
+                if (hints.IsPositionSafe == false
+                    || hints.ImminentSpecialMode == WorldSpecialMode.Freezing
+                    || (hints.MaxCastTimeMs is >= 0 and var maxCastMs && maxCastMs < TenChiJinSafeDwellMs)
+                    || (hints.CasterMobility.ExpectedSafeDwellAtCurrentMs is < 0 or (> 0 and < TenChiJinSafeDwellMs))
+                    || HardcastGuard.HasActiveMovePressure(Frame, TenChiJinSafeDwellMs))
+                {
+                    return false;
+                }
+            }
+
+            if (Tracker.WasTcjCancelledRecently(Frame, NinjaTracker.TcjCancelGraceMs)
+                && (!hints.IsAvailable || HardcastGuard.HasActiveMovePressure(Frame, TenChiJinSafeDwellMs)))
+            {
+                return false;
+            }
+
+            return true;
+        }
+    }
 
     public NinjaMiniState BuildMiniState() =>
         NinjaMicroRollout.FromOgcdContext(in this, FrameQuery.Action(Frame, Ten.Key));

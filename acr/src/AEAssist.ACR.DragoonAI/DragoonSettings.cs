@@ -7,19 +7,19 @@ namespace AEAssist.ACR.DragoonAI;
 /// <summary>龙骑士面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配开怪/爆发开关、热键、更新日志与浮层窗格。</summary>
 internal static class DragoonSettings
 {
-    public const string CountdownPull = "countdown-pull";
-    public const string Potion = "potion";
-    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HoldJumpWhileMoving = "hold-jump-moving";
     public const string StardiverStrictSingleWeave = "stardiver-strict-single-weave";
+    public const string AutoRangedFiller = MobilitySettingKeys.AutoRangedFiller;
+    public const string AutoDamageDash = MobilitySettingKeys.AutoDamageDash;
 
     public const string PresetHighEnd = "preset.high_end";
     public const string PresetDungeon = "preset.dungeon";
 
-    private const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
-    private const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
     private const string MutHoldJumpMovingOn = "mut.hold_jump_moving.on";
-    private const string MutPotionOff = "mut.potion.off";
+    private const string MutAutoRangedFillerOn = "mut.auto_ranged_filler.on";
+    private const string MutAutoRangedFillerOff = "mut.auto_ranged_filler.off";
+    private const string MutAutoDamageDashOn = "mut.auto_damage_dash.on";
+    private const string MutAutoDamageDashOff = "mut.auto_damage_dash.off";
 
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
@@ -31,29 +31,23 @@ internal static class DragoonSettings
         new AcrStandardUiBuilder()
             .ConfigureStandardOverlayPanes("ai.drg")
             .AddToggle(
-                CountdownPull,
-                "ai.drg.countdown_pull", // 倒计时末段开怪
-                "ai.drg.short.countdown_pull", // 倒计时开怪
+                AutoRangedFiller,
+                "ai.drg.auto_ranged_filler", // 自动贯穿尖
+                "ai.drg.short.auto_ranged_filler", // 贯穿尖
                 defaultValue: true,
-                sectionKey: "ai.drg.section.opener", // 开怪与起手
-                descriptionKey: "ai.drg.countdown_pull_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                Potion,
-                "ai.drg.potion", // 双数分钟爆发使用力量药
-                "ai.drg.short.potion", // 爆发药
-                defaultValue: false,
                 sectionKey: "ai.drg.section.combat", // 战斗与爆发
-                descriptionKey: "ai.drg.potion_hint",
-                includeInOverlay: true)
+                descriptionKey: "ai.drg.auto_ranged_filler_hint",
+                includeInOverlay: true,
+                defaultHidden: true)
             .AddToggle(
-                DungeonSaveBurst,
-                "ai.drg.dungeon_save_burst", // 副本道中保留爆发
-                "ai.drg.short.dungeon_save_burst", // 道中留爆发
+                AutoDamageDash,
+                "ai.drg.auto_damage_dash", // 自动突进跳跃
+                "ai.drg.short.auto_damage_dash", // 突进
                 defaultValue: true,
-                sectionKey: "ai.drg.section.dungeon", // 副本与日随
-                descriptionKey: "ai.drg.dungeon_save_burst_hint",
-                includeInOverlay: true)
+                sectionKey: "ai.drg.section.combat", // 战斗与爆发
+                descriptionKey: "ai.drg.auto_damage_dash_hint",
+                includeInOverlay: true,
+                defaultHidden: true)
             .AddToggleSetting(
                 HoldJumpWhileMoving,
                 "ai.drg.hold_jump_moving", // 移动时暂缓跳跃位移
@@ -81,23 +75,25 @@ internal static class DragoonSettings
                 "ai.drg.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
                 ArmsLength.CanonicalId)
-            .AddBoolMutations(
-                MutDungeonSaveBurstOn,
-                MutDungeonSaveBurstOff,
-                DungeonSaveBurst,
-                "Save burst on dying dungeon packs",
-                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutHoldJumpMovingOn, HoldJumpWhileMoving, SettingValue.FromBool(true), "Hold gap-closing and high-lock jumps while moving")
-            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
+            .AddBoolMutations(
+                MutAutoRangedFillerOn,
+                MutAutoRangedFillerOff,
+                AutoRangedFiller,
+                "Enable automatic Piercing Talon fallback when disengaged",
+                "Disable automatic Piercing Talon fallback")
+            .AddBoolMutations(
+                MutAutoDamageDashOn,
+                MutAutoDamageDashOff,
+                AutoDamageDash,
+                "Enable automatic Dragonfire Dive and Stardiver gap-closers",
+                "Disable automatic damaging gap-closing jumps")
             .AddPreset(
                 PresetHighEnd,
-                MutDungeonSaveBurstOff,
                 MutHoldJumpMovingOn)
             .AddPreset(
                 PresetDungeon,
-                MutDungeonSaveBurstOn,
-                MutHoldJumpMovingOn,
-                MutPotionOff)
+                MutHoldJumpMovingOn)
             .AddChangelog(
                 "4.2.0",
                 "2026-12-15",

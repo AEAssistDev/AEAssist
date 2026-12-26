@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Scripting;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -11,6 +11,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 开放能力编译（完整 BCL/宿主程序集、<c>unsafe</c>/<c>async</c>/反射/IO/大分配/深递归）与静态形状拦截（<c>TLSC001</c>–<c>TLSC004</c>）、
 /// 入口发现（<c>TLSC007</c>–<c>TLSC008</c>）、运行期异常/超时熔断及 <see cref="TimelineScriptLoadContext"/> 卸载回收。
 /// </summary>
+[Trait("suite", "slow")]
 public sealed class TimelineScriptingTests
 {
     private const string ValidScriptSource = """
@@ -219,7 +220,7 @@ public sealed class TimelineScriptingTests
     [InlineData("public sealed class Good : ITimelineJobScript { public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); p.OnPhaseEnter(\"*\").Run(H); } private static unsafe void H(in CombatFrame f, ITimelineJobContext c) { int x = 0; int* ptr = &x; *ptr = 1; } }")]
     [InlineData("using System.Threading.Tasks; public sealed class Good : ITimelineJobScript { public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); p.OnPhaseEnter(\"*\").Run(H); } private static void H(in CombatFrame f, ITimelineJobContext c) { _ = Task.CompletedTask; } }")]
     [InlineData("using System.Reflection; public sealed class Good : ITimelineJobScript { public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); p.OnPhaseEnter(\"*\").Run(H); } private static void H(in CombatFrame f, ITimelineJobContext c) { _ = typeof(Good).GetMethods(); } }")]
-    [InlineData("using System.Runtime.InteropServices; public sealed class Good : ITimelineJobScript { [DllImport(\"kernel32.dll\")] private static extern int GetCurrentThreadId(); public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); } }")]
+    [InlineData("using System.Runtime.InteropServices; public sealed class Good : ITimelineJobScript { [DllImport(\"sample_native.dll\")] private static extern int SampleNativeCall(); public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); } }")]
     [InlineData("using System.Runtime.CompilerServices; public sealed class Good : ITimelineJobScript { public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); p.OnPhaseEnter(\"*\").Run(H); } private static void H(in CombatFrame f, ITimelineJobContext c) { int x = 1; _ = Unsafe.As<int, float>(ref x); } }")]
     [InlineData("using System.Runtime.CompilerServices; public sealed class Good : ITimelineJobScript { [ModuleInitializer] internal static void Init() {} public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); } }")]
     [InlineData("using System.Runtime.CompilerServices; public sealed class Good : ITimelineJobScript { [UnsafeAccessor(UnsafeAccessorKind.Method, Name = \"ToString\")] private static extern string CallToString(object o); public void Configure(ITimelineJobPlan p) { p.Phases(\"*\"); } }")]

@@ -53,9 +53,14 @@ internal sealed class UiTestSession : IDisposable
     public Configuration Configuration { get; }
     internal MainWindow MainWindow { get; }
     internal AboutPage AboutPage { get; }
+    internal ReleaseNotes[] EmbeddedReleases { get; }
+    internal string ReleaseNotesLatestVersion { get; }
+    internal string ReleaseNotesMiddleVersion { get; }
+    internal string ReleaseNotesOldestVersion { get; }
     internal List<string> OpenedUrls { get; } = [];
     public SimulatedCombatWorld World => _world;
     public MockKeyState KeyState => _host!.MockKeyState;
+    internal Configuration? ReadSavedConfiguration() => _host!.PluginInterface.GetPluginConfig() as Configuration;
 
     private UiTestSuiteReport? _activeSuite;
     private bool _disposed;
@@ -108,6 +113,10 @@ internal sealed class UiTestSession : IDisposable
 
             var services = new ServiceCollection();
             services.AddSingleton<IDalamudHost>(_host);
+            EmbeddedReleases = ReleaseNotes.Load(new Version(int.MaxValue, int.MaxValue, int.MaxValue));
+            ReleaseNotesLatestVersion = EmbeddedReleases.Length > 0 ? EmbeddedReleases[0].Version.ToString() : "1.0.3";
+            ReleaseNotesMiddleVersion = EmbeddedReleases.Length > 1 ? EmbeddedReleases[1].Version.ToString() : "1.0.2";
+            ReleaseNotesOldestVersion = EmbeddedReleases.Length > 2 ? EmbeddedReleases[2].Version.ToString() : "1.0.1";
             _coreEntry = CoreEntry.Initialize(services, s =>
             {
                 s.AddSingleton(_world);
@@ -115,10 +124,20 @@ internal sealed class UiTestSession : IDisposable
                 ReplaceSingleton<IWindowHost>(s, _windowHost);
                 if (options.Suite is "host" or "all")
                 {
-                    // 模拟首次从尚无已读标记的旧版跨两版升级，仅写隔离的模拟器目录。
-                    ReplaceSingleton(s, new CoreVersionInfo("v1.0.3", "1.0.3", false));
-                    File.WriteAllText(Path.Combine(simConfigDir, "runtime-state.json"),
-                        """{"releaseVersion":"1.0.3","pendingApply":{"hasPreviousSnapshot":true,"previousReleaseVersion":"1.0.1"}}""");
+                    // 模拟从最近 3 版中最早一版跨两版升级到最新版，仅写隔离的模拟器配置目录。
+                    ReplaceSingleton(s, new CoreVersionInfo($"v{ReleaseNotesLatestVersion}", ReleaseNotesLatestVersion, false));
+                    _host.PluginInterface.SavePluginConfig(new Configuration
+                    {
+                        LastSeenReleaseVersion = ReleaseNotesOldestVersion,
+                        OverlayControlsOnboardingCompleted = true,
+                    });
+                }
+                else
+                {
+                    _host.PluginInterface.SavePluginConfig(new Configuration
+                    {
+                        OverlayControlsOnboardingCompleted = true,
+                    });
                 }
                 ReplaceSingleton<IMemApiIcon>(s, _iconProvider);
             });
@@ -280,7 +299,7 @@ internal sealed class UiTestSession : IDisposable
     }
 
     /// <summary>针对性捕获单个窗体的紧致截图，并执行像素质量校验、布局审计与可选视觉基准对比。</summary>
-    public void CaptureWindow(string selector, string fileName, bool auditLayout = true, IReadOnlySet<string>? allowAuditFindings = null)
+    public void CaptureWindow(string selector, string fileName, bool auditLayout = true)
     {
         StepFrame(2);
         var window = RequireWindow(selector);

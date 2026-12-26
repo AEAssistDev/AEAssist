@@ -14,7 +14,8 @@ internal sealed class GunbreakerPolicy
 
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 5_000,
-        CarryHorizonMs: 15_000);
+        CarryHorizonMs: 15_000,
+        AllowNullBossInHighEndDuty: true);
 
     internal static readonly TankEnmitySpec EnmitySpec = new(
         JobId.Gunbreaker,
@@ -54,10 +55,11 @@ internal sealed class GunbreakerPolicy
         _combatStartSampledAtMs = long.MinValue;
     }
 
-    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
-    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血抑制窗口，或时间轴接管无敌调度）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame, AcrTimelineView? timeline = null) =>
+        _hpToOne.IsSuppressed(frame) || TankMitigationQuery.TimelineControlsInvulnerability(timeline);
 
-    /// <summary>在每帧更新时观测战斗起止与自身核心爆发节拍（76 级起锚定血壤，低等级锚定无情奇偶轮）。</summary>
+    /// <summary>在每帧更新时观测战斗起止与自身 60 秒无情爆发节拍（7.58 血壤同样为 60s CD，统一锚定无情奇偶轮）。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
         _ = timeline;
@@ -68,11 +70,32 @@ internal sealed class GunbreakerPolicy
         else if (!inCombat)
             _combatStartSampledAtMs = long.MinValue;
 
-        var ownBurstActive = inCombat && (TryLevel(frame, out var level) && level >= BloodfestLevel
-            ? IsBloodfestActive(frame)
-            : HasStatus(frame, NoMercyStatus)
-                || FrameQuery.RecentlyUsedAction(frame, NoMercy.Key, 20_000));
+        var ownBurstActive = inCombat
+            && (HasStatus(frame, NoMercyStatus)
+                || FrameQuery.RecentlyUsedAction(frame, NoMercy.Key, 15_000));
         _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+    }
+
+    internal void PublishMobilityLease(ICombatFrame frame, ICallbackContext context, AcrTimelineView? timeline)
+    {
+        if (frame.Encounter.InCombat != true)
+        {
+            context.ClearMobilityLease();
+            return;
+        }
+
+        var hasTarget = TargetQuery.TryAttackTarget(frame, out var targetEntity, out _);
+        EntitySnapshot? target = hasTarget ? targetEntity : null;
+        var inOwnBurst = HasStatus(frame, NoMercyStatus)
+            || FrameQuery.RecentlyUsedAction(frame, NoMercy.Key, 15_000);
+        var burst = ReadBurstWindow(frame, target, timeline, TimelineNowMs(frame), inOwnBurst);
+        AcrMobilityLeasePublisher.PublishDamagingGapCloserPolicy(
+            frame,
+            context,
+            in burst,
+            actionId: 36934u,
+            minChargesToReserveOutsideBurst: 1,
+            allowEarlyWhenCappedOrOutOfMelee: true);
     }
 
     internal static bool IsBloodfestActive(ICombatFrame frame) =>
@@ -215,7 +238,9 @@ internal sealed class GunbreakerPolicy
     {
         var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
 
-        if (hits > 0 && combo == DemonSlice.CanonicalId && Ready(frame, DemonSlaughter))
+        var allowAreaComboContinue = hits >= 2
+            || (hits > 0 && withinMeleeRange && target is { } enemy && !TargetQuery.IsBossOrHighEndTarget(frame, in enemy));
+        if (allowAreaComboContinue && combo == DemonSlice.CanonicalId && Ready(frame, DemonSlaughter))
             return DemonSlaughter;
 
         var preferAreaCombo = (hits >= 3 || hits == 2 && (level < SolidBarrelLevel
@@ -236,8 +261,7 @@ internal sealed class GunbreakerPolicy
         bool withinMeleeRange, int hits)
     {
         var singleReady = ReadyOnTarget(frame, BurstStrike, target, withinMeleeRange);
-        var singleInRange = withinMeleeRange || singleReady;
-        if (hits >= 2 || (hits > 0 && !singleInRange))
+        if (hits >= 2)
         {
             if (level >= FatedCircleLevel && Ready(frame, FatedCircle))
                 return FatedCircle;
@@ -299,7 +323,7 @@ internal sealed class GunbreakerPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
     internal static long CooldownRemaining(ICombatFrame frame, in ActionCatalogEntry action) =>
         FrameQuery.Action(frame, action.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms } ? Math.Max(0L, ms) : long.MaxValue;
@@ -336,32 +360,14 @@ internal sealed class GunbreakerPolicy
     {
         var cachedRaidRemainingMs = FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, target?.ObjectId);
         var cadence = _burstCadence.Snapshot;
-        if (TryLevel(frame, out var level) && level >= BloodfestLevel)
-        {
-            var bloodfestActive = IsBloodfestActive(frame);
-            var bfCd = FrameQuery.Action(frame, Bloodfest.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var cd }
-                ? cd
-                : (long?)null;
-            return BurstWindowSnapshot.Read(
-                frame,
-                target,
-                timeline,
-                timelineNowMs,
-                in cadence,
-                bloodfestActive,
-                bfCd,
-                in BurstOptions,
-                cachedRaidRemainingMs: cachedRaidRemainingMs,
-                ownCycleMs: RaidBuffQuery.CycleMs,
-                isCurrentOwnBurstMajor: true);
-        }
-
         var isCurrentMajor = cadence.IsCurrentBurstMajorFor60sJob;
         var nmCd = FrameQuery.Action(frame, NoMercy.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var nmRem }
             ? nmRem
             : (long?)null;
-        var untilNextMajor = cadence.UntilNextMajorBurstMsFor60sJob(nmCd, inOwnBurst);
-        var inMajorOwnBurst = inOwnBurst && isCurrentMajor;
+        var inMajorOwnBurst = inOwnBurst
+            && isCurrentMajor
+            && !PendingEffectQuery.IsTransitionPending(frame, NoMercy.Key, 1_500);
+        var untilNextMajor = cadence.UntilNextMajorBurstMsFor60sJob(nmCd, inMajorOwnBurst);
         return BurstWindowSnapshot.Read(
             frame,
             target,
@@ -397,5 +403,20 @@ internal sealed class GunbreakerPolicy
         }
 
         return hits;
+    }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
     }
 }

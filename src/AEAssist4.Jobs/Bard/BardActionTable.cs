@@ -52,13 +52,9 @@ public static class BardActionTable
     /// <summary>药水的增伤倍率：×1.10 定时增伤（把 HQ +10% 灵巧建模成伤害提高）。</summary>
     public const float BardPotionDamageMultiplier = 1.10f;
 
-    /// <summary>共享药 spec 的唯一一份：世界与测试统一引用它，不许再拼第二条。
+    /// <summary>共享药 spec 的唯一一份：直接复用 <see cref="SimulatedPotions.Dexterity"/>，不许再拼第二条。
     /// 刻意不进 <see cref="BardDefaults"/>：技能表只放动作，药水是道具，走 `SetPotionItemId` 那一路解析。</summary>
-    public static SimulatedActionSpec BardPotion { get; } = SimulatedActionSpec.Item(
-        BardPotionItemId, recastMs: BardPotionRecastMs, animationLockMs: BardPotionAnimationLockMs) with
-    {
-        AppliedStatuses = [new SimulatedAppliedStatus(BardPotionStatusId, BardPotionStatusDurationMs, Side: SimulatedStatusSide.Self)]
-    };
+    public static SimulatedActionSpec BardPotion => SimulatedPotions.Dexterity;
 
     // ── DoT 与本体威力手写源（单一事实源，与 BardJobFacts 同步）──
 
@@ -91,9 +87,16 @@ public static class BardActionTable
             Potency = 160,
             AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 200, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
         },  // heavy-shot（低级形态：不带边）
-        // 直线射击不给鹰眼：词条只写"Can only be executed when under the effect of Hawk's Eye or Barrage"。
+        // 直线射击要求鹰眼或纷乱箭，并消耗首个可用触发；自身不施加触发状态。
         // 70 级起被 `refulgent-arrow` 取代（替换边由 7409 的 `CanonicalId` 建）。
-        SimulatedActionSpec.Gcd(98) with { Level = 2, Potency = 200 },  // straight-shot
+        SimulatedActionSpec.Gcd(98) with
+        {
+            Level = 2,
+            Potency = 200,
+            Preconditions = [SimulatedActionCondition.OwnsAnyStatus(3861, 128)],
+            ConsumedStatuses = [128, 3861],
+            ConsumeOnlyFirstAvailableStatus = true
+        },  // straight-shot
         // 毒系 DoT 在等级替换两侧各有状态 id（真机：Venomous Bite 给 124、Caustic Bite 给 1200），
         // 所以 100→124 与 7406→1200 是两条事实，不是重复声明。
         SimulatedActionSpec.Gcd(100) with { Level = 6, Potency = 100, AppliedStatuses = [new SimulatedAppliedStatus(124, BardGaugeFacts.DotDurationMs, Potency: 15f)] },   // venomous-bite（低级形态：不带边）
@@ -114,6 +117,8 @@ public static class BardActionTable
             Potency = IronJawsBasePotency,
             AppliedStatuses =
             [
+                new SimulatedAppliedStatus(124, BardGaugeFacts.DotDurationMs, Potency: 15f, RefreshOnly: true),
+                new SimulatedAppliedStatus(129, BardGaugeFacts.DotDurationMs, Potency: 20f, RefreshOnly: true),
                 new SimulatedAppliedStatus(1200, BardGaugeFacts.DotDurationMs, Potency: CausticTickPotency, RefreshOnly: true),
                 new SimulatedAppliedStatus(1201, BardGaugeFacts.DotDurationMs, Potency: StormTickPotency, RefreshOnly: true),
                 new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
@@ -208,7 +213,16 @@ public static class BardActionTable
             Preconditions = [SimulatedActionCondition.OwnsStatus(2692)],
             ConsumedStatuses = [2692]
         },  // blast-arrow
-        SimulatedActionSpec.Gcd(36974) with { Level = 25, Potency = 140, AoeRadiusYalms = BardAoeRadiusYalms },                   // wide-volley（低级形态：不带边）
+        // 前提：鹰眼或纷乱箭（与影噬箭同词条）；低级群攻同样需要触发，不能当常态填充。
+        SimulatedActionSpec.Gcd(36974) with
+        {
+            Level = 25,
+            Potency = 140,
+            AoeRadiusYalms = BardAoeRadiusYalms,
+            Preconditions = [SimulatedActionCondition.OwnsAnyStatus(3861, 128)],
+            ConsumedStatuses = [128, 3861],
+            ConsumeOnlyFirstAvailableStatus = true
+        },   // wide-volley（低级形态：不带边）
         // 前提：Resonant Arrow Ready 3862。打出去就吃掉 3862：它是 weaponskill，复唱只有 GCD 那一格，
         // 不消耗的话 ACR 会一整个 GCD 接一个地打 640 的共鸣箭。
         SimulatedActionSpec.Gcd(36976) with
@@ -422,28 +436,11 @@ public static class BardActionTable
         ["potion"] = 0
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly FrozenDictionary<uint, string> BardActionKeysById = BardActionIdsByKey
-        .Where(pair => pair.Value != 0)
-        .ToFrozenDictionary(pair => pair.Value, pair => pair.Key);
-
     /// <summary>
     /// catalog key 对应的动作 id；这条 key 没有固定 id 时返回 0，没有这条 key 时返回 <c>false</c>。
     /// </summary>
     public static bool TryGetBardActionId(string key, out uint actionId) =>
         BardActionIdsByKey.TryGetValue(key, out actionId);
-
-    /// <summary>动作 id 反向查 catalog key；表外 id 返回 false。facts 导出的只读查询。</summary>
-    public static bool TryGetBardActionKey(uint actionId, out string key)
-    {
-        if (BardActionKeysById.TryGetValue(actionId, out var mapped))
-        {
-            key = mapped;
-            return true;
-        }
-
-        key = string.Empty;
-        return false;
-    }
 
     /// <summary>
     /// 按 catalog key 取动作 id。key 不在表里返回 <c>false</c>；值为 <c>null</c> 表示 key 在、但没有固定

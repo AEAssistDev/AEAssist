@@ -3,9 +3,11 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.Framework;
 
-// 由构建脚本随 Core 嵌入；展示顺序按数字版本而非字符串排序。
+// 由构建脚本随 Core 嵌入；展示顺序按数字版本而非字符串排序，最多保留最近 3 次发布。
 internal sealed record ReleaseNotes(Version Version, ReleaseNote[] Items)
 {
+    private const int MaxRecentReleases = 3;
+
     internal static Version? Parse(string? value) =>
         Version.TryParse(value, out var version) && version.Build >= 0 && version.Revision == -1 ? version : null;
 
@@ -31,29 +33,29 @@ internal sealed record ReleaseNotes(Version Version, ReleaseNote[] Items)
         foreach (var (key, items) in entries)
         {
             if (Parse(key) is { } version && version <= current && items != null)
-                history.Add(new(version, items.Where(item => item != null && !string.IsNullOrWhiteSpace(item.Zh)
-                    && !string.IsNullOrWhiteSpace(item.En)).ToArray()));
+                history.Add(new(version, items
+                    .Where(item => item != null && (!string.IsNullOrWhiteSpace(item.Zh) || !string.IsNullOrWhiteSpace(item.En)))
+                    .Select(item => item with { Zh = item.Zh ?? string.Empty, En = item.En ?? string.Empty })
+                    .ToArray()));
         }
-        return history.OrderByDescending(entry => entry.Version).ToArray();
+        return history.OrderByDescending(entry => entry.Version).Take(MaxRecentReleases).ToArray();
     }
 
-    // 老版本没有已读标记。Loader 确认 Core 启动后会清除 pendingApply，必须在构造主窗口时读取。
-    internal static Version? PreviousInstallation(string directory, Version current)
+    // 判断文本是否包含汉字（CJK 统一表意文字及扩展区），供英文更新日志过滤使用。
+    internal static bool ContainsChinese(string text)
     {
-        try
+        foreach (var rune in text.EnumerateRunes())
         {
-            var path = Path.Combine(directory, "runtime-state.json");
-            if (!File.Exists(path)) return null;
-            using var stream = File.OpenRead(path);
-            var state = JsonSerializer.Deserialize<LoaderState>(stream, JsonSerializerOptions.Web);
-            return state?.PendingApply is { HasPreviousSnapshot: true } pending && Parse(state.ReleaseVersion) == current
-                ? Parse(pending.PreviousReleaseVersion) : null;
+            var v = rune.Value;
+            if (v is (>= 0x4E00 and <= 0x9FFF)
+                or (>= 0x3400 and <= 0x4DBF)
+                or (>= 0xF900 and <= 0xFAFF)
+                or (>= 0x20000 and <= 0x2EE5F)
+                or (>= 0x2F800 and <= 0x2FA1F))
+                return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            CoreLogger.Warning($"Could not read previous release: {ex.Message}");
-            return null;
-        }
+
+        return false;
     }
 
     private const int MaxPrefixLength = 24;
@@ -114,7 +116,7 @@ internal sealed record ReleaseNotes(Version Version, ReleaseNote[] Items)
         {
             var item = items[i];
             var text = chinese ? item.Zh : item.En;
-            if (string.IsNullOrWhiteSpace(text))
+            if (string.IsNullOrWhiteSpace(text) || (!chinese && ContainsChinese(text)))
                 continue;
 
             int sectionIndex;
@@ -190,9 +192,6 @@ internal sealed record ReleaseNotes(Version Version, ReleaseNote[] Items)
         public List<string> Entries { get; } = [firstEntry];
         public string SingleFullText { get; } = singleFullText;
     }
-
-    private sealed record LoaderState(string? ReleaseVersion, PreviousSnapshot? PendingApply);
-    private sealed record PreviousSnapshot(bool HasPreviousSnapshot, string? PreviousReleaseVersion);
 }
 
 // 同一分类下按标题前缀合并后的条目组；单条或无前缀组保留完整原文。
@@ -201,5 +200,5 @@ internal sealed record ReleaseNoteGroup(string? Prefix, string[] Entries, string
 // 同一分类及其下的条目组集合。
 internal sealed record ReleaseNoteSection(string? Category, ReleaseNoteGroup[] Groups);
 
-// 单条发布说明；生成器缺少翻译时保留原文。
+// 单条发布说明；英文缺失时留空，英文界面不回退显示中文。
 internal sealed record ReleaseNote(string Zh, string En, string? Category = null);
