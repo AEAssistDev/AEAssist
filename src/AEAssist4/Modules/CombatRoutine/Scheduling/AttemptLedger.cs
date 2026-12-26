@@ -20,6 +20,7 @@ internal readonly record struct AttemptSequenceBoundaries(
     ulong FallbackBoundary)
 {
     internal bool IsHostileTarget { get; init; }
+    internal bool IsResolverAttempt { get; init; }
 
     public static AttemptSequenceBoundaries FromFallback(long boundary)
         => new(false, 0, 0, 0, 0, 0, boundary > 0 ? (ulong)boundary : 0UL);
@@ -81,6 +82,7 @@ internal sealed class AttemptLedger
 
     public int Capacity { get; }
     public IReadOnlyList<ActionAttempt> Attempts => _attempts;
+    internal bool IsResolverAttempt(int index) => _boundaries[index].IsResolverAttempt;
 
     public bool HasSubmittedAction(uint actualId)
     {

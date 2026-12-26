@@ -686,6 +686,36 @@ public sealed class CombatScheduler
         return false;
     }
 
+    private void RetireMissedOgcd(in ActionAttempt replacement, in CombatFrame frame, IRotationCallbackHost? rotation)
+    {
+        // 单充能长冷却技能跨周期仍就绪时，旧请求可能没有发出。
+        // 有本地发送记录或技能支持多充能时，仍按提交顺序确认。
+        if (replacement.ActionKind != ActionKind.Ogcd || replacement.Lane != ActionLane.Ogcd
+            || replacement.ConfirmPolicy != ConfirmPolicy.AwaitServer || replacement.ExpectedCastTimeMs > 0
+            || replacement.TargetObjectId is null
+            || FrameQuery.Action(frame, replacement.ActionKey) is not
+                { MaximumCharges: 1, CooldownDurationMs: > ActionAttemptWindowMs and < long.MaxValue,
+                    CooldownRemainingMs: 0, IsOffCooldown: true } ready
+            || ready.ResolvedId != replacement.ActualId)
+            return;
+
+        var attempts = _attempts.Attempts;
+        for (var i = attempts.Count - 1; i >= 0; i--)
+        {
+            var prior = attempts[i];
+            if (prior.State != ActionAttemptState.Submitted || !_attempts.IsResolverAttempt(i)
+                || prior.Id.Epoch != replacement.Id.Epoch
+                || prior.ActorId != replacement.ActorId || prior.ActualId != replacement.ActualId
+                || prior.TargetObjectId != replacement.TargetObjectId || prior.ActionKind != ActionKind.Ogcd
+                || prior.Lane != ActionLane.Ogcd || prior.ConfirmPolicy != ConfirmPolicy.AwaitServer
+                || prior.ExpectedCastTimeMs > 0 || prior.IsLocallyDispatched || prior.GcdCycle >= replacement.GcdCycle
+                || replacement.SubmittedAtMs - prior.SubmittedAtMs < ServerAckBarrierMaxMs)
+                continue;
+
+            CancelSubmittedAttempt(prior.Id, in frame, rotation, true, replacement.SubmittedAtMs);
+        }
+    }
+
     internal bool IsEffectivelyAnimationLocked(in ExecutionHostState state)
         => EffectiveAnimationLockMs(in state) > 0f;
 
@@ -2242,7 +2272,10 @@ public sealed class CombatScheduler
         };
         var isHostileTarget = targetObjectId is { } enemyId && enemyId != state.ActorId
             && FrameQuery.TryFindEntity(in frame, enemyId, out var enemy) && enemy.IsHostile == true;
-        _attempts.Add(attempt, boundaries with { IsHostileTarget = isHostileTarget });
+        var fromResolver = decision.Source == DecisionSource.Resolver;
+        if (fromResolver)
+            RetireMissedOgcd(in attempt, in frame, rotation);
+        _attempts.Add(attempt, boundaries with { IsHostileTarget = isHostileTarget, IsResolverAttempt = fromResolver });
         // 执行历史记录 Submitted 起点状态。
         _attempts.RecordSubmitted(attempt, state.NowMs);
         // 完整的动作序列是复盘旋转的唯一依据，因此这一行不限流：它的出现频率等于动作频率（GCD 2.5 秒上下）。
