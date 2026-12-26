@@ -1238,7 +1238,8 @@ public sealed class CombatObjectiveBuilder
                 hasActiveAvoidanceContext,
                 in mobilityLease,
                 _actions,
-                perceptionPipeline.AllyKinematics);
+                perceptionPipeline.AllyKinematics,
+                sink);
 
         var needsReEngageMobility = effectiveCombatValue.IsActive
             && effectiveCombatValue.IsMelee
@@ -1553,7 +1554,8 @@ public sealed class CombatObjectiveBuilder
         bool hasAvoidanceContext,
         in MobilityLease lease,
         IMemApiAction? actions,
-        AllyKinematicsTracker? allyKinematics = null)
+        AllyKinematicsTracker? allyKinematics = null,
+        EncounterMechanicSink? sink = null)
     {
         if (policy == MobilityExecutionPolicy.Disabled
             || frame.Player.JobId is not { } job
@@ -1607,14 +1609,14 @@ public sealed class CombatObjectiveBuilder
         var buffer = MobilityOptionBuffer.Empty;
 
         for (var i = 0; i < normalCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in normalBuf[i], isSurvivalOnly: false, allyKinematics, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in normalBuf[i], isSurvivalOnly: false, allyKinematics, sink, ref buffer);
 
         for (var i = 0; i < emergencyCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
         {
             var cand = emergencyBuf[i];
             if (ContainsActionId(normalBuf, normalCount, cand.Spec.ActionId))
                 continue;
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in cand, isSurvivalOnly: true, allyKinematics, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in cand, isSurvivalOnly: true, allyKinematics, sink, ref buffer);
         }
 
         return buffer;
@@ -1631,6 +1633,7 @@ public sealed class CombatObjectiveBuilder
         in JobMobilityAbilityCandidate candidate,
         bool isSurvivalOnly,
         AllyKinematicsTracker? allyKinematics,
+        EncounterMechanicSink? sink,
         ref MobilityOptionBuffer buffer)
     {
         var spec = candidate.Spec;
@@ -1724,7 +1727,7 @@ public sealed class CombatObjectiveBuilder
                 break;
 
             case MobilityTargetMode.TargetEnemy:
-                if (TryGetCurrentAttackableTarget(in frame, out var enemyId, out var enemyPos, out var enemyHitbox))
+                if (TryGetCurrentAttackableTarget(in frame, out var enemyId, out var enemyPos, out var enemyHitbox, sink))
                 {
                     buffer.TryAdd(new MobilityEdgeOption
                     {
@@ -1735,6 +1738,7 @@ public sealed class CombatObjectiveBuilder
                         TargetMode = MobilityEdgeTargetMode.TargetEnemy,
                         KinematicsKind = kinematics,
                         MaxRangeYalms = maxRange,
+                        FixedDistanceYalms = spec.IsBackward ? spec.TravelDistanceYalms : 0f,
                         AnimationLockSec = animLockSec,
                         UsageCostPenaltyYalms = costPenalty,
                         CanBreakCast = false,
@@ -1778,7 +1782,7 @@ public sealed class CombatObjectiveBuilder
             }
 
             case MobilityTargetMode.TargetEnemyOrAlly:
-                if (TryGetCurrentAttackableTarget(in frame, out var dualEnemyId, out var dualEnemyPos, out var dualEnemyHitbox))
+                if (TryGetCurrentAttackableTarget(in frame, out var dualEnemyId, out var dualEnemyPos, out var dualEnemyHitbox, sink))
                 {
                     buffer.TryAdd(new MobilityEdgeOption
                     {
@@ -1789,6 +1793,7 @@ public sealed class CombatObjectiveBuilder
                         TargetMode = MobilityEdgeTargetMode.TargetEnemy,
                         KinematicsKind = kinematics,
                         MaxRangeYalms = maxRange,
+                        FixedDistanceYalms = spec.IsBackward ? spec.TravelDistanceYalms : 0f,
                         AnimationLockSec = animLockSec,
                         UsageCostPenaltyYalms = costPenalty,
                         CanBreakCast = false,
@@ -2007,13 +2012,15 @@ public sealed class CombatObjectiveBuilder
         in CombatFrame frame,
         out ulong targetId,
         out Vector2 targetPosXZ,
-        out float hitboxRadius)
+        out float hitboxRadius,
+        EncounterMechanicSink? sink = null)
     {
         targetId = 0UL;
         targetPosXZ = Vector2.Zero;
         hitboxRadius = 0f;
 
-        if (frame.CurrentTarget.ObjectId is not (> 0UL and var id)
+        if (sink?.ForbidAllTargets == true
+            || frame.CurrentTarget.ObjectId is not (> 0UL and var id)
             || !FrameQuery.TryFindEntity(in frame, id, out var ent)
             || ent.IsHostile != true
             || ent.IsDead == true
@@ -2021,6 +2028,13 @@ public sealed class CombatObjectiveBuilder
             || ent.PositionYalms is not { } pos3D)
         {
             return false;
+        }
+
+        if (sink is not null)
+        {
+            foreach (ref readonly var forbidden in sink.ForbiddenTargets)
+                if (forbidden.EntityId != 0UL ? forbidden.EntityId == id : forbidden.DataId == ent.DataId)
+                    return false;
         }
 
         targetId = id;
