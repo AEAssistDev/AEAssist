@@ -524,7 +524,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             _lastStageId = curStageId;
         }
 
-        // 2. 自动传感通用读条与事件威胁（按脚本已认领 ActionId/Headmarker/Tether 逐 ID 去重）。
+        // 2. 自动传感通用读条与事件威胁（按脚本已认领 ActionId/Headmarker/Tether 与实体归属逐项去重）。
         var sensedCount = _hazardSensor.SenseHazards(
             in frame,
             _sensedHazards,
@@ -533,7 +533,9 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             suppressGenericEventHazards: false,
             engineOwnedActionIds: _sink.EngineOwnedActionIds,
             engineOwnedHeadmarkerIds: _sink.EngineOwnedHeadmarkerIds,
-            engineOwnedTetherIds: _sink.EngineOwnedTetherIds);
+            engineOwnedTetherIds: _sink.EngineOwnedTetherIds,
+            activeStackGoalTargetId: _sink.ActiveStackGoalTargetId,
+            activeScriptHazardOwnerIds: _sink.ActiveScriptHazardOwnerIds);
 
         // 3. 合并副本引擎威胁与自动传感威胁。
         var baseCount = 0;

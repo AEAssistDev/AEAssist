@@ -121,7 +121,7 @@ internal static class WalkAndFacingArbiterSystem
                 LockedFacingRad: effectiveLockedFacingRad,
                 AllowMoveWhileCasting: true,
                 IsTurretMode: objective.IsTurretMode,
-                AllowEmergencyBreak: false,
+                AllowEmergencyBreak: true,
                 HoldPosition: false,
                 PreferFacingOverMove: preferFacingOverMove);
         }
@@ -167,7 +167,7 @@ internal static class WalkAndFacingArbiterSystem
             var emergencyTol = (isHardDanger || needsTightMeleeArrival) && willMoveThisFrame
                 ? EmergencyArrivalToleranceYalms
                 : (float?)null;
-            return MicroMovementRequest.FromSolverResult(
+            var microRequest = MicroMovementRequest.FromSolverResult(
                 in result,
                 playerPos3D.Y,
                 hasActiveHazard: !isNonHazardApproachOrDrift,
@@ -179,6 +179,11 @@ internal static class WalkAndFacingArbiterSystem
                 holdPosition: !willMoveThisFrame && (hasActiveHazardOrBranch || objective.GoalIsMandatory || effectiveLockedFacingRad.HasValue),
                 arrivalToleranceYalms: emergencyTol,
                 preferFacingOverMove: preferFacingOverMove);
+            // 移动打断类引导/定身态（如天地人/默想）在面对真实危险区/强制目标时必须放行打破引导求生，
+            // 仅对无危险平静身位/贴近/软漂移保持冻结。
+            if (objective.IsMovementCancellingChannelActive && !isNonHazardApproachOrDrift && willMoveThisFrame)
+                microRequest = microRequest with { AllowEmergencyBreak = true };
+            return microRequest;
         }
 
         if (!isNonHazardApproachOrDrift

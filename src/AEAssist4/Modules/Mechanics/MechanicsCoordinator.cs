@@ -24,7 +24,11 @@ public enum MechanicsTakeoverReason : byte
     /// <summary>Un-immunized imminent knockback pre-positioning window.</summary>
     KnockbackPrePosition = 4,
     /// <summary>Gaze or forced-march facing lock active.</summary>
-    FacingLock = 5
+    FacingLock = 5,
+    /// <summary>Calm-frame melee positional micro-steering without active hazards.</summary>
+    PositionalSteer = 6,
+    /// <summary>Non-hazard combat attack-ring walk approach.</summary>
+    CombatApproach = 7
 }
 
 /// <summary>Read-only diagnostic entry for a single combinatorial slot solver stage.</summary>
@@ -195,6 +199,9 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
 
     /// <summary>最近一帧宿主与机制协同产出的近战身位可行性与真北规划反馈。</summary>
     public MeleePositionalFeedback LastMeleePositionalFeedback => _objectiveBuilder.LastMeleePositionalFeedback;
+
+    /// <summary>最近一帧本地玩家是否处于移动即打断的引导/定身态（如忍者天地人、武士默想）。</summary>
+    internal bool LastChannelFreezeActive => _objectiveBuilder.LastChannelFreezeActive;
 
     /// <summary>最近一帧映射的可用离散位移能力缓冲。</summary>
     public MobilityOptionBuffer LastMobilityOptions => _objectiveBuilder.LastMobilityOptions;

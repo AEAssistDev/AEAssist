@@ -259,8 +259,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             && combatValue.IsMelee
             && combatValue.HasCombatTarget
             && !combatValue.TargetIsOmnidirectional
-            && ((combatValue.ComputeEffectivePositionalWeight() > 0.5f && !combatValue.IsWithinPositionalSector(player.Position))
-                || (combatValue.ComputeEffectiveSecondaryPositionalWeight() > 0.5f && !combatValue.IsWithinSecondaryPositionalSector(player.Position)));
+            && ((combatValue.ComputeEffectivePositionalWeight() > 0.5f && !combatValue.IsWithinLegalPositionalSector(player.Position))
+                || (combatValue.ComputeEffectiveSecondaryPositionalWeight() > 0.5f && !combatValue.IsWithinLegalSecondaryPositionalSector(player.Position)));
         var isSafeIdle = hazards.IsEmpty
             && futureHazards.IsEmpty
             && nextStageSlotAnchors.IsEmpty
@@ -528,6 +528,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
                 in hardConstraints,
                 in combatValue,
                 in mobilityOptions);
+            if (_syncPlan is { IsValid: true })
+                _guard!.AdoptSyncPlan(_syncPlan, _asyncHost.CurrentEpoch);
 
             SubmitAsyncSnapshot(
                 in domain,
@@ -641,6 +643,8 @@ public sealed class MechanicsSolveDispatcher : IDisposable
             in hardConstraints,
             in combatValue,
             in mobilityOptions);
+        if (_syncPlan is { IsValid: true })
+            _guard!.AdoptSyncPlan(_syncPlan, _asyncHost.CurrentEpoch);
 
         SubmitAsyncSnapshot(
             in domain,
@@ -1017,9 +1021,16 @@ public sealed class MechanicsSolveDispatcher : IDisposable
         slot.SolveOriginTimeSec = nowSec;
         slot.ExtrapolatedSelfXZ = player.Position;
         slot.HasExplicitSolveOrigin = true;
+        slot.Epoch = _asyncHost?.CurrentEpoch ?? 0UL;
+        slot.Generation = _asyncHost?.LatestGeneration ?? 0L;
 
         var plan = _syncPlan!;
         plan.Clear();
+        plan.Epoch = slot.Epoch;
+        plan.Generation = slot.Generation;
+        plan.InputSampledAtMs = sampledAtMs;
+        plan.SolvedAtSec = nowSec;
+        plan.CommitAtSec = nowSec;
         var startUs = _computeClock.ElapsedMicroseconds;
         var cancel = SolveCancellationToken.None;
         _syncKernel!.Solve(slot, plan, ref cancel);

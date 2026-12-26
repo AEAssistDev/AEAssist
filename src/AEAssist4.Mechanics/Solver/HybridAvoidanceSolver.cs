@@ -1097,7 +1097,8 @@ public sealed class HybridAvoidanceSolver
                 || combatValue.IsInsideDirectionalParry(bestPt)
                 || combatValue.DidLeavePrimarySelfAnchor(player.Position, bestPt, nowSec)
                 || (combatValue.IsCasting && combatValue.SlidecastReachYalms > 0.05f && bestPathLen > combatValue.SlidecastReachYalms + 0.05f)
-                || (combatValue.ComputeEffectivePositionalWeight() > 0.5f && !combatValue.IsWithinPositionalSector(bestPt))
+                || (combatValue.ComputeEffectivePositionalWeight() > (activeCount > 0 ? 2.8f : 0.5f)
+                    && !(activeCount > 0 ? combatValue.IsWithinLegalPositionalSector(bestPt) : combatValue.IsWithinPositionalSector(bestPt)))
                 || bestPathLen > 4.5f);
         var bestHasHighFutureCost = bestValid && workspace.ActiveFutureHazardCount > 0 && bestCtg > 1.5f;
         var shouldRunSipp = !bestValid
@@ -1207,7 +1208,7 @@ public sealed class HybridAvoidanceSolver
                                 && combatValue.HasCombatTarget
                                 && !combatValue.IsWithinAttackRange(player.Position);
                             var needPositionalMicroStep = combatValue.ComputeEffectivePositionalWeight() > 0.5f
-                                && !combatValue.IsWithinPositionalSector(player.Position);
+                                && !(activeCount > 0 ? combatValue.IsWithinLegalPositionalSector(player.Position) : combatValue.IsWithinPositionalSector(player.Position));
                             var moveThreshold = stayMinSdf < 0f
                                 ? UnsafeMoveThresholdYalms
                                 : ((outOfAttackRange || needPositionalMicroStep) ? 0.08f : config.ArrivalDeadbandYalms);
@@ -1248,7 +1249,7 @@ public sealed class HybridAvoidanceSolver
                 && combatValue.HasCombatTarget
                 && !combatValue.IsWithinAttackRange(player.Position);
             var needPositionalMicroStep = combatValue.ComputeEffectivePositionalWeight() > 0.5f
-                && !combatValue.IsWithinPositionalSector(player.Position);
+                && !(activeCount > 0 ? combatValue.IsWithinLegalPositionalSector(player.Position) : combatValue.IsWithinPositionalSector(player.Position));
             var moveThreshold = stayMinSdf < 0f
                 ? UnsafeMoveThresholdYalms
                 : ((outOfAttackRange || needPositionalMicroStep) ? 0.08f : config.ArrivalDeadbandYalms);
@@ -2763,7 +2764,7 @@ public sealed class HybridAvoidanceSolver
             ? effectiveDeadlineSec - nowSec - sprintTravelSec - waitReserveSec - budgetSec
             : float.PositiveInfinity;
         var wantSprint = tier == SolveTier.Unavoidable
-            ? planNeedsMove
+            ? (planNeedsMove && pathLen >= 2.0f)
             : ComputeWantSprint(planNeedsMove, pathLen, effectiveDeadlineSec, nowSec + waitReserveSec, speed, budgetSec, in config);
 
         var slideWin = ResolveSlideWindow(in config);
@@ -2795,6 +2796,9 @@ public sealed class HybridAvoidanceSolver
                 && tier != SolveTier.Unavoidable
                 && !mustInterrupt
                 && slackSec >= castWaitSec;
+            var emergencyDeadlineBreached = planNeedsMove
+                && float.IsFinite(slackSec)
+                && slackSec < 0f;
             needsMove = planNeedsMove && !holdingNonEmergencyCast;
             movePermittedNow = needsMove;
             timeUntilMove = holdingNonEmergencyCast
@@ -2804,7 +2808,7 @@ public sealed class HybridAvoidanceSolver
                     : (tier == SolveTier.Unavoidable ? 0f : MathF.Max(0f, effectiveDeadlineSec - nowSec - budgetSec)));
             regime = holdingNonEmergencyCast || !planNeedsMove
                 ? CasterMovementRegime.TurretHold
-                : (tier == SolveTier.Unavoidable || mustInterrupt)
+                : (tier == SolveTier.Unavoidable || mustInterrupt || emergencyDeadlineBreached)
                     ? CasterMovementRegime.EmergencyBreak
                     : CasterMovementRegime.PlannedInstant;
         }

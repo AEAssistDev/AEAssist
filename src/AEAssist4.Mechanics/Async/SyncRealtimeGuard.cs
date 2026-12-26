@@ -141,6 +141,23 @@ public sealed class SyncRealtimeGuard
         _hasActivePlan = false; _hasPendingPlan = false;
     }
 
+    /// <summary>
+    /// 直接采纳同步回退或冷启动求解产出的有效轨迹方案作为当前活跃轨迹，
+    /// 消除同步回退与后台异步旧计划之间 20ms 级高频目标往返跳变（零堆分配）。
+    /// </summary>
+    public bool AdoptSyncPlan(CommittedTrajectoryPlan syncPlan, ulong currentEpoch)
+    {
+        ArgumentNullException.ThrowIfNull(syncPlan);
+        if (!syncPlan.IsValid || syncPlan.WasPreempted || syncPlan.Epoch != currentEpoch)
+            return false;
+
+        _activePlan.CopyFrom(syncPlan);
+        _hasActivePlan = true;
+        _pendingPlan.Clear();
+        _hasPendingPlan = false;
+        return true;
+    }
+
     /// <summary>登记候选轨迹。</summary>
     public bool StageCandidatePlan(CommittedTrajectoryPlan candidate, ulong currentEpoch)
     {
