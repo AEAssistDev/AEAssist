@@ -9,7 +9,6 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using Lumina.Excel.Sheets;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -480,8 +479,8 @@ internal sealed unsafe class MemApiDutyControl(
         if (_dutyItemLevelRequiredCache.TryGetValue(contentFinderConditionId, out var cached))
             return cached;
 
-        // 查不到（GameData 未就緒等）不寫快取，避免把暫時的 0 記成永久無需求。
-        if (dataManager.GameData?.GetExcelSheet<ContentFinderCondition>() is { } sheet
+        // 查不到（GameData 未就绪等）不写缓存，避免把暂时的 0 记成永久无需求。
+        if (dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>() is { } sheet
             && sheet.TryGetRow(contentFinderConditionId, out var row))
         {
             var required = (int)row.ItemLevelRequired;
@@ -524,11 +523,11 @@ internal sealed unsafe class MemApiDutyControl(
             if (equipped == null || !equipped->IsLoaded || equipped->Items == null || equipped->Size <= 0)
                 return 0;
 
-            if (dataManager.GameData?.GetExcelSheet<Item>() is not { } itemSheet)
+            if (dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.Item>() is not { } itemSheet)
                 return 0;
 
             var scalingCap = 0;
-            if (dataManager.GameData?.GetExcelSheet<ParamGrow>() is { } paramGrowSheet
+            if (dataManager.GameData?.GetExcelSheet<Lumina.Excel.Sheets.ParamGrow>() is { } paramGrowSheet
                 && paramGrowSheet.TryGetRow((uint)playerState.Level, out var paramGrow))
                 scalingCap = paramGrow.ItemLevelSync;
 
@@ -573,7 +572,7 @@ internal sealed unsafe class MemApiDutyControl(
 
     // 成长装备（预购经验耳环等）的属性是 55/56 Main/Secondary Attribute，随等级与职业变化；
     // 普通装备是具体属性（力量/灵巧等），以此区分。
-    private static bool IsScalingItem(Item row)
+    private static bool IsScalingItem(Lumina.Excel.Sheets.Item row)
     {
         for (var i = 0; i < row.BaseParam.Count; i++)
         {
