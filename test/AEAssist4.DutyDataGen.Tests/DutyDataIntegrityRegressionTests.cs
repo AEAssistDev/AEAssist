@@ -11,7 +11,7 @@ using Xunit;
 namespace AEAssist4.DutyDataGen.Tests;
 
 /// <summary>
-/// 跨版本基础事实差异比对器单元测试与全量 335 副本真实 ECS 脚本运行期探针回归测试。
+/// 跨版本基础事实差异比对器单元测试与全量 336 副本真实 ECS 脚本运行期探针回归测试。
 /// </summary>
 public sealed class DutyDataIntegrityRegressionTests
 {
@@ -212,8 +212,8 @@ public sealed class DutyDataIntegrityRegressionTests
             }
         }
 
-        Assert.True(failures.Count == 0, $"Live 335-duty probe found {failures.Count} failures:\n" + string.Join("\n", failures.Take(30)));
-        Assert.Equal(335, scriptsProbed);
+        Assert.True(failures.Count == 0, $"Live 336-duty probe found {failures.Count} failures:\n" + string.Join("\n", failures.Take(30)));
+        Assert.Equal(336, scriptsProbed);
         Assert.True(ecsModulesProbed >= 98, $"Expected >=98 EcsEncounterModule instances, got {ecsModulesProbed}.");
         Assert.True(aoeRulesProbed >= 300, $"Expected >=300 SpawnHazard AoE rules probed across EcsEncounterModules, got {aoeRulesProbed}.");
         Assert.True(stayMoveStatusesProbed >= 10, $"Expected >=10 StayMove statuses probed, got {stayMoveStatusesProbed}.");
@@ -712,6 +712,130 @@ public sealed class DutyDataIntegrityRegressionTests
         Assert.Equal(42f, bigImpact.Param1, precision: 2);
         mod.DispatchMapEffect(new MapEffectEvent { Index = 0, State = 0x00080004u, ObservedAtSec = 231.5f });
         Assert.Equal(ArenaShape.Circle, mod.CurrentBounds.Shape);
+        Assert.Equal(20f, mod.CurrentBounds.HalfWidthOrRadius, precision: 2);
+    }
+
+    [Fact]
+    public void M11n_CoordinateReplay_PreventsFallOffDeathsAndHandlesArenaSplits()
+    {
+        var repoRoot = FindRepoRoot();
+        var cacheDir = Path.Combine(repoRoot, "artifacts", "script-validate-cache");
+        Directory.CreateDirectory(cacheDir);
+        var compiler = new RoslynScriptCompiler();
+        var options = new RoslynScriptCompileOptions
+        {
+            CacheVersionSalt = "encounter-script-v1",
+            AssemblyNamePrefix = "EncScript_",
+            LoadContextPrefix = "EncScript",
+            SafetyPolicy = ScriptSafetyPolicy.CreateTrustEcsPolicy(),
+            AllowUnsafe = false,
+            ImplicitGlobalUsingsSource = "global using System;\nglobal using System.Numerics;\n",
+            ExtraSharedAssemblies = SharedScriptAssemblies,
+            BypassCache = false
+        };
+
+        using var loaded = LoadScript(compiler, options, cacheDir, Path.Combine(repoRoot, "data", "duties", "scripts", "m11n"));
+        var mod = Assert.IsAssignableFrom<EcsEncounterModule>(loaded.Script);
+        Assert.Equal(1324u, loaded.Script.TerritoryId);
+        Assert.Equal("m11n", loaded.Script.DutyKey);
+
+        var boss = new EncounterActor { EntityId = 1073767986UL, DataId = 0x4AE8u, PositionYalms = new Vector3(100f, 0f, 100f) };
+        var player = new EncounterActor { EntityId = 268637223UL, PartySlot = 0, PositionYalms = new Vector3(112.3f, 0f, 113.0f) };
+        var ally = new EncounterActor { EntityId = 268649218UL, PartySlot = 1, PositionYalms = new Vector3(98.4f, 0f, 104.8f) };
+        var comet = new EncounterActor { EntityId = 1073767972UL, DataId = 0x4AE9u, HitboxRadius = 2.16f, PositionYalms = new Vector3(112.3f, 0f, 112.1f) };
+        var helper = new EncounterActor { EntityId = 1073768022UL, DataId = 0x233Cu, PositionYalms = new Vector3(100f, 0f, 100f) };
+
+        // 1. Death #2 prevention: Double Tyrannhilation (46053) emits LoS shelter behind comets, NOT a 30y circle.
+        mod.ResetRun();
+        Assert.Equal(ArenaShape.Rect, mod.CurrentBounds.Shape);
+        Assert.Equal(20f, mod.CurrentBounds.HalfWidthOrRadius, precision: 2);
+        mod.DispatchCastStarted(in boss, new ActorCastInfo { ActionId = 46053u, HasLocation = true, LocationXZ = new Vector2(100f, 100f), EndSec = 317.0f }, 308.3f);
+        var vLos = new EncounterWorldView
+        {
+            NowSec = 310.5f,
+            Player = player,
+            PlayerSlot = 0,
+            PrimaryBoss = boss,
+            HasPrimaryBoss = true,
+            Party = [player, ally],
+            Actors = [boss, player, ally, comet],
+            Arena = mod.CurrentBounds,
+            RunState = mod.RunState
+        };
+        mod.Update(in vLos);
+        var sinkLos = new ProbeSink();
+        mod.Emit(in vLos, sinkLos);
+        Assert.Contains(46053u, sinkLos.OwnedActionIds);
+        Assert.DoesNotContain(sinkLos.Hazards, h => h.ActionId == 46053u);
+        var los = Assert.Single(sinkLos.LineOfSightShelters);
+        Assert.Equal(1, los.BlockerCount);
+
+        // 2. Massive Meteor (46051 + HM 318) emits StackOnAlly goal, NEVER an avoidable circle.
+        mod.ResetRun();
+        mod.DispatchEventIcon(in ally, 318u, ally.EntityId, 276.3f);
+        mod.DispatchCastStarted(in helper, new ActorCastInfo { ActionId = 46051u, TargetEntityId = ally.EntityId, HasLocation = true, LocationXZ = ally.PosXZ, EndSec = 282.0f }, 276.3f);
+        var vStack = vLos with { NowSec = 278.0f };
+        mod.Update(in vStack);
+        var sinkStack = new ProbeSink();
+        mod.Emit(in vStack, sinkStack);
+        Assert.Contains(46051u, sinkStack.OwnedActionIds);
+        Assert.Contains(318u, sinkStack.OwnedHeadmarkerIds);
+        Assert.DoesNotContain(sinkStack.Hazards, h => h.ActionId == 46051u);
+        Assert.Contains(sinkStack.Goals, g => g.Kind == GoalHintKind.StackOnAlly && g.TargetEntityId == ally.EntityId);
+
+        // 3. DirectorUpdate 0x8000000D arena transitions (Split 0x02, WestOnly 0x10, EastOnly 0x08, Reset 0x01)
+        //    + Death #3 prevention: Explosion tower (46061) inward SoakDisk + 25y KB + Avalanche (46067/46068) jump across.
+        mod.ResetRun();
+        mod.DispatchDirectorUpdate(new DirectorUpdateEvent { UpdateId = 0x8000000Du, Param1 = 0x02u, ObservedAtSec = 333.1f });
+        Assert.Equal(ArenaShape.CustomDiff, mod.CurrentBounds.Shape);
+        Assert.Equal(25f, mod.CurrentBounds.HalfWidthOrRadius, precision: 2);
+        Assert.Equal((byte)1, mod.CurrentBounds.CutoutCount);
+        var splitCutouts = mod.CurrentBounds.Cutouts;
+        Assert.True(splitCutouts[0].IsRect);
+        Assert.Equal(5f, splitCutouts[0].Radius, precision: 2);
+        Assert.Equal(20f, splitCutouts[0].HalfLength, precision: 2);
+
+        var towerWestSouth = new EncounterActor { EntityId = 2001UL, DataId = 0x233Cu, PositionYalms = new Vector3(84f, 0f, 111f) };
+        var towerEastSouth = new EncounterActor { EntityId = 2002UL, DataId = 0x233Cu, PositionYalms = new Vector3(116f, 0f, 111f) };
+        mod.DispatchCastStarted(in towerWestSouth, new ActorCastInfo { ActionId = 46061u, HasLocation = true, LocationXZ = new Vector2(84f, 111f), EndSec = 371.1f }, 361.4f);
+        mod.DispatchCastStarted(in towerEastSouth, new ActorCastInfo { ActionId = 46061u, HasLocation = true, LocationXZ = new Vector2(116f, 111f), EndSec = 371.1f }, 361.4f);
+        var playerOnWest = player with { PositionYalms = new Vector3(84f, 0f, 111f) };
+        var vTower = vLos with { NowSec = 365.0f, Player = playerOnWest, Arena = mod.CurrentBounds };
+        mod.Update(in vTower);
+        var sinkTower = new ProbeSink();
+        mod.Emit(in vTower, sinkTower);
+        Assert.Contains(46061u, sinkTower.OwnedActionIds);
+        Assert.DoesNotContain(sinkTower.Hazards, h => h.ActionId == 46061u);
+        Assert.Contains(sinkTower.Kinematics, k => k.Kind == KinematicsKind.Knockback && MathF.Abs(k.DistanceYalms - 25f) < 0.01f);
+        var soak = Assert.Single(sinkTower.Goals, g => g.Kind == GoalHintKind.SoakDisk);
+        Assert.Equal(84f, soak.TargetXZ.X, precision: 2);
+        Assert.True(soak.TargetXZ.Y < 111f, $"Expected north-inward stand offset at south tower, got {soak.TargetXZ}.");
+
+        // Wave-2 towers (391.8s, EndSec 401.5s) + Avalanche 46067/46068 destroys East -> player on East tower (116,111) stands on west-inward edge (114.5,111) to jump to West.
+        var towerWave2East = new EncounterActor { EntityId = 2003UL, DataId = 0x233Cu, PositionYalms = new Vector3(116f, 0f, 111f) };
+        var towerWave2West = new EncounterActor { EntityId = 2004UL, DataId = 0x233Cu, PositionYalms = new Vector3(84f, 0f, 89f) };
+        mod.DispatchCastStarted(in towerWave2East, new ActorCastInfo { ActionId = 46061u, HasLocation = true, LocationXZ = new Vector2(116f, 111f), EndSec = 401.5f }, 391.8f);
+        mod.DispatchCastStarted(in towerWave2West, new ActorCastInfo { ActionId = 46061u, HasLocation = true, LocationXZ = new Vector2(84f, 89f), EndSec = 401.5f }, 391.8f);
+        mod.DispatchCastStarted(in boss, new ActorCastInfo { ActionId = 46067u, RotationRad = 1.57f, EndSec = 414.2f }, 397.0f);
+        mod.DispatchCastStarted(in helper, new ActorCastInfo { ActionId = 46068u, HasLocation = true, LocationXZ = new Vector2(104.3f, 102.5f), RotationRad = -2.09f, EndSec = 414.2f }, 397.0f);
+        var playerOnEast = player with { PositionYalms = new Vector3(116f, 0f, 111f) };
+        var vAv = vLos with { NowSec = 398.0f, Player = playerOnEast, Arena = mod.CurrentBounds };
+        mod.Update(in vAv);
+        var sinkAv = new ProbeSink();
+        mod.Emit(in vAv, sinkAv);
+        var soakJump = Assert.Single(sinkAv.Goals, g => g.Kind == GoalHintKind.SoakDisk);
+        Assert.True(soakJump.TargetXZ.X < 116f, $"Expected west-inward jump offset from doomed East tower, got {soakJump.TargetXZ}.");
+
+        mod.DispatchDirectorUpdate(new DirectorUpdateEvent { UpdateId = 0x8000000Du, Param1 = 0x10u, ObservedAtSec = 408.3f });
+        Assert.Equal(ArenaShape.Rect, mod.CurrentBounds.Shape);
+        Assert.Equal(new Vector2(85f, 100f), mod.CurrentBounds.CenterXZ);
+        Assert.Equal(10f, mod.CurrentBounds.HalfWidthOrRadius, precision: 2);
+
+        mod.DispatchDirectorUpdate(new DirectorUpdateEvent { UpdateId = 0x8000000Du, Param1 = 0x08u, ObservedAtSec = 410.0f });
+        Assert.Equal(new Vector2(115f, 100f), mod.CurrentBounds.CenterXZ);
+
+        mod.DispatchDirectorUpdate(new DirectorUpdateEvent { UpdateId = 0x8000000Du, Param1 = 0x01u, ObservedAtSec = 427.1f });
+        Assert.Equal(new Vector2(100f, 100f), mod.CurrentBounds.CenterXZ);
         Assert.Equal(20f, mod.CurrentBounds.HalfWidthOrRadius, precision: 2);
     }
 

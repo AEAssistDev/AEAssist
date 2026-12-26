@@ -44,6 +44,24 @@
 - **易踩陷阱**：用全局连线计数区分波次并在二段重连时误套用首波约 6s 启动延迟；在 `OnUntethered` 中按 `tether.TetherId == X` 过滤（漏掉 `TetherId == 0u` 的实战断线事件，残留幽灵追踪圆）；仅把 `+1` 预测步提交给 `SubmitFutureHazard`，导致求解器停在当前圆外半步并吃到下一跳瞬发判定。
 - **核查不变量**：按 `SourceId`（`source.EntityId`）键控追踪槽位，二段重连时延续当前脉冲节拍（`+StepSec`），仅在真实 `OnCastStarted` 到达时重同步；`OnUntethered` 按 `source.EntityId` 清理（不依赖 `TetherId != 0u`）并保留超时兜底；高频步进追踪波同时将当前圆与 `+1` 预测步经 `SubmitHazard` 提交，驱使求解器主动拉距风筝；将无害预告连线 ID 登记进 `RegisterOwnedIds`，防止 `AutoHazardSensor` 发射假胶囊。
 
+### 1.8 `AutoHazardSensor` 通用回退覆盖缺口与误避分摊
+- **现象特征**：无脚本副本中，长射程直线/扇形/月环（`EffectRange > 44`）漏发危险区；缺 `DonutInnerRatio` 且 `XAxisModifier == 0` 的月环内圈估值失真；不可躲避圆形预警（距离衰减 `OmenId=27`、陨石/视野阻挡 `OmenId=181`、踩塔/流星 `OmenId=487`）把玩家推向场地外缘；或 7.x 分摊头标（`318`/`527`/`719`）及其对应点名目标圆被当成躲避圈。
+- **日志信号**：`trust.context` 为 `scriptState=None`、`arena=Unbounded`；`enc.event` 中 `CastType=10/12/13` 且 `EffectRange=60–100` 的技能在 `trust.move.plan` 中 `hazards=0`；或 `Headmarker 318/527/719` 触发反向远离分摊队友。
+- **易踩陷阱**：放宽 `EffectRange` 上限时切忌一并放宽 `CastType=2/5/7` 满圆上限（否则全屏 AOE 又被当成可躲避大圆）；月环内半径缺省兜底必须只在 Omen 未解析出 `DonutInnerRatio` 且 `XAxisModifier <= 0` 时生效，不得覆盖 Omen 比例或显式 `XAxisModifier`；严禁硬编码 `TerritoryId`/`ActionId`。
+- **核查不变量**：`AutoHazardSensor` 允许长射程方向性/月环（`CastType 3/10/13` 限 `100y`，`4/11/12` 校验 Omen/白名单与窄半宽）；`CastType=2` 过滤通用非躲避圆形 `OmenId`（`27`/`181`/`487`）；月环在缺 `DonutInnerRatio` 且 `XAxisModifier <= 0` 时使用保守内径兜底（`min(range*0.45, 5y)`）；通用分摊头标（`62`/`161`/`305`/`318`/`527`/`719`）既不发躲避圆，也将携带者在短窗内记为分摊宿主以抑制指向该宿主的 `AllyOwnedDynamic` 点名圆。
+
+### 1.9 动态地面采样器漏扫与无界场地防坠崖缺口
+- **现象特征**：(a) 同中心有界场地发生形状/半径/挖洞变更，或副本仅通过 `DirectorUpdate 0x8000000D` 切换地貌（无 `MapEffect`）时，旧 `DynamicFloorGrid` 残留不刷新；(b) 无界场地 4-邻域 BFS 漏探正方形/圆形凸角外侧对角格（保持 `Unknown`），叠加无界 `Unknown` 乐观放行或应急逃生未约束到已探明 `Walkable`，导致角色从场边或角落坠崖；(c) 本地玩家阵亡帧早退跳过 `RuntimeDeathwallLearner.Observe`，导致即死边界学习器对自身摔死完全失明；(d) 30y 无界全屏自动圆在 `distToEdge > 8y` 时穿透无界过滤把人推出场外。
+- **日志信号**：`enc.event` 出现 `DirectorUpdate`（`ActionId=0x8000000D`）后无 `trust.terrain.diff`；`trust.context` 呈 `arena=Unbounded` 且角色持续沿场边向外移动直至 `IsDead=true`；死亡后 `RuntimeDeathwallLearner.HasLearnedBounds` 仍为 `false`。
+- **易踩陷阱**：监听 `DirectorUpdate` 必须按通用地形相关命令白名单过滤（如 `0x8000000D` 场地/环境切换、`0x40000001`/`0x40000006` 屏障开关），切忌放行高频非地形命令（如 `0x8000000C` 副本量谱心跳或 `0x80000027` 音效指令），否则每战触发数十次无谓重扫。
+- **核查不变量**：`DynamicFloorSampler` 对有界场地比对几何指纹（含 `Kind`/中心/参数/旋转/顶点/洞），同中心变形即时触发重扫；`CollectMapEffects` 接纳通用地形 `DirectorUpdate`；无界 `Walkable` 扩展采用 8-邻域探测以封死对角悬崖角（`Blocked` 不外扩）；`EncounterPerceptionPipeline` 在 `isDead` 早退前仍须向 `RuntimeDeathwallLearner` 上报本地玩家死亡边沿，并收紧无界自动全屏圆过滤阈值为 `r >= 24y` 且 `distToEdge > 8y`。
+
+### 1.10 开发态 `Output/<Config>/Duties/` 资产漂移导致 `scriptState=None`
+- **现象特征**：仓库 `data/duties/manifest.json` 已收录目标副本且脚本完备，真机战斗日志 `trust.context` 却仍报 `dutyKey=- scriptState=None arena=Unbounded`，且 `trust.load`/`trust.compile` 计数为 0。
+- **日志信号**：对比 `data/duties/manifest.json` 与 `Output/<Config>/Duties/manifest.json` 出现副本条目缺失或时间戳落后；或 `manifest.json` 声明 `hasCustomScript=true` 但对应 `scripts/<key>/*.cs` 缺失。
+- **易踩陷阱**：本地 `Output/<Config>/Duties/` 存在时会优先于源码目录被 `RuntimePathLayout` 解析；仅改 `data/duties/` 未重跑 staging/构建会导致新脚本在真机静默不生效。
+- **核查不变量**：真机出现 `scriptState=None` 时第一步核对 `Output/<Config>/Duties/`（及 `%AppData%\XIVLauncherCN\pluginConfigs\AEAssist4\`）与 `data/duties/` 是否同步；`EncounterHost` 在目录缺失、首次加载、副本未收录与 `HasCustomScript=true` 但脚本文件缺失时必须输出明确诊断日志（并将缺文件态置为 `Failed` 而非静默 `None`）。
+
 ---
 
 ## 层 2–3：目标构造、纯库几何与多波求解层

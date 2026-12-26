@@ -4054,6 +4054,31 @@
       }
     },
     {
+      "dutyKey": "m11n",
+      "territoryId": 1324,
+      "contentFinderConditionId": 1072,
+      "name": "AAC Heavyweight M3",
+      "localizedNames": {
+        "zh": "阿卡狄亚登天斗技场 重量级3",
+        "en": "AAC Heavyweight M3",
+        "ja": "至天の座アルカディア：ヘビー級3",
+        "de": "Arkadion - Superschwergewicht R3",
+        "fr": "Poids lourds CCA - match 3"
+      },
+      "contentType": "Raid",
+      "partySize": 8,
+      "isHighEnd": false,
+      "defaultArena": {
+        "shape": 2,
+        "centerX": 100,
+        "centerZ": 100,
+        "halfWidthOrRadius": 20,
+        "halfLength": 20,
+        "rotationRad": 0,
+        "edgeInsetYalms": 0.5
+      }
+    },
+    {
       "dutyKey": "m11s",
       "territoryId": 1325,
       "contentFinderConditionId": 1073,

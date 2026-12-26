@@ -17,12 +17,16 @@ namespace AEAssist4.Mechanics;
 public sealed class AutoHazardSensor
 {
     private const float MaxAutoCircleRadiusYalms = 50f;
+    private const float AutoDirectionalOrDonutMaxRangeYalms = 100f;
+    private const float MaxAutoLineHalfWidthYalms = 15f;
+    private const float DefaultDonutInnerRadiusYalms = 5.0f;
     private const float UnmarkedRaidwideMinRadiusYalms = 35f;
     private const float CastSettlementWindowSec = 0.35f;
     private const float DefaultConeHalfAngleRad = MathF.PI / 2f;
     private const float DefaultTriangleHalfAngleRad = MathF.PI / 4f;
     private const float DefaultHeadmarkerRadiusYalms = 5.0f;
     private const float DefaultHeadmarkerDurationSec = 5.0f;
+    private const float UniversalStackCarrierDurationSec = 6.0f;
     private const float DefaultTetherHalfWidthYalms = 2.0f;
     private const float DefaultTetherDurationSec = 6.0f;
     private const float DefaultMapEffectRadiusYalms = 6.0f;
@@ -30,6 +34,7 @@ public sealed class AutoHazardSensor
     private const int MaxTrackedEvents = 32;
     private const int MaxTrackedLiveCasts = 32;
     private const int MaxTrailingCasts = 32;
+    private const int MaxTrackedStackCarriers = 8;
     private const float CastRemainingZeroFallbackSec = 0.25f;
     private const float TrailingArmMaxRemainingSec = 0.65f;
     private const int MaxSourceTracks = 8;
@@ -58,6 +63,12 @@ public sealed class AutoHazardSensor
         public float ExpireAtSec;
     }
 
+    private struct UniversalStackCarrier
+    {
+        public ulong TargetEntityId;
+        public float ExpireAtSec;
+    }
+
     private readonly IMemApiData _data;
     private readonly IMemApiCombatEventCapture? _eventCapture;
     private readonly CombatEvent[] _captureScratch = new CombatEvent[64];
@@ -65,9 +76,11 @@ public sealed class AutoHazardSensor
     private readonly SourceSeqEntry[] _sourceSeqs = new SourceSeqEntry[MaxSourceTracks];
     private readonly LiveCastTrack[] _liveCasts = new LiveCastTrack[MaxTrackedLiveCasts];
     private readonly TrailingCastHazard[] _trailingCasts = new TrailingCastHazard[MaxTrailingCasts];
+    private readonly UniversalStackCarrier[] _stackCarriers = new UniversalStackCarrier[MaxTrackedStackCarriers];
     private int _activeEventHazardCount;
     private int _liveCastCount;
     private int _trailingCastCount;
+    private int _stackCarrierCount;
 
     /// <summary>Constructs the automatic hazard sensor.</summary>
     public AutoHazardSensor(IMemApiData data, IMemApiCombatEventCapture? eventCapture = null)
@@ -91,11 +104,13 @@ public sealed class AutoHazardSensor
         Array.Clear(_eventHazards);
         Array.Clear(_liveCasts);
         Array.Clear(_trailingCasts);
+        Array.Clear(_stackCarriers);
         if (!preserveSequenceCursors)
             Array.Clear(_sourceSeqs);
         _activeEventHazardCount = 0;
         _liveCastCount = 0;
         _trailingCastCount = 0;
+        _stackCarrierCount = 0;
     }
 
     /// <summary>
@@ -163,7 +178,7 @@ public sealed class AutoHazardSensor
 
             PruneExpiredEvents(nowSec);
         }
-        else if (_activeEventHazardCount > 0)
+        else if (_activeEventHazardCount > 0 || _stackCarrierCount > 0)
         {
             ResetTransientEvents();
         }
@@ -334,12 +349,16 @@ public sealed class AutoHazardSensor
 
             if (ev.Kind == CombatEventKind.Headmarker)
             {
-                if (ev.ActionId != 0u
-                    && (IsKnownPartyStackHeadmarker(ev.ActionId)
-                        || IsEngineOwnedActionId(ev.ActionId, engineOwnedHeadmarkerIds)))
+                if (ev.ActionId != 0u && IsKnownPartyStackHeadmarker(ev.ActionId))
                 {
+                    var stackTargetId = ev.TargetObjectId ?? ev.ActorObjectId;
+                    if (stackTargetId != 0UL)
+                        UpsertUniversalStackCarrier(stackTargetId, nowSec + UniversalStackCarrierDurationSec);
                     continue;
                 }
+
+                if (ev.ActionId != 0u && IsEngineOwnedActionId(ev.ActionId, engineOwnedHeadmarkerIds))
+                    continue;
             }
             else if (ev.Kind == CombatEventKind.Tether)
             {
@@ -533,10 +552,64 @@ public sealed class AutoHazardSensor
 
     /// <summary>
     /// 识别 FFXIV 通用全员分摊头顶标点（绝不可被通用传感转换为避让禁区）：
-    /// 62 = 经典四向分摊、161 = 标准单段分摊、305 = 多段连击分摊、719 = 直线多段分摊。
+    /// 62 = 经典四向分摊（com_share0c）、161 = 标准单段分摊、305 = 多段连击分摊（com_share4a1）、
+    /// 318 = 7.x 陨石/六秒分摊（com_share3_6s0p）、527 = 7.x 直线分摊（share_laser）、719 = 7.x 多段直线分摊。
     /// </summary>
     private static bool IsKnownPartyStackHeadmarker(uint headmarkerId) =>
-        headmarkerId is 62u or 161u or 305u or 719u;
+        headmarkerId is 62u or 161u or 305u or 318u or 527u or 719u;
+
+    /// <summary>
+    /// 识别 FFXIV 通用非规避型圆形 Omen（绝不可作为硬不可穿行圆发射以免在无界场地驱使玩家掉崖或拒踩塔）：
+    /// 27 = 距离衰减/陨石落地预警、181 = 视线掩体/大范围衰减冲击、487 = 踩塔/陨石承伤圈。
+    /// </summary>
+    private static bool IsNonAvoidableCircleOmen(ushort omenId) =>
+        omenId is 27 or 181 or 487;
+
+    private void UpsertUniversalStackCarrier(ulong targetEntityId, float expireAtSec)
+    {
+        for (var i = 0; i < _stackCarrierCount; i++)
+        {
+            if (_stackCarriers[i].TargetEntityId == targetEntityId)
+            {
+                _stackCarriers[i].ExpireAtSec = MathF.Max(_stackCarriers[i].ExpireAtSec, expireAtSec);
+                return;
+            }
+        }
+
+        if (_stackCarrierCount < _stackCarriers.Length)
+        {
+            _stackCarriers[_stackCarrierCount++] = new UniversalStackCarrier
+            {
+                TargetEntityId = targetEntityId,
+                ExpireAtSec = expireAtSec
+            };
+            return;
+        }
+
+        var oldestIdx = 0;
+        for (var i = 1; i < _stackCarriers.Length; i++)
+        {
+            if (_stackCarriers[i].ExpireAtSec < _stackCarriers[oldestIdx].ExpireAtSec)
+                oldestIdx = i;
+        }
+        _stackCarriers[oldestIdx] = new UniversalStackCarrier
+        {
+            TargetEntityId = targetEntityId,
+            ExpireAtSec = expireAtSec
+        };
+    }
+
+    private bool IsActiveUniversalStackCarrier(ulong targetEntityId, float nowSec)
+    {
+        if (targetEntityId == 0UL || _stackCarrierCount == 0)
+            return false;
+        for (var i = 0; i < _stackCarrierCount; i++)
+        {
+            if (_stackCarriers[i].TargetEntityId == targetEntityId && _stackCarriers[i].ExpireAtSec > nowSec)
+                return true;
+        }
+        return false;
+    }
 
     private static bool IsOwnedEntityId(ulong entityId, ReadOnlySpan<ulong> ownedIds)
     {
@@ -640,6 +713,20 @@ public sealed class AutoHazardSensor
 
             i++;
         }
+
+        var s = 0;
+        while (s < _stackCarrierCount)
+        {
+            if (_stackCarriers[s].ExpireAtSec <= nowSec)
+            {
+                _stackCarrierCount--;
+                _stackCarriers[s] = _stackCarriers[_stackCarrierCount];
+                _stackCarriers[_stackCarrierCount] = default;
+                continue;
+            }
+
+            s++;
+        }
     }
 
     private static bool ShouldEmitAutoGeometry(in ActionGeometryInfo geom, bool isOnlineAoe)
@@ -649,7 +736,7 @@ public sealed class AutoHazardSensor
 
         // CastType 8（矩形至目标）在游戏 Action 表中 EffectRange 恒为 0，仅依赖 XAxisModifier 定义宽度。
         if (geom.CastType == 8)
-            return (geom.XAxisModifier > 0 && geom.XAxisModifier * 0.5f <= EncounterPerceptionPipeline.UnboundedAutoRaidwideEdgeEscapeReachYalms)
+            return (geom.XAxisModifier > 0 && geom.XAxisModifier * 0.5f <= MaxAutoLineHalfWidthYalms)
                 || (geom.EffectRange > 0.5f && geom.EffectRange <= 44f);
 
         if (geom.EffectRange <= 0.5f)
@@ -658,6 +745,9 @@ public sealed class AutoHazardSensor
         if (geom.CastType is 2 or 5 or 7)
         {
             if (geom.EffectRange >= MaxAutoCircleRadiusYalms)
+                return false;
+
+            if (!isOnlineAoe && geom.CastType == 2 && IsNonAvoidableCircleOmen(geom.OmenId))
                 return false;
 
             if (!isOnlineAoe
@@ -671,18 +761,22 @@ public sealed class AutoHazardSensor
             }
         }
 
+        // 扇形/月环（CastType 3/10/13）在 7.x 副本中常见 60y~100y 射程（安全区在侧翼或内环），施加 100y 合理性上限。
+        if (geom.CastType is 3 or 10 or 13 && geom.EffectRange > AutoDirectionalOrDonutMaxRangeYalms)
+            return false;
+
         // 超长直线与十字能否侧移躲开取决于半宽，且须具备预警 Omen 或在线白名单依据。
         if (geom.CastType is 4 or 11 or 12 && geom.EffectRange > 44f)
         {
             return (geom.OmenId != 0 || geom.HasOmenPath || isOnlineAoe)
                 && geom.XAxisModifier > 0
-                && geom.XAxisModifier * 0.5f <= EncounterPerceptionPipeline.UnboundedAutoRaidwideEdgeEscapeReachYalms;
+                && geom.XAxisModifier * 0.5f <= MaxAutoLineHalfWidthYalms;
         }
 
         return true;
     }
 
-    private static bool TryBuildGeometryHazard(
+    private bool TryBuildGeometryHazard(
         in EntitySnapshot caster,
         in ActionGeometryInfo geom,
         uint actionId,
@@ -806,6 +900,10 @@ public sealed class AutoHazardSensor
                     origin = targetOrigin;
                     if (IsAllyTarget(resolvedTargetId, playerId, entities, party))
                     {
+                        // 若目标队友当前携带通用分摊头顶标点（如 62/161/305/318/527/719），绝不将其目标跟随圆误发射为避让禁区。
+                        if (IsActiveUniversalStackCarrier(resolvedTargetId, nowSec))
+                            return false;
+
                         certainty = HazardCertainty.AllyOwnedDynamic;
                         ownerEntityId = resolvedTargetId;
                     }
@@ -926,9 +1024,7 @@ public sealed class AutoHazardSensor
                 else if (geom.XAxisModifier > 0 && geom.XAxisModifier < range)
                     innerRadius = MathF.Min(range * 0.45f, geom.XAxisModifier);
                 else
-                    innerRadius = range > 2f
-                        ? Math.Clamp(range * 0.35f, 2f, range - 1f)
-                        : MathF.Max(0.5f, range * 0.45f);
+                    innerRadius = MathF.Min(range * 0.45f, DefaultDonutInnerRadiusYalms);
 
                 if (geom.ConeHalfAngleRad is > 0f and < MathF.PI - 1e-3f)
                 {
