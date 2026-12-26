@@ -167,6 +167,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>Active arena bounds (Unbounded in corridors).</summary>
     public ArenaBounds Arena { get; set; } = ArenaBounds.CreateUnbounded();
 
+    /// <summary>Runtime-learned logical deathwall boundary (Unbounded when none learned).</summary>
+    public ArenaBounds LearnedDeathwall { get; set; } = ArenaBounds.CreateUnbounded();
+
     /// <summary>Whether the solver wants to move this frame.</summary>
     public bool NeedsMove { get; set; }
 
@@ -311,6 +314,7 @@ public sealed class RadarRenderSnapshot
         ChoreographyToleranceYalms = 0f;
         ActiveDutyKey = string.Empty;
         Arena = ArenaBounds.CreateUnbounded();
+        LearnedDeathwall = ArenaBounds.CreateUnbounded();
     }
 }
 

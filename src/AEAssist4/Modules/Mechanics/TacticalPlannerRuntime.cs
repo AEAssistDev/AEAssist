@@ -233,7 +233,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
                 if (blockedVec.LengthSquared() > 1e-4f)
                     _patchSampler.RecordBlockedDirection(playerXZ, blockedVec, nowSec);
 
-                domain = new WalkableDomain(arena, _patchSampler.Patch, perception.Domain.FloorGrid);
+                domain = new WalkableDomain(arena, _patchSampler.Patch, perception.Domain.FloorGrid, perception.LearnedDeathwall);
                 perceptionPipeline.UpdateLastDomain(in domain);
                 _solveDispatcher.ResetTransientAndInvalidateEpoch();
                 result = _solveDispatcher.SolveFrame(
@@ -397,6 +397,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
                 objective.Choreography,
                 perception.PlayerPos3D,
                 in arena,
+                perception.LearnedDeathwall,
                 perception.Domain.FloorGrid,
                 rawHazards,
                 activeHazards,
@@ -536,6 +537,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
         in PhaseChoreographyEvaluation choreography,
         Vector3 playerPos3D,
         in ArenaBounds arena,
+        in ArenaBounds learnedDeathwall,
         DynamicFloorGrid? floorGrid,
         ReadOnlySpan<HazardPrimitive> rawHazards,
         ReadOnlySpan<HazardPrimitive> resolvedHazards,
@@ -558,6 +560,7 @@ public sealed class TacticalPlannerRuntime : IDisposable
         snap.SelfY = playerPos3D.Y;
         snap.SelfFacingRad = frame.Player.FacingRadians ?? 0f;
         snap.Arena = arena;
+        snap.LearnedDeathwall = learnedDeathwall;
         snap.NeedsMove = result.NeedsMove;
         snap.PlanNeedsMove = result.PlanNeedsMove;
         snap.MovePermittedNow = result.MovePermittedNow;

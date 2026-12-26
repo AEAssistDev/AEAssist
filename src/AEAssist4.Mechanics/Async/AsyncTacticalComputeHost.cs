@@ -206,9 +206,12 @@ public sealed class AsyncTacticalComputeHost : ITacticalComputeExecutor
             var raw = slot.IsCasting && !slot.SlidecastWindowActive
                 ? slot.SelfPositionXZ
                 : slot.SelfPositionXZ + (slot.SelfVelocityXZ * estSec);
-            slot.ExtrapolatedSelfXZ = slot.ArenaSummary.Arena.IsUnbounded
+            var clamped = slot.ArenaSummary.Arena.IsUnbounded
                 ? raw
                 : slot.ArenaSummary.Arena.ClampInside(raw, applyPlayerInset: true);
+            if (!slot.ArenaSummary.LearnedDeathwall.IsUnbounded)
+                clamped = slot.ArenaSummary.LearnedDeathwall.ClampInside(clamped, applyPlayerInset: true);
+            slot.ExtrapolatedSelfXZ = clamped;
         }
 
         _inputChannel.PublishWriteSlot();

@@ -153,7 +153,10 @@ public sealed class DeterministicDelayedTacticalExecutor : ITacticalComputeExecu
         {
             _writeSlot.SolveOriginTimeSec = nowSec + estSec;
             var raw = _writeSlot.IsCasting && !_writeSlot.SlidecastWindowActive ? _writeSlot.SelfPositionXZ : _writeSlot.SelfPositionXZ + (_writeSlot.SelfVelocityXZ * estSec);
-            _writeSlot.ExtrapolatedSelfXZ = _writeSlot.ArenaSummary.Arena.IsUnbounded ? raw : _writeSlot.ArenaSummary.Arena.ClampInside(raw, true);
+            var clamped = _writeSlot.ArenaSummary.Arena.IsUnbounded ? raw : _writeSlot.ArenaSummary.Arena.ClampInside(raw, true);
+            if (!_writeSlot.ArenaSummary.LearnedDeathwall.IsUnbounded)
+                clamped = _writeSlot.ArenaSummary.LearnedDeathwall.ClampInside(clamped, applyPlayerInset: true);
+            _writeSlot.ExtrapolatedSelfXZ = clamped;
         }
 
         var slot = AcquireSlot();

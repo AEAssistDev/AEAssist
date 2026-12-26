@@ -48,7 +48,9 @@ public readonly struct PerceptionFrameSnapshot
     public string CurrentStageId { get; init; }
     /// <summary>经 <see cref="BossArenaGate"/> 门控后的有效场地边界。</summary>
     public ArenaBounds Arena { get; init; }
-    /// <summary>含可选走廊滚动补丁的有效可行走域。</summary>
+    /// <summary>本帧运行时在线学习到的逻辑即死边界（默认 Unbounded）。</summary>
+    public ArenaBounds LearnedDeathwall { get; init; }
+    /// <summary>含可选走廊滚动补丁与即死边界的有效可行走域。</summary>
     public WalkableDomain Domain { get; init; }
     /// <summary>确定性小队职能站位快照。</summary>
     public PartyRosterSnapshot PartyRoster { get; init; }
@@ -118,6 +120,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
     private readonly MovementArbiter? _movementArbiter;
     private readonly DynamicFloorSampler? _dynamicFloorSampler;
     private readonly ArenaPhysicsValidator? _arenaPhysicsValidator;
+    private readonly RuntimeDeathwallLearner? _deathwallLearner;
 
     private readonly EncounterMechanicSink _sink = new();
     private readonly BossArenaGate _arenaGate = new();
@@ -162,7 +165,8 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         IMemApiAura? auras = null,
         MovementArbiter? movementArbiter = null,
         DynamicFloorSampler? dynamicFloorSampler = null,
-        ArenaPhysicsValidator? arenaPhysicsValidator = null)
+        ArenaPhysicsValidator? arenaPhysicsValidator = null,
+        RuntimeDeathwallLearner? deathwallLearner = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _encounterHost = encounterHost ?? throw new ArgumentNullException(nameof(encounterHost));
@@ -175,6 +179,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         _movementArbiter = movementArbiter;
         _dynamicFloorSampler = dynamicFloorSampler;
         _arenaPhysicsValidator = arenaPhysicsValidator;
+        _deathwallLearner = deathwallLearner;
     }
 
     /// <inheritdoc />
@@ -363,6 +368,9 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         _lastSnapshot = default;
     }
 
+    /// <summary>当前帧运行时即死边界自学习器引用（供测试与诊断）。</summary>
+    internal RuntimeDeathwallLearner? DeathwallLearner => _deathwallLearner;
+
     /// <summary>停用感知管线并释放全部瞬态缓冲与遇敌状态。</summary>
     public void DeactivateAndRelease()
     {
@@ -384,6 +392,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         _allyKinematics.Reset();
         _dynamicFloorSampler?.Reset();
         _arenaPhysicsValidator?.Reset();
+        _deathwallLearner?.Reset();
         _sink.BeginFrame(0f);
         _hazardSensor.ResetTransientEvents();
         _encounterHost.ReleaseAll();
@@ -452,6 +461,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             _allyKinematics.Reset();
             _dynamicFloorSampler?.Reset();
             _arenaPhysicsValidator?.Reset();
+            _deathwallLearner?.Reset();
             if (hadPriorTerritory && (territoryChanged || sessionChanged))
                 (_corridorPatch ?? _patchSampler?.Patch)?.Reset();
             _baseHazardCount = 0;
@@ -670,7 +680,22 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
         {
             _dynamicFloorSampler.Reset();
         }
-        var domain = new WalkableDomain(arena, activeCorridorPatch, activeFloorGrid);
+        var learnedDeathwall = ArenaBounds.CreateUnbounded();
+        if (_deathwallLearner is not null)
+        {
+            _deathwallLearner.Observe(
+                in frame,
+                in arena,
+                activeFloorGrid,
+                _baseHazards.AsSpan(0, baseCount),
+                playerXZ,
+                nowSec,
+                inCombat,
+                _arenaGate.IsBossEngaged);
+            if (_deathwallLearner.HasLearnedBounds)
+                learnedDeathwall = _deathwallLearner.LearnedBounds;
+        }
+        var domain = new WalkableDomain(arena, activeCorridorPatch, activeFloorGrid, learnedDeathwall);
         _lastDomain = domain;
 
         if (activeFloorGrid is not null)
@@ -725,6 +750,7 @@ public sealed class EncounterPerceptionPipeline : IPreTargetFrameConsumer, IMech
             LocalPlayerSlot = localPlayerSlot,
             CurrentStageId = curStageId,
             Arena = arena,
+            LearnedDeathwall = learnedDeathwall,
             Domain = domain,
             PartyRoster = partyRoster,
             LocalPartyPosition = localPartyPos,
