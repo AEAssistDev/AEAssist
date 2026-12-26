@@ -285,7 +285,7 @@ public static class BardOgcdRules
         if (!earlyBurstCut && !ctx.Runtime.IsSongCutDue(ctx.ActiveSong, ctx.SongRemainingMs, ctx.SampledAtMs, ctx.Control))
             return ResolverResult.NoDecision;
 
-        // A late Paeon must be ready again after the next Minuet and Ballad.
+        // 军神起唱偏晚时，要等到接下来两首战歌能覆盖它的剩余冷却。
         const long nextPaeonMs = 2 * (BardJobFacts.SongDurationMs - BardRuntimeState.StandardSongCutLeadMs);
         if (ctx.ActiveSong == BardSong.ArmysPaeon
             && !ctx.Control.HasCustomSongDurations
@@ -323,7 +323,7 @@ public static class BardOgcdRules
             || ctx.Timeline.CurrentAllowedBurstEndMs(ctx.TimelineNowMs) is not { } endMs)
             return false;
 
-        // Raging Strikes must fit after Minuet, or after the next GCD if this weave is full.
+        // 放浪神占用一个插槽，本轮放不下猛者时要算到下个 GCD 后。
         var window = ctx.Frame.ExecutionWindow;
         var slotMs = Math.Max(1L, window.WeaveLockBudgetMs ?? 600)
             + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
