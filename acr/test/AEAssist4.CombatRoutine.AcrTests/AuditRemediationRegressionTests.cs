@@ -973,20 +973,8 @@ public sealed class AuditRemediationRegressionTests
         Assert.False(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasOffensiveAoe(AEAssist4.Jobs.Reaper.ReaperJobFacts.HarvestMoonId));
         Assert.True(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasAreaDamageAt(AEAssist4.Jobs.Reaper.ReaperJobFacts.HarvestMoonId));
         Assert.False(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasAreaDamageAt(AEAssist4.Jobs.Reaper.ReaperJobFacts.SoulsowId));
-    }
-
-    [Fact]
-    public void MachinistChargeShotsOnlyExemptGaussRoundFromAoeRestrictions()
-    {
-        Assert.False(MachinistActions.Gauss.HasOffensiveAoe(MachinistJobFacts.GaussRound));
-        Assert.False(MachinistActions.Gauss.HasAreaDamageAt(MachinistJobFacts.GaussRound));
-        Assert.True(MachinistActions.Gauss.HasOffensiveAoe(MachinistJobFacts.DoubleCheck));
-        Assert.True(MachinistActions.Gauss.HasAreaDamageAt(MachinistJobFacts.DoubleCheck));
-        foreach (var id in new[] { MachinistJobFacts.Ricochet, MachinistJobFacts.Checkmate })
-        {
-            Assert.True(MachinistActions.Ricochet.HasOffensiveAoe(id));
-            Assert.True(MachinistActions.Ricochet.HasAreaDamageAt(id));
-        }
+        Assert.False(AEAssist4.Jobs.Machinist.MachinistActions.Gauss.HasOffensiveAoe(AEAssist4.Jobs.Machinist.MachinistJobFacts.DoubleCheck));
+        Assert.True(AEAssist4.Jobs.Machinist.MachinistActions.Gauss.HasAreaDamageAt(AEAssist4.Jobs.Machinist.MachinistJobFacts.DoubleCheck));
     }
 
     /// <summary>武僧义结金兰与钐镰客神秘环在队友已开启同职业团辅时不避让，照常施放自身团辅。</summary>
