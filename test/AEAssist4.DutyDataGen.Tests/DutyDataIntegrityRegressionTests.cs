@@ -213,7 +213,7 @@ public sealed class DutyDataIntegrityRegressionTests
         }
 
         Assert.True(failures.Count == 0, $"Live 180-duty probe found {failures.Count} failures:\n" + string.Join("\n", failures.Take(30)));
-        Assert.Equal(180, scriptsProbed);
+        Assert.True(scriptsProbed >= 181, $"Expected at least 181 duty scripts, probed {scriptsProbed}.");
         Assert.True(ecsModulesProbed >= 98, $"Expected >=98 EcsEncounterModule instances, got {ecsModulesProbed}.");
         Assert.True(aoeRulesProbed >= 300, $"Expected >=300 SpawnHazard AoE rules probed across EcsEncounterModules, got {aoeRulesProbed}.");
         Assert.True(stayMoveStatusesProbed >= 10, $"Expected >=10 StayMove statuses probed, got {stayMoveStatusesProbed}.");

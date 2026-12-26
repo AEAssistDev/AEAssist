@@ -24,6 +24,7 @@ public sealed class M9nEncounterScript : EcsEncounterModule
     private const ushort TagShrink15 = 14;
     private const ushort TagShrink10 = 15;
     private const ushort TagShrink5 = 16;
+    private const ushort TagShrinkOff = 17;
 
     internal const ushort ModIdNarrowRect = 10;
     internal const short ModPrioNarrowRect = 20;
@@ -94,6 +95,7 @@ public sealed class M9nEncounterScript : EcsEncounterModule
         b.MapEffect(0x11, 0x00020001u, TagShrink15);
         b.MapEffect(0x11, 0x00200010u, TagShrink10);
         b.MapEffect(0x11, 0x00800040u, TagShrink5);
+        b.MapEffect(0x11, 0x00080004u, TagShrinkOff);
 
         b.On(MechEventKind.MapEffect, TagNarrowRectOn).ClearArenaModifier(ModIdCircle);
         b.On(MechEventKind.MapEffect, TagNarrowRectOn).ClearArenaModifier(ModIdShrink15);
@@ -128,6 +130,9 @@ public sealed class M9nEncounterScript : EcsEncounterModule
             .SetArenaModifier(ModIdShrink10, ModPrioShrink10, ArenaModifierOp.ReplaceOuter, Shrink10Arena);
         b.On(MechEventKind.MapEffect, TagShrink5)
             .SetArenaModifier(ModIdShrink5, ModPrioShrink5, ArenaModifierOp.ReplaceOuter, Shrink5Arena);
+        b.On(MechEventKind.MapEffect, TagShrinkOff).ClearArenaModifier(ModIdShrink15);
+        b.On(MechEventKind.MapEffect, TagShrinkOff).ClearArenaModifier(ModIdShrink10);
+        b.On(MechEventKind.MapEffect, TagShrinkOff).ClearArenaModifier(ModIdShrink5);
 
         b.CombatHint(CombatHintKind.Raidwide, actionId: AidSadisticScreech, severity: 3, hintCode: "sadistic_screech");
         b.CombatHint(CombatHintKind.Raidwide, actionId: AidCrowdKillCast, severity: 3, hintCode: "crowd_kill");
@@ -137,37 +142,6 @@ public sealed class M9nEncounterScript : EcsEncounterModule
         b.CombatHint(CombatHintKind.TankBuster, actionId: AidHardcoreCast, severity: 4, hintCode: "hardcore_tb");
         b.CombatHint(CombatHintKind.Raidwide, actionId: AidBrutalRainCast, severity: 3, hintCode: "brutal_rain");
         b.CombatHint(CombatHintKind.Raidwide, actionId: AidKillerVoice, severity: 3, hintCode: "killer_voice");
-    }
-
-    internal void SetArenaModifierSynced(ushort modifierId, short priority, ArenaModifierOp op, in ArenaBoundsSpec bounds, float requiredPlayerYBelow = float.NaN)
-    {
-        SetArenaModifier(modifierId, priority, op, in bounds, requiredPlayerYBelow);
-        TriggerRuleSystem.UpsertArenaModifier(MechWorld, modifierId, priority, op, in bounds, requiredPlayerYBelow);
-        MechWorld.FlushDestroyQueue();
-        ArenaCompositionSystem.Run(MechWorld, Blueprint);
-        CurrentBounds = MechWorld.EffectiveArenaBounds;
-    }
-
-    internal void ClearArenaModifierSynced(ushort modifierId)
-    {
-        ClearArenaModifier(modifierId);
-        var idx = MechWorld.ArenaModifiers.FindByModifierId(modifierId);
-        if (idx >= 0)
-        {
-            MechWorld.MarkDestroyBySlot(MechWorld.ArenaModifiers.DenseToSlot[idx]);
-            MechWorld.FlushDestroyQueue();
-        }
-        ArenaCompositionSystem.Run(MechWorld, Blueprint);
-        CurrentBounds = MechWorld.EffectiveArenaBounds;
-    }
-
-    internal void ClearAllArenaModifiersSynced(ushort keepModifierId = 0)
-    {
-        if (keepModifierId != ModIdNarrowRect) ClearArenaModifierSynced(ModIdNarrowRect);
-        if (keepModifierId != ModIdCircle) ClearArenaModifierSynced(ModIdCircle);
-        if (keepModifierId != ModIdShrink15) ClearArenaModifierSynced(ModIdShrink15);
-        if (keepModifierId != ModIdShrink10) ClearArenaModifierSynced(ModIdShrink10);
-        if (keepModifierId != ModIdShrink5) ClearArenaModifierSynced(ModIdShrink5);
     }
 
     protected override void OnInitializeComponents()
@@ -187,7 +161,6 @@ public sealed class M9nEncounterScript : EcsEncounterModule
 
     private sealed class ArenaChangesComponent : EncounterComponent
     {
-        private readonly M9nEncounterScript _script;
         private bool _showSideWarning;
         private float _warningStartSec;
 
@@ -195,7 +168,6 @@ public sealed class M9nEncounterScript : EcsEncounterModule
 
         public ArenaChangesComponent(M9nEncounterScript module) : base(module)
         {
-            _script = module;
         }
 
         public override void Reset()
@@ -203,7 +175,6 @@ public sealed class M9nEncounterScript : EcsEncounterModule
             _showSideWarning = false;
             _warningStartSec = 0f;
             NarrowActive = false;
-            _script.ClearAllArenaModifiersSynced();
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -215,14 +186,11 @@ public sealed class M9nEncounterScript : EcsEncounterModule
                     {
                         _showSideWarning = false;
                         NarrowActive = true;
-                        _script.ClearAllArenaModifiersSynced(ModIdNarrowRect);
-                        _script.SetArenaModifierSynced(ModIdNarrowRect, ModPrioNarrowRect, ArenaModifierOp.ReplaceOuter, in NarrowRectArena);
                     }
                     else if (mapEffect.State == 0x00080004u)
                     {
                         _showSideWarning = false;
                         NarrowActive = false;
-                        _script.ClearAllArenaModifiersSynced();
                     }
                     break;
 
@@ -238,41 +206,6 @@ public sealed class M9nEncounterScript : EcsEncounterModule
                     }
                     break;
 
-                case 0x10:
-                    if (mapEffect.State == 0x00020001u)
-                    {
-                        _script.ClearAllArenaModifiersSynced(ModIdCircle);
-                        _script.SetArenaModifierSynced(ModIdCircle, ModPrioCircle, ArenaModifierOp.ReplaceOuter, in CircleArena);
-                    }
-                    else if (mapEffect.State == 0x00080004u)
-                    {
-                        _script.ClearAllArenaModifiersSynced();
-                    }
-                    break;
-
-                case 0x11:
-                    if (mapEffect.State == 0x00020001u)
-                    {
-                        _script.ClearAllArenaModifiersSynced(ModIdShrink15);
-                        _script.SetArenaModifierSynced(ModIdShrink15, ModPrioShrink15, ArenaModifierOp.ReplaceOuter, in Shrink15Arena);
-                    }
-                    else if (mapEffect.State == 0x00200010u)
-                    {
-                        _script.ClearAllArenaModifiersSynced(ModIdShrink10);
-                        _script.SetArenaModifierSynced(ModIdShrink10, ModPrioShrink10, ArenaModifierOp.ReplaceOuter, in Shrink10Arena);
-                    }
-                    else if (mapEffect.State == 0x00800040u)
-                    {
-                        _script.ClearAllArenaModifiersSynced(ModIdShrink5);
-                        _script.SetArenaModifierSynced(ModIdShrink5, ModPrioShrink5, ArenaModifierOp.ReplaceOuter, in Shrink5Arena);
-                    }
-                    else if (mapEffect.State == 0x00080004u)
-                    {
-                        _script.ClearArenaModifierSynced(ModIdShrink15);
-                        _script.ClearArenaModifierSynced(ModIdShrink10);
-                        _script.ClearArenaModifierSynced(ModIdShrink5);
-                    }
-                    break;
             }
         }
 
@@ -610,6 +543,15 @@ public sealed class M9nEncounterScript : EcsEncounterModule
             }
         }
 
+        public override void OnActorDestroyed(in EncounterActor actor, float nowSec)
+        {
+            for (var i = _count - 1; i >= 0; i--)
+            {
+                if (_saws[i].EntityId == actor.EntityId)
+                    RemoveAt(i);
+            }
+        }
+
         public override void Update(in EncounterWorldView world)
         {
             if (!_arena.NarrowActive && _count > 0)
@@ -763,6 +705,7 @@ public sealed class M9nEncounterScript : EcsEncounterModule
             var selfId = world.Player.EntityId;
             var selfPos = world.Player.PosXZ;
             var aliveCount = 0;
+            var selfIsTarget = false;
 
             for (var i = 0; i < _count; i++)
             {
@@ -770,7 +713,9 @@ public sealed class M9nEncounterScript : EcsEncounterModule
                 if (targetId == selfId)
                 {
                     _chosenTargetId = 0UL;
-                    return;
+                    selfIsTarget = true;
+                    _alive[i] = false;
+                    continue;
                 }
 
                 _allyCounts[i] = 0;
@@ -837,7 +782,26 @@ public sealed class M9nEncounterScript : EcsEncounterModule
             if (chosenIdx >= 0 && _allyCounts[chosenIdx] - bestCount < RebalanceDiffThreshold)
                 bestIdx = chosenIdx;
 
-            if (bestIdx < 0)
+            // Avoidance hazards for stacks we are not joining (owned IDs suppress auto-sensing).
+            for (var i = 0; i < _count; i++)
+            {
+                if (!_alive[i] || (!selfIsTarget && i == bestIdx))
+                    continue;
+                ref readonly var other = ref _stacks[i];
+                var hazard = HazardSpec.Circle(
+                    _positions[i],
+                    4.5f,
+                    MathF.Max(world.NowSec, other.EndSec - 0.35f),
+                    other.EndSec,
+                    HazardCertainty.AllyOwnedDynamic,
+                    other.TargetId,
+                    AidSharpTone ^ unchecked((uint)other.TargetId),
+                    dangerWeight: 2.5f,
+                    actionId: AidSharpTone);
+                sink.SubmitHazard(in hazard);
+            }
+
+            if (selfIsTarget || bestIdx < 0)
                 return;
 
             ref readonly var s = ref _stacks[bestIdx];
