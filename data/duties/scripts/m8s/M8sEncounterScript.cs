@@ -89,7 +89,7 @@ public sealed class M8sEncounterScript : EcsEncounterModule
         var actors = world.Actors;
         for (var i = 0; i < actors.Length; i++)
         {
-            if (actors[i].DataId == OidBossP2)
+            if (actors[i].DataId == OidBossP2 && (actors[i].IsTargetable || actors[i].IsCasting))
                 return true;
         }
         return false;
@@ -195,7 +195,11 @@ public sealed class M8sEncounterScript : EcsEncounterModule
     internal const uint AidChampionsCircuitDonutSectorFirst2 = 42107u;
     internal const uint AidChampionsCircuitConeFirst = 42108u;
     internal const uint AidChampionsCircuitDonutSectorFirst1 = 42109u;
+    internal const uint AidChampionsCircuitRectRest = 42110u;
     internal const uint AidChampionsCircuitDonutRest = 42111u;
+    internal const uint AidChampionsCircuitDonutSectorRest2 = 42112u;
+    internal const uint AidChampionsCircuitConeRest = 42113u;
+    internal const uint AidChampionsCircuitDonutSectorRest1 = 42114u;
     internal const uint AidProwlingGaleLast1 = 42118u;
     internal const uint AidProwlingGaleLast2 = 42119u;
     internal const uint AidProwlingGaleLast3 = 42120u;
@@ -328,6 +332,34 @@ public sealed class M8sEncounterScript : EcsEncounterModule
         {
             if (status.StatusId == SidImmobileSuit && actor.PartySlot >= 0)
                 _immobileSuitMask = _immobileSuitMask.Without(actor.PartySlot);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (!_inP2 && cast.ActionId is AidHerosBlow1 or AidHerosBlow2 or AidFangedMaw or AidFangedPerimeter
+                or AidGleamingBarrage or AidChampionsCircuitCW or AidChampionsCircuitCCW
+                or AidQuakeIII or AidUltraviolentRay or 42081u)
+            {
+                ActivateP2Fallback();
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (!_inP2 && IsInP2(in world))
+                ActivateP2Fallback();
+        }
+
+        private void ActivateP2Fallback()
+        {
+            _inP2 = true;
+            _platformMask = 0x1Fu;
+            _teleporterMask = 0x3FFu;
+            if (Module is M8sEncounterScript p2Script)
+            {
+                var p2Bounds = ArenaBoundsSpec.Circle(ArenaCenterXZ, P2OuterRadius);
+                p2Script.SetArenaModifierSynced(ModIdP2Outer, ModPrioP2Outer, ArenaModifierOp.ReplaceOuter, in p2Bounds);
+            }
         }
 
         public override void OnMapEffect(in MapEffectEvent mapEffect)
@@ -896,6 +928,9 @@ public sealed class M8sEncounterScript : EcsEncounterModule
         private HazardSpec _teleAoe;
         private Vector2 _teleOrigin;
         private float _teleEndSec;
+        private bool _teleIsCone;
+        private bool _teleOriginNeedsBossSync;
+        private Vector2 _teleStartBossPos;
 
         public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
 
@@ -907,6 +942,9 @@ public sealed class M8sEncounterScript : EcsEncounterModule
             _hasTeleAoe = false;
             _teleOrigin = ArenaCenterXZ;
             _teleEndSec = 0f;
+            _teleIsCone = false;
+            _teleOriginNeedsBossSync = false;
+            _teleStartBossPos = ArenaCenterXZ;
         }
 
         public override void RegisterOwnedIds(IMechanicSink sink)
@@ -963,25 +1001,71 @@ public sealed class M8sEncounterScript : EcsEncounterModule
                 case AidWolvesReignTeleport1:
                     _teleOrigin = origin;
                     _teleEndSec = end + 3.6f;
+                    _teleIsCone = true;
+                    _teleOriginNeedsBossSync = !cast.HasLocation;
+                    _teleStartBossPos = caster.PosXZ;
                     _teleAoe = HazardSpec.Cone(origin, MechanicsMath.FacingFromDirection(ArenaCenterXZ - origin), 40f, 60f * DegToRad, nowSec, _teleEndSec, HazardCertainty.DeterministicStatic, id: AidWolvesReignCone, actionId: AidWolvesReignCone);
                     _hasTeleAoe = true;
                     break;
                 case AidWolvesReignTeleport2:
                     _teleOrigin = origin;
                     _teleEndSec = end + 3.6f;
+                    _teleIsCone = false;
+                    _teleOriginNeedsBossSync = !cast.HasLocation;
+                    _teleStartBossPos = caster.PosXZ;
                     _teleAoe = HazardSpec.Circle(origin, 14f, nowSec, _teleEndSec, HazardCertainty.DeterministicStatic, id: AidWolvesReignCircleBig, actionId: AidWolvesReignCircleBig);
                     _hasTeleAoe = true;
                     break;
                 case AidWolvesReignCone:
+                    _teleOrigin = origin;
+                    _teleOriginNeedsBossSync = false;
                     _teleAoe = HazardSpec.Cone(origin, cast.RotationRad, 40f, 60f * DegToRad, nowSec, end, id: cast.ActionId, actionId: cast.ActionId);
                     _hasTeleAoe = true;
                     _teleEndSec = end;
                     break;
                 case AidWolvesReignCircleBig:
+                    _teleOrigin = origin;
+                    _teleOriginNeedsBossSync = false;
                     _teleAoe = HazardSpec.Circle(origin, 14f, nowSec, end, id: cast.ActionId, actionId: cast.ActionId);
                     _hasTeleAoe = true;
                     _teleEndSec = end;
                     break;
+            }
+        }
+
+        public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is AidEminentReign or AidRevolutionaryReign && !_hasRect)
+            {
+                var rectAid = cast.ActionId == AidEminentReign ? AidWolvesReignRect1 : AidWolvesReignRect2;
+                _rect = HazardSpec.Rect(
+                    caster.PosXZ - 4f * MechanicsMath.DirectionFromFacing(cast.RotationRad),
+                    cast.RotationRad,
+                    28f,
+                    5f,
+                    nowSec,
+                    nowSec + 2.2f,
+                    certainty: HazardCertainty.DeterministicStatic,
+                    ownerEntityId: caster.EntityId,
+                    id: rectAid,
+                    actionId: rectAid);
+                _hasRect = true;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            if (_hasTeleAoe && _teleOriginNeedsBossSync && world.HasPrimaryBoss)
+            {
+                var bossPos = world.PrimaryBoss.PosXZ;
+                if (Vector2.DistanceSquared(bossPos, _teleStartBossPos) > 4f)
+                {
+                    _teleOrigin = bossPos;
+                    _teleOriginNeedsBossSync = false;
+                    _teleAoe = _teleIsCone
+                        ? HazardSpec.Cone(bossPos, MechanicsMath.FacingFromDirection(ArenaCenterXZ - bossPos), 40f, 60f * DegToRad, world.NowSec, _teleEndSec, HazardCertainty.DeterministicStatic, id: AidWolvesReignCone, actionId: AidWolvesReignCone)
+                        : HazardSpec.Circle(bossPos, 14f, world.NowSec, _teleEndSec, HazardCertainty.DeterministicStatic, id: AidWolvesReignCircleBig, actionId: AidWolvesReignCircleBig);
+                }
             }
         }
 
@@ -1819,8 +1903,12 @@ public sealed class M8sEncounterScript : EcsEncounterModule
                     break;
                 case AidMoonbeamsBite1:
                 case AidMoonbeamsBite2:
-                    ReplaceLine(caster.EntityId, AidMoonbeamsBite1, HazardSpec.Rect(origin, cast.RotationRad, 40f, 10f, nowSec, end, ownerEntityId: caster.EntityId, id: cast.ActionId, actionId: cast.ActionId));
+                {
+                    var sign = cast.ActionId == AidMoonbeamsBite2 ? 1f : -1f;
+                    var offset = sign * 10f * MechanicsMath.DirectionFromFacing(cast.RotationRad + MathF.PI * 0.5f);
+                    ReplaceLine(caster.EntityId, AidMoonbeamsBite1, HazardSpec.Rect(origin + offset, cast.RotationRad, 40f, 10f, nowSec, end, ownerEntityId: caster.EntityId, id: cast.ActionId, actionId: cast.ActionId));
                     break;
+                }
             }
         }
 
@@ -2048,7 +2136,10 @@ public sealed class M8sEncounterScript : EcsEncounterModule
                 case AidHerosBlow1:
                 case AidHerosBlow2:
                     if (_heroBlowCount < _heroBlow.Length)
-                        _heroBlow[_heroBlowCount++] = HazardSpec.Cone(origin, cast.RotationRad, 40f, 90f * DegToRad, nowSec, end, ownerEntityId: caster.EntityId, id: cast.ActionId, actionId: cast.ActionId);
+                    {
+                        var offset = cast.ActionId == AidHerosBlow1 ? MathF.PI * 0.5f : -MathF.PI * 0.5f;
+                        _heroBlow[_heroBlowCount++] = HazardSpec.Cone(origin, cast.RotationRad + offset, 40f, 90f * DegToRad, nowSec, end, ownerEntityId: caster.EntityId, id: cast.ActionId, actionId: cast.ActionId);
+                    }
                     break;
                 case AidFangedMaw:
                     if (_heroBlowCount < _heroBlow.Length)
@@ -2403,7 +2494,11 @@ public sealed class M8sEncounterScript : EcsEncounterModule
             sink.RegisterOwnedActionId(AidChampionsCircuitDonutSectorFirst1);
             sink.RegisterOwnedActionId(AidChampionsCircuitDonutSectorFirst2);
             sink.RegisterOwnedActionId(AidChampionsCircuitConeFirst);
+            sink.RegisterOwnedActionId(AidChampionsCircuitRectRest);
             sink.RegisterOwnedActionId(AidChampionsCircuitDonutRest);
+            sink.RegisterOwnedActionId(AidChampionsCircuitDonutSectorRest1);
+            sink.RegisterOwnedActionId(AidChampionsCircuitDonutSectorRest2);
+            sink.RegisterOwnedActionId(AidChampionsCircuitConeRest);
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -2422,6 +2517,49 @@ public sealed class M8sEncounterScript : EcsEncounterModule
             var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
             var end = cast.EndSec > nowSec ? cast.EndSec : nowSec + 8f;
 
+            if (cast.ActionId is AidChampionsCircuitRectRest or AidChampionsCircuitDonutRest
+                or AidChampionsCircuitDonutSectorRest1 or AidChampionsCircuitDonutSectorRest2 or AidChampionsCircuitConeRest)
+            {
+                var targetShape = cast.ActionId switch
+                {
+                    AidChampionsCircuitRectRest => HazardShape.Rect,
+                    AidChampionsCircuitDonutRest => HazardShape.Donut,
+                    AidChampionsCircuitConeRest => HazardShape.Cone,
+                    _ => HazardShape.DonutSector
+                };
+                var bestIdx = -1;
+                var bestAngleDiff = float.MaxValue;
+                for (var i = 0; i < _count; i++)
+                {
+                    if (_aoes[i].Shape != targetShape)
+                        continue;
+                    if (targetShape != HazardShape.DonutSector)
+                    {
+                        bestIdx = i;
+                        break;
+                    }
+                    var diff = MathF.Abs(MechanicsMath.NormalizeSignedAngle(_aoes[i].FacingRad - cast.RotationRad));
+                    if (diff < bestAngleDiff)
+                    {
+                        bestAngleDiff = diff;
+                        bestIdx = i;
+                    }
+                }
+                if (bestIdx >= 0)
+                {
+                    _aoes[bestIdx] = _aoes[bestIdx] with
+                    {
+                        Id = cast.ActionId,
+                        ActionId = cast.ActionId,
+                        OriginXZ = origin,
+                        FacingRad = cast.RotationRad,
+                        StartSec = nowSec,
+                        EndSec = end
+                    };
+                }
+                return;
+            }
+
             HazardSpec spec;
             switch (cast.ActionId)
             {
@@ -2439,6 +2577,7 @@ public sealed class M8sEncounterScript : EcsEncounterModule
                     spec = new HazardSpec
                     {
                         Id = cast.ActionId,
+                        ActionId = cast.ActionId,
                         Shape = HazardShape.DonutSector,
                         Certainty = HazardCertainty.DeterministicStatic,
                         OriginXZ = origin,

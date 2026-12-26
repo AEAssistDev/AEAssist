@@ -1131,6 +1131,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
             private Vector2 _originXZ;
             private float _startSec;
             private float _endSec;
+            private int _lockedAngleIdx = -1;
 
             private static readonly float[] AnglesWeWe =
             [
@@ -1157,6 +1158,7 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
             {
                 _active = false;
                 _pattern = WindPattern.None;
+                _lockedAngleIdx = -1;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink) => sink.RegisterOwnedActionId(AidWindswrath2);
@@ -1175,18 +1177,25 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
                 _originXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                 _startSec = nowSec;
                 _endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 15f;
+                _lockedAngleIdx = -1;
             }
 
             public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
                 if (cast.ActionId == AidWindswrath2)
+                {
                     _active = false;
+                    _lockedAngleIdx = -1;
+                }
             }
 
             public override void Update(in EncounterWorldView world)
             {
                 if (_active && world.NowSec > _endSec + 0.2f)
+                {
                     _active = false;
+                    _lockedAngleIdx = -1;
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
@@ -1212,20 +1221,25 @@ public sealed class D02worqorZormorEncounterScript : MultiBossEncounterScript
                 if (_endSec - world.NowSec <= 3f && _pattern != WindPattern.None)
                 {
                     var angles = _pattern == WindPattern.WEWE ? AnglesWeWe : AnglesEwEw;
-                    var selfPos = world.Player.PosXZ;
-                    var bestPos = _originXZ;
-                    var bestDistSq = float.MaxValue;
-                    for (var i = 0; i < angles.Length; i++)
+                    if (_lockedAngleIdx < 0 || _lockedAngleIdx >= angles.Length)
                     {
-                        var dir = MechanicsMath.DirectionFromFacing(angles[i]);
-                        var cand = _originXZ + dir * 3.5f;
-                        var dSq = Vector2.DistanceSquared(selfPos, cand);
-                        if (dSq < bestDistSq)
+                        var selfPos = world.Player.PosXZ;
+                        var bestIdx = 0;
+                        var bestDistSq = float.MaxValue;
+                        for (var i = 0; i < angles.Length; i++)
                         {
-                            bestDistSq = dSq;
-                            bestPos = cand;
+                            var dir = MechanicsMath.DirectionFromFacing(angles[i]);
+                            var cand = _originXZ + dir * 3.5f;
+                            var dSq = Vector2.DistanceSquared(selfPos, cand);
+                            if (dSq < bestDistSq)
+                            {
+                                bestDistSq = dSq;
+                                bestIdx = i;
+                            }
                         }
+                        _lockedAngleIdx = bestIdx;
                     }
+                    var bestPos = _originXZ + MechanicsMath.DirectionFromFacing(angles[_lockedAngleIdx]) * 3.5f;
                     sink.SubmitGoal(new GoalHintSpec
                     {
                         Kind = GoalHintKind.PointAnchor,

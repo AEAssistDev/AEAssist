@@ -151,13 +151,9 @@ public sealed class M5sEncounterScript : EcsEncounterModule
     {
         b.BaseArena(ArenaBoundsSpec.Rect(ArenaCenterXZ, ArenaHalfExtentYalms, ArenaHalfExtentYalms));
 
-        b.SimpleAoe(AidGetDownCone, HazardShape.Cone, 40f, 22.5f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 2.5f);
+        b.SimpleAoe(AidGetDownCone, HazardShape.Cone, 40f, 22.5f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 2.2f, dangerWeight: 3.0f);
         b.SimpleAoe(AidMoonburn1, HazardShape.Rect, 40f, 7.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 10.5f);
         b.SimpleAoe(AidMoonburn2, HazardShape.Rect, 40f, 7.5f, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 10.5f);
-        b.SimpleAoe(AidDoTheHustle1, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
-        b.SimpleAoe(AidDoTheHustle2, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
-        b.SimpleAoe(AidDoTheHustle3, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
-        b.SimpleAoe(AidDoTheHustle4, HazardShape.Cone, 50f, 90f * DegToRad, 0f, origin: AoeOriginSource.CastLocation, isCharge: false, defaultDurationSec: 5f);
 
         // Fact-only declarations consumed by M5sArenaRuleTransformer.
         b.Action(AidDiscoInfernal, TagDiscoInfernal);
@@ -204,6 +200,7 @@ public sealed class M5sEncounterScript : EcsEncounterModule
         ActivatePersistentComponent(new LetsDanceComponent(this, getDownBait));
         ActivatePersistentComponent(new RideTheWavesComponent(this));
         ActivatePersistentComponent(new BackUpDanceComponent(this));
+        ActivatePersistentComponent(new DoTheHustleComponent(this));
     }
 
     private static bool IsSnapTwistFirst(uint actionId) => actionId is
@@ -1192,7 +1189,7 @@ public sealed class M5sEncounterScript : EcsEncounterModule
                 return;
             }
 
-            if (!_firstRound && cast.TargetEntityId != 0UL)
+            if (cast.TargetEntityId != 0UL)
                 RemoveEntity(cast.TargetEntityId);
         }
 
@@ -1233,7 +1230,7 @@ public sealed class M5sEncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Cone(
                     bossPos, facing, 40f, halfCone,
                     start, _activationSec,
-                    HazardCertainty.AllyOwnedDynamic, id, 0x55000000u ^ (uint)i, dangerWeight: 1.5f, actionId: AidGetDownBait));
+                    HazardCertainty.AllyOwnedDynamic, id, 0x55000000u ^ (uint)i, dangerWeight: 0.75f, actionId: AidGetDownBait));
             }
         }
 
@@ -1688,6 +1685,131 @@ public sealed class M5sEncounterScript : EcsEncounterModule
                     src.PosXZ, facing, 60f, halfCone,
                     start, _activationSec,
                     HazardCertainty.AllyOwnedDynamic, closest.EntityId, 0x59000000u ^ (uint)i, dangerWeight: 2f, actionId: AidBackUpDance));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tracks Do the Hustle left/right half-room cone cleaves (42869/42870/42789/42788).
+    /// </summary>
+    private sealed class DoTheHustleComponent : EncounterComponent
+    {
+        private const int MaxCasts = 8;
+
+        private struct HustleEntry
+        {
+            public bool Active;
+            public ulong OwnerEntityId;
+            public uint ActionId;
+            public HazardSpec Spec;
+        }
+
+        private readonly HustleEntry[] _casts = new HustleEntry[MaxCasts];
+
+        public override ComponentLifetime Lifetime => ComponentLifetime.ModulePersistent;
+
+        public DoTheHustleComponent(EncounterModule module) : base(module) { }
+
+        public override void Reset()
+        {
+            Array.Clear(_casts, 0, _casts.Length);
+        }
+
+        public override void RegisterOwnedIds(IMechanicSink sink)
+        {
+            sink.RegisterOwnedActionId(AidDoTheHustle1);
+            sink.RegisterOwnedActionId(AidDoTheHustle2);
+            sink.RegisterOwnedActionId(AidDoTheHustle3);
+            sink.RegisterOwnedActionId(AidDoTheHustle4);
+        }
+
+        public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is not (AidDoTheHustle1 or AidDoTheHustle2 or AidDoTheHustle3 or AidDoTheHustle4))
+                return;
+
+            var offset = cast.ActionId is AidDoTheHustle1 or AidDoTheHustle4 ? -MathF.PI * 0.5f : MathF.PI * 0.5f;
+            var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+            var end = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5.0f;
+
+            var slot = -1;
+            for (var i = 0; i < MaxCasts; i++)
+            {
+                if (_casts[i].Active && _casts[i].OwnerEntityId == caster.EntityId && _casts[i].ActionId == cast.ActionId)
+                {
+                    slot = i;
+                    break;
+                }
+                if (!_casts[i].Active && slot < 0)
+                    slot = i;
+            }
+            if (slot < 0)
+                return;
+
+            _casts[slot] = new HustleEntry
+            {
+                Active = true,
+                OwnerEntityId = caster.EntityId,
+                ActionId = cast.ActionId,
+                Spec = HazardSpec.Cone(
+                    origin,
+                    cast.RotationRad + offset,
+                    50f,
+                    90f * DegToRad,
+                    nowSec,
+                    end,
+                    ownerEntityId: caster.EntityId,
+                    id: cast.ActionId ^ ((uint)slot << 20),
+                    dangerWeight: 2.0f,
+                    actionId: cast.ActionId)
+            };
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is not (AidDoTheHustle1 or AidDoTheHustle2 or AidDoTheHustle3 or AidDoTheHustle4))
+                return;
+
+            for (var i = 0; i < MaxCasts; i++)
+            {
+                if (_casts[i].Active && _casts[i].OwnerEntityId == caster.EntityId && _casts[i].ActionId == cast.ActionId)
+                    _casts[i].Active = false;
+            }
+        }
+
+        public override void Update(in EncounterWorldView world)
+        {
+            for (var i = 0; i < MaxCasts; i++)
+            {
+                if (_casts[i].Active && world.NowSec > _casts[i].Spec.EndSec + 0.25f)
+                    _casts[i].Active = false;
+            }
+        }
+
+        public override void Emit(in EncounterWorldView world, IMechanicSink sink)
+        {
+            var earliestEnd = float.MaxValue;
+            for (var i = 0; i < MaxCasts; i++)
+            {
+                if (_casts[i].Active && _casts[i].Spec.EndSec < earliestEnd)
+                    earliestEnd = _casts[i].Spec.EndSec;
+            }
+            if (earliestEnd == float.MaxValue)
+                return;
+
+            for (var i = 0; i < MaxCasts; i++)
+            {
+                if (!_casts[i].Active)
+                    continue;
+                if (_casts[i].Spec.EndSec <= earliestEnd + 0.5f)
+                {
+                    sink.SubmitHazard(in _casts[i].Spec);
+                }
+                else
+                {
+                    var futureSpec = _casts[i].Spec with { StartSec = MathF.Max(world.NowSec, earliestEnd) };
+                    sink.SubmitFutureHazard(in futureSpec);
+                }
             }
         }
     }

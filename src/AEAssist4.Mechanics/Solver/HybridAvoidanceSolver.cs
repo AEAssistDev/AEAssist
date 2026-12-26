@@ -1347,6 +1347,63 @@ public sealed class HybridAvoidanceSolver
             LoadActiveHazards(workspace, hazards, nowSec, in traversalState);
         }
 
+        // 兜底非单调有限读条脱困：仅当常规单调 L0/L1/L2 与 Wave 0 降级均无可行解，
+        // 且仍在快照缓冲窗外时，针对贴墙宽扇形外弧与圆形/月环交点尝试直线脱困。
+        if (stayMinSdf < 0f
+            && workspace.ActiveHazardCount <= 2
+            && float.IsFinite(earliestThreatSec)
+            && earliestThreatSec > nowSec + config.SnapshotCushionSec + 1e-4f)
+        {
+            Span<Vector2> trapped = stackalloc Vector2[32];
+            var trappedEscapeMargin = ComputeEscapeMargin(in config);
+            var trappedCount = EmitTrappedFallbackCandidates(workspace, earliestThreatSec, trappedEscapeMargin, config.SnapshotCushionSec, trapped);
+            var fbFound = false;
+            var fbPt = player.Position;
+            var fbDist = float.PositiveInfinity;
+            var fbMinSdf = float.NegativeInfinity;
+            for (var i = 0; i < trappedCount; i++)
+            {
+                var c = domain.ClampWalkable(trapped[i], nowSec);
+                var dist = Vector2.Distance(player.Position, c);
+                if (dist >= fbDist)
+                    continue;
+                var arriveSec = nowSec + (dist / speed);
+                var staySafetyFloorSec = enforceJointHorizon
+                    ? MathF.Max(config.L0MinDwellSec, (nowSec + config.L0HorizonSafeSec) - arriveSec)
+                    : config.L0MinDwellSec;
+                var evalHorizon = MathF.Max(staySafetyFloorSec, (earliestThreatSec - arriveSec) + 0.1f);
+                var minSdf = EvaluateHorizonMinSdf(workspace, c, arriveSec, evalHorizon, config, out _);
+                if (float.IsNaN(minSdf) || minSdf < 0f)
+                    continue;
+                if (!AnalyticRefiner.IsSegmentClear(
+                    workspace, in domain, player.Position, c, nowSec, arriveSec, config,
+                    allowDelayedSnapshotEscape: true, allowNonMonotonicFiniteExit: true))
+                {
+                    continue;
+                }
+                fbFound = true;
+                fbPt = c;
+                fbDist = dist;
+                fbMinSdf = minSdf;
+            }
+            if (fbFound)
+            {
+                var fbArrRel = fbDist / speed;
+                workspace.SetSingleWaypoint(fbPt, fbArrRel, fbArrRel, TrajectoryMoveMode.Run);
+                var fbStoch = ComputeStochasticSummary(fbPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
+                return BuildResult(
+                    workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
+                    planNeedsMove: true, target: fbPt, nextWp: fbPt, wpCount: 1,
+                    hasWait: false, waitPt: fbPt, waitDur: 0f,
+                    deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
+                    goalSatisfiedAtSelf: goalSatisfiedAtSelf,
+                    tier: SolveTier.L0Analytic,
+                    minSdf: fbMinSdf, evaluated: evaluated,
+                    expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in fbStoch,
+                    in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: 0f, combatValueCost: 0f);
+            }
+        }
+
         // 无可行解：返回 Unavoidable 并指向距离当前位置最近的最大 SDF 逃生方向。
         workspace.WaypointCount = 0;
         var fallbackTarget = ComputeEmergencyEscapePoint(workspace, in domain, player.Position, nowSec, earliestThreatSec, config);
@@ -2660,6 +2717,47 @@ public sealed class HybridAvoidanceSolver
                 }
             }
         }
+        // 仅当常规投影均未能找到安全点（bestSdf < 0）时，补充贴墙宽扇形外弧与圆/月环交点兜底（仍受同口径迟滞约束）。
+        if (bestSdf < 0f)
+        {
+            Span<Vector2> trapped = stackalloc Vector2[32];
+            var trappedCount = EmitTrappedFallbackCandidates(ws, evalSec, escapeMargin, cfg.SnapshotCushionSec, trapped);
+            for (var k = 0; k < trappedCount; k++)
+            {
+                var c = domain.ClampWalkable(trapped[k], evalSec);
+                if (!domain.ContainsWalkable(c, evalSec))
+                {
+                    if (!TryFindNearbyWalkable(in domain, c, evalSec, out c))
+                        continue;
+                }
+                var sdf = AnalyticRefiner.EvaluateMinSdf(ws, c, evalSec, cfg);
+                if (float.IsNaN(sdf))
+                    continue;
+
+                var isSafeUpgrade = sdf >= 0f && bestSdf < 0f;
+                if (!isSafeUpgrade && hasCommitted)
+                {
+                    if (inMinCommitWindow)
+                        continue;
+                    var jumpDist = Vector2.Distance(c, committedClamped);
+                    var requiredMargin = jumpDist > EmergencyLargeJumpDistanceYalms
+                        ? EmergencyLargeJumpMarginYalms
+                        : EmergencyHysteresisMarginYalms;
+                    if (sdf < committedSdf + requiredMargin)
+                        continue;
+                }
+
+                var dSq = Vector2.DistanceSquared(selfPos, c);
+                var isTieBreakCloser = MathF.Abs(sdf - bestSdf) <= 0.05f && dSq < bestDistSq - 0.01f;
+                if (isSafeUpgrade || isTieBreakCloser || (sdf > switchThresholdSdf && sdf > bestSdf))
+                {
+                    bestSdf = sdf;
+                    switchThresholdSdf = sdf;
+                    best = c;
+                    bestDistSq = dSq;
+                }
+            }
+        }
         _ = minMoveDist;
         if (!domain.ContainsWalkable(best, evalSec))
         {
@@ -2675,6 +2773,67 @@ public sealed class HybridAvoidanceSolver
             }
         }
         return best;
+    }
+
+    private static int EmitTrappedFallbackCandidates(
+        SolverWorkspace ws,
+        float evalSec,
+        float escapeMargin,
+        float snapshotCushionSec,
+        Span<Vector2> dest)
+    {
+        if (dest.IsEmpty)
+            return 0;
+
+        var count = 0;
+        for (var i = 0; i < ws.ActiveHazardCount && count < dest.Length; i++)
+        {
+            ref readonly var raw = ref ws.Hazards[i];
+            if (raw.EndSec <= evalSec || raw.StartSec - snapshotCushionSec > evalSec)
+                continue;
+            var hz = raw.AtTime(evalSec);
+            if (hz.Kind == HazardKind.Cone
+                && hz.Param2 >= MathF.PI * 0.45f
+                && hz.Param2 < MathF.PI - 0.05f
+                && hz.Param1 > 0.5f
+                && hz.Param1 <= 45f)
+            {
+                var outerSafeR = hz.Param1 + escapeMargin + 0.25f;
+                dest[count++] = hz.Origin + (HazardPrimitive.DirectionFromFacing(hz.FacingRadians) * outerSafeR);
+                if (count < dest.Length)
+                    dest[count++] = hz.Origin + (HazardPrimitive.DirectionFromFacing(hz.FacingRadians + (hz.Param2 * 0.65f)) * outerSafeR);
+                if (count < dest.Length)
+                    dest[count++] = hz.Origin + (HazardPrimitive.DirectionFromFacing(hz.FacingRadians - (hz.Param2 * 0.65f)) * outerSafeR);
+            }
+        }
+
+        if (ws.ActiveHazardCount >= 2 && count < dest.Length)
+        {
+            var pairLimit = Math.Min(ws.ActiveHazardCount, 6);
+            for (var i = 0; i < pairLimit && count < dest.Length; i++)
+            {
+                ref readonly var rawI = ref ws.Hazards[i];
+                if (rawI.EndSec <= evalSec || rawI.StartSec - snapshotCushionSec > evalSec)
+                    continue;
+                var hi = rawI.AtTime(evalSec);
+                if (hi.Kind != HazardKind.Circle || hi.Param1 <= 0.1f)
+                    continue;
+
+                for (var j = 0; j < pairLimit && count < dest.Length; j++)
+                {
+                    if (j == i)
+                        continue;
+                    ref readonly var rawJ = ref ws.Hazards[j];
+                    if (rawJ.EndSec <= evalSec || rawJ.StartSec - snapshotCushionSec > evalSec)
+                        continue;
+                    var hj = rawJ.AtTime(evalSec);
+                    if (hj.Kind != HazardKind.Donut || hj.Param2 <= escapeMargin + 0.2f)
+                        continue;
+                    count += EmitCircleCircleIntersections(hi.Origin, hi.Param1 + escapeMargin, hj.Origin, hj.Param2 - escapeMargin, dest[count..]);
+                }
+            }
+        }
+        return count;
     }
 
     private static bool TryFindNearbyWalkable(in WalkableDomain domain, Vector2 origin, float nowSec, out Vector2 walkable)

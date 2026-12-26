@@ -62,6 +62,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
     internal const uint AidNeoBombarianSpecial = 42364u;
     internal const uint AidGlowerPower1 = 43340u;
     internal const uint AidGlowerPower2 = 43358u;
+    internal const uint AidGlowerPowerCast = 42373u;
     internal const uint AidElectrogeneticForce = 42374u;
     internal const uint AidRevengeOfTheVines1 = 42375u;
     internal const uint AidRevengeOfTheVines2 = 42553u;
@@ -511,6 +512,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
             sink.RegisterOwnedActionId(AidBrutishSwingDonutSegment2);
             sink.RegisterOwnedActionId(AidGlowerPower1);
             sink.RegisterOwnedActionId(AidGlowerPower2);
+            sink.RegisterOwnedActionId(AidGlowerPowerCast);
             sink.RegisterOwnedActionId(AidElectrogeneticForce);
             sink.RegisterOwnedActionId(AidLashingLariat1);
             sink.RegisterOwnedActionId(AidLashingLariat2);
@@ -637,6 +639,10 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                     _glowerHazard = HazardSpec.Rect(origin, cast.RotationRad, 65f, 7f, nowSec, end, ownerEntityId: caster.EntityId, id: cast.ActionId, actionId: cast.ActionId);
                     _hasGlower = true;
                     break;
+                case AidGlowerPowerCast:
+                    _hasSpreadWave = true;
+                    _spreadEndSec = end + 1.45f;
+                    break;
                 case AidLashingLariat1:
                 case AidLashingLariat2:
                     _lariatHazard = HazardSpec.Rect(origin, cast.RotationRad, 70f, 16f, nowSec, end, ownerEntityId: caster.EntityId, id: cast.ActionId, actionId: cast.ActionId);
@@ -741,7 +747,7 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                             _spreadEndSec,
                             HazardCertainty.AllyOwnedDynamic,
                             p.EntityId,
-                            AidElectrogeneticForce,
+                            AidElectrogeneticForce ^ ((uint)i << 20),
                             targetPartyMask: mask, actionId: AidElectrogeneticForce));
                     }
                 }
@@ -1090,6 +1096,13 @@ public sealed class M7sEncounterScript : EcsEncounterModule
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
+            var earliestExplosionEnd = float.MaxValue;
+            for (var i = 0; i < _circleCount; i++)
+            {
+                if (_circles[i].ActionId == AidExplosion && _circles[i].EndSec < earliestExplosionEnd)
+                    earliestExplosionEnd = _circles[i].EndSec;
+            }
+
             for (var i = _circleCount - 1; i >= 0; i--)
             {
                 if (world.NowSec > _circles[i].EndSec + 0.5f)
@@ -1097,7 +1110,26 @@ public sealed class M7sEncounterScript : EcsEncounterModule
                     _circles[i] = _circles[--_circleCount];
                     continue;
                 }
-                sink.SubmitHazard(in _circles[i]);
+                if (_circles[i].ActionId == AidExplosion)
+                {
+                    var isCurrent = _circles[i].EndSec <= earliestExplosionEnd + 0.5f;
+                    var exp = _circles[i] with
+                    {
+                        Id = _circles[i].ActionId ^ ((uint)i << 20),
+                        StartSec = isCurrent
+                            ? MathF.Max(world.NowSec, _circles[i].EndSec - 3.0f)
+                            : MathF.Max(world.NowSec, earliestExplosionEnd),
+                        DangerWeight = 3.5f
+                    };
+                    if (isCurrent)
+                        sink.SubmitHazard(in exp);
+                    else
+                        sink.SubmitFutureHazard(in exp);
+                }
+                else
+                {
+                    sink.SubmitHazard(in _circles[i]);
+                }
             }
 
             for (var i = _seedCount - 1; i >= 0; i--)
@@ -1115,7 +1147,11 @@ public sealed class M7sEncounterScript : EcsEncounterModule
 
                 if (!s.IsStack)
                 {
-                    sink.SubmitHazard(HazardSpec.Circle(s.PosXZ, 6f, s.StartSec, s.EndSec, HazardCertainty.AllyOwnedDynamic, s.TargetId, s.ActionId, targetPartyMask: mask, actionId: s.ActionId));
+                    var isSelf = s.TargetId == world.Player.EntityId;
+                    sink.SubmitHazard(HazardSpec.Circle(
+                        s.PosXZ, 6f, s.StartSec, s.EndSec,
+                        isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
+                        s.TargetId, s.ActionId ^ ((uint)i << 20), targetPartyMask: mask, actionId: s.ActionId));
                 }
                 else
                 {

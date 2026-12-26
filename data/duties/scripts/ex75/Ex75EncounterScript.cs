@@ -224,14 +224,14 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
 
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
-            if (_moveActive)
+            if (_moveActive && world.NowSec < _moveEndSec - 1.0f)
             {
                 sink.SubmitKinematicsOverride(new KinematicsSpec
                 {
                     Kind = KinematicsKind.Freezing,
                     OriginXZ = world.Player.PosXZ,
                     StartSec = _moveStartSec,
-                    EndSec = _moveEndSec,
+                    EndSec = _moveEndSec - 1.0f,
                     TargetPartyMask = PartyBitMask.All8
                 });
             }
@@ -251,6 +251,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                     certainty: isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                     ownerEntityId: s.TargetId,
                     id: AidDeepFreeze + (uint)i,
+                    dangerWeight: 3.0f,
                     actionId: AidDeepFreeze));
             }
         }
@@ -1055,7 +1056,7 @@ public sealed class Ex75EncounterScript : EcsEncounterModule
                         sink.SubmitHazard(HazardSpec.Circle(a.OriginXZ, 40f, a.StartSec, a.EndSec, id: a.ActionId + (uint)i, dangerWeight: 2.0f, actionId: a.ActionId));
                         break;
                     case AidNaughtGrowsDonut:
-                        sink.SubmitHazard(HazardSpec.Donut(a.OriginXZ, 40f, 60f, a.StartSec, a.EndSec, id: a.ActionId + (uint)i, dangerWeight: 2.0f, actionId: a.ActionId));
+                        sink.SubmitHazard(HazardSpec.Donut(a.OriginXZ, 40f, 80f, a.StartSec, a.EndSec, id: a.ActionId + (uint)i, dangerWeight: 2.0f, actionId: a.ActionId));
                         break;
                     case AidNaughtGrowsBossCircle:
                         sink.SubmitHazard(HazardSpec.Circle(a.OriginXZ, 12f, a.StartSec, a.EndSec, id: a.ActionId + (uint)i, dangerWeight: 2.0f, actionId: a.ActionId));

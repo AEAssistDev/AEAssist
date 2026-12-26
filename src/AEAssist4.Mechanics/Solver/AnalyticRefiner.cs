@@ -333,7 +333,8 @@ internal static class AnalyticRefiner
         float endTimeSec,
         in SolverConfig cfg,
         bool requireEndWalkable = true,
-        bool allowDelayedSnapshotEscape = false)
+        bool allowDelayedSnapshotEscape = false,
+        bool allowNonMonotonicFiniteExit = false)
     {
         const float ClearThreshold = -0.01f;
         var dist = Vector2.Distance(a, b);
@@ -357,6 +358,7 @@ internal static class AnalyticRefiner
         // 2. 途中才跨入快照缓冲窗（allowDelayedSnapshotEscape）：须持续单调远离且在真实快照 StartSec 前彻底脱出。
         var startOccupiedMask = 0UL;
         var delayedOccupiedMask = 0UL;
+        var finiteExitAllowedMask = 0UL;
         Span<float> startOccSdf = stackalloc float[64];
         Span<float> prevOccSdf = stackalloc float[64];
         for (var i = 0; i < hazardCount; i++)
@@ -382,6 +384,13 @@ internal static class AnalyticRefiner
                 startOccupiedMask |= bit;
                 if (activatesMidWalk)
                     delayedOccupiedMask |= bit;
+                if (allowNonMonotonicFiniteExit
+                    && (h.EndSec - h.StartSec) <= 15.0f
+                    && endTimeSec < h.EndSec - 1e-4f
+                    && (h.SignedDistanceAt(b, endTimeSec) - cfg.SafetyMarginYalms) >= ClearThreshold)
+                {
+                    finiteExitAllowedMask |= bit;
+                }
                 startOccSdf[i] = sdf0;
                 prevOccSdf[i] = sdf0;
             }
@@ -463,7 +472,7 @@ internal static class AnalyticRefiner
                         ? MathF.Max(evalSec, h.StartSec - cfg.SnapshotCushionSec)
                         : evalSec;
                     var sdfDelayed = h.SignedDistanceAt(p, delayCheckSec) - cfg.SafetyMarginYalms;
-                    if (s > 0 && sdfDelayed < prevOccSdf[i] - 0.02f)
+                    if (s > 0 && (finiteExitAllowedMask & bit) == 0UL && sdfDelayed < prevOccSdf[i] - 0.02f)
                         return false;
                     prevOccSdf[i] = sdfDelayed;
                     if (sdfDelayed >= ClearThreshold)
@@ -490,7 +499,7 @@ internal static class AnalyticRefiner
                 else
                 {
                     // 逃离已踩中的危险时须保持 SDF 单调不恶化；一旦脱出则立即清除位标志，禁止再次折返踩入。
-                    if (s > 0 && sdf < prevOccSdf[i] - 0.02f)
+                    if (s > 0 && (finiteExitAllowedMask & bit) == 0UL && sdf < prevOccSdf[i] - 0.02f)
                         return false;
                     prevOccSdf[i] = sdf;
                     if (sdf >= ClearThreshold)

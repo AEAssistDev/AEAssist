@@ -743,6 +743,8 @@ public sealed class TeaEncounterScript : EcsEncounterModule
         private bool _propellerActive;
         private Vector2 _propellerOriginXZ;
         private float _propellerEndSec;
+        private bool _hasIceBlockFallback;
+        private Vector2 _iceBlockFallbackXZ;
         private bool _rocketPunchActive;
         private float _rocketPunchEndSec;
         private bool _superJumpActive;
@@ -772,6 +774,7 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             _spinCrusherActive = false;
             _flareActive = false;
             _propellerActive = false;
+            _hasIceBlockFallback = false;
             _rocketPunchActive = false;
             _superJumpActive = false;
             _apocRayActive = false;
@@ -869,6 +872,17 @@ public sealed class TeaEncounterScript : EcsEncounterModule
             }
         }
 
+        public override void OnStatusLose(in EncounterActor actor, in ActorStatusEvent status, float nowSec)
+        {
+            if (status.StatusId == SidCompressedWater
+                && !_hasIceBlockFallback
+                && Vector2.DistanceSquared(actor.PosXZ, ArenaCenterXZ) <= 400f)
+            {
+                _hasIceBlockFallback = true;
+                _iceBlockFallbackXZ = actor.PosXZ;
+            }
+        }
+
         public override void OnEventIcon(in EncounterActor actor, uint iconId, ulong targetEntityId, float nowSec)
         {
             if (iconId == IconEnumeration)
@@ -896,6 +910,17 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                     break;
                 case AidPropellerWind:
                     _propellerActive = false;
+                    break;
+                case AidCrashingWave:
+                    if (!_hasIceBlockFallback)
+                    {
+                        var wavePos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                        if (Vector2.DistanceSquared(wavePos, ArenaCenterXZ) <= 400f)
+                        {
+                            _hasIceBlockFallback = true;
+                            _iceBlockFallbackXZ = wavePos;
+                        }
+                    }
                     break;
                 case AidEarthMissileIce:
                     AddCircle(cast.HasLocation ? cast.LocationXZ : caster.PosXZ, 6f, nowSec + 1.2f, AidEarthMissileIce);
@@ -990,13 +1015,17 @@ public sealed class TeaEncounterScript : EcsEncounterModule
                         blockers[blockerCount++] = new LineOfSightBlocker(world.Actors[i].PosXZ, 2.88f);
                     }
                 }
+                if (blockerCount == 0 && _hasIceBlockFallback)
+                {
+                    blockers[blockerCount++] = new LineOfSightBlocker(_iceBlockFallbackXZ, 2.88f);
+                }
                 sink.SubmitLineOfSightShelter(new LineOfSightShelterSpec
                 {
                     Id = AidPropellerWind,
                     Mode = LineOfSightMode.Radial,
                     OriginXZ = _propellerOriginXZ,
                     MaxRangeYalms = 50f,
-                    StartSec = now,
+                    StartSec = MathF.Max(now, _propellerEndSec - 4.5f),
                     EndSec = _propellerEndSec,
                     SafeInsideHitbox = false,
                     BlockersImpassable = true,

@@ -260,6 +260,7 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
     private const uint SidEntangledFlames = 2759u;
     private const uint SidBoiling = 2898u;
     private const uint SidFreezing = 2899u;
+    private const uint SidIceResistanceDown = 3480u;
     private const uint SidPyretic = 960u;
     private const uint SidGenericMechanic = 2056u;
 
@@ -899,11 +900,31 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
             var now = world.NowSec;
+            var earliestBrightFlareEnd = float.MaxValue;
+            for (var i = 0; i < _shapes.Length; i++)
+            {
+                if (_shapes[i].Active && _shapes[i].Id == AidBrightFlare && _shapes[i].EndSec < earliestBrightFlareEnd)
+                    earliestBrightFlareEnd = _shapes[i].EndSec;
+            }
+
             for (var i = 0; i < _shapes.Length; i++)
             {
                 ref readonly var s = ref _shapes[i];
                 if (!s.Active)
                     continue;
+                if (s.Id == AidBrightFlare)
+                {
+                    var isCurrent = s.EndSec <= earliestBrightFlareEnd + 0.8f;
+                    var bfStart = isCurrent
+                        ? MathF.Max(now, s.EndSec - 2.6f)
+                        : MathF.Max(now, earliestBrightFlareEnd);
+                    var bf = HazardSpec.Circle(s.Origin, s.P1, bfStart, s.EndSec, ownerEntityId: s.OwnerId, id: AidBrightFlare ^ ((uint)i << 20), dangerWeight: 3.5f, actionId: AidBrightFlare);
+                    if (isCurrent)
+                        sink.SubmitHazard(in bf);
+                    else
+                        sink.SubmitFutureHazard(in bf);
+                    continue;
+                }
                 var h = s.Shape switch
                 {
                     HazardShape.Donut => HazardSpec.Donut(s.Origin, s.P2, s.P1, s.StartSec, s.EndSec, ownerEntityId: s.OwnerId, id: s.Id, actionId: s.Id),
@@ -2915,9 +2936,11 @@ public sealed class Dsw2EncounterScript : EcsEncounterModule
                 sink.SubmitHazard(HazardSpec.Donut(_swirlingOrigin, 20f, 35f, now, _swirlingEnd, id: AidSwirlingBlizzard, actionId: AidSwirlingBlizzard));
             if (_wingsActive)
                 sink.SubmitHazard(HazardSpec.Rect(_wingsOrigin, _wingsFacing, 50f, 11f, now, _wingsEnd, id: AidHallowedWingsAoeLeft, actionId: AidHallowedWingsAoeLeft));
-            if (_cauterizeNActive)
+            var avoidFire = world.HasStatus(world.Player.EntityId, SidBoiling) || world.HasStatus(world.Player.EntityId, SidPyretic);
+            var avoidIce = world.HasStatus(world.Player.EntityId, SidFreezing) || world.HasStatus(world.Player.EntityId, SidIceResistanceDown);
+            if (_cauterizeNActive && !avoidIce)
                 sink.SubmitHazard(HazardSpec.Rect(_cauterizeNOrigin, _cauterizeNFacing, 80f, 11f, now, _cauterizeNEnd, id: AidCauterizeN, actionId: AidCauterizeN));
-            if (_cauterizeHActive)
+            if (_cauterizeHActive && !avoidFire)
                 sink.SubmitHazard(HazardSpec.Rect(_cauterizeHOrigin, _cauterizeHFacing, 80f, 11f, now, _cauterizeHEnd, id: AidCauterizeH, actionId: AidCauterizeH));
 
             if (_akhAfahActive)

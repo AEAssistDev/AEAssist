@@ -480,6 +480,8 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
         private int _spikeCount;
         private readonly BoulderEntry[] _boulders = new BoulderEntry[MaxBoulders];
         private int _boulderCount;
+        private Vector2 _lastRealBoulderOrigin;
+        private float _lastRealBoulderStartSec = -1000f;
         private Vector2 _lastBossPosXZ = ArenaCenterXZ;
         private float _lastNowSec;
         private uint _nextSeq = 1u;
@@ -490,6 +492,8 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
         {
             _spikeCount = 0;
             _boulderCount = 0;
+            _lastRealBoulderOrigin = Vector2.Zero;
+            _lastRealBoulderStartSec = -1000f;
             _lastBossPosXZ = ArenaCenterXZ;
             _nextSeq = 1u;
         }
@@ -577,26 +581,68 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
             else if (cast.ActionId == 39261u)
             {
                 var origin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var castEnd = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.5f;
+                var updated = false;
                 for (var i = 0; i < _boulderCount; i++)
                 {
-                    if (_boulders[i].EntityId == caster.EntityId || Vector2.DistanceSquared(_boulders[i].OriginXZ, origin) < 4f)
+                    if (_boulders[i].EntityId == caster.EntityId || Vector2.DistanceSquared(_boulders[i].OriginXZ, origin) < 6.25f)
                     {
+                        _boulders[i].EntityId = caster.EntityId;
                         _boulders[i].OriginXZ = origin;
-                        _boulders[i].EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.5f;
-                        return;
+                        _boulders[i].EndSec = castEnd;
+                        updated = true;
+                        break;
                     }
                 }
-                if (_boulderCount < MaxBoulders)
+                if (!updated && _boulderCount < MaxBoulders)
                 {
                     _boulders[_boulderCount++] = new BoulderEntry
                     {
                         EntityId = caster.EntityId,
                         OriginXZ = origin,
                         StartSec = nowSec,
-                        EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 1.5f,
+                        EndSec = castEnd,
                         Id = 70350u + (_nextSeq++ & 0x7Fu)
                     };
                 }
+
+                var dt = nowSec - _lastRealBoulderStartSec;
+                if (dt >= 0.8f && dt <= 1.8f)
+                {
+                    var step = origin - _lastRealBoulderOrigin;
+                    var stepLen = step.Length();
+                    if (stepLen >= 4.0f && stepLen <= 6.0f)
+                    {
+                        for (var k = 1; k <= 2; k++)
+                        {
+                            var predPos = origin + step * k;
+                            if (predPos.X < 80f || predPos.X > 120f || predPos.Y < 85f || predPos.Y > 115f)
+                                break;
+                            var exists = false;
+                            for (var i = 0; i < _boulderCount; i++)
+                            {
+                                if (Vector2.DistanceSquared(_boulders[i].OriginXZ, predPos) < 6.25f)
+                                {
+                                    exists = true;
+                                    break;
+                                }
+                            }
+                            if (!exists && _boulderCount < MaxBoulders)
+                            {
+                                _boulders[_boulderCount++] = new BoulderEntry
+                                {
+                                    EntityId = 0UL,
+                                    OriginXZ = predPos,
+                                    StartSec = nowSec,
+                                    EndSec = castEnd + 1.2f * k,
+                                    Id = 70350u + (_nextSeq++ & 0x7Fu)
+                                };
+                            }
+                        }
+                    }
+                }
+                _lastRealBoulderOrigin = origin;
+                _lastRealBoulderStartSec = nowSec;
             }
         }
 
@@ -746,9 +792,8 @@ public sealed class Ex70aEncounterScript : EcsEncounterModule
                 for (var i = 0; i < boulderEmit; i++)
                 {
                     ref readonly var b = ref _boulders[i];
-                    // Start warning 4.2s before detonation so the player clears the entire rolling 13y boulder line cleanly.
                     var startSec = MathF.Max(world.NowSec, b.EndSec - 4.2f);
-                    var isCurrentBoulder = b.EndSec <= earliestBoulder + 3.6f;
+                    var isCurrentBoulder = b.EndSec <= earliestBoulder + 2.6f;
                     var spec = HazardSpec.Circle(b.OriginXZ, 13f, startSec, b.EndSec, id: b.Id, dangerWeight: isCurrentBoulder ? 4.0f : 2.0f, actionId: 39261u);
                     if (isCurrentBoulder)
                         sink.SubmitHazard(in spec);

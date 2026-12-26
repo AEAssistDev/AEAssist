@@ -634,6 +634,8 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
             {
                 if (cast.ActionId != AidMortalSlayer1 && cast.ActionId != AidMortalSlayer2)
                     return;
+                if (nowSec >= _activationSec - 0.5f)
+                    _activationSec = nowSec + 3.0f;
                 var isPurple = cast.ActionId == AidMortalSlayer2;
                 for (var i = 0; i < _orbCount; i++)
                 {
@@ -698,7 +700,8 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                         closest.PosXZ, 6f, world.NowSec, endSec,
                         isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
                         ownerEntityId: closest.EntityId,
-                        id: orb.IsPurple ? AidMortalSlayer2 : AidMortalSlayer1,
+                        id: (orb.IsPurple ? AidMortalSlayer2 : AidMortalSlayer1) ^ ((uint)i << 20),
+                        dangerWeight: 3.5f,
                         actionId: orb.IsPurple ? AidMortalSlayer2 : AidMortalSlayer1));
                 }
 
@@ -2075,7 +2078,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 if (cast.ActionId == AidDoubleSobatRepeat)
                 {
                     _esotericFutureStartSec = castEnd;
-                    _esotericFutureEndSec = castEnd + 2.5f;
+                    _esotericFutureEndSec = castEnd + 2.8f;
                 }
             }
 
@@ -2089,7 +2092,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                 if (cast.ActionId == AidDoubleSobatRepeat)
                 {
                     _esotericPending = true;
-                    _esotericEndSec = nowSec + 2.5f;
+                    _esotericEndSec = nowSec + 3.2f;
                     _esotericFutureStartSec = 0f;
                     _esotericFutureEndSec = 0f;
                 }
@@ -2168,7 +2171,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                         var spec = HazardSpec.Circle(
                             m.PosXZ, 10f, start, end,
                             isSelf ? HazardCertainty.SelfOwnedDynamic : HazardCertainty.AllyOwnedDynamic,
-                            ownerEntityId: m.EntityId, id: AidEsotericFinisher, actionId: AidEsotericFinisher);
+                            ownerEntityId: m.EntityId, id: AidEsotericFinisher ^ ((uint)i << 20), dangerWeight: 4.0f, actionId: AidEsotericFinisher);
                         if (isFuture)
                             sink.SubmitFutureHazard(in spec);
                         else
@@ -3760,7 +3763,7 @@ public sealed class M12sEncounterScript : MultiBossEncounterScript
                         src.PosXZ, MathF.Atan2(d.X, d.Y), 60f, 15f * MathF.PI / 180f,
                         world.NowSec, MathF.Max(_portentExpiry[i], world.NowSec + 0.3f),
                         HazardCertainty.AllyOwnedDynamic, ownerEntityId: tgt.EntityId,
-                        id: AidLindwurmsThunderII, actionId: AidLindwurmsThunderII));
+                        id: AidLindwurmsThunderII ^ ((uint)i << 20), actionId: AidLindwurmsThunderII));
                 }
             }
         }

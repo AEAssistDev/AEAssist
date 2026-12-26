@@ -817,6 +817,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct CastAoe
         {
+            public ulong CasterId;
             public uint ActionId;
             public Vector2 Origin;
             public float Facing;
@@ -1027,11 +1028,11 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 5f;
             if (cast.ActionId is AidBlizzardIIIBlowout or AidBlizzardIIIBlowout1 or AidBlizzardIIIBlowout2)
             {
-                AddAoe(cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, endSec, false);
+                AddAoe(caster.EntityId, cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, endSec, false);
             }
             else if (cast.ActionId is AidThrummingThunderIII or AidThrummingThunderIII2 or AidThrummingThunderIII1)
             {
-                AddAoe(cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, endSec, true);
+                AddAoe(caster.EntityId, cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, cast.RotationRad, nowSec, endSec, true);
             }
             else if (cast.ActionId == AidTowerExplosion && _towerCount < 4)
             {
@@ -1057,6 +1058,21 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             if (cast.ActionId == AidTowerExplosion)
             {
                 _towerCount = 0;
+            }
+            else if (cast.ActionId is AidBlizzardIIIBlowout or AidBlizzardIIIBlowout1 or AidBlizzardIIIBlowout2
+                or AidThrummingThunderIII or AidThrummingThunderIII2 or AidThrummingThunderIII1)
+            {
+                var castPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                for (var i = _aoeCount - 1; i >= 0; i--)
+                {
+                    if (_aoes[i].ActionId == cast.ActionId && (_aoes[i].CasterId == caster.EntityId || Vector2.DistanceSquared(_aoes[i].Origin, castPos) <= 2.25f))
+                    {
+                        _aoeCount--;
+                        _aoes[i] = _aoes[_aoeCount];
+                        _aoes[_aoeCount] = default;
+                        break;
+                    }
+                }
             }
         }
 
@@ -1255,12 +1271,13 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             }
         }
 
-        private void AddAoe(uint aid, Vector2 origin, float facing, float start, float end, bool isRect)
+        private void AddAoe(ulong casterId, uint aid, Vector2 origin, float facing, float start, float end, bool isRect)
         {
             if (_aoeCount >= _aoes.Length)
                 return;
             _aoes[_aoeCount++] = new CastAoe
             {
+                CasterId = casterId,
                 ActionId = aid,
                 Origin = origin,
                 Facing = facing,
@@ -4153,6 +4170,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
     {
         private struct ElementAoe
         {
+            public ulong CasterId;
             public uint ActionId;
             public Vector2 PosXZ;
             public float StartSec;
@@ -4215,11 +4233,11 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             {
                 case AidStrayFlamesP4Puddle:
                 case AidStraySprayP4Puddle:
-                    AddAoe(cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, nowSec, endSec, false);
+                    AddAoe(caster.EntityId, cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, nowSec, endSec, false);
                     break;
                 case AidStrayFlamesP4Donut:
                 case AidStraySprayP4Donut:
-                    AddAoe(cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, nowSec, endSec, true);
+                    AddAoe(caster.EntityId, cast.ActionId, cast.HasLocation ? cast.LocationXZ : caster.PosXZ, nowSec, endSec, true);
                     break;
             }
         }
@@ -4235,7 +4253,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                     for (var i = _aoeCount - 1; i >= 0; i--)
                     {
-                        if (_aoes[i].ActionId == cast.ActionId && Vector2.DistanceSquared(_aoes[i].PosXZ, pos) <= 2.25f)
+                        if (_aoes[i].ActionId == cast.ActionId && (_aoes[i].CasterId == caster.EntityId || Vector2.DistanceSquared(_aoes[i].PosXZ, pos) <= 2.25f))
                         {
                             _aoeCount--;
                             _aoes[i] = _aoes[_aoeCount];
@@ -4249,7 +4267,23 @@ public sealed class DmadEncounterScript : EcsEncounterModule
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId == AidGrandCross)
+            {
                 _gcTruthKnown = false;
+                return;
+            }
+            if (cast.ActionId is AidStrayFlamesP4Puddle or AidStrayFlamesP4Donut or AidStraySprayP4Puddle or AidStraySprayP4Donut)
+            {
+                var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                for (var i = _aoeCount - 1; i >= 0; i--)
+                {
+                    if (_aoes[i].ActionId == cast.ActionId && (_aoes[i].CasterId == caster.EntityId || Vector2.DistanceSquared(_aoes[i].PosXZ, pos) <= 2.25f))
+                    {
+                        _aoeCount--;
+                        _aoes[i] = _aoes[_aoeCount];
+                        break;
+                    }
+                }
+            }
         }
 
         public override void Update(in EncounterWorldView world)
@@ -4296,11 +4330,11 @@ public sealed class DmadEncounterScript : EcsEncounterModule
             }
         }
 
-        private void AddAoe(uint aid, Vector2 pos, float start, float end, bool isDonut)
+        private void AddAoe(ulong casterId, uint aid, Vector2 pos, float start, float end, bool isDonut)
         {
             if (_aoeCount >= _aoes.Length)
                 return;
-            _aoes[_aoeCount++] = new ElementAoe { ActionId = aid, PosXZ = pos, StartSec = start, EndSec = end, IsDonut = isDonut };
+            _aoes[_aoeCount++] = new ElementAoe { CasterId = casterId, ActionId = aid, PosXZ = pos, StartSec = start, EndSec = end, IsDonut = isDonut };
         }
     }
 
@@ -4331,6 +4365,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
 
         private struct GroundCircle
         {
+            public ulong CasterId;
             public Vector2 PosXZ;
             public float StartSec;
             public float EndSec;
@@ -4615,6 +4650,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     {
                         _forsakenCircles[_forsakenCount++] = new GroundCircle
                         {
+                            CasterId = caster.EntityId,
                             PosXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
                             StartSec = nowSec,
                             EndSec = endSec,
@@ -4622,6 +4658,23 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                         };
                     }
                     break;
+            }
+        }
+
+        public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+        {
+            if (cast.ActionId is AidForsakenGround or AidForsakenAOEBait)
+            {
+                var fgPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                for (var i = _forsakenCount - 1; i >= 0; i--)
+                {
+                    if (_forsakenCircles[i].ActionId == cast.ActionId && (_forsakenCircles[i].CasterId == caster.EntityId || Vector2.DistanceSquared(_forsakenCircles[i].PosXZ, fgPos) <= 2.25f))
+                    {
+                        _forsakenCount--;
+                        _forsakenCircles[i] = _forsakenCircles[_forsakenCount];
+                        break;
+                    }
+                }
             }
         }
 
@@ -4728,7 +4781,7 @@ public sealed class DmadEncounterScript : EcsEncounterModule
                     var fgPos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                     for (var i = _forsakenCount - 1; i >= 0; i--)
                     {
-                        if (_forsakenCircles[i].ActionId == cast.ActionId && Vector2.DistanceSquared(_forsakenCircles[i].PosXZ, fgPos) <= 2.25f)
+                        if (_forsakenCircles[i].ActionId == cast.ActionId && (_forsakenCircles[i].CasterId == caster.EntityId || Vector2.DistanceSquared(_forsakenCircles[i].PosXZ, fgPos) <= 2.25f))
                         {
                             _forsakenCount--;
                             _forsakenCircles[i] = _forsakenCircles[_forsakenCount];

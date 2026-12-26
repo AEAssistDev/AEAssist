@@ -1156,8 +1156,10 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
 
     private struct CleaveRect
     {
+        public Vector2 BaseOriginXZ;
         public Vector2 OriginXZ;
         public float FacingRad;
+        public float LateralOffsetRad;
         public float StartSec;
         public float EndSec;
         public uint Id;
@@ -1254,10 +1256,15 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
             case M3sAid.FusesOfFuryLariatComboFirstLAoe:
                 if (_aoeCount < _aoes.Length)
                 {
+                    var isRight = cast.ActionId is M3sAid.TagTeamLariatComboFirstRAoe or M3sAid.FusesOfFuryLariatComboFirstRAoe;
+                    var lateralOff = isRight ? -MathF.PI * 0.5f : MathF.PI * 0.5f;
+                    var baseOrigin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
                     _aoes[_aoeCount++] = new CleaveRect
                     {
-                        OriginXZ = cast.HasLocation ? cast.LocationXZ : caster.PosXZ,
+                        BaseOriginXZ = baseOrigin,
+                        OriginXZ = baseOrigin + MechanicsMath.DirectionFromFacing(cast.RotationRad + lateralOff) * 12f,
                         FacingRad = cast.RotationRad,
+                        LateralOffsetRad = lateralOff,
                         StartSec = nowSec,
                         EndSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6.1f,
                         Id = cast.ActionId,
@@ -1265,6 +1272,47 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
                     };
                 }
                 break;
+            case M3sAid.TagTeamLariatComboSecondRAoe:
+            case M3sAid.TagTeamLariatComboSecondLAoe:
+            case M3sAid.FusesOfFuryLariatComboSecondRAoe:
+            case M3sAid.FusesOfFuryLariatComboSecondLAoe:
+            {
+                var isRight = cast.ActionId is M3sAid.TagTeamLariatComboSecondRAoe or M3sAid.FusesOfFuryLariatComboSecondRAoe;
+                var lateralOff = isRight ? -MathF.PI * 0.5f : MathF.PI * 0.5f;
+                var baseOrigin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
+                var shiftedOrigin = baseOrigin + MechanicsMath.DirectionFromFacing(cast.RotationRad + lateralOff) * 12f;
+                var end = cast.EndSec > nowSec ? cast.EndSec : nowSec + 2.8f;
+                var matched = false;
+                for (var i = 0; i < _aoeCount; i++)
+                {
+                    if (!_aoes[i].IsFirst && Vector2.DistanceSquared(_aoes[i].BaseOriginXZ, baseOrigin) <= 4f)
+                    {
+                        _aoes[i].BaseOriginXZ = baseOrigin;
+                        _aoes[i].OriginXZ = shiftedOrigin;
+                        _aoes[i].FacingRad = cast.RotationRad;
+                        _aoes[i].LateralOffsetRad = lateralOff;
+                        _aoes[i].EndSec = end;
+                        _aoes[i].Id = cast.ActionId;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched && _aoeCount < _aoes.Length)
+                {
+                    _aoes[_aoeCount++] = new CleaveRect
+                    {
+                        BaseOriginXZ = baseOrigin,
+                        OriginXZ = shiftedOrigin,
+                        FacingRad = cast.RotationRad,
+                        LateralOffsetRad = lateralOff,
+                        StartSec = nowSec,
+                        EndSec = end,
+                        Id = cast.ActionId,
+                        IsFirst = false
+                    };
+                }
+                break;
+            }
             case M3sAid.FusesOfFuryMurderousMist:
                 _hasMist = true;
                 _mistOrigin = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
@@ -1299,7 +1347,7 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
         var idx = -1;
         for (var i = 0; i < _aoeCount; i++)
         {
-            if (Vector2.DistanceSquared(_aoes[i].OriginXZ, pos) <= 4f)
+            if (Vector2.DistanceSquared(_aoes[i].BaseOriginXZ, pos) <= 4f)
             {
                 idx = i;
                 break;
@@ -1312,8 +1360,9 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
         {
             var c = M3sEncounterScript.ArenaCenterXZ;
             ref var aoe = ref _aoes[idx];
-            aoe.OriginXZ = c - (aoe.OriginXZ - c);
+            aoe.BaseOriginXZ = c - (aoe.BaseOriginXZ - c);
             aoe.FacingRad += MathF.PI;
+            aoe.OriginXZ = aoe.BaseOriginXZ + MechanicsMath.DirectionFromFacing(aoe.FacingRad + aoe.LateralOffsetRad) * 12f;
             aoe.StartSec = nowSec;
             aoe.EndSec = nowSec + 4.3f;
             aoe.IsFirst = false;
@@ -1372,7 +1421,7 @@ internal sealed class TagTeamAndFusesOfFuryComponent : EncounterComponent
         for (var i = 0; i < _aoeCount; i++)
         {
             ref readonly var aoe = ref _aoes[i];
-            var isMySafeRect = hasMySource && aoe.IsFirst && Vector2.DistanceSquared(mySourcePos, aoe.OriginXZ) <= 625f;
+            var isMySafeRect = hasMySource && aoe.IsFirst && Vector2.DistanceSquared(mySourcePos, aoe.BaseOriginXZ) <= 625f;
             if (isMySafeRect)
             {
                 // Hint to stand inside the matching clone's lane during Chain Deathmatch.
