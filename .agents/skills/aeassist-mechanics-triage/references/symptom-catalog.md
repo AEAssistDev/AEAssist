@@ -21,7 +21,7 @@
 - **现象特征**：贴边或跨平台时求解器把玩家引向虚空或误判场地外。
 - **日志信号**：`trust.arena_mismatch`（`script_walkable_but_floor_missing` 或 `script_outside_but_floor_solid`）。
 - **地面缺失**　场内至少 3 个阻挡格共边连通，或玩家脚下单格被阻挡时告警。`insideBlockedCells` 是场内计入的总格数，`playerX/Z` 是玩家位置。孤立阻挡格仍参与寻路判定。脚本预热期间仅校验生效的场地。
-- **核查不变量**：多腔体/岛屿场地避免用跨虚空的大矩形替代；动态挖空或切换阶段需对齐场地边界与 `BossArenaGate`。
+- **核查不变量**：多腔体/岛屿场地避免用跨虚空的大矩形替代；动态挖空或切换阶段需对齐场地边界与 `BossArenaGate`。同时核对全场（含小怪/通道转场阶段）玩家与敌人的 `X/Z` 坐标极值，避免在转场进入走廊或第二房间后仍保留固定半径 `Circle(R)` 修饰器（否则触发 `script_outside_but_floor_solid` 把玩家往回拉），该阶段应切换为 `ArenaBoundsSpec.Unbounded()` 或精确走廊边界并在回主场地时清除修饰器。
 
 ### 1.4 脚本缺少归因标识
 - **现象特征**：受击复盘日志无法把脚本危险区精确关联到对应技能。
@@ -31,6 +31,18 @@
 - **现象特征**　手选小怪后可以输出，目标死亡后无法自动接敌。
 - **日志信号**　`trust.context` 仍显示上一阶段，玩家已在场外，后续战斗缺少 `target.switch`。
 - **核查不变量**　无首领匹配、已脱战且越过场地缓冲区时释放旧阶段。战斗中首领暂时消失时保留阶段。
+
+### 1.6 缺脚本副本回退 `AutoHazardSensor` 的连锁症状
+- **现象特征**：未接入脚本的副本（常见于新增普通/极神讨伐战）出现成簇异常：站吃瞬发追踪 AoE、被无害预告连线推入致死危险区、宽扇弧/交错旋转扇形触发 `Unavoidable` 与护栏回退、躲开小队分摊头标。
+- **日志信号**：`trust.context` 显示 `scriptState=None`、`dutyKey=-`、`arena=Unbounded`；`trust.hit.unplanned` 出现 `untracked_no_cast`；`trust.guard.fallback` 出现 `ImminentHazardReflexFallback`；`enc.event` 含未归属的 `Tether`、`Headmarker`、`castType=10`（`DonutSector` 弧线）或长读条重叠的 `castType=13` 扇形。
+- **易踩陷阱**：误把 `AutoHazardSensor` 的回退失真（无害预告连线→2y 胶囊、`ct=10` 弧线→满 360° 月环、未收录分摊头标如 `719`→5y 躲避圆）当成求解器或护栏缺陷；漏查同系列姐妹难度（如极神 vs 普通）是否已有脚本——既可作参考，也可能存在同源机制缺陷。
+- **核查不变量**：排查起点先看 `trust.context` 并检索 `data/duties/` 是否有姐妹难度脚本；确认为缺脚本时，依据全场 `enc.event`（`CastStarted`/`ActionEffect`/`Headmarker`/`Tether`/`MapEffect`）补齐 `manifest.json`、`metadata/duties.json` 与 `scripts/<key>/*EncounterScript.cs`。若遇通用分摊头标（如 `62`/`161`/`305`/`719`）被误判为躲避圆，须同步加入 `AutoHazardSensor.IsKnownPartyStackHeadmarker` 以惠及所有无脚本副本。
+
+### 1.7 瞬发无读条追踪波（Chasing AoE）二段续跑、`TetherBroken` 与前瞻步进
+- **现象特征**：多波次追踪 AoE 第一波能躲开，二段重连时却原地吃满连击，或刚走出当前圆边缘半步就吃到下一跳脉冲。
+- **日志信号**：`enc.event` 显示首波有初始读条，随后转为周期性无读条瞬发 `ActionEffect`（约 0.6–1.0s 间隔、2.5–3.5y 步长）；二段 `Tether` 重定向到已在场的追踪实体后 `<1s` 内继续判定（无首波 5–6s 读条延迟）；实战 `TetherBroken` 到达时 `TetherId == 0u`。
+- **易踩陷阱**：用全局连线计数区分波次并在二段重连时误套用首波约 6s 启动延迟；在 `OnUntethered` 中按 `tether.TetherId == X` 过滤（漏掉 `TetherId == 0u` 的实战断线事件，残留幽灵追踪圆）；仅把 `+1` 预测步提交给 `SubmitFutureHazard`，导致求解器停在当前圆外半步并吃到下一跳瞬发判定。
+- **核查不变量**：按 `SourceId`（`source.EntityId`）键控追踪槽位，二段重连时延续当前脉冲节拍（`+StepSec`），仅在真实 `OnCastStarted` 到达时重同步；`OnUntethered` 按 `source.EntityId` 清理（不依赖 `TetherId != 0u`）并保留超时兜底；高频步进追踪波同时将当前圆与 `+1` 预测步经 `SubmitHazard` 提交，驱使求解器主动拉距风筝；将无害预告连线 ID 登记进 `RegisterOwnedIds`，防止 `AutoHazardSensor` 发射假胶囊。
 
 ---
 

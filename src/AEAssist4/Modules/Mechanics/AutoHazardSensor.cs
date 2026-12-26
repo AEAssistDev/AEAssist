@@ -533,10 +533,10 @@ public sealed class AutoHazardSensor
 
     /// <summary>
     /// 识别 FFXIV 通用全员分摊头顶标点（绝不可被通用传感转换为避让禁区）：
-    /// 62 = 经典四向分摊、161 = 标准单段分摊、305 = 多段连击分摊。
+    /// 62 = 经典四向分摊、161 = 标准单段分摊、305 = 多段连击分摊、719 = 直线多段分摊。
     /// </summary>
     private static bool IsKnownPartyStackHeadmarker(uint headmarkerId) =>
-        headmarkerId is 62u or 161u or 305u;
+        headmarkerId is 62u or 161u or 305u or 719u;
 
     private static bool IsOwnedEntityId(ulong entityId, ReadOnlySpan<ulong> ownedIds)
     {
