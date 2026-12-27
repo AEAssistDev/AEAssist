@@ -442,7 +442,8 @@ internal readonly ref struct BlackMageContext
         && Level >= FlareStarLevel
         && Frame.ExecutionWindow is { CanSubmitGcd: true, GcdRemainingMs: > 0 }
         && !CastConstrained
-        && ShouldBridgeShortManafontInFire
+        && !AoeOrCleave
+        && ManafontAllowedByEncounter
         && CanUseManafont(forecast: true);
 
     private bool CanUseManafont(bool forecast) =>

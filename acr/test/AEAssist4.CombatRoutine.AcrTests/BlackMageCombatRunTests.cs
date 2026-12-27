@@ -283,7 +283,10 @@ public sealed class BlackMageCombatRunTests
     }
 
     [Theory]
+    [InlineData(0, 6_900, 0, true, false, null)]
     [InlineData(370, 6_900, 0, true, false, null)]
+    [InlineData(493, 6_900, 0, true, false, null)]
+    [InlineData(494, 6_900, 0, true, false, "blizzard-iii")]
     [InlineData(900, 6_900, 0, true, false, "blizzard-iii")]
     [InlineData(370, 6_900, 0, false, false, "blizzard-iii")]
     [InlineData(370, 6_900, 0, true, true, "blizzard-iii")]
