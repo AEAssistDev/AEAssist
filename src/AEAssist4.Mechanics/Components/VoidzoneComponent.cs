@@ -13,14 +13,17 @@ public sealed class VoidzoneComponent : EncounterComponent
         uint dropActionId = 0u,
         float dropDurationSec = 30f,
         float dangerWeight = 1.5f,
-        ushort despawnEventState = 0x0004)
+        ushort despawnEventState = 0x0004,
+        bool requireZeroRenderFlags = false)
         : base(module)
     {
-        _inner = new Voidzone(module, radiusYalms, entityDataId, dropActionId, dropDurationSec, dangerWeight, despawnEventState);
+        _inner = new Voidzone(module, radiusYalms, entityDataId, dropActionId, dropDurationSec, dangerWeight, despawnEventState, requireZeroRenderFlags);
     }
 
     /// <summary>当前活跃毒池数。</summary>
     public int ZoneCount => _inner.ZoneCount;
+    /// <summary>是否要求实体 RenderFlags == 0 才视为有效地面危险区。</summary>
+    public bool RequireZeroRenderFlags => _inner.RequireZeroRenderFlags;
 
     /// <inheritdoc />
     public override void Reset() => _inner.Reset();
@@ -34,6 +37,8 @@ public sealed class VoidzoneComponent : EncounterComponent
     public override void OnActorEState(in EncounterActor actor, ushort state, float nowSec) => _inner.OnActorEState(in actor, state, nowSec);
     /// <inheritdoc />
     public override void OnActorEventStateChanged(in EncounterActor actor, byte oldState, byte newState, float nowSec) => _inner.OnActorEventStateChanged(in actor, oldState, newState, nowSec);
+    /// <inheritdoc />
+    public override void OnActorRenderFlagsChanged(in EncounterActor actor, uint oldFlags, uint newFlags, float nowSec) => _inner.OnActorRenderFlagsChanged(in actor, oldFlags, newFlags, nowSec);
     /// <inheritdoc />
     public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec) => _inner.OnEventCast(in caster, in cast, nowSec);
     /// <inheritdoc />

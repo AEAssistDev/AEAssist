@@ -205,13 +205,28 @@ internal static class WalkAndFacingArbiterSystem
 
         if (takeoverActive)
         {
+            // 平静帧身位步行采用角度扇区到达停步（4.5° 保持区），禁止为了追逐单个理想点而 0.08y 反复抖动。
+            if (objective.IsCalmPositionalSteer
+                && !hasActiveHazardOrBranch
+                && !objective.GoalIsMandatory
+                && !effectiveLockedFacingRad.HasValue
+                && objective.EffectiveCombatValue.IsActive
+                && objective.EffectiveCombatValue.IsMelee
+                && objective.EffectiveCombatValue.IsWithinAttackRange(playerXZ))
+            {
+                var primarySatisfied = objective.EffectiveCombatValue.DesiredPositional != PositionalSide.Any
+                    && objective.EffectiveCombatValue.IsWithinSatisfiedPositionalSector(playerXZ);
+                var secondarySatisfied = objective.EffectiveCombatValue.DesiredPositional == PositionalSide.Any
+                    && objective.EffectiveCombatValue.SecondaryPositional != PositionalSide.Any
+                    && objective.EffectiveCombatValue.IsWithinLegalSecondaryPositionalSector(playerXZ);
+                if (primarySatisfied || secondarySatisfied)
+                    return MicroMovementRequest.None;
+            }
+
             var needsTightMeleeArrival = objective.EffectiveCombatValue.IsActive
                 && objective.EffectiveCombatValue.IsMelee
                 && objective.EffectiveCombatValue.HasCombatTarget
-                && (!objective.EffectiveCombatValue.IsWithinAttackRange(playerXZ)
-                    || objective.IsCalmPositionalSteer
-                    || (objective.EffectiveCombatValue.ComputeEffectivePositionalWeight() > 0.5f
-                        && !objective.EffectiveCombatValue.IsWithinPositionalSector(playerXZ)));
+                && !objective.EffectiveCombatValue.IsWithinAttackRange(playerXZ);
             var emergencyTol = (isHardDanger || needsTightMeleeArrival) && willMoveThisFrame
                 ? EmergencyArrivalToleranceYalms
                 : (float?)null;
@@ -227,6 +242,14 @@ internal static class WalkAndFacingArbiterSystem
                 holdPosition: !willMoveThisFrame && (hasActiveHazardOrBranch || objective.GoalIsMandatory || effectiveLockedFacingRad.HasValue),
                 arrivalToleranceYalms: emergencyTol,
                 preferFacingOverMove: preferFacingOverMove);
+            // 非危险步行（平静身位/超距贴近/软漂移）严禁打断读条或强行穿插紧急断条；
+            // 注意 MovementArbiter.DriveMicroMovement 将 AllowMoveWhileCasting 作为一般放行门，仅在读条中收紧为 false。
+            if (isNonHazardApproachOrDrift)
+                microRequest = microRequest with
+                {
+                    AllowMoveWhileCasting = !objective.IsCasting && microRequest.AllowMoveWhileCasting,
+                    AllowEmergencyBreak = false
+                };
             // 移动打断类引导/定身态（如天地人/默想）在面对真实危险区/强制目标时必须放行打破引导求生，
             // 仅对无危险平静身位/贴近/软漂移保持冻结。
             if (objective.IsMovementCancellingChannelActive && !isNonHazardApproachOrDrift && willMoveThisFrame)

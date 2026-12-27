@@ -114,7 +114,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private bool _stopped;
     private long _burstSuppressedUntilMs = long.MinValue;
     private long _lastBossModCancelCastMs = long.MinValue;
+    private long _forceCancelCastHoldUntilMs = long.MinValue;
     private long _castSettleHoldUntilMs = long.MinValue;
+    private const long ForceCancelCastHoldMs = 250L;
     private uint _trackedCastActionId;
     private ulong _trackedCastTargetId;
     private bool _trackedCastTargetWasHostile;
@@ -1115,6 +1117,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         {
             _burstSuppressedUntilMs = long.MinValue;
             _movementCastHoldUntilMs = long.MinValue;
+            _forceCancelCastHoldUntilMs = long.MinValue;
             _moveCommitment?.Clear();
             _positionalPlanChannel?.Clear();
             _mobilityLeaseChannel?.ClearAcrLease();
@@ -1411,11 +1414,15 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             suppressionCancelReason,
             executionEnabled,
             actionsSuppressed);
+        var forceCancelHold = effectiveForceCancelCast
+            || (_forceCancelCastHoldUntilMs != long.MinValue
+                && frame.Header.SampledAtMs >= _forceCancelCastHoldUntilMs - ForceCancelCastHoldMs
+                && frame.Header.SampledAtMs < _forceCancelCastHoldUntilMs);
         var movementHoldCasts = EvaluateMovementHoldCasts(
             frame.Header.SampledAtMs,
             executionEnabled && !IsPaused && !IsStopped && !actionsSuppressed,
             isAnyCasting);
-        _execution.SetCastSettleHold(castSettleHold, worldHintsOutput.HoldCasts || movementHoldCasts);
+        _execution.SetCastSettleHold(castSettleHold || forceCancelHold, worldHintsOutput.HoldCasts || movementHoldCasts || forceCancelHold);
         SyncStopFlushState(frame.Header.SampledAtMs, executionEnabled && !IsPaused && !IsStopped, frame.Player.IsMoving == true);
 
         var gcdRemainingMs = gcdRemMsForPonr;
@@ -1433,10 +1440,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         {
             ActionsSuppressed = actionsSuppressed,
             PendingCastEffect = frame.Encounter.InCombat == false ? PendingCastEffectAtCombatEnd(frame.Header.SampledAtMs) : null,
-            HoldCasts = worldHintsOutput.HoldCasts || castSettleHold || movementHoldCasts,
+            HoldCasts = worldHintsOutput.HoldCasts || castSettleHold || movementHoldCasts || forceCancelHold,
             RaidwideAtMs = worldHintsOutput.RaidwideAtMs,
             TankBusterAtMs = worldHintsOutput.TankBusterAtMs,
-            MaxCastTimeMs = effectiveMaxCastTimeMs,
+            MaxCastTimeMs = forceCancelHold
+                ? (effectiveMaxCastTimeMs is { } clampedMaxCast ? Math.Min(clampedMaxCast, 0L) : 0L)
+                : effectiveMaxCastTimeMs,
             ForceCancelCast = effectiveForceCancelCast,
             SuppressActions = worldHintsOutput.SuppressActions,
             ExternalNoCasting = externalNoCasting || externalCombatSuppressed,
@@ -2038,6 +2047,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                     if (_actions.TryCancelCast(frame.Player.ObjectId))
                     {
                         _lastBossModCancelCastMs = nowMs;
+                        if (reason == CastCancelReason.BossModForceCancelCast)
+                            _forceCancelCastHoldUntilMs = Math.Max(_forceCancelCastHoldUntilMs, nowMs + ForceCancelCastHoldMs);
                         _pendingHostCancelReason = reason;
                         _pendingHostCancelActionId = currentCast.ActionId;
                         var cancelledName = _data?.GetActionName(currentCast.ActionId);
@@ -2235,7 +2246,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _pendingHostCancelReason = null;
         _pendingHostCancelActionId = 0;
         if (clearHold)
+        {
             _castSettleHoldUntilMs = long.MinValue;
+            _forceCancelCastHoldUntilMs = long.MinValue;
+        }
     }
 
     private static ulong ResolveCastTargetId(in CombatFrame frame, in BattleCastRead cast)

@@ -518,6 +518,12 @@ public sealed partial class EncounterPerceptionPipeline : IPreTargetFrameConsume
             _smoothedVelocityXZ = Vector2.Zero;
             _exposePriorityTargetSource = false;
             _sink.BeginFrame(nowSec);
+            if (!didResetRun && isDead && !isBetweenAreas)
+            {
+                // 玩家阵亡但仍处于当前副本进程中时继续推进脚本事件观测（仅跳过运动与避险接管），
+                // 避免死亡等待复活期间漏掉 CastStarted/MapEffect/ArenaChanges/Icon 导致复活后场地与机制失明。
+                _encounterHost.EvaluateFrame(in frame, nowSec, unchecked((long)frame.Header.RuntimeSessionId), _sink);
+            }
             var earlyLearnedDeathwall = _deathwallLearner is { HasLearnedBounds: true }
                 ? _deathwallLearner.LearnedBounds
                 : ArenaBounds.CreateUnbounded();

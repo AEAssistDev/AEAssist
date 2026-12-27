@@ -72,7 +72,7 @@ public sealed partial class CombatObjectiveBuilder
             targetInAttackRing = centerDist <= combinedHitbox + meleeReach + 0.02f;
 
             var targetFacing = target.FacingRadians is { } tf && float.IsFinite(tf) ? tf : 0f;
-            var isOmni = target.IsOmnidirectional == true;
+            var isOmni = JobActionPositional.IsTargetOmnidirectional(in frame, in target);
             var desiredSide = PositionalSide.Any;
             var trueNorthWeight = 0f;
 
