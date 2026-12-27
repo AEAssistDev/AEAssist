@@ -1379,7 +1379,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
         if (frame.WorldHints != effectiveWorldHints)
             frame = frame with { WorldHints = effectiveWorldHints };
-        var actionsSuppressed = _noCastingStatusId.HasValue || worldHintsOutput.SuppressActions || externalNoCasting || externalCombatSuppressed;
+        var castingForbidden = _noCastingStatusId.HasValue || externalNoCasting;
+        var actionsSuppressed = castingForbidden || worldHintsOutput.SuppressActions || externalCombatSuppressed;
         if (_configuration.CombatRoutine.AutoAutos && executionEnabled && !IsPaused && !IsStopped
             && (actionsSuppressed || frame.Encounter.CountdownRemainingMs is >= 0))
             _actions.SuppressAutoAttack(frame.Player.ObjectId);
@@ -1398,12 +1399,16 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _mechanicsActuation.ConfirmDutyActionSubmitted(pausedMechReq.ActionId, frame.Header.SampledAtMs);
         }
         var effectiveForceCancelCast = worldHintsOutput.ForceCancelCast || sprintHardPonrCancel;
+        // DutyFlow blocks combat output while the interaction itself may still be casting.
+        CastCancelReason? suppressionCancelReason = worldHintsOutput.SuppressActions || effectiveForceCancelCast
+            ? CastCancelReason.BossModForceCancelCast
+            : castingForbidden ? CastCancelReason.ManualOrOther : null;
         var (isAnyCasting, castSettleHold) = ObserveAndManageCast(
             in frame,
             isDead,
             betweenAreas,
             effectiveForceCancelCast,
-            worldHintsOutput.SuppressActions,
+            suppressionCancelReason,
             executionEnabled,
             actionsSuppressed);
         var movementHoldCasts = EvaluateMovementHoldCasts(
@@ -1854,7 +1859,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         bool isDead,
         bool betweenAreas,
         bool forceCancelCast,
-        bool suppressActions,
+        CastCancelReason? suppressionCancelReason,
         bool executionEnabled,
         bool actionsSuppressed)
     {
@@ -1882,8 +1887,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         if (actionsSuppressed)
         {
-            _actions.SuppressCombatActions(frame.Player.ObjectId);
-            if (_trackedCastActionId != 0 || combatCast is not null)
+            if (suppressionCancelReason.HasValue)
+                _actions.SuppressCombatActions(frame.Player.ObjectId);
+            else
+                _actions.SuppressPendingCombatActions(frame.Player.ObjectId);
+
+            if (suppressionCancelReason is { } suppressReason && (_trackedCastActionId != 0 || combatCast is not null))
             {
                 var suppressedActionId = combatCast?.ActionId ?? _trackedCastActionId;
                 if (_suppressedCastNotifiedActionId != suppressedActionId)
@@ -1891,9 +1900,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                     var suppressedTargetId = combatCast is { } activeSuppressed
                         ? ResolveCastTargetId(in frame, in activeSuppressed)
                         : _trackedCastTargetId;
-                    var suppressReason = suppressActions || forceCancelCast
-                        ? CastCancelReason.BossModForceCancelCast
-                        : CastCancelReason.ManualOrOther;
                     _suppressedCastNotifiedActionId = suppressedActionId;
                     _execution.NotifyCastCancelled(suppressReason, suppressedActionId, suppressedTargetId, nowMs,
                         in frame, _rotation?.Rotation, deliver: false);

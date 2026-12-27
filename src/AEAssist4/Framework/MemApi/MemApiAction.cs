@@ -839,7 +839,11 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             cast.ActionType is (byte)ActionType.Mount or (byte)ActionType.EventItem);
     }
 
-    public unsafe void SuppressCombatActions(ulong expectedPlayerId)
+    public void SuppressCombatActions(ulong expectedPlayerId) => SuppressCombatActions(expectedPlayerId, cancelCast: true);
+
+    public void SuppressPendingCombatActions(ulong expectedPlayerId) => SuppressCombatActions(expectedPlayerId, cancelCast: false);
+
+    private unsafe void SuppressCombatActions(ulong expectedPlayerId, bool cancelCast)
     {
         if (_objectTable.LocalPlayer is not { Address: not 0 } player || player.EntityId != expectedPlayerId)
             return;
@@ -853,7 +857,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         if (ui == null)
             return;
 
-        if (Hotbar.MemberFunctionPointers.CancelCast != null && NativeBattleCast.Read(player.Address) is { IsCasting: true })
+        if (cancelCast && Hotbar.MemberFunctionPointers.CancelCast != null && NativeBattleCast.Read(player.Address) is { IsCasting: true })
             ui->Hotbar.CancelCast();
         if (ui->WeaponState.AutoAttackState.IsAutoAttacking && AutoAttackState.MemberFunctionPointers.Set != null)
             ui->WeaponState.AutoAttackState.Set(false);
