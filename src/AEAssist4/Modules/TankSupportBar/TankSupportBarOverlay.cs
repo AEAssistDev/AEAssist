@@ -45,6 +45,7 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer
     private readonly Action _contextMenuAction;
 
     private bool _geometryInitialized;
+    private Vector2 _dragStart;
     private float? _lastX;
     private float? _lastY;
 
@@ -107,8 +108,9 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer
             _lastY = settings.Y;
         }
 
+        var editing = !settings.Locked || _hudEditMode.IsActive;
         var flags = IslandPanel.WindowFlags | ImGuiWindowFlags.NoFocusOnAppearing;
-        if (settings.Locked)
+        if (!editing)
             flags |= ImGuiWindowFlags.NoMove;
 
         var accent = UiColors.Accent();
@@ -118,7 +120,6 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer
         if (!window.Visible)
             return;
 
-        var editing = !settings.Locked;
         var outline = UiAnim.Toggle(ImGui.GetID("##ts-outline"), editing, UiAnim.StateSeconds);
         using (IslandPanel.Begin(panel with { Outline = outline > 0f ? accent with { W = outline } : null }))
         {
@@ -141,10 +142,23 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer
 
         if (editing)
         {
-            IslandPanel.DragSurfaceAt("##ts-drag", IslandPanel.LastBackingMin,
+            var before = ImGui.GetWindowPos();
+            var active = IslandPanel.DragSurfaceAt("##ts-drag", IslandPanel.LastBackingMin,
                 IslandPanel.LastBackingMax - IslandPanel.LastBackingMin, out var released);
-            if (released)
+            if (active && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             {
+                _dragStart = before;
+                // Ignore pointer motion that preceded the press.
+                if (ImGui.GetWindowPos() != before)
+                    ImGui.SetWindowPos(before);
+            }
+            if (released && before != _dragStart)
+            {
+                if (_hudEditMode.IsActive)
+                {
+                    var snapped = _hudEditMode.Snap(before, scale);
+                    ImGui.SetWindowPos(UiWindow.ClampPositionToViewport(snapped, ImGui.GetWindowSize()));
+                }
                 var position = ImGui.GetWindowPos();
                 settings.X = position.X;
                 settings.Y = position.Y;
