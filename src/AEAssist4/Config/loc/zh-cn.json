@@ -1819,5 +1819,6 @@
   "global_search.action.49078": "突进",
   "global_search.action.49101": "惩戒之光",
   "network_capture.enable": "启用只读收包诊断",
-  "network_capture.enable_hint": "仅以只读方式记录战斗相关收包诊断信息，不包含任何发包钩子或数据修改，默认关闭。"
+  "network_capture.enable_hint": "仅以只读方式记录战斗相关收包诊断信息，不包含任何发包钩子或数据修改，默认关闭。",
+  "interface.visibility_hide_quest_event": "任务对话/过场时隐藏浮层"
 }
