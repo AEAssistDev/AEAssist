@@ -13,7 +13,19 @@ public sealed class TemporaryDirectory : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(Path))
-            Directory.Delete(Path, true);
+        for (var attempt = 0; Directory.Exists(Path); attempt++)
+        {
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+                return;
+            }
+            catch (IOException ex) when (OperatingSystem.IsWindows() && attempt < 8
+                && (ex.HResult & 0xffff) is 32 or 33 or 145)
+            {
+                // 清理目录时，最后一次后台保存可能短暂占用或重命名文件。
+                Thread.Sleep(10 << attempt);
+            }
+        }
     }
 }
