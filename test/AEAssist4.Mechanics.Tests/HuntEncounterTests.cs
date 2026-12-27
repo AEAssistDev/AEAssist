@@ -152,6 +152,129 @@ public sealed class HuntEncounterTests
         Assert.Empty(Sample(module, 3).Hazards);
     }
 
+    private static readonly EncounterActor Local = new() { EntityId = 1, IsPlayer = true, PositionYalms = new(0, 0, 12) };
+    private static readonly EncounterActor Nearby = new() { EntityId = 3, IsPlayer = true, PartySlot = -1 };
+
+    private static RecordingMechanicSink SampleStatus(HuntEncounterModule module, float now,
+        ReadOnlySpan<EncounterStatus> statuses, uint action = 0, float facing = 0)
+    {
+        var view = new EncounterWorldView
+        {
+            NowSec = now, RunState = module.RunState, Arena = module.CurrentBounds, HasPrimaryBoss = true,
+            PrimaryBoss = Source with { CastActionId = action, IsCasting = action != 0 },
+            Player = Local with { FacingRad = facing }, Actors = [Source, Nearby], Statuses = statuses
+        };
+        var sink = new RecordingMechanicSink();
+        module.Update(view);
+        module.Emit(view, sink);
+        return sink;
+    }
+
+    [Theory]
+    [InlineData(0x1AB2, 960, KinematicsKind.Pyretic)]
+    [InlineData(0x28B6, 1960, KinematicsKind.ForcedMarch)]
+    public void NearbyStatusCannotStartOrCancelLocalMechanic(uint mark, uint status, KinematicsKind kind)
+    {
+        var module = new HuntEncounterModule(mark);
+        var gain = new ActorStatusEvent { StatusId = status, RemainingSec = 3 };
+        var other = new EncounterStatus { TargetEntityId = Nearby.EntityId, StatusId = status, RemainingSec = 1 };
+        var self = other with { TargetEntityId = Local.EntityId, RemainingSec = 3 };
+        module.DispatchStatusGain(Nearby, gain, 1);
+        Assert.Empty(SampleStatus(module, 1, [other]).Kinematics);
+        module.DispatchStatusGain(Local, gain, 2);
+        var active = Assert.Single(SampleStatus(module, 2, [other, self]).Kinematics);
+        Assert.Equal(kind, active.Kind);
+        Assert.Equal(PartyBitMask.FromSlot(0), active.TargetPartyMask);
+        Assert.Equal(5f, active.EndSec);
+        module.DispatchStatusLose(Nearby, gain, 3);
+        Assert.Equal(kind, Assert.Single(SampleStatus(module, 3, [self with { RemainingSec = 2 }]).Kinematics).Kind);
+        Assert.Empty(SampleStatus(module, 5, [other]).Kinematics);
+    }
+
+    [Theory]
+    [InlineData(1958, 0)]
+    [InlineData(1959, 180)]
+    [InlineData(1960, 90)]
+    [InlineData(1961, -90)]
+    public void RebellionKeepsTheLockedFacingAcrossFrames(uint status, int offsetDegrees)
+    {
+        var module = new HuntEncounterModule(0x28B6);
+        var march = new EncounterStatus { TargetEntityId = Local.EntityId, StatusId = status, RemainingSec = 0.1f };
+        module.DispatchStatusGain(Local, new ActorStatusEvent { StatusId = status, RemainingSec = 0.1f }, 1);
+        var first = Assert.Single(SampleStatus(module, 1, [march], 17601).Kinematics);
+        var next = Assert.Single(SampleStatus(module, 1.016f, [march with { RemainingSec = 0.084f }], 17601,
+            first.DirectionRad).Kinematics);
+        Assert.Equal(first.DirectionRad, next.DirectionRad, 4);
+        var offset = float.DegreesToRadians(offsetDegrees);
+        var inward = MechanicsMath.DirectionFromFacing(next.DirectionRad + offset);
+        Assert.True((Local.PosXZ + inward * next.DistanceYalms).Length() < 5);
+        var away = Assert.Single(SampleStatus(module, 1.032f, [march], 17600, next.DirectionRad).Kinematics);
+        Assert.Equal(1f, MechanicsMath.DirectionFromFacing(away.DirectionRad + offset).Y, 4);
+    }
+
+    [Theory]
+    [InlineData(0x1AB5, 7919, 3)]
+    [InlineData(0x1AB1, 7995, 3)]
+    [InlineData(0x1AB1, 7993, 4)]
+    [InlineData(0x2853, 17366, 4)]
+    [InlineData(0x2875, 18100, 5)]
+    [InlineData(0x2875, 18101, 5)]
+    [InlineData(0x281E, 18056, 3)]
+    [InlineData(0x2873, 18029, 3)]
+    public void MissingCastEndUsesActionDurationForDisplacement(uint data, uint action, float duration)
+    {
+        var module = new HuntEncounterModule(data);
+        var cast = new ActorCastInfo { ActionId = action };
+        module.DispatchCastStarted(Source, cast, 10);
+        var frame = Sample(module, 11);
+        var hit = Assert.Single(frame.Kinematics);
+        Assert.Equal(action, hit.ActionId);
+        Assert.Equal(Source.EntityId, hit.SourceEntityId);
+        Assert.Equal(10 + duration, hit.EndSec);
+        if (action is 7919 or 7995)
+            Assert.Equal(hit.EndSec, Assert.Single(frame.Hazards).EndSec);
+        if (action == 17366)
+            Assert.Equal(hit.EndSec + 3.6f, Assert.Single(frame.Hazards).EndSec, 3);
+        Assert.Empty(Sample(module, 10.1f + duration).Kinematics);
+        module.DispatchCastStarted(Source, cast with { EndSec = 22 }, 20);
+        Assert.Equal(22f, Assert.Single(Sample(module, 21).Kinematics).EndSec);
+        module.DispatchCastStarted(Source, cast with { EndSec = 30 }, 30);
+        var immediate = Sample(module, 31);
+        Assert.Equal(30 + duration, Assert.Single(immediate.Kinematics).EndSec);
+        if (action is 7919 or 7995)
+            Assert.Equal(30 + duration, Assert.Single(immediate.Hazards).EndSec);
+    }
+
+    [Fact]
+    public void TarchiaPromotesTheCircleOnlyAfterTheDonut()
+    {
+        var module = new HuntEncounterModule(0x2873);
+        var cast = new ActorCastInfo { ActionId = 18023, EndSec = 5 };
+        module.DispatchCastStarted(Source, cast, 0);
+        var before = Sample(module, 4);
+        var ring = Assert.Single(before.Hazards);
+        Assert.Equal(18023u, ring.ActionId);
+        Assert.Equal(HazardShape.Donut, ring.Shape);
+        Assert.Equal(5f, ring.Param2);
+        var circle = Assert.Single(before.FutureHazards);
+        Assert.Equal(18093u, circle.ActionId);
+        Assert.Equal(HazardShape.Circle, circle.Shape);
+        Assert.Equal(14f, circle.Param1);
+        Assert.Equal(9f, circle.EndSec);
+        module.DispatchEventCast(Source, cast, 5);
+        module.DispatchCastFinished(Source, cast, 5);
+        var after = Sample(module, 5.1f);
+        Assert.Empty(after.FutureHazards);
+        Assert.Equal(18093u, Assert.Single(after.Hazards).ActionId);
+        module.DispatchEventCast(Source, new ActorCastInfo { ActionId = 18093 }, 9);
+        Assert.Empty(Sample(module, 9.1f).Hazards);
+        module.DispatchCastStarted(Source, cast with { EndSec = 15 }, 10);
+        module.DispatchCastCancelled(Source, cast, 11);
+        var cancelled = Sample(module, 12);
+        Assert.Empty(cancelled.Hazards);
+        Assert.Empty(cancelled.FutureHazards);
+    }
+
     [Fact]
     public void BaalSwingsBackOnlyOnceAfterMultiTargetHit()
     {

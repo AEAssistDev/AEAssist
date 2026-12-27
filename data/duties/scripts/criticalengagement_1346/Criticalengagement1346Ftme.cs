@@ -462,6 +462,7 @@ public sealed partial class Criticalengagement1346EncounterScript
         {
             if (source.DataId != 0x4BE8u || tether.TetherId is < 400u or > 402u)
                 return;
+            ResetExpiredRound(nowSec);
             var i = 0;
             while (i < _count && _heads[i].OwnerId != source.EntityId)
                 ++i;
@@ -480,9 +481,17 @@ public sealed partial class Criticalengagement1346EncounterScript
         {
             if (status.StatusId != 2552u || status.ExtraParam is < 0x45A or > 0x45C)
                 return;
+            ResetExpiredRound(nowSec);
             var index = status.ExtraParam - 0x45A;
             if (_activation[index] == 0f)
                 _activation[index] = nowSec + 8.9f + 4.5f * _order++;
+        }
+
+        private void ResetExpiredRound(float nowSec)
+        {
+            // A repeated element must not advance the order while another wave is pending.
+            if (_order != 0 && _activation[0] <= nowSec && _activation[1] <= nowSec && _activation[2] <= nowSec)
+                Reset();
         }
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)

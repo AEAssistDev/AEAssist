@@ -25,22 +25,20 @@ public sealed partial class HuntEncounterModule
                 Charge(7921, 4);
                 Charge(7922, 6);
                 Cone(7918, 18.2f, 45);
-                Circle(7919, 10);
-                Radial(7919, 10, 20);
+                KnockbackCircle(7919, 10, 20, 3);
                 break;
             case 0x1AB2:
                 Circle(7914, 5, ground: true);
                 Raidwide(7913);
                 Raidwide(7915);
-                ActivatePersistentComponent(new StayMoveComponent(this, pyreticStatusId: 960));
+                ActivatePersistentComponent(new TemperatureChange(this));
                 break;
             case 0x1AB1:
                 Donut(7996, 8, 60);
-                Circle(7995, 14);
-                Radial(7995, 14, 30);
+                KnockbackCircle(7995, 14, 30, 3);
                 Cone(7991, 25, 30);
                 Circle(7993, 10, ground: true);
-                Radial(7993, 10, 20, ground: true);
+                Radial(7993, 10, 20, 4, ground: true);
                 Raidwide(7994);
                 break;
             case 0x1AB3:
@@ -55,11 +53,18 @@ public sealed partial class HuntEncounterModule
         return true;
     }
 
-    private void Radial(uint id, float radius, float distance, bool ground = false) =>
-        ActivatePersistentComponent(new LocalDisplacement(this, id, radius, distance, ground));
+    private void KnockbackCircle(uint id, float radius, float distance, float castSeconds)
+    {
+        ActivatePersistentComponent(new SimpleAoeComponent(this, id, HazardShape.Circle, radius, defaultDurationSec: castSeconds));
+        Radial(id, radius, distance, castSeconds);
+    }
+
+    private void Radial(uint id, float radius, float distance, float castSeconds, bool ground = false) =>
+        ActivatePersistentComponent(new LocalDisplacement(this, id, radius, distance, castSeconds, ground));
 
     // Only actors inside the impact circle are moved.
-    private sealed class LocalDisplacement(EncounterModule module, uint actionId, float radius, float distance, bool ground)
+    private sealed class LocalDisplacement(EncounterModule module, uint actionId, float radius, float distance,
+        float castSeconds, bool ground)
         : EncounterComponent(module)
     {
         private Vector2 _origin;
@@ -74,7 +79,7 @@ public sealed partial class HuntEncounterModule
             if (cast.ActionId != actionId) return;
             _source = caster.EntityId;
             _origin = ground && cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
-            _end = cast.EndSec;
+            _end = cast.EndSec > nowSec ? cast.EndSec : nowSec + castSeconds;
         }
 
         public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
@@ -93,6 +98,7 @@ public sealed partial class HuntEncounterModule
             sink.SubmitKinematicsOverride(new KinematicsSpec
             {
                 Kind = KinematicsKind.Knockback, IsRadial = true, ImmuneCanNegate = true,
+                ActionId = actionId, SourceEntityId = _source,
                 OriginXZ = _origin, DistanceYalms = distance, TargetPartyMask = PartyBitMask.All8,
                 StartSec = world.NowSec, EndSec = _end
             });

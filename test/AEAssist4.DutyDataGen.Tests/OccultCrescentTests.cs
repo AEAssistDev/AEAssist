@@ -241,6 +241,46 @@ public sealed class OccultCrescentTests(OccultCrescentTests.Scripts scripts) : I
         Assert.Equal(11f, Assert.Single(Read(mod, 10f).Active, h => h.ActionId == 47511).EndSec);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ThreeGraves_ExpiresBetweenRoundsWithoutReplayingResolvedElements(bool tetherFirst)
+    {
+        var mod = scripts.Module(0x4BE7);
+        var boss = Actor(6, 0x4BE7);
+        var fire = new ActorStatusEvent { StatusId = 2552, ExtraParam = 0x45A };
+        var ice = new ActorStatusEvent { StatusId = 2552, ExtraParam = 0x45B };
+        var lightning = new ActorStatusEvent { StatusId = 2552, ExtraParam = 0x45C };
+        for (var i = 0; i < 3; ++i)
+            mod.DispatchTethered(Actor((ulong)i + 10, 0x4BE8), new ActorTetherEvent { TetherId = (uint)i + 400 }, 1f);
+        mod.DispatchStatusGain(boss, fire, 2f);
+        mod.DispatchStatusGain(boss, fire, 2.1f);
+        mod.DispatchStatusGain(boss, ice, 4f);
+        mod.DispatchStatusGain(boss, lightning, 6f);
+        Assert.Equal(10.9f, Assert.Single(Read(mod, 7f).Active).EndSec, 2);
+        mod.DispatchStatusGain(boss, fire, 12f);
+        var second = Read(mod, 13f);
+        Assert.Equal(17.4f, Assert.Single(second.Active).EndSec, 2);
+        Assert.Equal(4, second.Future.Count);
+        Assert.All(second.Future, h => Assert.Equal(47513u, h.ActionId));
+        var hit = new ActorCastInfo { ActionId = 47511, EndSec = 17.4f };
+        mod.DispatchCastStarted(Actor(11, 0x4BE8), hit, 16f);
+        mod.DispatchCastFinished(Actor(11, 0x4BE8), hit, 17.4f);
+
+        var next = Actor(20, 0x4BE8, 105f);
+        var tether = new ActorTetherEvent { TetherId = 401 };
+        if (tetherFirst) mod.DispatchTethered(next, tether, 39f);
+        mod.DispatchStatusGain(boss, ice, 40f);
+        if (!tetherFirst) mod.DispatchTethered(next, tether, 40.1f);
+        mod.DispatchStatusGain(boss, fire, 42f);
+        var round = Read(mod, 43f);
+        var cross = Assert.Single(round.Active);
+        Assert.Equal(47511u, cross.ActionId);
+        Assert.Equal(next.EntityId, cross.OwnerEntityId);
+        Assert.Equal(48.9f, cross.EndSec, 2);
+        Assert.Empty(round.Future);
+    }
+
     [Fact]
     public void FertileGround_UsesTheLocalPlayersSide()
     {

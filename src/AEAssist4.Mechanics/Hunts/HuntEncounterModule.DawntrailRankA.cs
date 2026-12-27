@@ -135,7 +135,7 @@ public sealed partial class HuntEncounterModule
                 return;
             sink.SubmitGoal(new GoalHintSpec
             {
-                Kind = GoalHintKind.PointAnchor, TargetXZ = Wave(0).OriginXZ, RadiusYalms = 14,
+                Kind = GoalHintKind.PointAnchor, TargetXZ = Wave(0).OriginXZ, DeadbandYalms = 14,
                 Weight = 2, StartSec = world.NowSec, EndSec = Wave(0).EndSec
             });
         }

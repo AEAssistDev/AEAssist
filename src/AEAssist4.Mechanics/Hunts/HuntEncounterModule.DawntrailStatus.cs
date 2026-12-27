@@ -55,7 +55,7 @@ public sealed partial class HuntEncounterModule
         }
     }
 
-    private sealed class TemperatureChange(HuntEncounterModule module, uint heat, uint cold = 0) : EncounterComponent(module)
+    private sealed class TemperatureChange(HuntEncounterModule module, uint heat = 0, uint cold = 0) : EncounterComponent(module)
     {
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
@@ -63,7 +63,7 @@ public sealed partial class HuntEncounterModule
             if (!world.Player.IsAlive)
                 return;
             var hot = world.TryGetStatus(player, 960, out var status)
-                || world.TryGetStatus(player, heat, out status) && status.RemainingSec <= 0.35f;
+                || heat != 0 && world.TryGetStatus(player, heat, out status) && status.RemainingSec <= 0.35f;
             if (!hot && (cold == 0 || !(world.TryGetStatus(player, 2540, out status)
                 || world.TryGetStatus(player, cold, out status) && status.RemainingSec <= 0.35f)))
                 return;
@@ -73,7 +73,8 @@ public sealed partial class HuntEncounterModule
             {
                 Kind = hot ? KinematicsKind.Pyretic : KinematicsKind.Freezing,
                 SourceEntityId = status.SourceEntityId, OriginXZ = world.Player.PosXZ,
-                StartSec = world.NowSec, EndSec = world.NowSec + status.RemainingSec, TargetPartyMask = PartyBitMask.All8
+                StartSec = world.NowSec, EndSec = world.NowSec + status.RemainingSec,
+                TargetPartyMask = world.PlayerSlot >= 0 ? PartyBitMask.FromSlot(world.PlayerSlot) : PartyBitMask.All8
             });
         }
     }

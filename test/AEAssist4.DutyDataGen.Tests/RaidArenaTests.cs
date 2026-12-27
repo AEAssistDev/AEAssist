@@ -72,6 +72,59 @@ public sealed class RaidArenaTests
     }
 
     [Theory]
+    [InlineData(42588u)]
+    [InlineData(42590u)]
+    public void ElementalFloorRequiresShallowWater(uint action)
+    {
+        using var duty = new Duty("m06nsugarriot");
+        var m = duty.Stage();
+        var cast = new ActorCastInfo { ActionId = action, EndSec = 20f };
+        bool Applies(float now) => Step(m, now).Hazards.Any(h => h.ActionId == action && h.Shape == HazardShape.Polygon);
+
+        m.DispatchCastStarted(default, cast, 1f);
+        Assert.False(Applies(1.1f));
+        Map(m, 4, 0x00020001);
+        Assert.False(Applies(1.2f));
+        m.DispatchCastStarted(default, cast, 2f);
+        Assert.True(Applies(2.1f));
+        Map(m, 4, 0x08000004);
+        Assert.False(Applies(2.2f));
+        m.DispatchCastStarted(default, cast, 3f);
+        Assert.False(Applies(3.1f));
+        Map(m, 4, 0x00020001);
+        Map(m, 4, 0x00800040);
+        Assert.True(Step(m, 4f).Hit(0, 100, 100));
+        m.DispatchCastStarted(default, cast, 5f);
+        Assert.False(Applies(5.1f));
+        Map(m, 4, 0x00200010);
+        m.DispatchCastStarted(default, cast, 9f);
+        Assert.False(Applies(9.1f));
+        Map(m, 4, 0x00020001);
+        m.ResetTransientCombatState();
+        m.DispatchCastStarted(default, cast, 10f);
+        Assert.False(Applies(10.1f));
+    }
+
+    [Fact]
+    public void QuicksandRemainsActiveAfterTelegraphUntilClearOrTimeout()
+    {
+        using var duty = new Duty("m06nsugarriot");
+        var m = duty.Stage();
+        Map(m, 0x20, 0x00020001);
+        var active = Assert.Single(Step(m, 12f).Hazards);
+        Assert.Equal(new Vector2(100, 80), active.OriginXZ);
+        Assert.Equal(12f, active.StartSec);
+        Assert.True(active.EndSec >= 13f);
+        Map(m, 0x21, 0x00080004);
+        Assert.Single(Step(m, 20f).Hazards);
+        Map(m, 0x20, 0x00080004);
+        Assert.Empty(Step(m, 21f).Hazards);
+        m.DispatchMapEffect(new MapEffectEvent { Index = 0x21, State = 0x00020001, ObservedAtSec = 22f });
+        Assert.Single(Step(m, 32f).Hazards);
+        Assert.Empty(Step(m, 80f).Hazards);
+    }
+
+    [Theory]
     [InlineData(0x00020001, 0x00200010, 107.5f)]
     [InlineData(0x02000100, 0x08000400, 92.5f)]
     public void BrokenFloorRestrictsMovementUntilBridgeReturns(int split, int repair, float z)

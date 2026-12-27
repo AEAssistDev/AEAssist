@@ -69,13 +69,16 @@ public sealed partial class HuntEncounterModule
         }
     }
 
-    private sealed class DelayedStrike(HuntEncounterModule module, uint trigger, uint resolve, float radius, float delay)
+    private sealed class DelayedStrike(HuntEncounterModule module, uint trigger, uint resolve, float radius, float delay,
+        float castSeconds, (float Inner, float Outer)? openingDonut = null)
         : MarkWaves(module, trigger, resolve)
     {
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
             if (cast.ActionId != trigger) return;
-            var end = Begin(caster, cast, nowSec, 5);
+            var end = Begin(caster, cast, nowSec, castSeconds);
+            if (openingDonut is { } ring)
+                Add(trigger, HazardShape.Donut, caster.PosXZ, end, ring.Outer, ring.Inner);
             Add(resolve, HazardShape.Circle, caster.PosXZ, end + delay, radius);
         }
     }

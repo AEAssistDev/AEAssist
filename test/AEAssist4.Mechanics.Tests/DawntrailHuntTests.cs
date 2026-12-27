@@ -82,6 +82,21 @@ public sealed class DawntrailHuntTests
     }
 
     [Fact]
+    public void SambaKeepsTheFullSoftAnchorThroughTheCone()
+    {
+        var module = new HuntEncounterModule(0x4580);
+        var boss = Mark(module);
+        module.DispatchCastStarted(boss, Cast(39797, 6), 1);
+        Assert.Equal(14f, Assert.Single(Step(module, 3).Goals).DeadbandYalms);
+        module.DispatchCastFinished(boss, Cast(39755), 7.7f);
+        var anchor = Assert.Single(Step(module, 8).Goals);
+        Assert.Equal(GoalHintKind.PointAnchor, anchor.Kind);
+        Assert.False(anchor.IsMandatory);
+        Assert.Equal(14f, anchor.DeadbandYalms);
+        Assert.Empty(Step(module, 12).Goals);
+    }
+
+    [Fact]
     public void ChargeFollowsTargetAndStopsOnDeath()
     {
         var module = new HuntEncounterModule(0x43DD);

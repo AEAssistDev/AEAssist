@@ -52,6 +52,7 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
         private const uint Fire = 42588u;
         private const uint Thunder = 42590u;
         private const ushort River = 1;
+        private const float SandTimeout = 45f;
 
         // Shared bank vertices keep the four channels and three dry bridges disjoint.
         private static readonly Vector2[] North = [new(100.63f, 79.85f), new(98.46f, 88.08f), new(104.57f, 88.89f), new(107.37f, 79.92f)];
@@ -76,6 +77,7 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
             [Hub[5], Hub[6], East[4], East[0]]
         ];
 
+        private bool _hasWater;
         private uint _element;
         private float _elementAt;
         private float _riverAt;
@@ -84,6 +86,7 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
 
         public override void Reset()
         {
+            _hasWater = false;
             _element = 0;
             _elementAt = _riverAt = _sandAt = 0f;
             _sandIndex = 0;
@@ -116,14 +119,18 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
             {
                 case 0x00020001u:
                 case 0x08000004u:
+                    _hasWater = mapEffect.State == 0x00020001u;
                     _riverAt = 0f;
                     _element = 0;
                     Module.ClearArenaModifier(River);
                     break;
                 case 0x00800040u:
+                    _hasWater = false;
+                    _element = 0;
                     _riverAt = mapEffect.ObservedAtSec + 7f;
                     break;
                 case 0x00200010u:
+                    _hasWater = false;
                     _riverAt = 0f;
                     _element = 0;
                     // Use oriented cutouts for the impassable channels, leaving all bridges open.
@@ -152,7 +159,7 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
 
         public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
         {
-            if (cast.ActionId is Fire or Thunder)
+            if (_hasWater && cast.ActionId is (Fire or Thunder))
             {
                 _element = cast.ActionId;
                 _elementAt = cast.EndSec > nowSec ? cast.EndSec : nowSec + 6f;
@@ -174,7 +181,7 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
         public override void Emit(in EncounterWorldView world, IMechanicSink sink)
         {
             var now = world.NowSec;
-            if (_sandIndex != 0 && now <= _sandAt)
+            if (_sandIndex != 0 && now <= _sandAt + SandTimeout)
             {
                 var origin = _sandIndex switch
                 {
@@ -184,11 +191,12 @@ public sealed class M06nsugarriotEncounterScript : EcsEncounterModule
                     0x23 => new Vector2(80f, 100f),
                     _ => new Vector2(100f, 100f)
                 };
-                sink.SubmitHazard(HazardSpec.Circle(origin, 23f, MathF.Max(now, _sandAt - 0.35f), _sandAt, id: 0x60010u, actionId: 0u));
+                sink.SubmitHazard(HazardSpec.Circle(origin, 23f, MathF.Max(now, _sandAt - 0.35f),
+                    MathF.Max(_sandAt, now + 1f), id: 0x60010u, actionId: 0u));
             }
             if (_riverAt > now)
                 EmitZones(sink, Water, now, _riverAt, 0u);
-            if (_element != 0 && now <= _elementAt)
+            if (_hasWater && _element != 0 && now <= _elementAt)
                 EmitZones(sink, _element == Fire ? Land : Water, now, _elementAt, _element);
         }
 

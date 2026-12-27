@@ -169,7 +169,7 @@ public sealed partial class HuntEncounterModule
             // The host locks player facing, so undo the forced movement offset.
             var offset = march switch { 1959 => MathF.PI, 1960 => MathF.PI / 2, 1961 => -MathF.PI / 2, _ => 0f };
             var away = MechanicsMath.FacingBetween(world.PrimaryBoss.PosXZ, world.Player.PosXZ);
-            var donut = world.PrimaryBoss.CastActionId is 27488 or 27332 or 27337;
+            var donut = world.PrimaryBoss.CastActionId is 17601 or 27488 or 27332 or 27337;
             sink.SubmitKinematicsOverride(new KinematicsSpec
             {
                 Kind = KinematicsKind.ForcedMarch,

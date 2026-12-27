@@ -55,15 +55,15 @@ public sealed partial class HuntEncounterModule
             case 0x2853:
                 Circle(17363, 8, ground: true);
                 Rect(17368, 12, 2);
-                Radial(17366, 30, -30);
-                ActivatePersistentComponent(new DelayedStrike(this, 17366, 17369, 8, 3.6f));
+                Radial(17366, 30, -30, 4);
+                ActivatePersistentComponent(new DelayedStrike(this, 17366, 17369, 8, 3.6f, 4));
                 break;
             case 0x2875:
                 Circle(18018, 11);
                 Cone(18015, 13, 60);
                 Cone(18016, 18, 60);
-                Radial(18100, 30, -25);
-                Radial(18101, 30, -25);
+                Radial(18100, 30, -25, 5);
+                Radial(18101, 30, -25, 5);
                 ActivatePersistentComponent(new SugaarSwipes(this));
                 break;
             case 0x2839:
@@ -85,7 +85,7 @@ public sealed partial class HuntEncounterModule
                 Donut(16819, 5, 50);
                 Rect(16823, 42.4f, 3);
                 Raidwide(18056);
-                Radial(18056, 30, 10);
+                Radial(18056, 30, 10, 3);
                 break;
             case 0x2A03:
                 Look(18041);
@@ -107,7 +107,7 @@ public sealed partial class HuntEncounterModule
                 Circle(17600, 10);
                 Donut(17601, 5, 40);
                 Cone(17602, 28, 90);
-                ActivatePersistentComponent(new ForcedMarch(this, 1958, 1959, 1960, 1961));
+                ActivatePersistentComponent(new MarkMarch(this));
                 ActivatePersistentComponent(new BlizzardChain(this));
                 ActivatePersistentComponent(new HeavenlyCyclone(this));
                 break;
@@ -134,12 +134,11 @@ public sealed partial class HuntEncounterModule
             case 0x2873:
                 Cone(18026, 17, 60);
                 Cone(18027, 40, 30);
-                Donut(18023, 5, 40);
                 Circle(18028, 14);
                 Circle(18030, 15);
-                Radial(18029, 40, -50);
+                Radial(18029, 40, -50, 3);
                 ActivatePersistentComponent(new MisdirectionComponent(this, 1422));
-                ActivatePersistentComponent(new DelayedStrike(this, 18023, 18093, 14, 4));
+                ActivatePersistentComponent(new DelayedStrike(this, 18023, 18093, 14, 4, 5, openingDonut: (5, 40)));
                 Raidwide(18031);
                 break;
             case 0x288E:
