@@ -45,7 +45,7 @@ public sealed class MemApiDuty : IMemApiDuty, IDisposable
     public bool IsBoundByDuty() =>
         _condition[ConditionFlag.BoundByDuty];
 
-    private bool IsInDutyCondition() =>
+    public bool IsInDutyCondition() =>
         IsBoundByDuty() || _condition[ConditionFlag.BoundByDuty56] || _condition[ConditionFlag.BoundByDuty95];
 
     // 与 Dalamud 副本服务识别的绑定条件一致，包含副本使用的其他绑定标志。

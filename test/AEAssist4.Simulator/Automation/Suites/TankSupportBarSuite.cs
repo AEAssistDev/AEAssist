@@ -20,6 +20,8 @@ internal sealed class TankSupportBarSuite : IUiTestSuite
     public void Run(UiTestSession session)
     {
         var settings = session.Configuration.TankSupportBar;
+        var visibility = session.Configuration.OverlayVisibility;
+        var savedVisibility = visibility.TankSupportBar;
         var savedEnabled = settings.Enabled;
         var savedLocked = settings.Locked;
         var savedX = settings.X;
@@ -99,6 +101,22 @@ internal sealed class TankSupportBarSuite : IUiTestSuite
                 session.StepFrame(3);
             });
 
+            session.RecordStep("Tank support visibility follows duty state across jobs", () =>
+            {
+                visibility.TankSupportBar = OverlayVisibilityMode.DutyOnly;
+                session.World.SetEncounter(session.World.Encounter with { DutyState = DutyState.None });
+                session.StepFrame(4);
+                Require(session.TryFindWindow(TankBarWin) is not { Visible: true }, "Duty-only support bar appeared outside duty");
+                SetTankWorld(session, JobId.Warrior);
+                session.AdvanceWorld(ticks: 2, stepMs: 50);
+                Require(session.TryFindWindow(TankBarWin) is not { Visible: true }, "Changing jobs lost the duty filter");
+                session.World.SetEncounter(session.World.Encounter with { DutyState = DutyState.InProgress, InCombat = false });
+                session.StepFrame(4);
+                Require(settings.Enabled && session.RequireWindow(TankBarWin).Visible, "Support bar should reappear before combat");
+                visibility.TankSupportBar = savedVisibility;
+                session.World.SetEncounter(session.World.Encounter with { InCombat = true });
+            });
+
             session.RecordStep("Tank support bar states and non-tank visibility", () =>
             {
                 settings.Enabled = true;
@@ -147,6 +165,8 @@ internal sealed class TankSupportBarSuite : IUiTestSuite
                 session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##interface-tabs-1").Click();
                 session.StepFrame(16);
 
+                session.Locate(MainWin, UiWidgetRole.Card, idContains: "interface-tank-support").ExpectVisible();
+                session.StepFrame(4);
                 var enable = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("interface.tank_support_enable"));
                 enable.ExpectVisible();
                 var before = settings.Enabled;
@@ -162,6 +182,7 @@ internal sealed class TankSupportBarSuite : IUiTestSuite
         }
         finally
         {
+            visibility.TankSupportBar = savedVisibility;
             settings.Enabled = savedEnabled;
             settings.Locked = savedLocked;
             settings.X = savedX;
