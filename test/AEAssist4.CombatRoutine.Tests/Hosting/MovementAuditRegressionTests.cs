@@ -3,6 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.DutyFlow;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
 using AEAssist4.Mechanics;
 using AEAssist4.Movement;
 using AEAssist4.Simulation;
@@ -662,6 +663,9 @@ public sealed class MovementAuditRegressionTests
     [Theory]
     [InlineData(SolveTier.L0Analytic, "idle", true)]
     [InlineData(SolveTier.Unavoidable, "idle", true)]
+    [InlineData(SolveTier.L0Analytic, "residual station", true)]
+    [InlineData(SolveTier.L0Analytic, "station with danger", false)]
+    [InlineData(SolveTier.L0Analytic, "bounded arena", false)]
     [InlineData(SolveTier.L0Analytic, "live combat", false)]
     [InlineData(SolveTier.L0Analytic, "solver combat", false)]
     [InlineData(SolveTier.L0Analytic, "future hazard", false)]
@@ -726,8 +730,17 @@ public sealed class MovementAuditRegressionTests
         var corridor = new RollingWalkablePatch();
         corridor.UpdateAnchor(playerPosition, sessionEpoch: 1);
         Assert.True(corridor.ApplyProbeResult(playerXZ, isWalkable: scenario != "blocked corridor"));
-        var domain = new WalkableDomain(ArenaBounds.CreateUnbounded(), corridor, floor);
+        var arena = scenario == "bounded arena" ? ArenaBounds.CreateCircle(playerXZ, 15f) : ArenaBounds.CreateUnbounded();
+        var domain = new WalkableDomain(arena, corridor, floor);
         Assert.False(domain.ContainsWalkable(playerXZ, 0f));
+
+        var zones = SpatialValueZoneSet.Empty;
+        if (scenario is "residual station" or "station with danger")
+        {
+            var station = SpatialValueZone.CreateCircle(JobZoneTags.SelfCastSpeedAura, playerXZ - new Vector2(12f, 0f),
+                2.85f, 50f, ZonePriorityLayer.SelfAnchor, ZoneFlags.IsPrimarySelfAnchor);
+            Assert.True(zones.TryAdd(in station));
+        }
 
         var microSource = new StubMicroSource();
         var macroSource = new StubMacroSource
@@ -801,6 +814,7 @@ public sealed class MovementAuditRegressionTests
             var objective = new CombatObjectiveFrameOutput
             {
                 IsTurretMode = true,
+                PlayerState = new SolverPlayerState { Position = playerXZ, ValueZones = zones },
                 IsCasting = scenario == "casting",
                 HasActiveUnexemptLocalKnockback = scenario == "knockback"
             };
@@ -824,7 +838,7 @@ public sealed class MovementAuditRegressionTests
                 EffectiveSpecialMode = scenario == "freezing" ? WorldSpecialMode.Freezing : WorldSpecialMode.None
             };
             var actuation = new MechanicsActuationOutput { RequestStopMove = scenario == "interacting" };
-            HazardPrimitive[] hazards = scenario == "active hazard"
+            HazardPrimitive[] hazards = scenario is "active hazard" or "station with danger"
                 ? [HazardPrimitive.CreateCircle(playerXZ, radiusYalms: 4f, startSec: 0f, endSec: 5f)]
                 : [];
             if (scenario != "combat edge" || frame < 2)
@@ -1021,12 +1035,72 @@ public sealed class MovementAuditRegressionTests
         public MacroMovementRequest LatestMacroRequest { get; set; } = MacroMovementRequest.None;
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void VerifiedNavigationFailureOnlyPlansToARecoveryPointWithinTolerance(bool failAtCreation, bool nearbySnap)
+    {
+        var start = new Vector3(0f, 1f, 0f);
+        var destination = new Vector3(12f, 1f, 0f);
+        var snapped = destination - Vector3.UnitX * (nearbySnap ? 0.3f : 2f);
+        var nav = new TrackingAsyncNavStub
+        {
+            RejectedDestination = failAtCreation ? destination : null,
+            GroundNearestPoint = point => point == destination ? snapped : point,
+            GroundConnected = (_, point) => point != destination
+        };
+        var controller = new MacroNavexController(nav);
+        var step = controller.FollowVerifiedWaypoints(start, destination, 0.5f, forceReplan: false, nowSec: 1f);
+        Assert.Null(step.NextWaypoint);
+        if (!failAtCreation)
+        {
+            Assert.Equal(MacroNavigationStatus.Planning, step.Status);
+            nav.FailPlan(step.ActivePlanId);
+            // 读条期间只推进挂起的算路，仍须保留发出请求时的核验模式。
+            controller.PollPendingPlanOnly(start, 1.1f);
+        }
+
+        if (nearbySnap)
+        {
+            Assert.Equal(2, nav.PlanCreateCount);
+            Assert.True(controller.ActivePlanId != 0);
+            Assert.Equal(snapped, nav.PlanGetInfo(controller.ActivePlanId)?.Destination);
+            nav.CompletePlan(controller.ActivePlanId, [start, snapped]);
+            step = controller.FollowVerifiedWaypoints(start, destination, 0.5f, forceReplan: false, nowSec: 1.2f);
+            Assert.Equal(MacroNavigationStatus.Moving, step.Status);
+            Assert.Equal(snapped, step.NextWaypoint);
+            return;
+        }
+
+        Assert.Equal(MacroNavigationStatus.Failed, controller.Status);
+        Assert.Equal(1, nav.PlanCreateCount);
+        var waiting = controller.FollowVerifiedWaypoints(start, destination, 0.5f, forceReplan: true, nowSec: 1.2f);
+        Assert.Equal(MacroNavigationStatus.Failed, waiting.Status);
+        Assert.Null(waiting.NextWaypoint);
+        Assert.Equal(1, nav.PlanCreateCount);
+
+        // 同一控制器切回普通导航后仍允许原有的短停回拉。
+        nav.RejectedDestination = destination;
+        controller.Follow(start, destination, 0.5f, forceReplan: true, nowSec: 3f);
+        Assert.Equal(3, nav.PlanCreateCount);
+        Assert.Equal(snapped, nav.PlanGetInfo(controller.ActivePlanId)?.Destination);
+        nav.CompletePlan(controller.ActivePlanId, [start, snapped]);
+        var ordinary = controller.Follow(start, destination, 0.5f, forceReplan: false, nowSec: 3.1f);
+        Assert.Equal(MacroNavigationStatus.Moving, ordinary.Status);
+        Assert.Equal(snapped, ordinary.NextWaypoint);
+    }
+
     private sealed class TrackingAsyncNavStub : IMemApiNavigation
     {
         private readonly Dictionary<ulong, NavigationPlanInfo> _plans = [];
         private ulong _nextId = 1UL;
 
         public bool FailNextPlanCreateWithZero { get; set; }
+        public Vector3? RejectedDestination { get; set; }
+        public Func<Vector3, Vector3?>? GroundNearestPoint { get; set; }
+        public Func<Vector3, Vector3, bool>? GroundConnected { get; set; }
         public int PlanCreateCount { get; private set; }
         public int PlanCancelCount { get; private set; }
         public int PlanReleaseCount { get; private set; }
@@ -1035,14 +1109,14 @@ public sealed class MovementAuditRegressionTests
         public long SessionEpoch => 1L;
         public bool IsGroundReady => true;
         public bool QueryGroundContains(Vector3 point, float halfExtentY = 2.0f) => true;
-        public Vector3? QueryGroundNearestPoint(Vector3 point, Vector3 halfExtents) => null;
-        public bool QueryGroundIsConnected(Vector3 from, Vector3 to) => true;
+        public Vector3? QueryGroundNearestPoint(Vector3 point, Vector3 halfExtents) => GroundNearestPoint?.Invoke(point);
+        public bool QueryGroundIsConnected(Vector3 from, Vector3 to) => GroundConnected?.Invoke(from, to) ?? true;
         public bool QueryGroundHasLineOfSight(Vector3 from, Vector3 to) => true;
 
         public ulong PlanCreate(Vector3 from, Vector3 to, NavigationMoveMode mode = NavigationMoveMode.Ground, float tolerance = 0.25f)
         {
             PlanCreateCount++;
-            if (FailNextPlanCreateWithZero)
+            if (FailNextPlanCreateWithZero || to == RejectedDestination)
                 return 0UL;
 
             var id = _nextId++;
@@ -1062,6 +1136,8 @@ public sealed class MovementAuditRegressionTests
                 };
             }
         }
+
+        public void FailPlan(ulong planId) => _plans[planId] = _plans[planId] with { State = NavigationPlanState.PlanFailed };
 
         public bool PlanCancel(ulong planId)
         {

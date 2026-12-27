@@ -133,6 +133,7 @@ public sealed class MacroNavexController
     private bool _wasGroundReady;
     private Vector3? _destination;
     private Vector3? _verifiedWaypointDestination;
+    private bool _verifiedWaypointsOnly;
     private NavigationMoveMode _moveMode = NavigationMoveMode.Ground;
     private float _arrivalToleranceYalms = 0.35f;
     private long _lastSessionEpoch;
@@ -293,6 +294,10 @@ public sealed class MacroNavexController
             return Update(currentPos, nowSec);
         }
 
+        _verifiedWaypointsOnly = verifiedWaypointsOnly;
+        if (_verifiedWaypointsOnly)
+            _preserveCachedOnFailure = false;
+
         var effectiveTolerance = ClampTolerance(toleranceYalms);
         var toleranceNarrowed = effectiveTolerance < _arrivalToleranceYalms - 1e-3f;
         if (toleranceNarrowed)
@@ -361,11 +366,11 @@ public sealed class MacroNavexController
             var preserveWhilePlanning = canKeepWhilePlanning && (nearShift || forwardSameFloorShift);
             var preserveOnFailure = canKeepWhilePlanning && nearShift;
             StartMoveToCore(currentPos, destination, NavigationMoveMode.Ground, effectiveTolerance,
-                preserveWhilePlanning, preserveOnFailure, verifiedWaypointsOnly);
+                preserveWhilePlanning, preserveOnFailure);
             started = true;
         }
 
-        return UpdateCore(currentPos, nowSec, alreadyPolledThisFrame: started, verifiedWaypointsOnly);
+        return UpdateCore(currentPos, nowSec, alreadyPolledThisFrame: started);
     }
 
     /// <summary>Starts or switches pure waypoint planning toward <paramref name="destination"/> from <paramref name="currentPos"/>.</summary>
@@ -373,8 +378,15 @@ public sealed class MacroNavexController
         Vector3 currentPos,
         Vector3 destination,
         NavigationMoveMode mode = NavigationMoveMode.Ground,
-        float toleranceYalms = 0.35f) =>
-        StartMoveToCore(currentPos, destination, mode, toleranceYalms, preserveWaypointsWhilePlanning: false, preserveWaypointsOnFailure: false);
+        float toleranceYalms = 0.35f)
+    {
+        if (!IsFinite(currentPos) || !IsFinite(destination))
+            return false;
+
+        _verifiedWaypointsOnly = false;
+        return StartMoveToCore(currentPos, destination, mode, toleranceYalms,
+            preserveWaypointsWhilePlanning: false, preserveWaypointsOnFailure: false);
+    }
 
     private bool StartMoveToCore(
         Vector3 currentPos,
@@ -382,8 +394,7 @@ public sealed class MacroNavexController
         NavigationMoveMode mode,
         float toleranceYalms,
         bool preserveWaypointsWhilePlanning,
-        bool preserveWaypointsOnFailure,
-        bool verifiedWaypointsOnly = false)
+        bool preserveWaypointsOnFailure)
     {
         if (!IsFinite(currentPos) || !IsFinite(destination))
             return false;
@@ -460,7 +471,7 @@ public sealed class MacroNavexController
         _status = keepWaypoints
             ? MacroNavigationStatus.Moving
             : MacroNavigationStatus.Planning;
-        return PollPendingPlan(currentPos, _nowSec, verifiedWaypointsOnly);
+        return PollPendingPlan(currentPos, _nowSec);
     }
 
     /// <summary>Replans the current destination from <paramref name="currentPos"/>.</summary>
@@ -479,7 +490,8 @@ public sealed class MacroNavexController
             return true;
         }
 
-        return StartMoveTo(currentPos, dest, _moveMode, _arrivalToleranceYalms);
+        return StartMoveToCore(currentPos, dest, _moveMode, _arrivalToleranceYalms,
+            preserveWaypointsWhilePlanning: false, preserveWaypointsOnFailure: false);
     }
 
     /// <summary>Pauses active macro navigation while keeping the destination and cached waypoints.</summary>
@@ -530,6 +542,7 @@ public sealed class MacroNavexController
         _preservingCachedWaypoints = false;
         ClearWaypoints();
         _destination = null;
+        _verifiedWaypointsOnly = false;
         _isPaused = false;
         _hasLastPlayerPos = false;
         _triedNearestPointSnap = false;
@@ -545,7 +558,7 @@ public sealed class MacroNavexController
         UpdateCore(currentPos, nowSec, alreadyPolledThisFrame: false);
 
     private MacroNavigationStep UpdateCore(
-        Vector3 currentPos, float nowSec, bool alreadyPolledThisFrame, bool verifiedWaypointsOnly = false)
+        Vector3 currentPos, float nowSec, bool alreadyPolledThisFrame)
     {
         _nowSec = nowSec;
         var epochChanged = !alreadyPolledThisFrame && CheckSessionEpochChanged();
@@ -599,7 +612,7 @@ public sealed class MacroNavexController
             if (!_isPaused)
             {
                 StartMoveToCore(currentPos, dest, _moveMode, _arrivalToleranceYalms,
-                    preserveWaypointsWhilePlanning: false, preserveWaypointsOnFailure: false, verifiedWaypointsOnly);
+                    preserveWaypointsWhilePlanning: false, preserveWaypointsOnFailure: false);
                 alreadyPolledThisFrame = true;
             }
             else
@@ -610,14 +623,14 @@ public sealed class MacroNavexController
         else if (_status == MacroNavigationStatus.DegradedStraightLine && !_isPaused && (groundReadyRisingEdge || nowSec >= _nextRetrySec))
         {
             StartMoveToCore(currentPos, dest, _moveMode, _arrivalToleranceYalms,
-                preserveWaypointsWhilePlanning: false, preserveWaypointsOnFailure: false, verifiedWaypointsOnly);
+                preserveWaypointsWhilePlanning: false, preserveWaypointsOnFailure: false);
             alreadyPolledThisFrame = true;
         }
 
         if (!alreadyPolledThisFrame)
         {
             if (_pendingPlanId != 0 && !_isPaused)
-                PollPendingPlan(currentPos, nowSec, verifiedWaypointsOnly);
+                PollPendingPlan(currentPos, nowSec);
             else if (_status == MacroNavigationStatus.Moving && !_isPaused)
                 AdvanceWaypoints(currentPos);
         }
@@ -643,7 +656,7 @@ public sealed class MacroNavexController
             isFinalWp);
     }
 
-    private bool PollPendingPlan(Vector3 currentPos, float nowSec, bool verifiedWaypointsOnly = false)
+    private bool PollPendingPlan(Vector3 currentPos, float nowSec)
     {
         if (_pendingPlanId == 0)
             return false;
@@ -716,7 +729,7 @@ public sealed class MacroNavexController
                     ? _destination
                     : null;
                 ReleasePendingPlan(cancelFirst: false);
-                if (verifiedWaypointsOnly && (_verifiedWaypointDestination is not { } verifiedDestination
+                if (_verifiedWaypointsOnly && (_verifiedWaypointDestination is not { } verifiedDestination
                     || !IsWithinArrival(_waypoints[^1], verifiedDestination, _arrivalToleranceYalms)))
                 {
                     RejectUnverifiedPath(nowSec);
@@ -765,7 +778,7 @@ public sealed class MacroNavexController
                     _status = _preservingCachedWaypoints && HasFollowableWaypoints()
                         ? MacroNavigationStatus.Moving
                         : MacroNavigationStatus.Planning;
-                    return PollPendingPlan(currentPos, nowSec, verifiedWaypointsOnly);
+                    return PollPendingPlan(currentPos, nowSec);
                 }
 
                 LastFailedDestination = _destination;
@@ -807,6 +820,7 @@ public sealed class MacroNavexController
             var snapDist = HorizontalDistance(snapped, destination);
             if (snapDist >= 0.1f
                 && snapDist <= SameFloorSnapMaxHorizontalYalms
+                && (!_verifiedWaypointsOnly || IsWithinArrival(snapped, destination, toleranceYalms))
                 && MathF.Abs(snapped.Y - currentPos.Y) <= MaxArrivalHeightDeltaYalms
                 && _navigation.QueryGroundIsConnected(currentPos, snapped))
             {
@@ -834,7 +848,7 @@ public sealed class MacroNavexController
         for (var i = 0; i < DisconnectedPullbackDistancesYalms.Length; i++)
         {
             var pullback = DisconnectedPullbackDistancesYalms[i];
-            if (pullback >= horizDist - 0.5f)
+            if (pullback >= horizDist - 0.5f || (_verifiedWaypointsOnly && pullback > toleranceYalms))
                 break;
 
             var t = pullback * invDist;
@@ -847,6 +861,7 @@ public sealed class MacroNavexController
                 continue;
 
             if (MathF.Abs(candidate.Y - currentPos.Y) > MaxArrivalHeightDeltaYalms
+                || (_verifiedWaypointsOnly && !IsWithinArrival(candidate, destination, toleranceYalms))
                 || HorizontalDistance(candidate, destination) < 0.1f
                 || HorizontalDistance(currentPos, candidate) <= minForwardDist)
             {
