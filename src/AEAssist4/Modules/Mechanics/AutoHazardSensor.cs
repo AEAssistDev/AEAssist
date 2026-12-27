@@ -263,7 +263,8 @@ public sealed partial class AutoHazardSensor
                 if (ev.EventKind == CombatEventKind.Headmarker)
                 {
                     if (ev.ActionId != 0u
-                        && (IsKnownPartyStackHeadmarker(ev.ActionId)
+                        && (IsKnownNonHazardHeadmarker(ev.ActionId)
+                            || IsKnownPartyStackHeadmarker(ev.ActionId)
                             || IsEngineOwnedActionId(ev.ActionId, engineOwnedHeadmarkerIds)))
                     {
                         continue;
@@ -367,9 +368,12 @@ public sealed partial class AutoHazardSensor
 
             if (ev.Kind == CombatEventKind.Headmarker)
             {
+                if (ev.ActionId != 0u && IsKnownNonHazardHeadmarker(ev.ActionId))
+                    continue;
+
                 if (ev.ActionId != 0u && IsKnownPartyStackHeadmarker(ev.ActionId))
                 {
-                    // 仅圆形分摊头标（62/161/305/318）登记为分摊宿主；直线分摊（527/719）不抑制同目标分散圈。
+                    // 仅圆形分摊头标（62/93/161/305/318）登记为分摊宿主；直线分摊（527/719）不抑制同目标分散圈。
                     if (IsCirclePartyStackHeadmarker(ev.ActionId))
                     {
                         var stackTargetId = ev.TargetObjectId ?? ev.ActorObjectId;
@@ -577,16 +581,24 @@ public sealed partial class AutoHazardSensor
     }
 
     /// <summary>
+    /// 识别 FFXIV 通用非危险视觉反馈头顶标点（绝不可被通用传感转换为 5y 避让禁区）：
+    /// 136 = 通用机制判定通过/解除特效头标（如运动检测通过、束缚解除）。
+    /// </summary>
+    private static bool IsKnownNonHazardHeadmarker(uint headmarkerId) =>
+        headmarkerId is 136u;
+
+    /// <summary>
     /// 识别 FFXIV 通用全员分摊头顶标点（绝不可被通用传感转换为避让禁区）：
-    /// 62 = 经典四向分摊（com_share0c）、161 = 标准单段分摊、305 = 多段连击分摊（com_share4a1）、
-    /// 318 = 7.x 陨石/六秒分摊（com_share3_6s0p）、527 = 7.x 直线分摊（share_laser）、719 = 7.x 多段直线分摊。
+    /// 62 = 经典四向分摊（com_share0c）、93 = 7.x 常规圆形分摊（0x005D）、161 = 标准单段分摊、
+    /// 305 = 多段连击分摊（com_share4a1）、318 = 7.x 陨石/六秒分摊（com_share3_6s0p）、
+    /// 527 = 7.x 直线分摊（share_laser）、719 = 7.x 多段直线分摊。
     /// </summary>
     private static bool IsKnownPartyStackHeadmarker(uint headmarkerId) =>
-        headmarkerId is 62u or 161u or 305u or 318u or 527u or 719u;
+        headmarkerId is 62u or 93u or 161u or 305u or 318u or 527u or 719u;
 
     /// <summary>识别圆形分摊头顶标点（排除 527/719 直线分摊，避免误吞同队友携带 Omen 的圆形分散）。</summary>
     private static bool IsCirclePartyStackHeadmarker(uint headmarkerId) =>
-        headmarkerId is 62u or 161u or 305u or 318u;
+        headmarkerId is 62u or 93u or 161u or 305u or 318u;
 
     /// <summary>
     /// 识别 FFXIV 通用非规避型圆形 Omen（绝不可作为硬不可穿行圆发射以免在无界场地驱使玩家掉崖或拒踩塔）：

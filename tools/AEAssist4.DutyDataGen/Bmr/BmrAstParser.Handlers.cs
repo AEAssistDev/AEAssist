@@ -119,25 +119,43 @@ internal sealed partial class BmrAstParser
         }
     }
 
-    internal static bool TryEvalShape(ExpressionSyntax expr, NamespaceIndex index, string owner, out BmrAoeShape shape, int depth = 0)
+    internal static bool TryEvalShape(
+        ExpressionSyntax expr,
+        NamespaceIndex index,
+        string owner,
+        out BmrAoeShape shape,
+        int depth = 0,
+        string? expectedType = null)
     {
         shape = default;
         if (depth > MaxEvalDepth)
             return false;
 
         if (expr is ParenthesizedExpressionSyntax par)
-            return TryEvalShape(par.Expression, index, owner, out shape, depth + 1);
+            return TryEvalShape(par.Expression, index, owner, out shape, depth + 1, expectedType);
 
-        if (expr is IdentifierNameSyntax id && index.TryGetStaticMember(owner, owner, id.Identifier.ValueText, out var f))
-            return TryEvalShape(f, index, owner, out shape, depth + 1);
+        if (expr is IdentifierNameSyntax id
+            && index.TryGetStaticMemberWithType(owner, owner, id.Identifier.ValueText, out var f, out var fType))
+            return TryEvalShape(f, index, owner, out shape, depth + 1, fType ?? expectedType);
 
         if (expr is MemberAccessExpressionSyntax ma)
         {
             var leftType = LastSegment(ma.Expression.ToString());
             var member = ma.Name.Identifier.ValueText;
-            if (index.StaticFields.TryGetValue($"{leftType}.{member}", out var mf)
-                || index.TryGetStaticMember(owner, owner, member, out mf))
-                return TryEvalShape(mf, index, leftType, out shape, depth + 1);
+            var key = $"{leftType}.{member}";
+            if (index.StaticFields.TryGetValue(key, out var mf))
+            {
+                var mType = index.StaticFieldTypes.GetValueOrDefault(key) ?? expectedType;
+                return TryEvalShape(mf, index, leftType, out shape, depth + 1, mType);
+            }
+            var fullKey = ma.ToString();
+            if (index.StaticFields.TryGetValue(fullKey, out mf))
+            {
+                var mType = index.StaticFieldTypes.GetValueOrDefault(fullKey) ?? expectedType;
+                return TryEvalShape(mf, index, leftType, out shape, depth + 1, mType);
+            }
+            if (index.TryGetStaticMemberWithType(owner, owner, member, out mf, out var mType2))
+                return TryEvalShape(mf, index, leftType, out shape, depth + 1, mType2 ?? expectedType);
         }
 
         if (TryEvalFloat(expr, index, owner, out var radius, depth + 1) && radius > 0f)
@@ -149,7 +167,7 @@ internal sealed partial class BmrAstParser
         if (expr is not BaseObjectCreationExpressionSyntax obj || obj.ArgumentList is null)
             return false;
 
-        var typeName = LastSegment(GetCreatedTypeName(obj, string.Empty));
+        var typeName = NormalizeTypeName(GetCreatedTypeName(obj, expectedType ?? string.Empty));
         var a = obj.ArgumentList.Arguments;
         switch (typeName)
         {

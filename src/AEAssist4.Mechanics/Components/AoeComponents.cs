@@ -30,7 +30,7 @@ public sealed class Voidzone : EncounterComponent
     /// <summary>构造持久地面危险区组件。</summary>
     public Voidzone(EncounterModule module, float radiusYalms, uint entityDataId = 0u,
         uint dropActionId = 0u, float dropDurationSec = 30f, float dangerWeight = 1.5f,
-        ushort despawnEventState = 0x0004)
+        ushort despawnEventState = 0x0004, bool requireZeroRenderFlags = false)
         : base(module)
     {
         RadiusYalms = MathF.Max(0.1f, radiusYalms);
@@ -39,6 +39,7 @@ public sealed class Voidzone : EncounterComponent
         DropDurationSec = MathF.Max(0.5f, dropDurationSec);
         DangerWeight = dangerWeight > 0f ? dangerWeight : 1.5f;
         DespawnEventState = despawnEventState;
+        RequireZeroRenderFlags = requireZeroRenderFlags;
     }
 
     /// <summary>毒池半径。</summary>
@@ -53,6 +54,8 @@ public sealed class Voidzone : EncounterComponent
     public float DangerWeight { get; }
     /// <summary>实体消失判定的 EventState 状态字。</summary>
     public ushort DespawnEventState { get; }
+    /// <summary>是否要求实体 RenderFlags == 0 才视为有效地面危险区。</summary>
+    public bool RequireZeroRenderFlags { get; }
     /// <summary>当前活跃毒池数。</summary>
     public int ZoneCount => _count;
 
@@ -63,7 +66,7 @@ public sealed class Voidzone : EncounterComponent
     public override void OnActorCreated(in EncounterActor actor, float nowSec)
     {
         if (EntityDataId == 0u || actor.DataId != EntityDataId || IsSentinelEntity(actor.EntityId)) return;
-        if (DespawnEventState != 0 && actor.EventState == DespawnEventState) RemoveByEntity(actor.EntityId);
+        if (IsActorDespawned(in actor, actor.EventState)) RemoveByEntity(actor.EntityId);
         else UpsertEntityZone(actor.EntityId, actor.PosXZ, nowSec, nowSec + 3600f);
     }
 
@@ -78,7 +81,7 @@ public sealed class Voidzone : EncounterComponent
     public override void OnActorEState(in EncounterActor actor, ushort state, float nowSec)
     {
         if (EntityDataId == 0u || actor.DataId != EntityDataId || IsSentinelEntity(actor.EntityId)) return;
-        if (DespawnEventState != 0 && state == DespawnEventState) RemoveByEntity(actor.EntityId);
+        if (IsActorDespawned(in actor, state)) RemoveByEntity(actor.EntityId);
         else UpsertEntityZone(actor.EntityId, actor.PosXZ, nowSec, nowSec + 3600f);
     }
 
@@ -86,8 +89,19 @@ public sealed class Voidzone : EncounterComponent
     public override void OnActorEventStateChanged(in EncounterActor actor, byte oldState, byte newState, float nowSec)
     {
         if (EntityDataId == 0u || actor.DataId != EntityDataId || IsSentinelEntity(actor.EntityId)) return;
-        if (DespawnEventState != 0 && newState == DespawnEventState) RemoveByEntity(actor.EntityId);
+        if (IsActorDespawned(in actor, newState)) RemoveByEntity(actor.EntityId);
         else UpsertEntityZone(actor.EntityId, actor.PosXZ, nowSec, nowSec + 3600f);
+    }
+
+    /// <inheritdoc />
+    public override void OnActorRenderFlagsChanged(in EncounterActor actor, uint oldFlags, uint newFlags, float nowSec)
+    {
+        if (!RequireZeroRenderFlags || EntityDataId == 0u || actor.DataId != EntityDataId || IsSentinelEntity(actor.EntityId))
+            return;
+        if (newFlags != 0u || (DespawnEventState != 0 && actor.EventState == DespawnEventState))
+            RemoveByEntity(actor.EntityId);
+        else
+            UpsertEntityZone(actor.EntityId, actor.PosXZ, nowSec, nowSec + 3600f);
     }
 
     /// <inheritdoc />
@@ -120,7 +134,7 @@ public sealed class Voidzone : EncounterComponent
                 ref readonly var actor = ref actors[i];
                 if (actor.DataId != EntityDataId || !IsSentinelEntity(actor.EntityId))
                     continue;
-                if (DespawnEventState != 0 && actor.EventState == DespawnEventState)
+                if (IsActorDespawned(in actor, actor.EventState))
                     continue;
                 UpsertSentinelZone(actor.EntityId, actor.PosXZ, world.NowSec, gen);
             }
@@ -132,9 +146,18 @@ public sealed class Voidzone : EncounterComponent
             if (world.NowSec >= z.EndSec || (EntityDataId != 0u && z.IsSentinelEventObj && z.LastSeenGen != gen))
                 RemoveAt(i);
             else if (!z.IsSentinelEventObj && z.EntityId != 0UL && world.TryFindActor(z.EntityId, out var actor))
-                z.OriginXZ = actor.PosXZ;
+            {
+                if (RequireZeroRenderFlags && actor.RenderFlags != 0u)
+                    RemoveAt(i);
+                else
+                    z.OriginXZ = actor.PosXZ;
+            }
         }
     }
+
+    private bool IsActorDespawned(in EncounterActor actor, ushort eventState) =>
+        (DespawnEventState != 0 && eventState == DespawnEventState)
+        || (RequireZeroRenderFlags && actor.RenderFlags != 0u);
 
     /// <inheritdoc />
     public override void RegisterOwnedIds(IMechanicSink sink)

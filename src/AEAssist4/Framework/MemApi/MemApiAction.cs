@@ -320,8 +320,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return count;
     }
 
-    // 留一点余量给游戏的约半秒排队窗；技能自己的复唱也必须能随本次 GCD 一起转好。
-    private const float GcdQueueLeadMs = 450;
+    // 与 CombatScheduler.ActionQueueWindowMs（500ms）对齐，消除 450..500ms 间 GCD 通道开启但 IsUsable 仍为 false 的 50ms 空窗。
+    internal const float GcdQueueLeadMs = 500;
 
     public unsafe bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000)
     {
@@ -473,7 +473,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var usable = unlocked && (ready
             || (entry.Kind == (byte)CombatRoutine.Contracts.ActionKind.Gcd
                 && entry.TargetCompatibility != (byte)ActionTargetCompatibility.Ground
-                && CanQueueGcdCore(am, adjusted, remainingMs)));
+                && CanQueueGcdCore(am, resolved, remainingMs)));
 
         var castTimeMs = am != null ? Math.Max(0, ActionManager.GetAdjustedCastTime(ActionType.Action, adjusted)) : 0L;
         ushort? recastGroup = resolvedGroup < 0 ? null : (ushort)Math.Min(resolvedGroup, ushort.MaxValue);
