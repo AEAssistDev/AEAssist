@@ -175,10 +175,10 @@ public static class AcrPackageInstaller
             return false;
         }
 
-        if (!File.Exists(Path.Combine(stagingFull, folderName + ".dll")))
+        if (!HasEntryAssembly(stagingFull, folderName))
         {
             TryDeleteDirectory(stagingFull);
-            error = $"Archive does not contain entry assembly '{folderName}.dll'.";
+            error = $"Archive does not contain a non-empty entry assembly '{folderName}.dll'.";
             return false;
         }
 
@@ -248,10 +248,10 @@ public static class AcrPackageInstaller
             File.WriteAllBytes(destPath, bytes);
         }
 
-        if (!File.Exists(Path.Combine(stagingFull, folderName + ".dll")))
+        if (!HasEntryAssembly(stagingFull, folderName))
         {
             TryDeleteDirectory(stagingFull);
-            error = $"Package files do not contain entry assembly '{folderName}.dll'.";
+            error = $"Package files do not contain a non-empty entry assembly '{folderName}.dll'.";
             return false;
         }
 
@@ -273,6 +273,8 @@ public static class AcrPackageInstaller
         Directory.CreateDirectory(acrRootDir);
         var metaPath = Path.Combine(stagingDir, SourceMetadataFileName);
         File.WriteAllText(metaPath, JsonSerializer.Serialize(metadata, MetadataJsonOptions));
+        if (!HasEntryAssembly(stagingDir, folderName))
+            throw new InvalidDataException($"Missing or empty entry assembly '{folderName}.dll'.");
 
         var targetDir = Path.Combine(acrRootDir, folderName);
         var backupDir = Path.Combine(acrRootDir, $".{folderName}.bak.{Guid.NewGuid():N}");
@@ -314,6 +316,9 @@ public static class AcrPackageInstaller
             Directory.Delete(targetDir, recursive: true);
     }
 
+    private static bool HasEntryAssembly(string directory, string folderName) =>
+        new FileInfo(Path.Combine(directory, folderName + ".dll")) is { Exists: true, Length: > 0 };
+
     /// <summary>清理超过保留期的 <c>.staging</c> 与 <c>.*.bak.*</c> 临时目录，不触碰正式 ACR 包目录。</summary>
     [SuppressMessage("AEAssist4", "AEAS0008",
         Justification = "Staging-folder age is evaluated on startup/background installer path, outside any combat frame.")]
@@ -330,16 +335,30 @@ public static class AcrPackageInstaller
         foreach (var directory in Directory.EnumerateDirectories(root, ".*", SearchOption.TopDirectoryOnly))
         {
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
-            if (!string.Equals(name, ".staging", StringComparison.OrdinalIgnoreCase)
-                && !name.Contains(".bak.", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             try
             {
                 if (Directory.GetLastWriteTimeUtc(directory) > cutoff)
                     continue;
+                if (!string.Equals(name, ".staging", StringComparison.OrdinalIgnoreCase))
+                {
+                    var marker = name.LastIndexOf(".bak.", StringComparison.OrdinalIgnoreCase);
+                    if (!name.StartsWith('.') || marker <= 1)
+                        continue;
+
+                    var folder = name[1..marker];
+                    var suffix = name[(marker + 5)..];
+                    if (!AcrRepositoryManifest.IsValidFolderName(folder)
+                        || !(suffix.Length == 6 && suffix.All(char.IsAsciiHexDigit)
+                            || suffix.Length == 32 && Guid.TryParseExact(suffix, "N", out _)))
+                        continue;
+
+                    if (!HasEntryAssembly(Path.Combine(root, folder), folder))
+                    {
+                        // 回滚失败时备份可能是唯一副本，只清理空目录。
+                        Directory.Delete(directory, recursive: false);
+                        continue;
+                    }
+                }
                 TryDeleteDirectory(directory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
