@@ -194,16 +194,29 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         return true;
     }
 
-    private void UpdateHostOverlay(OverlayLayout layout, IReadOnlyList<OverlayPane> panes, bool markDirty)
+    private bool UpdateHostOverlay(OverlayLayout layout, IReadOnlyList<OverlayPane> panes, bool markDirty, bool canMigrate)
     {
-        var changed = UpdateCapsuleSettings(layout);
+        var capsuleReady = canMigrate || _configuration.StatusCapsule is not null;
+        if (capsuleReady && UpdateCapsuleSettings(layout))
+            MarkChanged();
+
+        var currentShared = _configuration.SharedOverlay?.Normalize();
+        if (!canMigrate && currentShared is null)
+            return false;
 
         var primaryControlsKey = OverlayLayoutLimits.FindPrimaryPaneKey(panes, OverlayPaneKind.Controls);
         var primaryHotkeysKey = OverlayLayoutLimits.FindPrimaryPaneKey(panes, OverlayPaneKind.Hotkeys);
         var controlsPane = FindPaneLayout(layout, primaryControlsKey);
         var hotkeysPane = FindPaneLayout(layout, primaryHotkeysKey);
 
-        var currentShared = _configuration.SharedOverlay?.Normalize();
+        // 已迁移的窗格允许立即编辑，缺失窗格的位置仍需从职业存档恢复。
+        var deferControls = !canMigrate && currentShared?.Controls is null && controlsPane is not null;
+        var deferHotkeys = !canMigrate && currentShared?.Hotkeys is null && hotkeysPane is not null;
+        if (deferControls)
+            controlsPane = null;
+        if (deferHotkeys)
+            hotkeysPane = null;
+
         var nextControls = controlsPane is null ? currentShared?.Controls : SharedOverlayPaneSettings.FromPaneLayout(controlsPane);
         var nextHotkeys = hotkeysPane is null ? currentShared?.Hotkeys : SharedOverlayPaneSettings.FromPaneLayout(hotkeysPane);
         if (nextControls is not null || nextHotkeys is not null)
@@ -212,7 +225,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             if (currentShared != nextShared)
             {
                 _configuration.SharedOverlay = nextShared;
-                changed = true;
+                MarkChanged();
             }
         }
 
@@ -239,16 +252,17 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         if (!currentStyle.ValueEquals(nextStyle))
         {
             currentStyle.CopyFrom(nextStyle);
-            changed = true;
+            MarkChanged();
         }
+        return capsuleReady && !deferControls && !deferHotkeys;
 
-        if (!changed)
-            return;
-
-        if (markDirty)
-            _hostOverlayDirty = true;
-        else
-            _hostOverlayPreviewDirty = true;
+        void MarkChanged()
+        {
+            if (markDirty)
+                _hostOverlayDirty = true;
+            else
+                _hostOverlayPreviewDirty = true;
+        }
     }
 
     private void MigrateHostOverlayIfNeeded(OverlayLayout layout, IReadOnlyList<OverlayPane> panes, bool fromStoredFile)

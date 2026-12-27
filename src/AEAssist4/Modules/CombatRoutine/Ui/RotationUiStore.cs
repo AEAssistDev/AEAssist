@@ -575,11 +575,8 @@ public sealed partial class RotationUiService
         {
             if (_closed || _ownerService is not { } service || !ReferenceEquals(service.Current, this))
                 return;
-            if (!_overlayStore.CanUseCurrentValues
-                && (service._configuration.SharedOverlay is null || service._configuration.StatusCapsule is null))
-                return;
-            service.UpdateHostOverlay(_overlayLayout, _effectivePanes, markDirty: !preview);
-            _hostOverlayReady = true;
+            _hostOverlayReady = service.UpdateHostOverlay(_overlayLayout, _effectivePanes,
+                markDirty: !preview, canMigrate: _overlayStore.CanUseCurrentValues);
         }
 
         internal void FlushPendingOverlayPreviewIfNeeded()

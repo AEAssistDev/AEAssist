@@ -713,6 +713,81 @@ public sealed class OverlayLayoutSessionTests
         }
     }
 
+    [Fact]
+    public async Task AnEarlyCapsuleEditSurvivesClosingBeforePaneMigration()
+    {
+        using var directory = new TemporaryDirectory();
+        await SeedLegacyLayout(directory.Path, Identity, 372, 61);
+        var config = new Configuration { StatusCapsule = new() { X = 505, Y = 70 } };
+        using var service = new RotationUiService(config);
+        IRotationUiSession Open() => service.CreateSession(Identity, PackageSessionKey.Create("capsule-first"),
+            directory.Path, Definition(), new HashSet<string>());
+
+        await using (var session = Open())
+        {
+            service.SetCurrent(session);
+            Assert.True(session.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsulePosition(session.OverlayLayout, 612, 80)));
+            Assert.Null(config.SharedOverlay);
+            service.SetCurrent(null);
+        }
+
+        await using var reopened = Open();
+        service.SetCurrent(reopened);
+        var layout = await WaitForLayout(reopened, l => l.Revision == 2);
+        Assert.Equal(612, layout.CapsuleX);
+        Assert.Equal(372, layout.Panes[0].X);
+    }
+
+    [Theory]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, false, true, false)]
+    public async Task EarlyEditsKeepTheOtherPaneUntilItMigrates(bool controlsMigrated, bool publish, bool preview, bool capsuleMigrated)
+    {
+        using var directory = new TemporaryDirectory();
+        await SeedLegacyFullOverlay(directory.Path, Identity,
+            "controls", 210, 120, 3, 0.55, false, false, ["a"],
+            "hotkeys", 210, 260, 6, 0.55, true, true, [],
+            [0.2, 0.7, 0.4], 54, 32, 14, false, false, true);
+        var shared = new SharedOverlayPaneSettings { X = 390, Y = 170 };
+        var config = new Configuration
+        {
+            StatusCapsule = capsuleMigrated ? new() : null,
+            SharedOverlay = new()
+            {
+                Controls = controlsMigrated ? shared : null,
+                Hotkeys = controlsMigrated ? null : shared,
+            },
+        };
+        using var service = new RotationUiService(config);
+        IRotationUiSession Open() => service.CreateSession(Identity, PackageSessionKey.Create("partial-migration"),
+            directory.Path, DefinitionWithKeys("controls", "hotkeys"), new HashSet<string> { "command" });
+
+        await using (var editing = Open())
+        {
+            service.SetCurrent(editing);
+            var key = controlsMigrated ? "controls" : "hotkeys";
+            var edit = OverlayLayoutEdit.Update(editing.OverlayLayout, key, pane => pane with { X = 612 });
+            Assert.True(preview ? RotationUiService.ApplyOverlayLayoutPreview(editing, edit) : editing.ApplyOverlayLayout(edit));
+            if (!capsuleMigrated)
+                Assert.Null(config.StatusCapsule);
+            if (publish)
+                await WaitForLayout(editing, layout => layout.Revision == 2);
+            service.SetCurrent(null);
+        }
+
+        await using var reopened = Open();
+        service.SetCurrent(reopened);
+        var layout = await WaitForLayout(reopened, l => l.Revision == 2);
+        Assert.Equal(612, layout.Panes[controlsMigrated ? 0 : 1].X);
+        Assert.Equal(controlsMigrated ? 260 : 120, layout.Panes[controlsMigrated ? 1 : 0].Y);
+    }
+
     [Theory]
     [InlineData(RotationUiService.HotkeysFile)]
     [InlineData(RotationUiService.OverlayLayoutFile)]
