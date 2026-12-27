@@ -44,7 +44,7 @@ public sealed class A10trash1EncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Alliance/A11BoneDragon/A11BoneDragon.cs
             b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(-451.2f, 23.93f), 49.4f));
             b.Oid(0x92Bu, 10, isBoss: true);
-            b.SimpleAoe(735u, HazardShape.Cone, 13f, 0.785f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(735u, HazardShape.Cone, 13f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(1828u, HazardShape.Cone, 7.8f, 0.785f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(750u, HazardShape.Cone, 105f, 1.047f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(749u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
@@ -79,7 +79,7 @@ public sealed class A10trash1EncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Alliance/A12Thanatos/A12Thanatos.cs
             b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(440f, 280f), 30f));
             b.Oid(0x92Eu, 10, isBoss: true);
-            b.SimpleAoe(489u, HazardShape.Cone, 8f, 0.785f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(489u, HazardShape.Cone, 8f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(1833u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(762u, HazardShape.Cone, 11f, 1.047f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(1759u, HazardShape.Circle, 6.8f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
@@ -230,7 +230,7 @@ public sealed class A10trash1EncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Alliance/A14AllaganBomb/A14AllaganBomb.cs
             b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(-110f, -165.6f), 33.2f));
             b.Oid(0x967u, 10, isBoss: true);
-            b.SimpleAoe(1775u, HazardShape.Cone, 12.6f, 0.785f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(1775u, HazardShape.Cone, 12.6f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(1758u, HazardShape.Circle, 12f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(1774u, HazardShape.Rect, 59.6f, 3f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         }
@@ -264,7 +264,7 @@ public sealed class A10trash1EncounterScript : MultiBossEncounterScript
             b.Oid(0x95Eu, 10, isBoss: true);
             b.SimpleAoe(1791u, HazardShape.Cone, 11f, 1.047f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(1792u, HazardShape.Cone, 35f, 0.785f, 0f, AoeOriginSource.CastLocation, isCharge: false);
-            b.SimpleAoe(1790u, HazardShape.Cone, 11f, 0.785f, 0f, AoeOriginSource.CastLocation, isCharge: false);
+            b.SimpleAoe(1790u, HazardShape.Cone, 11f, 1.0471976f, 0f, AoeOriginSource.CastLocation, isCharge: false);
         }
     }
 
@@ -303,7 +303,7 @@ public sealed class A10trash1EncounterScript : MultiBossEncounterScript
             // Source: RealmReborn/Alliance/A10Trash/A10Trash3.cs
             b.BaseArena(ArenaBoundsSpec.Circle(new Vector2(-455f, 195f), 40f));
             b.Oid(0x962u, 10, isBoss: true);
-            b.SimpleAoe(489u, HazardShape.Cone, 8f, 0.785f, 0f, AoeOriginSource.SourceActor, isCharge: false);
+            b.SimpleAoe(489u, HazardShape.Cone, 8f, 1.0471976f, 0f, AoeOriginSource.SourceActor, isCharge: false);
             b.SimpleAoe(1833u, HazardShape.Circle, 10f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(1829u, HazardShape.Circle, 5f, 0f, 0f, AoeOriginSource.CastLocation, isCharge: false);
             b.SimpleAoe(1828u, HazardShape.Cone, 7.8f, 0.785f, 0f, AoeOriginSource.CastLocation, isCharge: false);
