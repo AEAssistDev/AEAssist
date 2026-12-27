@@ -386,6 +386,15 @@ internal sealed class TargetSelectorService(
         var currentId = current ?? 0UL;
         var (_, currentInvalidOrUndamageable, currentParryBlocked) =
             InspectCurrentTarget(in frame, current, directionalParries);
+        var requestedEntity = default(EntitySnapshot);
+        var eligibleRequest = hasActiveRequestedTarget && settings.Enabled
+            && TargetSelection.TryFindEntity(frame, _timelineRequestedTargetId, out requestedEntity)
+            && IsEligibleTarget(in frame, in requestedEntity)
+            && !_parriedTargets.Contains(requestedEntity.ObjectId)
+            && IsWithinRange(in frame, in requestedEntity, RequestedTargetMaxRangeYalms);
+        // 立即解除失效的目标锁定，请求过期前仍可重试。
+        if (settings.Enabled && hasActiveRequestedTarget && current == _timelineRequestedTargetId && !eligibleRequest)
+            currentInvalidOrUndamageable = true;
         var currentUrgentSwitch = !settings.KeepCurrentTarget && (currentInvalidOrUndamageable || currentParryBlocked);
         var currentAliveAndEligible = current is > 0
             && !currentInvalidOrUndamageable
@@ -529,7 +538,7 @@ internal sealed class TargetSelectorService(
         }
 
         // 时间轴显式目标仲裁槽：尊重无敌/不可选/视线阻挡/手动宽限期，独立于自动选敌暂缓生效。
-        if (!blockRankerSwitch && hasActiveRequestedTarget && settings.Enabled && now >= _preserveCurrentUntilMs)
+        if (!blockRankerSwitch && eligibleRequest && now >= _preserveCurrentUntilMs)
         {
             if (current == _timelineRequestedTargetId)
             {
@@ -547,7 +556,7 @@ internal sealed class TargetSelectorService(
                 if (!canScoreAoe)
                     return false;
             }
-            else if (TryApplyTimelineRequestedTarget(in frame, current, now, out selectedObjectId))
+            else if (TryCommitTimelineRequestedTarget(in requestedEntity, current, now, out selectedObjectId))
             {
                 return true;
             }
@@ -621,7 +630,7 @@ internal sealed class TargetSelectorService(
             return false;
         if (blockRankerSwitch)
             return false;
-        if (hasActiveRequestedTarget && current == _timelineRequestedTargetId)
+        if (eligibleRequest && current == _timelineRequestedTargetId)
             return false;
 
         if (deferNormalSwitch)
@@ -704,22 +713,9 @@ internal sealed class TargetSelectorService(
         return true;
     }
 
-    private bool TryApplyTimelineRequestedTarget(in CombatFrame frame, ulong? current, long now, out ulong selectedObjectId)
+    private bool TryCommitTimelineRequestedTarget(in EntitySnapshot entity, ulong? current, long now, out ulong selectedObjectId)
     {
         selectedObjectId = 0;
-        var requestedId = _timelineRequestedTargetId;
-        if (requestedId == 0 || requestedId == frame.Player.ObjectId)
-            return false;
-        if (!TargetSelection.TryFindEntity(frame, requestedId, out var entity))
-            return false;
-        if (entity.IsDead != false || entity.CurrentHp == 0 || entity.CurrentHp == 1 || entity.IsTargetable != true)
-            return false;
-        if (_excludedTargets.Contains(requestedId) || _blockedTargets.Contains(requestedId))
-            return false;
-        if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance
-            || !float.IsFinite(distance) || distance > RequestedTargetMaxRangeYalms)
-            return false;
-
         var selected = entity is { Category: CombatEntityCategory.Hostile, IsHostile: true }
             ? targets.TrySetHostileTarget(entity.ObjectId, entity.DataId, current)
             : targets.TrySetMechanicTarget(entity.ObjectId, entity.DataId, current);
@@ -920,10 +916,11 @@ internal sealed class TargetSelectorService(
     }
 
     private bool IsEligiblePriorityEnemy(in CombatFrame frame, in EntitySnapshot entity)
+        => entity is { Category: CombatEntityCategory.Hostile, IsHostile: true } && IsEligibleTarget(in frame, in entity);
+
+    private bool IsEligibleTarget(in CombatFrame frame, in EntitySnapshot entity)
     {
         if (entity.ObjectId == 0 || entity.ObjectId == frame.Player.ObjectId)
-            return false;
-        if (entity.Category != CombatEntityCategory.Hostile || entity.IsHostile != true)
             return false;
         if (entity.IsDead != false || entity.CurrentHp == 0 || entity.CurrentHp == 1 || entity.IsTargetable != true)
             return false;

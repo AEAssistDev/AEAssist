@@ -748,6 +748,92 @@ public sealed class EnemyTargetRankerTests
         Assert.Equal(2, setCalls);
     }
 
+    [Theory]
+    [InlineData("dead")]
+    [InlineData("oneHp")]
+    [InlineData("untargetable")]
+    [InlineData("invincible")]
+    [InlineData("ignore")]
+    [InlineData("blocked")]
+    [InlineData("outOfRange")]
+    [InlineData("dutyVeto")]
+    public void TimelineRequestRechecksCurrentTargetBeforeExpiry(string reason)
+    {
+        var selector = CreateTimelineSelector();
+        var enemy = Enemy(12, 15) with { DataId = 18671 };
+        var aoe = reason is "outOfRange" or "dutyVeto" ? new AoeProvider(13) : null;
+        Assert.False(selector.TrySelectTarget(TimelineFrame(1000, 11, enemy), out _));
+        selector.SetTimelineRequestedTarget(12, expiresAtMs: 1500);
+        Assert.True(selector.TrySelectTarget(TimelineFrame(1010, 11, enemy), out var picked));
+        Assert.Equal(12UL, picked);
+        Assert.False(selector.TrySelectTarget(TimelineFrame(1020, 12, enemy), aoe, 1, out _, out var advice));
+        if (aoe is not null)
+            Assert.Equal(13UL, advice.ObjectId);
+
+        var changed = reason switch
+        {
+            "dead" => enemy with { IsDead = true },
+            "oneHp" => enemy with { CurrentHp = 1 },
+            "untargetable" => enemy with { IsTargetable = false },
+            "invincible" => enemy with { IsInvincible = true },
+            "ignore" => enemy with { HasIgnoreMarker = true },
+            "outOfRange" => enemy with { PositionYalms = new Vector3(31, 0, 0) },
+            _ => enemy
+        };
+        var frame = TimelineFrame(1030, 12, changed, reason == "dutyVeto" ? 4560u : 4559u);
+        if (reason == "blocked")
+            frame = frame with { BlockedTargets = new BlockedTarget[] { new(12, 1040) } };
+        Assert.True(selector.TrySelectTarget(frame, aoe, 1, out picked, out advice));
+        Assert.Equal(11UL, picked);
+        if (aoe is not null)
+            Assert.Equal(13UL, advice.ObjectId);
+
+        Assert.True(selector.TrySelectTarget(TimelineFrame(1040, 11, enemy), out picked));
+        Assert.Equal(12UL, picked);
+        Assert.True(selector.TrySelectTarget(TimelineFrame(1500, 12, enemy), out picked));
+        Assert.Equal(11UL, picked);
+    }
+
+    [Fact]
+    public void TimelineRequestRespectsDutyVetoAndCanSelectAnEligibleMechanicDuringSuspension()
+    {
+        var selector = CreateTimelineSelector();
+        var enemy = Enemy(12, 15) with { DataId = 18671 };
+        Assert.False(selector.TrySelectTarget(TimelineFrame(1000, 11, enemy), out _));
+        selector.SetTimelineAutoTargetSuspended(true, phaseBound: true);
+        selector.SetTimelineRequestedTarget(12, expiresAtMs: 1500);
+        Assert.False(selector.TrySelectTarget(TimelineFrame(1010, 11, enemy, 4560), out _));
+
+        var mechanic = Enemy(14, 9) with { Category = CombatEntityCategory.Friendly, IsHostile = false };
+        selector.SetTimelineRequestedTarget(14, expiresAtMs: 1500);
+        Assert.True(selector.TrySelectTarget(TimelineFrame(1020, 11, mechanic), out var picked));
+        Assert.Equal(14UL, picked);
+        Assert.False(selector.TrySelectTarget(TimelineFrame(1030, 14, mechanic with { IsInvincible = true }), out _));
+    }
+
+    private static TargetSelectorService CreateTimelineSelector()
+    {
+        var targets = DispatchProxyStub.Create<IMemApiTarget>((method, _) => method.Name switch
+        {
+            nameof(IMemApiTarget.TrySetHostileTarget) or nameof(IMemApiTarget.TrySetMechanicTarget) => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var configuration = new Configuration
+        {
+            TargetSelector = new() { Enabled = true, Priority = TargetSelectorPriority.Nearest, ExcludeIgnoreMarkedTargets = true }
+        };
+        return new TargetSelectorService(configuration, targets, [BuiltInDutyTargetRuleCatalog.CreatePilgrimsTraverse()]);
+    }
+
+    private static CombatFrame TimelineFrame(long now, ulong current, EntitySnapshot requested, uint status = 4559) =>
+        Frame([Enemy(11, 1), requested, Enemy(13, 7)], 11, requested.ObjectId, 13) with
+        {
+            Header = new CombatFrameHeader(now, 1311, 1),
+            Encounter = default(EncounterSnapshot) with { ContentId = 1063, InCombat = true, DutyState = DutyState.InProgress, IsPvp = false },
+            CurrentTarget = new(current),
+            Statuses = new StatusSnapshot[] { new(1, status, null, 180_000, null) }
+        };
+
     private static CombatFrame Frame(EntitySnapshot[] entities, params ulong[] listed) => new()
     {
         Header = new CombatFrameHeader(1_000, 70, 1),
