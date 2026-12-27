@@ -245,10 +245,13 @@ public sealed class DutyFlowCombatPositioningIntegrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public void NpcPullWithIdleFloorHoldRequiresAVerifiedEngagementPath(bool navexAvailable, bool pathAvailable)
+    [InlineData(true, true, 32f, 0f)]
+    [InlineData(true, false, 32f, 0f)]
+    [InlineData(false, false, 32f, 0f)]
+    [InlineData(true, true, 24.5f, 0f)]
+    [InlineData(true, true, 24.5f, 0.02f)]
+    public void NpcPullWithIdleFloorHoldRequiresAVerifiedEngagementPath(
+        bool navexAvailable, bool pathAvailable, float mobDistance, float mobAdvancePerFrame)
     {
         WriteFlow("""
             { "id": "pull_1", "kind": "PullAnchor", "position": { "x": 0, "y": 1, "z": 0 }, "clearRadiusYalms": 40 }
@@ -282,6 +285,8 @@ public sealed class DutyFlowCombatPositioningIntegrationTests : IDisposable
         var mockNav = Assert.IsType<MockMemApiNavigation>(provider.GetRequiredService<IMemApiNavigation>());
         Assert.NotNull(provider.GetRequiredService<Dalamud.Plugin.Services.ICondition>());
         mockNav.IsAvailable = navexAvailable;
+        var shortEngagement = mobDistance < 25f;
+        mockNav.DeferPlanCompletion = shortEngagement;
         mockNav.CustomPathPlanner = (from, to) => pathAvailable ? [from, firstWaypoint, to] : null;
 
         world.SetHeader(Territory, 1);
@@ -293,10 +298,7 @@ public sealed class DutyFlowCombatPositioningIntegrationTests : IDisposable
             PositionYalms = start
         });
         world.SetCurrentTarget(null);
-        world.SetParty([MakePartyTank(NpcTankId, new Vector3(30f, 1f, 0f), inCombat: true)]);
-        world.SetEntities([
-            new SimEntity(MakeHostile(MobId, new Vector3(32f, 1f, 0f), inCombat: true, targetId: NpcTankId), "PulledMob")
-        ]);
+        SetNpcAndMob(0);
         world.SetEncounter(default(EncounterSnapshot) with
         {
             InCombat = false,
@@ -306,6 +308,12 @@ public sealed class DutyFlowCombatPositioningIntegrationTests : IDisposable
         });
 
         duty.StartCycle();
+        if (shortEngagement)
+        {
+            VerifyAsynchronousShortEngagement();
+            return;
+        }
+
         for (var i = 0; i < 20; i++)
         {
             StepAll(provider, world, routine, duty, movement);
@@ -366,6 +374,74 @@ public sealed class DutyFlowCombatPositioningIntegrationTests : IDisposable
         ((IFrameworkUpdate)movement).OnFrameworkUpdate();
         Assert.Equal(MovementOwner.MicroSolver, arbiter.Owner);
         Assert.True(mockMovement.IsOverrideActive);
+
+        void SetNpcAndMob(int frame)
+        {
+            var z = frame * mobAdvancePerFrame;
+            world.SetParty([MakePartyTank(NpcTankId, new Vector3(mobDistance - 2f, 1f, z), inCombat: true)]);
+            world.SetEntities([
+                new SimEntity(MakeHostile(MobId, new Vector3(mobDistance, 1f, z), inCombat: true, targetId: NpcTankId), "PulledMob")
+            ]);
+        }
+
+        void VerifyAsynchronousShortEngagement()
+        {
+            var frame = 0;
+            var nav = arbiter.CombatNavexController;
+            while (nav.ActivePlanId == 0 && frame < 20)
+                Tick();
+
+            Assert.True(duty.CurrentDutyContext.IsNonBossCombatHold);
+            Assert.False(world.IsInCombat);
+            Assert.True(positioning.LatestCombatPositioningRequest.IsActive);
+            Assert.InRange(Vector3.Distance(start, positioning.LatestCombatPositioningRequest.Destination3D),
+                0.5f, CombatPositioningController.NavexEnterDistanceYalms);
+            Assert.NotEqual(0UL, nav.ActivePlanId);
+            for (var wait = 0; wait < 6; wait++)
+            {
+                Tick();
+                Assert.False(mockMovement.IsOverrideActive);
+                Assert.Equal(start, world.Player.PositionYalms);
+            }
+            Assert.False(mockMovement.IsOverrideActive);
+            Assert.Equal(1, mockNav.PlanCreateCount);
+            Assert.True(mockNav.CompletePendingPlan(nav.ActivePlanId));
+
+            Tick();
+            Assert.True(mockMovement.IsOverrideActive);
+            Assert.Equal(firstWaypoint, mockMovement.DesiredDestination);
+
+            var movingFrames = 0;
+            while (positioning.LatestCombatPositioningRequest.IsActive && movingFrames < 70)
+            {
+                var previous = world.Player.PositionYalms;
+                Tick();
+                Assert.True(Vector3.DistanceSquared(previous, world.Player.PositionYalms) > 0.0001f);
+                if (positioning.LatestCombatPositioningRequest.IsActive)
+                    Assert.True(mockMovement.IsOverrideActive);
+                movingFrames++;
+            }
+            Assert.True(movingFrames >= 5);
+            Assert.True(world.Player.PositionYalms.Z > start.Z);
+            Assert.False(positioning.LatestCombatPositioningRequest.IsActive);
+            Assert.True(positioning.LatestCombatPositioningRequest.SuppressMacroFallback);
+            Assert.False(mockMovement.IsOverrideActive);
+            Assert.Equal(1, mockNav.PlanCreateCount);
+
+            var stopped = world.Player.PositionYalms;
+            var targetAtStop = new Vector3(mobDistance, start.Y, (frame - 1) * mobAdvancePerFrame);
+            Assert.InRange(Vector3.Distance(stopped, targetAtStop), 0f, 18.2f);
+            Tick();
+            Tick();
+            Assert.Equal(stopped, world.Player.PositionYalms);
+
+            void Tick()
+            {
+                SetNpcAndMob(frame++);
+                StepAll(provider, world, routine, duty, movement);
+                Assert.Equal(0, mockMovement.JumpCount);
+            }
+        }
     }
 
     [Fact]

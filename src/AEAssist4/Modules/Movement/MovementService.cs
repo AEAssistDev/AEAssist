@@ -263,6 +263,9 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
                 IsBossEngaged: _mechanicsCoordinator?.IsBossEngaged ?? false,
                 HasActiveBoundedArena: hasActiveBoundedArena,
                 HasActivePlanarGoal: _mechanicsCoordinator is { LastEffectiveGoal.Kind: not GoalKind.None })
+            {
+                RequiresVerifiedPath = micro.RequiresVerifiedPath
+            }
             : CombatPositioningMechanicsContext.None;
 
         var combatPositioningReq = CombatPositioningRequest.None;

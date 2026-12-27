@@ -907,6 +907,28 @@ public sealed class MovementAuditRegressionTests
     }
 
     [Fact]
+    public void SmallTargetDriftDoesNotBypassVerifiedPathFailureBackoff()
+    {
+        var nav = new TrackingAsyncNavStub { FailNextPlanCreateWithZero = true };
+        var controller = new MacroNavexController(nav);
+        var destination = new Vector3(8f, 0f, 0f);
+        for (var tick = 0; tick < 20; tick++)
+        {
+            var current = destination + new Vector3(0f, 0f, tick * 0.02f);
+            var step = controller.FollowVerifiedWaypoints(Vector3.Zero, current, 0.65f, forceReplan: true, nowSec: tick * 0.05f);
+            Assert.Equal(MacroNavigationStatus.Failed, step.Status);
+            Assert.Null(step.NextWaypoint);
+        }
+        Assert.Equal(1, nav.PlanCreateCount);
+        var newGoal = destination + new Vector3(0f, 0f, 0.4f);
+        nav.FailNextPlanCreateWithZero = false;
+        var retry = controller.FollowVerifiedWaypoints(Vector3.Zero, newGoal, 0.65f, forceReplan: false, nowSec: 1.01f);
+        Assert.Equal(MacroNavigationStatus.Planning, retry.Status);
+        Assert.Equal(2, nav.PlanCreateCount);
+        Assert.Equal(newGoal, controller.CurrentDestination);
+    }
+
+    [Fact]
     public void RollingPatchSamplerInvalidatesStaleFloorCellsOnElevationChange()
     {
         var world = new SimulatedCombatWorld();

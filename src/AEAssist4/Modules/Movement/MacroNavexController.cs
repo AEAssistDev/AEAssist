@@ -306,8 +306,11 @@ public sealed class MacroNavexController
         var retargetDistSq = _destination is { } current
             ? Vector3.DistanceSquared(current, destination)
             : float.PositiveInfinity;
+        var waitingForRetry = nowSec < _nextRetrySec
+            && _status is MacroNavigationStatus.Failed or MacroNavigationStatus.PartialArrived;
+        // 在失败退避期内没有可复用的路径，站位微调不能提前重试。到期后按最新目标重新规划。
         var retargeted = !_destination.HasValue
-            || (verifiedWaypointsOnly && _destination != destination)
+            || (verifiedWaypointsOnly && !waitingForRetry && _destination != destination)
             || retargetDistSq > RetargetThresholdYalms * RetargetThresholdYalms;
         var teleported = _hasLastPlayerPos
             && _status == MacroNavigationStatus.Moving
@@ -328,8 +331,6 @@ public sealed class MacroNavexController
         };
 
         var shouldStart = false;
-        var waitingForRetry = nowSec < _nextRetrySec
-            && _status is MacroNavigationStatus.Failed or MacroNavigationStatus.PartialArrived;
         // 等待核验期间，同一目标的看门狗脉冲不能丢弃在途结果或跳过失败退避。
         var deferForcedReplan = verifiedWaypointsOnly && !retargeted && (_pendingPlanId != 0 || waitingForRetry);
         if (!_destination.HasValue || (forceReplan && !deferForcedReplan) || needsRestart || teleported)
