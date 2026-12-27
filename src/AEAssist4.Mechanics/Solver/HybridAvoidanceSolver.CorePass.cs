@@ -42,8 +42,12 @@ public sealed partial class HybridAvoidanceSolver
         var goalSatisfiedAtSelf = useLayeredObjective
             ? hardConstraints.IsAllSatisfiedAt(player.Position, player.HasActiveStationAnchor, nowSec)
             : goal.IsSatisfiedAt(player.Position, player.HasActiveStationAnchor);
-        // 活跃威胁存在时软漂移区仅用于寻路代价打分，不破坏已安全站位的 L0Stay 判定。
-        var combatValueSatisfiedAtSelf = IsCombatValueSatisfiedAtSelf(in combatValue, player.Position, includeSoftDrift: activeCount == 0);
+        // 活跃威胁存在时软漂移区与身位偏差仅作寻路平局偏置，绝不破坏已安全站位的 L0Stay 判定。
+        var combatValueSatisfiedAtSelf = IsCombatValueSatisfiedAtSelf(
+            in combatValue,
+            player.Position,
+            includeSoftDrift: activeCount == 0,
+            allowPositionalBreak: activeCount == 0);
 
         // L0 Stay：原地通过 Horizon-Safe 闸门且同时满足所有硬约束与输出价值要求。
         // 走廊（无界场地）下不以 1.5y 粗格中心的 CorridorPatch 探针否定玩家当前物理站位，避免贴墙/拐角时误触发避险抢占。
@@ -276,12 +280,13 @@ public sealed partial class HybridAvoidanceSolver
                 workspace, in domain, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective,
                 nowSec, speed, earliestThreatSec, stage0RefEndSec, in config,
                 anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap, useSafeHysteresis, _lastSafeTarget,
-                enforceJointHorizon,
+                _lastSafeHadWait, enforceJointHorizon,
                 ref evaluated, ref bestValid, ref bestCost, ref bestPt, ref bestSdf, ref bestPathLen,
                 ref bestCtg, ref bestCombatCost, ref bestFromAftermath, ref bestWaitPt, ref bestWaitDur);
         }
 
-        // 取消 L0 找到任意解即盲目短路：存在多波/错峰威胁、硬约束未满或战斗输出价值明显受损时，放行 L1 SIPP 与 L0/Aftermath 同口径竞价。
+        // 取消 L0 找到任意解即盲目短路：存在多波/错峰威胁、硬约束未满或核心输出价值受损时放行 L1 SIPP；
+        // 活跃危险期绝不因近战身位偏置强制触发 SIPP，防止 L0 与 L2 在左右侧翼间高频乒乓。
         var bestViolatesHard = bestValid
             && (useLayeredObjective
                 ? !hardConstraints.IsAllSatisfiedAt(bestPt, player.HasActiveStationAnchor, nowSec)
@@ -291,15 +296,16 @@ public sealed partial class HybridAvoidanceSolver
                 || combatValue.IsInsideDirectionalParry(bestPt)
                 || combatValue.DidLeavePrimarySelfAnchor(player.Position, bestPt, nowSec)
                 || (combatValue.IsCasting && combatValue.SlidecastReachYalms > 0.05f && bestPathLen > combatValue.SlidecastReachYalms + 0.05f)
-                || (combatValue.ComputeEffectivePositionalWeight() > (activeCount > 0 ? 2.8f : 0.5f)
-                    && !(activeCount > 0 ? combatValue.IsWithinLegalPositionalSector(bestPt) : combatValue.IsWithinPositionalSector(bestPt)))
+                || (activeCount == 0
+                    && combatValue.ComputeEffectivePositionalWeight() > 0.5f
+                    && !combatValue.IsWithinSatisfiedPositionalSector(bestPt))
                 || bestPathLen > 4.5f);
         var bestHasHighFutureCost = bestValid && workspace.ActiveFutureHazardCount > 0 && bestCtg > 1.5f;
         var shouldRunSipp = !bestValid
             || bestViolatesHard
             || bestDamagesCombatValue
             || bestHasHighFutureCost
-            || (isStaggeredOrMultiWave && bestPathLen > 2.5f);
+            || (isStaggeredOrMultiWave && !bestFromAftermath && bestPathLen > 2.5f);
 
         var retries = 0;
         var expandedTotal = 0;
@@ -429,11 +435,12 @@ public sealed partial class HybridAvoidanceSolver
                             var outOfAttackRange = combatValue.IsActive
                                 && combatValue.HasCombatTarget
                                 && !combatValue.IsWithinAttackRange(player.Position);
-                            var needPositionalMicroStep = combatValue.ComputeEffectivePositionalWeight() > 0.5f
-                                && !combatValue.IsWithinLegalPositionalSector(player.Position);
+                            var needPositionalMicroStep = activeCount == 0
+                                && combatValue.ComputeEffectivePositionalWeight() > 0.5f
+                                && !combatValue.IsWithinSatisfiedPositionalSector(player.Position);
                             var moveThreshold = stayMinSdf < 0f
                                 ? UnsafeMoveThresholdYalms
-                                : ((outOfAttackRange || needPositionalMicroStep) ? 0.08f : config.ArrivalDeadbandYalms);
+                                : (outOfAttackRange ? 0.08f : (needPositionalMicroStep ? MathF.Min(config.ArrivalDeadbandYalms, 0.12f) : config.ArrivalDeadbandYalms));
                             var planNeedsMove = pathLen > moveThreshold || Vector2.Distance(player.Position, finalPt) > moveThreshold;
                             var l2Tier = alreadyMissedSnapshot && planNeedsMove
                                 ? SolveTier.Unavoidable
@@ -510,11 +517,12 @@ public sealed partial class HybridAvoidanceSolver
             var outOfAttackRange = combatValue.IsActive
                 && combatValue.HasCombatTarget
                 && !combatValue.IsWithinAttackRange(player.Position);
-            var needPositionalMicroStep = combatValue.ComputeEffectivePositionalWeight() > 0.5f
-                && !combatValue.IsWithinLegalPositionalSector(player.Position);
+            var needPositionalMicroStep = activeCount == 0
+                && combatValue.ComputeEffectivePositionalWeight() > 0.5f
+                && !combatValue.IsWithinSatisfiedPositionalSector(player.Position);
             var moveThreshold = stayMinSdf < 0f
                 ? UnsafeMoveThresholdYalms
-                : ((outOfAttackRange || needPositionalMicroStep) ? 0.08f : config.ArrivalDeadbandYalms);
+                : (outOfAttackRange ? 0.08f : (needPositionalMicroStep ? MathF.Min(config.ArrivalDeadbandYalms, 0.12f) : config.ArrivalDeadbandYalms));
             var planNeedsMove = dist > moveThreshold;
             var alreadyMissedSnapshot = stayMinSdf < 0f
                 && float.IsFinite(earliestThreatSec)
@@ -523,6 +531,34 @@ public sealed partial class HybridAvoidanceSolver
 
             if (bestFromAftermath && planNeedsMove)
             {
+                var afterTier = alreadyMissedSnapshot ? SolveTier.Unavoidable : SolveTier.L2AnalyticRefined;
+                // 若此前已承诺非等待安全逃生目标（如 L0Analytic 向外躲圈），经由 TryHoldPreviousSafeTarget 防止
+                // 威胁剩余时长跨过 AftermathMaxWaitSec 时发生 L0Analytic ↔ L2AnalyticRefined(Aftermath) 高频乒乓。
+                if (useSafeHysteresis
+                    && !_lastSafeHadWait
+                    && !alreadyMissedSnapshot
+                    && afterTier == SolveTier.L2AnalyticRefined
+                    && TryHoldPreviousSafeTarget(
+                        workspace, in domain, in player, in goal, in hardConstraints, in combatValue, useLayeredObjective,
+                        in config, in latencyBudget, nowSec, speed, earliestThreatSec, stage0RefEndSec,
+                        enforceJointHorizon, anyInStationAnchor, anyWithinSlidecast, singleStepCap, maxRatchetCap,
+                        candTarget: bestPt, candTier: afterTier, candCost: bestCost, candCtg: bestCtg, candHasWait: true,
+                        out var heldAfterPt, out var heldAfterDist, out var heldAfterSdf, out var heldAfterCtg, out var heldAfterCvCost))
+                {
+                    var heldArrRel = heldAfterDist / speed;
+                    workspace.SetSingleWaypoint(heldAfterPt, heldArrRel, heldArrRel, TrajectoryMoveMode.Run);
+                    var heldStoch = ComputeStochasticSummary(heldAfterPt, in player, speed, effectiveGcdSec, in config, branchRegions, activeBranchMask, resolvedBranchId, hasResolvedBranch);
+                    var heldTier = _lastSafeTier is SolveTier.L0Analytic or SolveTier.L2AnalyticRefined ? _lastSafeTier : SolveTier.L0Analytic;
+                    return BuildResult(
+                        workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
+                        planNeedsMove: true, target: heldAfterPt, nextWp: heldAfterPt, wpCount: 1,
+                        hasWait: false, waitPt: heldAfterPt, waitDur: 0f,
+                        deadlineSec: earliestThreatSec, goalDeadlineSec: goalDeadlineSec,
+                        goalSatisfiedAtSelf: goalSatisfiedAtSelf, tier: heldTier, minSdf: heldAfterSdf, evaluated: evaluated,
+                        expanded: expandedTotal, retries: retries, startUs: startUs, clock: computeClock, in heldStoch,
+                        in hardConstraints, in combatValue, useLayeredObjective, usedAftermath: false, stage1CostToGo: heldAfterCtg, combatValueCost: heldAfterCvCost);
+                }
+
                 var moveSec = dist / speed;
                 workspace.Waypoints[0] = bestWaitPt;
                 workspace.WaypointArriveTimes[0] = 0f;
@@ -534,7 +570,6 @@ public sealed partial class HybridAvoidanceSolver
                 workspace.WaypointModes[1] = TrajectoryMoveMode.Run;
                 workspace.WaypointCount = 2;
 
-                var afterTier = alreadyMissedSnapshot ? SolveTier.Unavoidable : SolveTier.L2AnalyticRefined;
                 return BuildResult(
                     workspace, in domain, in player, in config, in latencyBudget, nowSec, speed,
                     planNeedsMove: true, target: bestPt, nextWp: bestWaitPt, wpCount: 2,
