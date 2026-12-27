@@ -24,12 +24,13 @@ public sealed class MemApiActionStateTests
     private static NativeActionStubState? _stub;
 
     [Theory]
-    [InlineData(true, false, false, false)]
-    [InlineData(false, true, false, false)]
-    [InlineData(true, true, true, false)]
-    [InlineData(true, true, true, true)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(true, true, true, true, false)]
+    [InlineData(true, true, true, true, true)]
     public void QueuableGcdRequiresResolvedIdNativeUnlockAndEnoughLevels(bool nativeUnlock, bool levelEnough, bool usable,
-        bool beginsWithZeroId)
+        bool beginsWithZeroId, bool exact)
     {
         const uint canonicalId = 123;
         const uint adjustedId = 456;
@@ -55,8 +56,9 @@ public sealed class MemApiActionStateTests
             clientState: client, playerState: null!, objectTable: objects, partyList: null!, targetManager: targets,
             condition: null!, jobGauges: null!, countdown: null!, duty: null!, actions: actions, combat: null!,
             target: null!, potions: null!, clock: null!, data: null!);
-        ActionSamplerEntry entry = new(new("tool"), canonicalId, (byte)ContractActionKind.Gcd,
-            (byte)ActionTargetCompatibility.Hostile, RequiresReplacementResolution: true);
+        var entry = ActionSamplerEntry.FromCatalogEntry(new ActionCatalogEntry(
+            new("tool"), ContractActionKind.Gcd, canonicalId, ActionTargetCompatibility.Hostile,
+            RequiresReplacementResolution: !exact) { RequiresExactActionId = exact });
         var states = new ActionStateSnapshot[1];
 
         if (beginsWithZeroId)
@@ -108,14 +110,17 @@ public sealed class MemApiActionStateTests
         });
     }
 
-    [Fact]
-    public void NativeReplacementSamplingSkipsZeroIdAndRecovers()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NativeAdjustedActionSamplingSkipsZeroIdAndRecovers(bool exact)
     {
         const uint canonicalId = 100;
         const uint adjustedId = 3558;
         var api = CreateMemApiAction();
-        var entry = new ActionSamplerEntry(new("test"), canonicalId, (byte)ContractActionKind.Gcd,
-            (byte)ActionTargetCompatibility.Hostile, RequiresReplacementResolution: true);
+        var entry = ActionSamplerEntry.FromCatalogEntry(new ActionCatalogEntry(
+            new("test"), ContractActionKind.Gcd, canonicalId, ActionTargetCompatibility.Hostile,
+            RequiresReplacementResolution: !exact) { RequiresExactActionId = exact });
         var state = new NativeActionStubState { AdjustedByAction = { [canonicalId] = 0 } };
 
         WithNativeStub(state, () =>

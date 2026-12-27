@@ -1629,7 +1629,8 @@ public sealed class BlackMageCombatRunTests
     {
         var rotation = LoadFrozenRotation();
         var entry = Assert.Single(rotation.ActionCatalog.Entries, action => action.Key.Value == spender);
-        Assert.True(entry.RequiresReplacementResolution);
+        Assert.True(entry.RequiresExactActionId);
+        Assert.False(entry.RequiresReplacementResolution);
 
         var lifecycle = new LifecycleContext(1, default);
         var resolver = new ResolverContext(1, default);
@@ -3095,8 +3096,7 @@ public sealed class BlackMageCombatRunTests
         harness.Statuses.Clear();
         if (statuses is not null)
             harness.Statuses.AddRange(statuses);
-        harness.ConfigureActions(catalog.Entries.Select(static e =>
-            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+        harness.ConfigureActions(catalog.Entries.Select(ActionSamplerEntry.FromCatalogEntry).ToArray());
 
         CombatFrame captured = default;
         Assert.True(harness.Publish(frame => captured = frame));
@@ -3166,8 +3166,7 @@ public sealed class BlackMageCombatRunTests
         harness.Entities.Add(new EntitySnapshot(
             7, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
             false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null));
-        harness.ConfigureActions(catalog.Entries.Select(static e =>
-            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+        harness.ConfigureActions(catalog.Entries.Select(ActionSamplerEntry.FromCatalogEntry).ToArray());
 
         CombatFrame captured = default;
         Assert.True(harness.Publish(frame => captured = frame));

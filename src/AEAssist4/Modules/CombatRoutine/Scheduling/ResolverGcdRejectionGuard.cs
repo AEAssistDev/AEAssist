@@ -6,6 +6,7 @@ namespace AEAssist4.CombatRoutine;
 internal sealed class ResolverGcdRejectionGuard
 {
     private const int RefusalThreshold = 3;
+    private const long MinRefusalSpanMs = 40;
     private const long MaxGapMs = 250;
     private const long RetryAfterMs = 500;
 
@@ -20,8 +21,11 @@ internal sealed class ResolverGcdRejectionGuard
         public ActionCatalogKey Key;
         public uint Id;
         public ulong Target;
+        public long FirstMs;
         public long LastMs;
         public int Count;
+
+        public readonly bool IsDeferred => Count >= RefusalThreshold && LastMs - FirstMs >= MinRefusalSpanMs;
     }
 
     public bool HasRefusals => _count != 0;
@@ -52,7 +56,7 @@ internal sealed class ResolverGcdRejectionGuard
         {
             ref var item = ref _recent[i];
             var age = frame.Header.SampledAtMs - item.LastMs;
-            if (age >= 0 && age < (item.Count >= RefusalThreshold ? RetryAfterMs : MaxGapMs)
+            if (age >= 0 && age < (item.IsDeferred ? RetryAfterMs : MaxGapMs)
                 && FrameQuery.Action(frame, item.Key)?.ResolvedId == item.Id)
                 continue;
             item = _recent[--_count];
@@ -88,6 +92,8 @@ internal sealed class ResolverGcdRejectionGuard
         item.Key = key;
         item.Id = id;
         item.Target = target;
+        if (item.Count == 0)
+            item.FirstMs = frame.Header.SampledAtMs;
         item.LastMs = frame.Header.SampledAtMs;
         item.Count++;
     }
@@ -97,7 +103,7 @@ internal sealed class ResolverGcdRejectionGuard
         for (var i = 0; i < _count; i++)
         {
             ref readonly var item = ref _recent[i];
-            if (item.Count >= RefusalThreshold && item.Key == key && item.Target == target)
+            if (item.IsDeferred && item.Key == key && item.Target == target)
                 return true;
         }
         return false;

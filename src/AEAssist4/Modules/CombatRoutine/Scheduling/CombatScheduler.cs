@@ -4,7 +4,6 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
 using AEAssist4.Jobs;
-using AEAssist4.Jobs.BlackMage;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
 // 逐类型别名而非整个命名空间 using：后者会把 MemApi 的 ActionKind 引进来，与契约侧同名枚举冲突。
@@ -2270,9 +2269,19 @@ public sealed class CombatScheduler
             if (rejection != ContractErrorCode.None)
                 return Fail(rejection, intent);
         }
-        var exactHost = decision.Source == DecisionSource.Resolver && !intent.PrePull
-            ? host as IExactActionExecutionHost : null;
-        var exactId = exactHost is null ? 0u : ResolveExactBlackMageGcd(in frame, intent, rotation?.ActionCatalog);
+        var exactId = 0u;
+        var exactHost = host as IExactActionExecutionHost;
+        if (decision.Source == DecisionSource.Resolver && !intent.PrePull
+            && intent.Lane == ActionLane.Gcd && intent.Kind == ActionKind.Gcd
+            && rotation?.ActionCatalog.TryGetEntry(intent.ActionKey, out var exactEntry) == true
+            && exactEntry.RequiresExactActionId)
+        {
+            if (exactHost is null)
+                return Fail(ContractErrorCode.SourceUnavailable, intent);
+            if (exactEntry.CanonicalId == 0 || FrameQuery.Action(frame, intent.ActionKey)?.CanonicalId != exactEntry.CanonicalId)
+                return Fail(ContractErrorCode.ActionUnavailable, intent);
+            exactId = exactEntry.CanonicalId;
+        }
         uint? observedId = exactId != 0 && frozen.ActualId != exactId ? frozen.ActualId : null;
         // 手动候选在同一调用栈内已实时验证，暂时不可用时选择器会继续看其他动作；
         // 自定义热键仍在提交阶段经 ValidateLive 复核（正常通过时不产生冗余诊断副作用）。
@@ -2426,18 +2435,6 @@ public sealed class CombatScheduler
         Deliver(rotation, in frame, attempt, true);
         submittedActionId = frozen.ActualId;
         return ContractExecutionResult.Submitted(id);
-    }
-
-    private static uint ResolveExactBlackMageGcd(in CombatFrame frame, ActionIntent intent, ActionCatalog? catalog)
-    {
-        if (frame.Player.JobId != JobId.BlackMage || intent.Lane != ActionLane.Gcd || intent.Kind != ActionKind.Gcd)
-            return 0;
-
-        var expected = intent.ActionKey == BlackMageActions.Foul.Key ? BlackMageActions.Foul.CanonicalId
-            : intent.ActionKey == BlackMageActions.Xenoglossy.Key ? BlackMageActions.Xenoglossy.CanonicalId : 0u;
-        return expected != 0 && catalog?.TryGetEntry(intent.ActionKey, out var entry) == true
-            && entry.CanonicalId == expected && FrameQuery.Action(frame, intent.ActionKey)?.CanonicalId == expected
-            ? expected : 0u;
     }
 
     // 目标的日志表示：对象目标报 id，位置目标报坐标（两位小数，免得刷出一串浮点噪声）。

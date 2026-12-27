@@ -6,7 +6,6 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
-using AEAssist4.Jobs.BlackMage;
 using AEAssist4.Simulation;
 using Xunit;
 using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
@@ -173,11 +172,7 @@ public sealed class HotbarPressSequenceTests
     {
         using var directory = new TemporaryDirectory();
         var world = new SimulatedCombatWorld();
-        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
-        world.SetGauge(new JobGaugePayload(JobGaugeKind.BlackMage, 1, null)
-        {
-            BlackMage = new BlackMageGauge { PolyglotStacks = 2, IsEnochianActive = true }
-        });
+        world.SetPlayer(world.Player with { Job = JobId.Bard, Role = JobRole.RangedDps, Level = 100 });
         var rejected = new ActionUseResult(false, ActionUseFailureKind.UseActionFailed, "UseAction returned false")
         {
             NativeSubmittedActionId = 16507u
@@ -187,8 +182,6 @@ public sealed class HotbarPressSequenceTests
         var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
         {
             nameof(IMemApiAction.CheckActionChange) => (uint)args![0]! == 7422u ? 36986u : (uint)args[0]!,
-            nameof(IMemApiAction.TryUseAction) when (NativeActionKind)args![1]! == NativeActionKind.ExactAction
-                => ActionUseResult.CheckExactActionId(NativeActionKind.ExactAction, (uint)args[0]!, 0),
             nameof(IMemApiAction.TryUseAction) => (uint)args![0]! switch
             {
                 7422u => replaced,
@@ -211,24 +204,25 @@ public sealed class HotbarPressSequenceTests
         var hotkeys = new CombatRoutineHotkeys(new RotationUiService(), dispatcher, new RecordingInput(), new HotkeyCapture());
         world.Advance(100);
         service.ProcessFrame(hotkeys, new TimelineInterpreter(), dispatcher);
-        Assert.Equal<byte?>(2, service.Snapshot.LastFrame.JobGauge?.BlackMage?.PolyglotStacks);
 
         CoreLogger.Initialize(directory.Path);
         CoreLogger.SetMinimumLevel(LogLevel.Info);
         try
         {
+            var target = ResolvedActionTarget.ForObjectId(9);
+            var intent = new ActionIntent(new("foul"), ContractActionKind.Gcd, ActionLane.Gcd, ActionTarget.CurrentTarget);
+            var catalog = new ActionCatalog([new(intent.ActionKey, ContractActionKind.Gcd, 7422u, ActionTargetCompatibility.Hostile, true)]);
+            using var firstRotation = InstallTestGcdRotation(service, catalog, intent.ActionKey, JobId.Bard, _ => { });
             using var session = new CombatLogSession(directory.Path, "native-request-test", world.Clock);
             CombatLog.SetCurrent(session);
             var start = new CombatLogStartInfo(
-                TerritoryId: 1063, ContentId: null, DutyName: null, JobId: "BlackMage", JobCode: "BLM",
+                TerritoryId: 1063, ContentId: null, DutyName: null, JobId: "Bard", JobCode: "BRD",
                 RotationKey: null, RotationName: null, RuntimeSessionId: 1, Trigger: CombatStartTrigger.InCombat,
                 EncounterTimeline: null, JobTimeline: null, VerboseLog: false, CoreVersion: "test",
                 StartedAtMonoMs: world.MonotonicTimeMs);
             session.BeginFight(start);
             var path = Assert.IsType<string>(session.ActiveFilePath);
 
-            var target = ResolvedActionTarget.ForObjectId(9);
-            var intent = new ActionIntent(new("foul"), ContractActionKind.Gcd, ActionLane.Gcd, ActionTarget.CurrentTarget);
             IActionExecutionHost host = service;
             for (var frame = 0; frame < 8; frame++)
             {
@@ -239,21 +233,22 @@ public sealed class HotbarPressSequenceTests
             Assert.False(host.Request(intent with { ActionKey = new("target-lost") }, 3577u, target));
             var exactHost = (IExactActionExecutionHost)service;
             for (var attempt = 0; attempt < 8; attempt++)
-                Assert.False(exactHost.RequestExactAction(intent, 7422u, target));
+                exactHost.ReportExactActionIdChanged(intent, 7422u, 0, target);
+
+            using var nextRotation = InstallTestGcdRotation(service, catalog, intent.ActionKey, JobId.Bard, _ => { });
+            Assert.False(session.IsFightActive);
+            session.BeginFight(start with { RuntimeSessionId = 2 });
+            var nextPath = Assert.IsType<string>(session.ActiveFilePath);
+            Assert.NotEqual(path, nextPath);
+            exactHost.ReportExactActionIdChanged(intent, 7422u, 0, target);
             session.EndFight(CombatEndReason.CombatEnded);
 
-            var entries = new List<JsonElement>();
-            foreach (var line in File.ReadLines(path))
-            {
-                using var record = JsonDocument.Parse(line);
-                if (record.RootElement.GetProperty("ev").GetString() == "sched.exec.native_action")
-                    entries.Add(record.RootElement.GetProperty("d").Clone());
-            }
-            Assert.Collection(entries,
+            Assert.Collection(ReadDiagnostics(path),
                 row => Check(row, "foul", 7422, 36987, 36986, true, "None"),
                 row => Check(row, "xenoglossy", 16507, 16507, 16507, false, "UseActionFailed"),
                 row => Check(row, "target-lost", 3577, null, 3577, false, "TargetResolutionFailed"),
                 row => Check(row, "foul", 7422, null, null, false, "ActionIdChanged", observedId: 0));
+            Check(Assert.Single(ReadDiagnostics(nextPath)), "foul", 7422, null, null, false, "ActionIdChanged", observedId: 0);
         }
         finally
         {
@@ -265,10 +260,22 @@ public sealed class HotbarPressSequenceTests
         var lines = File.ReadAllLines(Assert.Single(logs))
             .Where(line => line.Contains("ACR native action:", StringComparison.Ordinal)).ToArray();
         Assert.Collection(lines,
-            line => Assert.Contains("key=foul frozenId=7422 nativeId=36987 hotbarId=36986 target=9 accepted=True failure=None polyglot=2", line),
-            line => Assert.Contains("key=xenoglossy frozenId=16507 nativeId=16507 hotbarId=16507 target=9 accepted=False failure=UseActionFailed polyglot=2", line),
-            line => Assert.Contains("key=target-lost frozenId=3577 nativeId=unknown hotbarId=3577 target=9 accepted=False failure=TargetResolutionFailed polyglot=2", line),
-            line => Assert.Contains("key=foul frozenId=7422 nativeId=unknown hotbarId=unknown target=9 accepted=False failure=ActionIdChanged polyglot=2 observedId=0", line));
+            line => Assert.Contains("key=foul frozenId=7422 nativeId=36987 hotbarId=36986 target=9 accepted=True failure=None", line),
+            line => Assert.Contains("key=xenoglossy frozenId=16507 nativeId=16507 hotbarId=16507 target=9 accepted=False failure=UseActionFailed", line),
+            line => Assert.Contains("key=target-lost frozenId=3577 nativeId=unknown hotbarId=3577 target=9 accepted=False failure=TargetResolutionFailed", line),
+            line => Assert.Contains("key=foul frozenId=7422 nativeId=unknown hotbarId=unknown target=9 accepted=False failure=ActionIdChanged observedId=0", line),
+            line => Assert.Contains("key=foul frozenId=7422 nativeId=unknown hotbarId=unknown target=9 accepted=False failure=ActionIdChanged observedId=0", line));
+        Assert.All(lines, line => Assert.DoesNotContain("polyglot", line));
+
+        static IEnumerable<JsonElement> ReadDiagnostics(string path)
+        {
+            foreach (var line in File.ReadLines(path))
+            {
+                using var record = JsonDocument.Parse(line);
+                if (record.RootElement.GetProperty("ev").GetString() == "sched.exec.native_action")
+                    yield return record.RootElement.GetProperty("d").Clone();
+            }
+        }
 
         static void Check(JsonElement row, string key, uint frozenId, uint? nativeId, uint? hotbarId, bool accepted,
             string failure, uint? observedId = null)
@@ -284,14 +291,13 @@ public sealed class HotbarPressSequenceTests
             Assert.Equal(9UL, row.GetProperty("targetId").GetUInt64());
             Assert.Equal(accepted, row.GetProperty("accepted").GetBoolean());
             Assert.Equal(failure, row.GetProperty("failure").GetString());
-            Assert.Equal(2, row.GetProperty("polyglot").GetInt32());
+            Assert.False(row.TryGetProperty("polyglot", out _));
         }
     }
 
     [Theory]
     [InlineData(false, null, false, false)]
     [InlineData(true, 36986u, false, false)]
-    [InlineData(true, 0u, false, false)]
     [InlineData(true, 36986u, true, false)]
     [InlineData(true, 0u, true, false)]
     [InlineData(true, 36986u, false, true)]
@@ -299,19 +305,16 @@ public sealed class HotbarPressSequenceTests
         bool exact, uint? firstObservedId, bool blockedDuringLiveValidation, bool startsWithSampledReplacement)
     {
         const ulong enemyId = 7UL;
-        var job = exact ? JobId.BlackMage : JobId.Bard;
-        var entry = exact ? BlackMageActions.Xenoglossy
-            : new ActionCatalogEntry(new("test_gcd"), ContractActionKind.Gcd, 100u, ActionTargetCompatibility.Hostile, true);
+        const JobId job = JobId.Bard;
+        var entry = new ActionCatalogEntry(new("test_gcd"), ContractActionKind.Gcd, 100u, ActionTargetCompatibility.Hostile, !exact)
+        {
+            RequiresExactActionId = exact
+        };
         var gcdKey = entry.Key;
         var gcdId = entry.CanonicalId;
 
         var world = new SimulatedCombatWorld();
-        world.SetPlayer(world.Player with { Job = job, Role = exact ? JobRole.MagicDps : JobRole.RangedDps, Level = 100 });
-        if (exact)
-            world.SetGauge(new JobGaugePayload(JobGaugeKind.BlackMage, 1, null)
-            {
-                BlackMage = new BlackMageGauge { PolyglotStacks = 2, IsEnochianActive = true }
-            });
+        world.SetPlayer(world.Player with { Job = job, Role = JobRole.RangedDps, Level = 100 });
         Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
         var enemy = CombatRoutineServiceFixture.Enemy(enemyId, 100) with { InCombat = true, PositionYalms = new(1, 0, 0) };
         world.SetEntities([new(player, "Player"), new(enemy, "Boss")]);
@@ -389,7 +392,7 @@ public sealed class HotbarPressSequenceTests
         {
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                world.Advance(16);
+                world.Advance(20);
                 service.ProcessFrame(hotkeys, timeline, dispatcher);
                 Assert.Equal(firstObservedId, FrameQuery.Action(service.Snapshot.LastFrame, gcdKey)?.ResolvedId);
                 Assert.Equal(Contracts.ErrorCode.RequestNotAccepted, service.Snapshot.LastResult.ErrorCode);
@@ -416,7 +419,7 @@ public sealed class HotbarPressSequenceTests
 
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                world.Advance(16);
+                world.Advance(20);
                 service.ProcessFrame(hotkeys, timeline, dispatcher);
                 Assert.Equal(Contracts.ErrorCode.RequestNotAccepted, service.Snapshot.LastResult.ErrorCode);
             }
@@ -484,12 +487,16 @@ public sealed class HotbarPressSequenceTests
         ActionUseResult RecordUse(uint actionId, NativeActionKind kind, ResolvedActionTarget target)
         {
             requestKinds.Add(kind);
-            if (ActionUseResult.CheckExactActionId(kind, actionId, observedId ?? actionId) is { } changed)
-                return changed;
-
             if (exact)
                 Assert.Equal(usedActions.Count, pulses.Count);
-            var result = api.TryUseAction(actionId, exact ? NativeActionKind.Action : kind, target);
+            if (!startsWithSampledReplacement && !blockedDuringLiveValidation && observedId is { } replacementId)
+            {
+                world.Declare(SimulatedActionSpec.Gcd(replacementId));
+                world.Declare(original with { ReplacementInto = replacementId });
+            }
+            var result = api.TryUseAction(actionId, kind, target);
+            if (!startsWithSampledReplacement && !blockedDuringLiveValidation && observedId is { } lateReplacement)
+                world.Declare(original with { ReplacementInto = lateReplacement, ReplacementMinLevel = 101 });
             if (result.Succeeded)
                 usedActions.Add(actionId);
             return result;

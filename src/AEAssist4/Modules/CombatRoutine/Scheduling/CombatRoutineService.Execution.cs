@@ -1302,10 +1302,9 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
         if (!_nativeActionDiagnosticGate.ShouldLog(gateKey, nowMs, 2_000))
             return;
 
-        var polyglot = _execution.LastFrame.JobGauge?.BlackMage?.PolyglotStacks;
         var failure = result.FailureKind.ToString();
         var observedText = observedId is { } observed ? $" observedId={observed}" : string.Empty;
-        CoreLogger.Warning($"ACR native action: key={key.Value} frozenId={frozenId} nativeId={nativeId?.ToString() ?? "unknown"} hotbarId={hotbarId?.ToString() ?? "unknown"} target={targetId?.ToString() ?? "none"} accepted={result.Succeeded} failure={failure} polyglot={polyglot?.ToString() ?? "unknown"}{observedText}");
+        CoreLogger.Warning($"ACR native action: key={key.Value} frozenId={frozenId} nativeId={nativeId?.ToString() ?? "unknown"} hotbarId={hotbarId?.ToString() ?? "unknown"} target={targetId?.ToString() ?? "none"} accepted={result.Succeeded} failure={failure}{observedText}");
         if (!CombatLog.IsActive)
             return;
 
@@ -1321,8 +1320,7 @@ public sealed partial class CombatRoutineService : IExactActionExecutionHost
             hotbarId is { } hotbar ? CombatLog.Field("hotbarId", hotbar) : CombatLog.FieldNull("hotbarId"),
             targetId is { } actor ? CombatLog.Field("targetId", actor) : CombatLog.FieldNull("targetId"),
             CombatLog.Field("accepted", result.Succeeded),
-            CombatLog.Field("failure", failure),
-            polyglot is { } stacks ? CombatLog.Field("polyglot", (int)stacks) : CombatLog.FieldNull("polyglot"));
+            CombatLog.Field("failure", failure));
     }
 
     private void TrackPendingQueuedGcd(ActionQueueRead? before, ActionQueueRead? after, uint actionId, ulong targetId,

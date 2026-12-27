@@ -86,6 +86,34 @@ public sealed class ResolverGcdRejectionTests
         Assert.Equal(First.ActionKey, Assert.Single(_scheduler.Attempts).ActionKey);
     }
 
+    [Theory]
+    [InlineData(39, 4)]
+    [InlineData(40, 3)]
+    public void ThreeRefusalsMustSpanAtLeastFortyMilliseconds(int refusalSpanMs, int expectedRequests)
+    {
+        _rotation.AlwaysReturnFirst = true;
+        Tick(100);
+        Tick(104);
+        Tick(100 + refusalSpanMs);
+        Tick(144);
+
+        Assert.Equal(expectedRequests, _host.Requests);
+        Assert.Empty(_scheduler.Attempts);
+    }
+
+    [Fact]
+    public void HighFrameRateRefusalsDoNotDeferUntilTheTimeThresholdIsReached()
+    {
+        _rotation.AlwaysReturnFirst = true;
+        for (var timeMs = 100; timeMs <= 140; timeMs += 4)
+            Tick(timeMs);
+        Assert.Equal(11, _host.Requests);
+
+        Tick(144);
+        Assert.Equal(11, _host.Requests);
+        Assert.Empty(_scheduler.Attempts);
+    }
+
     [Fact]
     public void ConstantCandidateIsRateLimitedAndRecoversWithoutAnAlternate()
     {
@@ -138,7 +166,7 @@ public sealed class ResolverGcdRejectionTests
         _rotation.AlwaysReturnFirst = true;
         Tick(100, remaining: 60);
         Tick(117, remaining: 43);
-        Tick(134, remaining: 26);
+        Tick(140, remaining: 20);
         Tick(151, remaining: 9);
         Assert.Equal(3, _host.Requests);
         _host.Accept = true;
@@ -151,7 +179,7 @@ public sealed class ResolverGcdRejectionTests
     {
         Tick(100);
         Tick(117);
-        Tick(134);
+        Tick(140);
         Assert.Equal(3, _host.Requests);
         Assert.Equal(Contracts.ErrorCode.RequestNotAccepted, _scheduler.LastResult.ErrorCode);
         Assert.Empty(_scheduler.Attempts);
