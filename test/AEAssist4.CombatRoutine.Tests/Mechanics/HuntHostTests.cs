@@ -15,6 +15,11 @@ public sealed class HuntHostTests
         PositionYalms = new Vector3(10, 0, 20), IsCasting = true, CastActionId = 39099, CastRemainingMs = 2800
     };
 
+    private static readonly EntitySnapshot Tarchia = Mark with
+    {
+        DataId = 0x2873, BattleNpcNameId = 8900, IsCasting = false, CastActionId = null, CastRemainingMs = null
+    };
+
     private static CombatFrame Frame(EntitySnapshot actor, params CombatEvent[] events) => new()
     {
         Header = new CombatFrameHeader(1000, 1187, 1),
@@ -103,6 +108,52 @@ public sealed class HuntHostTests
         Assert.True(host.EvaluateFrame(restart, 1.2f, 1, sink));
         Assert.Equal(1, sink.Hazards.Length);
         Assert.Equal(0, sink.FutureHazardCount);
+    }
+
+    [Theory]
+    [InlineData(false, CombatEventKind.StatusApplied, 1422u)]
+    [InlineData(false, CombatEventKind.StatusApplied, 2973u)]
+    [InlineData(true, CombatEventKind.StatusApplied, 2973u)]
+    [InlineData(true, CombatEventKind.StatusRemoved, 1422u)]
+    public void TarchiaIgnoresOtherPlayersMisdirection(bool localActive, CombatEventKind kind, uint statusId)
+    {
+        using var host = new EncounterHost(new Configuration());
+        var sink = new EncounterMechanicSink();
+        var other = new EntitySnapshot { ObjectId = 50, Category = CombatEntityCategory.Friendly, IsPlayerCharacter = true };
+        var frame = Frame(Tarchia, new CombatEvent(kind, 42, statusId, 1000, 1, 1, TargetObjectId: 50)) with
+        {
+            Entities = new[] { Tarchia, other },
+            Statuses = localActive ? new[] { new StatusSnapshot(1, 1422, 42, 4000, 1) } : default
+        };
+        sink.BeginFrame(1);
+        Assert.True(host.EvaluateFrame(frame, 1, 1, sink));
+        Assert.Equal(localActive ? 1 : 0, sink.Misdirections.Length);
+        if (localActive)
+            Assert.Equal(1422, sink.Misdirections[0].ExtraParam);
+    }
+
+    [Fact]
+    public void TarchiaTracksLocalSpinningOutsideTheFirstPartySlot()
+    {
+        using var host = new EncounterHost(new Configuration());
+        var sink = new EncounterMechanicSink();
+        var frame = Frame(Tarchia,
+            new CombatEvent(CombatEventKind.StatusApplied, 42, 2973, 1000, 1, 1, TargetObjectId: 1),
+            new CombatEvent(CombatEventKind.StatusApplied, 42, 1422, 1000, 1, 2, TargetObjectId: 50)) with
+        {
+            Party = new[] { new PartyMemberSnapshot { ObjectId = 50, Slot = 1 }, new PartyMemberSnapshot { ObjectId = 1, Slot = 2 } }
+        };
+        sink.BeginFrame(1);
+        Assert.True(host.EvaluateFrame(frame, 1, 1, sink));
+        Assert.Equal(1, sink.Misdirections.Length);
+        Assert.Equal(2973, sink.Misdirections[0].ExtraParam);
+        Assert.Equal(PartyBitMask.FromSlot(1), sink.Misdirections[0].TargetPartyMask);
+
+        var next = Frame(Tarchia, new CombatEvent(CombatEventKind.StatusRemoved, 42, 2973, 1200, 1, 3, TargetObjectId: 1))
+            with { Header = new(1200, 1187, 1), Party = frame.Party };
+        sink.BeginFrame(1.2f);
+        Assert.True(host.EvaluateFrame(next, 1.2f, 1, sink));
+        Assert.Equal(0, sink.Misdirections.Length);
     }
 
     [Fact]
