@@ -16,6 +16,7 @@
 - **日志信号**：对照 `enc.event`（`CastStarted`）的 `castX`/`castZ`/`castRot`/`castType`/`effectRange`/`xAxis`/`omenId`/`targetArea`，与脚本发射参数或 `CastFinished` 实际结束时刻不一致。
 - **核查不变量**：形状、半径/半宽、原点来源须与 Lumina 一致；预测倒计时在真实 `OnCastStarted` 到达后必须重同步。
 - **易踩陷阱**　长条的 `effectRange` 是长度，侧移距离看 `xAxis` 的一半。头标的事件主体可能是被点名队员，定向扇形应从施法者指向该队员。
+- **同心圈复核**　对整组共用起手圆心的机制，分别按效果先到和读条结束先到重放。结算事件可能携带接近原点的位置，推进波次时保留起手圆心。新一轮仍读取自己的起手位置，避免全局排除合法的零坐标。见 `TangataConcentricTests`。
 
 ### 1.3 场地边界 / 空洞失配
 - **现象特征**：贴边或跨平台时求解器把玩家引向虚空或误判场地外。
