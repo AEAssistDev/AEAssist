@@ -556,8 +556,11 @@ internal static class MobilityFsmSystem
         var steps = Math.Clamp((int)MathF.Ceiling(dist / 0.35f), 2, 128);
         var count = Math.Min(hazards.Length, 64);
         var startOccupiedMask = 0UL;
+        var startRawOutsideMask = 0UL;
+        var delayedOccupiedMask = 0UL;
         Span<float> startOccSdf = stackalloc float[64];
-        Span<float> prevOccSdf = stackalloc float[64];
+        Span<float> maxOccSdf = stackalloc float[64];
+        var duration = endTimeSec - startTimeSec;
 
         for (var i = 0; i < count; i++)
         {
@@ -569,12 +572,34 @@ internal static class MobilityFsmSystem
             if (h.EndSec <= startTimeSec || h.StartSec - cushion > endTimeSec)
                 continue;
 
-            var sdf0 = h.SignedDistanceAt(startXZ, startTimeSec) - safetyMargin;
+            var rawSdf0 = h.SignedDistanceAt(startXZ, startTimeSec);
+            var sdf0 = rawSdf0 - safetyMargin;
+            if (float.IsNaN(sdf0))
+                return false;
             if (sdf0 < ClearThreshold)
             {
-                startOccupiedMask |= 1UL << i;
+                var bit = 1UL << i;
+                startOccupiedMask |= bit;
+                if (rawSdf0 >= 0f)
+                    startRawOutsideMask |= bit;
+                if (h.StartSec > startTimeSec)
+                {
+                    delayedOccupiedMask |= bit;
+                    if (h.StartSec <= endTimeSec)
+                    {
+                        var actFrac = duration > 1e-4f
+                            ? Math.Clamp((h.StartSec - startTimeSec) / duration, 0f, 1f)
+                            : 0f;
+                        var actPos = Vector2.Lerp(startXZ, endXZ, actFrac);
+                        if (checkWalkable && !domain.ContainsWalkable(actPos, h.StartSec))
+                            return false;
+                        var actSdf = h.SignedDistanceAt(actPos, h.StartSec) - safetyMargin;
+                        if (float.IsNaN(actSdf) || actSdf < ClearThreshold)
+                            return false;
+                    }
+                }
                 startOccSdf[i] = sdf0;
-                prevOccSdf[i] = sdf0;
+                maxOccSdf[i] = sdf0;
             }
         }
 
@@ -583,7 +608,7 @@ internal static class MobilityFsmSystem
         {
             var t = s / (float)steps;
             var p = Vector2.Lerp(startXZ, endXZ, t);
-            var evalSec = startTimeSec + ((endTimeSec - startTimeSec) * t);
+            var evalSec = startTimeSec + (duration * t);
 
             if (checkWalkable && !domain.ContainsWalkable(p, evalSec))
                 return false;
@@ -596,7 +621,8 @@ internal static class MobilityFsmSystem
                 if (h.EndSec <= evalSec || h.StartSec - cushion > evalSec)
                     continue;
 
-                var sdf = h.SignedDistanceAt(p, evalSec) - safetyMargin;
+                var rawSdf = h.SignedDistanceAt(p, evalSec);
+                var sdf = rawSdf - safetyMargin;
                 var bit = 1UL << i;
                 if ((activeOccupiedMask & bit) == 0UL)
                 {
@@ -605,11 +631,30 @@ internal static class MobilityFsmSystem
                 }
                 else
                 {
-                    if (s > 0 && (float.IsNaN(sdf) || sdf < prevOccSdf[i] - 0.02f))
+                    if (float.IsNaN(sdf))
                         return false;
-                    prevOccSdf[i] = sdf;
+                    var isDelayed = (delayedOccupiedMask & bit) != 0UL;
+                    if (s > 0)
+                    {
+                        if ((startRawOutsideMask & bit) != 0UL && rawSdf < 0f)
+                            return false;
+                        if (sdf < maxOccSdf[i] - 0.02f)
+                            return false;
+                        if (!isDelayed && !h.IsMovingOrRotating && rawSdf < 0f
+                            && (dist * t) >= 2.0f && sdf <= startOccSdf[i] + 0.05f)
+                            return false;
+                    }
+                    if (sdf > maxOccSdf[i])
+                        maxOccSdf[i] = sdf;
                     if (sdf >= ClearThreshold)
+                    {
                         activeOccupiedMask &= ~bit;
+                        delayedOccupiedMask &= ~bit;
+                    }
+                    else if (isDelayed && evalSec >= h.StartSec - 1e-4f)
+                    {
+                        return false;
+                    }
                 }
             }
         }
@@ -619,7 +664,7 @@ internal static class MobilityFsmSystem
             for (var i = 0; i < count; i++)
             {
                 var bit = 1UL << i;
-                if ((activeOccupiedMask & bit) != 0UL && prevOccSdf[i] <= startOccSdf[i] + 0.05f)
+                if ((activeOccupiedMask & bit) != 0UL && maxOccSdf[i] <= startOccSdf[i] + 0.05f)
                     return false;
             }
         }

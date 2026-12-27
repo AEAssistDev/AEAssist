@@ -653,7 +653,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
             && EvaluateMinHazardSdfOverWindow(resolvedHazards, playerXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f;
         var selfHasSpreadOrBuster = sink.HasLocalSpreadMarker
             || HasEscapeMarker(sink, rawHazards, playerId, playerXZ, nowSec, dwellEndSec, safetyMargin);
-        if (freeEscape && selfHasSpreadOrBuster)
+        if (selfHasSpreadOrBuster)
             return false;
 
         var requireAttackRange = !wouldMissSprintDeadline && combatValue.IsWithinAttackRange(targetXZ);
@@ -731,8 +731,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
             }
             else
             {
-                if ((selfHasSpreadOrBuster && sink.ActiveStackGoalTargetId != m.ObjectId)
-                    || HasEscapeMarker(sink, rawHazards, m.ObjectId, allyXZ, nowSec, dwellEndSec, safetyMargin))
+                if (HasEscapeMarker(sink, rawHazards, m.ObjectId, allyXZ, nowSec, dwellEndSec, safetyMargin))
                     continue;
                 if (!domain.ContainsWalkable(landingXZ, landingSec)
                     || !domain.ContainsWalkable(landingXZ, dwellEndSec))

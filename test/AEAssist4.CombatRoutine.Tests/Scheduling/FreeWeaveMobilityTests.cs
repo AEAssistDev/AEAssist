@@ -164,6 +164,44 @@ public sealed class FreeWeaveMobilityTests
         Assert.Equal(ResolvedActionTarget.ForObjectId(Ally), host.RequestTarget);
     }
 
+    [Fact]
+    public void ManualGenerationAfterAutoReawakenOrPriorRangedGcdKeepsTributeProtection()
+    {
+        // Auto casts Reawaken, then player manually presses FirstGeneration (tribute drops to 4, Legacy not yet reported).
+        var reawakenScheduler = Schedule(earliestMs: 2_400, deadlineMs: 3_000);
+        var reawakenHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var reawakenRotation = new ScriptedRotation(
+            [new("gcd", ResolverLane.Gcd)],
+            [ResolverResult.Execute(Intent(ViperActions.Reawaken.CanonicalId, ActionLane.Gcd))]);
+        Execute(reawakenScheduler, reawakenHost, State(100, gcd: 0, cycle: 1), reawakenRotation);
+        Assert.Equal(ViperActions.Reawaken.CanonicalId, Assert.Single(reawakenScheduler.Attempts).ActualId);
+        var reawakenConfirm = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.Reawaken.CanonicalId, 200, 1, 1);
+        Execute(reawakenScheduler, reawakenHost, State(200, gcd: 2_000, duration: 2_200, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), tribute: 5, status: ViperJobFacts.ReawakenedStatus, events: [reawakenConfirm]);
+        // Manual FirstGeneration starts a new 2.0s GCD with 1370ms remaining; Slither must NOT steal FirstLegacy's weave slot.
+        Execute(reawakenScheduler, reawakenHost, State(2_450, gcd: 1_370, duration: 2_000, maxWeaves: 1, cycle: 3),
+            new WaitOnlyRotation(), tribute: 4, status: ViperJobFacts.ReawakenedStatus);
+        Assert.Equal(1, reawakenHost.Requests);
+        Assert.NotNull(reawakenScheduler.PendingScheduledMobility);
+
+        // Even if the previous automated GCD was Writhing Snap, a manual Generation in the next cycle must keep tribute protection.
+        var snapScheduler = Schedule(earliestMs: 2_700, deadlineMs: 3_200);
+        var snapHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var snapRotation = new ScriptedRotation(
+            [new("gcd", ResolverLane.Gcd)],
+            [ResolverResult.Execute(Intent(ViperActions.WrithingSnap.CanonicalId, ActionLane.Gcd))]);
+        Execute(snapScheduler, snapHost, State(100, gcd: 0, cycle: 1), snapRotation,
+            tribute: 3, status: ViperJobFacts.ReawakenedStatus);
+        var snapConfirm = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.WrithingSnap.CanonicalId, 150, 1, 1);
+        Execute(snapScheduler, snapHost, State(150, gcd: 2_450, duration: 2_500, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), tribute: 3, status: ViperJobFacts.ReawakenedStatus, events: [snapConfirm]);
+        // Next cycle: player manually casts SecondGeneration (tribute drops to 2); stale Writhing Snap must NOT bypass tribute protection.
+        Execute(snapScheduler, snapHost, State(2_750, gcd: 1_370, duration: 2_000, maxWeaves: 1, cycle: 3),
+            new WaitOnlyRotation(), tribute: 2, status: ViperJobFacts.ReawakenedStatus);
+        Assert.Equal(1, snapHost.Requests);
+        Assert.NotNull(snapScheduler.PendingScheduledMobility);
+    }
+
     [Theory]
     [InlineData(ViperJobFacts.HuntersVenomStatus, 75, false)]
     [InlineData(ViperJobFacts.SwiftskinsVenomStatus, 75, false)]
@@ -274,7 +312,8 @@ public sealed class FreeWeaveMobilityTests
         Assert.Empty(scheduler.Attempts);
     }
 
-    private static CombatScheduler Schedule(bool freeWeave = true, bool survival = false, uint charges = 2, float cooldown = 0)
+    private static CombatScheduler Schedule(bool freeWeave = true, bool survival = false, uint charges = 2, float cooldown = 0,
+        long earliestMs = 100, long deadlineMs = 500)
     {
         var actions = DispatchProxyStub.Create<IMemApiAction>((method, _) => method.Name switch
         {
@@ -286,7 +325,7 @@ public sealed class FreeWeaveMobilityTests
         });
         var scheduler = new CombatScheduler(diagnosticsEnabled: false, actions);
         var request = new MobilityScheduleRequest(Slither, MobilityTier.Tier0PureUtility, MobilityUsageFlags.Evade,
-            MobilityExecutionPolicy.Conservative, 100, 100, 500, Ally, IsSurvivalMandatory: survival, AnimationLockMs: 800)
+            MobilityExecutionPolicy.Conservative, earliestMs, earliestMs, deadlineMs, Ally, IsSurvivalMandatory: survival, AnimationLockMs: 800)
         {
             RequiresFreeWeave = freeWeave
         };

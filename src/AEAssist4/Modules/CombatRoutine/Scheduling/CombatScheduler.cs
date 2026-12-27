@@ -1723,20 +1723,23 @@ public sealed class CombatScheduler
         // A follow-up may only become available after landing in melee range.
         var followups = frame.Player.JobId == JobId.Viper
             && request.ActionId == ViperActions.Slither.CanonicalId
-            ? PendingViperFollowups(in frame) : 0;
+            ? PendingViperFollowups(in frame, in state) : 0;
         if (LastWindow.RemainingWeaveCapacity <= followups)
             return false;
         var lockMs = Math.Max(request.AnimationLockMs, state.WeaveLockBudgetMs) + followups * state.WeaveLockBudgetMs;
         return state.GcdRemainingMs >= lockMs + state.LatencyMs + state.SafetyMarginMs;
     }
 
-    private int PendingViperFollowups(in CombatFrame frame)
+    private int PendingViperFollowups(in CombatFrame frame, in ExecutionHostState state)
     {
         var level = frame.Player.Level ?? ViperJobFacts.MaxLevel;
         var pending = 0;
         var lastGcdId = 0u;
-        var lastGcdRecent = false;
+        var lastGcdMatchesCurrentCycle = false;
         var serpentFollowupConfirmed = false;
+        var gcdElapsedMs = MathF.Max(0f, state.GcdDurationMs - state.GcdRemainingMs);
+        var currentGcdStartedAtMs = state.NowMs - (long)gcdElapsedMs;
+        var minSubmitMsForCurrentGcd = currentGcdStartedAtMs - (long)ActionQueueWindowMs - 250L;
         for (var i = Attempts.Count - 1; i >= 0; i--)
         {
             var attempt = Attempts[i];
@@ -1753,21 +1756,26 @@ public sealed class CombatScheduler
                 && attempt.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
             {
                 lastGcdId = attempt.ActualId;
-                lastGcdRecent = attempt.GcdCycle >= LastWindow.GcdCycle - 1
-                    && frame.Header.SampledAtMs - attempt.SubmittedAtMs <= 4_000L;
+                var elapsedSinceSubmitMs = state.NowMs - attempt.SubmittedAtMs;
+                lastGcdMatchesCurrentCycle = attempt.GcdCycle >= LastWindow.GcdCycle - 1
+                    && elapsedSinceSubmitMs is >= 0L and <= 4_000L
+                    && attempt.SubmittedAtMs >= minSubmitMsForCurrentGcd;
                 break;
             }
         }
 
         if (frame.JobGauge?.Viper is { } gauge)
         {
+            // Only skip tribute inference when we have a reliable current-cycle record of a non-Legacy ranged GCD.
+            // Stale automated GCDs (e.g. Reawaken before a manual Generation press) must keep tribute protection active.
+            var provenNonLegacyCurrentGcd = lastGcdMatchesCurrentCycle && IsViperReawakenNonLegacyGcd(lastGcdId);
             var inferLegacyFromTribute = !serpentFollowupConfirmed
-                && (lastGcdId == 0u || (lastGcdRecent && IsViperGenerationGcd(lastGcdId)))
+                && !provenNonLegacyCurrentGcd
                 && level >= ViperJobFacts.LegacyLevel
                 && gauge.AnguineTribute is > 0 and < ViperJobFacts.AnguineTributeCap
                 && FrameQuery.HasPlayerStatus(in frame, ViperJobFacts.ReawakenedStatus);
             var inferFinisherFollowup = !serpentFollowupConfirmed
-                && lastGcdRecent
+                && lastGcdMatchesCurrentCycle
                 && ((level >= ViperJobFacts.DeathRattleLevel && IsViperSingleFinisherGcd(lastGcdId))
                     || (level >= ViperJobFacts.LastLashLevel && !frame.AoeDisabled && IsViperAoeFinisherGcd(lastGcdId)));
             var serpentReady = (level >= ViperJobFacts.DeathRattleLevel && IsViperFollowupReady(in frame, ViperActions.DeathRattle))
@@ -1809,11 +1817,9 @@ public sealed class CombatScheduler
         || actionId == ViperActions.ThirdLegacy.CanonicalId
         || actionId == ViperActions.FourthLegacy.CanonicalId;
 
-    private static bool IsViperGenerationGcd(uint actionId) =>
-        actionId == ViperActions.FirstGeneration.CanonicalId
-        || actionId == ViperActions.SecondGeneration.CanonicalId
-        || actionId == ViperActions.ThirdGeneration.CanonicalId
-        || actionId == ViperActions.FourthGeneration.CanonicalId;
+    private static bool IsViperReawakenNonLegacyGcd(uint actionId) =>
+        actionId == ViperActions.WrithingSnap.CanonicalId
+        || actionId == ViperActions.UncoiledFury.CanonicalId;
 
     private static bool IsViperSingleFinisherGcd(uint actionId) =>
         actionId == ViperActions.FlankstingStrike.CanonicalId

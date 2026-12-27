@@ -66,14 +66,30 @@ public sealed class AllyEscapeTests
     [Fact]
     public void FreeEscapeProtectsActiveLeyLinesWhenWalkingStaysInside()
     {
-        var playerInLeyLines = new Vector2(265f, 12f);
-        var stayInLeyLines = new Vector2(267.2f, 12f);
+        var playerInLeyLines = new Vector2(263.3f, 12f);
+        var stayInLeyLines = new Vector2(268.6f, 12f);
+        var outsideAlly = new Vector2(280f, 12f);
         var zone = SpatialValueZone.CreateCircle(1, new(266f, 12f), 2.85f, 50f,
             ZonePriorityLayer.SelfAnchor, ZoneFlags.IsPrimarySelfAnchor);
         var anchor = Objective with { EffectiveCombatValue = Objective.EffectiveCombatValue.WithValueZone(zone) };
-        HazardPrimitive[] leftCircle = [HazardPrimitive.CreateCircle(new(255f, 12f), 11f, Now + 4f, Now + 5f)];
-        // Walking keeps the player inside Ley Lines, so a non-preferred ally outside Ley Lines must not yank them out.
-        Reject(Evaluate(anchor, hazards: leftCircle, player: playerInLeyLines, walkTarget: stayInLeyLines, ally: new(280f, 12f)));
+        HazardPrimitive[] leftCircle = [HazardPrimitive.CreateCircle(new(255f, 12f), 11.5f, Now + 4f, Now + 5f)];
+
+        // Control: without active Ley Lines, walking 5.3y yields 3.8y net gain (>= 3y) and selects the safe ally.
+        var withoutLeyLines = Evaluate(Objective, hazards: leftCircle, player: playerInLeyLines, walkTarget: stayInLeyLines, ally: outsideAlly);
+        Assert.True(withoutLeyLines.IsTeleportLandingSafe);
+        Assert.Equal(AllyId, withoutLeyLines.RecommendedTeleportAllyObjectId);
+        Assert.True(withoutLeyLines.TeleportGainYalms >= 3.0f);
+
+        // With active Ley Lines that walking preserves, a non-preferred ally outside Ley Lines must not yank the player out.
+        Reject(Evaluate(anchor, hazards: leftCircle, player: playerInLeyLines, walkTarget: stayInLeyLines, ally: outsideAlly));
+
+        // Explicit script preference still overrides Ley Lines preservation.
+        var preferred = anchor with
+        {
+            HasPreferredAm = true,
+            PreferredAmHint = new PreferredAmAlliesHint(PartyPositionMask.H2, false, false, 100_000, 0)
+        };
+        Assert.Equal(AllyId, Evaluate(preferred, hazards: leftCircle, player: playerInLeyLines, walkTarget: stayInLeyLines, ally: outsideAlly).RecommendedTeleportAllyObjectId);
     }
 
     [Fact]
@@ -197,6 +213,49 @@ public sealed class AllyEscapeTests
             TriggerAtSec = Now + 3f
         });
         Reject(Evaluate(ally: WalkTarget, sink: buster));
+
+        // Local spread or local tankbuster overlapping with a mandatory stack must still reject dashing onto the stack ally.
+        var stackGoal = GoalSpec.CreateStackDisk(Ally, 4f, targetEntityId: AllyId);
+        var stackHint = new GoalHintSpec
+        {
+            Kind = GoalHintKind.StackOnAlly,
+            TargetXZ = Ally,
+            RadiusYalms = 4f,
+            TargetEntityId = AllyId,
+            IsMandatory = true
+        };
+        var stackObjective = Objective with
+        {
+            GoalIsMandatory = true,
+            EffectiveGoal = stackGoal
+        };
+        // Control: mandatory stack without local spread/tankbuster recommends dashing to the stack ally.
+        var plainStack = new EncounterMechanicSink();
+        plainStack.SubmitGoal(in stackHint);
+        var plainStackHints = Evaluate(objective: stackObjective, walkTarget: Ally, ally: Ally, sink: plainStack);
+        Assert.True(plainStackHints.IsTeleportLandingSafe);
+        Assert.Equal(AllyId, plainStackHints.RecommendedTeleportAllyObjectId);
+
+        var spreadWithStack = new EncounterMechanicSink();
+        spreadWithStack.SubmitGoal(in stackHint);
+        spreadWithStack.SubmitCombatHint(new CombatHintSpec
+        {
+            Kind = CombatHintKind.PersonalDamage,
+            HintCode = "spread_self",
+            TargetEntityId = PlayerId,
+            TriggerAtSec = Now + 3f
+        });
+        Reject(Evaluate(objective: stackObjective, walkTarget: Ally, ally: Ally, sink: spreadWithStack));
+
+        var selfBusterWithStack = new EncounterMechanicSink();
+        selfBusterWithStack.SubmitGoal(in stackHint);
+        selfBusterWithStack.SubmitCombatHint(new CombatHintSpec
+        {
+            Kind = CombatHintKind.TankBuster,
+            TargetEntityId = PlayerId,
+            TriggerAtSec = Now + 3f
+        });
+        Reject(Evaluate(objective: stackObjective, walkTarget: Ally, ally: Ally, sink: selfBusterWithStack));
     }
 
     [Fact]
@@ -251,6 +310,44 @@ public sealed class AllyEscapeTests
         Assert.False(CanExit([ice], [crossing]));
         var push = KnockbackPreImage.CreateDirectional(Vector2.UnitX, 13f, Now + 0.5f).ToHazardPrimitive(in arena);
         Assert.False(CanExit([ice, push]));
+    }
+
+    [Fact]
+    public void OccupiedExitRejectsDiagonalFireSliceCumulativeInwardDriftAndSubStepActivation()
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 25f));
+
+        // 1. Persistent fire rect x in [0, 12], z in [-2, 2] (center (6,0), rot=pi/2 along +X, fwd=6, back=6, halfW=2).
+        var fireRect = HazardPrimitive.CreateRect(new(6f, 0f), MathF.PI * 0.5f, 6f, 2f, 6f, Now - 1f, Now + 5f);
+        Assert.InRange(fireRect.SignedDistance(new(0.5f, 2.1f)), 0.05f, 0.15f);
+        Assert.True(fireRect.SignedDistance(new(6f, 1.2f)) < 0f);
+        // Starting 0.1y outside top edge (inside margin halo) and slicing ~12y diagonally through the fire must be rejected.
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [fireRect], [], new(0.5f, 2.1f), new(12.5f, 1.5f), Now, Now + 1.5f, 0.25f,
+            allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        // Already inside fire, drifting ~0.47y deeper inward across multiple samples must be rejected.
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [fireRect], [], new(0.5f, 1.9f), new(13.0f, 1.43f), Now, Now + 1.5f, 0.25f,
+            allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        // Already inside fire, sliding lengthwise parallel to the edge with zero outward progress must be rejected.
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [fireRect], [], new(0.5f, 1.9f), new(13.0f, 1.9f), Now, Now + 1.5f, 0.25f,
+            allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        // Already inside fire, escaping directly outward to safety must be allowed.
+        Assert.True(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [fireRect], [], new(6f, 1.2f), new(6f, 5.0f), Now, Now + 1.5f, 0.25f,
+            allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+
+        // 2. Sub-step delayed activation: R=4 circle, player starts at 0.8y and dashes outward at 28y/s.
+        // At 107ms player is at 3.8y (inside), at 109ms (StartSec) player is at 3.852y (still inside!), at 125ms player is at 4.3y (outside).
+        var subStepIce = HazardPrimitive.CreateCircle(Vector2.Zero, 4f, Now + 0.109f, Now + 2f);
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [subStepIce], [], new(0.8f, 0f), new(10.0f, 0f), Now, Now + 1.5f, 0.25f,
+            snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        // Same dash when StartSec arrives at 125ms (player at 4.30y >= 4.25y) is safely outside at activation.
+        Assert.True(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [subStepIce with { StartSec = Now + 0.125f }], [], new(0.8f, 0f), new(10.0f, 0f), Now, Now + 1.5f, 0.25f,
+            snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
     }
 
     private static void Reject(MechanicsSolverHintsContext hints)

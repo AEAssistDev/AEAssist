@@ -150,8 +150,10 @@ internal static partial class WorldHintsAndEdgeLogSystem
         var steps = TransitSteps(dist);
         var cushion = MathF.Max(0f, snapshotCushionSec);
         var startOccupiedMask = 0UL;
+        var startRawOutsideMask = 0UL;
         var delayedOccupiedMask = 0UL;
-        Span<float> prevOccSdf = stackalloc float[64];
+        Span<float> startOccSdf = stackalloc float[64];
+        Span<float> maxOccSdf = stackalloc float[64];
         if (landingHazardsSafe && allowOccupiedCircleExit)
         {
             var occCount = Math.Min(hazards.Length, 64);
@@ -167,16 +169,32 @@ internal static partial class WorldHintsAndEdgeLogSystem
                 var checkSec0 = activeAtStart || !h.IsMovingOrRotating
                     ? fromSec
                     : MathF.Max(fromSec, h.StartSec - cushion);
-                var sdf0 = h.SignedDistanceAt(startXZ, checkSec0) - margin;
+                var rawSdf0 = h.SignedDistanceAt(startXZ, checkSec0);
+                var sdf0 = rawSdf0 - margin;
                 if (float.IsNaN(sdf0))
                     return false;
                 if (sdf0 < 0f)
                 {
                     var bit = 1UL << hi;
                     startOccupiedMask |= bit;
+                    if (rawSdf0 >= 0f)
+                        startRawOutsideMask |= bit;
                     if (!activeAtStart)
+                    {
                         delayedOccupiedMask |= bit;
-                    prevOccSdf[hi] = sdf0;
+                        // Check the exact interpolated position at snapshot activation so sub-step crossings cannot slip through.
+                        if (h.StartSec <= fromSec + transitDuration)
+                        {
+                            var actPos = PositionAtImpact(startXZ, endXZ, h.StartSec - fromSec, isBlink: false);
+                            if (!domain.ContainsWalkable(actPos, h.StartSec))
+                                return false;
+                            var actSdf = h.SignedDistanceAt(actPos, h.StartSec) - margin;
+                            if (float.IsNaN(actSdf) || actSdf < 0f)
+                                return false;
+                        }
+                    }
+                    startOccSdf[hi] = sdf0;
+                    maxOccSdf[hi] = sdf0;
                 }
             }
         }
@@ -220,10 +238,23 @@ internal static partial class WorldHintsAndEdgeLogSystem
                         var checkSec = isDelayed
                             ? (h.IsMovingOrRotating ? MathF.Max(evalSec, h.StartSec - cushion) : evalSec)
                             : (h.IsMovingOrRotating ? evalSec : MathF.Max(fromSec, h.StartSec));
-                        var occSdf = h.SignedDistanceAt(p, checkSec) - margin;
-                        if (i > 0 && (float.IsNaN(occSdf) || occSdf < prevOccSdf[hi] - 0.02f))
+                        var rawSdf = h.SignedDistanceAt(p, checkSec);
+                        var occSdf = rawSdf - margin;
+                        if (float.IsNaN(occSdf))
                             return false;
-                        prevOccSdf[hi] = occSdf;
+                        if (i > 0)
+                        {
+                            // Never cross from outside the actual hazard geometry into the hazard, and bound cumulative regression against maxOccSdf.
+                            if ((startRawOutsideMask & bit) != 0UL && rawSdf < 0f)
+                                return false;
+                            if (occSdf < maxOccSdf[hi] - 0.02f)
+                                return false;
+                            if (!isDelayed && !h.IsMovingOrRotating && rawSdf < 0f
+                                && (dist * t) >= 2.0f && occSdf <= startOccSdf[hi] + 0.05f)
+                                return false;
+                        }
+                        if (occSdf > maxOccSdf[hi])
+                            maxOccSdf[hi] = occSdf;
                         if (occSdf >= 0f)
                         {
                             activeOccupiedMask &= ~bit;
