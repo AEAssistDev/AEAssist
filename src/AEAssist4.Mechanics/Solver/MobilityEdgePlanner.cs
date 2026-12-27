@@ -10,8 +10,6 @@ internal static class MobilityEdgePlanner
 {
     private const float DefaultAnimationLockSec = 0.60f;
     private const float AnimationLockCostRateYalms = 1.5f;
-    private const float BlinkDurationSec = 0.05f;
-    private const float SlideDashSpeedYps = 28.0f;
     private const float EvadeMinImprovementYalms = 1.5f;
     private const float EvadeMinWalkDistanceYalms = 6.0f;
     private const float EvadeTargetAllyMinWalkDistanceYalms = 8.0f;
@@ -590,7 +588,7 @@ internal static class MobilityEdgePlanner
         out float landingMinSdf)
     {
         landSec = execSec;
-        dashDurationSec = BlinkDurationSec;
+        dashDurationSec = MobilityTransitModel.BlinkDurationSec;
         landingMinSdf = float.NegativeInfinity;
 
         if (!float.IsFinite(landing.X) || !float.IsFinite(landing.Y))
@@ -604,17 +602,24 @@ internal static class MobilityEdgePlanner
 
         var actDelay = MathF.Max(0f, opt.ActivationDelaySec);
         var dashStartSec = execSec + actDelay;
-        dashDurationSec = opt.KinematicsKind == MobilityEdgeKinematics.Blink
-            ? BlinkDurationSec
-            : Math.Clamp(dist / SlideDashSpeedYps, 0.12f, 0.45f);
+        dashDurationSec = MobilityTransitModel.ComputeTransitDurationSec(dist, opt.KinematicsKind == MobilityEdgeKinematics.Blink);
         landSec = dashStartSec + dashDurationSec;
 
         if (checkBeforeEarliestThreat
             && float.IsFinite(earliestThreatSec)
-            && earliestThreatSec > execSec + 0.05f
-            && landSec > earliestThreatSec - cfg.SnapshotCushionSec + 0.02f)
+            && earliestThreatSec > execSec + 0.05f)
         {
-            return false;
+            if (isSurvivalMandatory)
+            {
+                // 生存必选救命位移允许在快照缓冲窗内起跳：Blink 须在真实生效时刻前落地，SlideDash 须在生效前起步并由下方连续线段复核在 h.StartSec 前脱出。
+                var survivalArrivalSec = opt.KinematicsKind == MobilityEdgeKinematics.Blink ? landSec : dashStartSec;
+                if (survivalArrivalSec > earliestThreatSec)
+                    return false;
+            }
+            else if (landSec > earliestThreatSec - cfg.SnapshotCushionSec + 0.02f)
+            {
+                return false;
+            }
         }
 
         // 1. 落点必须位于可行走台面内（禁止跳入空洞或死亡墙外）；
@@ -658,8 +663,11 @@ internal static class MobilityEdgePlanner
         //      并允许途中跨入延迟快照缓冲窗的单调逃生冲刺。
         if (opt.KinematicsKind == MobilityEdgeKinematics.SlideDash)
         {
-            if (!AnalyticRefiner.IsSegmentClear(ws, in domain, startPos, landing, dashStartSec, landSec, in cfg, allowDelayedSnapshotEscape: true))
+            if (!AnalyticRefiner.IsSegmentClear(ws, in domain, startPos, landing, dashStartSec, landSec, in cfg,
+                    allowDelayedSnapshotEscape: true, requireExitBeforeStartSec: true))
+            {
                 return false;
+            }
             if (ws.ActiveFutureHazardCount > 0
                 && !IsSegmentClearOfFutureHazards(ws, startPos, landing, dashStartSec, landSec, in cfg))
             {
@@ -689,21 +697,56 @@ internal static class MobilityEdgePlanner
         var steps = Math.Clamp((int)MathF.Ceiling(dist / 0.35f), 2, 128);
 
         var startOccupiedMask = 0U;
+        var startRawOutsideMask = 0U;
         Span<float> startOccSdf = stackalloc float[SolverWorkspace.MaxFutureHazards];
         Span<float> prevOccSdf = stackalloc float[SolverWorkspace.MaxFutureHazards];
+        var duration = endTimeSec - startTimeSec;
         for (var i = 0; i < count; i++)
         {
             ref readonly var h = ref ws.FutureHazards[i];
             if (h.Kind == HazardKind.KnockbackPreImage || h.DangerWeight <= 0f)
                 continue;
-            if (h.EndSec <= startTimeSec || h.StartSec - cfg.SnapshotCushionSec > startTimeSec)
+            if (h.EndSec <= startTimeSec || h.StartSec - cfg.SnapshotCushionSec > endTimeSec)
                 continue;
-            var sdf0 = h.SignedDistanceAt(a, startTimeSec) - cfg.SafetyMarginYalms;
-            if (sdf0 < ClearThreshold)
+
+            var activeAtStart = h.StartSec - cfg.SnapshotCushionSec <= startTimeSec;
+            var rawSdf0 = activeAtStart ? h.SignedDistanceAt(a, startTimeSec) : float.PositiveInfinity;
+            var sdf0 = rawSdf0 - cfg.SafetyMarginYalms;
+            if (activeAtStart && sdf0 < ClearThreshold)
             {
-                startOccupiedMask |= 1U << i;
+                var bit = 1U << i;
+                startOccupiedMask |= bit;
+                if (rawSdf0 >= 0f)
+                    startRawOutsideMask |= bit;
                 startOccSdf[i] = sdf0;
                 prevOccSdf[i] = sdf0;
+            }
+
+            if (!h.IsMovingOrRotating)
+            {
+                var subA = a;
+                var subB = b;
+                if (duration > 1e-4f)
+                {
+                    var activeStart = MathF.Max(startTimeSec, h.StartSec - cfg.SnapshotCushionSec);
+                    var activeEnd = MathF.Min(endTimeSec, h.EndSec);
+                    if (activeEnd < activeStart)
+                        continue;
+                    subA = Vector2.Lerp(a, b, Math.Clamp((activeStart - startTimeSec) / duration, 0f, 1f));
+                    subB = Vector2.Lerp(a, b, Math.Clamp((activeEnd - startTimeSec) / duration, 0f, 1f));
+                }
+
+                var bit = 1U << i;
+                if ((startOccupiedMask & bit) == 0U)
+                {
+                    if (HazardSegmentGeometry.ComputeMinSignedDistance(in h, subA, subB) - cfg.SafetyMarginYalms < ClearThreshold)
+                        return false;
+                }
+                else if ((startRawOutsideMask & bit) != 0U)
+                {
+                    if (HazardSegmentGeometry.ComputeMinSignedDistance(in h, subA, subB) < 0f)
+                        return false;
+                }
             }
         }
 

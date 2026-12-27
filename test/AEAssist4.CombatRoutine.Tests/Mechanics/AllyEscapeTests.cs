@@ -323,7 +323,7 @@ public sealed class AllyEscapeTests
         Assert.True(fireRect.SignedDistance(new(6f, 1.2f)) < 0f);
         // Starting 0.1y outside top edge (inside margin halo) and slicing ~12y diagonally through the fire must be rejected.
         Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
-            in domain, [fireRect], [], new(0.5f, 2.1f), new(12.5f, 1.5f), Now, Now + 1.5f, 0.25f,
+            in domain, [fireRect], [], new(0.5f, 2.1f), new(12.5f, 1.75f), Now, Now + 1.5f, 0.25f,
             allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
         // Already inside fire, drifting ~0.47y deeper inward across multiple samples must be rejected.
         Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
@@ -338,16 +338,211 @@ public sealed class AllyEscapeTests
             in domain, [fireRect], [], new(6f, 1.2f), new(6f, 5.0f), Now, Now + 1.5f, 0.25f,
             allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
 
-        // 2. Sub-step delayed activation: R=4 circle, player starts at 0.8y and dashes outward at 28y/s.
+        // 2. Sub-step delayed activation: R=4 circle, player starts at 0.8y and dashes 10.0y outward at 28y/s.
         // At 107ms player is at 3.8y (inside), at 109ms (StartSec) player is at 3.852y (still inside!), at 125ms player is at 4.3y (outside).
         var subStepIce = HazardPrimitive.CreateCircle(Vector2.Zero, 4f, Now + 0.109f, Now + 2f);
         Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
-            in domain, [subStepIce], [], new(0.8f, 0f), new(10.0f, 0f), Now, Now + 1.5f, 0.25f,
+            in domain, [subStepIce], [], new(0.8f, 0f), new(10.8f, 0f), Now, Now + 1.5f, 0.25f,
             snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
         // Same dash when StartSec arrives at 125ms (player at 4.30y >= 4.25y) is safely outside at activation.
         Assert.True(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
-            in domain, [subStepIce with { StartSec = Now + 0.125f }], [], new(0.8f, 0f), new(10.0f, 0f), Now, Now + 1.5f, 0.25f,
+            in domain, [subStepIce with { StartSec = Now + 0.125f }], [], new(0.8f, 0f), new(10.8f, 0f), Now, Now + 1.5f, 0.25f,
             snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+    }
+
+    [Fact]
+    public void UnifiedMobilityDurationModel_AgreesAcrossPlannerPreExecAndFinalChecks()
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 25f));
+        var objective = default(CombatObjectiveFrameOutput);
+        // R=2.1y circle activating in 100ms, landing 2.4y away: 2.4 / 28 = 85.7ms < 100ms -> all three stages allow the rescue dash.
+        var circle100ms = HazardPrimitive.CreateCircle(Vector2.Zero, 2.1f, Now + 0.100f, Now + 2f);
+        var landing = new Vector2(2.4f, 0f);
+        Assert.True(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [circle100ms], [], Vector2.Zero, landing, Now, Now + 1.5f, 0.25f,
+            snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        Assert.True(MobilityFsmSystem.IsMobilityExecutionSafeNow(
+            in domain, in objective, [circle100ms], [], Vector2.Zero, landing,
+            isBlink: false, isAnchorReturn: false, isSurvivalMandatory: true,
+            nowSec: Now, safetyMargin: 0.25f, solverHorizonSec: 6.0f, snapshotCushionSec: 0.45f));
+
+        var options = MobilityOptionBuffer.Empty;
+        options.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 34646u,
+            TargetEntityId = AllyId,
+            TargetMode = MobilityEdgeTargetMode.TargetAlly,
+            FixedTargetPosXZ = new Vector2(2.9f, 0f),
+            TargetHitboxRadiusYalms = 0.5f,
+            MaxRangeYalms = 20f,
+            KinematicsKind = MobilityEdgeKinematics.SlideDash,
+            AnimationLockSec = 0.8f,
+            UsageCostPenaltyYalms = 0.8f,
+            IsSurvivalOnly = true,
+            UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AllySnap
+        });
+        var player = SolverPlayerState.Standing(Vector2.Zero, 6f);
+        var solve100ms = new HybridAvoidanceSolver().Solve(
+            new SolverWorkspace(), in domain, [circle100ms], HardConstraintBuffer.Empty,
+            CombatValueField.None, in player, Now, SolverConfig.Default, [], in options);
+        Assert.True(solve100ms.PlannedMobility.HasAction);
+        Assert.Equal(landing, solve100ms.PlannedMobility.LandingPosXZ);
+
+        // At 80ms activation (< 85.7ms transit), player is still at 2.24y (< 2.35y): all three stages reject.
+        var circle80ms = circle100ms with { StartSec = Now + 0.080f };
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [circle80ms], [], Vector2.Zero, landing, Now, Now + 1.5f, 0.25f,
+            snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        Assert.False(MobilityFsmSystem.IsMobilityExecutionSafeNow(
+            in domain, in objective, [circle80ms], [], Vector2.Zero, landing,
+            isBlink: false, isAnchorReturn: false, isSurvivalMandatory: true,
+            nowSec: Now, safetyMargin: 0.25f, solverHorizonSec: 6.0f, snapshotCushionSec: 0.45f));
+        var solve80ms = new HybridAvoidanceSolver().Solve(
+            new SolverWorkspace(), in domain, [circle80ms], HardConstraintBuffer.Empty,
+            CombatValueField.None, in player, Now, SolverConfig.Default, [], in options);
+        Assert.False(solve80ms.PlannedMobility.HasAction);
+
+        // Stationary circle sweep: pre-execution check and final teleport check must agree 100%.
+        float[] radii = [1.5f, 2.1f, 4.0f, 6.0f];
+        float[] starts = [0f, 0.8f, 1.5f];
+        float[] distances = [1.8f, 2.4f, 4.5f, 8.0f, 12.0f, 17.5f];
+        float[] leads = [0.04f, 0.08f, 0.10f, 0.12f, 0.18f, 0.30f, 0.45f];
+        foreach (var r in radii)
+        foreach (var sx in starts)
+        foreach (var d in distances)
+        foreach (var lead in leads)
+        {
+            var c = HazardPrimitive.CreateCircle(Vector2.Zero, r, Now + lead, Now + 2f);
+            var from = new Vector2(sx, 0f);
+            var to = new Vector2(sx + d, 0f);
+            var preExec = MobilityFsmSystem.IsMobilityExecutionSafeNow(
+                in domain, in objective, [c], [], from, to,
+                isBlink: false, isAnchorReturn: false, isSurvivalMandatory: true,
+                nowSec: Now, safetyMargin: 0.25f, solverHorizonSec: 1.5f, snapshotCushionSec: 0.45f);
+            var finalCheck = WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+                in domain, [c], [], from, to, Now, Now + 1.5f, 0.25f,
+                snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: false, allowOccupiedCircleExit: true);
+            Assert.Equal(finalCheck, preExec);
+        }
+    }
+
+    [Fact]
+    public void ContinuousSegmentIntersection_RejectsRectangleCornerGrazingAcrossAllChecks()
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 30f));
+        var fireRect = HazardPrimitive.CreateRect(new(6f, 0f), MathF.PI * 0.5f, 6f, 2f, 6f, Now - 1f, Now + 5f);
+        var start = new Vector2(11.77f, 2.02f);
+        var landing = new Vector2(17.77f, -2.48f);
+        var dir = Vector2.Normalize(landing - start);
+        var allyCenter = landing + (dir * 0.5f);
+        var objective = default(CombatObjectiveFrameOutput);
+
+        Assert.True(fireRect.SignedDistance(start) > 0f);
+        Assert.True(HazardSegmentGeometry.ComputeMinSignedDistance(in fireRect, start, landing) < -0.08f);
+
+        // 1. Final teleport check.
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [fireRect], [], start, landing, Now, Now + 1.5f, 0.25f,
+            allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        // 2. Candidate screening.
+        Assert.False(WorldHintsAndEdgeLogSystem.TryGetSafeEscapeLanding(
+            in domain, [fireRect], [fireRect], [], start, allyCenter, 0.5f, 20f,
+            Now, Now + 1.5f, 0.25f, 0.45f, out _, allowOccupiedStart: true));
+        // 3. Pre-execution check.
+        Assert.False(MobilityFsmSystem.IsMobilityExecutionSafeNow(
+            in domain, in objective, [fireRect], [], start, landing,
+            isBlink: false, isAnchorReturn: false, isSurvivalMandatory: true,
+            nowSec: Now, safetyMargin: 0.25f, solverHorizonSec: 6.0f, snapshotCushionSec: 0.45f));
+        // 4. Solver / planner mobility edge validation.
+        var cornerOptions = MobilityOptionBuffer.Empty;
+        cornerOptions.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 34646u,
+            TargetEntityId = AllyId,
+            TargetMode = MobilityEdgeTargetMode.TargetAlly,
+            FixedTargetPosXZ = allyCenter,
+            TargetHitboxRadiusYalms = 0.5f,
+            MaxRangeYalms = 20f,
+            KinematicsKind = MobilityEdgeKinematics.SlideDash,
+            AnimationLockSec = 0.8f,
+            UsageCostPenaltyYalms = 0.8f,
+            IsSurvivalOnly = true,
+            UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AllySnap
+        });
+        var playerState = SolverPlayerState.Standing(start, 6f);
+        var solveCorner = new HybridAvoidanceSolver().Solve(
+            new SolverWorkspace(), in domain, [fireRect], HardConstraintBuffer.Empty,
+            CombatValueField.None, in playerState, Now, SolverConfig.Default, [], in cornerOptions);
+        Assert.False(solveCorner.PlannedMobility.HasAction);
+
+        // Unoccupied corner grazing inside margin halo is also rejected; strictly-outward escape remains allowed.
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [fireRect], [], new(11.77f, 2.30f), new(17.77f, -2.20f), Now, Now + 1.5f, 0.25f,
+            allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+        Assert.True(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [fireRect], [], start, new(11.77f, 5.0f), Now, Now + 1.5f, 0.25f,
+            allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
+    }
+
+    [Fact]
+    public void ResolvedTankBusterAndSpreadGraceCaches_DoNotBlockPostResolutionStackTeleport()
+    {
+        var stackGoal = GoalSpec.CreateStackDisk(Ally, 4f, targetEntityId: AllyId);
+        var stackHint = new GoalHintSpec
+        {
+            Kind = GoalHintKind.StackOnAlly,
+            TargetXZ = Ally,
+            RadiusYalms = 4f,
+            TargetEntityId = AllyId,
+            IsMandatory = true
+        };
+        var stackObjective = Objective with
+        {
+            GoalIsMandatory = true,
+            EffectiveGoal = stackGoal
+        };
+
+        var resolveAt = Now + 1.0f;
+        var sink = new EncounterMechanicSink();
+        sink.BeginFrame(Now);
+        sink.SubmitGoal(in stackHint);
+        sink.SubmitCombatHint(new CombatHintSpec
+        {
+            Kind = CombatHintKind.TankBuster,
+            TargetEntityId = PlayerId,
+            TriggerAtSec = resolveAt
+        });
+        Assert.True(sink.HasLiveTankBusterTarget(PlayerId, Now));
+        Reject(Evaluate(objective: stackObjective, walkTarget: Ally, ally: Ally, sink: sink, nowSec: Now));
+
+        // After resolution (+0.1s, +1.4s, +1.51s), sensor grace cache remains for 1.5s while live escape check allows stacking.
+        foreach (var postOffset in new[] { 0.1f, 1.4f, 1.51f })
+        {
+            var t = resolveAt + postOffset;
+            sink.BeginFrame(t);
+            sink.SubmitGoal(in stackHint);
+            Assert.Equal(postOffset <= 1.5f, sink.ActiveTankBusterTargetIds.Contains(PlayerId));
+            Assert.False(sink.HasLiveTankBusterTarget(PlayerId, t));
+            var hints = Evaluate(objective: stackObjective, walkTarget: Ally, ally: Ally, sink: sink, nowSec: t);
+            Assert.True(hints.IsTeleportLandingSafe);
+            Assert.Equal(AllyId, hints.RecommendedTeleportAllyObjectId);
+        }
+
+        // Resolved spread hazard similarly keeps its 1.5s hit-tracker grace cache without blocking post-resolution stacking.
+        var spreadSink = new EncounterMechanicSink();
+        spreadSink.BeginFrame(Now);
+        spreadSink.SubmitGoal(in stackHint);
+        spreadSink.SubmitHazard(HazardSpec.Circle(Player, 4f, Now, resolveAt, ownerEntityId: PlayerId, actionId: 99u));
+        Assert.True(spreadSink.HasLiveSpreadOwner(PlayerId, Now));
+        Reject(Evaluate(objective: stackObjective, walkTarget: Ally, ally: Ally, sink: spreadSink, nowSec: Now));
+
+        spreadSink.BeginFrame(resolveAt + 0.1f);
+        spreadSink.SubmitGoal(in stackHint);
+        Assert.Contains(PlayerId, spreadSink.KnownSpreadOwnerIds.ToArray());
+        Assert.False(spreadSink.HasLiveSpreadOwner(PlayerId, resolveAt + 0.1f));
+        var afterSpread = Evaluate(objective: stackObjective, walkTarget: Ally, ally: Ally, sink: spreadSink, nowSec: resolveAt + 0.1f);
+        Assert.True(afterSpread.IsTeleportLandingSafe);
+        Assert.Equal(AllyId, afterSpread.RecommendedTeleportAllyObjectId);
     }
 
     private static void Reject(MechanicsSolverHintsContext hints)

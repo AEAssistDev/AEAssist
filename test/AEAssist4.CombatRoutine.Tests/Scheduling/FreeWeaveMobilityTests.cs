@@ -203,6 +203,91 @@ public sealed class FreeWeaveMobilityTests
     }
 
     [Theory]
+    [InlineData(500)]
+    [InlineData(750)]
+    [InlineData(751)]
+    [InlineData(977)]
+    public void LongQueuedFinisherKeepsDeathRattleProtectionUsingEffectiveTime(int submitToCycleStartMs)
+    {
+        var submitAt = 100L;
+        var cycleStartAt = submitAt + submitToCycleStartMs;
+        var effectAt = cycleStartAt + 80L;
+        var evalAt = effectAt + 20L;
+        var scheduler = Schedule(earliestMs: cycleStartAt, deadlineMs: cycleStartAt + 1_000L);
+        var host = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var finisherRotation = new ScriptedRotation(
+            [new("gcd", ResolverLane.Gcd)],
+            [ResolverResult.Execute(Intent(ViperActions.FlanksbaneFang.CanonicalId, ActionLane.Gcd))]);
+
+        Execute(scheduler, host, State(submitAt, gcd: 0, cycle: 1), finisherRotation);
+        Assert.Equal(ViperActions.FlanksbaneFang.CanonicalId, Assert.Single(scheduler.Attempts).ActualId);
+
+        // ActionEffect lands after a long queue delay (e.g. 977ms due to an intervening mobility lock); gauge still lags.
+        var confirm = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.FlanksbaneFang.CanonicalId, effectAt, 1, 1);
+        Execute(scheduler, host, State(effectAt, gcd: 1_920, duration: 2_000, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), events: [confirm]);
+        Execute(scheduler, host, State(evalAt, gcd: 1_900, duration: 2_000, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation());
+        Assert.Equal(1, host.Requests);
+        Assert.NotNull(scheduler.PendingScheduledMobility);
+    }
+
+    [Fact]
+    public void ManualViperActionEffectsDriveFollowupReservationAndRelease()
+    {
+        // 1. Manual Writhing Snap (34632) during Reawaken does not grant Legacy; Slither must not be falsely blocked.
+        var manualSnapScheduler = Schedule(earliestMs: 200, deadlineMs: 1_000);
+        var manualSnapHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var manualSnap = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.WrithingSnap.CanonicalId, 250, 1, 1);
+        Execute(manualSnapScheduler, manualSnapHost, State(250, gcd: 1_950, duration: 2_000, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), tribute: 3, status: ViperJobFacts.ReawakenedStatus, events: [manualSnap]);
+        Assert.Equal(1, manualSnapHost.Requests);
+        Assert.Equal(Slither, Assert.Single(manualSnapScheduler.Attempts).ActualId);
+        Assert.Equal(ResolvedActionTarget.ForObjectId(Ally), manualSnapHost.RequestTarget);
+
+        // 2. Manual combo finisher (34610) reserves Death Rattle until manual Death Rattle (34634) confirms.
+        var manualFinisherScheduler = Schedule(earliestMs: 200, deadlineMs: 1_000);
+        var manualFinisherHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var manualFinisher = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.FlankstingStrike.CanonicalId, 250, 1, 1);
+        Execute(manualFinisherScheduler, manualFinisherHost, State(250, gcd: 1_950, duration: 2_000, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), events: [manualFinisher]);
+        Assert.Equal(0, manualFinisherHost.Requests);
+        Assert.NotNull(manualFinisherScheduler.PendingScheduledMobility);
+
+        var manualRattle = new CombatEvent(CombatEventKind.ActionEffect, 7, DeathRattle, 320, 1, 2);
+        Execute(manualFinisherScheduler, manualFinisherHost, State(320, gcd: 1_880, duration: 2_000, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), events: [manualRattle]);
+        Assert.Equal(1, manualFinisherHost.Requests);
+        Assert.Equal(Slither, Assert.Single(manualFinisherScheduler.Attempts).ActualId);
+
+        // 3. Manual FirstGeneration after a prior-cycle manual Writhing Snap must still keep Legacy protection.
+        var seqScheduler = Schedule(earliestMs: 2_500, deadlineMs: 3_500);
+        var seqHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var priorSnap = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.WrithingSnap.CanonicalId, 250, 1, 1);
+        Execute(seqScheduler, seqHost, State(250, gcd: 2_450, duration: 2_500, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), tribute: 3, status: ViperJobFacts.ReawakenedStatus, events: [priorSnap]);
+        var manualGen = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.FirstGeneration.CanonicalId, 2_800, 1, 2);
+        Execute(seqScheduler, seqHost, State(2_800, gcd: 1_950, duration: 2_000, maxWeaves: 1, cycle: 3),
+            new WaitOnlyRotation(), tribute: 2, status: ViperJobFacts.ReawakenedStatus, events: [manualGen]);
+        Assert.Equal(0, seqHost.Requests);
+        Assert.NotNull(seqScheduler.PendingScheduledMobility);
+
+        // 4. A late-woven FirstLegacy from the previous cycle must not suppress SecondLegacy protection at the start of the next cycle.
+        var lateWeaveScheduler = Schedule(earliestMs: 2_000, deadlineMs: 3_000);
+        var lateWeaveHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var firstGenEffect = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.FirstGeneration.CanonicalId, 150, 1, 1);
+        Execute(lateWeaveScheduler, lateWeaveHost, State(150, gcd: 1_950, duration: 2_000, maxWeaves: 1, cycle: 1),
+            new WaitOnlyRotation(), tribute: 4, status: ViperJobFacts.ReawakenedStatus, events: [firstGenEffect]);
+        var lateLegacyEffect = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.FirstLegacy.CanonicalId, 1_950, 1, 2);
+        Execute(lateWeaveScheduler, lateWeaveHost, State(1_950, gcd: 150, duration: 2_000, maxWeaves: 1, cycle: 1),
+            new WaitOnlyRotation(), tribute: 4, status: ViperJobFacts.ReawakenedStatus, events: [lateLegacyEffect]);
+        Execute(lateWeaveScheduler, lateWeaveHost, State(2_120, gcd: 1_980, duration: 2_000, maxWeaves: 1, cycle: 2),
+            new WaitOnlyRotation(), tribute: 3, status: ViperJobFacts.ReawakenedStatus);
+        Assert.Equal(0, lateWeaveHost.Requests);
+        Assert.NotNull(lateWeaveScheduler.PendingScheduledMobility);
+    }
+
+    [Theory]
     [InlineData(ViperJobFacts.HuntersVenomStatus, 75, false)]
     [InlineData(ViperJobFacts.SwiftskinsVenomStatus, 75, false)]
     [InlineData(ViperJobFacts.FellhuntersVenomStatus, 80, false)]

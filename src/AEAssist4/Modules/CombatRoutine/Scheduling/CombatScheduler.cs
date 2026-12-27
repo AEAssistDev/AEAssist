@@ -66,6 +66,16 @@ public sealed class CombatScheduler
     private long _lastFrameMs;
     private uint _lastGcdActionId;
     private long _lastGcdCycle = -1;
+    // 观测到的本地蝰蛇战技与蛇尾/祖灵追击实际生效记录（涵盖自动提交与玩家手动施放）。
+    private long _lastObservedViperGcdEpoch = -1;
+    private ulong _lastObservedViperGcdActorId;
+    private uint _lastObservedViperGcdActionId;
+    private long _lastObservedViperGcdEffectiveAtMs = long.MinValue;
+    private long _lastObservedViperGcdCycle = -1;
+    private long _lastObservedViperFollowupEpoch = -1;
+    private ulong _lastObservedViperFollowupActorId;
+    private long _lastObservedViperFollowupEffectiveAtMs = long.MinValue;
+    private long _lastObservedViperFollowupCycle = -1;
     private bool _submittedThisFrame;
     private bool _stopped;
     private bool _observedInCombat;
@@ -1740,27 +1750,83 @@ public sealed class CombatScheduler
         var gcdElapsedMs = MathF.Max(0f, state.GcdDurationMs - state.GcdRemainingMs);
         var currentGcdStartedAtMs = state.NowMs - (long)gcdElapsedMs;
         var minSubmitMsForCurrentGcd = currentGcdStartedAtMs - (long)ActionQueueWindowMs - 250L;
+        var playerId = frame.Player.ObjectId;
+
+        var hasObservedGcd = _lastObservedViperGcdEpoch == _epoch && _lastObservedViperGcdActorId == playerId;
+        if (hasObservedGcd
+            && MatchesCurrentGcdCycleByEffectiveTime(
+                _lastObservedViperGcdEffectiveAtMs,
+                _lastObservedViperGcdCycle,
+                LastWindow.GcdCycle,
+                currentGcdStartedAtMs,
+                state.NowMs))
+        {
+            lastGcdId = _lastObservedViperGcdActionId;
+            lastGcdMatchesCurrentCycle = true;
+        }
+
+        var hasObservedFollowup = _lastObservedViperFollowupEpoch == _epoch && _lastObservedViperFollowupActorId == playerId;
+        if (hasObservedFollowup
+            && _lastObservedViperFollowupCycle == LastWindow.GcdCycle
+            && (state.NowMs - _lastObservedViperFollowupEffectiveAtMs) is >= 0L and <= 4_000L
+            && _lastObservedViperFollowupEffectiveAtMs >= currentGcdStartedAtMs - 100L
+            && (!hasObservedGcd || _lastObservedViperFollowupEffectiveAtMs >= _lastObservedViperGcdEffectiveAtMs))
+        {
+            serpentFollowupConfirmed = true;
+        }
+
+        var checkedLatestGcdAttempt = lastGcdMatchesCurrentCycle;
         for (var i = Attempts.Count - 1; i >= 0; i--)
         {
             var attempt = Attempts[i];
-            if (attempt.Id.Epoch != _epoch || attempt.ActorId != frame.Player.ObjectId)
+            if (attempt.Id.Epoch != _epoch || attempt.ActorId != playerId)
                 continue;
-            if (attempt.State == ActionAttemptState.Confirmed
+            if (!serpentFollowupConfirmed
+                && attempt.State == ActionAttemptState.Confirmed
                 && attempt.GcdCycle == LastWindow.GcdCycle
                 && IsViperSerpentFollowupAction(attempt.ActualId))
             {
                 serpentFollowupConfirmed = true;
+                if (checkedLatestGcdAttempt)
+                    break;
                 continue;
             }
-            if (attempt.ActionKind == ActionKind.Gcd
+            if (!checkedLatestGcdAttempt
+                && attempt.ActionKind == ActionKind.Gcd
                 && attempt.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
             {
-                lastGcdId = attempt.ActualId;
-                var elapsedSinceSubmitMs = state.NowMs - attempt.SubmittedAtMs;
-                lastGcdMatchesCurrentCycle = attempt.GcdCycle >= LastWindow.GcdCycle - 1
-                    && elapsedSinceSubmitMs is >= 0L and <= 4_000L
-                    && attempt.SubmittedAtMs >= minSubmitMsForCurrentGcd;
-                break;
+                checkedLatestGcdAttempt = true;
+                var matchesCycle = false;
+                if (attempt.State == ActionAttemptState.Confirmed
+                    && _attempts.TryGetConfirmedEffectiveAtMs(attempt.Id, out var confirmedAtMs))
+                {
+                    var ageMs = state.NowMs - confirmedAtMs;
+                    matchesCycle = attempt.GcdCycle >= LastWindow.GcdCycle - 1
+                        && ageMs is >= 0L and <= 4_000L
+                        && confirmedAtMs >= currentGcdStartedAtMs - 350L;
+                }
+                else if (attempt.IsLocallyDispatched)
+                {
+                    var ageMs = state.NowMs - attempt.LocallyDispatchedAtMs;
+                    matchesCycle = attempt.GcdCycle >= LastWindow.GcdCycle - 1
+                        && ageMs is >= 0L and <= 4_000L
+                        && attempt.LocallyDispatchedAtMs >= currentGcdStartedAtMs - 350L;
+                }
+                else
+                {
+                    var elapsedSinceSubmitMs = state.NowMs - attempt.SubmittedAtMs;
+                    matchesCycle = attempt.GcdCycle >= LastWindow.GcdCycle - 1
+                        && elapsedSinceSubmitMs is >= 0L and <= 4_000L
+                        && attempt.SubmittedAtMs >= minSubmitMsForCurrentGcd;
+                }
+
+                if (matchesCycle)
+                {
+                    lastGcdId = attempt.ActualId;
+                    lastGcdMatchesCurrentCycle = true;
+                }
+                if (serpentFollowupConfirmed)
+                    break;
             }
         }
 
@@ -1809,6 +1875,77 @@ public sealed class CombatScheduler
         return pending;
     }
 
+    private static bool MatchesCurrentGcdCycleByEffectiveTime(
+        long effectiveAtMs,
+        long observedCycle,
+        long currentCycle,
+        long currentGcdStartedAtMs,
+        long nowMs)
+    {
+        var ageMs = nowMs - effectiveAtMs;
+        if (ageMs < 0L || ageMs > 4_000L)
+            return false;
+
+        if (observedCycle == currentCycle)
+            return effectiveAtMs >= currentGcdStartedAtMs - 350L;
+
+        if (observedCycle == currentCycle - 1)
+            return effectiveAtMs >= currentGcdStartedAtMs - 250L
+                && effectiveAtMs <= currentGcdStartedAtMs + 250L;
+
+        return false;
+    }
+
+    private void ObserveViperActionEffects(in CombatFrame frame, in ExecutionHostState hostState)
+    {
+        if (frame.Player.JobId != JobId.Viper || frame.Player.ObjectId == 0UL)
+            return;
+
+        var playerId = frame.Player.ObjectId;
+        var events = frame.Events.Events.Span;
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var evt = ref events[i];
+            if (evt.Kind != CombatEventKind.ActionEffect
+                || evt.ErrorCode != ContractErrorCode.None
+                || evt.ActorObjectId != playerId)
+            {
+                continue;
+            }
+
+            var effectiveAtMs = evt.ObservedAtMs > 0L ? evt.ObservedAtMs : frame.Header.SampledAtMs;
+            if (IsViperGcdAction(evt.ActionId))
+            {
+                if (_lastObservedViperGcdEpoch != _epoch
+                    || _lastObservedViperGcdActorId != playerId
+                    || effectiveAtMs >= _lastObservedViperGcdEffectiveAtMs)
+                {
+                    _lastObservedViperGcdEpoch = _epoch;
+                    _lastObservedViperGcdActorId = playerId;
+                    _lastObservedViperGcdActionId = evt.ActionId;
+                    _lastObservedViperGcdEffectiveAtMs = effectiveAtMs;
+                    _lastObservedViperGcdCycle = hostState.GcdCycle;
+                }
+            }
+            else if (IsViperSerpentFollowupAction(evt.ActionId))
+            {
+                if (_lastObservedViperFollowupEpoch != _epoch
+                    || _lastObservedViperFollowupActorId != playerId
+                    || effectiveAtMs >= _lastObservedViperFollowupEffectiveAtMs)
+                {
+                    _lastObservedViperFollowupEpoch = _epoch;
+                    _lastObservedViperFollowupActorId = playerId;
+                    _lastObservedViperFollowupEffectiveAtMs = effectiveAtMs;
+                    _lastObservedViperFollowupCycle = hostState.GcdCycle;
+                }
+            }
+        }
+    }
+
+    private static bool IsViperGcdAction(uint actionId) =>
+        actionId >= ViperActions.SteelFangs.CanonicalId
+        && actionId <= ViperActions.UncoiledFury.CanonicalId;
+
     private static bool IsViperSerpentFollowupAction(uint actionId) =>
         actionId == ViperActions.DeathRattle.CanonicalId
         || actionId == ViperActions.LastLash.CanonicalId
@@ -1819,7 +1956,9 @@ public sealed class CombatScheduler
 
     private static bool IsViperReawakenNonLegacyGcd(uint actionId) =>
         actionId == ViperActions.WrithingSnap.CanonicalId
-        || actionId == ViperActions.UncoiledFury.CanonicalId;
+        || actionId == ViperActions.UncoiledFury.CanonicalId
+        || actionId == ViperActions.Ouroboros.CanonicalId
+        || actionId == ViperActions.Reawaken.CanonicalId;
 
     private static bool IsViperSingleFinisherGcd(uint actionId) =>
         actionId == ViperActions.FlankstingStrike.CanonicalId
@@ -2597,6 +2736,7 @@ public sealed class CombatScheduler
         _settleHoldCasts = holdCasts;
         if (frame.Player.IsCasting == true)
             ClearPendingQueuedCast();
+        ObserveViperActionEffects(in frame, in hostState);
         _attempts.Correlate(frame.Events, _epoch, _onAttemptTransition, IsServerActionEffectAvailable, _onAttemptLocallyDispatched, ActionEffectTargetSource);
         // 道具/药水没有动作事件，改看道具自己的复唱有没有起转——那是"喝下去了"的唯一证据。
         _attempts.ConfirmItems(frame, _onAttemptTransition);

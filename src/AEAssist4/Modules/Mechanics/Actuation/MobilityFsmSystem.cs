@@ -26,8 +26,8 @@ internal static class MobilityFsmSystem
     public const float DelayedPlanExpiryGraceSec = 0.50f;
     /// <summary>离散位移落点最小安全前瞻（秒）。</summary>
     public const float MobilityLandingSafetyHorizonSec = 0.65f;
-    /// <summary>滑步位移最大穿越窗口上限（秒）。</summary>
-    public const float MobilitySlideSegmentSafetyHorizonSec = 0.35f;
+    /// <summary>滑步位移最大穿越窗口上限（秒，与 <see cref="MobilityTransitModel.MaxSlideDashDurationSec"/> 统一）。</summary>
+    public const float MobilitySlideSegmentSafetyHorizonSec = MobilityTransitModel.MaxSlideDashDurationSec;
     /// <summary>本地防重复施放去重时长（毫秒）。</summary>
     public const long LocalMobilityDedupDurationMs = 900L;
 
@@ -512,16 +512,16 @@ internal static class MobilityFsmSystem
             return false;
         }
 
-        // 门 5：非 Blink 滑步位移全程校线段（透传真实 snapshotCushionSec，修复硬编码 0.10f 缺陷）。
+        // 门 5：非 Blink 滑步位移全程校线段（与规划器和最终安全检查共用 MobilityTransitModel 耗时模型）。
         if (!isBlink)
         {
             var dist = Vector2.Distance(playerXZ, landingXZ);
-            var dashDurationSec = Math.Clamp(dist / 30.0f, 0.12f, MobilitySlideSegmentSafetyHorizonSec);
+            var dashDurationSec = MobilityTransitModel.ComputeSlideDashDurationSec(dist);
             var endSec = nowSec + dashDurationSec;
             if (!IsSlideDashSegmentSafe(in domain, activeHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: true))
                 return false;
             if (!futureHazards.IsEmpty
-                && !IsSlideDashSegmentSafe(in domain, futureHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: false))
+                && !IsSlideDashSegmentSafe(in domain, futureHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: false, allowOccupiedStart: false))
             {
                 return false;
             }
@@ -531,7 +531,7 @@ internal static class MobilityFsmSystem
     }
 
     /// <summary>
-    /// 滑步位移线段复核：全程禁止穿越空洞/死亡墙及起点未占用的威胁，透传调用方 <paramref name="snapshotCushionSec"/>。
+    /// 滑步位移线段复核：全程禁止穿越空洞/死亡墙及起点未占用的威胁，对静态危险补充连续线段相交判定并透传调用方 <paramref name="snapshotCushionSec"/>。
     /// </summary>
     internal static bool IsSlideDashSegmentSafe(
         in WalkableDomain domain,
@@ -542,9 +542,10 @@ internal static class MobilityFsmSystem
         float endTimeSec,
         float safetyMargin,
         float snapshotCushionSec,
-        bool checkWalkable)
+        bool checkWalkable,
+        bool allowOccupiedStart = true)
     {
-        const float ClearThreshold = -0.01f;
+        const float ClearThreshold = 0f;
         var cushion = MathF.Max(0f, snapshotCushionSec);
         var dist = Vector2.Distance(startXZ, endXZ);
         if (!float.IsFinite(dist))
@@ -553,8 +554,7 @@ internal static class MobilityFsmSystem
         if (checkWalkable && domain.FloorGrid is { HasData: true } floorGrid && !floorGrid.IsSegmentClearOfWalls(startXZ, endXZ))
             return false;
 
-        var steps = Math.Clamp((int)MathF.Ceiling(dist / 0.35f), 2, 128);
-        var count = Math.Min(hazards.Length, 64);
+        var steps = MobilityTransitModel.ComputeSegmentSampleSteps(dist);
         var startOccupiedMask = 0UL;
         var startRawOutsideMask = 0UL;
         var delayedOccupiedMask = 0UL;
@@ -562,7 +562,7 @@ internal static class MobilityFsmSystem
         Span<float> maxOccSdf = stackalloc float[64];
         var duration = endTimeSec - startTimeSec;
 
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < hazards.Length; i++)
         {
             ref readonly var h = ref hazards[i];
             if (h.Kind == HazardKind.KnockbackPreImage || h.DangerWeight <= 0f)
@@ -572,34 +572,55 @@ internal static class MobilityFsmSystem
             if (h.EndSec <= startTimeSec || h.StartSec - cushion > endTimeSec)
                 continue;
 
-            var rawSdf0 = h.SignedDistanceAt(startXZ, startTimeSec);
-            var sdf0 = rawSdf0 - safetyMargin;
-            if (float.IsNaN(sdf0))
-                return false;
-            if (sdf0 < ClearThreshold)
+            var bit = i < 64 ? (1UL << i) : 0UL;
+            if (allowOccupiedStart && bit != 0UL)
             {
-                var bit = 1UL << i;
-                startOccupiedMask |= bit;
-                if (rawSdf0 >= 0f)
-                    startRawOutsideMask |= bit;
-                if (h.StartSec > startTimeSec)
+                var activeAtStart = h.StartSec <= startTimeSec;
+                var checkSec0 = activeAtStart || !h.IsMovingOrRotating
+                    ? startTimeSec
+                    : MathF.Max(startTimeSec, h.StartSec - cushion);
+                var rawSdf0 = h.SignedDistanceAt(startXZ, checkSec0);
+                var sdf0 = rawSdf0 - safetyMargin;
+                if (float.IsNaN(sdf0))
+                    return false;
+                if (sdf0 < ClearThreshold)
                 {
-                    delayedOccupiedMask |= bit;
-                    if (h.StartSec <= endTimeSec)
+                    startOccupiedMask |= bit;
+                    if (rawSdf0 >= 0f)
+                        startRawOutsideMask |= bit;
+                    if (!activeAtStart)
                     {
-                        var actFrac = duration > 1e-4f
-                            ? Math.Clamp((h.StartSec - startTimeSec) / duration, 0f, 1f)
-                            : 0f;
-                        var actPos = Vector2.Lerp(startXZ, endXZ, actFrac);
-                        if (checkWalkable && !domain.ContainsWalkable(actPos, h.StartSec))
-                            return false;
-                        var actSdf = h.SignedDistanceAt(actPos, h.StartSec) - safetyMargin;
-                        if (float.IsNaN(actSdf) || actSdf < ClearThreshold)
-                            return false;
+                        delayedOccupiedMask |= bit;
+                        if (h.StartSec <= endTimeSec)
+                        {
+                            var actFrac = duration > 1e-4f
+                                ? Math.Clamp((h.StartSec - startTimeSec) / duration, 0f, 1f)
+                                : 0f;
+                            var actPos = Vector2.Lerp(startXZ, endXZ, actFrac);
+                            if (checkWalkable && !domain.ContainsWalkable(actPos, h.StartSec))
+                                return false;
+                            var actSdf = h.SignedDistanceAt(actPos, h.StartSec) - safetyMargin;
+                            if (float.IsNaN(actSdf) || actSdf < ClearThreshold)
+                                return false;
+                        }
                     }
+                    startOccSdf[i] = sdf0;
+                    maxOccSdf[i] = sdf0;
                 }
-                startOccSdf[i] = sdf0;
-                maxOccSdf[i] = sdf0;
+            }
+
+            if (!h.IsMovingOrRotating)
+            {
+                if (bit == 0UL || (startOccupiedMask & bit) == 0UL)
+                {
+                    if (HazardSegmentGeometry.ComputeMinSignedDistance(in h, startXZ, endXZ) - safetyMargin < ClearThreshold)
+                        return false;
+                }
+                else if ((startRawOutsideMask & bit) != 0UL)
+                {
+                    if (HazardSegmentGeometry.ComputeMinSignedDistance(in h, startXZ, endXZ) < 0f)
+                        return false;
+                }
             }
         }
 
@@ -613,54 +634,65 @@ internal static class MobilityFsmSystem
             if (checkWalkable && !domain.ContainsWalkable(p, evalSec))
                 return false;
 
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < hazards.Length; i++)
             {
                 ref readonly var h = ref hazards[i];
                 if (h.Kind == HazardKind.KnockbackPreImage || h.DangerWeight <= 0f)
                     continue;
-                if (h.EndSec <= evalSec || h.StartSec - cushion > evalSec)
+                if (h.EndSec <= startTimeSec || h.StartSec - cushion > endTimeSec)
                     continue;
 
-                var rawSdf = h.SignedDistanceAt(p, evalSec);
-                var sdf = rawSdf - safetyMargin;
-                var bit = 1UL << i;
+                var bit = i < 64 ? (1UL << i) : 0UL;
                 if ((activeOccupiedMask & bit) == 0UL)
                 {
-                    if (float.IsNaN(sdf) || sdf < ClearThreshold)
+                    if (!h.IsMovingOrRotating)
+                        continue;
+                    var dynSdf = WorldHintsAndEdgeLogSystem.EvaluateSingleHazardMinSdf(in h, p, startTimeSec, endTimeSec, safetyMargin);
+                    if (float.IsNaN(dynSdf) || dynSdf < ClearThreshold)
+                        return false;
+                    continue;
+                }
+
+                var isDelayed = (delayedOccupiedMask & bit) != 0UL;
+                var checkSec = isDelayed
+                    ? (h.IsMovingOrRotating ? MathF.Max(evalSec, h.StartSec - cushion) : evalSec)
+                    : (h.IsMovingOrRotating ? evalSec : MathF.Max(startTimeSec, h.StartSec));
+                var rawSdf = h.SignedDistanceAt(p, checkSec);
+                var sdf = rawSdf - safetyMargin;
+                if (float.IsNaN(sdf))
+                    return false;
+                if (s > 0)
+                {
+                    if ((startRawOutsideMask & bit) != 0UL && rawSdf < 0f)
+                        return false;
+                    if (sdf < maxOccSdf[i] - 0.02f)
+                        return false;
+                    if (!isDelayed && !h.IsMovingOrRotating && rawSdf < 0f
+                        && (dist * t) >= 2.0f && sdf <= startOccSdf[i] + 0.05f)
                         return false;
                 }
-                else
+                if (sdf > maxOccSdf[i])
+                    maxOccSdf[i] = sdf;
+                if (sdf >= ClearThreshold)
                 {
-                    if (float.IsNaN(sdf))
-                        return false;
-                    var isDelayed = (delayedOccupiedMask & bit) != 0UL;
-                    if (s > 0)
-                    {
-                        if ((startRawOutsideMask & bit) != 0UL && rawSdf < 0f)
-                            return false;
-                        if (sdf < maxOccSdf[i] - 0.02f)
-                            return false;
-                        if (!isDelayed && !h.IsMovingOrRotating && rawSdf < 0f
-                            && (dist * t) >= 2.0f && sdf <= startOccSdf[i] + 0.05f)
-                            return false;
-                    }
-                    if (sdf > maxOccSdf[i])
-                        maxOccSdf[i] = sdf;
-                    if (sdf >= ClearThreshold)
-                    {
-                        activeOccupiedMask &= ~bit;
-                        delayedOccupiedMask &= ~bit;
-                    }
-                    else if (isDelayed && evalSec >= h.StartSec - 1e-4f)
+                    activeOccupiedMask &= ~bit;
+                    delayedOccupiedMask &= ~bit;
+                    if (s < steps && !h.IsMovingOrRotating
+                        && HazardSegmentGeometry.ComputeMinSignedDistance(in h, p, endXZ) - safetyMargin < ClearThreshold)
                     {
                         return false;
                     }
+                }
+                else if (isDelayed && (evalSec >= h.StartSec - 1e-4f || evalSec >= h.EndSec))
+                {
+                    return false;
                 }
             }
         }
 
         if (activeOccupiedMask != 0UL)
         {
+            var count = Math.Min(hazards.Length, 64);
             for (var i = 0; i < count; i++)
             {
                 var bit = 1UL << i;

@@ -836,7 +836,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
         float nowSec,
         float dwellEndSec,
         float margin) =>
-        (sink != null && (sink.ActiveTankBusterTargetIds.Contains(entityId) || sink.KnownSpreadOwnerIds.Contains(entityId)))
+        (sink != null && (sink.HasLiveTankBusterTarget(entityId, nowSec) || sink.HasLiveSpreadOwner(entityId, nowSec)))
         || IsInsideOwnerSpreadHazard(rawHazards, entityId, point, nowSec, dwellEndSec, margin);
 
     private static bool IsInsideOwnerSpreadHazard(
