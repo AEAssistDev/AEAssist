@@ -174,7 +174,8 @@ internal sealed partial class BmrAstParser
             case "AOEShapeCircle":
                 if (a.Count >= 1 && TryEvalFloat(a[0].Expression, index, owner, out var cr, depth + 1))
                 {
-                    shape = new BmrAoeShape("Circle", MathF.Max(0.5f, cr), 0f, 0f);
+                    var inv = TryEvalNamedOrPosBool(a, 1, "invertForbiddenZone");
+                    shape = new BmrAoeShape("Circle", MathF.Max(0.5f, cr), 0f, 0f, InvertForbiddenZone: inv);
                     return true;
                 }
                 return false;
@@ -183,7 +184,8 @@ internal sealed partial class BmrAstParser
                     && TryEvalFloat(a[0].Expression, index, owner, out var di, depth + 1)
                     && TryEvalFloat(a[1].Expression, index, owner, out var douter, depth + 1))
                 {
-                    shape = new BmrAoeShape("Donut", MathF.Max(1f, douter), MathF.Max(0.1f, di), 0f);
+                    var inv = TryEvalNamedOrPosBool(a, 2, "invertForbiddenZone");
+                    shape = new BmrAoeShape("Donut", MathF.Max(1f, douter), MathF.Max(0.1f, di), 0f, InvertForbiddenZone: inv);
                     return true;
                 }
                 return false;
@@ -192,7 +194,20 @@ internal sealed partial class BmrAstParser
                     && TryEvalFloat(a[0].Expression, index, owner, out var cor, depth + 1)
                     && TryEvalAngleRad(a[1].Expression, index, owner, out var coa, depth + 1))
                 {
-                    shape = new BmrAoeShape("Cone", MathF.Max(0.5f, cor), Math.Clamp(MathF.Abs(coa), 0.05f, MathF.PI), 0f);
+                    var dirOff = TryEvalNamedOrPosAngle(a, 2, "directionOffset", index, owner, depth + 1);
+                    var inv = TryEvalNamedOrPosBool(a, 3, "invertForbiddenZone");
+                    shape = new BmrAoeShape("Cone", MathF.Max(0.5f, cor), Math.Clamp(MathF.Abs(coa), 0.05f, MathF.PI), 0f, DirectionOffsetRad: dirOff, InvertForbiddenZone: inv);
+                    return true;
+                }
+                return false;
+            case "AOEShapeTriCone":
+                if (a.Count >= 2
+                    && TryEvalFloat(a[0].Expression, index, owner, out var tcr, depth + 1)
+                    && TryEvalAngleRad(a[1].Expression, index, owner, out var tca, depth + 1))
+                {
+                    var dirOff = TryEvalNamedOrPosAngle(a, 2, "directionOffset", index, owner, depth + 1);
+                    var inv = TryEvalNamedOrPosBool(a, 3, "invertForbiddenZone");
+                    shape = new BmrAoeShape("TriCone", MathF.Max(0.5f, tcr), Math.Clamp(MathF.Abs(tca), 0.05f, MathF.PI), 0f, DirectionOffsetRad: dirOff, InvertForbiddenZone: inv);
                     return true;
                 }
                 return false;
@@ -201,8 +216,10 @@ internal sealed partial class BmrAstParser
                     && TryEvalFloat(a[0].Expression, index, owner, out var rlen, depth + 1)
                     && TryEvalFloat(a[1].Expression, index, owner, out var rhw, depth + 1))
                 {
-                    var back = a.Count >= 3 && TryEvalFloat(a[2].Expression, index, owner, out var rb, depth + 1) ? MathF.Max(0f, rb) : 0f;
-                    shape = new BmrAoeShape("Rect", MathF.Max(0.5f, rlen), MathF.Max(0.25f, rhw), back);
+                    var back = a.Count >= 3 && a[2].NameColon is null && TryEvalFloat(a[2].Expression, index, owner, out var rb, depth + 1) ? MathF.Max(0f, rb) : 0f;
+                    var dirOff = TryEvalNamedOrPosAngle(a, 3, "directionOffset", index, owner, depth + 1);
+                    var inv = TryEvalNamedOrPosBool(a, 4, "invertForbiddenZone");
+                    shape = new BmrAoeShape("Rect", MathF.Max(0.5f, rlen), MathF.Max(0.25f, rhw), back, DirectionOffsetRad: dirOff, InvertForbiddenZone: inv);
                     return true;
                 }
                 return false;
@@ -211,7 +228,9 @@ internal sealed partial class BmrAstParser
                     && TryEvalFloat(a[0].Expression, index, owner, out var xlen, depth + 1)
                     && TryEvalFloat(a[1].Expression, index, owner, out var xhw, depth + 1))
                 {
-                    shape = new BmrAoeShape("Cross", MathF.Max(0.5f, xlen), MathF.Max(0.25f, xhw), 0f);
+                    var dirOff = TryEvalNamedOrPosAngle(a, 2, "directionOffset", index, owner, depth + 1);
+                    var inv = TryEvalNamedOrPosBool(a, 3, "invertForbiddenZone");
+                    shape = new BmrAoeShape("Cross", MathF.Max(0.5f, xlen), MathF.Max(0.25f, xhw), 0f, DirectionOffsetRad: dirOff, InvertForbiddenZone: inv);
                     return true;
                 }
                 return false;
@@ -221,8 +240,10 @@ internal sealed partial class BmrAstParser
                     && TryEvalFloat(a[1].Expression, index, owner, out var dso, depth + 1)
                     && TryEvalAngleRad(a[2].Expression, index, owner, out var dsa, depth + 1))
                 {
+                    var dirOff = TryEvalNamedOrPosAngle(a, 3, "directionOffset", index, owner, depth + 1);
+                    var inv = TryEvalNamedOrPosBool(a, 4, "invertForbiddenZone");
                     // Canonical AE4 order: Param1 = outerRadius, Param2 = innerRadius, Param3 = halfAngleRad.
-                    shape = new BmrAoeShape("DonutSector", MathF.Max(1f, dso), MathF.Max(0.1f, dsi), Math.Clamp(MathF.Abs(dsa), 0.05f, MathF.PI));
+                    shape = new BmrAoeShape("DonutSector", MathF.Max(1f, dso), MathF.Max(0.1f, dsi), Math.Clamp(MathF.Abs(dsa), 0.05f, MathF.PI), DirectionOffsetRad: dirOff, InvertForbiddenZone: inv);
                     return true;
                 }
                 return false;
@@ -231,13 +252,56 @@ internal sealed partial class BmrAstParser
                     && TryEvalFloat(a[0].Expression, index, owner, out var capR, depth + 1)
                     && TryEvalFloat(a[1].Expression, index, owner, out var capLen, depth + 1))
                 {
-                    shape = new BmrAoeShape("Capsule", MathF.Max(0.5f, capLen), MathF.Max(0.25f, capR), 0f);
+                    var dirOff = TryEvalNamedOrPosAngle(a, 2, "directionOffset", index, owner, depth + 1);
+                    var inv = TryEvalNamedOrPosBool(a, 3, "invertForbiddenZone");
+                    shape = new BmrAoeShape("Capsule", MathF.Max(0.5f, capLen), MathF.Max(0.25f, capR), 0f, DirectionOffsetRad: dirOff, InvertForbiddenZone: inv);
+                    return true;
+                }
+                return false;
+            case "AOEShapeArcCapsule":
+                if (a.Count >= 2
+                    && TryEvalFloat(a[0].Expression, index, owner, out var arcR, depth + 1)
+                    && TryEvalAngleRad(a[1].Expression, index, owner, out var arcLen, depth + 1))
+                {
+                    var inv = TryEvalNamedOrPosBool(a, 3, "invertForbiddenZone");
+                    // AE4 ArcCapsule: Param1 = radius, Param2 = halfAngleRad, Param3 = pipeHalfWidth.
+                    shape = new BmrAoeShape("ArcCapsule", MathF.Max(0.5f, arcR), Math.Clamp(MathF.Abs(arcLen) * 0.5f, 0.05f, MathF.PI), 2f, InvertForbiddenZone: inv);
                     return true;
                 }
                 return false;
             default:
                 return false;
         }
+    }
+
+    private static float TryEvalNamedOrPosAngle(
+        SeparatedSyntaxList<ArgumentSyntax> a,
+        int posIndex,
+        string name,
+        NamespaceIndex index,
+        string owner,
+        int depth)
+    {
+        foreach (var arg in a)
+        {
+            if (arg.NameColon is not null && string.Equals(arg.NameColon.Name.Identifier.ValueText, name, StringComparison.OrdinalIgnoreCase))
+                return TryEvalAngleRad(arg.Expression, index, owner, out var named, depth) ? named : 0f;
+        }
+        if (posIndex < a.Count && a[posIndex].NameColon is null)
+            return TryEvalAngleRad(a[posIndex].Expression, index, owner, out var pos, depth) ? pos : 0f;
+        return 0f;
+    }
+
+    private static bool TryEvalNamedOrPosBool(SeparatedSyntaxList<ArgumentSyntax> a, int posIndex, string name)
+    {
+        foreach (var arg in a)
+        {
+            if (arg.NameColon is not null && string.Equals(arg.NameColon.Name.Identifier.ValueText, name, StringComparison.OrdinalIgnoreCase))
+                return arg.Expression.ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
+        }
+        if (posIndex < a.Count && a[posIndex].NameColon is null)
+            return a[posIndex].Expression.ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
+        return false;
     }
 
     internal static bool TryEvalVector2(ExpressionSyntax expr, NamespaceIndex index, string owner, out Vector2 result, int depth = 0)
