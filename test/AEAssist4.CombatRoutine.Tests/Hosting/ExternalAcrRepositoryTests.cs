@@ -558,10 +558,42 @@ public sealed class ExternalAcrRepositoryTests : IDisposable
         var operation = service.Snapshot.OperationsByFolder[folder];
         Assert.Equal(cancelDuringUnload ? AcrPackageOperationState.Idle : AcrPackageOperationState.Failed, operation.State);
         if (!cancelDuringUnload)
-            Assert.Contains(AcrPackageInstaller.SourceMetadataFileName, operation.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(folder + ".dll", operation.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("previous", File.ReadAllText(entryPath));
         Assert.Equal(new[] { "unload DispatchAcr", "reload DispatchAcr previous" }, calls);
         Assert.Empty(Directory.EnumerateDirectories(Path.Combine(root, ".staging")));
+    }
+
+    [Fact]
+    public async Task ReloadFailureAfterCommitReportsTheInstalledPackageAndOriginalError()
+    {
+        const string url = "https://127.0.0.1/acr-repo.json";
+        const string folder = "DispatchAcr";
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var root = Path.Combine(dir.Path, "ACR");
+        var installed = Directory.CreateDirectory(Path.Combine(root, folder));
+        var entry = Path.Combine(installed.FullName, folder + ".dll");
+        File.WriteAllText(entry, "previous");
+        var (service, manager) = CreateRepositoryService(dir.Path, root, CreateDispatchAcrHandler(),
+            _ => throw new InvalidOperationException("Reload failed."), _ => true);
+        using (manager)
+        using (service)
+        {
+            Assert.False(service.Snapshot.InstalledByFolder[folder].ManagedByRepository);
+            Assert.True(service.AddSource(url, "Local", out _));
+            Assert.True(await service.ProbeSourceAsync(url, ct));
+            Assert.False(await service.InstallPackageAsync(url, folder, ct));
+
+            var snapshot = service.Snapshot;
+            Assert.Equal(AcrPackageOperationState.Failed, snapshot.OperationsByFolder[folder].State);
+            Assert.Equal("Reload failed.", snapshot.OperationsByFolder[folder].Error);
+            Assert.Equal(new byte[] { 7, 8, 9 }, File.ReadAllBytes(entry));
+            var committed = AcrPackageInstaller.ScanInstalledMetadata(root)[folder];
+            Assert.True(committed.ManagedByRepository);
+            Assert.Equal(url, committed.SourceUrl);
+            Assert.Equal(committed, snapshot.InstalledByFolder[folder]);
+        }
     }
 
     [Fact]
@@ -831,6 +863,7 @@ public sealed class ExternalAcrRepositoryTests : IDisposable
             File.WriteAllBytes(Path.Combine(stage, folder + ".dll"), []);
         var metadata = new AcrInstalledMetadata(folder, null, null, null, null, 1, default);
         Assert.Throws<InvalidDataException>(() => AcrPackageInstaller.CommitStagedFolder(root, folder, stage, metadata));
+        Assert.False(File.Exists(Path.Combine(stage, AcrPackageInstaller.SourceMetadataFileName)));
         Assert.Equal("working", File.ReadAllText(entry));
     }
 

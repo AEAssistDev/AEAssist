@@ -505,7 +505,26 @@ public sealed class AcrRepositoryService : IDisposable
                 TimeProvider.System.GetUtcNow());
 
             // 覆盖目标目录前先卸载活跃 ACR 会话；有 dispatcher 时在框架线程单步完成「卸载→原子替换→重载」，避免与 Reload/ReloadAll 并发竞态。
-            if (!await CommitAndReloadAsync(acrRoot, package.FolderName, stagingDir, metadata, effectiveToken).ConfigureAwait(false))
+            bool committed;
+            try
+            {
+                committed = await CommitAndReloadAsync(acrRoot, package.FolderName, stagingDir, metadata, effectiveToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 提交或重载抛错时，磁盘上的包可能已经替换。
+                try
+                {
+                    RefreshInstalledSnapshot();
+                }
+                catch (Exception refreshError)
+                {
+                    CoreLogger.Warning($"Failed to refresh installed ACR packages after updating '{package.FolderName}': {refreshError.Message}");
+                }
+                throw;
+            }
+
+            if (!committed)
             {
                 SetPackageOperation(folderName, AcrPackageOperationState.Failed, "Active rotation session is still closing; try again.");
                 return false;

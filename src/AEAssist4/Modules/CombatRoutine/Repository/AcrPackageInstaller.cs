@@ -270,11 +270,12 @@ public static class AcrPackageInstaller
         if (!AcrRepositoryManifest.IsValidFolderName(folderName))
             throw new ArgumentException($"Invalid folderName '{folderName}'.", nameof(folderName));
 
+        if (!HasEntryAssembly(stagingDir, folderName))
+            throw new InvalidDataException($"Missing or empty entry assembly '{folderName}.dll'.");
+
         Directory.CreateDirectory(acrRootDir);
         var metaPath = Path.Combine(stagingDir, SourceMetadataFileName);
         File.WriteAllText(metaPath, JsonSerializer.Serialize(metadata, MetadataJsonOptions));
-        if (!HasEntryAssembly(stagingDir, folderName))
-            throw new InvalidDataException($"Missing or empty entry assembly '{folderName}.dll'.");
 
         var targetDir = Path.Combine(acrRootDir, folderName);
         var backupDir = Path.Combine(acrRootDir, $".{folderName}.bak.{Guid.NewGuid():N}");
