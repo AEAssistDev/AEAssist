@@ -1,6 +1,6 @@
 namespace AEAssist4.Mechanics;
 
-/// <summary>持久地面毒池（VoidzoneComponent）组件（零堆分配，同时追踪实时 EventObj/BattleNpc 与落点技能）。</summary>
+/// <summary>持久地面毒池（VoidzoneComponent）组件（零堆分配，支持多 OID/多 ActionId、移动胶囊投影与反转安全区）。</summary>
 public sealed class VoidzoneComponent : EncounterComponent
 {
     private readonly Voidzone _inner;
@@ -14,16 +14,34 @@ public sealed class VoidzoneComponent : EncounterComponent
         float dropDurationSec = 30f,
         float dangerWeight = 1.5f,
         ushort despawnEventState = 0x0004,
-        bool requireZeroRenderFlags = false)
+        bool requireZeroRenderFlags = false,
+        float moveHintLength = 0f,
+        bool inverted = false,
+        uint[]? entityDataIds = null,
+        uint[]? dropActionIds = null)
         : base(module)
     {
-        _inner = new Voidzone(module, radiusYalms, entityDataId, dropActionId, dropDurationSec, dangerWeight, despawnEventState, requireZeroRenderFlags);
+        _inner = new Voidzone(
+            module,
+            radiusYalms,
+            entityDataId,
+            dropActionId,
+            dropDurationSec,
+            dangerWeight,
+            despawnEventState,
+            requireZeroRenderFlags,
+            moveHintLength,
+            inverted,
+            entityDataIds,
+            dropActionIds);
     }
 
     /// <summary>当前活跃毒池数。</summary>
     public int ZoneCount => _inner.ZoneCount;
     /// <summary>是否要求实体 RenderFlags == 0 才视为有效地面危险区。</summary>
     public bool RequireZeroRenderFlags => _inner.RequireZeroRenderFlags;
+    /// <summary>是否为反转安全区模式。</summary>
+    public bool Inverted => _inner.Inverted;
 
     /// <inheritdoc />
     public override void Reset() => _inner.Reset();

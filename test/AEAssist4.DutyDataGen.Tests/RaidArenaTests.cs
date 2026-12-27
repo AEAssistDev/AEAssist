@@ -141,12 +141,24 @@ public sealed class RaidArenaTests
     public void CrystalTowerConesCoverFiftyFiveDegreesButNotSixtyFive()
     {
         using var duty = new Duty("a10trash1");
-        foreach (var (boss, action) in new (uint, uint)[] { (0x92B, 735), (0x92E, 489), (0x967, 1775), (0x95E, 1790), (0x962, 489) })
+        foreach (var (boss, caster, action) in new (uint, uint, uint)[]
+        {
+            (0x92B, 0x92B, 735), (0x92E, 0x930, 489), (0x967, 0x96A, 1775),
+            (0x95E, 0x95E, 1790), (0x962, 0x961, 489)
+        })
         {
             var m = duty.Stage(boss);
-            var actor = new EncounterActor { DataId = boss, EntityId = 100, PositionYalms = new(100, 0, 100) };
+            var actor = new EncounterActor { DataId = caster, EntityId = 100, PositionYalms = new(100, 0, 100) };
             m.DispatchCastStarted(actor, new ActorCastInfo { ActionId = action, EndSec = 3, HasLocation = true, LocationXZ = actor.PosXZ }, 1);
-            var sample = Step(m, 2f);
+            var view = new EncounterWorldView
+            {
+                Player = new EncounterActor { EntityId = 1 }, Actors = [actor],
+                NowSec = 2f, Arena = m.CurrentBounds, RunState = m.RunState
+            };
+            m.Update(view);
+            var sample = new Sink();
+            m.Emit(view, sample);
+            Assert.Single(sample.Hazards, h => h.ActionId == action);
             Assert.True(sample.Hit(action, 104.096f, 102.868f));
             Assert.False(sample.Hit(action, 104.532f, 102.113f));
         }

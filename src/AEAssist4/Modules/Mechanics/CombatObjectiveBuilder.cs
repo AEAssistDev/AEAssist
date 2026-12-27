@@ -77,6 +77,16 @@ public readonly struct CombatObjectiveFrameOutput
     public bool ForcedMarchLocked { get; init; }
     /// <summary>是否命中时间回返锚点锁向。</summary>
     public bool TemporalAnchorLocked { get; init; }
+    /// <summary>是否命中冰面滑行（ThinIce）面向锁向。</summary>
+    public bool ThinIceLocked { get; init; }
+    /// <summary>冰面滑行预计落点坐标 XZ（仅 <see cref="ThinIceLocked"/> 为 true 时有效）。</summary>
+    public Vector2 ThinIceLandingXZ { get; init; }
+    /// <summary>当前帧是否存在激活的错乱指路/旋转指针（Misdirection/Spinning）。</summary>
+    public bool MisdirectionActive { get; init; }
+    /// <summary>当前错乱指路是否为高速旋转指针（Spinning）。</summary>
+    public bool MisdirectionIsSpinning { get; init; }
+    /// <summary>当前错乱指路指针方向（弧度）。</summary>
+    public float MisdirectionPointerAngleRad { get; init; }
     /// <summary>当前对本地玩家生效的静止/热病/加速度炸弹时间窗。</summary>
     public StillnessWindowSpec EffectiveStillness { get; init; }
     /// <summary>含非抑制击退逆像的合并威胁数量。</summary>
@@ -698,15 +708,48 @@ public sealed partial class CombatObjectiveBuilder
             nowSec,
             in latencyBudget,
             out var temporalAnchorFacingRad);
+        var thinIceLocked = TryResolveThinIceFacingConstraint(
+            sink.ThinIces,
+            localPlayerSlot,
+            playerXZ,
+            selfFacingRad,
+            in domain,
+            activeHazards,
+            nowSec,
+            settings.Coop.SafetyMarginYalms,
+            in latencyBudget,
+            out var thinIceFacingRad,
+            out var thinIceLandingXZ,
+            out _);
+        var misdirectionActive = false;
+        var misdirectionIsSpinning = false;
+        var misdirectionPointerAngleRad = 0f;
+        var sinkMisdirections = sink.Misdirections;
+        for (var i = 0; i < sinkMisdirections.Length; i++)
+        {
+            ref readonly var md = ref sinkMisdirections[i];
+            if (!md.TargetPartyMask.IsEmpty && !md.TargetPartyMask.Has(localPlayerSlot))
+                continue;
+            var untimed = md.EndSec <= 0f || !float.IsFinite(md.EndSec);
+            if (!untimed && nowSec > md.EndSec + 0.25f)
+                continue;
+            misdirectionActive = true;
+            misdirectionIsSpinning = md.ExtraParam != 0;
+            misdirectionPointerAngleRad = float.IsFinite(md.DirectionRad) ? md.DirectionRad : 0f;
+            break;
+        }
         var effectiveLockedFacingRad = temporalAnchorLocked
             ? temporalAnchorFacingRad
             : (forcedMarchLocked
                 ? forcedMarchFacingRad
-                : (gazeFacingLocked
-                    ? solvedGazeFacing
-                    : (sink.LockedFacingRad is { } forcedFace && float.IsFinite(forcedFace) ? forcedFace : (float?)null)));
+                : (thinIceLocked
+                    ? thinIceFacingRad
+                    : (gazeFacingLocked
+                        ? solvedGazeFacing
+                        : (sink.LockedFacingRad is { } forcedFace && float.IsFinite(forcedFace) ? forcedFace : (float?)null))));
         var facingPreLockActive = temporalAnchorLocked
             || forcedMarchLocked
+            || thinIceLocked
             || gazeFacingLocked
             || effectiveLockedFacingRad.HasValue;
 
@@ -1490,6 +1533,11 @@ public sealed partial class CombatObjectiveBuilder
             GazeFacingLocked = gazeFacingLocked,
             ForcedMarchLocked = forcedMarchLocked,
             TemporalAnchorLocked = temporalAnchorLocked,
+            ThinIceLocked = thinIceLocked,
+            ThinIceLandingXZ = thinIceLandingXZ,
+            MisdirectionActive = misdirectionActive,
+            MisdirectionIsSpinning = misdirectionIsSpinning,
+            MisdirectionPointerAngleRad = misdirectionPointerAngleRad,
             EffectiveStillness = effectiveStillness,
             MergedHazardCount = _mergedHazardCount,
             ResolvedHazardCount = _resolvedHazardCount,

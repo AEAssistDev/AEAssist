@@ -910,7 +910,8 @@ public sealed class CombatScheduler
             return LastResult;
 
         var stopFlushHoldCasts = IsStopFlushDeferringCast(in frame, in effectiveHostState);
-        var castGate = new CastSubmissionGate(hostState.HoldCasts || stopFlushHoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast);
+        float? slackToDeadlineSec = hostState.MaxCastTimeMs is { } maxMs && maxMs >= 0L ? maxMs / 1000f : null;
+        var castGate = new CastSubmissionGate(hostState.HoldCasts || stopFlushHoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast, slackToDeadlineSec);
         var decision = SelectIntent(in frame, in packageFrame, effectiveHostState, host, rotation, castGate);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {

@@ -1797,5 +1797,17 @@
   "global_search.action.49098": "深度冻结",
   "global_search.action.49099": "地狱之风",
   "global_search.action.49100": "混沌疾雷",
-  "global_search.action.49101": "惩戒之光"
+  "global_search.action.41592": "暴走",
+  "global_search.action.41600": "轻羽步",
+  "global_search.action.41601": "魔猎鹰",
+  "global_search.action.41621": "魔缓慢",
+  "global_search.action.41622": "魔驱散",
+  "global_search.action.41648": "陷阱感知",
+  "global_search.action.41651": "探索宝箱",
+  "global_search.action.46606": "探究之心",
+  "global_search.action.49075": "魔蛙变",
+  "global_search.action.49078": "突进",
+  "global_search.action.49101": "惩戒之光",
+  "network_capture.enable": "启用只读收包诊断",
+  "network_capture.enable_hint": "仅以只读方式记录战斗相关收包诊断信息，不包含任何发包钩子或数据修改，默认关闭。"
 }

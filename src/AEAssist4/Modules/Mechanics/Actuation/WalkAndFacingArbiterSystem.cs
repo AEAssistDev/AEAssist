@@ -284,4 +284,212 @@ internal static class WalkAndFacingArbiterSystem
 
         return MicroMovementRequest.None;
     }
+
+    private const float ObliqueGazeMinWindowRad = 5f * (MathF.PI / 180f);
+    private const int MaxObliqueForbiddenSegments = 32;
+
+    private struct AngleSegment
+    {
+        public float Min;
+        public float Max;
+    }
+
+    /// <summary>
+    /// 凝视斜向安全朝向求解（移植自 BossModReborn <c>SmartRotationTweak.GetSafeRotation</c>，零堆分配）：
+    /// 将活跃凝视禁向弧段与目标正面攻击锥（默认 ±90°）求交集，允许玩家在保证避开凝视的同时斜向维持输出。
+    /// 若正面锥内无 ≥5° 安全窗口，则回退至全圆周最宽安全弧段中点。
+    /// </summary>
+    internal static bool TrySolveObliqueGazeFacing(
+        float currentFacingRad,
+        float? preferredFacingRad,
+        float preferredHalfWidthRad,
+        ReadOnlySpan<ForbiddenFacingArc> forbiddenArcs,
+        float nowSec,
+        float minTimeToAvoidSec,
+        out float safeFacingRad)
+    {
+        safeFacingRad = currentFacingRad;
+        if (forbiddenArcs.IsEmpty)
+        {
+            if (preferredFacingRad is { } pref && float.IsFinite(pref))
+            {
+                var diff = MechanicsMath.WrapAngleRad(currentFacingRad - pref);
+                if (MathF.Abs(diff) >= preferredHalfWidthRad)
+                {
+                    safeFacingRad = MechanicsMath.WrapAngleRad(pref);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        var midpoint = preferredFacingRad is { } p && float.IsFinite(p) ? p : 0f;
+        var currentOffset = MechanicsMath.WrapAngleRad(currentFacingRad - midpoint);
+        var deadline = nowSec + MathF.Max(0f, minTimeToAvoidSec);
+
+        Span<AngleSegment> segments = stackalloc AngleSegment[MaxObliqueForbiddenSegments];
+        var segCount = 0;
+        for (var i = 0; i < forbiddenArcs.Length; i++)
+        {
+            ref readonly var d = ref forbiddenArcs[i];
+            if (d.ActivateAtSec > deadline || d.ExpireAtSec <= nowSec)
+                continue;
+
+            var center = MechanicsMath.WrapAngleRad(d.CenterAngleRad - midpoint);
+            var min = center - d.HalfAngleRad;
+            var max = center + d.HalfAngleRad;
+            if (min < -MathF.PI)
+            {
+                InsertMergedSegment(segments, ref segCount, min + MathF.Tau, MathF.PI);
+                min = -MathF.PI;
+            }
+            if (max > MathF.PI)
+            {
+                InsertMergedSegment(segments, ref segCount, -MathF.PI, max - MathF.Tau);
+                max = MathF.PI;
+            }
+            InsertMergedSegment(segments, ref segCount, min, max);
+        }
+
+        if (segCount == 0)
+        {
+            if (preferredFacingRad.HasValue && MathF.Abs(currentOffset) >= preferredHalfWidthRad)
+            {
+                safeFacingRad = MechanicsMath.WrapAngleRad(midpoint);
+                return true;
+            }
+            return false;
+        }
+
+        if (preferredFacingRad.HasValue && MathF.Abs(currentOffset) >= preferredHalfWidthRad)
+        {
+            if (!ContainsAngle(segments[..segCount], 0f))
+            {
+                safeFacingRad = MechanicsMath.WrapAngleRad(midpoint);
+                return true;
+            }
+        }
+        else if (!ContainsAngle(segments[..segCount], currentOffset))
+        {
+            return false;
+        }
+
+        if (preferredFacingRad.HasValue && preferredHalfWidthRad > 0f)
+        {
+            var coneMin = -MathF.Min(preferredHalfWidthRad, MathF.PI);
+            var coneMax = MathF.Min(preferredHalfWidthRad, MathF.PI);
+            var first = -1;
+            var intersectCount = 0;
+            for (var i = 0; i < segCount; i++)
+            {
+                if (segments[i].Max <= coneMin || segments[i].Min >= coneMax)
+                    continue;
+                if (first < 0)
+                    first = i;
+                intersectCount++;
+            }
+
+            if (intersectCount == 0)
+            {
+                safeFacingRad = MechanicsMath.WrapAngleRad(midpoint);
+                return true;
+            }
+
+            var bestWidth = MathF.Max(segments[first].Min, coneMin) - coneMin;
+            var bestMid = 0.5f * (coneMin + MathF.Max(segments[first].Min, coneMin));
+            for (var i = 1; i < intersectCount; i++)
+            {
+                var lo = segments[first + i - 1].Max;
+                var hi = segments[first + i].Min;
+                var w = hi - lo;
+                if (w > bestWidth)
+                {
+                    bestWidth = w;
+                    bestMid = 0.5f * (lo + hi);
+                }
+            }
+            var tailLo = MathF.Min(segments[first + intersectCount - 1].Max, coneMax);
+            var tailW = coneMax - tailLo;
+            if (tailW > bestWidth)
+            {
+                bestWidth = tailW;
+                bestMid = 0.5f * (tailLo + coneMax);
+            }
+
+            if (bestWidth >= ObliqueGazeMinWindowRad)
+            {
+                safeFacingRad = MechanicsMath.WrapAngleRad(midpoint + bestMid);
+                return true;
+            }
+        }
+
+        var fullBestWidth = (segments[0].Min + MathF.Tau) - segments[segCount - 1].Max;
+        var fullBestMid = 0.5f * (segments[segCount - 1].Max + segments[0].Min + MathF.Tau);
+        for (var i = 1; i < segCount; i++)
+        {
+            var lo = segments[i - 1].Max;
+            var hi = segments[i].Min;
+            var w = hi - lo;
+            if (w > fullBestWidth)
+            {
+                fullBestWidth = w;
+                fullBestMid = 0.5f * (lo + hi);
+            }
+        }
+
+        safeFacingRad = MechanicsMath.WrapAngleRad(midpoint + fullBestMid);
+        return true;
+    }
+
+    private static bool ContainsAngle(ReadOnlySpan<AngleSegment> segments, float angle)
+    {
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (angle >= segments[i].Min && angle <= segments[i].Max)
+                return true;
+        }
+        return false;
+    }
+
+    private static void InsertMergedSegment(Span<AngleSegment> segments, ref int count, float min, float max)
+    {
+        if (max <= min)
+            return;
+
+        var insertAt = 0;
+        while (insertAt < count && segments[insertAt].Max < min)
+            insertAt++;
+
+        var mergeEnd = insertAt;
+        while (mergeEnd < count && segments[mergeEnd].Min <= max)
+        {
+            if (segments[mergeEnd].Min < min)
+                min = segments[mergeEnd].Min;
+            if (segments[mergeEnd].Max > max)
+                max = segments[mergeEnd].Max;
+            mergeEnd++;
+        }
+
+        var removed = mergeEnd - insertAt;
+        if (removed > 0)
+        {
+            segments[insertAt] = new AngleSegment { Min = min, Max = max };
+            if (removed > 1)
+            {
+                var tail = count - mergeEnd;
+                for (var i = 0; i < tail; i++)
+                    segments[insertAt + 1 + i] = segments[mergeEnd + i];
+                count -= removed - 1;
+            }
+            return;
+        }
+
+        if (count >= segments.Length)
+            return;
+
+        for (var i = count; i > insertAt; i--)
+            segments[i] = segments[i - 1];
+        segments[insertAt] = new AngleSegment { Min = min, Max = max };
+        count++;
+    }
 }
