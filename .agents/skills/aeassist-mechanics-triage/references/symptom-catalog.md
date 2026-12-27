@@ -62,6 +62,11 @@
 - **易踩陷阱**：本地 `Output/<Config>/Duties/` 存在时会优先于源码目录被 `RuntimePathLayout` 解析；仅改 `data/duties/` 未重跑 staging/构建会导致新脚本在真机静默不生效。
 - **核查不变量**：真机出现 `scriptState=None` 时第一步核对 `Output/<Config>/Duties/`（及 `%AppData%\XIVLauncherCN\pluginConfigs\AEAssist4\`）与 `data/duties/` 是否同步；`EncounterHost` 在目录缺失、首次加载、副本未收录与 `HasCustomScript=true` 但脚本文件缺失时必须输出明确诊断日志（并将缺文件态置为 `Failed` 而非静默 `None`）。
 
+### 1.11 矩形提前结束或半场随事件顺序翻转
+- **现象特征**　矩形向后延伸的长度随战斗时间增长，或同波事件换个顺序后安全侧互换。
+- **日志信号**　矩形的 `StartSec` 为 0，`Param3` 却与结算秒数相同。同波施法者本体位于同侧，技能落点分布在中线两侧。
+- **核查不变量**　用非零战斗时间核对 `HazardSpec.Rect` 的起止时间和反向长度。区分决定半场的施法者位置与每个圆的落点，正序、反序和缺失施法者坐标分别验证。见 `DutyRectangleSnapshotTests`。
+
 ---
 
 ## 层 2–3：目标构造、纯库几何与多波求解层

@@ -144,11 +144,18 @@ public sealed class D05OrigenicsEncounterScript : MultiBossEncounterScript
                 if (cast.ActionId is not (AidPodBurst1 or AidPodBurst2))
                     return;
 
-                var pos = cast.HasLocation ? cast.LocationXZ : caster.PosXZ;
-                _sideSignX = pos.X > _arenaCenter.X ? 1f : -1f;
                 if (_count >= MaxPods)
                     return;
 
+                // Helpers stay on the affected side, but individual impacts can cross the center line.
+                // A missing helper has no position. Its impact must not override the known side.
+                var source = caster.PosXZ;
+                if (source != Vector2.Zero && float.IsFinite(source.X) && float.IsFinite(source.Y))
+                    _sideSignX = source.X > _arenaCenter.X ? 1f : -1f;
+                else if (!cast.HasLocation)
+                    return;
+
+                var pos = cast.HasLocation ? cast.LocationXZ : source;
                 var endSec = cast.EndSec > nowSec ? cast.EndSec : nowSec + (cast.ActionId == AidPodBurst1 ? 5f : 4f);
                 _pods[_count++] = new PodEntry
                 {
@@ -207,7 +214,8 @@ public sealed class D05OrigenicsEncounterScript : MultiBossEncounterScript
                 {
                     var facing = _sideSignX > 0f ? MathF.PI * 0.5f : -MathF.PI * 0.5f;
                     sink.SubmitHazard(HazardSpec.Rect(
-                        _arenaCenter, facing, 20f, 20f, 0f, earliestStart, earliestEnd,
+                        _arenaCenter, facing, 20f, 20f,
+                        startSec: earliestStart, endSec: earliestEnd, backLengthYalms: 0f,
                         HazardCertainty.DeterministicStatic, 0UL, 0x051FFFu, dangerWeight: 1f, actionId: _pods[0].ActionId));
                 }
             }
