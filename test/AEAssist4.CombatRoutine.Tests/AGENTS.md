@@ -13,6 +13,7 @@
 | `Authoring/` | 帧查询、索引差分、AoE 几何与选靶回调、生命周期回调、热键输入、resolver 命名派生 |
 | `Contracts/` | 契约 ABI 冻结、版本握手、v5 构建器校验、时间轴文档 schema v4 校验、23 个内置职业的双向查询与 22 个量谱分区的映射、目标选择 |
 | `Framework/` | 战斗日志写入与打包回归测试（`CombatLogTests`、`CombatLogPackerTests`） |
+| `Mechanics/` | 机制脚本与宿主求解回归，含贴墙圆形危险的连续帧落点检查（`WallCircleDispatchTests`） |
 | `Hosting/` | 框架线程与每帧管线、时间轴加载与解释、目标准入与排序、副本目标规则与 AoE 描边控制（`DutyTargetRuleAndOutlineTests`）、玩家占用门控、药水解析、在线数据与敌人 AoE 记录 |
 | `Scheduling/` | 决策管线、attempt 记录、窗口与暂停线性化、时钟精度与剥离结算、优先请求、减伤与职能技调度、BossModReborn 正反向 IPC 与近战身位预测、手动动作与热键序列 |
 | `Ui/` | `RotationUi`、`ActionSettings`、`CustomUiTab`、热键捕获/冲突/纹理生命周期、浮层契约与 `ImGuiEx` 纯逻辑 |

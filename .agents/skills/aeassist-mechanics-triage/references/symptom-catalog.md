@@ -91,6 +91,11 @@
   - `CoarseSippPlanner` 在当前节点处于危险格（`IntervalId == 255`）时禁止原地等待危险结束（`maxDepart <= cur.ArrivalTimeSec + 0.05f`）。
   - L2 在 `alreadyMissedSnapshot` 时不得接受起点 `Wait` 计划，应交由 `ComputeEmergencyEscapePoint` 立即移动，并检查应急迟滞是否锁死在微小死区。
 
+### 2.5 贴墙圆的撤离终点仍在圈内
+- **现象特征**　角色身处静态圆内，径向出口受边界限制，最后几帧的指引转回圈内。
+- **日志信号**　当前帧已进入快照缓冲，预计到达时间不早于 `EndSec`，目标到圆心的距离小于半径。
+- **核查不变量**　分开核对当前圆的几何出口与抵达时的危险。常规投影受阻时，侧向出口按跑速检查后续危险。保留限时分摊、移动圆和全场无解时的原有决策。用 `WallCircleEscapeRegressionTests` 和 `WallCircleDispatchTests` 复核。
+
 ---
 
 ## 层 4–5：轨迹封装、实时护栏、离散位移与执行提示层

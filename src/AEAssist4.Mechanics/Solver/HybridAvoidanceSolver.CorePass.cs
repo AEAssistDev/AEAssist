@@ -155,6 +155,11 @@ public sealed partial class HybridAvoidanceSolver
         // 防止身处短读条 Wave 0 时遮蔽重叠的长读条 Wave 1 致死 AoE（如 15814+15822、15819+15815）；
         // 若确实无联合安全区，则自然跌落 TryBuildWave0RelaxedPass（allowWave0Relaxation=false）并借 FutureHazards Cost-to-Go 脱困。
         var enforceJointHorizon = (stayMinSdf >= 0f || allowWave0Relaxation) && !hasUrgentUnsatisfiedHardGoal;
+        // 到达时的安全检查会跳过已结束的危险。记住本帧已经踩中的静态圆，避免把尚未出圈的点选为撤离终点。
+        // 有限时硬目标尚未满足时，保留原来的时序判定，避免错过结算后能赶到的分摊点。
+        var occupiedCircles = stayMinSdf < 0f && !hasUrgentUnsatisfiedHardGoal
+            ? FindOccupiedSnapshotCircles(workspace, player.Position, nowSec, in config)
+            : 0UL;
 
         for (var i = 0; i < candCount; i++)
         {
@@ -162,6 +167,9 @@ public sealed partial class HybridAvoidanceSolver
             var c = domain.ClampWalkable(candidates[i], nowSec);
             var dist = Vector2.Distance(player.Position, c);
             var arriveSec = nowSec + (dist / speed);
+            if (IsInsideExpiredSnapshotCircle(workspace, occupiedCircles, c, arriveSec))
+                continue;
+
             // L0 候选至少须跨过迫使离场的 earliestThreatSec，且首轮/原地已安全时不得迁入 L0HorizonSafeSec 内会变危险的位置。
             var staySafetyFloorSec = enforceJointHorizon
                 ? MathF.Max(config.L0MinDwellSec, (nowSec + config.L0HorizonSafeSec) - arriveSec)
@@ -356,7 +364,8 @@ public sealed partial class HybridAvoidanceSolver
                     var l2ArrivedAfterEarliestThreat = float.IsFinite(earliestThreatSec)
                         && earliestThreatSec > nowSec + 0.05f
                         && arriveSec > earliestThreatSec + 0.05f;
-                    if (finalSdf >= 0f && !l2ArrivedAfterEarliestThreat)
+                    if (finalSdf >= 0f && !l2ArrivedAfterEarliestThreat
+                        && !IsInsideExpiredSnapshotCircle(workspace, occupiedCircles, finalPt, arriveSec))
                     {
                         var hasWait = false;
                         var waitDur = 0f;
@@ -724,7 +733,7 @@ public sealed partial class HybridAvoidanceSolver
 
         // 无可行解：返回 Unavoidable 并指向距离当前位置最近的最大 SDF 逃生方向。
         workspace.WaypointCount = 0;
-        var fallbackTarget = ComputeEmergencyEscapePoint(workspace, in domain, player.Position, nowSec, earliestThreatSec, config);
+        var fallbackTarget = ComputeEmergencyEscapePoint(workspace, in domain, player.Position, nowSec, earliestThreatSec, speed, occupiedCircles, config);
         var emergencyMoveThreshold = stayMinSdf < 0f ? UnsafeMoveThresholdYalms : config.ArrivalDeadbandYalms;
         var moveEmergency = Vector2.Distance(player.Position, fallbackTarget) > emergencyMoveThreshold;
         if (moveEmergency)
