@@ -237,7 +237,10 @@ public sealed record ActionUseResult(
     // 失败原因说明（成功时为 null）。
     string? FailureReason)
 {
-    /// <summary>成功结果（唯一实例）。</summary>
+    /// <summary>实际传入原生 UseAction/UseActionLocation 的 ID。未调用或复用未调整的成功结果时为空。</summary>
+    public uint? NativeSubmittedActionId { get; init; }
+
+    /// <summary>未调整 ID 的共享成功结果。</summary>
     public static ActionUseResult Success { get; } = new(true, ActionUseFailureKind.None, null);
 
     /// <summary>按失败类别与原因构造失败结果。</summary>

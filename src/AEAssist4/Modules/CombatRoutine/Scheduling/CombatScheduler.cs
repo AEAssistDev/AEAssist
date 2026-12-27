@@ -852,6 +852,7 @@ public sealed class CombatScheduler
         paused |= hostState.ActionsSuppressed;
         if (!enabled || paused || _stopped || hostState.GcdCycle != _lastGcdCycle)
         {
+            _resolvers.GcdRejections.Reset();
             _lastGcdActionId = 0;
             _lastGcdCycle = hostState.GcdCycle;
         }
@@ -860,6 +861,7 @@ public sealed class CombatScheduler
         _submittedThisFrame = false;
         _diagnostics.NoteFrameStart();
         ObserveScope(in frame);
+        _resolvers.GcdRejections.ObserveFrame(in frame, hostState.GcdRemainingMs > 0);
         ObservePositionalTargetSpin(in frame);
         if (_mobilitySource is not null)
         {
@@ -2276,10 +2278,17 @@ public sealed class CombatScheduler
             return Fail(liveError, intent);
         _submittedThisFrame = true;
         if (!host.Request(intent, frozen.ActualId, frozen.Target.Value))
+        {
+            // 只记录通过实时校验却被本地拒绝的常规 GCD。手动、计划和服务器回执均不参与。
+            if (decision.Source == DecisionSource.Resolver && intent.Lane == ActionLane.Gcd && !intent.PrePull
+                && targetObjectId is { } refusedTarget)
+                _resolvers.GcdRejections.Refused(in frame, intent.ActionKey, frozen.ActualId, refusedTarget);
             return Fail(ContractErrorCode.RequestNotAccepted, intent);
+        }
 
         if (intent.Lane == ActionLane.Gcd)
         {
+            _resolvers.GcdRejections.Reset();
             _settleAtMs = frame.Header.SampledAtMs;
             _settleRotation = rotation;
             _settleFrame = frame;
@@ -2571,6 +2580,7 @@ public sealed class CombatScheduler
         var jobChanged = _observedJob is { } job && currentJob is { } nextJob && job != nextJob;
         if (runtimeChanged || territoryChanged || jobChanged)
         {
+            _resolvers.GcdRejections.Reset();
             CancelPlan(runtimeChanged ? PlanCancellationReason.RuntimeSessionChanged : PlanCancellationReason.TerritoryChanged, frame.Header.SampledAtMs);
             BeginDetachedSettlement();
             _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs);

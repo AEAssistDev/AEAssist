@@ -22,6 +22,7 @@ public sealed partial class CombatRoutineService
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
     private const int CodePathRequestPriority = 100;
+    private LogKeyPeriodicGate _nativeActionDiagnosticGate;
 
     internal static bool IsCustomHotkeyKey(ActionCatalogKey key) =>
         key.Value is not null && key.Value.StartsWith(CustomHotkeyKeyPrefix, StringComparison.Ordinal);
@@ -1231,6 +1232,9 @@ public sealed partial class CombatRoutineService
             _hotbarPresses.Pulse(_actions, adjusted, state.NowMs);
 
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.NativeActionKind.Item : Framework.MemApi.NativeActionKind.Action, target);
+        if (!result.Succeeded || (isAction && (adjusted != actualId
+            || (result.NativeSubmittedActionId is { } nativeId && nativeId != actualId))))
+            LogNativeActionResult(intent.ActionKey, actualId, isAction ? adjusted : null, in target, result, state.NowMs);
         if (result.Succeeded && intent.PrePull && actualId == AEAssist4.Jobs.RedMage.RedMageActions.Acceleration.CanonicalId)
             _actions.ScheduleOwnedStatusRemoval(
                 AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus,
@@ -1269,6 +1273,36 @@ public sealed partial class CombatRoutineService
         // 否则事后对不上"这一发是为什么出去的"。`LastFrame` 就是本帧 ACR 看过的那份帧。
         _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame, ProbeRotationSettings);
         return result.Succeeded;
+    }
+
+    private void LogNativeActionResult(ActionCatalogKey key, uint frozenId, uint? hotbarId,
+        in ResolvedActionTarget target, ActionUseResult result, long nowMs)
+    {
+        var nativeId = result.NativeSubmittedActionId;
+        ulong? targetId = target.Kind == ResolvedActionTargetKind.ObjectId ? target.ObjectId : null;
+        var gateKey = HashCode.Combine(key, frozenId, hotbarId, nativeId, targetId, result.FailureKind, result.Succeeded);
+        if (!_nativeActionDiagnosticGate.ShouldLog(gateKey, nowMs, 2_000))
+            return;
+
+        var polyglot = _execution.LastFrame.JobGauge?.BlackMage?.PolyglotStacks;
+        var failure = result.FailureKind.ToString();
+        CoreLogger.Warning($"ACR native action: key={key.Value} frozenId={frozenId} nativeId={nativeId?.ToString() ?? "unknown"} hotbarId={hotbarId?.ToString() ?? "unknown"} target={targetId?.ToString() ?? "none"} accepted={result.Succeeded} failure={failure} polyglot={polyglot?.ToString() ?? "unknown"}");
+        if (!CombatLog.IsActive)
+            return;
+
+        CombatLog.Warning(
+            CombatLogCategory.Sched,
+            "sched.exec.native_action",
+            nameof(CombatRoutineService),
+            null,
+            CombatLog.Field("action", key.Value),
+            CombatLog.Field("frozenId", frozenId),
+            nativeId is { } submitted ? CombatLog.Field("nativeId", submitted) : CombatLog.FieldNull("nativeId"),
+            hotbarId is { } hotbar ? CombatLog.Field("hotbarId", hotbar) : CombatLog.FieldNull("hotbarId"),
+            targetId is { } actor ? CombatLog.Field("targetId", actor) : CombatLog.FieldNull("targetId"),
+            CombatLog.Field("accepted", result.Succeeded),
+            CombatLog.Field("failure", failure),
+            polyglot is { } stacks ? CombatLog.Field("polyglot", (int)stacks) : CombatLog.FieldNull("polyglot"));
     }
 
     private void TrackPendingQueuedGcd(ActionQueueRead? before, ActionQueueRead? after, uint actionId, ulong targetId,

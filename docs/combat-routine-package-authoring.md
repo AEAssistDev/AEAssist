@@ -109,6 +109,7 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 - **无敌目标**仍可选中。`EntitySnapshot.IsInvincible` 为真时，`TargetSelection.Collect` 和默认范围命中统计会跳过该实体。自行遍历实体的输出规则也应检查此标记。需要敌方目标且效果不依赖伤害的自动动作可设置 `ActionIntent.AllowInvincibleTarget`，其余准入条件照常生效。
 - **状态**：挂载者、状态 ID、施加者、剩余毫秒、层数、可驱散；按 `(targetObjectId, statusId)` 查询使用 `FrameQuery.Status`。
 - **动作状态**：解析后 ID、解锁、可用、冷却、充能、复唱组、咏唱、射程、目标兼容性；需按游戏射程与视线实时判定时调用 `frame.IsActionTargetReachable(actionKey, targetObjectId)`（帧内缓存，返回 `null` 时回退距离筛选）。
+- **本地拒绝后的选招**。常规 GCD 回调可以用 `frame.IsGcdRetryDeferred(actionKey, targetObjectId)` 查询当前候选。返回 `true` 时可继续评估其他动作或目标。该提示不改写动作采样和执行历史，手动、计划、预拉与前瞻不应将它视为技能冷却。未实现该查询的帧默认返回 `false`。
 - **遭遇**：战斗状态、`CombatElapsedMs`、倒计时、区域/内容、副本状态、天气、PvP、高难、等级同步与同步等级、Boss 战/副本任务/深层迷宫、读图过渡。
 - **调度开关与外部提示**：`AutoMitigationEnabled`（全局自动减伤）、`BurstDisabled`（禁止爆发与爆发药）、`AoeDisabled`（禁止范围伤害动作与 AoE 推荐）、`IsProactiveAttack`（脱战主动攻击授权）、`HoldCasts`（因移动断条防抖或外部机制禁止发起新读条）、`HasAnyDispellableStatus`（全场可驱散状态预聚合，`null` 表示未预聚合），以及 `WorldHints`（来自 BossModReborn 的机制摘要：`IsAvailable`、`MaxCastTimeMs`、下次停手/易伤窗口、`ImminentSpecialMode`、方向禁区、`ShouldCleansePlayers`、站位与位移安全标志）。
 - **职业量谱（`frame.JobGauge`）**：覆盖除青魔外的全部战斗职业，按种类读取（如 `frame.JobGauge?.Dancer is { } gauge`），不匹配或缺失为 `null`。

@@ -1220,7 +1220,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
         // 地面指向动作：坐标直接交给游戏的 UseActionLocation，它会自行夹取射程并校验视线。
         if (target.Kind == ResolvedActionTargetKind.Location)
-            return UseAtLocation(am, actionType, adjusted, target.Location);
+            return UseAtLocation(am, actionType, actionId, adjusted, target.Location);
 
         var targetResult = ResolveEntity(target.ObjectId);
         if (targetResult.GameObject == null)
@@ -1230,17 +1230,25 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         // 少这个参数会让部分消耗品用不出去。
         var extraParam = actionType == ActionType.Item ? (uint)0xFFFF : 0u;
         return am->UseAction(actionType, adjusted, targetResult.GameObject.EntityId, extraParam)
-            ? ActionUseResult.Success
-            : ActionUseResult.Fail(ActionUseFailureKind.UseActionFailed, $"UseAction returned false for {actionKind} {adjusted} target {target.ObjectId}");
+            ? ActionUseSucceeded(actionId, adjusted)
+            : new ActionUseResult(false, ActionUseFailureKind.UseActionFailed, $"UseAction returned false for {actionKind} {adjusted} target {target.ObjectId}")
+                { NativeSubmittedActionId = adjusted };
     }
 
-    private static unsafe ActionUseResult UseAtLocation(ActionManager* am, ActionType actionType, uint actionId, System.Numerics.Vector3 location)
+    private static ActionUseResult ActionUseSucceeded(uint requestedId, uint adjustedId) =>
+        requestedId == adjustedId
+            ? ActionUseResult.Success
+            : ActionUseResult.Success with { NativeSubmittedActionId = adjustedId };
+
+    private static unsafe ActionUseResult UseAtLocation(
+        ActionManager* am, ActionType actionType, uint requestedId, uint adjustedId, System.Numerics.Vector3 location)
     {
         // targetId 用 0xE0000000（游戏自己的"无指定目标"哨兵），地面动作不看目标只看坐标。
         // location 是形参，本身就是栈上的副本，取地址安全。
-        return am->UseActionLocation(actionType, actionId, 0xE0000000u, &location)
-            ? ActionUseResult.Success
-            : ActionUseResult.Fail(ActionUseFailureKind.UseActionFailed, $"UseActionLocation returned false for {actionId} at {location}");
+        return am->UseActionLocation(actionType, adjustedId, 0xE0000000u, &location)
+            ? ActionUseSucceeded(requestedId, adjustedId)
+            : new ActionUseResult(false, ActionUseFailureKind.UseActionFailed, $"UseActionLocation returned false for {adjustedId} at {location}")
+                { NativeSubmittedActionId = adjustedId };
     }
 
     private TargetResolutionResult ResolveEntity(ulong entityId)

@@ -1,7 +1,9 @@
 using System.Text.Json;
+using AEAssist4.CombatRoutine.Tests.Framework;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
+using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
@@ -12,6 +14,7 @@ using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 用游戏队列替身验证热栏连按的时间窗、归属和停止条件。
+[Collection(CombatLogCollection.Name)]
 public sealed class HotbarPressSequenceTests
 {
     private static readonly ActionQueueRead Empty = new(0, 0, 17);
@@ -162,6 +165,115 @@ public sealed class HotbarPressSequenceTests
 
         static object? RecordVoid(List<uint> list, uint id) { list.Add(id); return null; }
         static ActionUseResult RecordUse(List<uint> list, uint id) { list.Add(id); return ActionUseResult.Success; }
+    }
+
+    [Fact]
+    public void NativeRequestDiagnosticsLogRejectedAndAdjustedActionsWithoutVerboseLogging()
+    {
+        using var directory = new TemporaryDirectory();
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.BlackMage, 1, null)
+        {
+            BlackMage = new BlackMageGauge { PolyglotStacks = 2, IsEnochianActive = true }
+        });
+        var rejected = new ActionUseResult(false, ActionUseFailureKind.UseActionFailed, "UseAction returned false")
+        {
+            NativeSubmittedActionId = 16507u
+        };
+        var unresolved = ActionUseResult.Fail(ActionUseFailureKind.TargetResolutionFailed, "target disappeared");
+        var replaced = ActionUseResult.Success with { NativeSubmittedActionId = 36987u };
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
+        {
+            nameof(IMemApiAction.CheckActionChange) => (uint)args![0]! == 7422u ? 36986u : (uint)args[0]!,
+            nameof(IMemApiAction.TryUseAction) => (uint)args![0]! switch
+            {
+                7422u => replaced,
+                16507u => rejected,
+                3577u => unresolved,
+                _ => ActionUseResult.Success
+            },
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { SimulateHotbarPress = false }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            actions, auras, CombatRoutineServiceStubs.Client(), world, config, CombatRoutineServiceStubs.PluginInterface(),
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras));
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = new CombatRoutineHotkeys(new RotationUiService(), dispatcher, new RecordingInput(), new HotkeyCapture());
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, new TimelineInterpreter(), dispatcher);
+        Assert.Equal<byte?>(2, service.Snapshot.LastFrame.JobGauge?.BlackMage?.PolyglotStacks);
+
+        CoreLogger.Initialize(directory.Path);
+        CoreLogger.SetMinimumLevel(LogLevel.Info);
+        try
+        {
+            using var session = new CombatLogSession(directory.Path, "native-request-test", world.Clock);
+            CombatLog.SetCurrent(session);
+            var start = new CombatLogStartInfo(
+                TerritoryId: 1063, ContentId: null, DutyName: null, JobId: "BlackMage", JobCode: "BLM",
+                RotationKey: null, RotationName: null, RuntimeSessionId: 1, Trigger: CombatStartTrigger.InCombat,
+                EncounterTimeline: null, JobTimeline: null, VerboseLog: false, CoreVersion: "test",
+                StartedAtMonoMs: world.MonotonicTimeMs);
+            session.BeginFight(start);
+            var path = Assert.IsType<string>(session.ActiveFilePath);
+
+            var target = ResolvedActionTarget.ForObjectId(9);
+            var intent = new ActionIntent(new("foul"), ContractActionKind.Gcd, ActionLane.Gcd, ActionTarget.CurrentTarget);
+            IActionExecutionHost host = service;
+            for (var frame = 0; frame < 8; frame++)
+            {
+                Assert.True(host.Request(intent, 7422u, target));
+                Assert.False(host.Request(intent with { ActionKey = new("xenoglossy") }, 16507u, target));
+                Assert.True(host.Request(intent with { ActionKey = new("paradox") }, 25797u, target));
+            }
+            Assert.False(host.Request(intent with { ActionKey = new("target-lost") }, 3577u, target));
+            session.EndFight(CombatEndReason.CombatEnded);
+
+            var entries = new List<JsonElement>();
+            foreach (var line in File.ReadLines(path))
+            {
+                using var record = JsonDocument.Parse(line);
+                if (record.RootElement.GetProperty("ev").GetString() == "sched.exec.native_action")
+                    entries.Add(record.RootElement.GetProperty("d").Clone());
+            }
+            Assert.Collection(entries,
+                row => Check(row, "foul", 7422, 36987, 36986, true, "None"),
+                row => Check(row, "xenoglossy", 16507, 16507, 16507, false, "UseActionFailed"),
+                row => Check(row, "target-lost", 3577, null, 3577, false, "TargetResolutionFailed"));
+        }
+        finally
+        {
+            CombatLog.ClearCurrent();
+            CoreLogger.Shutdown();
+        }
+
+        var logs = Directory.GetFiles(directory.Path, "Log-*.log");
+        var lines = File.ReadAllLines(Assert.Single(logs))
+            .Where(line => line.Contains("ACR native action:", StringComparison.Ordinal)).ToArray();
+        Assert.Collection(lines,
+            line => Assert.Contains("key=foul frozenId=7422 nativeId=36987 hotbarId=36986 target=9 accepted=True failure=None polyglot=2", line),
+            line => Assert.Contains("key=xenoglossy frozenId=16507 nativeId=16507 hotbarId=16507 target=9 accepted=False failure=UseActionFailed polyglot=2", line),
+            line => Assert.Contains("key=target-lost frozenId=3577 nativeId=unknown hotbarId=3577 target=9 accepted=False failure=TargetResolutionFailed polyglot=2", line));
+
+        static void Check(JsonElement row, string key, uint frozenId, uint? nativeId, uint hotbarId, bool accepted, string failure)
+        {
+            Assert.Equal(key, row.GetProperty("action").GetString());
+            Assert.Equal(frozenId, row.GetProperty("frozenId").GetUInt32());
+            var native = row.GetProperty("nativeId");
+            Assert.Equal(nativeId, native.ValueKind == JsonValueKind.Null ? null : native.GetUInt32());
+            Assert.Equal(hotbarId, row.GetProperty("hotbarId").GetUInt32());
+            Assert.Equal(9UL, row.GetProperty("targetId").GetUInt64());
+            Assert.Equal(accepted, row.GetProperty("accepted").GetBoolean());
+            Assert.Equal(failure, row.GetProperty("failure").GetString());
+            Assert.Equal(2, row.GetProperty("polyglot").GetInt32());
+        }
     }
 
     [Fact]
