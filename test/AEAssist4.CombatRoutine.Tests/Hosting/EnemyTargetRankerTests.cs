@@ -811,7 +811,29 @@ public sealed class EnemyTargetRankerTests
         Assert.False(selector.TrySelectTarget(TimelineFrame(1030, 14, mechanic with { IsInvincible = true }), out _));
     }
 
-    private static TargetSelectorService CreateTimelineSelector()
+    [Theory]
+    [InlineData(11UL)]
+    [InlineData(13UL)]
+    public void MesoTerminalReplacementTakesPriorityOverAnActiveTimelineRequest(ulong requested)
+    {
+        var selector = CreateTimelineSelector(keepCurrent: true);
+        var boss = Enemy(11, 10) with { DataId = 18579 };
+        var add = Enemy(12, 20) with { DataId = 18642, InCombat = false };
+        var frame = Frame([boss, add, Enemy(13, 7)], 11, 13) with
+        {
+            Header = new CombatFrameHeader(1000, 1292, 1),
+            Encounter = default(EncounterSnapshot) with { ContentId = 1028, InCombat = true, DutyState = DutyState.InProgress, IsPvp = false },
+            CurrentTarget = new(11),
+            Statuses = new StatusSnapshot[] { new(1, 4545, null, 180_000, null) }
+        };
+        var initial = frame with { Header = new CombatFrameHeader(800, 1292, 1), Entities = new[] { boss, Enemy(13, 7) } };
+        Assert.False(selector.TrySelectTarget(initial, out _));
+        selector.SetTimelineRequestedTarget(requested, expiresAtMs: 1500);
+        Assert.True(selector.TrySelectTarget(frame, out var picked));
+        Assert.Equal(12UL, picked);
+    }
+
+    private static TargetSelectorService CreateTimelineSelector(bool keepCurrent = false)
     {
         var targets = DispatchProxyStub.Create<IMemApiTarget>((method, _) => method.Name switch
         {
@@ -820,9 +842,10 @@ public sealed class EnemyTargetRankerTests
         });
         var configuration = new Configuration
         {
-            TargetSelector = new() { Enabled = true, Priority = TargetSelectorPriority.Nearest, ExcludeIgnoreMarkedTargets = true }
+            TargetSelector = new() { Enabled = true, KeepCurrentTarget = keepCurrent, Priority = TargetSelectorPriority.Nearest, ExcludeIgnoreMarkedTargets = true }
         };
-        return new TargetSelectorService(configuration, targets, [BuiltInDutyTargetRuleCatalog.CreatePilgrimsTraverse()]);
+        return new TargetSelectorService(configuration, targets,
+            [BuiltInDutyTargetRuleCatalog.CreatePilgrimsTraverse(), BuiltInDutyTargetRuleCatalog.CreateMesoTerminal()]);
     }
 
     private static CombatFrame TimelineFrame(long now, ulong current, EntitySnapshot requested, uint status = 4559) =>
