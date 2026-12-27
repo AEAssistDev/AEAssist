@@ -104,6 +104,66 @@ public sealed class FreeWeaveMobilityTests
         Assert.Equal(fits ? 1 : 0, host.Requests);
     }
 
+    [Fact]
+    public void ReawakenRangedGcdAndConfirmedLegacyDoNotFalselyBlockSlither()
+    {
+        // During Reawaken (tribute = 3), casting Writhing Snap has no Legacy followup; Slither should fit.
+        var rangedScheduler = Schedule();
+        var rangedHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var writhingSnapRotation = new ScriptedRotation(
+            [new("gcd", ResolverLane.Gcd)],
+            [ResolverResult.Execute(Intent(ViperActions.WrithingSnap.CanonicalId, ActionLane.Gcd))]);
+        Execute(rangedScheduler, rangedHost, State(100, gcd: 0, cycle: 1),
+            writhingSnapRotation,
+            tribute: 3, status: ViperJobFacts.ReawakenedStatus);
+        Assert.Equal(ViperActions.WrithingSnap.CanonicalId, Assert.Single(rangedScheduler.Attempts).ActualId);
+        var snapConfirm = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.WrithingSnap.CanonicalId, 150, 1, 1);
+        Execute(rangedScheduler, rangedHost, State(150, gcd: 1_580, maxWeaves: 1, cycle: 2), new WaitOnlyRotation(),
+            tribute: 3, status: ViperJobFacts.ReawakenedStatus, events: [snapConfirm]);
+        Assert.Equal(2, rangedHost.Requests);
+        Assert.Equal(Slither, rangedScheduler.Attempts[^1].ActualId);
+        Assert.Equal(ResolvedActionTarget.ForObjectId(Ally), rangedHost.RequestTarget);
+
+        // After FirstLegacy is already confirmed in this cycle, Slither should fit without double-reserving Legacy.
+        var legacyScheduler = Schedule();
+        var legacyHost = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        Execute(legacyScheduler, legacyHost, State(100, gcd: 2_300), new TestRotation(Intent(ViperActions.FirstLegacy.CanonicalId)),
+            tribute: 4, serpent: ViperSerpentCombo.FirstLegacy, status: ViperJobFacts.ReawakenedStatus);
+        Assert.Equal(ViperActions.FirstLegacy.CanonicalId, Assert.Single(legacyScheduler.Attempts).ActualId);
+        var legacyConfirm = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.FirstLegacy.CanonicalId, 200, 1, 1);
+        Execute(legacyScheduler, legacyHost, State(200, gcd: 1_580, maxWeaves: 2), new WaitOnlyRotation(),
+            tribute: 4, serpent: ViperSerpentCombo.None, status: ViperJobFacts.ReawakenedStatus, events: [legacyConfirm]);
+        Assert.Equal(2, legacyHost.Requests);
+        Assert.Equal(Slither, legacyScheduler.Attempts[^1].ActualId);
+        Assert.Equal(ResolvedActionTarget.ForObjectId(Ally), legacyHost.RequestTarget);
+    }
+
+    [Fact]
+    public void ComboFinisherLagReservesSlotForDeathRattleUntilConfirmed()
+    {
+        var scheduler = Schedule();
+        var host = new Host { Target = ResolvedActionTarget.ForObjectId(Enemy) };
+        var finisherRotation = new ScriptedRotation(
+            [new("gcd", ResolverLane.Gcd)],
+            [ResolverResult.Execute(Intent(ViperActions.FlankstingStrike.CanonicalId, ActionLane.Gcd))]);
+        // Finisher GCD lands; gauge.SerpentCombo has not yet updated to DeathRattle.
+        Execute(scheduler, host, State(100, gcd: 0, cycle: 1), finisherRotation);
+        Assert.Equal(ViperActions.FlankstingStrike.CanonicalId, Assert.Single(scheduler.Attempts).ActualId);
+        var finisherConfirm = new CombatEvent(CombatEventKind.ActionEffect, 7, ViperActions.FlankstingStrike.CanonicalId, 150, 1, 1);
+        Execute(scheduler, host, State(150, gcd: 1_100, maxWeaves: 1, cycle: 2), new WaitOnlyRotation(), events: [finisherConfirm]);
+        Assert.Equal(1, host.Requests);
+        Assert.NotNull(scheduler.PendingScheduledMobility);
+
+        // Once DeathRattle is confirmed in this cycle, a remaining free weave slot allows Slither.
+        Execute(scheduler, host, State(180, gcd: 1_900, maxWeaves: 2, cycle: 2), new TestRotation(Intent(DeathRattle)));
+        Assert.Equal(DeathRattle, scheduler.Attempts[^1].ActualId);
+        var rattleConfirm = new CombatEvent(CombatEventKind.ActionEffect, 7, DeathRattle, 220, 1, 2);
+        Execute(scheduler, host, State(220, gcd: 1_100, maxWeaves: 2, cycle: 2), new WaitOnlyRotation(), events: [rattleConfirm]);
+        Assert.Equal(3, host.Requests);
+        Assert.Equal(Slither, scheduler.Attempts[^1].ActualId);
+        Assert.Equal(ResolvedActionTarget.ForObjectId(Ally), host.RequestTarget);
+    }
+
     [Theory]
     [InlineData(ViperJobFacts.HuntersVenomStatus, 75, false)]
     [InlineData(ViperJobFacts.SwiftskinsVenomStatus, 75, false)]

@@ -629,6 +629,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
         var bestScore = float.NegativeInfinity;
         var bestRemainingDist = 0f;
         var bestLandingCost = float.PositiveInfinity;
+        var bestLandingClearance = float.NegativeInfinity;
         var combatValue = objective.EffectiveCombatValue;
         var moveSpeed = objective.MoveSpeedYalmsPerSec > 0.1f ? objective.MoveSpeedYalmsPerSec : NormalEscapeWalkSpeedYps;
         var walkDist = Vector2.Distance(playerXZ, targetXZ);
@@ -650,10 +651,15 @@ internal static partial class WorldHintsAndEdgeLogSystem
             && sink.ActiveBranchMask == 0 && objective.ChoreographyBranchMask == 0
             && !objective.HasActiveUnexemptLocalKnockback
             && EvaluateMinHazardSdfOverWindow(resolvedHazards, playerXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f;
-        if (freeEscape && (timeUntilMandatoryMoveSec < TeleportLandingLeadSec
-            || sink.NextPersonalDamageInSec.HasValue
-            || HasEscapeMarker(sink, rawHazards, playerId, playerXZ, nowSec, dwellEndSec, safetyMargin)))
+        var selfHasSpreadOrBuster = sink.HasLocalSpreadMarker
+            || HasEscapeMarker(sink, rawHazards, playerId, playerXZ, nowSec, dwellEndSec, safetyMargin);
+        if (freeEscape && selfHasSpreadOrBuster)
             return false;
+
+        var requireAttackRange = !wouldMissSprintDeadline && combatValue.IsWithinAttackRange(targetXZ);
+        var walkPreservesPrimaryAnchor = !wouldMissSprintDeadline
+            && combatValue.IsActive
+            && !combatValue.DidLeavePrimarySelfAnchor(playerXZ, targetXZ, landingSec);
 
         for (var i = 0; i < party.Length; i++)
         {
@@ -673,10 +679,18 @@ internal static partial class WorldHintsAndEdgeLogSystem
             if (allyKinematics.TryGetKinematics(m.ObjectId, out var kin) && kin.HasValidVelocity && !kin.IsIncapacitated)
                 allyVel = kin.Velocity;
 
+            var resolvedPos = partyRoster.GetPosition(m.ObjectId);
+            if (resolvedPos == PartyPosition.None)
+                resolvedPos = m.ResolvedPartyPosition;
+            var isPreferred = objective.HasPreferredAm
+                && objective.PreferredAmHint.PreferredMask != PartyPositionMask.None
+                && objective.PreferredAmHint.PreferredMask.Matches(resolvedPos);
+
             var landingXZ = allyXZ + (allyVel * TeleportLandingLeadSec);
             float gain;
             float remDist;
             var landingCost = 0f;
+            var landingClearance = float.PositiveInfinity;
             if (freeEscape)
             {
                 if (HasEscapeMarker(sink, rawHazards, m.ObjectId, allyXZ, nowSec, dwellEndSec, safetyMargin))
@@ -689,8 +703,13 @@ internal static partial class WorldHintsAndEdgeLogSystem
                 {
                     var center = sample == 0 ? allyXZ : landingXZ;
                     if (!TryGetSafeEscapeLanding(in domain, resolvedHazards, rawHazards, futureHazards, playerXZ, center,
-                            hitbox, MaxAllyTeleportRangeYalms, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec, out var actual)
-                        || !combatValue.IsWithinAttackRange(actual) || combatValue.IsInsideDirectionalParry(actual))
+                            hitbox, MaxAllyTeleportRangeYalms, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec, out var actual,
+                            allowOccupiedStart: true)
+                        || (!wouldMissSprintDeadline && Vector2.DistanceSquared(playerXZ, actual) < 1.5f * 1.5f)
+                        || (requireAttackRange && !combatValue.IsWithinAttackRange(actual))
+                        || combatValue.IsInsideDirectionalParry(actual)
+                        || (walkPreservesPrimaryAnchor && !isPreferred
+                            && combatValue.DidLeavePrimarySelfAnchor(playerXZ, actual, landingSec)))
                     {
                         safe = false;
                         break;
@@ -701,6 +720,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
                         clearance = MathF.Min(clearance, EvaluateMinHazardSdfOverWindow(rawHazards, actual, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec));
                     if (!futureHazards.IsEmpty)
                         clearance = MathF.Min(clearance, EvaluateMinHazardSdfOverWindow(futureHazards, actual, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec));
+                    landingClearance = MathF.Min(landingClearance, clearance);
                     landingCost = MathF.Max(landingCost, combatValue.EvaluateCost(actual, playerXZ, clearance,
                         pathLengthOverrideYalms: 0f, nowSec: landingSec));
                 }
@@ -711,6 +731,9 @@ internal static partial class WorldHintsAndEdgeLogSystem
             }
             else
             {
+                if ((selfHasSpreadOrBuster && sink.ActiveStackGoalTargetId != m.ObjectId)
+                    || HasEscapeMarker(sink, rawHazards, m.ObjectId, allyXZ, nowSec, dwellEndSec, safetyMargin))
+                    continue;
                 if (!domain.ContainsWalkable(landingXZ, landingSec)
                     || !domain.ContainsWalkable(landingXZ, dwellEndSec))
                     continue;
@@ -737,18 +760,17 @@ internal static partial class WorldHintsAndEdgeLogSystem
                 gain = savedWalk - TeleportCastOverheadPenaltyYalms - movingAwayPenalty;
             }
 
-            var resolvedPos = partyRoster.GetPosition(m.ObjectId);
-            if (resolvedPos == PartyPosition.None)
-                resolvedPos = m.ResolvedPartyPosition;
-            var isPreferred = objective.HasPreferredAm
-                && objective.PreferredAmHint.PreferredMask != PartyPositionMask.None
-                && objective.PreferredAmHint.PreferredMask.Matches(resolvedPos);
-
             var score = gain + (isPreferred ? TeleportPreferredTieBreakBonus : 0f);
-            if (score > bestScore || (freeEscape && score == bestScore && landingCost < bestLandingCost))
+            var betterFreeEscapeTie = freeEscape
+                && score == bestScore
+                && (landingCost < bestLandingCost - 1e-3f
+                    || (MathF.Abs(landingCost - bestLandingCost) <= 1e-3f
+                        && MathF.Min(landingClearance, 10f) > MathF.Min(bestLandingClearance, 10f) + 1e-3f));
+            if (score > bestScore || betterFreeEscapeTie)
             {
                 bestScore = score;
                 bestLandingCost = landingCost;
+                bestLandingClearance = landingClearance;
                 bestAllyId = m.ObjectId;
                 bestGainYalms = gain;
                 bestRemainingDist = remDist;
@@ -800,17 +822,11 @@ internal static partial class WorldHintsAndEdgeLogSystem
         var end = MovementActionCatalog.ComputeTargetDashDestination(
             new Vector3(playerXZ.X, 0f, playerXZ.Y), new Vector3(allyXZ.X, 0f, allyXZ.Y), hitbox);
         landing = new Vector2(end.X, end.Z);
-        if (allowOccupiedStart)
-            return IsKnockbackLaunchSafe(hazards, playerXZ, landing, nowSec, dwellEndSec, margin, snapshotCushionSec: cushion)
-                && IsKnockbackLaunchSafe(futureHazards, playerXZ, landing, nowSec, dwellEndSec, margin, snapshotCushionSec: cushion)
-                && MobilityFsmSystem.IsMobilityExecutionSafeNow(in domain, default, hazards, futureHazards,
-                    playerXZ, landing, false, false, true, nowSec, margin, snapshotCushionSec: cushion)
-                && (rawHazards.IsEmpty || rawHazards == hazards
-                    || MobilityFsmSystem.IsMobilityExecutionSafeNow(in domain, default, rawHazards, [],
-                        playerXZ, landing, false, false, true, nowSec, margin, snapshotCushionSec: cushion));
-        return IsSegmentSafeForTeleport(in domain, hazards, futureHazards, playerXZ, landing, nowSec, dwellEndSec, margin, cushion)
+        return IsSegmentSafeForTeleport(in domain, hazards, futureHazards, playerXZ, landing, nowSec, dwellEndSec, margin, cushion,
+                allowOccupiedCircleExit: allowOccupiedStart)
             && (rawHazards.IsEmpty || rawHazards == hazards
-                || IsSegmentSafeForTeleport(in domain, rawHazards, [], playerXZ, landing, nowSec, dwellEndSec, margin, cushion));
+                || IsSegmentSafeForTeleport(in domain, rawHazards, [], playerXZ, landing, nowSec, dwellEndSec, margin, cushion,
+                    allowOccupiedCircleExit: allowOccupiedStart));
     }
 
     internal static bool HasEscapeMarker(

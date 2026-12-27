@@ -300,6 +300,8 @@ internal static class MobilityEdgePlanner
                     ? EstimateMeleeDowntimeSaved(in combatValue, startPos, walkResult.TargetPoint, walkDist, speed,
                         actDelay + MathF.Max(dashDurSec, animLock), effectiveGcdSec)
                     : EstimateEvadeSavedGcds(in walkResult, in combatValue, landing, savedWalk, dashDurSec, speed, effectiveGcdSec, isSurvivalMandatory);
+                if (meleeEscape && walkDist < EvadeTargetAllyMinWalkDistanceYalms && savedGcds <= 0f)
+                    continue;
 
                 bestScore = totalScore;
                 bestMinSdf = landingMinSdf;

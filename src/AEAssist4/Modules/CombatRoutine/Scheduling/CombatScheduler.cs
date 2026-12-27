@@ -1734,13 +1734,50 @@ public sealed class CombatScheduler
     {
         var level = frame.Player.Level ?? ViperJobFacts.MaxLevel;
         var pending = 0;
+        var lastGcdId = 0u;
+        var lastGcdRecent = false;
+        var serpentFollowupConfirmed = false;
+        for (var i = Attempts.Count - 1; i >= 0; i--)
+        {
+            var attempt = Attempts[i];
+            if (attempt.Id.Epoch != _epoch || attempt.ActorId != frame.Player.ObjectId)
+                continue;
+            if (attempt.State == ActionAttemptState.Confirmed
+                && attempt.GcdCycle == LastWindow.GcdCycle
+                && IsViperSerpentFollowupAction(attempt.ActualId))
+            {
+                serpentFollowupConfirmed = true;
+                continue;
+            }
+            if (attempt.ActionKind == ActionKind.Gcd
+                && attempt.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
+            {
+                lastGcdId = attempt.ActualId;
+                lastGcdRecent = attempt.GcdCycle >= LastWindow.GcdCycle - 1
+                    && frame.Header.SampledAtMs - attempt.SubmittedAtMs <= 4_000L;
+                break;
+            }
+        }
+
         if (frame.JobGauge?.Viper is { } gauge)
         {
+            var inferLegacyFromTribute = !serpentFollowupConfirmed
+                && (lastGcdId == 0u || (lastGcdRecent && IsViperGenerationGcd(lastGcdId)))
+                && level >= ViperJobFacts.LegacyLevel
+                && gauge.AnguineTribute is > 0 and < ViperJobFacts.AnguineTributeCap
+                && FrameQuery.HasPlayerStatus(in frame, ViperJobFacts.ReawakenedStatus);
+            var inferFinisherFollowup = !serpentFollowupConfirmed
+                && lastGcdRecent
+                && ((level >= ViperJobFacts.DeathRattleLevel && IsViperSingleFinisherGcd(lastGcdId))
+                    || (level >= ViperJobFacts.LastLashLevel && !frame.AoeDisabled && IsViperAoeFinisherGcd(lastGcdId)));
+            var serpentReady = (level >= ViperJobFacts.DeathRattleLevel && IsViperFollowupReady(in frame, ViperActions.DeathRattle))
+                || (level >= ViperJobFacts.LastLashLevel && !frame.AoeDisabled && IsViperFollowupReady(in frame, ViperActions.LastLash))
+                || (level >= ViperJobFacts.LegacyLevel && (IsViperFollowupReady(in frame, ViperActions.FirstLegacy)
+                    || IsViperFollowupReady(in frame, ViperActions.SecondLegacy)
+                    || IsViperFollowupReady(in frame, ViperActions.ThirdLegacy)
+                    || IsViperFollowupReady(in frame, ViperActions.FourthLegacy)));
             // Tribute drops before Legacy is reported. Full tribute is the Reawaken opener.
-            if (gauge.SerpentCombo != ViperSerpentCombo.None
-                || level >= ViperJobFacts.LegacyLevel
-                    && gauge.AnguineTribute is > 0 and < ViperJobFacts.AnguineTributeCap
-                    && FrameQuery.HasPlayerStatus(in frame, ViperJobFacts.ReawakenedStatus))
+            if (gauge.SerpentCombo != ViperSerpentCombo.None || inferLegacyFromTribute || inferFinisherFollowup || serpentReady)
                 pending++;
         }
 
@@ -1763,6 +1800,30 @@ public sealed class CombatScheduler
                 ViperActions.TwinfangThresh, ViperActions.TwinbloodThresh);
         return pending;
     }
+
+    private static bool IsViperSerpentFollowupAction(uint actionId) =>
+        actionId == ViperActions.DeathRattle.CanonicalId
+        || actionId == ViperActions.LastLash.CanonicalId
+        || actionId == ViperActions.FirstLegacy.CanonicalId
+        || actionId == ViperActions.SecondLegacy.CanonicalId
+        || actionId == ViperActions.ThirdLegacy.CanonicalId
+        || actionId == ViperActions.FourthLegacy.CanonicalId;
+
+    private static bool IsViperGenerationGcd(uint actionId) =>
+        actionId == ViperActions.FirstGeneration.CanonicalId
+        || actionId == ViperActions.SecondGeneration.CanonicalId
+        || actionId == ViperActions.ThirdGeneration.CanonicalId
+        || actionId == ViperActions.FourthGeneration.CanonicalId;
+
+    private static bool IsViperSingleFinisherGcd(uint actionId) =>
+        actionId == ViperActions.FlankstingStrike.CanonicalId
+        || actionId == ViperActions.FlanksbaneFang.CanonicalId
+        || actionId == ViperActions.HindstingStrike.CanonicalId
+        || actionId == ViperActions.HindsbaneFang.CanonicalId;
+
+    private static bool IsViperAoeFinisherGcd(uint actionId) =>
+        actionId == ViperActions.JaggedMaw.CanonicalId
+        || actionId == ViperActions.BloodiedMaw.CanonicalId;
 
     private static bool IsViperFollowupReady(in CombatFrame frame, in ActionCatalogEntry action) =>
         FrameQuery.Action(in frame, action.Key) is

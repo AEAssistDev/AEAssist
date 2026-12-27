@@ -305,6 +305,9 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
     /// <summary>距离下次自身必吃伤害（自身点名分散/必承伤分摊）的剩余秒数（无预警时为 null）。</summary>
     public float? NextPersonalDamageInSec { get; private set; }
 
+    /// <summary>当前帧本地玩家是否带有分散点名预警（用于禁止借队友位移把分散圈带到队友脸上，不与分摊混淆）。</summary>
+    public bool HasLocalSpreadMarker { get; private set; }
+
     /// <summary>Seconds until the next tank buster impact.</summary>
     public float? NextTankBusterInSec { get; private set; }
 
@@ -703,6 +706,7 @@ public sealed partial class EncounterMechanicSink : IMechanicSink, IMechanicPrio
         WantSprint = false;
         NextRaidwideInSec = null;
         NextPersonalDamageInSec = null;
+        HasLocalSpreadMarker = false;
         NextTankBusterInSec = null;
         NextKnockbackInSec = null;
         NextTankSwapInSec = null;

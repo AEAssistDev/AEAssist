@@ -320,7 +320,7 @@ public sealed class TacticalActuationBridge
             in objective,
             in result,
             in domain,
-            activeHazards,
+            objectiveBuilder.MobilityProbeHazards,
             futureHazards,
             forbiddenArcs,
             in latencyBudget,
@@ -337,7 +337,8 @@ public sealed class TacticalActuationBridge
 
         var inMobilityPostSubmitSlide = _mobilityState.LastObservedConfirmedActionId != 0u
             && nowMs < _mobilityState.LocalDedupUntilMs;
-        var mobilityHandlingMoveNow = _mobilityState.LastRequest.HasValue
+        var hasOptionalFreeWeaveMobility = _mobilityState.LastRequest is { RequiresFreeWeave: true, IsSurvivalMandatory: false };
+        var mobilityHandlingMoveNow = (_mobilityState.LastRequest.HasValue && !hasOptionalFreeWeaveMobility)
             || _mobilityState.IsAwaitingPreFacing
             || inMobilityPostSubmitSlide;
 
@@ -379,7 +380,8 @@ public sealed class TacticalActuationBridge
             && !gate.SprintBlockedBySpecialMode
             && !mobilityHandlingMoveNow;
         var suppressUptimeSprint = plannerRuntime.LastGuardReason == RealtimeGuardReason.TrackingDeviationFallback
-            || objective.HasRecentMobilityAction;
+            || objective.HasRecentMobilityAction
+            || hasOptionalFreeWeaveMobility;
         SprintReservationSystem.Update(
             ref _sprintState,
             in frame,

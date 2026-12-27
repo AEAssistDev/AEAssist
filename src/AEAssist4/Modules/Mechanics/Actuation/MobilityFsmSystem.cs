@@ -427,7 +427,8 @@ internal static class MobilityFsmSystem
                 continue;
             return member.IsDead != true && member.IsTargetable != false && member.PositionYalms is { } pos
                 && WorldHintsAndEdgeLogSystem.TryGetSafeEscapeLanding(in domain, hazards, [], future,
-                    player, new Vector2(pos.X, pos.Z), member.HitboxRadiusYalms ?? 0.5f, maxRange, now, until, margin, cushion, out var actual)
+                    player, new Vector2(pos.X, pos.Z), member.HitboxRadiusYalms ?? 0.5f, maxRange, now, until, margin, cushion, out var actual,
+                    allowOccupiedStart: true)
                 && MobilityEdgeOption.CanMaintainMelee(objective.EffectiveCombatValue, actual);
         }
         return false;

@@ -201,6 +201,17 @@ public sealed class SafeAllyLandingTests
         Assert.Equal(Contracts.ErrorCode.None, Validate(60));
         Assert.Equal(Contracts.ErrorCode.None, Validate(62));
         Assert.Equal(Contracts.ErrorCode.ActionUnavailable, Validate(61));
+        if (job == JobId.BlackMage)
+        {
+            // ACR-emitted Aetherial Manipulation (non-mechanic ActionKey) must also allow exiting ice toward a safe party member.
+            InstallFriendlyOgcdRotation(service, JobId.BlackMage, new("aetherial-manipulation"), action);
+            world.Advance(16);
+            service.ProcessFrame(hotkeys, new TimelineInterpreter(), bindings);
+            var acrSafe = new ActionIntent(new("aetherial-manipulation"), Contracts.ActionKind.Ogcd, ActionLane.Ogcd,
+                ActionTarget.ForObjectId(60));
+            Assert.Equal(Contracts.ErrorCode.None, ValidateRaw(acrSafe, 60));
+            Assert.Equal(Contracts.ErrorCode.ActionUnavailable, ValidateRaw(acrSafe with { Target = ActionTarget.ForObjectId(61) }, 61));
+        }
         if (job == JobId.Viper)
             Assert.Equal(Contracts.ErrorCode.ActionUnavailable, Validate(91));
 
@@ -211,6 +222,12 @@ public sealed class SafeAllyLandingTests
             return ((IActionExecutionHost)service).ValidateLive(intent, action, ResolvedActionTarget.ForObjectId(targetId));
         }
 
+        Contracts.ErrorCode ValidateRaw(ActionIntent intent, ulong targetId)
+        {
+            var resolved = ResolvedActionTarget.ForObjectId(targetId);
+            return ((IActionExecutionHost)service).ValidateLive(intent, action, resolved);
+        }
+
         static PartyMemberSnapshot Member(byte slot, ulong id, Vector3 position) =>
             new(slot, id, JobId.WhiteMage, 60, 10_000, 10_000, 10_000, 10_000, false)
                 { Role = JobRole.Healer, PositionYalms = position, IsTargetable = true, HitboxRadiusYalms = 0.5f };
@@ -218,6 +235,94 @@ public sealed class SafeAllyLandingTests
         static SimEntity Ice(ulong id, Vector3 position) =>
             new(CombatRoutineServiceFixture.Friendly(id, 2004777) with
                 { PositionYalms = position, IsTargetable = false, ObjectKind = EntityObjectKind.EventObj, EventState = 0 }, "Ice");
+    }
+
+    [Fact]
+    public void AsyncLandingOnSafeAllyAlongCommittedWalkLineReleasesWalkImmediately()
+    {
+        var guard = new SyncRealtimeGuard();
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateRect(Vector2.Zero, 22f, 22f));
+        var hazard = HazardPrimitive.CreateCircle(Vector2.Zero, 8f, 14f, 15f);
+        var plan = new CommittedTrajectoryPlan
+        {
+            IsValid = true,
+            Epoch = 1UL,
+            Generation = 1L,
+            InputSampledAtMs = 10_000L,
+            SolvedAtSec = 10f,
+            CommitAtSec = 10f,
+            NeedsMove = true,
+            PlanNeedsMove = true,
+            MovePermittedNow = true,
+            TargetPointXZ = new Vector2(18f, 0f),
+            NextWaypointXZ = new Vector2(18f, 0f),
+            SegmentCount = 1
+        };
+        plan.Segments[0] = new TrajectorySegment
+        {
+            StartXZ = Vector2.Zero,
+            EndXZ = new Vector2(18f, 0f),
+            ArriveAtSec = 13f,
+            DepartAtSec = 13f,
+            MoveMode = TrajectoryMoveMode.Run
+        };
+        Assert.True(guard.AdoptSyncPlan(plan, currentEpoch: 1UL));
+
+        // 100 ms later (within the 150 ms staleness window), the player dashed directly onto a safe ally at (12, 0)
+        // lying right along the walk segment (0,0) -> (18,0). Forward jump > 1.4y must trigger TrackingDeviationFallback.
+        var input = new RealtimeGuardInput
+        {
+            CurrentEpoch = 1UL,
+            SampledAtMs = 10_100L,
+            NowSec = 10.1f,
+            SelfPositionXZ = new Vector2(12f, 0f),
+            MoveSpeedYalmsPerSec = 6f,
+            LatencyBudget = LatencyBudgetModel.Default,
+            WalkableDomain = domain,
+            Goal = GoalSpec.None(),
+            SolverConfig = SolverConfig.CasterTurret,
+            SkipReflexSolve = true
+        };
+        var decision = guard.Evaluate(in input, [hazard], []);
+        Assert.Equal(RealtimeGuardReason.TrackingDeviationFallback, decision.Reason);
+        Assert.True(decision.GuardFallbackActive);
+        Assert.False(decision.NeedsMove);
+    }
+
+    private static void InstallFriendlyOgcdRotation(CombatRoutineService service, JobId job, ActionCatalogKey key, uint actionId)
+    {
+        var sessionKey = PackageSessionKey.Create("ally-escape-live-test");
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, () => { });
+        var catalog = new ActionCatalog([
+            new(key, Contracts.ActionKind.Ogcd, actionId, ActionTargetCompatibility.Friendly, false)
+        ]);
+        ResolverCallback resolve = (_, _) => ResolverResult.NoDecision;
+        var frozen = Contracts.Rotation.Create()
+            .ActionCatalog(catalog)
+            .Resolver(ResolverLane.Ogcd, "noop", resolve)
+            .Freeze();
+        var metadata = new RotationMetadata(
+            new RotationIdentity(new PackageId("ally.escape.test"), new RotationId("ally.escape.test.rot")),
+            "ally-escape-test", "test", [job], 1, 100, "Combat",
+            ResolverRegistrations: frozen.Resolvers, ActionCatalog: catalog);
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+                { ["Ogcd:noop"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
+        var emptyUi = new RotationUi([], [], []);
+        IReadOnlyDictionary<string, SettingValue> emptySettings = new Dictionary<string, SettingValue>();
+        var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => method.Name switch
+        {
+            $"get_{nameof(IRotationUiSession.Definition)}" => emptyUi,
+            $"get_{nameof(IRotationUiSession.ContractSettings)}" => emptySettings,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("ally-escape-test", "ally-escape-test.dll", proxy, ui, metadata.Identity, sessionKey));
     }
 
     private sealed class FixedClock : IComputeClock

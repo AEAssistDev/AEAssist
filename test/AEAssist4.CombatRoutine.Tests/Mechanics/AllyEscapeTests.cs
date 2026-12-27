@@ -54,6 +54,57 @@ public sealed class AllyEscapeTests
         Assert.Equal(only.TeleportGainYalms, safer.TeleportGainYalms);
         Assert.Equal(3UL, Evaluate(ally: Ally, secondAlly: Ally,
             previous: Ally + new Vector2(0.2f, 0f)).RecommendedTeleportAllyObjectId);
+
+        // Even when both allies clear SoftMarginYalms (0.75y), prefer the deeper safe clearance regardless of slot order.
+        var moderate = new Vector2(275.5f, 12f); // > 0.75y clearance, closer to eastern circles
+        var deep = new Vector2(276.5f, 12f);     // deeper clearance
+        HazardPrimitive[] singleCircle = [HazardPrimitive.CreateCircle(new(260f, 22f), 15f, 82.858f, 83.208f)];
+        Assert.Equal(3UL, Evaluate(hazards: singleCircle, ally: moderate, secondAlly: deep).RecommendedTeleportAllyObjectId);
+        Assert.Equal(AllyId, Evaluate(hazards: singleCircle, ally: deep, secondAlly: moderate).RecommendedTeleportAllyObjectId);
+    }
+
+    [Fact]
+    public void FreeEscapeProtectsActiveLeyLinesWhenWalkingStaysInside()
+    {
+        var playerInLeyLines = new Vector2(265f, 12f);
+        var stayInLeyLines = new Vector2(267.2f, 12f);
+        var zone = SpatialValueZone.CreateCircle(1, new(266f, 12f), 2.85f, 50f,
+            ZonePriorityLayer.SelfAnchor, ZoneFlags.IsPrimarySelfAnchor);
+        var anchor = Objective with { EffectiveCombatValue = Objective.EffectiveCombatValue.WithValueZone(zone) };
+        HazardPrimitive[] leftCircle = [HazardPrimitive.CreateCircle(new(255f, 12f), 11f, Now + 4f, Now + 5f)];
+        // Walking keeps the player inside Ley Lines, so a non-preferred ally outside Ley Lines must not yank them out.
+        Reject(Evaluate(anchor, hazards: leftCircle, player: playerInLeyLines, walkTarget: stayInLeyLines, ally: new(280f, 12f)));
+    }
+
+    [Fact]
+    public void FreeEscapeWorksInLateDelayedSnapshotActivePuddleAndStackHint()
+    {
+        // Active puddle underfoot (StartSec <= Now, remainingToThreat = 0) still allows escaping to a safe ally.
+        HazardPrimitive[] activePuddle = [HazardPrimitive.CreateCircle(Player, 8f, Now - 1f, Now + 5f)];
+        var puddleHints = Evaluate(hazards: activePuddle, earliestThreatSec: Now - 1f);
+        Assert.True(puddleHints.IsTeleportLandingSafe);
+        Assert.Equal(AllyId, puddleHints.RecommendedTeleportAllyObjectId);
+
+        // Delayed-snapshot AoE inside cushion + transit window (~0.75s left) allows monotonic outward escape before StartSec,
+        // while crossing straight through the circle center inside the snapshot cushion stays rejected.
+        var lateOutwardHints = Evaluate(player: new(268f, 22f), nowSec: 82.10f, earliestThreatSec: 82.858f);
+        Assert.True(lateOutwardHints.IsTeleportLandingSafe);
+        Assert.Equal(AllyId, lateOutwardHints.RecommendedTeleportAllyObjectId);
+        Reject(Evaluate(nowSec: 81.90f, earliestThreatSec: 82.858f));
+
+        // Stack PersonalDamage (All8, "stack_soak") is not a local spread marker and must not block ally escape.
+        var stackSink = new EncounterMechanicSink();
+        stackSink.SubmitCombatHint(new CombatHintSpec
+        {
+            Kind = CombatHintKind.PersonalDamage,
+            HintCode = "stack_soak",
+            TargetEntityId = AllyId,
+            TargetPartyMask = PartyBitMask.All8,
+            TriggerAtSec = Now + 3f
+        });
+        var stackHints = Evaluate(sink: stackSink);
+        Assert.True(stackHints.IsTeleportLandingSafe);
+        Assert.Equal(AllyId, stackHints.RecommendedTeleportAllyObjectId);
     }
 
     [Fact]
@@ -157,21 +208,23 @@ public sealed class AllyEscapeTests
             in domain, [ice], [], Vector2.UnitX, new(10f, 0f), Now, Now + 1.5f, 0.25f,
             allowStrictSurvivalProgress: true));
 
-        bool CanExit(float fromX, float toX) => WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
-            in domain, [ice], [], new(fromX, 0f), new(toX, 0f), Now, Now + 1.5f, 0.25f,
+        bool CanExit(Vector2 from, Vector2 to) => WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [ice], [], from, to, Now, Now + 1.5f, 0.25f,
             allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true);
 
-        Assert.True(CanExit(1f, 10f));
-        Assert.False(CanExit(1f, -10f));
-        Assert.False(CanExit(4.1f, 10f)); // Only the safety margin overlaps.
-        Assert.False(CanExit(3f, 3.5f));
+        Assert.True(CanExit(new(1f, 0f), new(10f, 0f)));
+        Assert.False(CanExit(new(1f, 0f), new(-10f, 0f)));
+        // Exiting strictly outward from the safety-margin halo is monotonic and safe; cutting a chord inward is rejected.
+        Assert.True(CanExit(new(4.1f, 0f), new(10f, 0f)));
+        Assert.False(CanExit(new(4.1f, 0f), new(0f, 4.1f)));
+        Assert.False(CanExit(new(3f, 0f), new(3.5f, 0f)));
         Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
             in domain, [ice], [], Vector2.UnitX, new(3.5f, 0f), Now, Now + 1.5f, 0.25f,
             allowOccupiedCircleExit: true));
     }
 
     [Fact]
-    public void OccupiedCircleExitExemptsOnlyTheActiveStaticCircleUnderfoot()
+    public void OccupiedExitAllowsMonotonicEscapeFromActiveOrDelayedHazardsUnderfootAndRejectsUnsafeCrossings()
     {
         var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f);
         var domain = WalkableDomain.FromArena(arena);
@@ -183,10 +236,16 @@ public sealed class AllyEscapeTests
                 snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true);
 
         Assert.True(CanExit([ice]));
-        Assert.False(CanExit([ice with { StartSec = Now + 0.4f }]));
+        // Delayed-snapshot AoE exited monotonically before StartSec (exit at ~0.12s < 0.40s) is allowed;
+        // snapping at StartSec = Now + 0.05s before the dash leaves the AoE is rejected.
+        Assert.True(CanExit([ice with { StartSec = Now + 0.4f }]));
+        Assert.False(CanExit([ice with { StartSec = Now + 0.05f }]));
+        // Active rectangle underfoot exited monotonically is also allowed.
+        var activeRect = HazardPrimitive.CreateRect(Vector2.Zero, 0f, 10f, 4f, 10f, Now - 1f, Now + 2f);
+        Assert.True(CanExit([activeRect]));
         Assert.False(CanExit([], [ice]));
-        Assert.False(CanExit([ice with { IsMovingOrRotating = true, MotionRefSec = Now, LinearVelocity = Vector2.UnitY }]));
-        Assert.False(CanExit([ice with { Origin = landing, IsInvertedSafeZone = true }]));
+        // Moving hazard chasing into the escape path is rejected, while crossing an unoccupied hazard or future hazard is rejected.
+        Assert.False(CanExit([ice with { IsMovingOrRotating = true, MotionRefSec = Now, LinearVelocity = new(40f, 0f) }]));
         var crossing = HazardPrimitive.CreateCircle(new(7f, 0f), 1f, Now, Now + 1f);
         Assert.False(CanExit([ice, crossing]));
         Assert.False(CanExit([ice], [crossing]));
@@ -210,16 +269,22 @@ public sealed class AllyEscapeTests
         Vector2? ally = null,
         Vector2? secondAlly = null,
         Vector2? previous = null,
-        Vector2? walkTarget = null)
+        Vector2? walkTarget = null,
+        Vector2? player = null,
+        float? nowSec = null,
+        float? earliestThreatSec = null)
     {
+        var effectiveNow = nowSec ?? Now;
+        var effectivePlayer = player ?? Player;
+        var effectiveNowMs = (long)MathF.Round(effectiveNow * 1000f);
         var config = new Configuration();
         using var host = new EncounterHost(config);
         var pipeline = new EncounterPerceptionPipeline(config, host, new AutoHazardSensor(new MockMemApiData()));
         var position = ally ?? Ally;
         if (previous is { } previousPos)
         {
-            pipeline.AllyKinematics.Update([new() { EntityId = AllyId, Position = previousPos }], Center, Now - 0.2f);
-            pipeline.AllyKinematics.Update([new() { EntityId = AllyId, Position = position }], Center, Now);
+            pipeline.AllyKinematics.Update([new() { EntityId = AllyId, Position = previousPos }], Center, effectiveNow - 0.2f);
+            pipeline.AllyKinematics.Update([new() { EntityId = AllyId, Position = position }], Center, effectiveNow);
         }
         var member = new PartyMemberSnapshot(2, AllyId, JobId.Scholar, 100, 50_000u, 50_000u, 10_000u, 10_000u, false)
         {
@@ -233,13 +298,13 @@ public sealed class AllyEscapeTests
             : [member];
         var frame = new CombatFrame
         {
-            Header = new CombatFrameHeader(78_521L, 1292u, PlayerId),
-            Player = new PlayerSnapshot(PlayerId, JobId.BlackMage, 100, new(Player.X, 0f, Player.Y), 0f,
+            Header = new CombatFrameHeader(effectiveNowMs, 1292u, PlayerId),
+            Player = new PlayerSnapshot(PlayerId, JobId.BlackMage, 100, new(effectivePlayer.X, 0f, effectivePlayer.Y), 0f,
                 50_000u, 50_000u, 10_000u, 10_000u, InCombat: true),
             Party = party
         };
         var domain = WalkableDomain.FromArena(ArenaBounds.CreateRect(Center, 20f, 20f));
-        var perception = new PerceptionFrameSnapshot { NowSec = Now, NowMs = 78_521L, PlayerXZ = Player, Domain = domain };
+        var perception = new PerceptionFrameSnapshot { NowSec = effectiveNow, NowMs = effectiveNowMs, PlayerXZ = effectivePlayer, Domain = domain };
         var solve = new TacticalSolveFrameOutput
         {
             Domain = domain,
@@ -251,8 +316,8 @@ public sealed class AllyEscapeTests
                 PlanNeedsMove = true,
                 MovePermittedNow = true,
                 TargetPoint = walkTarget ?? WalkTarget,
-                RequiredMoveDistanceYalms = Vector2.Distance(Player, walkTarget ?? WalkTarget),
-                EarliestThreatSec = 82.858f
+                RequiredMoveDistanceYalms = Vector2.Distance(effectivePlayer, walkTarget ?? WalkTarget),
+                EarliestThreatSec = earliestThreatSec ?? 82.858f
             }
         };
         return WorldHintsAndEdgeLogSystem.BuildHintsContext(

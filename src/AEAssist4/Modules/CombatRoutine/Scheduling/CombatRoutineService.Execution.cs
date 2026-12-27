@@ -1121,7 +1121,7 @@ public sealed partial class CombatRoutineService
                         var position = resolvedEntity?.PositionYalms;
                         var hitbox = resolvedEntity?.HitboxRadiusYalms;
                         var allowOccupiedCircleExit = false;
-                        if (isMechanicAction && actual is 155u or 34646u
+                        if (actual is 155u or 34646u or 25762u or 24295u
                             && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != frame.Player.ObjectId
                             && resolvedEntity?.IsHostile != true)
                         {
@@ -1149,7 +1149,7 @@ public sealed partial class CombatRoutineService
                             return trustProvider.IsDashSafe(in frame, playerPos, dest, isBlink, allowOccupiedCircleExit);
                         }
                     }
-                    return !isMechanicAction || actual != 155u;
+                    return !isMechanicAction;
 
                 case MovementActionKind.BackdashFromTarget:
                     if (frame.Player.PositionYalms is { } backPlayerPos)

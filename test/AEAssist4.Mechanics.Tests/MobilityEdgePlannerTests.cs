@@ -25,6 +25,18 @@ public sealed class MobilityEdgePlannerTests
     }
 
     [Fact]
+    public void ShortWalkBarelyOutsideMeleeWithZeroSavedGcdsDoesNotSpendOptionalAllyDash()
+    {
+        var combat = CombatValueField.CreateMelee(new(4f, 0f), 2f); // attack range 5y -> x in [-1, 9]
+        // Player at (0,0), hazard pushes walk end to ~(-1.25, 0) (walkDist ~ 1.25y < 8y, barely outside melee -> savedGcds == 0).
+        var hazard = HazardPrimitive.CreateCircle(new(4f, 0f), 5f, 4f, 5f);
+        var result = SolveMeleeEscape(combat, hazard, new(8.5f, 0f));
+        Assert.InRange(result.RequiredMoveDistanceYalms, 1f, 3f);
+        Assert.False(combat.IsWithinAttackRange(result.TargetPoint));
+        Assert.False(result.PlannedMobility.HasAction);
+    }
+
+    [Fact]
     public void WalkingInsideMeleeReachDoesNotCountAsLostWeaponskills()
     {
         var combat = CombatValueField.CreateMelee(Vector2.Zero, 11f);
@@ -1002,5 +1014,66 @@ public sealed class MobilityEdgePlannerTests
         Assert.Equal(farAllyPos, resLong.PlannedMobility.LandingPosXZ);
         Assert.True(Vector2.Distance(resLong.TargetPoint, farAllyPos) > 1.0f,
             $"TargetAlly plan must preserve walk fallback instead of overwriting TargetPoint to distant ally {farAllyPos}.");
+    }
+
+    [Fact]
+    public void MeleeUptimeTargetAlly_RejectsShortZeroDowntimeWalk_AndPreservesSurvivalSprintOnTightFallback()
+    {
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 24f);
+        var domain = WalkableDomain.FromArena(arena);
+        var cfg = SolverConfig.Default;
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+
+        // 1. 短距步行（~6y）且在近战攻击圈外未损失整 GCD：不浪费 PreferMeleeUptime 队友位移。
+        var bossShort = new Vector2(10f, 0f);
+        var combatShort = CombatValueField.CreateMelee(bossShort, targetHitboxRadiusYalms: 2.0f);
+        var shortHazard = HazardPrimitive.CreateCircle(Vector2.Zero, radiusYalms: 5.8f, startSec: 2.5f, endSec: 3.5f, id: 803u);
+        var playerShort = SolverPlayerState.Standing(Vector2.Zero, 6.0f);
+        var shortMeleeOpt = MobilityOptionBuffer.Empty;
+        shortMeleeOpt.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 34646u,
+            TargetEntityId = 2003UL,
+            FixedTargetPosXZ = new Vector2(7.5f, 0f),
+            TargetHitboxRadiusYalms = 0.5f,
+            TargetMode = MobilityEdgeTargetMode.TargetAlly,
+            KinematicsKind = MobilityEdgeKinematics.SlideDash,
+            MaxRangeYalms = 20.0f,
+            AnimationLockSec = 0.8f,
+            UsageCostPenaltyYalms = 0.5f,
+            PreferMeleeUptime = true,
+            UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AllySnap
+        });
+
+        var resShort = solver.Solve(ws, in domain, [shortHazard], HardConstraintBuffer.Empty, in combatShort, in playerShort, nowSec: 0f, in cfg, ReadOnlySpan<HazardPrimitive>.Empty, in shortMeleeOpt);
+        Assert.False(resShort.PlannedMobility.HasAction, "Short (<8y) zero-downtime walk must NOT consume PreferMeleeUptime TargetAlly.");
+
+        // 2. 长距紧急步行（步行需疾跑才赶得上死线，~14.5y / 2.2s），同时有可选 PreferMeleeUptime 队友突进：
+        // 规划可选突进时仍须保留步行回退的 WantSprint=true，防止因等待免费窗口而被迫晚开疾跑吃技能。
+        solver.ResetHysteresis();
+        var bossFar = new Vector2(16f, 0f);
+        var combatFar = CombatValueField.CreateMelee(bossFar, targetHitboxRadiusYalms: 2.0f);
+        var tightHazard = HazardPrimitive.CreateCircle(Vector2.Zero, radiusYalms: 13.5f, startSec: 2.35f, endSec: 3.35f, id: 804u);
+        var tightMeleeOpt = MobilityOptionBuffer.Empty;
+        tightMeleeOpt.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 34646u,
+            TargetEntityId = 2004UL,
+            FixedTargetPosXZ = new Vector2(15.0f, 0f),
+            TargetHitboxRadiusYalms = 0.5f,
+            TargetMode = MobilityEdgeTargetMode.TargetAlly,
+            KinematicsKind = MobilityEdgeKinematics.SlideDash,
+            MaxRangeYalms = 20.0f,
+            AnimationLockSec = 0.8f,
+            UsageCostPenaltyYalms = 0.5f,
+            PreferMeleeUptime = true,
+            UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AllySnap
+        });
+
+        var resTight = solver.Solve(ws, in domain, [tightHazard], HardConstraintBuffer.Empty, in combatFar, in playerShort, nowSec: 0f, in cfg, ReadOnlySpan<HazardPrimitive>.Empty, in tightMeleeOpt);
+        Assert.True(resTight.PlannedMobility.HasAction, "Expected optional PreferMeleeUptime TargetAlly dash on long tight escape.");
+        Assert.False(resTight.PlannedMobility.IsSurvivalMandatory);
+        Assert.True(resTight.WantSprint, "Optional TargetAlly dash must NOT clear survival WantSprint on walk fallback.");
     }
 }

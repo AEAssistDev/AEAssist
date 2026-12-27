@@ -661,6 +661,11 @@ public sealed partial class EncounterMechanicSink
                     if (soakExpiry > _expectedSoakExpirySec)
                         _expectedSoakExpirySec = soakExpiry;
                 }
+                else if (hint.HintCode is not null
+                    && hint.HintCode.Contains("spread", StringComparison.OrdinalIgnoreCase))
+                {
+                    HasLocalSpreadMarker = true;
+                }
                 break;
             case CombatHintKind.EnemySpikes:
                 if (hint.TargetEntityId != 0UL && _enemySpikesTargetCount < _enemySpikesTargetIds.Length)

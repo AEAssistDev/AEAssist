@@ -94,6 +94,48 @@ public sealed class ViperAllyEscapeTests
     }
 
     [Fact]
+    public void StackPersonalDamageDoesNotDisableEmergencyAllySnap()
+    {
+        var frame = Frame(1, [Member(2, 15f)]);
+        var stackSink = new EncounterMechanicSink();
+        stackSink.SubmitCombatHint(new CombatHintSpec
+        {
+            Kind = CombatHintKind.PersonalDamage,
+            HintCode = "stack_soak",
+            TargetEntityId = 2UL,
+            TargetPartyMask = PartyBitMask.All8,
+            TriggerAtSec = 13f
+        });
+        var options = Build(frame, sink: stackSink, required: true);
+        Assert.Equal(2, options.Count);
+        Assert.Equal(2UL, options[1].TargetEntityId);
+        Assert.True(options[1].IsSurvivalOnly);
+    }
+
+    [Fact]
+    public void MonkThunderclapSharesMeleeUptimeAllyEscapeAndChargeReserve()
+    {
+        const uint thunderclap = 25762u;
+        var frame = Frame(2, [Member(2, 15f)]) with
+        {
+            Player = new PlayerSnapshot(1, JobId.Monk, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000, InCombat: true),
+            ActionStates = new ActionStateSnapshot[]
+            {
+                new(AEAssist4.Jobs.Monk.MonkActions.Thunderclap.Key, Availability.Available, thunderclap, thunderclap, true, true,
+                    30_000, 0, 2, 3, 0, 0, 800, null, 20f, ActionTargetCompatibility.Hostile, true, true)
+            }
+        };
+        var options = Build(frame);
+        Assert.Equal(2, options.Count);
+        Assert.Equal(thunderclap, options[1].ActionId);
+        Assert.Equal(2UL, options[1].TargetEntityId);
+        Assert.True(options[1].PreferMeleeUptime);
+        Assert.False(options[1].IsSurvivalOnly);
+        Assert.True(options[1].TryGetTargetLanding(Vector2.Zero, out var landing));
+        Assert.Equal(new Vector2(14.5f, 0f), landing);
+    }
+
+    [Fact]
     public void AQueuedDashIsCancelledWhenTheAllyOrAssignmentChanges()
     {
         var frame = Frame(2, [Member(2, 15f)]);
