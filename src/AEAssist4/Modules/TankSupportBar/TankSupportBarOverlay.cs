@@ -37,6 +37,9 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer
     private readonly Configuration _configuration;
     private readonly TankSupportBarService _bar;
     private readonly IMemApiIcon _icons;
+    private readonly IMemApiAura _aura;
+    private readonly IMemApiDuty _duty;
+    private readonly HudEditModeService _hudEditMode;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly HotkeyIconSkin _skin;
     private readonly Action _contextMenuAction;
@@ -49,11 +52,17 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer
         Configuration configuration,
         TankSupportBarService bar,
         IMemApiIcon icons,
-        IDalamudPluginInterface pluginInterface)
+        IDalamudPluginInterface pluginInterface,
+        IMemApiAura aura,
+        IMemApiDuty duty,
+        HudEditModeService hudEditMode)
     {
         _configuration = configuration;
         _bar = bar;
         _icons = icons;
+        _aura = aura;
+        _duty = duty;
+        _hudEditMode = hudEditMode;
         _pluginInterface = pluginInterface;
         _skin = new HotkeyIconSkin(icons);
         _contextMenuAction = DrawContextMenuCore;
@@ -67,6 +76,10 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer
             _geometryInitialized = false;
             return;
         }
+
+        if (!_configuration.OverlayVisibility.TankSupportBar.Allows(
+                _aura.IsInCombat(), _duty.IsInDutyCondition(), _hudEditMode.IsActive))
+            return;
 
         var scale = ImGuiHelpers.GlobalScale;
         var iconSize = float.IsFinite(settings.IconSize)

@@ -13,6 +13,8 @@
 
 ## 接口层（`MemApiInterface/`）
 
+`IMemApiDuty.IsInDutyCondition()` 覆盖 `BoundByDuty`、`BoundByDuty56` 和 `BoundByDuty95`，包括开战前与团灭后。浮层按此判断是否在副本内。
+
 只放接口、枚举与纯值（无 `unsafe`、无 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`）。接口命名 `IMemApiXxx`（另含 `ITargetFacts`），纯值含 `PlayerInfo`、`PotionItemInfo`、`ActionTarget`、`PhantomActionSlots`、`ManualActionPress` 等。
 
 - 值类型不加 `MemApi` 前缀；量谱直接返回契约类型；公开成员 XML 注释写明不可读返回值（null / 默认值 / `Unavailable`），不用乐观值伪装可用。

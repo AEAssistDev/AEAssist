@@ -68,6 +68,8 @@ public class Configuration : IPluginConfiguration
     /// <summary>所有 ACR 浮层共用的全局外观设置，实时生效并由宿主统一持久化。</summary>
     public OverlayStyleDefaults OverlayStyle { get; set; } = new();
 
+    public OverlayVisibilitySettings OverlayVisibility { get; set; } = new();
+
     // null 表示尚未从首个激活的 ACR 迁移，不能在配置初始化时填入默认位置。
     public SharedOverlaySettings? SharedOverlay { get; set; }
 
@@ -128,6 +130,8 @@ public class Configuration : IPluginConfiguration
         SharedOverlay = SharedOverlay?.Normalize();
         OverlayStyle ??= new();
         OverlayStyle.Normalize();
+        OverlayVisibility ??= new();
+        OverlayVisibility.Normalize();
         CombatRoutine ??= new();
         CombatRoutine.SelectedRotationKey ??= string.Empty;
         CombatRoutine.SelectedRotationKeysByJob ??= new();
