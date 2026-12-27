@@ -30,7 +30,7 @@
 - **循环内读取开关**：通过 `ICombatFrame.AutoMitigationEnabled` 读取本帧「自动减伤」状态；通过 `ICombatFrame.AutoPotionEnabled` 读取宿主「自动爆发药」（`CombatRoutineSettings.AutoPotion`，默认关闭，作为浮层第 5 个框架开关 `FrameworkCombatToggle.AutoPotion` 下发）状态；通过 `ICombatFrame.DungeonSaveBurstDisabled` 读取宿主「副本道中保留爆发」（`CombatRoutineSettings.DungeonSaveBurst`，默认开启）状态，全职业共用一份设置且不重复声明在各 ACR 中。
 - **停手状态**：ACR 处于运行或手动暂停时，命中以下任一条件即暂停动作提交与时间轴派发，并取消当前读条、原生队列动作与战斗动作（开启 `AutoAutos` 时同时抑制平 A），条件消失后恢复：
   - 在线 `AEAssistDev/Resources/main/NoCastingStatusV2.json` 停手规则表（旧版 `NoCastingStatus.json` 保留给未升级客户端），区分全程停手（`FullDuration`，如热病）与结束判定停手（`OnExpire`，如加速度炸弹、极度警戒）：前者在状态存在期间全程抑制，后者在剩余时间进入提前停手窗（默认 `1.5s`，可按规则覆盖 `leadMs`）或剩余时间未知时才触发抑制，并在倒计时期间收紧 `MaxCastTimeMs` 避免长读条跨过判定时刻。`OnExpire` 规则可带可选 `hazard`（`facingCone` / `selfCircle`，只有会波及队友时才停手）与 `holdMovement`；规则级 `holdMovement` 与顶层 `holdMovement` 数组在状态存在期间通过 `WorldHints.ImminentSpecialMode = NoMovement` 禁止 ACR 突进/位移技能，不停动作、不锁玩家手动移动；
-  - BossModReborn IPC：`BossMod.Hints.ForceCancelCastMechanic` / `ForceCancelCastMechanicAI`（`ForceCancelCast`）取消当前读条并拦截新读条；`BossMod.Hints.SpecialModeType` 为热病（`Pyretic = 1`）或冻结（`Freezing = 3`）且 `SpecialModeIn <= 1.0s` 时触发动作抑制（`SuppressActions`）；
+  - BossModReborn IPC：`BossModReborn.Hints.ForceCancelCastMechanic` / `ForceCancelCastMechanicAI`（兼容旧版 `BossMod.Hints.*`，`ForceCancelCast`）取消当前读条并拦截新读条；`BossModReborn.Hints.SpecialModeType` 为热病（`Pyretic = 1`）或冻结（`Freezing = 3`）且 `SpecialModeIn <= 1.0s` 时触发动作抑制（`SuppressActions`）；
   - 反向 IPC 端点 `AEAssist4.TriggerNoCasting`（定时抑制，上限 30 秒）与 `AEAssist4.EndNoCasting`（提前解除）。
 - **本地记录**：在「在线数据中心 → 本地记录」可记录未收录的副本敌方群体伤害技能至配置目录 `OnlineData/RecordedAoeActions.json`（要求同笔结算对至少 4 人小队全员造成伤害）。
 
