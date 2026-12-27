@@ -4,6 +4,7 @@ using AEAssist4.Config;
 using AEAssist4.DutyFlow;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Automation;
+using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
@@ -28,11 +29,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
     public string Key => "host";
     public string Title => "MainWindow & Host Modules + ConfigWindow";
 
-    private static void CheckLanguageCombo(UiTestSession session)
+    private static void CheckScaledSettings(UiTestSession session)
     {
         var io = ImGui.GetIO();
         var scale = io.FontGlobalScale;
         var window = session.RequireWindow(MainWin);
+        var language = session.Configuration.UiLanguage;
         var combo = session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##sr-cb-iface-language");
         try
         {
@@ -62,12 +64,39 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.StepFrame(20);
             ExpectFullyVisible(combo);
             Require(combo.ExpectVisible().Width < wide.Width, "Language combo did not shrink with its settings row");
+            var narrowSliders = MeasureSliders(capture: true);
+            session.ArrangeWindow(MainWin, window.Pos.X, window.Pos.Y, window.Size.X * 1.5f, window.Size.Y);
+            session.StepFrame(20);
+            var wideSliders = MeasureSliders(capture: false);
+            Require(narrowSliders.Dock < wideSliders.Dock && narrowSliders.Glass < wideSliders.Glass,
+                "Both sliders must shrink with their settings rows");
         }
         finally
         {
             io.FontGlobalScale = scale;
+            if (session.Configuration.UiLanguage != language)
+            {
+                session.Configuration.UiLanguage = language;
+                session.Configuration.Save(App.Resolve<IDalamudPluginInterface>());
+                App.Resolve<ILocalization>().Reload();
+            }
             session.ArrangeWindow(MainWin, window.Pos.X, window.Pos.Y, window.Size.X, window.Size.Y);
             session.StepFrame(20);
+        }
+
+        (float Dock, float Glass) MeasureSliders(bool capture)
+        {
+            var dock = session.Locate(MainWin, UiWidgetRole.SliderInt, idContains: "##sr-si-iface-dock-size").ExpectVisible();
+            if (capture)
+                session.CaptureWindow(MainWin, "06a_interface_dock_narrow.png");
+            var glass = session.Locate(MainWin, UiWidgetRole.SliderFloat, idContains: "##sr-sf-iface-glass-win").ExpectVisible();
+            if (capture)
+                session.CaptureWindow(MainWin, "06a_interface_glass_narrow.png");
+            Require(dock.Min.X >= dock.ClipMin.X && dock.Max.X <= dock.ClipMax.X
+                && glass.Min.X >= glass.ClipMin.X && glass.Max.X <= glass.ClipMax.X,
+                $"Slider bounds: dock {dock.Min.X}..{dock.Max.X} (clip {dock.ClipMin.X}..{dock.ClipMax.X}), "
+                + $"glass {glass.Min.X}..{glass.Max.X} (clip {glass.ClipMin.X}..{glass.ClipMax.X})");
+            return (dock.Width, glass.Width);
         }
     }
 
@@ -648,7 +677,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##interface-tabs-0").Click();
             session.StepFrame(16);
             session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##sr-cb-iface-language").ExpectVisible();
-            CheckLanguageCombo(session);
+            CheckScaledSettings(session);
 
             CheckDrag(UiWidgetRole.SliderInt, "##sr-si-iface-dock-size", c => c.DockIconSize);
             CheckDrag(UiWidgetRole.SliderFloat, "##sr-sf-iface-glass-win", c => c.GlassOpacity);
