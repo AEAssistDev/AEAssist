@@ -172,6 +172,54 @@ public sealed class WallCircleEscapeRegressionTests
         Assert.InRange(Vector2.Distance(result.TargetPoint, center), 0f, 0.6f);
     }
 
+    [Theory]
+    [InlineData(1f, 0.44f)]
+    [InlineData(0.5f, 0f)]
+    public void CircleArena_EscapeFromTheWallUsesAnIntersectionWhenTangentsAreClamped(float inset, float delay)
+    {
+        var solver = new HybridAvoidanceSolver();
+        var workspace = new SolverWorkspace();
+        var arena = ArenaBounds.CreateCircle(Vector2.Zero, 20f, inset);
+        var domain = WalkableDomain.FromArena(arena);
+        var config = SolverConfig.Default with { ExtraSafetyClearanceYalms = 0f, SnapshotCushionSec = 0.45f };
+        var center = new Vector2(-14.481f, 5.356f);
+        var position = Vector2.Normalize(center) * (20f - inset);
+        var player = SolverPlayerState.Standing(position, 6f);
+        var circle = HazardPrimitive.CreateCircle(center, 8f, 20f + delay, 20.30f + delay);
+
+        var result = solver.Solve(workspace, in domain, [circle], GoalSpec.None(), in player, 20f, in config);
+
+        Assert.Equal(SolveTier.Unavoidable, result.Tier);
+        Assert.True(result.PlanNeedsMove);
+        Assert.True(domain.ContainsWalkable(result.NextWaypoint, 20f));
+        Assert.True(circle.SignedDistance(result.TargetPoint) >= config.SafetyMarginYalms);
+        Assert.True(circle.SignedDistance(result.NextWaypoint) >= config.SafetyMarginYalms);
+    }
+
+    [Theory]
+    [InlineData(true, 0.58f)]
+    [InlineData(false, 0.58f)]
+    [InlineData(false, 0.53f)]
+    public void CurvedWall_PrefersTheExitThatAvoidsTheNextWave(bool preview, float delay)
+    {
+        var solver = new HybridAvoidanceSolver();
+        var workspace = new SolverWorkspace();
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 20f, 1f));
+        var config = SolverConfig.Default with { ExtraSafetyClearanceYalms = 0f, SnapshotCushionSec = 0.45f };
+        var player = SolverPlayerState.Standing(new Vector2(-17.846f, 6.520f), 6f);
+        var combat = CombatValueField.CreateRanged(Vector2.Zero, maxRangeYalms: 25f);
+        var first = HazardPrimitive.CreateCircle(new Vector2(-14.481f, 5.356f), 8f, 20.05f, 20.13f);
+        var next = HazardPrimitive.CreateCircle(new Vector2(-17.8f, 3.4f), 1.6f, 20f + delay, 22f);
+
+        var result = solver.Solve(workspace, in domain, preview ? [first] : [first, next],
+            HardConstraintBuffer.Empty, in combat, in player, 20f, in config, futureHazards: preview ? [next] : []);
+
+        Assert.True(result.PlanNeedsMove);
+        Assert.True(first.SignedDistance(result.NextWaypoint) >= config.SafetyMarginYalms);
+        var direction = Vector2.Normalize(result.NextWaypoint - player.Position);
+        Assert.True(next.SignedDistance(player.Position + direction * (6f * delay)) >= config.SafetyMarginYalms);
+    }
+
     [Fact]
     public void LateCircleWithoutWalkableExit_StillImprovesClearance()
     {

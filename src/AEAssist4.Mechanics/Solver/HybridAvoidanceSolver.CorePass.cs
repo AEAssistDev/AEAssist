@@ -672,6 +672,7 @@ public sealed partial class HybridAvoidanceSolver
             // Wave 0 降级仍无安全解：恢复原活跃威胁供应急逃生点计算使用。
             workspace.BeginFrame();
             LoadActiveHazards(workspace, hazards, nowSec, in traversalState);
+            MultiWaveLookahead.LoadFutureHazards(workspace, futureHazards, nowSec, stage0RefEndSec + 0.25f, in traversalState);
         }
 
         // 兜底非单调有限读条脱困：仅当常规单调 L0/L1/L2 与 Wave 0 降级均无可行解，
