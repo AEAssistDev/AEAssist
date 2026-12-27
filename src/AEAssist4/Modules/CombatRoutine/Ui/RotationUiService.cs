@@ -218,19 +218,11 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
 
         var currentStyle = (_configuration.OverlayStyle ??= new OverlayStyleDefaults()).Normalize();
         var nextPaneAlpha = currentStyle.PaneAlpha;
-        if (controlsPane is not null && hotkeysPane is not null)
-        {
-            if (Math.Abs(controlsPane.Alpha - hotkeysPane.Alpha) <= 1e-6)
-                nextPaneAlpha = SharedOverlayPaneSettings.NormalizeAlpha(controlsPane.Alpha);
-        }
-        else if (controlsPane is not null)
-        {
-            nextPaneAlpha = SharedOverlayPaneSettings.NormalizeAlpha(controlsPane.Alpha);
-        }
-        else if (hotkeysPane is not null)
-        {
-            nextPaneAlpha = SharedOverlayPaneSettings.NormalizeAlpha(hotkeysPane.Alpha);
-        }
+        var alphaChanged = currentShared?.Controls?.Alpha != nextControls?.Alpha
+            || currentShared?.Hotkeys?.Alpha != nextHotkeys?.Alpha;
+        if (alphaChanged && (controlsPane is null || hotkeysPane is null
+            || Math.Abs(controlsPane.Alpha - hotkeysPane.Alpha) <= 1e-6))
+            nextPaneAlpha = SharedOverlayPaneSettings.NormalizeAlpha(controlsPane?.Alpha ?? hotkeysPane?.Alpha ?? nextPaneAlpha);
 
         var nextStyle = new OverlayStyleDefaults
         {
@@ -413,7 +405,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         private IReadOnlyList<OverlayPane> _effectivePanes;
         private long _customHotkeysVersion;
         private int _nextCustomHotkeySequence = 1;
-        private OverlayLayout? _loadedOverlayPayload;
+        private bool _hasSavedOverlay;
         private readonly IReadOnlyList<StandalonePanelDescriptor> _standalonePanels;
         private readonly RotationUiService? _ownerService;
 
@@ -434,11 +426,12 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             _allHotkeys = Definition.Hotkeys;
             // 会话创建时装配一次浮层窗格，布局、设置页与渲染器共用同一份结果。
             _effectivePanes = BuildOverlayPanes(Definition);
-            _controlStore = new(Path.Combine(directory, ControlPanelFile), 1, new(identity, new()));
-            _settingsStore = new(Path.Combine(directory, PrivateSettingsFile), 1, new(identity, new()));
-            _preferenceStore = new(Path.Combine(directory, HostPreferencesFile), 1, new(identity, new()));
-            _hotkeyStore = new(Path.Combine(directory, HotkeysFile), 1, new(identity, new()));
-            _overlayStore = new(Path.Combine(directory, OverlayLayoutFile), 1, new(OverlayLayoutLimits.SchemaVersion, Owner, 0, [], OverlayLayoutLimits.DefaultAccentColor(), false));
+            _controlStore = new(Path.Combine(directory, ControlPanelFile), new(identity, new()), _loadCts.Token);
+            _settingsStore = new(Path.Combine(directory, PrivateSettingsFile), new(identity, new()), _loadCts.Token);
+            _preferenceStore = new(Path.Combine(directory, HostPreferencesFile), new(identity, new()), _loadCts.Token);
+            _hotkeyStore = new(Path.Combine(directory, HotkeysFile), new(identity, new()), _loadCts.Token);
+            _overlayStore = new(Path.Combine(directory, OverlayLayoutFile),
+                new(OverlayLayoutLimits.SchemaVersion, Owner, 0, [], OverlayLayoutLimits.DefaultAccentColor(), false), _loadCts.Token);
             _controls = Reconcile(Definition.Controls, new Dictionary<string, StoredValue>());
             _settings = Reconcile(Definition.Settings, new Dictionary<string, StoredValue>());
             _preferences = Defaults.Preferences();
@@ -446,11 +439,6 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             // 布局在构造函数里就有值（渲染器可能在加载落地之前就画第一帧）：
             // 先按升级出来的初值摆好，加载落地后再替换成磁盘上那份。
             _overlayLayout = MigrateOverlay();
-            _controlLoad = _controlStore.LoadAsync(_loadCts.Token).AsTask();
-            _settingsLoad = _settingsStore.LoadAsync(_loadCts.Token).AsTask();
-            _preferenceLoad = _preferenceStore.LoadAsync(_loadCts.Token).AsTask();
-            _hotkeyLoad = _hotkeyStore.LoadAsync(_loadCts.Token).AsTask();
-            _overlayLoad = _overlayStore.LoadAsync(_loadCts.Token).AsTask();
             Snapshot = CreateSnapshot();
         }
 
@@ -469,7 +457,7 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         public void PublishFrame()
         {
             if (_closed) return;
-            ApplyRecoveredValues();
+            ApplyRecoveredEdits();
             Snapshot = CreateSnapshot();
         }
         public HotkeyDispatch EvaluateHotkey(HostInputState input)
@@ -738,21 +726,30 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         // Close 拒绝后续变更；DisposeAsync 是排空已接受写入的显式边界。
         public void Close()
         {
+            if (_closed)
+                return;
             _closed = true;
-            if (!_loadCtsDisposed && !_loadCts.IsCancellationRequested)
+            if (!HasPendingEdits)
+            {
                 _loadCts.Cancel();
+                ClearValues();
+            }
             MarkDeclarationsChanged();
             _hotkeyOrderDirty = true;
+            _held.Clear();
+            _lastDispatchedMs.Clear();
+            _suppressedKeys.Clear();
+            _suppressedCombatOnlyChords.Clear();
+        }
+
+        private void ClearValues()
+        {
             _controls.Clear();
             _settings.Clear();
             _hotkeys.Clear();
             _customHotkeys.Clear();
             _customHotkeysByKey.Clear();
             _allHotkeys = Definition.Hotkeys;
-            _held.Clear();
-            _lastDispatchedMs.Clear();
-            _suppressedKeys.Clear();
-            _suppressedCombatOnlyChords.Clear();
         }
 
         [SuppressMessage("AEAssist4", "AEAS0010",
@@ -762,29 +759,35 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             Close();
             try
             {
-                // 并发等待已取消的异步读取收尾（确保释放文件句柄）；随后仅在存在脏数据时等待并发落盘排空。
-                if (!_controlLoad.IsCompleted || !_settingsLoad.IsCompleted || !_preferenceLoad.IsCompleted
-                    || !_hotkeyLoad.IsCompleted || !_overlayLoad.IsCompleted)
+                if (!_loadCtsDisposed)
                 {
-                    await Task.WhenAll(_controlLoad, _settingsLoad, _preferenceLoad, _hotkeyLoad, _overlayLoad).ConfigureAwait(false);
+                    try
+                    {
+                        await Task.WhenAll(_controlStore.FinishReadAsync(), _settingsStore.FinishReadAsync(),
+                            _preferenceStore.FinishReadAsync(), _hotkeyStore.FinishReadAsync(_overlayStore.Pending),
+                            _overlayStore.FinishReadAsync()).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                    catch (Exception ex)
+                    {
+                        CoreLogger.Warning($"RotationUiService load task faulted during dispose ({Owner.Rotation.RotationId.Value}): {ex.GetType().Name}: {ex.Message}");
+                    }
+                    if (HasPendingEdits)
+                        ApplyRecoveredEdits();
                 }
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception ex)
-            {
-                CoreLogger.Warning($"RotationUiService load task faulted during dispose ({Owner.Rotation.RotationId.Value}): {ex.GetType().Name}: {ex.Message}");
             }
             finally
             {
+                ClearValues();
                 FlushPendingOverlayPreviewIfNeeded();
                 if (!_loadCtsDisposed)
                 {
                     _loadCtsDisposed = true;
                     _loadCts.Dispose();
                 }
-                if (_controlDirty || _settingsDirty || _preferencesDirty || _hotkeysDirty || _overlayDirty)
+                if (_controlStore.Dirty || _settingsStore.Dirty || _preferenceStore.Dirty || _hotkeyStore.Dirty || _overlayStore.Dirty)
                 {
                     await Task.WhenAll(
                         _controlStore.DisposeAsync().AsTask(),
