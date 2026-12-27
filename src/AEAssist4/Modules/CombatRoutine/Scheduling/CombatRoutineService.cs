@@ -1193,8 +1193,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         var liveWaymarks = _nativeSource is not null ? _nativeSource.ReadLiveFieldWaymarks() : publishedFrame.FieldWaymarks;
         var liveTargetSigns = _nativeSource is not null ? _nativeSource.ReadLiveTargetSigns() : publishedFrame.TargetSigns;
-        var nextPartyBuffInMs = _partyCooldownTracker.GetNextPartyRaidBuffInMs(publishedFrame.Header.SampledAtMs) ?? publishedFrame.NextPartyRaidBuffInMs;
-        var anyPartyInterruptReady = _partyCooldownTracker.IsAnyPartyInterruptReady(publishedFrame.Header.SampledAtMs);
+        var (nextPartyBuffInMs, anyPartyInterruptReady) = _partyCooldownTracker.UpdateParty(in publishedFrame, _actions);
+        nextPartyBuffInMs ??= publishedFrame.NextPartyRaidBuffInMs;
 
         var initialBurstDisabled = BurstDisabledAt(publishedFrame.Header.SampledAtMs);
         var aoeDisabled = AoeDisabledAt();

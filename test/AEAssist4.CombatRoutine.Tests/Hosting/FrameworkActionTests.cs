@@ -337,6 +337,118 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
+    [InlineData(JobId.BlackMage, 100, false, false)]
+    [InlineData(JobId.Warrior, 17, false, false)]
+    [InlineData(JobId.Warrior, 18, false, true)]
+    [InlineData(JobId.Machinist, 23, false, false)]
+    [InlineData(JobId.Machinist, 24, false, true)]
+    [InlineData(JobId.Machinist, 100, true, false)]
+    public void SoloInterruptReadinessUsesRoleSyncedLevelAndLiveRecast(JobId job, byte syncedLevel, bool coolingDown, bool expected)
+    {
+        var world = InterruptWorld();
+        world.SetPlayer(world.Player with { Job = job, Role = JobRoleFacts.RoleOf(job) });
+        world.SetEncounter(world.Encounter with { SyncedLevel = syncedLevel });
+        if (coolingDown)
+            world.PutOnRecast(HeadGraze, 0);
+
+        Run(world, new() { IsEnabled = true }, frameCount: 2, beforeFrame: (routine, index) =>
+        {
+            if (index == 1)
+                Assert.Equal(expected, routine.Snapshot.LastFrame.AnyPartyInterruptReady);
+        });
+    }
+
+    [Fact]
+    public void PartyInterruptReadinessTracksLivingMembersByIdentityAndExpiresAtThirtySeconds()
+    {
+        var world = InterruptWorld();
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps });
+        var tank = new PartyMemberSnapshot(2, 20, JobId.Warrior, 18, 100, 100, 0, 0, false);
+        var bard = new PartyMemberSnapshot(3, 21, JobId.Bard, 24, 100, 100, 0, 0, false);
+        world.SetParty([tank, bard]);
+
+        Run(world, new() { IsEnabled = true }, frameCount: 8, beforeFrame: (routine, index) =>
+        {
+            var ready = routine.Snapshot.LastFrame.AnyPartyInterruptReady;
+            switch (index)
+            {
+                case 0:
+                    world.EmitNpcActionEffect(tank.ObjectId, Interject);
+                    break;
+                case 1:
+                    Assert.True(ready);
+                    world.SetParty([bard with { IsDead = true, CurrentHp = 0 }, tank]);
+                    break;
+                case 2:
+                    Assert.False(ready);
+                    world.SetParty([tank, bard with { Level = 23 }]);
+                    break;
+                case 3:
+                    Assert.False(ready);
+                    world.SetParty([tank, bard]);
+                    world.EmitNpcActionEffect(bard.ObjectId, HeadGraze);
+                    break;
+                case 4:
+                    Assert.False(ready);
+                    world.SetParty([tank, bard with { ObjectId = 22 }]);
+                    break;
+                case 5:
+                    Assert.True(ready);
+                    world.SetParty([tank]);
+                    world.Advance(29_400);
+                    break;
+                case 6:
+                    Assert.False(ready);
+                    break;
+                case 7:
+                    Assert.True(ready);
+                    break;
+            }
+        });
+    }
+
+    [Fact]
+    public void PartyRaidBuffCountdownUsesEventTimeAndExcludesDeadOrDepartedCasters()
+    {
+        var world = InterruptWorld();
+        var bard = new PartyMemberSnapshot(2, 20, JobId.Bard, 100, 100, 100, 0, 0, false);
+        var dancer = new PartyMemberSnapshot(3, 21, JobId.Dancer, 100, 100, 100, 0, 0, false);
+        world.SetParty([bard, dancer]);
+
+        Run(world, new() { IsEnabled = true }, frameCount: 6, beforeFrame: (routine, index) =>
+        {
+            var remaining = routine.Snapshot.LastFrame.NextPartyRaidBuffInMs;
+            switch (index)
+            {
+                case 0:
+                    world.EmitNpcActionEffect(bard.ObjectId, 118);
+                    world.Advance(250);
+                    world.EmitNpcActionEffect(dancer.ObjectId, 16196);
+                    break;
+                case 1:
+                    Assert.Equal(119_750L, remaining);
+                    world.SetParty([dancer, bard with { IsDead = true, CurrentHp = 0 }]);
+                    break;
+                case 2:
+                    Assert.Equal(119_900L, remaining);
+                    world.SetParty([bard, dancer]);
+                    break;
+                case 3:
+                    Assert.Equal(119_550L, remaining);
+                    world.SetParty([dancer]);
+                    break;
+                case 4:
+                    Assert.Equal(119_700L, remaining);
+                    world.SetParty([]);
+                    break;
+                case 5:
+                    Assert.Null(remaining);
+                    break;
+            }
+        });
+    }
+
+    [Theory]
     [InlineData(JobId.Machinist, JobRole.RangedDps, 24, HeadGraze, "host.action.head-graze")]
     [InlineData(JobId.Warrior, JobRole.Tank, 18, Interject, "host.action.interject")]
     public void UsesTheRoleInterruptOnTheCurrentTargetWithoutARotation(JobId job, JobRole role, byte syncedLevel,
