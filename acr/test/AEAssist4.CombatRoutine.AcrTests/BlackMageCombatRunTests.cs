@@ -282,6 +282,45 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal("surecast", antiKb.Intent.ActionKey.Value);
     }
 
+    [Theory]
+    [InlineData(370, 6_900, 0, true, false, null)]
+    [InlineData(900, 6_900, 0, true, false, "blizzard-iii")]
+    [InlineData(370, 6_900, 0, false, false, "blizzard-iii")]
+    [InlineData(370, 6_900, 0, true, true, "blizzard-iii")]
+    [InlineData(370, 6_000, 1, true, false, "high-thunder")]
+    [InlineData(370, 6_900, 1, true, false, "xenoglossy")]
+    public void FireExitWaitsOnlyForUsableManafontWithinTheGcdQueue(
+        int cooldownMs, int dotMs, byte polyglot, bool autoManafont, bool dungeonTrash, string? expectedGcd)
+    {
+        var frozen = LoadFrozenRotation();
+        var settings = new Dictionary<string, SettingValue> { ["auto-manafont"] = SettingValue.FromBool(autoManafont) };
+        var lifecycle = new LifecycleContext(1, default, settings);
+        var resolver = new ResolverContext(1, default, settings);
+        var gauge = new BlackMageGauge(polyglot, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 400, inCombat: true,
+            nowMs: 117_893, ogcdQueueOpen: true, isDungeon: dungeonTrash,
+            statuses: [new(1, 3870, 1, 18_000, 1), new(7, 3871, 1, dotMs, 1)],
+            actionOverride: state => state.ActionKey.Value == "manafont"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = cooldownMs }
+                : state);
+        frame = frame with { ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = 493 } };
+        frozen.Update?.Invoke(frame, lifecycle);
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolver);
+        if (expectedGcd is not null)
+        {
+            Assert.Equal(expectedGcd, gcd.Intent.ActionKey.Value);
+            return;
+        }
+
+        Assert.Equal(ResolverOutcome.NoDecision, gcd.Outcome);
+        var ready = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 400, inCombat: true,
+            nowMs: 118_386, ogcdQueueOpen: true,
+            statuses: [new(1, 3870, 1, 17_507, 1), new(7, 3871, 1, dotMs - 493, 1)]);
+        frozen.Update?.Invoke(ready, lifecycle);
+        var idle = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](ready, resolver);
+        Assert.Equal("manafont", idle.Intent.ActionKey.Value);
+    }
+
     [Fact]
     public void ManafontPendingGracePreventsBlizzardIIITransition()
     {
@@ -878,6 +917,40 @@ public sealed class BlackMageCombatRunTests
         var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("high-thunder", decision.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PullPreservesFreshAstralFireUntilCombatOrTimeout(bool entersCombat)
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycle = new LifecycleContext(1, default);
+        var resolver = new ResolverContext(1, default);
+        var fire = new BlackMageGauge(0, 0, 3, 0, 0, 29_000, false, false, true, true);
+        var idle = BuildResolverFrame(frozen.ActionCatalog, default, mp: 10_000, inCombat: false,
+            nowMs: 4_950, targetInCombat: false);
+        frozen.Update?.Invoke(idle, lifecycle);
+
+        ResolverResult PullAt(long nowMs)
+        {
+            var frame = BuildResolverFrame(frozen.ActionCatalog, fire, mp: 8_000, inCombat: false,
+                nowMs: nowMs, ogcdQueueOpen: true, targetInCombat: false);
+            frozen.Update?.Invoke(frame, lifecycle);
+            return frozen.ResolverHandlers["Pull:blackmage-pull"](frame, resolver);
+        }
+
+        Assert.Equal(ResolverOutcome.NoDecision, PullAt(5_000).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, PullAt(6_370).Outcome);
+        if (entersCombat)
+        {
+            var combat = BuildResolverFrame(frozen.ActionCatalog, fire, mp: 8_000, inCombat: true,
+                nowMs: 6_400, statuses: [new(1, 3870, 1, 28_000, 1)]);
+            frozen.Update?.Invoke(combat, lifecycle);
+            Assert.Equal("high-thunder", frozen.ResolverHandlers["Gcd:blackmage-gcd"](combat, resolver).Intent.ActionKey.Value);
+        }
+
+        Assert.Equal("transpose", PullAt(entersCombat ? 6_500 : 7_100).Intent.ActionKey.Value);
     }
 
     [Fact]
