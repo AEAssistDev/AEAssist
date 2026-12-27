@@ -231,6 +231,9 @@ public static class HazardSegmentGeometry
         var (edgeSin, edgeCos) = MathF.SinCos(halfAngle);
         AddLineThroughOriginCrossingT(ts, ref count, aLocal, bLocal, -edgeSin, edgeCos);
         AddLineThroughOriginCrossingT(ts, ref count, aLocal, bLocal, edgeSin, edgeCos);
+        // The least clearance in an inverted arc can occur where the nearest end cap changes.
+        if (h.IsInvertedSafeZone)
+            AddLineThroughOriginCrossingT(ts, ref count, aLocal, bLocal, 0f, 1f);
         AddClosestPointT(ts, ref count, aLocal, bLocal, new Vector2(arcRadius * edgeCos, arcRadius * edgeSin));
         AddClosestPointT(ts, ref count, aLocal, bLocal, new Vector2(arcRadius * edgeCos, -arcRadius * edgeSin));
 

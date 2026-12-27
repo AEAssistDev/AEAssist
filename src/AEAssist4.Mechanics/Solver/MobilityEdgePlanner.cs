@@ -251,6 +251,13 @@ internal static class MobilityEdgePlanner
                     continue;
                 }
 
+                if (isSurvivalMandatory
+                    && !MeetsDashDeadlines(in player, landing, nowSec, actDelay, dashDurSec, opt.KinematicsKind,
+                        in legacyGoal, in hardConstraints, useLayeredObjective))
+                {
+                    continue;
+                }
+
                 // 步行已满足硬约束时，禁止位移边缘（含 AnchorReturn 魔纹步）把玩家带出必踩塔/分摊/硬约束区域。
                 if (meleeEscape || !walkViolatesHard)
                 {
@@ -572,6 +579,32 @@ internal static class MobilityEdgePlanner
         return false;
     }
 
+    private static bool MeetsDashDeadlines(
+        in SolverPlayerState player, Vector2 landing, float nowSec, float actDelay, float dashDurationSec,
+        MobilityEdgeKinematics kinematics,
+        in GoalSpec legacyGoal, in HardConstraintBuffer hardConstraints, bool useLayeredObjective)
+    {
+        // Each timed goal can resolve at a different point along the dash.
+        var count = useLayeredObjective ? hardConstraints.Count : 1;
+        for (var i = 0; i < count; i++)
+        {
+            var goal = useLayeredObjective ? hardConstraints[i].Goal : legacyGoal;
+            if (goal.Kind == GoalKind.None || !float.IsFinite(goal.DeadlineSec)
+                || goal.DeadlineSec <= 0f || goal.DeadlineSec <= nowSec)
+                continue;
+
+            var elapsed = goal.DeadlineSec - nowSec - actDelay;
+            if (elapsed > dashDurationSec)
+                continue;
+            var fraction = kinematics == MobilityEdgeKinematics.Blink
+                ? (elapsed >= dashDurationSec ? 1f : 0f)
+                : Math.Clamp(elapsed / dashDurationSec, 0f, 1f);
+            if (!goal.IsSatisfiedAt(Vector2.Lerp(player.Position, landing, fraction), player.HasActiveStationAnchor))
+                return false;
+        }
+        return true;
+    }
+
     private static bool ValidateDisplacementKinematics(
         SolverWorkspace ws,
         in WalkableDomain domain,
@@ -664,7 +697,7 @@ internal static class MobilityEdgePlanner
         if (opt.KinematicsKind == MobilityEdgeKinematics.SlideDash)
         {
             if (!AnalyticRefiner.IsSegmentClear(ws, in domain, startPos, landing, dashStartSec, landSec, in cfg,
-                    allowDelayedSnapshotEscape: true, requireExitBeforeStartSec: true))
+                    allowDelayedSnapshotEscape: true, slideDurationSec: dashDurationSec))
             {
                 return false;
             }

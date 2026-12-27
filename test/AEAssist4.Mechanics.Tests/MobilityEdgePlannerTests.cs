@@ -82,6 +82,60 @@ public sealed class MobilityEdgePlannerTests
         Assert.True(combat.IsWithinLegalPositionalSector(dash.LandingPosXZ));
     }
 
+    [Theory]
+    [InlineData(0.25f, 0f, 3UL)]
+    [InlineData(0.27f, 0f, 2UL)]
+    [InlineData(0.27f, 0.02f, 3UL)]
+    public void SurvivalDashMustEnterTheAnchorByItsDeadline(float deadline, float activationDelay, ulong expectedAlly)
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 25f));
+        var player = SolverPlayerState.Standing(Vector2.Zero, 6f);
+        var combat = CombatValueField.CreateMelee(new(13f, 4f), 2f);
+        var goal = GoalSpec.CreatePointAnchor(new(10f, 0f), deadbandYalms: 4f) with { DeadlineSec = deadline };
+        var hard = HardConstraintBuffer.Empty;
+        hard.TryAddGoal(goal, HardConstraintPriority.High, id: 100u);
+
+        var landing = new Vector2(9f, 3.4f);
+        var option = new MobilityEdgeOption
+        {
+            ActionId = 34646u, TargetEntityId = 2UL, TargetMode = MobilityEdgeTargetMode.TargetAlly,
+            FixedTargetPosXZ = landing + Vector2.Normalize(landing) * 0.5f, TargetHitboxRadiusYalms = 0.5f,
+            MaxRangeYalms = 20f, KinematicsKind = MobilityEdgeKinematics.SlideDash, AnimationLockSec = 0.8f,
+            ActivationDelaySec = activationDelay, UsageCostPenaltyYalms = 0.8f, IsSurvivalOnly = true,
+            PreferMeleeUptime = true, UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AllySnap
+        };
+        var options = MobilityOptionBuffer.Empty;
+        options.TryAdd(option);
+        options.TryAdd(option with { TargetEntityId = 3UL, FixedTargetPosXZ = new(7f, 0f) });
+        var result = new HybridAvoidanceSolver().Solve(new SolverWorkspace(), in domain, [], in hard,
+            in combat, in player, 0f, SolverConfig.Default, [], in options);
+        Assert.True(result.PlannedMobility.IsSurvivalMandatory);
+        Assert.Equal(expectedAlly, result.PlannedMobility.TargetEntityId);
+    }
+
+    [Theory]
+    [InlineData(0.04f, false)]
+    [InlineData(0.06f, false)]
+    [InlineData(0.10f, true)]
+    public void BlinkMustReachTheAssignedPositionByItsDeadline(float deadline, bool expected)
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 25f));
+        var player = SolverPlayerState.Standing(Vector2.Zero, 6f);
+        var goal = GoalSpec.CreatePointAnchor(new(10f, 0f), deadbandYalms: 4f) with { DeadlineSec = deadline };
+        var hard = HardConstraintBuffer.FromGoal(in goal, HardConstraintPriority.High);
+        var options = MobilityOptionBuffer.Empty;
+        options.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 155u, TargetMode = MobilityEdgeTargetMode.TargetAlly, TargetEntityId = 2UL,
+            FixedTargetPosXZ = new Vector2(10f, 0f), TargetHitboxRadiusYalms = 0.5f,
+            KinematicsKind = MobilityEdgeKinematics.Blink, MaxRangeYalms = 20f,
+            AnimationLockSec = 0.6f, UsageCostPenaltyYalms = 2f, UsageFlags = MobilityEdgeUsageFlags.Evade
+        });
+        var result = new HybridAvoidanceSolver().Solve(new SolverWorkspace(), in domain, [],
+            in hard, CombatValueField.None, in player, 0f, SolverConfig.Default, [], in options);
+        Assert.Equal(expected, result.PlannedMobility.HasAction);
+    }
+
     private static SolverResult SolveMeleeEscape(CombatValueField combat, HazardPrimitive hazard, Vector2 ally, Vector2? other = null, float animLockSec = 0.8f)
     {
         var domain = WalkableDomain.FromArena(ArenaBounds.CreateRect(Vector2.Zero, 22f, 22f));

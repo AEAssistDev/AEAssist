@@ -518,7 +518,8 @@ internal static class MobilityFsmSystem
             var dist = Vector2.Distance(playerXZ, landingXZ);
             var dashDurationSec = MobilityTransitModel.ComputeSlideDashDurationSec(dist);
             var endSec = nowSec + dashDurationSec;
-            if (!IsSlideDashSegmentSafe(in domain, activeHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: true))
+            if (!IsSlideDashSegmentSafe(in domain, activeHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin,
+                    snapshotCushionSec, checkWalkable: true, transitDurationSec: dashDurationSec))
                 return false;
             if (!futureHazards.IsEmpty
                 && !IsSlideDashSegmentSafe(in domain, futureHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: false, allowOccupiedStart: false))
@@ -543,7 +544,8 @@ internal static class MobilityFsmSystem
         float safetyMargin,
         float snapshotCushionSec,
         bool checkWalkable,
-        bool allowOccupiedStart = true)
+        bool allowOccupiedStart = true,
+        float? transitDurationSec = null)
     {
         const float ClearThreshold = 0f;
         var cushion = MathF.Max(0f, snapshotCushionSec);
@@ -561,6 +563,8 @@ internal static class MobilityFsmSystem
         Span<float> startOccSdf = stackalloc float[64];
         Span<float> maxOccSdf = stackalloc float[64];
         var duration = endTimeSec - startTimeSec;
+        // Subtracting absolute timestamps can round the activation position across the safety margin.
+        var activationDuration = transitDurationSec ?? duration;
 
         for (var i = 0; i < hazards.Length; i++)
         {
@@ -593,8 +597,8 @@ internal static class MobilityFsmSystem
                         delayedOccupiedMask |= bit;
                         if (h.StartSec <= endTimeSec)
                         {
-                            var actFrac = duration > 1e-4f
-                                ? Math.Clamp((h.StartSec - startTimeSec) / duration, 0f, 1f)
+                            var actFrac = activationDuration > 1e-4f
+                                ? Math.Clamp((h.StartSec - startTimeSec) / activationDuration, 0f, 1f)
                                 : 0f;
                             var actPos = Vector2.Lerp(startXZ, endXZ, actFrac);
                             if (checkWalkable && !domain.ContainsWalkable(actPos, h.StartSec))

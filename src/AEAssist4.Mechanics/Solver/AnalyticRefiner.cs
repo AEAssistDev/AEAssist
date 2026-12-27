@@ -363,9 +363,9 @@ internal static class AnalyticRefiner
         bool allowDelayedSnapshotEscape = false,
         bool allowNonMonotonicFiniteExit = false,
         int boundaryExitCircle = -1,
-        bool requireExitBeforeStartSec = false)
+        float? slideDurationSec = null)
     {
-        const float ClearThreshold = -0.01f;
+        var clearThreshold = slideDurationSec.HasValue ? 0f : -0.01f;
         var dist = Vector2.Distance(a, b);
         if (!float.IsFinite(dist))
             return false;
@@ -394,6 +394,7 @@ internal static class AnalyticRefiner
         Span<float> startOccSdf = stackalloc float[64];
         Span<float> prevOccSdf = stackalloc float[64];
         var duration = endTimeSec - startTimeSec;
+        var activationDuration = slideDurationSec ?? duration;
         for (var i = 0; i < hazardCount; i++)
         {
             ref readonly var h = ref ws.Hazards[i];
@@ -413,21 +414,21 @@ internal static class AnalyticRefiner
                     : MathF.Max(startTimeSec, h.StartSec - cfg.SnapshotCushionSec);
                 var rawSdf0 = h.SignedDistanceAt(a, checkSec0);
                 var sdf0 = rawSdf0 - cfg.SafetyMarginYalms;
-                if (sdf0 < ClearThreshold)
+                if (sdf0 < clearThreshold)
                 {
                     startOccupiedMask |= bit;
                     if (rawSdf0 >= 0f)
                         startRawOutsideMask |= bit;
                     if (activatesMidWalk)
                         delayedOccupiedMask |= bit;
-                    if ((activatesMidWalk || requireExitBeforeStartSec) && h.StartSec > startTimeSec && h.StartSec <= endTimeSec)
+                    if ((activatesMidWalk || slideDurationSec.HasValue) && h.StartSec > startTimeSec && h.StartSec <= endTimeSec)
                     {
-                        var actFrac = duration > 1e-4f
-                            ? Math.Clamp((h.StartSec - startTimeSec) / duration, 0f, 1f)
+                        var actFrac = activationDuration > 1e-4f
+                            ? Math.Clamp((h.StartSec - startTimeSec) / activationDuration, 0f, 1f)
                             : 0f;
                         var actPos = Vector2.Lerp(a, b, actFrac);
                         var actSdf = h.SignedDistanceAt(actPos, h.StartSec) - cfg.SafetyMarginYalms;
-                        if (float.IsNaN(actSdf) || actSdf < ClearThreshold)
+                        if (float.IsNaN(actSdf) || actSdf < clearThreshold)
                             return false;
                     }
                     // 贴着弧形墙面时，通往出口的弦会先靠近圆心。仅放宽这个已踩中的静态圆，
@@ -441,7 +442,7 @@ internal static class AnalyticRefiner
                     if (allowNonMonotonicFiniteExit
                         && (h.EndSec - h.StartSec) <= 15.0f
                         && endTimeSec < h.EndSec - 1e-4f
-                        && (h.SignedDistanceAt(b, endTimeSec) - cfg.SafetyMarginYalms) >= ClearThreshold)
+                        && (h.SignedDistanceAt(b, endTimeSec) - cfg.SafetyMarginYalms) >= clearThreshold)
                     {
                         finiteExitAllowedMask |= bit;
                     }
@@ -454,7 +455,7 @@ internal static class AnalyticRefiner
                     var tEnd = (h.EndSec - startTimeSec) / (endTimeSec - startTimeSec);
                     var pAtEnd = Vector2.Lerp(a, b, tEnd);
                     var sdfAtEnd = h.SignedDistanceAt(pAtEnd, h.EndSec - 1e-4f) - cfg.SafetyMarginYalms;
-                    if (sdfAtEnd < ClearThreshold)
+                    if (sdfAtEnd < clearThreshold)
                         return false;
                 }
             }
@@ -475,7 +476,7 @@ internal static class AnalyticRefiner
 
                 if ((startOccupiedMask & bit) == 0UL)
                 {
-                    if (HazardSegmentGeometry.ComputeMinSignedDistance(in h, subA, subB) - cfg.SafetyMarginYalms < ClearThreshold)
+                    if (HazardSegmentGeometry.ComputeMinSignedDistance(in h, subA, subB) - cfg.SafetyMarginYalms < clearThreshold)
                         return false;
                 }
                 else if ((startRawOutsideMask & bit) != 0UL && (boundaryExitMask & bit) == 0UL)
@@ -538,7 +539,7 @@ internal static class AnalyticRefiner
 
             if (activeOccupiedMask == 0UL)
             {
-                if (EvaluateMinSdf(ws, p, evalSec, cfg) < ClearThreshold)
+                if (EvaluateMinSdf(ws, p, evalSec, cfg) < clearThreshold)
                     return false;
                 continue;
             }
@@ -556,7 +557,7 @@ internal static class AnalyticRefiner
                     if (s > 0 && (finiteExitAllowedMask & bit) == 0UL && sdfDelayed < prevOccSdf[i] - 0.02f)
                         return false;
                     prevOccSdf[i] = sdfDelayed;
-                    if (sdfDelayed >= ClearThreshold)
+                    if (sdfDelayed >= clearThreshold)
                     {
                         activeOccupiedMask &= ~bit;
                         delayedOccupiedMask &= ~bit;
@@ -574,7 +575,7 @@ internal static class AnalyticRefiner
                 var sdf = h.SignedDistanceAt(p, evalSec) - cfg.SafetyMarginYalms;
                 if ((activeOccupiedMask & bit) == 0UL)
                 {
-                    if (sdf < ClearThreshold)
+                    if (sdf < clearThreshold)
                         return false;
                 }
                 else
@@ -583,7 +584,7 @@ internal static class AnalyticRefiner
                     if (s > 0 && (finiteExitAllowedMask & bit) == 0UL && sdf < prevOccSdf[i] - 0.02f)
                         return false;
                     prevOccSdf[i] = sdf;
-                    if (sdf >= ClearThreshold)
+                    if (sdf >= clearThreshold)
                         activeOccupiedMask &= ~bit;
                 }
             }

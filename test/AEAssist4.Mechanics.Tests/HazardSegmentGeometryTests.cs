@@ -83,6 +83,24 @@ public sealed class HazardSegmentGeometryTests
         Assert.Equal(3UL, safeRes.PlannedMobility.TargetEntityId);
     }
 
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(1.2f)]
+    public void InvertedArcChecksTheGapBetweenEndCaps(float facing)
+    {
+        var center = new Vector2(10f, -6f);
+        var rotation = Matrix3x2.CreateRotation(-facing);
+        var a = center + Vector2.Transform(new Vector2(-4f, -4f), rotation);
+        var b = center + Vector2.Transform(new Vector2(2.5f, -5.3f), rotation);
+        var arc = HazardPrimitive.CreateArcCapsule(center, facing, 6f, 2.8f, 2f, 9f, 15f)
+            with { IsInvertedSafeZone = true };
+
+        Assert.True(arc.SignedDistance(a) > 0.25f && arc.SignedDistance(b) > 0.25f);
+        Assert.Equal(-0.18357f, HazardSegmentGeometry.ComputeMinSignedDistance(in arc, a, b), precision: 4);
+        var wide = arc with { Param3 = 2.6f };
+        Assert.True(HazardSegmentGeometry.ComputeMinSignedDistance(in wide, a, b) > 0.25f);
+    }
+
     [Fact]
     public void StaticShapes_CatchThinMidSegmentCrossingsBetweenDiscreteSamples()
     {

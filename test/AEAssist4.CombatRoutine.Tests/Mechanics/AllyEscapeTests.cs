@@ -338,15 +338,16 @@ public sealed class AllyEscapeTests
             in domain, [fireRect], [], new(6f, 1.2f), new(6f, 5.0f), Now, Now + 1.5f, 0.25f,
             allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
 
-        // 2. Sub-step delayed activation: R=4 circle, player starts at 0.8y and dashes 10.0y outward at 28y/s.
-        // At 107ms player is at 3.8y (inside), at 109ms (StartSec) player is at 3.852y (still inside!), at 125ms player is at 4.3y (outside).
         var subStepIce = HazardPrimitive.CreateCircle(Vector2.Zero, 4f, Now + 0.109f, Now + 2f);
         Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
             in domain, [subStepIce], [], new(0.8f, 0f), new(10.8f, 0f), Now, Now + 1.5f, 0.25f,
             snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
-        // Same dash when StartSec arrives at 125ms (player at 4.30y >= 4.25y) is safely outside at activation.
+        // Samples 9 and 10 straddle the 4.25y boundary. At 115ms the dash has reached only 4.07y.
+        Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [subStepIce with { StartSec = Now + 0.115f }], [], new(0.85f, 0f), new(10.85f, 0f), Now, Now + 1.5f, 0.25f,
+            snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
         Assert.True(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
-            in domain, [subStepIce with { StartSec = Now + 0.125f }], [], new(0.8f, 0f), new(10.8f, 0f), Now, Now + 1.5f, 0.25f,
+            in domain, [subStepIce with { StartSec = Now + 0.125f }], [], new(0.85f, 0f), new(10.85f, 0f), Now, Now + 1.5f, 0.25f,
             snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: true, allowOccupiedCircleExit: true));
     }
 
@@ -424,6 +425,46 @@ public sealed class AllyEscapeTests
                 snapshotCushionSec: 0.45f, allowStrictSurvivalProgress: false, allowOccupiedCircleExit: true);
             Assert.Equal(finalCheck, preExec);
         }
+    }
+
+    [Theory]
+    [InlineData(0.434f, true)]
+    [InlineData(0.433f, false)]
+    public void DelayedCircleUsesOriginalTransitDurationAtLargeTimestamps(float lead, bool safe)
+    {
+        const float now = 1510f;
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 25f));
+        var start = new Vector2(0.1f, 0f);
+        var landing = new Vector2(15.9f, 0f);
+        var circle = HazardPrimitive.CreateCircle(Vector2.Zero, 12f, now + lead, now + 2f);
+
+        Assert.Equal(safe, MobilityFsmSystem.IsMobilityExecutionSafeNow(
+            in domain, default, [circle], [], start, landing, isBlink: false, isAnchorReturn: false, isSurvivalMandatory: true,
+            nowSec: now, safetyMargin: 0.25f, snapshotCushionSec: 0.45f));
+        Assert.Equal(safe, WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [circle], [], start, landing, now, now + 1.5f, 0.25f, 0.45f, allowOccupiedCircleExit: true));
+        Assert.False(MobilityFsmSystem.IsSlideDashSegmentSafe(
+            in domain, [circle], start, landing, now, now + 0.6f, 0.25f, 0.45f, checkWalkable: true));
+    }
+
+    [Theory]
+    [InlineData(2.5f, -5.3f, false)]
+    [InlineData(-6f, 0f, true)]
+    public void EscapingAnOccupiedCircleMustStayInsideTheInvertedArc(float x, float z, bool safe)
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 25f));
+        var start = new Vector2(-4f, -4f);
+        var landing = new Vector2(x, z);
+        var circle = HazardPrimitive.CreateCircle(start, 1f, 9f, 15f);
+        var arc = HazardPrimitive.CreateArcCapsule(Vector2.Zero, 0f, 6f, 2.8f, 2f, 9f, 15f) with { IsInvertedSafeZone = true };
+
+        Assert.True(arc.SignedDistance(start) >= 0.25f);
+        Assert.True(arc.SignedDistance(landing) >= 0.25f);
+        Assert.Equal(safe, MobilityFsmSystem.IsMobilityExecutionSafeNow(
+            in domain, default, [circle, arc], [], start, landing, isBlink: false, isAnchorReturn: false,
+            isSurvivalMandatory: true, nowSec: 10f, safetyMargin: 0.25f));
+        Assert.Equal(safe, WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in domain, [circle, arc], [], start, landing, 10f, 11.5f, 0.25f, allowOccupiedCircleExit: true));
     }
 
     [Fact]
