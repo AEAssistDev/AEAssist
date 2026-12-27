@@ -86,6 +86,9 @@ public class Configuration : IPluginConfiguration
     // 在线数据中心的本地AoE采集开关。
     public bool RecordEnemyAoes { get; set; }
 
+    // 开发者只读原始 IPC 收包采集开关（默认关闭；仅只读观测，不含任何发包钩子或载荷修改）。
+    public bool EnableReadOnlyPacketCapture { get; set; }
+
     // 调试 RPC（回环 HTTP 取数端点）。**插件级**而不是 ACR 级的设置：它服务的是宿主自身
     // 的可观测性，与具体 ACR 无关。默认关着，见 DebugRpcSettings 的类头。
     public DebugRpcSettings DebugRpc { get; set; } = new();
@@ -138,6 +141,7 @@ public class Configuration : IPluginConfiguration
         TargetSelector ??= new();
         DutyActions ??= new();
         DutyActions.DisabledOccultCrescentActions ??= [];
+        DutyActions.EnabledOptInOccultCrescentActions ??= [];
         DutyActions.DisabledVariantActions ??= [];
         DutyActions.OccultCrescentConditions ??= [];
         foreach (var (actionId, conditions) in DutyActions.OccultCrescentConditions.ToArray())

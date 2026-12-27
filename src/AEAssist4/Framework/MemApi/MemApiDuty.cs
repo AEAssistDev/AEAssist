@@ -235,11 +235,12 @@ public sealed class MemApiDuty : IMemApiDuty, IDisposable
     public bool InDeepDungeon() =>
         _condition[ConditionFlag.InDeepDungeon]
         || GetCurrentTerritoryId() is (>= 561 and <= 565)
-            or (>= 593 and <= 606)
+            or (>= 593 and <= 607) // 含死宫 F191–200 (T607)
             or (>= 770 and <= 775)
-            or (>= 782 and <= 784)
+            or (>= 782 and <= 785) // 含天之御柱 F91–100 (T785)
             or (>= 1099 and <= 1108)
-            or (>= 1281 and <= 1290);
+            or (>= 1281 and <= 1290)
+        || DutyInfo()?.RowId is 218 or 549; // C218 (PotD F191–200) / C549 (HoH F91–100)
 
     public bool InVariantCriterionDungeon() =>
         DutyInfo() is { ContentType.IsValid: true } info
