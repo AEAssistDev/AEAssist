@@ -295,6 +295,8 @@ public sealed class TacticalInputSlot
             var item = basis;
             item = (item ^ hz.Id) * prime;
             item = (item ^ (((ulong)hz.Kind) | ((ulong)hz.Certainty << 8) | ((ulong)hz.KnockbackMode << 16))) * prime;
+            if (hz.BlinkBarrier.IsDefined)
+                item = (item ^ (NowSec >= hz.BlinkBarrier.StartSec && NowSec < hz.BlinkBarrier.EndSec ? 1UL : 0UL)) * prime;
             var suppressMovingAllyJitter = hz.OwnerEntityId != 0UL
                 && hz.Kind is HazardKind.Circle or HazardKind.Capsule
                 && (hz.SuppressSpatialPreemptionJitter

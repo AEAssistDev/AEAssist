@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Mechanics;
 using Xunit;
 
@@ -53,35 +54,52 @@ public sealed class VanguardProtectorRegressionTests
         var from = new Vector2(x, z);
         var to = new Vector2(targetX, targetZ);
         module.DispatchMapEffect(new MapEffectEvent { Index = 13, State = state, ObservedAtSec = 41.9f });
-        RenderFences(module, sink, from, 45.5f);
+        RenderAt(module, sink, from, 45.5f);
         Assert.NotEmpty(sink.Hazards.ToArray());
         Assert.All(sink.HazardMeta.ToArray(), meta => Assert.Equal(37158u, meta.ActionId));
+        Assert.Empty(sink.FutureHazards.ToArray());
         Assert.All(sink.Hazards.ToArray(), h => Assert.True(h.SignedDistance(to) > 0.25f));
-        Assert.False(CanBlink(sink, from, to, 45.5f));
+        AssertBlink(sink, from, to, 45.5f, allowed: false);
     }
 
     [Fact]
-    public void FenceAllowsSameSideAndRecomputesAfterMovementOrRemoval()
+    public void FenceOnlyBlocksCrossingFromOneSecondBeforeActivationUntilRemoval()
     {
         using var loaded = LoadProtector(out var module);
         var sink = new EncounterMechanicSink();
         var from = new Vector2(-9f, -105f);
         var to = new Vector2(-4.709f, -107.863f);
-        module.DispatchMapEffect(new MapEffectEvent { Index = 13, State = 0x01000080u, ObservedAtSec = 41.9f });
-        RenderFences(module, sink, from, 44.5f);
-        Assert.False(CanBlink(sink, from, to, 44.5f));
-        Assert.True(CanBlink(sink, from, new Vector2(-8f, -102f), 44.5f));
-
-        var around = new Vector2(-4f, -111f);
-        RenderFences(module, sink, around, 47f);
-        Assert.True(CanBlink(sink, around, to, 47f));
-        module.DispatchMapEffect(new MapEffectEvent { Index = 13, State = 0x02000004u, ObservedAtSec = 67f });
-        RenderFences(module, sink, from, 67.1f);
+        module.DispatchMapEffect(new MapEffectEvent { Index = 13, State = 0x01000080u, ObservedAtSec = 41f });
+        RenderAt(module, sink, from, 42.8f);
+        Assert.NotEmpty(sink.Hazards.ToArray());
         Assert.Empty(sink.FutureHazards.ToArray());
-        Assert.True(CanBlink(sink, from, to, 67.1f));
+        AssertBlink(sink, from, to, 42.8f, allowed: true);
+        // 同一预警快照：穿越途中进入保护窗、或通电后才执行的延迟返场，都应被拒绝。
+        AssertBlink(sink, from, to, 42.91f, allowed: true);
+        AssertBlink(sink, from, to, 42.93f, allowed: false);
+        AssertBlink(sink, from, to, 42.99f, allowed: false);
+        AssertBlink(sink, from, to, 44.98f, allowed: false);
+
+        RenderAt(module, sink, from, 43f);
+        Assert.Empty(sink.FutureHazards.ToArray());
+        AssertBlink(sink, from, to, 43f, allowed: false);
+        AssertBlink(sink, from, new Vector2(-8f, -102f), 43f, allowed: true);
+
+        // 同一帧从不同起点到同一落点，只有穿网的路线被拦截。
+        var around = new Vector2(-4f, -111f);
+        RenderAt(module, sink, around, 47f);
+        Assert.Empty(sink.FutureHazards.ToArray());
+        AssertBlink(sink, from, to, 47f, allowed: false);
+        AssertBlink(sink, around, to, 47f, allowed: true);
+
+        module.DispatchMapEffect(new MapEffectEvent { Index = 13, State = 0x02000004u, ObservedAtSec = 67f });
+        RenderAt(module, sink, from, 67.1f);
+        Assert.Empty(sink.Hazards.ToArray());
+        Assert.Empty(sink.FutureHazards.ToArray());
+        AssertBlink(sink, from, to, 67.1f, allowed: true);
     }
 
-    private static void RenderFences(EncounterModule module, EncounterMechanicSink sink, Vector2 from, float now)
+    private static void RenderAt(EncounterModule module, EncounterMechanicSink sink, Vector2 from, float now)
     {
         var world = new EncounterWorldView
         {
@@ -93,14 +111,20 @@ public sealed class VanguardProtectorRegressionTests
         module.Emit(in world, sink);
     }
 
-    private static bool CanBlink(EncounterMechanicSink sink, Vector2 from, Vector2 to, float now)
+    private static void AssertBlink(EncounterMechanicSink sink, Vector2 from, Vector2 to, float now, bool allowed)
     {
+        var coop = new MechanicsCoopSettings();
         var domain = new WalkableDomain(ArenaBounds.CreateRect(new Vector2(0f, -100f), 12f, 20f, 0f));
         var future = new HazardPrimitive[SolverWorkspace.MaxFutureHazards];
         var count = TacticalPlannerRuntime.CollectFutureHazards(sink.FutureHazards, sink.Hazards, now, future);
-        return MobilityFsmSystem.IsMobilityExecutionSafeNow(
-            domain, default, sink.Hazards, future.AsSpan(0, count), from, to,
-            isBlink: true, isAnchorReturn: false, isSurvivalMandatory: true, nowSec: now, safetyMargin: 0.25f);
+        var upcoming = future.AsSpan(0, count);
+        Assert.Equal(allowed, MobilityFsmSystem.IsMobilityExecutionSafeNow(
+            domain, default, sink.Hazards, upcoming, from, to,
+            isBlink: true, isAnchorReturn: false, isSurvivalMandatory: true, nowSec: now,
+            safetyMargin: coop.SafetyMarginYalms, snapshotCushionSec: coop.SnapshotCushionSec));
+        Assert.Equal(allowed, WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            domain, sink.Hazards, upcoming, from, to, now, now + 1.5f,
+            margin: coop.SafetyMarginYalms, snapshotCushionSec: coop.SnapshotCushionSec, isBlink: true));
     }
 
     [Fact]
@@ -118,19 +142,85 @@ public sealed class VanguardProtectorRegressionTests
         };
         module.DispatchCastStarted(new EncounterActor { EntityId = 11 }, cast, cast.StartSec);
         module.DispatchCastStarted(new EncounterActor { EntityId = 12 }, cast with { RotationRad = -MathF.PI }, cast.StartSec);
-        RenderFences(module, sink, from, 45.531f);
-        Assert.False(CanBlink(sink, from, to, 45.531f));
-        Assert.True(CanBlink(sink, from, new Vector2(-8f, -102f), 45.531f));
-        var hazards = sink.Hazards.ToArray().Concat(sink.FutureHazards.ToArray()).ToArray();
+        RenderAt(module, sink, from, 45.531f);
+        AssertBlink(sink, from, to, 45.531f, allowed: false);
+        AssertBlink(sink, from, new Vector2(-8f, -102f), 45.531f, allowed: true);
+        var hazards = sink.Hazards.ToArray();
         Assert.Equal(hazards.Length, hazards.Select(h => h.Id).Distinct().Count());
-        var cones = sink.Hazards.ToArray().Where(h => h.Kind == HazardKind.Cone).GroupBy(h => h.EndSec);
-        Assert.NotEmpty(cones);
-        Assert.All(cones, pair =>
+        // 雷达和原地安全检查需要完整扫掠区。电网已生效，宿主还会把首拍提取到前瞻。
+        var cones = hazards.Where(h => h.Kind == HazardKind.Cone).ToArray();
+        AssertOppositeWaves(cones, 5, cast.EndSec);
+        var forecasts = sink.FutureHazards.ToArray();
+        AssertOppositeWaves(forecasts, 4, cast.EndSec + 0.5f);
+        Assert.All(forecasts, forecast => Assert.Contains(forecast.Id, cones.Select(h => h.Id)));
+        var merged = new HazardPrimitive[SolverWorkspace.MaxFutureHazards];
+        var count = TacticalPlannerRuntime.CollectFutureHazards(sink.FutureHazards, sink.Hazards, 45.531f, merged);
+        AssertOppositeWaves(merged.AsSpan(0, count).ToArray(), 5, cast.EndSec);
+    }
+
+    private static void AssertOppositeWaves(HazardPrimitive[] cones, int waves, float firstEnd)
+    {
+        Assert.Equal(waves * 2, cones.Length);
+        Assert.All(cones, h => Assert.Equal(HazardKind.Cone, h.Kind));
+        for (var i = 0; i < waves; i++)
         {
-            var shots = pair.ToArray();
-            Assert.Equal(2, shots.Length);
-            Assert.True(MathF.Cos(shots[0].FacingRadians - shots[1].FacingRadians) < -0.999f);
-        });
+            var end = firstEnd + 0.5f * i;
+            var pair = cones.Where(h => MathF.Abs(h.EndSec - end) < 0.001f).ToArray();
+            Assert.Equal(2, pair.Length);
+            Assert.True(MathF.Cos(pair[0].FacingRadians - pair[1].FacingRadians) < -0.999f);
+        }
+    }
+
+    [Fact]
+    public void BatteryCircuitPlansAnEscapeBeforeTheThirdConeReachesThePlayer()
+    {
+        // 52.015s 前两拍安全，第三拍会扫到原位。应能在仍有走位时间时规划有效的躲避。
+        var result = SolveBatteryAt(52.015f, new Vector2(-7.993f, -99.734f));
+        Assert.True(result.PlanNeedsMove);
+        Assert.NotEqual(SolveTier.Unavoidable, result.Tier);
+        Assert.InRange(result.EarliestThreatSec, 52.98f, 53.01f);
+    }
+
+    [Fact]
+    public void BatteryCircuitDoesNotWaitInTheSecondConeOrMoveOutsideTheSweep()
+    {
+        // 53.084s 下一发尚有约 0.25 码余量，第二发已进入快照保护窗，不能继续原地等待。
+        var late = SolveBatteryAt(53.084f, new Vector2(-7.446f, -100.534f));
+        Assert.True(late.PlanNeedsMove);
+        Assert.NotEqual(SolveTier.L0Stay, late.Tier);
+        var safe = SolveBatteryAt(53.084f, new Vector2(0f, -90f));
+        Assert.False(safe.PlanNeedsMove);
+    }
+
+    private static SolverResult SolveBatteryAt(float now, Vector2 point)
+    {
+        using var loaded = LoadProtector(out var module);
+        var sink = new EncounterMechanicSink();
+        var south = new EncounterActor { EntityId = 11 };
+        var north = new EncounterActor { EntityId = 12 };
+        var cast = new ActorCastInfo
+        {
+            ActionId = 37351, HasLocation = true, LocationXZ = new Vector2(-0.015f, -100.023f),
+            StartSec = 44.869f, EndSec = 49.853f
+        };
+        module.DispatchCastStarted(south, cast, cast.StartSec);
+        module.DispatchCastStarted(north, cast with { RotationRad = -MathF.PI }, cast.StartSec);
+
+        ReadOnlySpan<float> hitTimes = [49.868f, 50.368f, 50.856f, 51.356f, 51.841f, 52.328f, 52.827f];
+        for (var i = 0; i < hitTimes.Length && hitTimes[i] < now; i++)
+        {
+            var hit = new ActorCastInfo { ActionId = i == 0 ? 37351u : 37344u };
+            module.DispatchEventCast(south, hit, hitTimes[i]);
+            module.DispatchEventCast(north, hit, hitTimes[i]);
+        }
+
+        RenderAt(module, sink, point, now);
+        var domain = new WalkableDomain(ArenaBounds.CreateRect(new Vector2(0f, -100f), 12f, 20f, 0f));
+        var merged = new HazardPrimitive[SolverWorkspace.MaxFutureHazards];
+        var count = TacticalPlannerRuntime.CollectFutureHazards(sink.FutureHazards, sink.Hazards, now, merged);
+        return new HybridAvoidanceSolver().Solve(new SolverWorkspace(), domain, sink.Hazards,
+            HardConstraintBuffer.Empty, CombatValueField.None, SolverPlayerState.Standing(point, 6f),
+            now, SolverConfig.Default, merged.AsSpan(0, count));
     }
 
     [Fact]
@@ -154,7 +244,12 @@ public sealed class VanguardProtectorRegressionTests
             var t = 50.127f + shot * 0.5f;
             var hit = new ActorCastInfo { ActionId = shot == 0 ? 37351u : 37344u };
             Render(module, sink, t - 0.02f);
-            var current = sink.Hazards.ToArray().Where(h => h.EndSec < t + 0.1f).ToArray();
+            var visible = sink.Hazards.ToArray();
+            AssertOppositeWaves(visible, Math.Min(5, 34 - shot), visible.Min(h => h.EndSec));
+            var current = visible.Where(h => h.EndSec <= t + 0.1f).ToArray();
+            Assert.Equal(2, current.Length);
+            Assert.Equal(2 * Math.Min(4, 33 - shot), sink.FutureHazards.Length);
+            Assert.All(current, h => Assert.InRange(h.EndSec, t - 0.02f, t + 0.1f));
             var angle = -shot * 11f * MathF.PI / 180f;
             var offset = new Vector2(MathF.Sin(angle), MathF.Cos(angle)) * 10f;
             var front = Assert.Single(current, h => h.SignedDistance(initial.LocationXZ + offset) < 0f);

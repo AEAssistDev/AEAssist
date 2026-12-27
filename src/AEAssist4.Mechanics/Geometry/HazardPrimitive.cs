@@ -145,6 +145,38 @@ public readonly struct HazardPrimitive
     /// <summary>是否反转安全区语义（true = 形状内部安全，形状外部危险）。</summary>
     public bool IsInvertedSafeZone { get; init; }
 
+    /// <summary>禁止瞬移穿越此几何的时间窗。普通地面危险保持默认空窗。</summary>
+    public BlinkBarrier BlinkBarrier { get; init; }
+
+    /// <summary>宿主与多波求解共用的朝向判定。即使 ID 相同，也不能合并指向不同区域的预告。</summary>
+    public bool HasSameForecastOrientation(in HazardPrimitive other)
+    {
+        if (Kind != other.Kind)
+            return false;
+        if (Kind == HazardKind.Capsule)
+            return Vector2.DistanceSquared(SecondaryPoint, other.SecondaryPoint) <= 0.15f * 0.15f;
+        if (Kind == HazardKind.LineOfSight && LoSMode != other.LoSMode)
+            return false;
+        if (Kind is not (HazardKind.Cone or HazardKind.DonutSector or HazardKind.Rect or HazardKind.Cross or HazardKind.ArcCapsule)
+            && !(Kind == HazardKind.LineOfSight && LoSMode == LineOfSightMode.Rect))
+            return true;
+
+        // 旋转原语在同一参考时刻比较，避免同向反转的两束射线在交汇时被合并。
+        if (AngularVelocityRadPerSec != other.AngularVelocityRadPerSec)
+            return false;
+        var otherFacing = other.FacingRadians + AngularVelocityRadPerSec * (MotionRefSec - other.MotionRefSec);
+        const float tolerance = 0.001f;
+        var delta = MathF.Abs(MechanicsMath.AngleDelta(FacingRadians, otherFacing));
+        if (delta <= tolerance)
+            return true;
+
+        // 十字形每 90 度重合，前后等长的矩形每 180 度重合。
+        if (Kind == HazardKind.Cross)
+            return MathF.Abs(delta - MathF.PI * 0.5f) <= tolerance || MathF.Abs(delta - MathF.PI) <= tolerance;
+        return Kind == HazardKind.Rect && Param1 == Param3 && other.Param1 == other.Param3
+            && MathF.Abs(delta - MathF.PI) <= tolerance;
+    }
+
     /// <summary>创建圆形危险原语。</summary>
     public static HazardPrimitive CreateCircle(
         Vector2 origin, float radiusYalms, float startSec, float endSec,

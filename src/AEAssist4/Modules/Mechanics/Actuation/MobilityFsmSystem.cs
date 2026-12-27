@@ -459,19 +459,20 @@ internal static class MobilityFsmSystem
             return false;
         }
 
-        // 门 5：非 Blink 滑步位移全程校线段（透传真实 snapshotCushionSec，修复硬编码 0.10f 缺陷）。
-        if (!isBlink)
+        // 门 5：以实际起点复核瞬移屏障，普通滑步仍需完整校验路径。
+        if (isBlink)
+            return BlinkBarrier.IsPathClear(activeHazards, futureHazards, playerXZ, landingXZ, nowSec,
+                nowSec + BlinkBarrier.TransitDurationSec, safetyMargin);
+
+        var dist = Vector2.Distance(playerXZ, landingXZ);
+        var dashDurationSec = Math.Clamp(dist / 30.0f, 0.12f, MobilitySlideSegmentSafetyHorizonSec);
+        var endSec = nowSec + dashDurationSec;
+        if (!IsSlideDashSegmentSafe(in domain, activeHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: true))
+            return false;
+        if (!futureHazards.IsEmpty
+            && !IsSlideDashSegmentSafe(in domain, futureHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: false))
         {
-            var dist = Vector2.Distance(playerXZ, landingXZ);
-            var dashDurationSec = Math.Clamp(dist / 30.0f, 0.12f, MobilitySlideSegmentSafetyHorizonSec);
-            var endSec = nowSec + dashDurationSec;
-            if (!IsSlideDashSegmentSafe(in domain, activeHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: true))
-                return false;
-            if (!futureHazards.IsEmpty
-                && !IsSlideDashSegmentSafe(in domain, futureHazards, playerXZ, landingXZ, nowSec, endSec, safetyMargin, snapshotCushionSec, checkWalkable: false))
-            {
-                return false;
-            }
+            return false;
         }
 
         return true;

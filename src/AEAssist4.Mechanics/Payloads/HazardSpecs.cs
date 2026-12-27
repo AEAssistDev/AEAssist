@@ -58,6 +58,9 @@ public readonly struct HazardSpec
     /// <summary>几何形状类别。</summary>
     public HazardShape Shape { get; init; }
 
+    /// <summary>禁止瞬移穿越此几何的时间窗，默认不限制。与危险使用相同的时钟。</summary>
+    public BlinkBarrier BlinkBarrier { get; init; }
+
     /// <summary>归属确定性层级。</summary>
     public HazardCertainty Certainty { get; init; }
 
@@ -376,6 +379,8 @@ public readonly struct HazardSpec
             prim = prim with { SuppressSpatialPreemptionJitter = true };
         if (IsInvertedSafeZone)
             prim = prim with { IsInvertedSafeZone = true };
+        if (BlinkBarrier.IsDefined)
+            prim = prim with { BlinkBarrier = BlinkBarrier };
         return prim;
     }
 

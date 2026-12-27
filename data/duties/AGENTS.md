@@ -23,6 +23,7 @@
 
 - **三桶归属与诊断 ID**：组件在 `RegisterOwnedIds` 中完整注册关联 `ActionId`（含预告/视觉读条 ID）、`HeadmarkerId` 与 `TetherId`，防止 `AutoHazardSensor` 漏出重复泛化原语；全部 `HazardSpec` 显式传入 `actionId:` 以保留复盘归因。
 - **延迟快照与读条重同步**：瞬时判定 AoE 统一 `StartSec = Max(nowSec, endSec - 0.35f)`（仅持续地面/不可穿行区用 `nowSec`）；预测型定时波次须在真实 `OnCastStarted` 重同步 `EndSec` 并在等待 `OnCastFinished` 期间下限保活（配合超时清理），多波序列用 `IMechanicSink.SubmitFutureHazard` 发射第 `+1/+2` 波前瞻供读条时长约束。
+- 在真实危险区设置 `HazardSpec.BlinkBarrier`，时间窗含提前保护量，默认空窗。连续扫掠的短期定时危险通过 `SubmitHazard` 参与雷达显示和原地安全判定。后续波次以相同 ID 和时间窗提交到 `SubmitFutureHazard`，供宿主合并前瞻。同心反向扇形各用独立 ID。
 - **坦克定向死刑与多目标提交**：Boss 发射的定向坦克扇形/直线死刑（`Cone`/`Rect`）须以 `HazardCertainty.AllyOwnedDynamic` + `ownerEntityId` 提交交由 SRD 处理（避免坦克拉向期间提前抢跑再折返）；多塔/多分摊统一调用零分配 `IMechanicSink.SubmitSlotAssignment`，禁止在循环内多次调用覆盖式 `SubmitGoal`。
 - **场地边界与连线不变量**：`BmrEcsScriptEmitter` 对未解析场地统一回退为 `ArenaBoundsSpec.Unbounded()`（禁止占位 `Circle(0,0,20f)`）；多孤岛/多隔间阶段（如监狱）按玩家所在房间提交精确边界并附 `PlatformIslandSpec` / `AffordanceSpec`，禁止用跨虚空单一外接矩形触发 `trust.arena_mismatch`。`Chains` / `TetherComponent` 默认 `relativeBreakDeltaYalms = 0f`（按需开启），自定义 `OnUntethered` 回调按需兼容 `tether.TetherId == 0u` 并避免误清仍活跃追踪状态。
 - **跨本泛化**：共性机制修复后须全仓检索 `data/duties/scripts/` 统一泛化。

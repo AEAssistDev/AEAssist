@@ -60,7 +60,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
             // BMR CalculateModuleAIHints sets all trash target priorities to 0 (default normal targeting).
             ActivatePersistentComponent(new SimpleAoeComponent(this, 39018u, HazardShape.Circle, 6f, 0f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
             ActivatePersistentComponent(new SimpleAoeComponent(this, 38451u, HazardShape.Donut, 10f, 4f, 0f, AoeOriginSource.CastLocation, isChargeRect: false));
-            ActivatePersistentComponent(new SimpleAoeComponent(this, 38051u, HazardShape.Rect, 20f, 2.5f, 0f, AoeOriginSource.CastLocation, isChargeRect: true));
+            ActivatePersistentComponent(new SimpleAoeComponent(this, 38051u, HazardShape.Rect, 20f, 2.5f, 0f, AoeOriginSource.SourceActor, isChargeRect: true));
         }
     }
 
@@ -525,7 +525,7 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
             private const uint AidElectrowave = 37161u;
             private const uint AidElectroshock = 37158u;
             private const float FenceRadius = 0.51f;
-            private const float LandingWindowSec = 1f;
+            private const float BlinkGuardLeadSec = 1f;
 
             private static readonly Vector2[] CirclePositions =
             [
@@ -677,8 +677,8 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                 var startSec = world.NowSec;
                 var endSec = _fencesPending ? _fencesActivationSec : world.NowSec + 10f;
                 var weight = _fencesSolid ? 5f : 2.5f;
-                var player = world.Player.PosXZ;
-                var checkLanding = _fencesSolid || startSec + LandingWindowSec >= _fencesActivationSec;
+                // A delayed return planned during the warning may cross after activation.
+                var barrier = new BlinkBarrier(_fencesActivationSec - BlinkGuardLeadSec, world.NowSec + 10f);
 
                 for (var i = 0; i < rects.Length; i++)
                 {
@@ -691,9 +691,8 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                     var facing = MechanicsMath.FacingFromDirection(delta);
                     sink.SubmitHazard(HazardSpec.Rect(
                         mid, facing, halfLen, FenceRadius, startSec, endSec, backLengthYalms: halfLen,
-                        id: 0xD0420200u + (uint)i, dangerWeight: weight, actionId: AidElectroshock));
-                    if (checkLanding)
-                        ExcludeCrossingLandings(sink, player, a, b, startSec, 0xD0420400u + (uint)i);
+                        id: 0xD0420200u + (uint)i, dangerWeight: weight, actionId: AidElectroshock)
+                        with { BlinkBarrier = barrier });
                 }
 
                 for (var i = 0; i < circles.Length; i++)
@@ -701,48 +700,9 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
                     var pos = CirclePositions[circles[i]];
                     sink.SubmitHazard(HazardSpec.Circle(
                         pos, FenceRadius, startSec, endSec,
-                        id: 0xD0420300u + (uint)i, dangerWeight: weight, actionId: AidElectroshock));
-                    if (!checkLanding)
-                        continue;
-
-                    // The chord between the two tangents covers paths clipping a round post
-                    // without crossing the centre line. Allow escape if already inside it.
-                    var delta = pos - player;
-                    var distSq = delta.LengthSquared();
-                    if (distSq <= FenceRadius * FenceRadius)
-                        continue;
-                    var k = FenceRadius * FenceRadius / distSq;
-                    var chord = pos - delta * k;
-                    var offset = new Vector2(-delta.Y, delta.X) * MathF.Sqrt(k * (1f - k));
-                    ExcludeCrossingLandings(sink, player, chord - offset, chord + offset, startSec, 0xD0420500u + (uint)i);
+                        id: 0xD0420300u + (uint)i, dangerWeight: weight, actionId: AidElectroshock)
+                        with { BlinkBarrier = barrier });
                 }
-            }
-
-            // Blink checks future landing hazards but skips ground hazards along its path.
-            // Project the fence from the current player onto the landing plane for this
-            // short window. Recompute every frame so walking around an end opens it up.
-            private static void ExcludeCrossingLandings(
-                IMechanicSink sink, Vector2 player, Vector2 a, Vector2 b, float nowSec, uint id)
-            {
-                var da = a - player;
-                var db = b - player;
-                if (MathF.Abs(da.X * db.Y - da.Y * db.X) < 0.0001f)
-                    return;
-                da = Vector2.Normalize(da);
-                db = Vector2.Normalize(db);
-                var bisector = da + db;
-                if (bisector.LengthSquared() < 1e-10f)
-                    return;
-
-                // Each far chord spans at most 90 degrees, so even its midpoint
-                // lies beyond the arena's 47y diagonal (80 / sqrt(2) > 47).
-                const float far = 80f;
-                Span<Vector2> polygon = stackalloc Vector2[5]
-                {
-                    a, b, player + far * db, player + far * Vector2.Normalize(bisector), player + far * da
-                };
-                sink.SubmitFutureHazard(HazardSpec.Polygon(
-                    polygon, nowSec, nowSec + LandingWindowSec, id: id, actionId: AidElectroshock));
             }
 
             private void PreparePattern(byte pattern, float nowSec)
@@ -852,23 +812,29 @@ public sealed class D04vanguardEncounterScript : MultiBossEncounterScript
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                for (var i = 0; i < _cannons.Length; i++)
+                // Keep the two-second lookahead in wave order so both cannons get equal priority.
+                for (var step = 0; step < 5; step++)
                 {
-                    ref readonly var cannon = ref _cannons[i];
-                    // Hold the first cone through cast completion and resync on each hit.
-                    for (var step = 0; step < Math.Min(cannon.Remaining, 5); step++)
+                    for (var i = 0; i < _cannons.Length; i++)
                     {
+                        ref readonly var cannon = ref _cannons[i];
+                        if (step >= cannon.Remaining)
+                            continue;
+
                         var shot = TotalHits - cannon.Remaining + step;
                         var facing = MechanicsMath.NormalizeSignedAngle(cannon.FacingRad + step * StepRad);
                         var endSec = MathF.Max(world.NowSec + 0.05f, cannon.NextHitSec) + step * StepIntervalSec;
-                        // Keep opposite cones in the timed hazard set. The host's future-only
-                        // list can merge co-located cones with matching radii and deadlines.
-                        sink.SubmitHazard(HazardSpec.Cone(
+                        var cone = HazardSpec.Cone(
                             cannon.Origin, facing, ConeRange, ConeHalfAngle,
                             MathF.Max(world.NowSec, endSec - 0.35f), endSec,
                             id: 0xD0420600u + (uint)(i * TotalHits + shot),
                             dangerWeight: step < 2 ? 2.5f : 1f,
-                            actionId: shot == 0 ? AidFirst : AidRest));
+                            actionId: shot == 0 ? AidFirst : AidRest);
+                        // The radar and stay check need the entire timed sweep. Reuse each
+                        // later shot's ID so the host merges its explicit and derived forecasts.
+                        sink.SubmitHazard(in cone);
+                        if (step > 0)
+                            sink.SubmitFutureHazard(in cone);
                     }
                 }
             }
