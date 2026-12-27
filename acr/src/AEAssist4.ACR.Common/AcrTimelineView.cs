@@ -470,12 +470,23 @@ public sealed class AcrTimelineView
         long timelineNowMs,
         TimelineEventKindMask kinds,
         out TimelineEncounterEvent? nextEvent,
-        TimelineEventSeverity minSeverity = TimelineEventSeverity.Low)
+        TimelineEventSeverity minSeverity = TimelineEventSeverity.Low) =>
+        NextEncounterEventInMs(timelineNowMs, kinds, out nextEvent, minSeverity, default, 0);
+
+    internal long NextEncounterEventInMs(
+        long timelineNowMs,
+        TimelineEventKindMask kinds,
+        out TimelineEncounterEvent? nextEvent,
+        TimelineEventSeverity minSeverity,
+        ReadOnlySpan<EntitySnapshot> liveCasts,
+        long earliestImpactInMs)
     {
         nextEvent = null;
+        earliestImpactInMs = Math.Max(0L, earliestImpactInMs);
         var bestRemaining = long.MaxValue;
 
-        ScanEvents(_timeline.Events, timelineNowMs, kinds, minSeverity, ref bestRemaining, ref nextEvent);
+        ScanEvents(_timeline.Events, timelineNowMs, kinds, minSeverity, liveCasts, earliestImpactInMs,
+            ref bestRemaining, ref nextEvent);
 
         if (_timeline.PhaseGraph is { } graph && _phaseState.PhaseId is { } phaseId)
         {
@@ -485,7 +496,8 @@ public sealed class AcrTimelineView
                 var phase = phases[i];
                 if (string.Equals(phase.Id, phaseId, StringComparison.Ordinal))
                 {
-                    ScanEvents(phase.Events, _phaseState.PhaseElapsedMs, kinds, minSeverity, ref bestRemaining, ref nextEvent);
+                    ScanEvents(phase.Events, _phaseState.PhaseElapsedMs, kinds, minSeverity, liveCasts, earliestImpactInMs,
+                        ref bestRemaining, ref nextEvent);
                     break;
                 }
             }
@@ -571,6 +583,8 @@ public sealed class AcrTimelineView
         long elapsedMs,
         TimelineEventKindMask kinds,
         TimelineEventSeverity minSeverity,
+        ReadOnlySpan<EntitySnapshot> liveCasts,
+        long earliestImpactInMs,
         ref long bestRemaining,
         ref TimelineEncounterEvent? bestEvent)
     {
@@ -581,12 +595,36 @@ public sealed class AcrTimelineView
                 continue;
 
             var remaining = ev.ImpactAtMs - elapsedMs;
-            if (remaining < 0 || remaining >= bestRemaining)
+            if (remaining < earliestImpactInMs || remaining >= bestRemaining
+                || (!liveCasts.IsEmpty && HasLiveCast(liveCasts, ev, elapsedMs)))
                 continue;
 
             bestRemaining = remaining;
             bestEvent = ev;
         }
+    }
+
+    internal static bool TryReadHostileCast(in EntitySnapshot enemy, out uint actionId, out long remainingMs)
+    {
+        actionId = enemy.CastActionId.GetValueOrDefault();
+        remainingMs = enemy.CastRemainingMs.GetValueOrDefault();
+        return actionId > 0 && remainingMs > 0
+            && enemy is { ObjectId: > 0, Category: CombatEntityCategory.Hostile, IsHostile: true,
+                IsDead: false, IsDummy: not true, IsCasting: true };
+    }
+
+    private static bool HasLiveCast(ReadOnlySpan<EntitySnapshot> entities, TimelineEncounterEvent ev, long elapsedMs)
+    {
+        // 读条时长缺失时仍按后续事件记录的开始时间判断。
+        var startInMs = ev.OffsetMs - elapsedMs;
+        foreach (ref readonly var enemy in entities)
+        {
+            if (TryReadHostileCast(in enemy, out var actionId, out var remaining)
+                && remaining > startInMs && ev.MatchesActionId(actionId))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool MatchesKind(TimelineEncounterEventKind kind, TimelineEventKindMask mask) =>
