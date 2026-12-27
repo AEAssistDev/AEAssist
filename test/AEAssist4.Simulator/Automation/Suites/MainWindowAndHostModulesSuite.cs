@@ -28,6 +28,49 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
     public string Key => "host";
     public string Title => "MainWindow & Host Modules + ConfigWindow";
 
+    private static void CheckLanguageCombo(UiTestSession session)
+    {
+        var io = ImGui.GetIO();
+        var scale = io.FontGlobalScale;
+        var window = session.RequireWindow(MainWin);
+        var combo = session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##sr-cb-iface-language");
+        try
+        {
+            io.FontGlobalScale = 1.5f;
+            session.ArrangeWindow(MainWin, window.Pos.X, window.Pos.Y, window.Size.X * 1.5f, window.Size.Y);
+            session.StepFrame(20);
+            var wide = combo.ExpectVisible();
+            combo.Click();
+            var popup = session.CurrentWindows.Single(w => w.Visible && w.IsPopup);
+            var options = session.Locate(popup.Name, UiWidgetRole.Selectable).InPopup();
+            options.ExpectCount(3);
+            options.At(2).Hover();
+            session.StepFrame(12);
+            session.CaptureWindow(popup.Name, "06a_interface_language_options.png");
+            options.At(0).ExpectChecked(true);
+            options.At(2).ExpectChecked(false);
+            for (var i = 0; i < 3; i++)
+                ExpectFullyVisible(options.At(i));
+            options.At(2).Click();
+            options.ExpectCount(0);
+            Require(SavedConfiguration().UiLanguage == "en", "Language selection did not persist");
+            combo.SelectCombo(App.Loc("config.language_follow_system"));
+            options.ExpectCount(0);
+            Require(SavedConfiguration().UiLanguage == string.Empty, "Follow system did not persist");
+
+            session.ArrangeWindow(MainWin, window.Pos.X, window.Pos.Y, 680f, window.Size.Y);
+            session.StepFrame(20);
+            ExpectFullyVisible(combo);
+            Require(combo.ExpectVisible().Width < wide.Width, "Language combo did not shrink with its settings row");
+        }
+        finally
+        {
+            io.FontGlobalScale = scale;
+            session.ArrangeWindow(MainWin, window.Pos.X, window.Pos.Y, window.Size.X, window.Size.Y);
+            session.StepFrame(20);
+        }
+    }
+
     public void Run(UiTestSession session)
     {
         session.ArrangeWindow(MainWin, 40f, 40f, 920f, 760f);
@@ -616,6 +659,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##interface-tabs-0").Click();
             session.StepFrame(16);
             session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##sr-cb-iface-language").ExpectVisible();
+            CheckLanguageCombo(session);
 
             CheckDrag(UiWidgetRole.SliderInt, "##sr-si-iface-dock-size", c => c.DockIconSize);
             CheckDrag(UiWidgetRole.SliderFloat, "##sr-sf-iface-glass-win", c => c.GlassOpacity);
