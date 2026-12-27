@@ -99,7 +99,8 @@ internal static partial class WorldHintsAndEdgeLogSystem
         float margin,
         float snapshotCushionSec = 0f,
         bool isBlink = false,
-        bool allowStrictSurvivalProgress = false)
+        bool allowStrictSurvivalProgress = false,
+        bool allowOccupiedCircleExit = false)
     {
         if (!IsLandingWalkable(in domain, endXZ, fromSec, isBlink) || !IsLandingWalkable(in domain, endXZ, landingToSec, isBlink))
             return false;
@@ -157,7 +158,8 @@ internal static partial class WorldHintsAndEdgeLogSystem
 
             if (landingHazardsSafe)
             {
-                if (EvaluateMinHazardSdfOverWindow(hazards, p, fromSec, transitEndSec, margin, snapshotCushionSec) < 0f)
+                if (EvaluateMinHazardSdfOverWindow(hazards, p, fromSec, transitEndSec, margin, snapshotCushionSec,
+                        allowOccupiedCircleExit, startXZ, endXZ) < 0f)
                     return false;
                 if (!futureHazards.IsEmpty
                     && EvaluateMinHazardSdfOverWindow(futureHazards, p, fromSec, transitEndSec, margin, snapshotCushionSec) < 0f)
@@ -300,6 +302,18 @@ internal static partial class WorldHintsAndEdgeLogSystem
         float toSec,
         float margin,
         float snapshotCushionSec = 0f)
+        => EvaluateMinHazardSdfOverWindow(hazards, pointXZ, fromSec, toSec, margin, snapshotCushionSec, false, default, default);
+
+    private static float EvaluateMinHazardSdfOverWindow(
+        ReadOnlySpan<HazardPrimitive> hazards,
+        Vector2 pointXZ,
+        float fromSec,
+        float toSec,
+        float margin,
+        float snapshotCushionSec,
+        bool allowOccupiedCircleExit,
+        Vector2 startXZ,
+        Vector2 endXZ)
     {
         var minSdf = float.PositiveInfinity;
         var cushion = MathF.Max(0f, snapshotCushionSec);
@@ -311,11 +325,13 @@ internal static partial class WorldHintsAndEdgeLogSystem
             if (h.EndSec <= fromSec || (h.StartSec - cushion) > toSec)
                 continue;
 
-            var tStart = MathF.Max(fromSec, h.StartSec);
-            var tEnd = MathF.Min(toSec, h.EndSec);
-            var sdf = h.IsMovingOrRotating && tEnd > tStart + 1e-4f
-                ? EvaluateDynamicHazardMinSdf(in h, pointXZ, tStart, tEnd, margin, out _)
-                : h.SignedDistanceAt(pointXZ, tStart) - margin;
+            // A nonnegative initial radial velocity keeps the entire segment moving outward.
+            if (allowOccupiedCircleExit && h.Kind == HazardKind.Circle && !h.IsInvertedSafeZone
+                && !h.IsMovingOrRotating && h.StartSec <= fromSec && h.SignedDistance(startXZ) < 0f
+                && Vector2.Dot(startXZ - h.Origin, endXZ - startXZ) >= 0f)
+                continue;
+
+            var sdf = EvaluateSingleHazardMinSdf(in h, pointXZ, fromSec, toSec, margin);
             if (float.IsNaN(sdf))
                 return float.NegativeInfinity;
             if (sdf < minSdf)

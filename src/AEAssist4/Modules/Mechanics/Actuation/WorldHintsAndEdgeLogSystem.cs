@@ -180,17 +180,23 @@ internal static partial class WorldHintsAndEdgeLogSystem
         var teleportSafe = false;
         if (objective.IsTurretMode
             && !gate.MovementProhibited
+            && !gate.ManualOverrideActive
+            && !gate.SprintBlockedBySpecialMode
+            && !sink.SuppressActions
+            && !sink.ForbiddenDirectionsActive
+            && !objective.FacingPreLockActive
             && (activeHazards.Length > 0 || objective.GoalIsMandatory)
             && result.Regime is CasterMovementRegime.PlannedInstant or CasterMovementRegime.EmergencyBreak
             && (result.RequiredMoveDistanceYalms >= MinTeleportTriggerDistYalms || wouldMissSprintDeadline || isWalkUnavoidable))
         {
             var partyRoster = perception.PartyRoster;
-            var preferredAmHint = objective.PreferredAmHint;
             teleportSafe = TrySelectRecommendedTeleportAlly(
                 in frame,
                 in partyRoster,
                 perceptionPipeline.AllyKinematics,
                 in domain,
+                in objective,
+                sink,
                 playerXZ,
                 result.TargetPoint,
                 activeHazards,
@@ -200,11 +206,8 @@ internal static partial class WorldHintsAndEdgeLogSystem
                 safetyMarginYalms,
                 cushionSec,
                 solverCfg.L0HorizonSafeSec,
-                objective.MoveSpeedYalmsPerSec,
                 wouldMissSprintDeadline,
                 float.IsFinite(remainingToThreatSec) ? remainingToThreatSec : result.TimeUntilMandatoryMoveSec,
-                objective.HasPreferredAm,
-                in preferredAmHint,
                 out recAllyId,
                 out teleportGain,
                 isWalkUnavoidable);
@@ -604,6 +607,8 @@ internal static partial class WorldHintsAndEdgeLogSystem
         in PartyRosterSnapshot partyRoster,
         AllyKinematicsTracker allyKinematics,
         in WalkableDomain domain,
+        in CombatObjectiveFrameOutput objective,
+        EncounterMechanicSink sink,
         Vector2 playerXZ,
         Vector2 targetXZ,
         ReadOnlySpan<HazardPrimitive> resolvedHazards,
@@ -613,11 +618,8 @@ internal static partial class WorldHintsAndEdgeLogSystem
         float safetyMargin,
         float snapshotCushionSec,
         float solverHorizonSec,
-        float moveSpeed,
         bool wouldMissSprintDeadline,
         float timeUntilMandatoryMoveSec,
-        bool hasPreferredMask,
-        in PreferredAmAlliesHint preferredHint,
         out ulong bestAllyId,
         out float bestGainYalms,
         bool isWalkUnavoidable = false)
@@ -625,7 +627,10 @@ internal static partial class WorldHintsAndEdgeLogSystem
         bestAllyId = 0UL;
         bestGainYalms = 0f;
         var bestScore = float.NegativeInfinity;
-        var bestLandingXZ = Vector2.Zero;
+        var bestRemainingDist = 0f;
+        var bestLandingCost = float.PositiveInfinity;
+        var combatValue = objective.EffectiveCombatValue;
+        var moveSpeed = objective.MoveSpeedYalmsPerSec > 0.1f ? objective.MoveSpeedYalmsPerSec : NormalEscapeWalkSpeedYps;
         var walkDist = Vector2.Distance(playerXZ, targetXZ);
         var landingSec = nowSec + TeleportLandingLeadSec;
         // 落点安全视界必须覆盖完整活跃/临近威胁窗（至少 >= 4.0s 至 L0HorizonSafeSec），
@@ -639,6 +644,16 @@ internal static partial class WorldHintsAndEdgeLogSystem
             && EvaluateMinHazardSdfOverWindow(resolvedHazards, targetXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f;
         var playerId = frame.Player.ObjectId;
         var party = frame.Party.Span;
+        // A free escape ends at a safe ally. An assigned position still requires the remaining walk.
+        var freeEscape = !isWalkUnavoidable
+            && !objective.GoalIsMandatory && objective.HardConstraints.IsEmpty
+            && sink.ActiveBranchMask == 0 && objective.ChoreographyBranchMask == 0
+            && !objective.HasActiveUnexemptLocalKnockback
+            && EvaluateMinHazardSdfOverWindow(resolvedHazards, playerXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f;
+        if (freeEscape && (timeUntilMandatoryMoveSec < TeleportLandingLeadSec
+            || sink.NextPersonalDamageInSec.HasValue
+            || HasEscapeMarker(sink, rawHazards, playerId, playerXZ, nowSec, dwellEndSec, safetyMargin)))
+            return false;
 
         for (var i = 0; i < party.Length; i++)
         {
@@ -659,50 +674,84 @@ internal static partial class WorldHintsAndEdgeLogSystem
                 allyVel = kin.Velocity;
 
             var landingXZ = allyXZ + (allyVel * TeleportLandingLeadSec);
-            if (!domain.ContainsWalkable(landingXZ, landingSec)
-                || !domain.ContainsWalkable(landingXZ, dwellEndSec))
-                continue;
-            if (!IsKnockbackLaunchSafe(resolvedHazards, playerXZ, landingXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec: snapshotCushionSec)
-                || !IsKnockbackLaunchSafe(futureHazards, playerXZ, landingXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec: snapshotCushionSec))
-                continue;
-            if (EvaluateMinHazardSdfOverWindow(resolvedHazards, landingXZ, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f)
-                continue;
-            if (!futureHazards.IsEmpty
-                && EvaluateMinHazardSdfOverWindow(futureHazards, landingXZ, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f)
-                continue;
-            if (IsInsideOwnerSpreadHazard(rawHazards, m.ObjectId, landingXZ, landingSec, dwellEndSec, safetyMargin))
-                continue;
+            float gain;
+            float remDist;
+            var landingCost = 0f;
+            if (freeEscape)
+            {
+                if (HasEscapeMarker(sink, rawHazards, m.ObjectId, allyXZ, nowSec, dwellEndSec, safetyMargin))
+                    continue;
+                var hitbox = m.HitboxRadiusYalms ?? 0.5f;
+                // Both possible endpoints must be safe. Rank ties by the worse of the two.
+                var sampleCount = landingXZ == allyXZ ? 1 : 2;
+                var safe = true;
+                for (var sample = 0; sample < sampleCount; sample++)
+                {
+                    var center = sample == 0 ? allyXZ : landingXZ;
+                    if (!TryGetSafeEscapeLanding(in domain, resolvedHazards, rawHazards, futureHazards, playerXZ, center,
+                            hitbox, MaxAllyTeleportRangeYalms, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec, out var actual)
+                        || !combatValue.IsWithinAttackRange(actual) || combatValue.IsInsideDirectionalParry(actual))
+                    {
+                        safe = false;
+                        break;
+                    }
 
-            var toAllyFromTarget = landingXZ - targetXZ;
-            var remDist = toAllyFromTarget.Length();
-            var movingAwaySpeed = remDist > 1e-4f
-                ? Vector2.Dot(allyVel, toAllyFromTarget / remDist)
-                : 0f;
+                    var clearance = EvaluateMinHazardSdfOverWindow(resolvedHazards, actual, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec);
+                    if (!rawHazards.IsEmpty && rawHazards != resolvedHazards)
+                        clearance = MathF.Min(clearance, EvaluateMinHazardSdfOverWindow(rawHazards, actual, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec));
+                    if (!futureHazards.IsEmpty)
+                        clearance = MathF.Min(clearance, EvaluateMinHazardSdfOverWindow(futureHazards, actual, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec));
+                    landingCost = MathF.Max(landingCost, combatValue.EvaluateCost(actual, playerXZ, clearance,
+                        pathLengthOverrideYalms: 0f, nowSec: landingSec));
+                }
+                if (!safe)
+                    continue;
+                gain = walkDist - TeleportCastOverheadPenaltyYalms;
+                remDist = 0f;
+            }
+            else
+            {
+                if (!domain.ContainsWalkable(landingXZ, landingSec)
+                    || !domain.ContainsWalkable(landingXZ, dwellEndSec))
+                    continue;
+                if (!IsKnockbackLaunchSafe(resolvedHazards, playerXZ, landingXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec: snapshotCushionSec)
+                    || !IsKnockbackLaunchSafe(futureHazards, playerXZ, landingXZ, nowSec, dwellEndSec, safetyMargin, snapshotCushionSec: snapshotCushionSec))
+                    continue;
+                if (EvaluateMinHazardSdfOverWindow(resolvedHazards, landingXZ, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f)
+                    continue;
+                if (!futureHazards.IsEmpty
+                    && EvaluateMinHazardSdfOverWindow(futureHazards, landingXZ, landingSec, dwellEndSec, safetyMargin, snapshotCushionSec) < 0f)
+                    continue;
+                if (IsInsideOwnerSpreadHazard(rawHazards, m.ObjectId, landingXZ, landingSec, dwellEndSec, safetyMargin))
+                    continue;
 
-            var movingAwayPenalty = movingAwaySpeed > TeleportMovingAwaySpeedThresholdYps ? TeleportMovingAwayPenaltyYalms : 0f;
-            var gain = targetUnsafe
-                ? MathF.Max(MinTeleportGainYalms, Vector2.Distance(playerXZ, landingXZ))
-                    - TeleportCastOverheadPenaltyYalms
-                    - movingAwayPenalty
-                : walkDist
-                    - remDist
-                    - TeleportCastOverheadPenaltyYalms
-                    - movingAwayPenalty;
+                var toAllyFromTarget = landingXZ - targetXZ;
+                remDist = toAllyFromTarget.Length();
+                var movingAwaySpeed = remDist > 1e-4f
+                    ? Vector2.Dot(allyVel, toAllyFromTarget / remDist)
+                    : 0f;
+                var movingAwayPenalty = movingAwaySpeed > TeleportMovingAwaySpeedThresholdYps ? TeleportMovingAwayPenaltyYalms : 0f;
+                var savedWalk = targetUnsafe
+                    ? MathF.Max(MinTeleportGainYalms, Vector2.Distance(playerXZ, landingXZ))
+                    : walkDist - remDist;
+                gain = savedWalk - TeleportCastOverheadPenaltyYalms - movingAwayPenalty;
+            }
 
             var resolvedPos = partyRoster.GetPosition(m.ObjectId);
             if (resolvedPos == PartyPosition.None)
                 resolvedPos = m.ResolvedPartyPosition;
-            var isPreferred = hasPreferredMask
-                && preferredHint.PreferredMask != PartyPositionMask.None
-                && preferredHint.PreferredMask.Matches(resolvedPos);
+            var isPreferred = objective.HasPreferredAm
+                && objective.PreferredAmHint.PreferredMask != PartyPositionMask.None
+                && objective.PreferredAmHint.PreferredMask.Matches(resolvedPos);
 
             var score = gain + (isPreferred ? TeleportPreferredTieBreakBonus : 0f);
-            if (score > bestScore)
+            if (score > bestScore || (freeEscape && score == bestScore && landingCost < bestLandingCost))
             {
                 bestScore = score;
+                bestLandingCost = landingCost;
                 bestAllyId = m.ObjectId;
                 bestGainYalms = gain;
-                bestLandingXZ = landingXZ;
+                bestRemainingDist = remDist;
             }
         }
 
@@ -711,7 +760,7 @@ internal static partial class WorldHintsAndEdgeLogSystem
 
         var rescuesTimeout = wouldMissSprintDeadline
             && bestGainYalms > 0f
-            && (TeleportLandingLeadSec + (Vector2.Distance(bestLandingXZ, targetXZ) / MathF.Max(0.1f, moveSpeed))) <= timeUntilMandatoryMoveSec;
+            && (TeleportLandingLeadSec + (bestRemainingDist / moveSpeed)) <= timeUntilMandatoryMoveSec;
         var rescuesUnavoidable = targetUnsafe && bestAllyId != 0UL;
         if (bestGainYalms >= MinTeleportGainYalms || rescuesTimeout || rescuesUnavoidable)
         {
@@ -724,6 +773,56 @@ internal static partial class WorldHintsAndEdgeLogSystem
         bestGainYalms = 0f;
         return false;
     }
+
+    internal static bool TryGetSafeEscapeLanding(
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        ReadOnlySpan<HazardPrimitive> rawHazards,
+        ReadOnlySpan<HazardPrimitive> futureHazards,
+        Vector2 playerXZ,
+        Vector2 allyXZ,
+        float hitbox,
+        float maxRange,
+        float nowSec,
+        float dwellEndSec,
+        float margin,
+        float cushion,
+        out Vector2 landing,
+        bool allowOccupiedStart = false)
+    {
+        landing = default;
+        if (!(Vector2.DistanceSquared(playerXZ, allyXZ) <= maxRange * maxRange)
+            || !domain.ContainsWalkable(allyXZ, nowSec) || !domain.ContainsWalkable(allyXZ, dwellEndSec)
+            || EvaluateMinHazardSdfOverWindow(hazards, allyXZ, nowSec, dwellEndSec, margin, cushion) < 0f
+            || (!futureHazards.IsEmpty && EvaluateMinHazardSdfOverWindow(futureHazards, allyXZ, nowSec, dwellEndSec, margin, cushion) < 0f)
+            || (!rawHazards.IsEmpty && rawHazards != hazards && EvaluateMinHazardSdfOverWindow(rawHazards, allyXZ, nowSec, dwellEndSec, margin, cushion) < 0f))
+            return false;
+        var end = MovementActionCatalog.ComputeTargetDashDestination(
+            new Vector3(playerXZ.X, 0f, playerXZ.Y), new Vector3(allyXZ.X, 0f, allyXZ.Y), hitbox);
+        landing = new Vector2(end.X, end.Z);
+        if (allowOccupiedStart)
+            return IsKnockbackLaunchSafe(hazards, playerXZ, landing, nowSec, dwellEndSec, margin, snapshotCushionSec: cushion)
+                && IsKnockbackLaunchSafe(futureHazards, playerXZ, landing, nowSec, dwellEndSec, margin, snapshotCushionSec: cushion)
+                && MobilityFsmSystem.IsMobilityExecutionSafeNow(in domain, default, hazards, futureHazards,
+                    playerXZ, landing, false, false, true, nowSec, margin, snapshotCushionSec: cushion)
+                && (rawHazards.IsEmpty || rawHazards == hazards
+                    || MobilityFsmSystem.IsMobilityExecutionSafeNow(in domain, default, rawHazards, [],
+                        playerXZ, landing, false, false, true, nowSec, margin, snapshotCushionSec: cushion));
+        return IsSegmentSafeForTeleport(in domain, hazards, futureHazards, playerXZ, landing, nowSec, dwellEndSec, margin, cushion)
+            && (rawHazards.IsEmpty || rawHazards == hazards
+                || IsSegmentSafeForTeleport(in domain, rawHazards, [], playerXZ, landing, nowSec, dwellEndSec, margin, cushion));
+    }
+
+    internal static bool HasEscapeMarker(
+        EncounterMechanicSink? sink,
+        ReadOnlySpan<HazardPrimitive> rawHazards,
+        ulong entityId,
+        Vector2 point,
+        float nowSec,
+        float dwellEndSec,
+        float margin) =>
+        (sink != null && (sink.ActiveTankBusterTargetIds.Contains(entityId) || sink.KnownSpreadOwnerIds.Contains(entityId)))
+        || IsInsideOwnerSpreadHazard(rawHazards, entityId, point, nowSec, dwellEndSec, margin);
 
     private static bool IsInsideOwnerSpreadHazard(
         ReadOnlySpan<HazardPrimitive> rawHazards,

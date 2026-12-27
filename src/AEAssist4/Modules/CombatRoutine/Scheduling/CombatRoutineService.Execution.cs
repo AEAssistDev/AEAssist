@@ -836,7 +836,7 @@ public sealed partial class CombatRoutineService
                 return ContractErrorCode.ActionUnavailable;
             }
             if (MovementActionCatalog.TryGet(actual, out _)
-                && !IsMovementActionSafeByWorldHints(in lastFrame, actual, target, liveTarget: null))
+                && !IsMovementActionSafeByWorldHints(in lastFrame, actual, target, liveTarget: null, isMechanicAction: true))
             {
                 return ContractErrorCode.ActionUnavailable;
             }
@@ -1081,7 +1081,8 @@ public sealed partial class CombatRoutineService
         in CombatFrame frame,
         uint actual,
         ResolvedActionTarget target,
-        EntitySnapshot? liveTarget)
+        EntitySnapshot? liveTarget,
+        bool isMechanicAction = false)
     {
         var skipIds = _configuration.CombatRoutine.BossModSkipDashSafetyActionIds;
         if (frame.Encounter.IsPvp != true
@@ -1117,14 +1118,38 @@ public sealed partial class CombatRoutineService
                             resolvedEntity = foundEntity;
                         }
 
-                        if (resolvedEntity?.PositionYalms is { } resolvedPos)
+                        var position = resolvedEntity?.PositionYalms;
+                        var hitbox = resolvedEntity?.HitboxRadiusYalms;
+                        var allowOccupiedCircleExit = false;
+                        if (isMechanicAction && actual is 155u or 34646u
+                            && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != frame.Player.ObjectId
+                            && resolvedEntity?.IsHostile != true)
                         {
-                            var hitbox = resolvedEntity.Value.HitboxRadiusYalms ?? 0f;
-                            var dest = trustProvider.ResolveTargetDashDestination(playerPos, resolvedPos, hitbox);
-                            return trustProvider.IsDashSafe(in frame, playerPos, dest, isBlink);
+                            // A party member can be absent from the general entity list.
+                            foreach (ref readonly var member in frame.Party.Span)
+                            {
+                                if (member.ObjectId != target.ObjectId)
+                                    continue;
+
+                                position ??= member.PositionYalms;
+                                hitbox ??= member.HitboxRadiusYalms ?? 0.5f;
+                                if (position is null || member.IsDead == true || member.CurrentHp == 0 || member.IsTargetable == false
+                                    || resolvedEntity is { IsDead: true } or { CurrentHp: 0 } or { IsTargetable: false })
+                                    return false;
+
+                                allowOccupiedCircleExit = member.IsDead == false || member.CurrentHp is > 0
+                                    || resolvedEntity is { IsDead: false } or { CurrentHp: > 0 };
+                                break;
+                            }
+                        }
+
+                        if (position is { } resolvedPos)
+                        {
+                            var dest = trustProvider.ResolveTargetDashDestination(playerPos, resolvedPos, hitbox ?? 0f);
+                            return trustProvider.IsDashSafe(in frame, playerPos, dest, isBlink, allowOccupiedCircleExit);
                         }
                     }
-                    return true;
+                    return !isMechanicAction || actual != 155u;
 
                 case MovementActionKind.BackdashFromTarget:
                     if (frame.Player.PositionYalms is { } backPlayerPos)

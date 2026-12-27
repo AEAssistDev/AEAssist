@@ -43,7 +43,11 @@ public sealed partial class CombatObjectiveBuilder
         in MobilityLease lease,
         IMemApiAction? actions,
         AllyKinematicsTracker? allyKinematics = null,
-        EncounterMechanicSink? sink = null)
+        EncounterMechanicSink? sink = null,
+        in CombatValueField combatValue = default,
+        ReadOnlySpan<HazardPrimitive> rawHazards = default,
+        float snapshotCushionSec = 0f,
+        bool hasRequiredPosition = false)
     {
         if (policy == MobilityExecutionPolicy.Disabled
             || frame.Player.JobId is not { } job
@@ -97,14 +101,16 @@ public sealed partial class CombatObjectiveBuilder
         var buffer = MobilityOptionBuffer.Empty;
 
         for (var i = 0; i < normalCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in normalBuf[i], isSurvivalOnly: false, allyKinematics, sink, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in normalBuf[i],
+                isSurvivalOnly: false, allyKinematics, sink, in combatValue, rawHazards, snapshotCushionSec, hasAvoidanceContext, hasRequiredPosition, ref buffer);
 
         for (var i = 0; i < emergencyCount && buffer.Count < MobilityOptionBuffer.MaxOptions; i++)
         {
             var cand = emergencyBuf[i];
             if (ContainsActionId(normalBuf, normalCount, cand.Spec.ActionId))
                 continue;
-            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in cand, isSurvivalOnly: true, allyKinematics, sink, ref buffer);
+            AppendCandidateOptions(in frame, playerXZ, in domain, activeHazards, nowSec, safetyMargin, in lease, in cand,
+                isSurvivalOnly: true, allyKinematics, sink, in combatValue, rawHazards, snapshotCushionSec, hasAvoidanceContext, hasRequiredPosition, ref buffer);
         }
 
         return buffer;
@@ -122,6 +128,11 @@ public sealed partial class CombatObjectiveBuilder
         bool isSurvivalOnly,
         AllyKinematicsTracker? allyKinematics,
         EncounterMechanicSink? sink,
+        in CombatValueField combatValue,
+        ReadOnlySpan<HazardPrimitive> rawHazards,
+        float snapshotCushionSec,
+        bool hasAvoidanceContext,
+        bool hasRequiredPosition,
         ref MobilityOptionBuffer buffer)
     {
         var spec = candidate.Spec;
@@ -288,6 +299,70 @@ public sealed partial class CombatObjectiveBuilder
                         IsSurvivalOnly = isSurvivalOnly,
                         UsageFlags = usageFlags
                     });
+                }
+
+                if (spec.Job == JobId.Viper && !(candidate.Authorization.UsedLease
+                    && lease.MatchesUsage(MobilityUsageFlags.Evade | MobilityUsageFlags.AllySnap)))
+                {
+                    if (!hasAvoidanceContext && !hasRequiredPosition)
+                        break;
+                    var future = sink is null ? default : sink.FutureHazards;
+                    var raw = rawHazards.IsEmpty ? activeHazards : rawHazards;
+                    // A dash can leave an occupied area if it continuously moves out of danger.
+                    var urgent = WorldHintsAndEdgeLogSystem.EvaluateMinHazardSdfOverWindow(
+                        activeHazards, playerXZ, nowSec, nowSec + animLockSec, safetyMargin, snapshotCushionSec) < 0f;
+                    var until = nowSec + (urgent ? 4f : SolverConfig.Default.L0HorizonSafeSec);
+                    if (sink?.NextPersonalDamageInSec.HasValue == true
+                        || WorldHintsAndEdgeLogSystem.HasEscapeMarker(sink, raw, frame.Player.ObjectId, playerXZ, nowSec, until, safetyMargin))
+                        break;
+
+                    var survivalOnly = isSurvivalOnly || candidate.AvailableCharges <= 1 || hasRequiredPosition || urgent
+                        || sink is { GoalIsMandatory: true } or { ActiveBranchMask: not 0 } or { ForbiddenDirectionsActive: true }
+                        || !TryGetCurrentAttackableTarget(in frame, out _, out _, out _, sink, rejectInvincible: true);
+                    // Keep every safe party member so melee reach and positionals can decide the winner.
+                    foreach (ref readonly var member in frame.Party.Span)
+                    {
+                        if (buffer.Count >= MobilityOptionBuffer.MaxOptions)
+                            break;
+                        if (member.ObjectId == 0UL || member.ObjectId == frame.Player.ObjectId || member.IsDead == true
+                            || member.IsTargetable == false || member.PositionYalms is not { } pos)
+                            continue;
+
+                        var center = new Vector2(pos.X, pos.Z);
+                        var predicted = center;
+                        if (allyKinematics is not null && allyKinematics.TryGetKinematics(member.ObjectId, out var kin)
+                            && kin.HasValidVelocity && !kin.IsIncapacitated)
+                            predicted += kin.Velocity * animLockSec;
+                        var hitbox = member.HitboxRadiusYalms ?? 0.5f;
+                        if (Vector2.DistanceSquared(playerXZ, predicted) < 1.5f * 1.5f
+                            || WorldHintsAndEdgeLogSystem.HasEscapeMarker(sink, raw, member.ObjectId, center, nowSec, until, safetyMargin)
+                            || !WorldHintsAndEdgeLogSystem.TryGetSafeEscapeLanding(in domain, activeHazards, raw, future,
+                                playerXZ, center, hitbox, maxRange, nowSec, until, safetyMargin, snapshotCushionSec, out var currentLanding, urgent))
+                            continue;
+                        var landing = currentLanding;
+                        if (predicted != center && !WorldHintsAndEdgeLogSystem.TryGetSafeEscapeLanding(in domain, activeHazards, raw, future,
+                            playerXZ, predicted, hitbox, maxRange, nowSec, until, safetyMargin, snapshotCushionSec, out landing, urgent))
+                            continue;
+
+                        buffer.TryAdd(new MobilityEdgeOption
+                        {
+                            ActionId = spec.ActionId,
+                            TargetEntityId = member.ObjectId,
+                            FixedTargetPosXZ = predicted,
+                            TargetHitboxRadiusYalms = hitbox,
+                            TargetMode = MobilityEdgeTargetMode.TargetAlly,
+                            KinematicsKind = kinematics,
+                            MaxRangeYalms = maxRange,
+                            AnimationLockSec = animLockSec,
+                            UsageCostPenaltyYalms = costPenalty,
+                            PreferMeleeUptime = true,
+                            IsSurvivalOnly = survivalOnly || Vector2.DistanceSquared(playerXZ, predicted) < 5f * 5f
+                                || !MobilityEdgeOption.CanMaintainMelee(in combatValue, currentLanding)
+                                || !MobilityEdgeOption.CanMaintainMelee(in combatValue, landing),
+                            UsageFlags = usageFlags
+                        });
+                    }
+                    break;
                 }
 
                 if (buffer.Count < MobilityOptionBuffer.MaxOptions)

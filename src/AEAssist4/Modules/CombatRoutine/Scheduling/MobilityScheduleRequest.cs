@@ -26,6 +26,8 @@ public readonly record struct MobilityScheduleRequest(
     int AnimationLockMs = 600,
     string Source = MobilityScheduleRequest.DefaultMechanicsSource)
 {
+    internal bool RequiresFreeWeave { get; init; }
+
     /// <summary>机制避险主动离散位移调度的默认来源标识。</summary>
     public const string DefaultMechanicsSource = "mechanics.mobility";
 

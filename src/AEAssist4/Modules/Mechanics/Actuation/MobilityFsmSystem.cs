@@ -201,9 +201,10 @@ internal static class MobilityFsmSystem
 
         // 2. 到点安全复核（Blink 过 5 门含孤岛隔离；滑步全程校线段并透传真实 SnapshotCushionSec）。
         var landing = planned.LandingPosXZ;
+        var requireFreeWeave = false;
         if (hasSpec
             && abilitySpec.TargetMode is MobilityTargetMode.TargetEnemy or MobilityTargetMode.TargetEnemyOrAlly or MobilityTargetMode.TargetAlly
-            && !TryResolveTargetLanding(in planned, objective.MobilityOptions, perception.PlayerXZ, currentTargetId, out landing))
+            && !TryResolveTargetLanding(in planned, objective.MobilityOptions, perception.PlayerXZ, currentTargetId, out landing, out requireFreeWeave))
         {
             CancelAll(ref state, actuationCoordinator, combatScheduler);
             return;
@@ -228,6 +229,15 @@ internal static class MobilityFsmSystem
                 CancelAll(ref state, actuationCoordinator, combatScheduler);
                 return;
             }
+        }
+
+        if (requireFreeWeave && (gate.MovementProhibited || gate.SprintBlockedBySpecialMode || effectiveLockedFacingRad.HasValue
+            || !CanStillEscapeToAlly(in frame, in objective, in domain, activeHazards, futureHazards,
+                perception.PlayerXZ, planned.TargetEntityId, landing, abilitySpec.CastRangeYalms, nowSec,
+                nowSec + mobSolverCfg.L0HorizonSafeSec, settings.Coop.SafetyMarginYalms, mobSolverCfg.SnapshotCushionSec)))
+        {
+            CancelAll(ref state, actuationCoordinator, combatScheduler);
+            return;
         }
 
         var isBlink = hasSpec && abilitySpec.IsBlink;
@@ -325,6 +335,8 @@ internal static class MobilityFsmSystem
         var minReserve = hasMatchingLease
             ? objective.ActiveMobilityLease.MinChargesToReserve
             : (hasSpec ? abilitySpec.DefaultMinReserveCharges : (byte)0);
+        if (requireFreeWeave)
+            minReserve = Math.Max(minReserve, (byte)1);
         var allowLast = planned.IsSurvivalMandatory || (hasMatchingLease && objective.ActiveMobilityLease.AllowLastCharge);
         var maxConsume = hasMatchingLease ? objective.ActiveMobilityLease.MaxChargesToConsume : (byte)1;
         var animLockMs = hasSpec && abilitySpec.AnimationLockMs > 0 ? abilitySpec.AnimationLockMs : 600;
@@ -346,7 +358,10 @@ internal static class MobilityFsmSystem
             MinChargesToReserve: minReserve,
             AllowLastCharge: allowLast,
             AnimationLockMs: animLockMs,
-            Source: MobilityScheduleRequest.DefaultMechanicsSource);
+            Source: MobilityScheduleRequest.DefaultMechanicsSource)
+        {
+            RequiresFreeWeave = requireFreeWeave
+        };
 
         state.PendingDelayedMobility = PlannedMobilityAction.None;
         state.HasActiveMobilitySchedule = true;
@@ -360,9 +375,11 @@ internal static class MobilityFsmSystem
         in MobilityOptionBuffer options,
         Vector2 player,
         ulong currentTargetId,
-        out Vector2 landing)
+        out Vector2 landing,
+        out bool requireFreeWeave)
     {
         landing = default;
+        requireFreeWeave = false;
         for (var i = 0; i < options.Count; i++)
         {
             var option = options[i];
@@ -373,10 +390,45 @@ internal static class MobilityFsmSystem
                 return false;
             if ((option.IsSurvivalOnly && !planned.IsSurvivalMandatory) || !option.TryGetTargetLanding(player, out landing))
                 return false;
+            requireFreeWeave = option.PreferMeleeUptime && !planned.IsSurvivalMandatory;
 
             // 目标移动后，后跳仍须落在计划的逃生方向一侧。
             return (option.UsageFlags & MobilityEdgeUsageFlags.Backstep) == 0
                 || Vector2.Dot(planned.LandingPosXZ - player, landing - player) > 0f;
+        }
+        return false;
+    }
+
+    private static bool CanStillEscapeToAlly(
+        in CombatFrame frame,
+        in CombatObjectiveFrameOutput objective,
+        in WalkableDomain domain,
+        ReadOnlySpan<HazardPrimitive> hazards,
+        ReadOnlySpan<HazardPrimitive> future,
+        Vector2 player,
+        ulong allyId,
+        Vector2 predictedLanding,
+        float maxRange,
+        float now,
+        float until,
+        float margin,
+        float cushion)
+    {
+        if (objective.GoalIsMandatory || !objective.HardConstraints.IsEmpty || objective.ChoreographyBranchMask != 0
+            || objective.HasActiveUnexemptLocalKnockback || objective.FacingPreLockActive
+            || !MobilityEdgeOption.CanMaintainMelee(objective.EffectiveCombatValue, predictedLanding)
+            || (WorldHintsAndEdgeLogSystem.EvaluateMinHazardSdfOverWindow(hazards, player, now, until, margin, cushion) >= 0f
+                && WorldHintsAndEdgeLogSystem.EvaluateMinHazardSdfOverWindow(future, player, now, until, margin, cushion) >= 0f))
+            return false;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId != allyId)
+                continue;
+            return member.IsDead != true && member.IsTargetable != false && member.PositionYalms is { } pos
+                && WorldHintsAndEdgeLogSystem.TryGetSafeEscapeLanding(in domain, hazards, [], future,
+                    player, new Vector2(pos.X, pos.Z), member.HitboxRadiusYalms ?? 0.5f, maxRange, now, until, margin, cushion, out var actual)
+                && MobilityEdgeOption.CanMaintainMelee(objective.EffectiveCombatValue, actual);
         }
         return false;
     }

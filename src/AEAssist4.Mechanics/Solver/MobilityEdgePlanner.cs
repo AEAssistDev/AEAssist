@@ -79,7 +79,7 @@ internal static class MobilityEdgePlanner
         // 2. 优先尝试 Evade-Edge / AnchorReturn（救命或综合代价显著优于纯步行）。
         if (TryPlanEvadeOrAnchorEdge(
             ws, in domain, in player, in legacyGoal, in hardConstraints, in combatValue, useLayeredObjective,
-            in mobilityOptions, in walkResult, walkUnifiedCost, isSurvivalMandatory,
+            in mobilityOptions, in walkResult, walkUnifiedCost, isSurvivalMandatory, isPlayerThreatenedAtHardMargin,
             earliestThreatSec, stage0RefEndSec, nowSec, speed, effectiveGcdSec, in cfg,
             out plannedAction, out plannedLandingMinSdf, out plannedStage1CostToGo, out plannedCombatValueCost))
         {
@@ -119,6 +119,7 @@ internal static class MobilityEdgePlanner
         in SolverResult walkResult,
         float walkUnifiedCost,
         bool isSurvivalMandatory,
+        bool isPlayerThreatenedAtHardMargin,
         float earliestThreatSec,
         float stage0RefEndSec,
         float nowSec,
@@ -180,6 +181,10 @@ internal static class MobilityEdgePlanner
             if (opt.IsSurvivalOnly && !isSurvivalMandatory)
                 continue;
 
+            var meleeEscape = opt.PreferMeleeUptime && !isSurvivalMandatory;
+            if (meleeEscape && (!isPlayerThreatenedAtHardMargin || !walkResult.PlanNeedsMove))
+                continue;
+
             var allowedForEvade = (opt.UsageFlags & (MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.Backstep | MobilityEdgeUsageFlags.AnchorReturn | MobilityEdgeUsageFlags.AllySnap)) != 0
                 || (isSurvivalMandatory && opt.UsageFlags != MobilityEdgeUsageFlags.None);
             if (!allowedForEvade)
@@ -205,6 +210,7 @@ internal static class MobilityEdgePlanner
                 && opt.TargetMode == MobilityEdgeTargetMode.TargetAlly
                 && !walkViolatesHard
                 && !walkResult.MustInterruptCast
+                && !(meleeEscape && walkDamagesOutput)
                 && walkDist < EvadeTargetAllyMinWalkDistanceYalms)
             {
                 continue;
@@ -213,6 +219,8 @@ internal static class MobilityEdgePlanner
             for (var ci = 0; ci < candCount; ci++)
             {
                 var landing = cands[ci];
+                if (meleeEscape && !MobilityEdgeOption.CanMaintainMelee(in combatValue, landing))
+                    continue;
                 var dispDist = Vector2.Distance(startPos, landing);
                 if (dispDist <= 0.25f)
                     continue;
@@ -246,7 +254,7 @@ internal static class MobilityEdgePlanner
                 }
 
                 // 步行已满足硬约束时，禁止位移边缘（含 AnchorReturn 魔纹步）把玩家带出必踩塔/分摊/硬约束区域。
-                if (!walkViolatesHard)
+                if (meleeEscape || !walkViolatesHard)
                 {
                     var landingViolatesHard = useLayeredObjective
                         ? !hardConstraints.IsAllSatisfiedAt(landing, player.HasActiveStationAnchor, landSec)
@@ -288,7 +296,10 @@ internal static class MobilityEdgePlanner
                 {
                     continue;
                 }
-                var savedGcds = EstimateEvadeSavedGcds(in walkResult, in combatValue, landing, savedWalk, dashDurSec, speed, effectiveGcdSec, isSurvivalMandatory);
+                var savedGcds = meleeEscape
+                    ? EstimateMeleeDowntimeSaved(in combatValue, startPos, walkResult.TargetPoint, walkDist, speed,
+                        actDelay + MathF.Max(dashDurSec, animLock), effectiveGcdSec)
+                    : EstimateEvadeSavedGcds(in walkResult, in combatValue, landing, savedWalk, dashDurSec, speed, effectiveGcdSec, isSurvivalMandatory);
 
                 bestScore = totalScore;
                 bestMinSdf = landingMinSdf;
@@ -961,6 +972,15 @@ internal static class MobilityEdgePlanner
 
         combatValueCostOut = cvCost;
         return hardPenalty + cvCost;
+    }
+
+    private static float EstimateMeleeDowntimeSaved(in CombatValueField combat, Vector2 start, Vector2 walkEnd,
+        float walkDistance, float speed, float dashLockSec, float gcdSec)
+    {
+        // Only count travel that must be outside melee reach, even on a detour.
+        var farthest = MathF.Max(Vector2.Distance(start, combat.TargetPositionXZ), Vector2.Distance(walkEnd, combat.TargetPositionXZ));
+        var outOfReach = MathF.Min(walkDistance, farthest - combat.EffectiveMaxAttackRangeYalms);
+        return MathF.Max(0f, outOfReach / speed - dashLockSec) / gcdSec;
     }
 
     private static float EstimateEvadeSavedGcds(

@@ -8,6 +8,79 @@ namespace AEAssist4.Mechanics.Tests;
 public sealed class MobilityEdgePlannerTests
 {
     [Fact]
+    public void ShortEscapeCanUseAnAllyWhenWalkingWouldLoseMeleeReach()
+    {
+        var combat = CombatValueField.CreateMelee(new(8f, 0f), 2f);
+        var hazard = HazardPrimitive.CreateCircle(new(2f, 0f), 8f, 2f, 3f);
+        var result = SolveMeleeEscape(combat, hazard, new(12.25f, 0f));
+        Assert.InRange(result.RequiredMoveDistanceYalms, 6f, 7f);
+        Assert.False(combat.IsWithinAttackRange(result.TargetPoint));
+        var dash = result.PlannedMobility;
+        Assert.True(dash.HasAction);
+        Assert.False(dash.IsSurvivalMandatory);
+        Assert.Equal(new Vector2(11.75f, 0f), dash.LandingPosXZ);
+        Assert.True(combat.IsWithinAttackRange(dash.LandingPosXZ));
+        Assert.True(dash.NetSavedGcds > 0f);
+        Assert.False(SolveMeleeEscape(combat, hazard, new(14.5f, 0f)).PlannedMobility.HasAction);
+    }
+
+    [Fact]
+    public void WalkingInsideMeleeReachDoesNotCountAsLostWeaponskills()
+    {
+        var combat = CombatValueField.CreateMelee(Vector2.Zero, 11f);
+        var shortWalk = SolveMeleeEscape(combat, HazardPrimitive.CreateCircle(Vector2.Zero, 6f, 4f, 5f), new(12f, 0f));
+        Assert.False(shortWalk.PlannedMobility.HasAction);
+
+        var longWalk = SolveMeleeEscape(combat, HazardPrimitive.CreateCircle(Vector2.Zero, 10f, 4f, 5f), new(12f, 0f));
+        Assert.True(longWalk.PlannedMobility.HasAction);
+        Assert.Equal(0f, longWalk.PlannedMobility.NetSavedGcds);
+    }
+
+    [Fact]
+    public void OnlyEmergencyEscapeCanLeaveMeleeForAnAlly()
+    {
+        var combat = CombatValueField.CreateMelee(new(0f, 5f), 2f);
+        var ally = new Vector2(0f, 11f);
+        var ordinary = SolveMeleeEscape(combat, HazardPrimitive.CreateCircle(Vector2.Zero, 10f, 4f, 5f), ally);
+        Assert.False(ordinary.PlannedMobility.HasAction);
+        var emergency = SolveMeleeEscape(combat, HazardPrimitive.CreateCircle(Vector2.Zero, 10f, 1.3f, 2f), ally);
+        Assert.True(emergency.PlannedMobility.IsSurvivalMandatory);
+        Assert.False(combat.IsWithinAttackRange(emergency.PlannedMobility.LandingPosXZ));
+    }
+
+    [Theory]
+    [InlineData(PositionalSide.Rear, 2UL)]
+    [InlineData(PositionalSide.Flank, 3UL)]
+    public void EquallySafeMeleeLandingsRespectTheNextPositional(PositionalSide side, ulong expectedAlly)
+    {
+        var combat = CombatValueField.CreateMelee(new(14f, 0f), 2f, desiredPositional: side);
+        var hazard = HazardPrimitive.CreateCircle(Vector2.Zero, 10f, 4f, 5f);
+        var dash = SolveMeleeEscape(combat, hazard, new(14f, -4f), new(18f, 0f)).PlannedMobility;
+        Assert.Equal(expectedAlly, dash.TargetEntityId);
+        Assert.True(combat.IsWithinLegalPositionalSector(dash.LandingPosXZ));
+    }
+
+    private static SolverResult SolveMeleeEscape(CombatValueField combat, HazardPrimitive hazard, Vector2 ally, Vector2? other = null)
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateRect(Vector2.Zero, 22f, 22f));
+        var player = SolverPlayerState.Standing(Vector2.Zero, 6f);
+        var options = MobilityOptionBuffer.Empty;
+        var option = new MobilityEdgeOption
+        {
+            ActionId = 34646u, TargetEntityId = 2UL, TargetMode = MobilityEdgeTargetMode.TargetAlly,
+            FixedTargetPosXZ = ally, TargetHitboxRadiusYalms = 0.5f, MaxRangeYalms = 20f,
+            KinematicsKind = MobilityEdgeKinematics.SlideDash, AnimationLockSec = 0.8f,
+            UsageCostPenaltyYalms = 0.8f, PreferMeleeUptime = true,
+            UsageFlags = MobilityEdgeUsageFlags.Evade | MobilityEdgeUsageFlags.AllySnap
+        };
+        options.TryAdd(option);
+        if (other is { } second)
+            options.TryAdd(option with { TargetEntityId = 3UL, FixedTargetPosXZ = second });
+        return new HybridAvoidanceSolver().Solve(new SolverWorkspace(), in domain, [hazard], HardConstraintBuffer.Empty,
+            in combat, in player, 0f, SolverConfig.Default, ReadOnlySpan<HazardPrimitive>.Empty, in options);
+    }
+
+    [Fact]
     public void SlideDash_CrossingLethalFireWallIsRejected_WhileBlinkJumpsOverToSafety()
     {
         var arena = ArenaBounds.CreateRect(Vector2.Zero, 15f, 15f);

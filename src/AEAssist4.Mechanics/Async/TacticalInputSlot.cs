@@ -433,7 +433,8 @@ public sealed class TacticalInputSlot
                     | ((ulong)mob.KinematicsKind << 8)
                     | ((ulong)mob.UsageFlags << 16)
                     | (mob.IsSurvivalOnly ? (1UL << 24) : 0UL)
-                    | (mob.CanBreakCast ? (1UL << 25) : 0UL);
+                    | (mob.CanBreakCast ? (1UL << 25) : 0UL)
+                    | (mob.PreferMeleeUptime ? (1UL << 26) : 0UL);
                 item = (item ^ mobFlags) * prime;
                 item = (item ^ PackQuantized2(mob.MinRangeYalms, mob.MaxRangeYalms, 2f)) * prime;
                 item = (item ^ PackQuantized2(mob.FixedDistanceYalms, mob.UsageCostPenaltyYalms, 2f)) * prime;

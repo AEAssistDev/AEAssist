@@ -29,6 +29,7 @@
 - **延迟快照与 SRD**：瞬时 AoE 用 `StartSec=Max(nowSec, endSec-0.35f)`，持续障碍用 `nowSec`。`CooperativeHazardResolver` 仅对坦克圆形死刑、`multiAllySimultaneous` 与无归属立即升格 `DeterministicStatic`；定向坦克 `Cone`/`Rect`/`DonutSector` 保持 `AllyOwnedDynamic` + `ownerEntityId` 走 SRD（`predictedClear` 穿心保 `TrustOwner`）。`BaitAwayComponent` 按 `IsTankBuster && Circle` 分流。
 - **炮台与位移**：分离 `TimeUntilMandatoryMoveSec` 与 `EarliestThreatSec`，`SubmitFutureHazard` 控 `MaxCastTimeMs`；`MobilityEdgePlanner` 须硬边距威胁才启 `isSurvivalMandatory`，落点视界对齐 `MobilityFsmSystem`（非生存或 `AnchorReturn` 用 `L0HorizonSafeSec`，生存非 `AnchorReturn` 用 `Max(0.8f, L0MinDwellSec)`），`SlideDash` 传 `allowDelayedSnapshotEscape:true`。
 - **近战身位与异步边沿**：`CombatValueField.CreateMelee` 仅 `trueNorthSuppressed` 归零身位权重；平稳帧按 3° 保持 + 7.5° 内缩驱动贴缝微步与 `Slot[1]` 预站位，`SyncRealtimeGuard.AdoptSyncPlan` 防跳变，`TacticalInputSlot.ComputePreemptionEdgeHash` 纳身位、15° 量化 `TargetFacingRad` 与 `MobilityOptions`（顺序无关，忽略 `TargetAlly` 抖动）。
+- `MobilityEdgeOption.PreferMeleeUptime` 要求常规队友位移的实际落点可近战，攻击范围内的跑动不计为输出损失。生存必选位移优先保命。
 
 ## 约束与验证
 

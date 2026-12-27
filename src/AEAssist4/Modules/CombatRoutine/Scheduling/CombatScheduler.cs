@@ -4,6 +4,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.Viper;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
 // 逐类型别名而非整个命名空间 using：后者会把 MemApi 的 ActionKind 引进来，与契约侧同名枚举冲突。
@@ -1146,6 +1147,13 @@ public sealed class CombatScheduler
         if (TryAfterRotationDuty(in packageFrame, in hostState, castGate, out var afterRotation))
             return afterRotation;
 
+        if (_pendingMobility is { RequiresFreeWeave: true, IsSurvivalMandatory: false } mobility
+            && _plan.State != PlanState.Active
+            && frame.Encounter.InCombat == true
+            && CanFitMobilityWeave(in packageFrame, in hostState, in mobility)
+            && TrySelectScheduledMobilityAction(in frame, hostState, out var freeWeave))
+            return freeWeave;
+
         return default;
     }
 
@@ -1440,7 +1448,8 @@ public sealed class CombatScheduler
             return true;
 
         // 机制避险主动离散位移预约器：支持保守策略门控、职业护栏、在途防重复锁与救命 Hard PONR 越权。
-        if (TrySelectScheduledMobilityAction(in frame, hostState, out decision))
+        if (_pendingMobility is not { RequiresFreeWeave: true, IsSurvivalMandatory: false }
+            && TrySelectScheduledMobilityAction(in frame, hostState, out decision))
             return true;
 
         // 减伤有明确截止时间；激活中的 plan 留到下一帧继续推进。
@@ -1706,6 +1715,90 @@ public sealed class CombatScheduler
         (_inFlightMobilityActionId == actionId && nowMs < _inFlightMobilityLockUntilMs)
         || _attempts.HasSubmittedAction(actionId);
 
+    private bool CanFitMobilityWeave(in CombatFrame frame, in ExecutionHostState state, in MobilityScheduleRequest request)
+    {
+        if (!LastWindow.CanSubmitOgcd || state.GcdDurationMs <= 0f)
+            return false;
+
+        // A follow-up may only become available after landing in melee range.
+        var followups = frame.Player.JobId == JobId.Viper
+            && request.ActionId == ViperActions.Slither.CanonicalId
+            ? PendingViperFollowups(in frame) : 0;
+        if (LastWindow.RemainingWeaveCapacity <= followups)
+            return false;
+        var lockMs = Math.Max(request.AnimationLockMs, state.WeaveLockBudgetMs) + followups * state.WeaveLockBudgetMs;
+        return state.GcdRemainingMs >= lockMs + state.LatencyMs + state.SafetyMarginMs;
+    }
+
+    private int PendingViperFollowups(in CombatFrame frame)
+    {
+        var level = frame.Player.Level ?? ViperJobFacts.MaxLevel;
+        var pending = 0;
+        if (frame.JobGauge?.Viper is { } gauge)
+        {
+            // Tribute drops before Legacy is reported. Full tribute is the Reawaken opener.
+            if (gauge.SerpentCombo != ViperSerpentCombo.None
+                || level >= ViperJobFacts.LegacyLevel
+                    && gauge.AnguineTribute is > 0 and < ViperJobFacts.AnguineTributeCap
+                    && FrameQuery.HasPlayerStatus(in frame, ViperJobFacts.ReawakenedStatus))
+                pending++;
+        }
+
+        if (level >= ViperJobFacts.UncoiledTwinLevel)
+        {
+            if (FrameQuery.HasPlayerStatus(in frame, ViperJobFacts.PoisedForTwinfangStatus))
+                pending += 2;
+            else if (FrameQuery.HasPlayerStatus(in frame, ViperJobFacts.PoisedForTwinbloodStatus))
+                pending++;
+            else if (IsViperFollowupReady(in frame, ViperActions.UncoiledTwinfang))
+                pending += 2;
+            else if (IsViperFollowupReady(in frame, ViperActions.UncoiledTwinblood))
+                pending++;
+        }
+        if (level >= ViperJobFacts.TwinfangLevel)
+            pending += PendingVenomWeaves(in frame, ViperJobFacts.HuntersVenomStatus, ViperJobFacts.SwiftskinsVenomStatus,
+                ViperActions.TwinfangBite, ViperActions.TwinbloodBite);
+        if (level >= ViperJobFacts.TwinfangThreshLevel && !frame.AoeDisabled)
+            pending += PendingVenomWeaves(in frame, ViperJobFacts.FellhuntersVenomStatus, ViperJobFacts.FellskinsVenomStatus,
+                ViperActions.TwinfangThresh, ViperActions.TwinbloodThresh);
+        return pending;
+    }
+
+    private static bool IsViperFollowupReady(in CombatFrame frame, in ActionCatalogEntry action) =>
+        FrameQuery.Action(in frame, action.Key) is
+            { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } id }
+        && ViperActions.Accepts(in action, id);
+
+    private int PendingVenomWeaves(in CombatFrame frame, uint fangStatus, uint bloodStatus,
+        in ActionCatalogEntry fangAction, in ActionCatalogEntry bloodAction)
+    {
+        var fang = FrameQuery.HasPlayerStatus(in frame, fangStatus);
+        var blood = FrameQuery.HasPlayerStatus(in frame, bloodStatus);
+        if (!fang && !blood)
+        {
+            // Twin actions can light up before the venom status arrives.
+            fang = IsViperFollowupReady(in frame, in fangAction);
+            blood = IsViperFollowupReady(in frame, in bloodAction);
+            if (!fang && !blood)
+                return 0;
+        }
+
+        // Both opening and finishing weaves can show a single venom, in either order.
+        if (fang != blood && LastWindow.ConfirmedWeaveCount > 0)
+        {
+            var firstId = fang ? bloodAction.CanonicalId : fangAction.CanonicalId;
+            for (var i = Attempts.Count - 1; i >= 0; i--)
+            {
+                var attempt = Attempts[i];
+                if (attempt.Id.Epoch == _epoch && attempt.GcdCycle == LastWindow.GcdCycle
+                    && attempt.ActorId == frame.Player.ObjectId && attempt.ActualId == firstId
+                    && attempt.State == ActionAttemptState.Confirmed)
+                    return 1;
+            }
+        }
+        return 2;
+    }
+
     private bool IsMobilityActionReadyForSchedule(in MobilityScheduleRequest request, long nowMs, in CombatFrame frame)
     {
         if (request.ActionId == 0u || !request.IsAuthorizedByPolicy() || IsMobilityInFlight(request.ActionId, nowMs))
@@ -1713,15 +1806,18 @@ public sealed class CombatScheduler
 
         // 预约可能早于开关变更或手动突进，按本帧保留要求重新检查，只有强制救命可用最后一层。
         var reserveDash = request.ActionId == frame.ReservedDashActionId && !request.IsSurvivalMandatory;
+        var freeWeave = request.RequiresFreeWeave && !request.IsSurvivalMandatory;
         if (_actions is null)
-            return !reserveDash || JobMobilityProfile.HasSpareDashCharge(in frame);
+            return !freeWeave && (!reserveDash || JobMobilityProfile.HasSpareDashCharge(in frame));
 
         var actionId = request.ActionId;
         if (!_actions.IsUnlocked(actionId) || !_actions.IsLevelEnough(actionId))
             return false;
 
         var charges = _actions.CurrentCharges(actionId);
-        if (reserveDash && charges <= 1u)
+        if ((reserveDash || freeWeave) && charges <= 1u)
+            return false;
+        if (freeWeave && _actions.GetCooldownMs(actionId) is not <= 0f)
             return false;
         if (charges > 0u)
         {

@@ -1285,7 +1285,11 @@ public sealed partial class CombatObjectiveBuilder
                 in mobilityLease,
                 _actions,
                 perceptionPipeline.AllyKinematics,
-                sink);
+                sink,
+                in effectiveCombatValue,
+                rawActiveHazards,
+                settings.Coop.SnapshotCushionSec,
+                goalIsMandatory || !hardConstraints.IsEmpty || hasActiveUnexemptLocalKb || facingPreLockActive || choreographyBranchMask != 0);
 
         var needsReEngageMobility = effectiveCombatValue.IsActive
             && effectiveCombatValue.IsMelee

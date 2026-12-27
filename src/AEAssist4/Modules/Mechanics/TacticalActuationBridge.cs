@@ -45,10 +45,9 @@ public sealed class TacticalActuationBridge
     private readonly IServiceProvider? _services;
 
     private readonly Func<Vector3, bool> _positionSafeProbe;
-    private readonly Func<Vector3, Vector3, bool> _dashSafeProbe;
+    private readonly Func<Vector3, Vector3, bool, bool> _slideDashSafeProbe;
     private readonly Func<Vector3, Vector3, bool> _blinkDashSafeProbe;
     private readonly Func<Vector3, bool> _guardPositionSafeProbe;
-    private readonly Func<Vector3, Vector3, bool> _guardDashSafeProbe;
     private readonly Func<Vector3, Vector3, float, Vector3> _targetDashDestResolver;
 
     // 探针专用最新帧只读引用（由 Execute 同帧更新，避免捕获闭包分配）。
@@ -94,10 +93,9 @@ public sealed class TacticalActuationBridge
         _timelineSnapshot = timelineSnapshot;
         _services = services;
         _positionSafeProbe = ProbeIsPositionSafe;
-        _dashSafeProbe = ProbeIsDashSafe;
+        _slideDashSafeProbe = ProbeIsSlideDashSafe;
         _blinkDashSafeProbe = ProbeIsBlinkDashSafe;
         _guardPositionSafeProbe = ProbeGuardIsPositionSafe;
-        _guardDashSafeProbe = ProbeGuardIsDashSafe;
         _targetDashDestResolver = ResolveWallSafeTargetDashDestination;
     }
 
@@ -478,11 +476,10 @@ public sealed class TacticalActuationBridge
 
             if (!_probesRegistered)
             {
-                _hintsChannel.SetGeometrySafetyProbes(
+                _hintsChannel.SetSolverGeometrySafetyProbes(
                     _positionSafeProbe,
-                    _dashSafeProbe,
+                    _slideDashSafeProbe,
                     _guardPositionSafeProbe,
-                    _guardDashSafeProbe,
                     _blinkDashSafeProbe,
                     _targetDashDestResolver);
                 _probesRegistered = true;
@@ -735,40 +732,33 @@ public sealed class TacticalActuationBridge
                 raw, dstXZ, _probeSampledSec, landingToSec, _probeSafetyMargin, _probeSnapshotCushionSec) >= 0f;
     }
 
-    private bool ProbeGuardIsDashSafe(Vector3 from, Vector3 to)
+    private bool ProbeIsSlideDashSafe(Vector3 from, Vector3 to, bool allowOccupiedCircleExit)
     {
-        var fromXZ = new Vector2(from.X, from.Z);
-        var toXZ = new Vector2(to.X, to.Z);
-        var landingToSec = _probeSampledSec + SafetyProbeHorizonSec;
-        var raw = _probeObjectiveBuilder is null ? ReadOnlySpan<HazardPrimitive>.Empty : _probeObjectiveBuilder.MergedHazards;
-        if (raw.IsEmpty)
-            return true; // ProbeDashCore 始终检查地形。
+        // Both sources must agree on a safe landing before any occupied circle can be ignored.
+        if (allowOccupiedCircleExit && ProbeDashCore(from, to, isBlink: false, allowOccupiedCircleExit: true))
+            return true;
 
-        return WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
-            in _probeDomain,
-            raw,
-            ReadOnlySpan<HazardPrimitive>.Empty,
-            fromXZ,
-            toXZ,
-            _probeSampledSec,
-            landingToSec,
-            _probeSafetyMargin,
-            _probeSnapshotCushionSec,
-            isBlink: false,
-            allowStrictSurvivalProgress: true);
+        return ProbeDashCore(from, to, isBlink: false, allowOccupiedCircleExit: false);
     }
 
-    private bool ProbeIsDashSafe(Vector3 from, Vector3 to) =>
-        ProbeDashCore(from, to, isBlink: false);
-
     private bool ProbeIsBlinkDashSafe(Vector3 from, Vector3 to) =>
-        ProbeDashCore(from, to, isBlink: true);
+        ProbeDashCore(from, to, isBlink: true, allowOccupiedCircleExit: false);
 
-    private bool ProbeDashCore(Vector3 from, Vector3 to, bool isBlink)
+    private bool ProbeDashCore(Vector3 from, Vector3 to, bool isBlink, bool allowOccupiedCircleExit)
     {
         var fromXZ = new Vector2(from.X, from.Z);
         var toXZ = new Vector2(to.X, to.Z);
         var landingToSec = _probeSampledSec + SafetyProbeHorizonSec;
+        if (!isBlink && _probeObjectiveBuilder is { } builder)
+        {
+            var raw = builder.MergedHazards;
+            if (!raw.IsEmpty && !WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+                    in _probeDomain, raw, [], fromXZ, toXZ, _probeSampledSec, landingToSec,
+                    _probeSafetyMargin, _probeSnapshotCushionSec, allowStrictSurvivalProgress: !allowOccupiedCircleExit,
+                    allowOccupiedCircleExit: allowOccupiedCircleExit))
+                return false;
+        }
+
         var resolved = _probeObjectiveBuilder is null ? ReadOnlySpan<HazardPrimitive>.Empty : _probeObjectiveBuilder.MobilityProbeHazards;
         var future = _probePlannerRuntime is not null ? _probePlannerRuntime.LastFutureHazards : ReadOnlySpan<HazardPrimitive>.Empty;
         // 修复 P1 #5 与 Blink 豁免：直线滑行采用短穿越窗 + 1.5s 落点驻留窗，Blink 瞬移（缩地/回归）豁免中间段地面危险。
@@ -783,7 +773,8 @@ public sealed class TacticalActuationBridge
             _probeSafetyMargin,
             _probeSnapshotCushionSec,
             isBlink: isBlink,
-            allowStrictSurvivalProgress: true);
+            allowStrictSurvivalProgress: !allowOccupiedCircleExit,
+            allowOccupiedCircleExit: allowOccupiedCircleExit);
     }
 
     private bool HasUpcomingSprintReservation(in CombatFrame frame, string curStageId)
