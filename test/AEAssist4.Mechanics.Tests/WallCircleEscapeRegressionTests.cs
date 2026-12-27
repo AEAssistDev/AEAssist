@@ -221,6 +221,55 @@ public sealed class WallCircleEscapeRegressionTests
     }
 
     [Fact]
+    public void TranslatedArena_ExitIsInsideTheInsetWhenThePlayerStartsInTheEdgeBand()
+    {
+        var origin = new Vector2(100f, 100f);
+        var arena = ArenaBounds.CreateCircle(origin, 20f, 0.5f);
+        // 该角度下直接求边界交点会因单精度舍入退回火圈内。
+        const float angle = MathF.PI * 79f / 180f;
+        var radial = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+        VerifyEdgeBandExit(in arena, radial);
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(-1f)]
+    public void CircularOuterBoundary_AvoidsTheHoleOnTheWayToTheExit(float blockedSide)
+    {
+        var origin = new Vector2(100f, 100f);
+        var outer = ArenaBounds.CreateCircle(origin, 20f, 0.5f);
+        var hole = ArenaBounds.CreateCircle(origin + new Vector2(18f, blockedSide * 4f), 1f);
+        var arena = ArenaBounds.CreateComposite(outer, [hole]);
+
+        var exit = VerifyEdgeBandExit(in arena, Vector2.UnitX);
+
+        Assert.True((exit.Y - origin.Y) * blockedSide < 0f);
+    }
+
+    private static Vector2 VerifyEdgeBandExit(in ArenaBounds arena, Vector2 radial)
+    {
+        var solver = new HybridAvoidanceSolver();
+        var workspace = new SolverWorkspace();
+        var domain = WalkableDomain.FromArena(arena);
+        var config = SolverConfig.Default with { ExtraSafetyClearanceYalms = 0f, SnapshotCushionSec = 0.45f };
+        var position = arena.Center + radial * 19.6f;
+        var player = SolverPlayerState.Standing(position, 6f);
+        var circle = HazardPrimitive.CreateCircle(arena.Center + radial * 15.5f, 8f, 20f, 20.3f);
+        Assert.True(arena.SignedDistanceInside(position, applyPlayerInset: false) > 0f);
+        Assert.False(domain.ContainsWalkable(position, 20f));
+
+        var result = solver.Solve(workspace, in domain, [circle], GoalSpec.None(), in player, 20f, in config);
+
+        Assert.Equal(SolveTier.Unavoidable, result.Tier);
+        Assert.True(result.PlanNeedsMove);
+        Assert.True(domain.ContainsWalkable(result.NextWaypoint, 20f));
+        Assert.True(arena.SignedDistanceInside(result.NextWaypoint) > 0f);
+        Assert.True(circle.SignedDistance(result.NextWaypoint) >= config.SafetyMarginYalms);
+        Assert.True(circle.SignedDistance(result.TargetPoint) >= config.SafetyMarginYalms);
+        return result.NextWaypoint;
+    }
+
+    [Fact]
     public void LateCircleWithoutWalkableExit_StillImprovesClearance()
     {
         var solver = new HybridAvoidanceSolver();
