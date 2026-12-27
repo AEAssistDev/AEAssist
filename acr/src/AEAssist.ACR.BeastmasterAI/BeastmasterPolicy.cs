@@ -231,8 +231,10 @@ internal static class BeastmasterPolicy
     internal static bool TryLevel(ICombatFrame frame, out byte level) =>
         RoutineGuard.TryActiveLevel(frame, JobId.Beastmaster, MinLevel, MaxLevel, out level);
 
-    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
-        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
+    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) => Ready(frame, action, out _);
+
+    private static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, out uint id) =>
+        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out id)
         && Accepts(action, id);
 
     internal static bool CanSpendKinship(ICombatFrame frame) =>
@@ -304,8 +306,28 @@ internal static class BeastmasterPolicy
         ICombatFrame frame,
         in ActionCatalogEntry action,
         EntitySnapshot? target,
-        bool withinRange) =>
-        Ready(frame, action) && CanReach(frame, action, target, withinRange);
+        bool withinRange)
+    {
+        if (!Ready(frame, action, out var id))
+            return false;
+
+        if (action.AoeReplacementId != 0 && id == action.AoeReplacementId && target is { } enemy)
+        {
+            if (RoutineGuard.EffectiveLevel(frame) < MaxLevel || frame.JobGauge?.Beastmaster is not { TpGauge: >= TpCap })
+                return false;
+
+            var distance = FrameQuery.HitboxDistanceYalms(frame.Player, enemy);
+            if (IsDashAxe(id) && (frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement
+                || frame.WorldHints.IsDashSafe == false || !DamageDashRangeGuard.Allows(frame, distance)))
+                return false;
+
+            var margin = frame.Player.IsMoving == true && QueueLeadMs(frame, ActionKind.Gcd) > 0
+                ? PreQueueRangeBufferYalms : 0f;
+            withinRange = distance <= AxeRange(id) - margin;
+        }
+
+        return CanReach(frame, action, target, withinRange);
+    }
 
     internal static bool CanReach(
         ICombatFrame frame,

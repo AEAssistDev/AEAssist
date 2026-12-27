@@ -1568,6 +1568,7 @@ public sealed class AcrStructureRefactorTests
         // GcdForecastFrame 在 GCD 滚动期内将已解锁且冷却 <= GcdRemainingMs 的 GCD 推进至就绪。
         var rollingFrame = frame with
         {
+            DamageDashMaxRangeYalms = 8f,
             ExecutionWindow = frame.ExecutionWindow with { CanSubmitGcd = false, GcdRemainingMs = 600 },
             ActionStates = new[]
             {
@@ -1596,6 +1597,7 @@ public sealed class AcrStructureRefactorTests
         var prepared = forecast.Prepare(rollingFrame, DragoonActions.Catalog);
         try
         {
+            Assert.Equal(8f, prepared.DamageDashMaxRangeYalms);
             Assert.True(prepared.ExecutionWindow.CanSubmitGcd);
             Assert.Equal(0L, prepared.ExecutionWindow.GcdRemainingMs);
             var stateAfter = FrameQuery.Action(prepared, DragoonActions.DoomSpike.Key);

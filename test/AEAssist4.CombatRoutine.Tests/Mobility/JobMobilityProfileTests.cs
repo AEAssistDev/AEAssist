@@ -142,6 +142,8 @@ public sealed class JobMobilityProfileTests
         Assert.False(MovementActionCatalog.TryGet(16478u, out _));
         Assert.False(JobMobilityProfile.TryGetAbility(92u, out _));
         Assert.False(JobMobilityProfile.TryGetAbility(16478u, out _));
+        Assert.False(MovementActionCatalog.TryGet(44932u, out _));
+        Assert.False(JobMobilityProfile.TryGetAbility(44932u, out _));
 
         // 既有 MovementActionCatalog 全部条目与 JobMobilityProfile 一一对齐。
         foreach (var job in JobMobilityProfile.AllCombatJobs)
@@ -165,6 +167,29 @@ public sealed class JobMobilityProfileTests
         var dest = MovementActionCatalog.ComputeTargetDashDestination(Vector3.Zero, new Vector3(10f, 0f, 0f), 2f);
         Assert.Equal(8f, dest.X, 3);
         Assert.Equal(0f, dest.Z, 3);
+    }
+
+    [Theory]
+    [InlineData(44930u)]
+    [InlineData(44931u)]
+    public void BeastmasterDashesRequireFullTp(uint actionId)
+    {
+        var lease = MobilityLease.GrantDamagingEarly(0u, MobilityUsageFlags.ReEngage, 5_000, issuedAtMs: 1_000L);
+        ReadOnlySpan<JobMobilityActionRuntime> runtime = [new(actionId, CurrentCharges: 1)];
+        var env = new JobMobilityEnvironmentState(HasValidEnemyTarget: true) { BeastmasterTp = 249 };
+        JobMobilityCandidateBuffer8 buffer = default;
+        Assert.Equal(0, JobMobilityProfile.QueryAvailable(
+            JobId.Beastmaster, 50, 1_000L, MobilityUsageFlags.ReEngage, MobilityExecutionPolicy.Conservative,
+            MobilityUrgency.Routine, in lease, runtime, [], in env, buffer));
+        Assert.True(JobMobilityProfile.TryGetAbility(actionId, out var dash));
+        Assert.True(dash.IsGcd);
+        Assert.Equal(1200, dash.BasePotency);
+        Assert.Equal(250, dash.RequiredGaugeCost);
+        Assert.Equal(15, dash.SharedRecastGroup);
+        env = env with { BeastmasterTp = 250 };
+        Assert.Equal(1, JobMobilityProfile.QueryAvailable(
+            JobId.Beastmaster, 50, 1_000L, MobilityUsageFlags.ReEngage, MobilityExecutionPolicy.Conservative,
+            MobilityUrgency.Routine, in lease, runtime, [], in env, buffer));
     }
 
     [Fact]
