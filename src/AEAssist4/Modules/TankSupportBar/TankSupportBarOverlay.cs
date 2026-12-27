@@ -94,7 +94,8 @@ public sealed class TankSupportBarOverlay : IUiOverlayRenderer, IDisposable
         }
 
         if (!_configuration.OverlayVisibility.TankSupportBar.Allows(
-                _aura.IsInCombat(), _duty.IsInDutyCondition(), _hudEditMode.IsActive))
+                _aura.IsInCombat(), _duty.IsInDutyCondition(), _hudEditMode.IsActive,
+                _configuration.OverlayVisibility.HideDuringQuestEvent && _aura.IsInQuestEventOrCutscene()))
             return;
 
         var scale = ImGuiHelpers.GlobalScale;
