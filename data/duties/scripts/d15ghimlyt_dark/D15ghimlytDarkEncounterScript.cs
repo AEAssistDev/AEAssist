@@ -756,13 +756,18 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
                 tank.CasterId = caster.EntityId;
                 tank.Origin = origin;
 
-                // A live cast supersedes the forecast, including the unbound half of a pair.
+                // Each wave starts casting after the previous burst. A mid-fight load can forecast past waves.
                 var wave = Layout[index].Wave;
                 for (var i = 0; i < _tanks.Length; i++)
                 {
                     ref var other = ref _tanks[i];
-                    if (other.CasterId == 0 && other.EndSec > 0f && Layout[i].Wave >= wave)
-                        other.EndSec = tank.EndSec + (Layout[i].Wave - wave) * WaveIntervalSec;
+                    if (other.CasterId != 0 || other.EndSec <= 0f)
+                        continue;
+                    var offset = Layout[i].Wave - wave;
+                    if (offset < 0)
+                        other = default;
+                    else
+                        other.EndSec = tank.EndSec + offset * WaveIntervalSec;
                 }
             }
 
@@ -864,6 +869,7 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
                     // Leave the southern pocket before the paired blasts cut off the route back in.
                     sink.SubmitGoal(new GoalHintSpec
                     {
+                        // Steer toward the inner 1y while allowing the relaxed 4y/6y arrival tolerance.
                         Kind = GoalHintKind.PointAnchor, TargetXZ = RoundhouseOrigin, DeadbandYalms = 1f,
                         TargetPartyMask = PartyBitMask.All8, IsMandatory = true, RequiresExactOccupancy = false,
                         StartSec = now, EndSec = _tanks[0].EndSec - SnapshotLeadSec, Weight = 2f

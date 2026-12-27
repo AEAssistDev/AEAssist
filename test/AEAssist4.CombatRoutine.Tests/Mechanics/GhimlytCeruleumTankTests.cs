@@ -147,6 +147,23 @@ public sealed class GhimlytCeruleumTankTests : IDisposable
     }
 
     [Fact]
+    public void JoiningDuringTheLastBurstDropsEarlierForecastsAndTheOpeningGoal()
+    {
+        var south = Tank(7, 370.992f, -253.010f);
+        _module.DispatchActorCreated(south, 122.486f);
+        Start(south, 122.486f, 123.486f);
+        Emit(122.486f, new Vector2(365.549f, -249.995f));
+        Assert.Equal(south.PosXZ, Assert.Single(_sink.Hazards.ToArray()).Origin);
+        Assert.Empty(_sink.FutureHazards.ToArray());
+        Assert.False(_sink.HasGoal);
+
+        Resolve(south, 123.468f);
+        Emit(123.5f);
+        Assert.Empty(_sink.Hazards.ToArray());
+        Assert.Empty(_sink.FutureHazards.ToArray());
+    }
+
+    [Fact]
     public void CastWithoutSpawnUsesLocationAndFinishOnlyClearsItsOwnTank()
     {
         var missing = East with { PositionYalms = default };
