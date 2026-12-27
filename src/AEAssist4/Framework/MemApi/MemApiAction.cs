@@ -400,6 +400,11 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         resolved = entry.RequiresReplacementResolution && am != null
             ? am->GetAdjustedActionId(entry.CanonicalId)
             : entry.CanonicalId;
+        if (entry.RequiresReplacementResolution && am != null && resolved == 0)
+        {
+            unlocked = false;
+            return UnavailableActionState(entry);
+        }
 
         var adjusted = am != null
             ? (entry.RequiresReplacementResolution ? resolved : am->GetAdjustedActionId(resolved))
@@ -500,6 +505,10 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             IsOffCooldown: offCooldown,
             IsResourceSufficient: resourceSufficient);
     }
+
+    internal static ActionStateSnapshot UnavailableActionState(in AEAssist4.CombatRoutine.ActionSamplerEntry entry) =>
+        new(entry.Key, Availability.Unavailable, entry.CanonicalId, null, null, null, null, null, null, null,
+            null, null, null, null, null, null);
 
     // 冷却是否转好交给游戏判定：它会算上滑步窗口，拿 Total/Elapsed 自己比会漏掉那一段。
     public unsafe bool IsActionOffCooldown(uint spellId)
@@ -1217,6 +1226,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var actionType = actionKind is NativeActionKind.Item or NativeActionKind.Potion ? ActionType.Item : ActionType.Action;
         // 统一在提交入口解析 HQ/NQ，host.potion、自动喝药与 bard.potion 都受益；HQ 优先。
         var adjusted = actionType == ActionType.Action ? am->GetAdjustedActionId(actionId) : ResolveUsableItemId(actionId);
+        if (ActionUseResult.CheckExactActionId(actionKind, actionId, adjusted) is { } changed)
+            return changed;
 
         // 地面指向动作：坐标直接交给游戏的 UseActionLocation，它会自行夹取射程并校验视线。
         if (target.Kind == ResolvedActionTargetKind.Location)

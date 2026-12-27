@@ -53,7 +53,9 @@
 
 ### 本地动作请求诊断
 
-本地请求失败，或技能 ID 在冻结后发生变化时，`sched.exec.native_action` 记录动作键 `action`、冻结 ID `frozenId`、热键动画前解析的 `hotbarId`、传给原生动作接口的 `nativeId`、`targetId`、本地受理结果 `accepted`、失败类型 `failure` 和黑魔执行前的通晓层数 `polyglot`。没有对应读数时字段为 `null`。热键动画关闭时仍可获得预解析 ID。普通成功请求不单独记录。
+本地请求失败或冻结后技能 ID 出现变化时，`sched.exec.native_action` 记录动作键 `action`、冻结 ID `frozenId`、热键反馈使用的 `hotbarId`、实际传入原生动作接口的 `nativeId`、`targetId`、本地受理结果 `accepted`、失败类型 `failure` 和执行前的通晓层数 `polyglot`。缺失的读数为 `null`。普通成功请求不单独记录。
+
+黑魔常规循环选中异言或秽浊后，若提交前发现 ID 变化，`failure=ActionIdChanged`，`observedId` 为发现的 ID（包括 0）。此时 `accepted=false`，`nativeId` 和 `hotbarId` 均为 `null`。这次拦截未调用游戏执行接口。旧日志可能没有 `observedId`。在选招或前瞻阶段已经跳过的技能不会产生这条提交事件。
 
 相同动作、ID、目标和结果在两秒内限流。此事件与 `sched.submit.fail` 可能描述同一次请求，不能相加统计。`accepted` 仅表示本地请求受理，效果确认查看 `sched.attempt`。
 

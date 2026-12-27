@@ -424,6 +424,15 @@ public sealed class MockMemApiAction(SimulatedCombatWorld world) : IMemApiAction
     {
         FlushDueEffects();
 
+        if (actionKind == NativeActionKind.ExactAction)
+        {
+            if (!world.IsSourceLost
+                && ActionUseResult.CheckExactActionId(actionKind, actionId, world.CheckActionChange(actionId)) is { } changed)
+                return changed;
+
+            return world.TryUseAction(actionId, NativeActionKind.Action, target);
+        }
+
         if (actionKind == NativeActionKind.Action
             && TryFindDutySlot(actionId, out var slotIndex))
         {

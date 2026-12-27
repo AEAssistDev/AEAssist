@@ -1621,6 +1621,76 @@ public sealed class BlackMageCombatRunTests
         AssertNotAction(decision, "swiftcast");
     }
 
+    [Theory]
+    [InlineData(1, "xenoglossy", 36986u, "fire-iv")]
+    [InlineData(3, "foul", 36987u, "flare")]
+    public void PolyglotReplacementChangesCurrentAndForecastDecisionsUntilRestored(
+        int enemyCount, string spender, uint replacementId, string fallback)
+    {
+        var rotation = LoadFrozenRotation();
+        var entry = Assert.Single(rotation.ActionCatalog.Entries, action => action.Key.Value == spender);
+        Assert.True(entry.RequiresReplacementResolution);
+
+        var lifecycle = new LifecycleContext(1, default);
+        var resolver = new ResolverContext(1, default);
+        var enemies = BuildHostilePack(enemyCount, inCombat: true);
+        var gauge = new BlackMageGauge(3, 0, 3, 3, 0, 5_000, false, false, true, true);
+        var gcd = rotation.ResolverHandlers["Gcd:blackmage-gcd"];
+        var ogcd = rotation.ResolverHandlers["Ogcd:blackmage-ogcd"];
+        var time = 5_000L;
+
+        CheckDecisions(entry.CanonicalId, spender, needsSwiftcast: false);
+        CheckDecisions(replacementId, fallback, needsSwiftcast: true);
+        CheckDecisions(replacementId, fallback, needsSwiftcast: true);
+        CheckDecisions(entry.CanonicalId, spender, needsSwiftcast: false);
+
+        void CheckDecisions(uint resolvedId, string expectedGcd, bool needsSwiftcast)
+        {
+            var executeFrame = BuildFrame(resolvedId, forecast: false);
+            rotation.Update?.Invoke(executeFrame, lifecycle);
+            var execute = gcd(executeFrame, resolver);
+            Assert.Equal(ResolverOutcome.Execute, execute.Outcome);
+            Assert.Equal(expectedGcd, execute.Intent.ActionKey.Value);
+
+            // GCD 冷却未结束时，即刻咏唱依赖前瞻判断移动中能否直接使用无损瞬发。
+            var forecastFrame = BuildFrame(resolvedId, forecast: true);
+            rotation.Update?.Invoke(forecastFrame, lifecycle);
+            var weave = ogcd(forecastFrame, resolver);
+            if (needsSwiftcast)
+            {
+                Assert.Equal(ResolverOutcome.Execute, weave.Outcome);
+                Assert.Equal("swiftcast", weave.Intent.ActionKey.Value);
+            }
+            else
+            {
+                AssertNotAction(weave, "swiftcast");
+            }
+        }
+
+        CombatFrame BuildFrame(uint resolvedId, bool forecast) =>
+            BuildResolverFrame(rotation.ActionCatalog, gauge, mp: 8_000, inCombat: true,
+                nowMs: time += FrameMs, entities: enemies, moving: forecast,
+                canSubmitGcd: !forecast, canSubmitOgcd: forecast,
+                actionOverride: state => state.ActionKey.Value switch
+                {
+                    var key when key == spender => state with
+                    {
+                        ResolvedId = resolvedId,
+                        IsUsable = !forecast,
+                        CooldownRemainingMs = forecast ? 1_200 : 0,
+                        CastTimeMs = 0,
+                    },
+                    var key when key == fallback => state with
+                    {
+                        IsUsable = !forecast,
+                        CooldownRemainingMs = forecast ? 1_200 : 0,
+                        CastTimeMs = 2_000,
+                    },
+                    "swiftcast" => state,
+                    _ => state with { IsUnlocked = false, IsUsable = false, IsResourceSufficient = false },
+                });
+    }
+
     [Fact]
     public void UnattributedMovingOpenerWeavesSwiftcastForFireIIIOrHighFireIIWithoutScatheSpam()
     {

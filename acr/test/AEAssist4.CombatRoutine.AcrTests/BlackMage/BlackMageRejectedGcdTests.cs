@@ -22,12 +22,21 @@ public sealed class BlackMageRejectedGcdTests(ITestOutputHelper output)
     [Theory]
     [InlineData(1, 16507u)]
     [InlineData(3, 7422u)]
-    public void RejectedPolyglotGcdYieldsToAnotherSpell(int enemyCount, uint refusedId)
+    public void RejectedPolyglotGcdYieldsToAnotherSpell(int enemyCount, uint refusedId) =>
+        VerifyPolyglotRejection(enemyCount, refusedId, replacementId: null);
+
+    [Fact]
+    public void PolyglotReplacementAtDispatchIsRejectedAndRecovers() =>
+        VerifyPolyglotRejection(enemyCount: 1, BlackMageActions.Xenoglossy.CanonicalId, BlackMageActions.HighThunder.CanonicalId);
+
+    private void VerifyPolyglotRejection(int enemyCount, uint refusedId, uint? replacementId)
     {
         const ulong targetId = 10;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.BlackMage, Level = 100, Role = JobRole.MagicDps });
-        world.DeclareRange(JobCatalog.For(JobId.BlackMage)!.World.ActionsForLevel(100));
+        var actionSpecs = JobCatalog.For(JobId.BlackMage)!.World.ActionsForLevel(100);
+        world.DeclareRange(actionSpecs);
+        var originalSpec = actionSpecs.Single(spec => spec.ActionId == refusedId);
         world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 10_000 });
         world.SetCurrentTarget(targetId);
         world.SetUserTargetObservation(TargetObservationOrigin.User, targetId, CombatEntityCategory.Hostile);
@@ -39,14 +48,17 @@ public sealed class BlackMageRejectedGcdTests(ITestOutputHelper output)
                 false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null,
                 IsDummy: index == 0), $"Enemy {index}"));
         world.SetEntities([player, .. enemies]);
-        world.SetGauge(new(JobGaugeKind.BlackMage, 1, null)
+        var initialGauge = new JobGaugePayload(JobGaugeKind.BlackMage, 1, null)
         {
             BlackMage = new(3, 0, 3, 3, 0, 2_000, false, false, true, true)
-        });
+        };
+        world.SetGauge(initialGauge);
         Assert.True(world.IsReady(refusedId));
 
         var rejectedAt = new List<long>();
         var remainingAtRejection = new List<float>();
+        var lateSubmissions = new List<(NativeActionKind Kind, ActionUseResult Result)>();
+        var injectRejection = true;
         using var directory = new TemporaryDirectory();
         using var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -63,11 +75,27 @@ public sealed class BlackMageRejectedGcdTests(ITestOutputHelper output)
             overrides.RemoveAll<IMemApiAction>();
             overrides.AddSingleton(DispatchProxyStub.Create<IMemApiAction>((method, args) =>
             {
-                if (method.Name == nameof(IMemApiAction.TryUseAction) && args![0] is uint actualId && actualId == refusedId)
+                if (injectRejection && method.Name == nameof(IMemApiAction.TryUseAction)
+                    && args![0] is uint actualId && actualId == refusedId)
                 {
                     rejectedAt.Add(world.Clock.ElapsedMs);
                     remainingAtRejection.Add(simulatedActions.GetRemainingGCDMs());
-                    return ActionUseResult.Fail(ActionUseFailureKind.UseActionFailed, "Simulated local action rejection");
+                    if (replacementId is not { } adjustedId)
+                        return ActionUseResult.Fail(ActionUseFailureKind.UseActionFailed, "Simulated local action rejection");
+
+                    // 帧采样及宿主校验仍看到原 ID，仅在进入模拟动作接口时改变映射。
+                    world.Declare(originalSpec with { ReplacementInto = adjustedId, ReplacementMinLevel = 1 });
+                    try
+                    {
+                        var kind = (NativeActionKind)args[1]!;
+                        var result = simulatedActions.TryUseAction(actualId, kind, (ResolvedActionTarget)args[2]!);
+                        lateSubmissions.Add((kind, result));
+                        return result;
+                    }
+                    finally
+                    {
+                        world.Declare(originalSpec with { ReplacementInto = adjustedId, ReplacementMinLevel = 101 });
+                    }
                 }
                 return method.Invoke(simulatedActions, args);
             }));
@@ -95,7 +123,7 @@ public sealed class BlackMageRejectedGcdTests(ITestOutputHelper output)
             host.MockFramework.TriggerFrame();
             var snapshot = combat.Snapshot;
             sawLocalRejection |= snapshot.LastResult.ErrorCode == ContractErrorCode.RequestNotAccepted;
-            Assert.DoesNotContain(snapshot.Attempts, attempt => attempt.ActualId == refusedId);
+            Assert.DoesNotContain(snapshot.Attempts, attempt => attempt.ActualId == refusedId || attempt.ActualId == replacementId);
             if (firstAlternativeAt is null)
                 foreach (var attempt in snapshot.Attempts)
                     if (attempt.ActionKind == ContractActionKind.Gcd)
@@ -104,6 +132,8 @@ public sealed class BlackMageRejectedGcdTests(ITestOutputHelper output)
                         firstAlternativeAt = world.Clock.ElapsedMs;
                         break;
                     }
+            if (replacementId.HasValue && firstAlternativeAt.HasValue)
+                break;
         }
 
         output.WriteLine($"Rejected {refusedId} at ms [{string.Join(',', rejectedAt)}], remaining GCD [{string.Join(',', remainingAtRejection)}], next GCD {firstAlternativeId} at {firstAlternativeAt} ms.");
@@ -114,5 +144,35 @@ public sealed class BlackMageRejectedGcdTests(ITestOutputHelper output)
         Assert.InRange(rejectedAt.Count, 3, 12);
         Assert.True(firstAlternative > rejectedAt[2]);
         Assert.InRange(firstAlternative - rejectedAt[0], 1L, 500L);
+
+        if (!replacementId.HasValue)
+            return;
+
+        Assert.Equal(3, lateSubmissions.Count);
+        Assert.All(lateSubmissions, submission =>
+        {
+            Assert.Equal(NativeActionKind.ExactAction, submission.Kind);
+            Assert.False(submission.Result.Succeeded);
+            Assert.Equal(ActionUseFailureKind.ActionIdChanged, submission.Result.FailureKind);
+            Assert.Equal(replacementId, submission.Result.ObservedAdjustedActionId);
+            Assert.Null(submission.Result.NativeSubmittedActionId);
+        });
+        Assert.Equal(refusedId, world.CheckActionChange(refusedId));
+        injectRejection = false;
+        world.SetGauge(initialGauge with
+        {
+            BlackMage = initialGauge.BlackMage!.Value with { EnochianRemainingMs = 5_000 },
+        });
+        for (var frame = 0; frame < 80; frame++)
+        {
+            world.Advance(50);
+            host.MockFramework.TriggerFrame();
+            var attempts = combat.Snapshot.Attempts;
+            Assert.DoesNotContain(attempts, attempt => attempt.ActualId == replacementId);
+            if (attempts.Any(attempt => attempt.ActualId == refusedId && attempt.State == ActionAttemptState.Confirmed))
+                return;
+        }
+
+        Assert.Fail($"Restored action {refusedId} was not confirmed.");
     }
 }

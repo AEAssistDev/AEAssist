@@ -4,6 +4,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.BlackMage;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
 // 逐类型别名而非整个命名空间 using：后者会把 MemApi 的 ActionKind 引进来，与契约侧同名枚举冲突。
@@ -2269,17 +2270,36 @@ public sealed class CombatScheduler
             if (rejection != ContractErrorCode.None)
                 return Fail(rejection, intent);
         }
+        var exactHost = decision.Source == DecisionSource.Resolver && !intent.PrePull
+            ? host as IExactActionExecutionHost : null;
+        var exactId = exactHost is null ? 0u : ResolveExactBlackMageGcd(in frame, intent, rotation?.ActionCatalog);
+        uint? observedId = exactId != 0 && frozen.ActualId != exactId ? frozen.ActualId : null;
         // 手动候选在同一调用栈内已实时验证，暂时不可用时选择器会继续看其他动作；
         // 自定义热键仍在提交阶段经 ValidateLive 复核（正常通过时不产生冗余诊断副作用）。
-        var liveError = decision.Source == DecisionSource.ManualAction
+        var liveError = decision.Source == DecisionSource.ManualAction || observedId.HasValue
             ? ContractErrorCode.None
             : host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
-        if (liveError != ContractErrorCode.None)
+        if (liveError == ContractErrorCode.ActionUnavailable && exactId != 0
+            && _actions?.CheckActionChange(exactId) is { } liveId && liveId != exactId)
+            observedId = liveId;
+        if (liveError != ContractErrorCode.None && !observedId.HasValue)
             return Fail(liveError, intent);
         _submittedThisFrame = true;
-        if (!host.Request(intent, frozen.ActualId, frozen.Target.Value))
+        bool accepted;
+        if (observedId is { } changedId)
         {
-            // 只记录通过实时校验却被本地拒绝的常规 GCD。手动、计划和服务器回执均不参与。
+            exactHost!.ReportExactActionIdChanged(intent, exactId, changedId, frozen.Target.Value);
+            accepted = false;
+        }
+        else
+        {
+            accepted = exactId != 0
+                ? exactHost!.RequestExactAction(intent, frozen.ActualId, frozen.Target.Value)
+                : host.Request(intent, frozen.ActualId, frozen.Target.Value);
+        }
+        if (!accepted)
+        {
+            // 记录常规 GCD 在本地提交被拒，或已确认技能 ID 错配。手动、计划和服务器回执均不参与。
             if (decision.Source == DecisionSource.Resolver && intent.Lane == ActionLane.Gcd && !intent.PrePull
                 && targetObjectId is { } refusedTarget)
                 _resolvers.GcdRejections.Refused(in frame, intent.ActionKey, frozen.ActualId, refusedTarget);
@@ -2406,6 +2426,18 @@ public sealed class CombatScheduler
         Deliver(rotation, in frame, attempt, true);
         submittedActionId = frozen.ActualId;
         return ContractExecutionResult.Submitted(id);
+    }
+
+    private static uint ResolveExactBlackMageGcd(in CombatFrame frame, ActionIntent intent, ActionCatalog? catalog)
+    {
+        if (frame.Player.JobId != JobId.BlackMage || intent.Lane != ActionLane.Gcd || intent.Kind != ActionKind.Gcd)
+            return 0;
+
+        var expected = intent.ActionKey == BlackMageActions.Foul.Key ? BlackMageActions.Foul.CanonicalId
+            : intent.ActionKey == BlackMageActions.Xenoglossy.Key ? BlackMageActions.Xenoglossy.CanonicalId : 0u;
+        return expected != 0 && catalog?.TryGetEntry(intent.ActionKey, out var entry) == true
+            && entry.CanonicalId == expected && FrameQuery.Action(frame, intent.ActionKey)?.CanonicalId == expected
+            ? expected : 0u;
     }
 
     // 目标的日志表示：对象目标报 id，位置目标报坐标（两位小数，免得刷出一串浮点噪声）。

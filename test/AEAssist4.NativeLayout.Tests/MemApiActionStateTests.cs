@@ -24,13 +24,16 @@ public sealed class MemApiActionStateTests
     private static NativeActionStubState? _stub;
 
     [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, true)]
-    public void QueuableGcdRequiresBothNativeUnlockAndEnoughLevels(bool nativeUnlock, bool levelEnough, bool usable)
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, true, true)]
+    public void QueuableGcdRequiresResolvedIdNativeUnlockAndEnoughLevels(bool nativeUnlock, bool levelEnough, bool usable,
+        bool beginsWithZeroId)
     {
         const uint canonicalId = 123;
         const uint adjustedId = 456;
+        var observedId = beginsWithZeroId ? 0u : adjustedId;
         var client = DispatchProxyStub.Create<IClientState>((method, _) => method.Name == "get_IsLoggedIn"
             ? true : DispatchProxyStub.Default(method.ReturnType));
         var player = DispatchProxyStub.Create<IPlayerCharacter>((method, _) => DispatchProxyStub.Default(method.ReturnType));
@@ -39,7 +42,9 @@ public sealed class MemApiActionStateTests
         var targets = DispatchProxyStub.Create<ITargetManager>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
         {
-            nameof(IMemApiAction.CheckActionChange) => adjustedId,
+            nameof(IMemApiAction.CheckActionChange) => observedId,
+            _ when method.GetParameters() is [{ ParameterType: var parameterType }, ..] && parameterType == typeof(uint)
+                && (uint)args![0]! == 0u => throw new InvalidOperationException($"Sampled ID 0 through {method.Name}"),
             nameof(IMemApiAction.IsUnlocked) => nativeUnlock,
             nameof(IMemApiAction.IsLevelEnough) => (uint)args![0]! == adjustedId && levelEnough,
             nameof(IMemApiAction.GetCooldownMs) => 400f,
@@ -53,6 +58,14 @@ public sealed class MemApiActionStateTests
         ActionSamplerEntry entry = new(new("tool"), canonicalId, (byte)ContractActionKind.Gcd,
             (byte)ActionTargetCompatibility.Hostile, RequiresReplacementResolution: true);
         var states = new ActionStateSnapshot[1];
+
+        if (beginsWithZeroId)
+        {
+            Assert.True(source.TryCopyActionStates([entry], states, out var unavailableCount));
+            Assert.Equal(1, unavailableCount);
+            AssertUnavailable(entry, states[0]);
+            observedId = adjustedId;
+        }
 
         Assert.True(source.TryCopyActionStates([entry], states, out var count));
 
@@ -94,6 +107,39 @@ public sealed class MemApiActionStateTests
             Assert.False(snapshot.IsResourceSufficient);
         });
     }
+
+    [Fact]
+    public void NativeReplacementSamplingSkipsZeroIdAndRecovers()
+    {
+        const uint canonicalId = 100;
+        const uint adjustedId = 3558;
+        var api = CreateMemApiAction();
+        var entry = new ActionSamplerEntry(new("test"), canonicalId, (byte)ContractActionKind.Gcd,
+            (byte)ActionTargetCompatibility.Hostile, RequiresReplacementResolution: true);
+        var state = new NativeActionStubState { AdjustedByAction = { [canonicalId] = 0 } };
+
+        WithNativeStub(state, () =>
+        {
+            var snapshot = api.SampleActionState(entry, 100, 250, out var resolved, out var unlocked);
+            Assert.Equal(0u, resolved);
+            Assert.False(unlocked);
+            AssertUnavailable(entry, snapshot);
+            Assert.Equal(0, state.ZeroIdChargeQueries);
+        });
+
+        state.AdjustedByAction[canonicalId] = adjustedId;
+        WithNativeStub(state, () =>
+        {
+            var snapshot = api.SampleActionState(entry, 100, 250, out var resolved, out _);
+            Assert.Equal(adjustedId, resolved);
+            Assert.Equal(Availability.Available, snapshot.Availability);
+            Assert.Equal(adjustedId, snapshot.ResolvedId);
+        });
+    }
+
+    private static void AssertUnavailable(in ActionSamplerEntry entry, ActionStateSnapshot snapshot) =>
+        Assert.Equal(new ActionStateSnapshot(entry.Key, Availability.Unavailable, entry.CanonicalId, null, null,
+            null, null, null, null, null, null, null, null, null, null, null), snapshot);
 
     [Theory]
     [InlineData(12, 0f, false, 15_000, 0)]
@@ -396,8 +442,14 @@ public sealed class MemApiActionStateTests
         _stub is { } s && s.AdjustedByAction.TryGetValue(actionId, out var adjusted) ? adjusted : actionId;
 
     [UnmanagedCallersOnly]
-    private static ushort StubGetMaxCharges(uint actionId, uint _) =>
-        _stub is { } s && s.MaxChargesByAction.TryGetValue(actionId, out var max) ? max : (ushort)1;
+    private static ushort StubGetMaxCharges(uint actionId, uint _)
+    {
+        if (_stub is not { } state)
+            return 1;
+        if (actionId == 0)
+            state.ZeroIdChargeQueries++;
+        return state.MaxChargesByAction.TryGetValue(actionId, out var max) ? max : (ushort)1;
+    }
 
     [UnmanagedCallersOnly]
     private static unsafe uint StubGetCurrentCharges(ActionManager* _, uint actionId) =>
@@ -448,6 +500,7 @@ public sealed class MemApiActionStateTests
         public ActionManager Manager;
         public ActionManager[]? ManagerBox;
         public nint ManagerPointer;
+        public int ZeroIdChargeQueries;
         public Dictionary<uint, uint> AdjustedByAction { get; } = [];
         public Dictionary<uint, ushort> MaxChargesByAction { get; } = [];
         public Dictionary<uint, uint> CurrentChargesByAction { get; } = [];
