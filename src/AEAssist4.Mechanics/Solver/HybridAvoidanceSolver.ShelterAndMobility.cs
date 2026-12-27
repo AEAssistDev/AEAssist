@@ -667,9 +667,14 @@ public sealed partial class HybridAvoidanceSolver
             var distance = MathF.Sqrt(dot * dot + remaining) - dot;
             dest[i] = player + direction * distance;
         }
-        // 贴着弧形边界时，切线的终点经限位也可能回到圈内。直接求安全圆和内缩边界的交点。
-        if (arena.Kind == ArenaBoundsKind.Circle && count < dest.Length)
-            count += EmitCircleCircleIntersections(arena.Center, arena.Param1 - arena.PlayerEdgeInsetYalms,
+        // 组合场地只用外轮廓求交，落点和路径仍按完整可走域校验。向内留少量余量，
+        // 避免交点换回世界坐标时因浮点舍入越界，限位后仍停在同一个不可走点。
+        const float boundarySlackYalms = 0.02f;
+        var outer = arena.Kind == ArenaBoundsKind.Composite && !arena.Holes.IsDefaultOrEmpty
+            ? arena.Holes[0]
+            : arena;
+        if (outer.Kind == ArenaBoundsKind.Circle && count < dest.Length)
+            count += EmitCircleCircleIntersections(outer.Center, outer.Param1 - outer.PlayerEdgeInsetYalms - boundarySlackYalms,
                 circle.Origin, radius, dest[count..]);
         return count;
     }
