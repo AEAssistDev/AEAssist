@@ -1,12 +1,12 @@
 # Framework / MemApi — Dalamud 访问适配层
 
-仅本目录可访问 Dalamud 数据、状态、对象、纹理、命令与 FFXIVClientStructs 内存，对外提供 `IMemApiXxx`。`MemApi/` 与 `MemApiInterface/` 共用 `AEAssist4.Framework.MemApi`，须按类型名核对业务层只依赖接口。
+仅本目录访问 Dalamud 与 FFXIVClientStructs，业务层只依赖 `IMemApiXxx`。`MemApi/` 与 `MemApiInterface/` 共用命名空间 `AEAssist4.Framework.MemApi`。
 
 ## 本目录顶层类型
 
 一文件一适配器；除 `MemApiTexture`、原生辅助类与检测器外均标 `[Service(typeof(IMemApiXxx))]`：
 
-- 适配器：`MemApiAction`（冷却/GCD/充能/连击/读条/射程/属性/速度）、`MemApiAura`（战斗/读图/占用）、`MemApiClient`（职业/死亡）、`MemApiCollision`（`BGCollisionModule.RaycastMaterialFilter`，`(material & 0x2800) == 0x2000` 滤实体排液体，法线由三角面叉积推导）、`MemApiCombat`（移动/身位/职能/Boss/假人）、`MemApiCombatEventCapture`（`ActorControl`/喊话/场地特效/时间轴/导演/动作效果环形缓冲）、`MemApiCombatFrameSnapshotSource`（+ `.EntitiesAndCasts`，帧快照源，`SetTrustActiveSampling` 抑制脱战降频，`ReadCastRotation` 双零且无缓存时返 `null`）、`MemApiCountdown`、`MemApiDamageVfx`、`MemApiData`（技能/几何/状态/职业/爆发药）、`MemApiDuty`（副本/天气/PvP）、`MemApiDutyControl`（亲信/辅助器/排退本/掷骰/战备）、`MemApiEventDialog`（场景交互 `SelectYesno`）、`MemApiReturn`（返回并确认）、`MemApiEnemyActionEffects`（全队 AoE 队列与 `ActionEffectHandler.Receive` 共享钩子）、`MemApiFieldMarkers`、`MemApiIcon`、`MemApiJobGauge`（21 `IJobGauges.Get<T>` + `Beastmaster` 原生 `JobGaugeManager`）、`MemApiManualActions`、`MemApiMovement`（主线程 `RMIWalk` 须两项原生许可，`IsMovementLocked` 判受控，`IsManualMovementActive` 抢占，`SetFacing` 预锁向；禁 WASD 轮询/`/automove`/`SetPos`）、`MemApiNavigation`（Navex `Nav.*`/`Query.Ground.*`/`Plan.*` 纯算路 IPC，不绑 `Move.*`，`AEAS0014` 白名单）、`MemApiNpcRepair`、`MemApiTarget`、`MemApiTargetFacts`、`MemApiTargetOutline`、`MemApiTextures`/`MemApiTexture`、`MemApiWorldInteraction`、`MemApiWorldProjection`、`MemApiStatus`（`ExecuteStatusOff`）。
+- 适配器：`MemApiAction`（冷却/GCD/充能/连击/读条/射程/属性/速度）、`MemApiAura`（战斗/读图/占用）、`MemApiClient`（职业/死亡）、`MemApiCollision`（`BGCollisionModule.RaycastMaterialFilter`，`(material & 0x2800) == 0x2000` 滤实体排液体，法线由三角面叉积推导）、`MemApiCombat`（移动/身位/职能/Boss/假人）、`MemApiCombatEventCapture`（`ActorControl`/喊话/场地特效/时间轴/导演/动作效果环形缓冲）、`MemApiCombatFrameSnapshotSource`（+ `.EntitiesAndCasts`，帧快照源，`SetTrustActiveSampling` 抑制脱战降频，`ReadCastRotation` 双零且无缓存时返 `null`）、`MemApiCountdown`、`MemApiDamageVfx`、`MemApiData`（技能/几何/状态/职业/爆发药）、`MemApiDuty`（副本/天气/PvP）、`MemApiDutyControl`（亲信/辅助器/排退本/掷骰/战备）、`MemApiEventDialog`（场景交互 `SelectYesno`）、`MemApiReturn`（返回并确认）、`MemApiEnemyActionEffects`（全队 AoE 队列与 `ActionEffectHandler.Receive` 共享钩子）、`MemApiFieldMarkers`、`MemApiIcon`、`MemApiJobGauge`（21 `IJobGauges.Get<T>` + `Beastmaster` 原生 `JobGaugeManager`）、`MemApiManualActions`、`MemApiMovement`（标准按角色、传统按相机、未知停用。主线程 `RMIWalk` 须两项原生许可，`IsMovementLocked` 判受控，`IsManualMovementActive` 抢占，`SetFacing` 预锁向；禁 WASD 轮询/`/automove`/`SetPos`）、`MemApiNavigation`（Navex `Nav.*`/`Query.Ground.*`/`Plan.*` 纯算路 IPC，不绑 `Move.*`，`AEAS0014` 白名单）、`MemApiNpcRepair`、`MemApiTarget`、`MemApiTargetFacts`、`MemApiTargetOutline`、`MemApiTextures`/`MemApiTexture`、`MemApiWorldInteraction`、`MemApiWorldProjection`、`MemApiStatus`（`ExecuteStatusOff`）。
 - 内部辅助：`JobGaugeMapping`、`MovementControlLock`、`RecastAdvanceDetector`（含 `RecastGroupBaseline`）、`NativeBattleCast`、`NativeBattleStatuses`、`NativeCaptureMemory`、`NativeConfirmDialog`、`NativeDutyHelpers`、`NativeTargetMarkers`。
 
 只有 `MemApiAction` 实现 `IFrameworkUpdate`（优先级 3）：`AnimationLock`、技速/咏速及暴击/直击/信念最多落后一帧，属性取 `UIState.Instance()->PlayerState.Attributes`（`PlayerAttribute` 下标：CriticalHit 27 / DirectHitRate 22 / Determination 44 / SkillSpeed 45 / SpellSpeed 46），与 `ActionManager` 分开判空。`MemApiDuty` 中 `IPartyList.Length` 不含玩家自身。
@@ -21,7 +21,7 @@
 
 ## 读不到与 `Instance()` 保护
 
-真机窗口期原生地址可能为 0，模拟对象 `Address` 恒为 0；各接口按安全方向返回：
+原生地址可能为 0，模拟对象 `Address` 恒为 0。不可读时：
 - `GetRemainingGCDMs` → `600f`（private const `GcdUnreadableRemainingMs`：`500 < v < 780` 关双 lane）；`GetCooldownMs`/`GetNextChargeMs` → `+∞`；`GetGCDDurationMs` → `0f`；`IsMoving` → `null`；`IsTargetable` → `false`；`GetCurrentTerritoryId` → `IClientState.TerritoryType`。
 
 `Instance()` 脱进程抛 `InvalidOperationException`，解析不到返回 null；闸门与复唱经 `MemApiAction.ReadableInstance()` 吸收：
