@@ -44,6 +44,7 @@ public readonly record struct ExecutionHostState(
     internal long? TankBusterAtMs { get; init; }
     // BMR 允许新动作使用的最大读条时长；空表示没有时限。
     internal long? MaxCastTimeMs { get; init; }
+    internal bool IsTerrainOnlyCastLimit { get; init; }
     // BMR 要求立即打断当前读条并阻止本帧起手新读条（如热病或凝视机制临近）。
     internal bool ForceCancelCast { get; init; }
     // BMR 特殊机制（如热病）要求临近或生效期间全面停手并关闭自动攻击。

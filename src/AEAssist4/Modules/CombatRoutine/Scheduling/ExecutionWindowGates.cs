@@ -62,6 +62,12 @@ internal readonly struct CastSubmissionGate(bool holdCasts, long? maxCastTimeMs,
 {
     public bool IsRestricted => holdCasts || forceCancelCast || maxCastTimeMs.HasValue || slackToDeadlineSec.HasValue;
 
+    // Keep movement holds, forced interruptions and position locks on manual inputs.
+    public CastSubmissionGate ForManualHotbar(in CombatFrame frame, in ExecutionHostState state)
+        => state.IsTerrainOnlyCastLimit && maxCastTimeMs == 0L && frame.Player.IsMoving == false
+            ? new(holdCasts, null, diagnostics, atMs, forceCancelCast, slackToDeadlineSec)
+            : this;
+
     public bool Blocks(ICombatFrame frame, in ActionIntent intent)
     {
         if (!IsRestricted || intent.Kind is not (ActionKind.Gcd or ActionKind.Ogcd))

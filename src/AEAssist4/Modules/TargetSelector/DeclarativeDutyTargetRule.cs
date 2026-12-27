@@ -75,7 +75,8 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
         for (var i = 0; i < _spec.DataIdRules.Count; i++)
         {
             var rule = _spec.DataIdRules[i];
-            if (rule.IsMechanicTarget && candidate.DataId == rule.DataId)
+            if ((rule.IsMechanicTarget && candidate.DataId == rule.DataId)
+                || IsReplacementAdd(in frame, rule, candidate.DataId))
                 return true;
         }
 
@@ -100,13 +101,17 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
         return false;
     }
 
-    public uint GetLockedTargetReplacementDataId(in CombatFrame frame)
+    public bool CanReplaceLockedTarget(in CombatFrame frame)
     {
-        if (_spec.StatusToDataIdCellRules.Count == 0 || !Applies(in frame)
+        if (!Applies(in frame)
             || frame.CurrentTarget.ObjectId is not { } currentId || currentId == 0UL
             || !TargetSelection.TryFindEntity(frame, currentId, out var current)
             || current.IsDead != false || current.CurrentHp == 0)
-            return 0u;
+            return false;
+
+        foreach (var rule in _spec.DataIdRules)
+            if (rule.ReplacementAddDataIds.Length > 0 && IsReplacementSource(in frame, rule, in current))
+                return true;
 
         foreach (var rule in _spec.StatusToDataIdCellRules)
         {
@@ -119,12 +124,24 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
                 continue;
             for (var i = 0; i < rule.PairedDataIds.Length; i++)
                 if (i != index && FrameQuery.HasPlayerStatus(frame, rule.PlayerStatusStart + (uint)i))
-                    return 0u;
+                    return false;
 
-            return rule.ProximityAddDataId;
+            return true;
         }
-        return 0u;
+        return false;
     }
+
+    private static bool IsReplacementAdd(in CombatFrame frame, DataIdTargetRule rule, uint dataId) =>
+        rule.ReplacementAddDataIds.AsSpan().Contains(dataId)
+        && frame.CurrentTarget.ObjectId is > 0 and var currentId
+        && TargetSelection.TryFindEntity(frame, currentId, out var current)
+        && IsReplacementSource(in frame, rule, in current);
+
+    private static bool IsReplacementSource(in CombatFrame frame, DataIdTargetRule rule, in EntitySnapshot current) =>
+        current.DataId == rule.DataId && current.IsDead == false && current.CurrentHp != 0
+        && (frame.Encounter.InCombat ?? frame.Player.InCombat) == true
+        && rule.ExcludeIfTargetHasStatusId != 0u
+        && FrameQuery.Status(frame, current.ObjectId, rule.ExcludeIfTargetHasStatusId) is not null;
 
     public ulong? GetExclusiveTarget(in CombatFrame frame)
     {
@@ -259,6 +276,8 @@ internal sealed class DeclarativeDutyTargetRule : IDutyTargetRule
         for (var r = 0; r < _spec.DataIdRules.Count; r++)
         {
             var rule = _spec.DataIdRules[r];
+            if (IsReplacementAdd(in frame, rule, candidate.DataId))
+                return 1;
             if (candidate.DataId != rule.DataId)
                 continue;
 

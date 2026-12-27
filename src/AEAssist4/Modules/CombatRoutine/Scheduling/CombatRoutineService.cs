@@ -1552,6 +1552,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             MaxCastTimeMs = forceCancelHold
                 ? (effectiveMaxCastTimeMs is { } clampedMaxCast ? Math.Min(clampedMaxCast, 0L) : 0L)
                 : effectiveMaxCastTimeMs,
+            IsTerrainOnlyCastLimit = worldHintsOutput.IsTerrainOnlyCastLimit && worldHintsOutput.IsExclusive
+                && !noCasting.MaxCastTimeMs.HasValue && !actionsSuppressed && !forceCancelHold
+                && !worldHintsOutput.SuppressTargetFacingActions && !effectiveWorldHints.ForbiddenDirectionsActive
+                && effectiveWorldHints.ImminentSpecialMode == WorldSpecialMode.None,
             ForceCancelCast = effectiveForceCancelCast,
             SuppressActions = worldHintsOutput.SuppressActions,
             ExternalNoCasting = externalNoCasting || externalCombatSuppressed,

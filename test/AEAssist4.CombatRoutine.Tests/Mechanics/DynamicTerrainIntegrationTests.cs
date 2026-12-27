@@ -108,6 +108,7 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
         public EncounterPerceptionPipeline Perception { get; }
         public MechanicsSolveDispatcher Dispatcher { get; }
         public MovementArbiter Arbiter { get; }
+        public MechanicsWorldHintsChannel Hints { get; } = new();
         public MechanicsCoordinator Coordinator { get; }
 
         public TestRig(bool enableAsync = false)
@@ -123,14 +124,13 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
             EncounterHost = new EncounterHost(Config, resolver, computeClock: Clock);
             HazardSensor = new AutoHazardSensor(new MockMemApiData());
             Sampler = new DynamicFloorSampler(Collision, Grid, Clock);
-            var hintsChannel = new MechanicsWorldHintsChannel();
             var unplannedHits = new MechanicsUnplannedHitTracker();
             Arbiter = new MovementArbiter(new NoopMovement(), new NoopNavigation());
             Perception = new EncounterPerceptionPipeline(
                 Config,
                 EncounterHost,
                 HazardSensor,
-                hintsChannel,
+                Hints,
                 movementArbiter: Arbiter,
                 dynamicFloorSampler: Sampler,
                 arenaPhysicsValidator: Validator);
@@ -140,7 +140,7 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
                 EncounterHost,
                 HazardSensor,
                 Dispatcher,
-                hintsChannel,
+                Hints,
                 unplannedHits,
                 movementArbiter: Arbiter,
                 perceptionPipeline: Perception);
@@ -900,11 +900,14 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
 
     [Theory]
     [InlineData(false, false, 1.75f, true)]
-    [InlineData(true, false, 1.75f, false)]
+    [InlineData(true, false, 1.75f, true)]
     [InlineData(false, true, 1.75f, false)]
+    [InlineData(true, true, 1.75f, false)]
+    [InlineData(true, false, 1.51f, false)]
+    [InlineData(true, false, -5f, false)]
     [InlineData(false, false, 1.51f, false)] // 角色仍高于脚下地面，不能用滞空高度重锚。
     [InlineData(false, false, -5f, false)] // 低层地板不能填补当前层的洞。
-    public void DynamicFloorSampler_ReanchorsFromConfirmedGroundOnAnOutOfCombatRamp(
+    public void DynamicFloorSampler_ReanchorsOnlyFromConfirmedGroundOnAnUnboundedRamp(
         bool inCombat, bool bounded, float confirmedFloorY, bool expectReanchor)
     {
         using var rig = new TestRig();
@@ -938,6 +941,51 @@ public sealed class DynamicTerrainIntegrationTests : IDisposable
         Assert.Equal(expectReanchor ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Blocked,
             rig.Grid.GetCellState(crestXZ));
         Assert.InRange(rig.Collision.RaycastCount, 0, DynamicFloorSampler.DefaultMaxRaysPerFrame);
+    }
+
+    [Theory]
+    [InlineData(7.375f, false)]
+    [InlineData(7.520f, false)]
+    [InlineData(7.520f, true)]
+    public void UnboundedRamp_CombatCrestRestoresReachableFloorAndCastWindow(float startY, bool lowerLayer)
+    {
+        using var rig = new TestRig();
+        var start = new Vector3(68.499f, startY, 100.872f);
+        var crest = new Vector3(61.114f, 9.1692f, 98.771f);
+        var crestXZ = new Vector2(crest.X, crest.Z);
+        rig.Collision.SetFloorEvaluator((xz, rayY) =>
+        {
+            var y = startY + (crest.Y - startY) * Math.Clamp((start.X - xz.X) / 4f, 0f, 1f);
+            return (true, lowerLayer && rayY < y ? startY : y, Vector3.UnitY, 1UL);
+        });
+
+        void Advance(Vector3 pos)
+        {
+            rig.Clock.ElapsedMs += 50;
+            var frame = BuildFrame(rig.Clock.ElapsedMs, pos) with
+            {
+                Encounter = new EncounterSnapshot { TerritoryId = TestTerritoryId, InCombat = true }
+            };
+            rig.Coordinator.OnCombatFrame(in frame, false, false);
+        }
+
+        for (var i = 0; i < 50 && !rig.Grid.HasCompletedInitialScan; i++)
+            Advance(start);
+
+        Assert.True(rig.Grid.HasCompletedInitialScan);
+        Assert.Equal(lowerLayer ? DynamicFloorCellState.Walkable : DynamicFloorCellState.Unknown,
+            rig.Grid.GetCellState(crestXZ));
+        if (!lowerLayer)
+            Assert.Equal(FloorReachability.Unreachable, rig.Grid.GetReachability(crestXZ));
+
+        rig.Collision.ResetStats();
+        Advance(crest);
+
+        Assert.Equal(crest.Y, rig.Grid.AnchorElevationY, 3);
+        Assert.True(rig.Grid.ContainsConfirmedReachableWalkable(crestXZ, isArenaUnbounded: true));
+        Assert.True(rig.Hints.IsMechanicsSolverActive);
+        Assert.True(rig.Hints.LatestOutput.MaxCastTimeMs is null or >= 3_000L);
+        Assert.InRange(rig.Collision.RaycastCount, 1, DynamicFloorSampler.DefaultMaxRaysPerFrame);
     }
 
     private sealed class MutableMicrosClock : MechanicsIComputeClock

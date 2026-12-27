@@ -30,6 +30,8 @@ public readonly record struct WorldHintsFrameOutput(
     bool HasActiveModule = false,
     bool IsExclusive = false)
 {
+    internal bool IsTerrainOnlyCastLimit { get; init; }
+
     private bool IsEmpty =>
         !WorldHints.IsAvailable && !HasActiveModule && !HoldCasts
         && !ForceCancelCast && !SuppressActions && !SuppressTargetFacingActions

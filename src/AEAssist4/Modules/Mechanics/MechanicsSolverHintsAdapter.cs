@@ -136,6 +136,8 @@ public readonly struct MechanicsSolverHintsContext
     /// <summary>当前脚下站位未来安全停留时长（毫秒；0 表示未计算，-1 表示当前已不安全）。</summary>
     public int ExpectedSafeDwellAtCurrentMs { get; init; }
 
+    internal bool IsCurrentDwellLimitedByUnknownFloor { get; init; }
+
     /// <summary>目标点（活跃黑魔纹圆心或求解目标点）未来安全停留时长（毫秒；0 表示未计算，-1 表示当前已不安全）。</summary>
     public int ExpectedSafeDwellAtTargetMs { get; init; }
 
@@ -231,10 +233,17 @@ public static class MechanicsSolverHintsAdapter
 
         // 若脚下站位已不安全且无显式移动死线，或将在 4.0s 内被当前/前瞻危险覆盖（例如 L0Stay 尚无需移动但短时后必移），
         // 收紧 MaxCastTimeMs 以防近战短读条（居合术/奥义斩浪/团契 1.3s）与忍者天地人（3.2s 定身）刚起手即被强制打断。
+        var terrainOnlyCastLimit = false;
         if (!result.MustInterruptCast)
         {
             if (context.ExpectedSafeDwellAtCurrentMs < 0 && !maxCastTimeMs.HasValue)
+            {
                 maxCastTimeMs = 0L;
+                terrainOnlyCastLimit = context.IsCurrentDwellLimitedByUnknownFloor
+                    && !result.NeedsMove && !result.PlanNeedsMove && !context.IsMovingToSafety
+                    && float.IsPositiveInfinity(result.TimeUntilMandatoryMoveSec)
+                    && float.IsPositiveInfinity(result.EarliestThreatSec);
+            }
             else if (context.ExpectedSafeDwellAtCurrentMs is > 0 and <= 4_000)
                 maxCastTimeMs = MinNullable(maxCastTimeMs, context.ExpectedSafeDwellAtCurrentMs);
         }
@@ -428,7 +437,10 @@ public static class MechanicsSolverHintsAdapter
             ShouldCleanseMask: context.ShouldCleanseMask,
             TankBusterPlayersMask: context.TankBusterPlayersMask,
             HasActiveModule: context.HasActiveModule,
-            IsExclusive: true);
+            IsExclusive: true)
+        {
+            IsTerrainOnlyCastLimit = terrainOnlyCastLimit
+        };
     }
 
     private static MovementPlanIntent BuildMovementPlan(
