@@ -1569,6 +1569,10 @@ public sealed class AcrStructureRefactorTests
         var rollingFrame = frame with
         {
             ExecutionWindow = frame.ExecutionWindow with { CanSubmitGcd = false, GcdRemainingMs = 600 },
+            FieldWaymarks = default(FieldWaymarkSnapshot).With(FieldWaymarkSlot.A, Vector3.UnitZ),
+            TargetSigns = default(TargetSignSnapshot).With(TargetSignSlot.Attack1, PrimaryEnemyId),
+            NextPartyRaidBuffInMs = 1_200L,
+            AnyPartyInterruptReady = true,
             ActionStates = new[]
             {
                 new ActionStateSnapshot(
@@ -1598,6 +1602,12 @@ public sealed class AcrStructureRefactorTests
         {
             Assert.True(prepared.ExecutionWindow.CanSubmitGcd);
             Assert.Equal(0L, prepared.ExecutionWindow.GcdRemainingMs);
+            Assert.True(prepared.FieldWaymarks.TryGet(FieldWaymarkSlot.A, out var position));
+            Assert.Equal(Vector3.UnitZ, position);
+            Assert.True(prepared.TargetSigns.TryGetTarget(TargetSignSlot.Attack1, out var target));
+            Assert.Equal(PrimaryEnemyId, target);
+            Assert.Equal(1_200L, prepared.NextPartyRaidBuffInMs);
+            Assert.True(prepared.AnyPartyInterruptReady);
             var stateAfter = FrameQuery.Action(prepared, DragoonActions.DoomSpike.Key);
             Assert.True(stateAfter?.IsUsable);
             Assert.True(stateAfter?.IsOffCooldown);
