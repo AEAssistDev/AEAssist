@@ -932,33 +932,6 @@ internal static class ContentPackValidateCommand
         }
     }
 
-    private static string? DiscoverRepoRoot(string startPath)
-    {
-        if (string.IsNullOrWhiteSpace(startPath))
-            return null;
-        string full;
-        try
-        {
-            full = Path.GetFullPath(startPath);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return null;
-        }
-
-        var directory = File.Exists(full) ? Path.GetDirectoryName(full) : full;
-        while (!string.IsNullOrWhiteSpace(directory))
-        {
-            if (File.Exists(Path.Combine(directory, "AEAssist4.sln"))
-                && Directory.Exists(Path.Combine(directory, "data", "duties"))
-                && Directory.Exists(Path.Combine(directory, "acr", "config", "timelines", "_baseline")))
-                return directory;
-            directory = Path.GetDirectoryName(directory);
-        }
-
-        return null;
-    }
-
     private static HashSet<string> LoadOverworldKeys(string dutiesRoot)
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -984,7 +957,7 @@ internal static class ContentPackValidateCommand
         return keys;
     }
 
-    /// <summary>duties manifest 的实际所在根：优先索引中 static manifest 解析出的 bundle 路径，回退旧 duties 根。</summary>
+    /// <summary>duties manifest 的实际所在根：索引中 static manifest 解析出的 bundle 路径；缺失时取包根 duties。</summary>
     private static string ResolveManifestDutiesRoot(IReadOnlyList<PackEntry> entries, PackRoots roots)
     {
         var manifest = entries.FirstOrDefault(e => e.Role == "static" && e.TableId == "manifest" && IsKnownRootAlias(e.Root));

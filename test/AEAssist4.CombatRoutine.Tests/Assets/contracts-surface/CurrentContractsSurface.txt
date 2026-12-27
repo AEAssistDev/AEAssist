@@ -2176,6 +2176,7 @@ method|AEAssist4.CombatRoutine.Contracts.ICasterMoveCommitmentChannel|public abs
 method|AEAssist4.CombatRoutine.Contracts.IChatCommandHost|public abstract AEAssist4.CombatRoutine.Contracts.ChatCommandRegistration Register(string command, AEAssist4.CombatRoutine.Contracts.ChatCommandHandler handler)
 method|AEAssist4.CombatRoutine.Contracts.IChatCommandHost|public abstract void Unregister(string command)
 method|AEAssist4.CombatRoutine.Contracts.ICombatFrame|public virtual System.Nullable<bool> IsActionTargetReachable(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey action, ulong targetObjectId)
+method|AEAssist4.CombatRoutine.Contracts.ICombatFrame|public virtual bool IsGcdRetryDeferred(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey action, ulong targetObjectId)
 method|AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostServices|public abstract T Get<T>()
 method|AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostServices|public abstract object Get(System.Type serviceType)
 method|AEAssist4.CombatRoutine.Contracts.ICombatRoutinePackageHost|public abstract void Start(AEAssist4.CombatRoutine.Contracts.ICombatRoutineHostAbilities host)
@@ -3505,6 +3506,7 @@ property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public AEAssist4.C
 property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public bool DealsAreaDamage { get; init; }
 property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public bool HasAreaDamage { get; }
 property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public bool IsOffensiveAoe { get; init; }
+property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public bool RequiresExactActionId { get; init; }
 property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public bool RequiresReplacementResolution { get; init; }
 property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public bool StartsBurst { get; init; }
 property|AEAssist4.CombatRoutine.Contracts.ActionCatalogEntry|public uint AoeReplacementId { get; init; }

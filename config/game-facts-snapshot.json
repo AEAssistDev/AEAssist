@@ -3663,7 +3663,7 @@
       "procStatusId": 0,
       "castMs": 1000,
       "recastMs": 2500,
-      "effectRange": 0
+      "effectRange": 6
     },
     "11393": {
       "name": "Bristle",

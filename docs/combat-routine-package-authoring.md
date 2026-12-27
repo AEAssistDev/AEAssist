@@ -41,7 +41,7 @@
 - **循环内读取开关**：通过 `ICombatFrame.AutoMitigationEnabled` 读取本帧「自动减伤」状态；通过 `ICombatFrame.AutoPotionEnabled` 读取宿主「自动爆发药」（`CombatRoutineSettings.AutoPotion`，默认关闭，作为浮层第 5 个框架开关 `FrameworkCombatToggle.AutoPotion` 下发）状态；通过 `ICombatFrame.DungeonSaveBurstDisabled` 读取宿主「副本道中保留爆发」（`CombatRoutineSettings.DungeonSaveBurst`，默认开启）状态，全职业共用一份设置且不重复声明在各 ACR 中。
 - **停手状态**：ACR 处于运行或手动暂停时，命中以下任一条件即暂停动作提交与时间轴派发，并取消当前读条、原生队列动作与战斗动作（开启 `AutoAutos` 时同时抑制平 A），条件消失后恢复：
   - 在线 `AEAssistDev/Resources/main/NoCastingStatusV2.json` 停手规则表（旧版 `NoCastingStatus.json` 保留给未升级客户端），区分全程停手（`FullDuration`，如热病）与结束判定停手（`OnExpire`，如加速度炸弹、极度警戒）：前者在状态存在期间全程抑制，后者在剩余时间进入提前停手窗（默认 `1.5s`，可按规则覆盖 `leadMs`）或剩余时间未知时才触发抑制，并在倒计时期间收紧 `MaxCastTimeMs` 避免长读条跨过判定时刻。`OnExpire` 规则可带可选 `hazard`（`facingCone` / `selfCircle`，只有会波及队友时才停手）与 `holdMovement`；规则级 `holdMovement` 与顶层 `holdMovement` 数组在状态存在期间通过 `WorldHints.ImminentSpecialMode = NoMovement` 禁止 ACR 突进/位移技能，不停动作、不锁玩家手动移动；
-  - BossModReborn IPC：`BossMod.Hints.ForceCancelCastMechanic` / `ForceCancelCastMechanicAI`（`ForceCancelCast`）取消当前读条并拦截新读条；`BossMod.Hints.SpecialModeType` 为热病（`Pyretic = 1`）或冻结（`Freezing = 3`）且 `SpecialModeIn <= 1.0s` 时触发动作抑制（`SuppressActions`）；
+  - BossModReborn IPC：`BossModReborn.Hints.ForceCancelCastMechanic` / `ForceCancelCastMechanicAI`（兼容旧版 `BossMod.Hints.*`，`ForceCancelCast`）取消当前读条并拦截新读条；`BossModReborn.Hints.SpecialModeType` 为热病（`Pyretic = 1`）或冻结（`Freezing = 3`）且 `SpecialModeIn <= 1.0s` 时触发动作抑制（`SuppressActions`）；
   - 反向 IPC 端点 `AEAssist4.TriggerNoCasting`（定时抑制，上限 30 秒）与 `AEAssist4.EndNoCasting`（提前解除）。
 - **本地记录**：在「在线数据中心 → 本地记录」可记录未收录的副本敌方群体伤害技能至配置目录 `OnlineData/RecordedAoeActions.json`（要求同笔结算对至少 4 人小队全员造成伤害）。
 
@@ -91,6 +91,8 @@ resolver 可返回 `ResolverResult.RequestPlan(planRequest)` 请求激活已声�
 ### `ActionCatalogKey` 与动作 ID
 
 - `ActionCatalogKey` 是跨等级同步、跨补丁的稳定声明身份：用于 `RequiresReplacementResolution` 升级解析、多规则映射到同一实际 ID 的防重记录（`ExecutionHistory.ActionKey`）、区分 Action/Item 命名空间，以及自定义 opener、i18n、外部时间轴与诊断日志。
+- 技能允许升级或变形时，设置 `RequiresReplacementResolution`。常规敌方 GCD 只允许使用目录中的规范 ID 时，设置 `RequiresExactActionId`。两项默认关闭，不能同时开启。同一规范 ID 的所有声明必须一致。
+- 两种模式都会采样实际 ID。需精确匹配的技能发生替换时，选招和前瞻应跳过该候选，继续评估其他技能。若错配发生在提交前，宿主会拦截该次常规请求。手动输入、计划及预拉不走这条提交保护路径。
 - 裸 `uint` ID 仅用于游戏权威接口：事件关联、`ActualId`、实时校验、`UseAction` 与状态 ID。
 
 ### 宿主运行前提
@@ -129,6 +131,7 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 - **无敌目标**仍可选中。`EntitySnapshot.IsInvincible` 为真时，`TargetSelection.Collect` 和默认范围命中统计会跳过该实体。自行遍历实体的输出规则也应检查此标记。需要敌方目标且效果不依赖伤害的自动动作可设置 `ActionIntent.AllowInvincibleTarget`，其余准入条件照常生效。
 - **状态**：挂载者、状态 ID、施加者、剩余毫秒、层数、可驱散；按 `(targetObjectId, statusId)` 查询使用 `FrameQuery.Status`。
 - **动作状态**：解析后 ID、解锁、可用、冷却、充能、复唱组、咏唱、射程、目标兼容性；需按游戏射程与视线实时判定时调用 `frame.IsActionTargetReachable(actionKey, targetObjectId)`（帧内缓存，返回 `null` 时回退距离筛选）。
+- 同一目标的同一常规 GCD 至少连续被本地拒绝 3 次，且首末拒绝间隔达到 40 毫秒时，宿主暂缓重试 500 毫秒。常规 GCD 回调可通过 `frame.IsGcdRetryDeferred(actionKey, targetObjectId)` 查询候选，返回 `true` 时继续评估其他动作或目标。该提示不改写动作采样和执行历史。手动、计划、预拉与前瞻不应将它视为技能冷却。未实现该查询的帧默认返回 `false`。
 - **遭遇**：战斗状态、`CombatElapsedMs`、倒计时、区域/内容、副本状态、天气、PvP、高难、等级同步与同步等级、Boss 战/副本任务/深层迷宫、读图过渡。
 - **调度开关与外部提示**：`AutoMitigationEnabled`（全局自动减伤）、`BurstDisabled`（禁止爆发与爆发药）、`AoeDisabled`（禁止范围伤害动作与 AoE 推荐）、`IsProactiveAttack`（脱战主动攻击授权）、`HoldCasts`（因移动断条防抖或外部机制禁止发起新读条）、`HasAnyDispellableStatus`（全场可驱散状态预聚合，`null` 表示未预聚合），以及 `WorldHints`（来自 BossModReborn 与内置机制的摘要：`IsAvailable`、`MaxCastTimeMs`（保守上限，不含滑步信用）、`MaxStationaryMs`（同源纯驻留上限，已扣可行行程/必要等待/一次退出余量；无硬截止且安全未知为 `null`；不含滑步信用）、下次停手/易伤窗口、`ImminentSpecialMode`、方向禁区、`ShouldCleansePlayers`、站位与位移安全标志）。`MovementPlan` 等未来停步意图不是当前可读条授权，当前约束以 `MaxStationaryMs`、实测移动与提交门为准。
 - **职业量谱（`frame.JobGauge`）**：覆盖除青魔外的全部战斗职业，按种类读取（如 `frame.JobGauge?.Dancer is { } gauge`），不匹配或缺失为 `null`。

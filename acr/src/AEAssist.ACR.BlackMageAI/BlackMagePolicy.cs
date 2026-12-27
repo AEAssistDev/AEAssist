@@ -416,6 +416,9 @@ internal sealed partial class BlackMagePolicy
 
         if (gauge.InAstralFire)
         {
+            if (gauge.AstralFireStacks == ElementStackCap && _tracker.IsFreshPrecombatFire(frame.Header.SampledAtMs))
+                return ResolverResult.NoDecision;
+
             if ((level >= UmbralSoulLevel
                     || (level >= TransposeLevel && level < UmbralSoulLevel && frame.Player.CurrentMp < 9_000))
                 && (frame.ExecutionWindow.CanSubmitOgcd || frame.ExecutionWindow.CanSubmitIdleOgcd)

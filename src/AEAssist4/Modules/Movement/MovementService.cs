@@ -288,6 +288,12 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
             : MacroMovementRequest.None;
         var nowMs = _clock.ElapsedMs;
         var nowSec = nowMs / 1000f;
+        var inCombat = (_condition is not null && _condition[ConditionFlag.InCombat])
+            || (_auras is not null && _auras.IsInCombat());
+        // 实时战斗标志可早于避险快照到达，放行前重新确认脱战。
+        if (micro.RequiresVerifiedPath && (inCombat || (_condition is null && _auras is null)))
+            micro = micro with { RequiresVerifiedPath = false, HoldPosition = true, HasActiveHazard = true };
+
         var microWantsControl = micro.IsActive
             || micro.HoldPosition
             || (micro.LockedFacingRad is { } microFace && float.IsFinite(microFace));
@@ -300,6 +306,9 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
                 IsBossEngaged: _mechanicsCoordinator?.IsBossEngaged ?? false,
                 HasActiveBoundedArena: hasActiveBoundedArena,
                 HasActivePlanarGoal: _mechanicsCoordinator is { LastEffectiveGoal.Kind: not GoalKind.None })
+            {
+                RequiresVerifiedPath = micro.RequiresVerifiedPath
+            }
             : CombatPositioningMechanicsContext.None;
 
         var combatPositioningReq = CombatPositioningRequest.None;
@@ -397,9 +406,6 @@ public sealed class MovementService : IFrameworkUpdate, IDisposable
                 PlannedNextCastMs = outlookPreview.CastTimeMs
             };
         }
-
-        var inCombat = (_condition is not null && _condition[ConditionFlag.InCombat])
-            || (_auras is not null && _auras.IsInCombat());
         var transitLockRemainingSec = UpdateTransitLockout(player.Position, nowMs, inCombat, locoFlags);
 
         ArbitrationCount++;

@@ -6,17 +6,17 @@
 
 - `CombatRoutineFrameCoordinator` — 每帧入口（`IFrameworkUpdate`，优先级 5）：`ProcessFrameRequests()` → `ProcessFrame(...)`，首帧 `ReloadAll()`。
 - `CombatRoutineService` — 4 `partial`：`.cs`（门面/`ProcessFrame`）、`Execution.cs`（命令/提交）、`Telemetry.cs`（诊断）、`Timeline.cs`（时间轴）。
-- `UpdateRequestBudget` — `FrameworkUpdateScope`：每 Update 的 `UpdateSeq`、共享配额（P5/暂停直发/P10 冲突等待，不返还）、暂停直发截止、运动裁决与 P5/P10→P11 发布槽；直调自成 Update；作用域按线程复用。
+- `UpdateRequestBudget` — `FrameworkUpdateScope`：每 Update 的 `UpdateSeq`、共享配额（P5/暂停直发/P10 冲突等待，不返还）、暂停直发截止、运动裁决与 P5/P10→P11 发布槽；直调自成 Update。
 - `TimelineSessionCoordinator` — 候选发现、外部轴加载、异步 Roslyn 编译、复盘与爆发暂缓。
 - `CombatScheduler`、`PullWindowTracker`（开怪窗口）、`TargetOutlineController`、`FrameRangeCheckCache`。
-- `PlanCoordinator` / `ActivePlan`（`PlanStateMachine.cs`）— plan 目录/激活/关闸；`Aborted` 后 `500ms` 内同 key 返回 `Busy`。
-- `PriorityRequestFacade` / `PriorityRequestQueue` — 按 lane 升序/priority 降序/FIFO/id 排队；`ResolverDirectory`/`ResolverLaneRunner` 稳定扫描隔离异常。
-- `IActionExecutionHost` / `IManualActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`、`ExecutionWindowGates`（`CastSubmissionGate`）、`CombatActionToggleGate`。
-- `FacingGateEvaluator` — 候选预检与提交门共享方向判定：读同源 `FacingGate` 弧/锁向，按可能朝向（地面落点、读条不确定范围）判定；快照不可用/未解析/读条未知回退旧 `SuppressTargetFacingActions`，外部/手操背对始终阻断。
-- `ManualActionQueue` / `HotbarPressSequence` — 插队（容量 4）；GCD 每 `140ms` 续播。
-- `DamageMarkerTracker` / `IncomingDamageMitigation` — 合并读条/BossMod/时间轴减伤；`mit.*` 已接管事件不重复响应；阶段 `Knockback` 回填 `KnockbackAtMs`。
-- `AttemptLedger` / `GcdCycleTracker` / `ActionConfirmationRules` — attempt 生命周期（`RetireMissedOgcd` 仅撤销跨周期重试仍就绪的单充能长冷却旧请求）、GCD 周期与三段式确认。
-- `BossModRebornIpc` / `BossModRebornReflectionFallback` / `MovementActionCatalog` — 非 PvP 帧经 `ICallGateSubscriber` 读 `BossMod.Movement.IsMoving`、`Hints`/`Timeline`/`HasActiveModule`。
+- `PlanCoordinator` / `ActivePlan` — plan 目录/激活/关闸；`Aborted` 后 `500ms` 内同 key 返回 `Busy`。
+- `PriorityRequestFacade` / `PriorityRequestQueue` — lane 升序/priority 降序/FIFO/id 排队；`ResolverDirectory`/`ResolverLaneRunner` 隔离异常，`ResolverGcdRejectionGuard` 对连续本地拒绝退避。
+- `IActionExecutionHost` / `IManualActionExecutionHost` / `IExactActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`、`ExecutionWindowGates`、`CombatActionToggleGate`。
+- `FacingGateEvaluator` — 预检与提交门共享 `FacingGate` 弧/锁向与可能朝向；未知回退 `SuppressTargetFacingActions`，外部/手操背对阻断。
+- `ManualActionQueue` / `HotbarPressSequence` — 插队容量 4；GCD 每 `140ms` 续播。
+- `DamageMarkerTracker` / `IncomingDamageMitigation` — 合并读条/BossMod/时间轴减伤；`mit.*` 已接管不重复响应；阶段 `Knockback` 回填 `KnockbackAtMs`。
+- `AttemptLedger` / `GcdCycleTracker` / `ActionConfirmationRules` — attempt 生命周期、GCD 周期与三段式确认。
+- `BossModRebornIpc` / `BossModRebornReflectionFallback` / `MovementActionCatalog` — 非 PvP 帧经 `ICallGateSubscriber` 读 `BossModReborn.*`（IPC V2 优先）/`BossMod.*` 的 `Movement`/`Hints`/`Timeline`/`HasActiveModule`；状态优先 `AI.IsEnabled`/`AI.IsMovementPaused`，回退 `Config.Get`、反射探测与 `Presets.GetActive`；无 Preset 时经 `Config.SetTemporary` 桥接身位，兼容未修改 BMR 临时让权、热病强断与 `ActionManagerEx` 兜底。
 - 契约与诊断：`ICombatRoutineService`、`CombatRoutineOverviewState`、`ICombatRoutineHost`、`CombatRoutineSnapshot`、`SchedulerDiagnostics`。
 
 ## 每帧顺序与优先级
