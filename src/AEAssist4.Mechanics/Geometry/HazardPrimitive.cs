@@ -458,6 +458,9 @@ public readonly struct HazardPrimitive
     public float SignedDistanceAt(Vector2 p, float timeSec) =>
         IsMovingOrRotating ? AtTime(timeSec).SignedDistance(p) : SignedDistance(p);
 
+    internal float GetEscapeRadius(float margin) =>
+        IsInvertedSafeZone ? MathF.Max(0f, Param1 - margin) : Param1 + margin;
+
     /// <summary>将点沿最短解析路径推到危险原语外侧。</summary>
     public Vector2 ProjectOutside(Vector2 p, float margin)
     {
@@ -498,7 +501,7 @@ public readonly struct HazardPrimitive
                 var delta = p - Origin;
                 var len = delta.Length();
                 var dir = len > 1e-6f ? delta / len : new Vector2(1f, 0f);
-                AddIfRoom(dest, ref count, Origin + (dir * (Param1 + m)));
+                AddIfRoom(dest, ref count, Origin + (dir * GetEscapeRadius(m)));
                 break;
             }
             case HazardKind.Donut:
@@ -588,6 +591,7 @@ public readonly struct HazardPrimitive
             }
             case HazardKind.Capsule:
             {
+                var radius = GetEscapeRadius(m);
                 var ab = SecondaryPoint - Origin;
                 var lenSq = ab.LengthSquared();
                 var t = lenSq > 1e-6f ? Math.Clamp(Vector2.Dot(p - Origin, ab) / lenSq, 0f, 1f) : 0f;
@@ -598,18 +602,18 @@ public readonly struct HazardPrimitive
                 var normal = abLen > 1e-6f ? new Vector2(-ab.Y / abLen, ab.X / abLen) : new Vector2(1f, 0f);
                 if (dLen > 1e-6f)
                 {
-                    AddIfRoom(dest, ref count, closest + ((delta / dLen) * (Param1 + m)));
+                    AddIfRoom(dest, ref count, closest + ((delta / dLen) * radius));
                     // 同时发射两侧法向候选点，确保处于迎面移动队友胶囊正前方时可优先侧步让道而非被直推。
                     if (abLen > 0.1f)
                     {
-                        AddIfRoom(dest, ref count, closest + (normal * (Param1 + m)));
-                        AddIfRoom(dest, ref count, closest - (normal * (Param1 + m)));
+                        AddIfRoom(dest, ref count, closest + (normal * radius));
+                        AddIfRoom(dest, ref count, closest - (normal * radius));
                     }
                 }
                 else
                 {
-                    AddIfRoom(dest, ref count, closest + (normal * (Param1 + m)));
-                    AddIfRoom(dest, ref count, closest - (normal * (Param1 + m)));
+                    AddIfRoom(dest, ref count, closest + (normal * radius));
+                    AddIfRoom(dest, ref count, closest - (normal * radius));
                 }
                 break;
             }
