@@ -129,6 +129,8 @@ public sealed partial class CombatRoutineService
         bool actionsSuppressed,
         bool imminentSpecialBlocksAction)
     {
+        // 直接调用时自成一次 Update；在 P5/P10/P11 管线内复用同一配额与直发选择。
+        using var updateLease = FrameworkUpdateScope.Enter();
         if (!IsPaused && _rotation is not null)
             return false;
         if (actionsSuppressed || imminentSpecialBlocksAction)
@@ -145,6 +147,15 @@ public sealed partial class CombatRoutineService
         if (lastFrame.WorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing)
             return false;
 
+        var nowMs = _source.MonotonicTimeMs;
+        if (nowMs < request.EarliestMs || nowMs > request.DeadlineMs)
+            return false;
+        // 暂停直发的明确选择逻辑：与同帧机关技比较硬截止（相同优先机关技；不同优先更早者），
+        // 首次选择后本 Update 锁定，任何返回结果都不再发另一项，不依赖调用顺序。
+        ResolveOtherPausedDirectCandidate(PausedDirectKind.Sprint, nowMs, out var otherKind, out var otherDeadlineMs);
+        if (!FrameworkUpdateScope.SelectPausedDirect(PausedDirectKind.Sprint, request.DeadlineMs, otherKind, otherDeadlineMs))
+            return false;
+
         var occupied = _auras.IsPlayerOccupied();
         var isDead = _client.IsDead;
         var betweenAreas = _auras.IsBetweenAreas();
@@ -157,9 +168,6 @@ public sealed partial class CombatRoutineService
             || _actions.GetCooldownMs(SharedCombatFacts.SprintActionId) > 0f)
             return false;
 
-        var nowMs = _source.MonotonicTimeMs;
-        if (nowMs < request.EarliestMs || nowMs > request.DeadlineMs)
-            return false;
         if (!request.IsInHardPonrWindow(nowMs) && SprintJobGuardrails.HasDisruptiveStatus(in lastFrame))
             return false;
 
@@ -169,6 +177,8 @@ public sealed partial class CombatRoutineService
         if (playerId == 0)
             return false;
 
+        if (!FrameworkUpdateScope.TryConsumeActionRequest(ActionRequestSource.CombatPausedDirect))
+            return false;
         var result = _actions.TryUseAction(
             SharedCombatFacts.SprintActionId,
             Framework.MemApi.NativeActionKind.Action,
@@ -192,6 +202,8 @@ public sealed partial class CombatRoutineService
         bool actionsSuppressed,
         bool imminentSpecialBlocksAction)
     {
+        // 直接调用时自成一次 Update；在 P5/P10/P11 管线内复用同一配额与直发选择。
+        using var updateLease = FrameworkUpdateScope.Enter();
         if (!IsPaused && _rotation is not null)
             return false;
         if (request.ActionId == 0u || actionsSuppressed || imminentSpecialBlocksAction)
@@ -208,6 +220,15 @@ public sealed partial class CombatRoutineService
         if (lastFrame.WorldHints.ImminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing)
             return false;
 
+        var nowMs = _source.MonotonicTimeMs;
+        if (nowMs < request.EarliestMs || nowMs > request.DeadlineMs)
+            return false;
+        // 暂停直发的明确选择逻辑：与同帧必要疾跑比较硬截止（相同优先机关技；不同优先更早者），
+        // 首次选择后本 Update 锁定，任何返回结果都不再发另一项，不依赖调用顺序。
+        ResolveOtherPausedDirectCandidate(PausedDirectKind.Mechanic, nowMs, out var otherKind, out var otherDeadlineMs);
+        if (!FrameworkUpdateScope.SelectPausedDirect(PausedDirectKind.Mechanic, request.DeadlineMs, otherKind, otherDeadlineMs))
+            return false;
+
         var occupied = _auras.IsPlayerOccupied();
         var isDead = _client.IsDead;
         var betweenAreas = _auras.IsBetweenAreas();
@@ -215,10 +236,6 @@ public sealed partial class CombatRoutineService
         if (occupied || isDead || betweenAreas || isCasting)
             return false;
         if (_actions.AnimationLock > 0f)
-            return false;
-
-        var nowMs = _source.MonotonicTimeMs;
-        if (nowMs < request.EarliestMs || nowMs > request.DeadlineMs)
             return false;
 
         var gcdRemMs = _actions.GetRemainingGCDMs();
@@ -242,6 +259,8 @@ public sealed partial class CombatRoutineService
             ? ResolvedActionTarget.ForLocation(request.TargetLocation)
             : ResolvedActionTarget.ForObjectId(targetId);
 
+        if (!FrameworkUpdateScope.TryConsumeActionRequest(ActionRequestSource.CombatPausedDirect))
+            return false;
         var result = _actions.TryUseAction(
             request.ActionId,
             Framework.MemApi.NativeActionKind.Action,
@@ -249,6 +268,43 @@ public sealed partial class CombatRoutineService
         if (result.Succeeded)
             _execution.CancelScheduledMechanicAction(null);
         return result.Succeeded;
+    }
+
+    // 暂停/无 ACR 时，找出同一 Update 中另一类已授权且仍在窗口内的直发候选，供明确比较硬截止。
+    private void ResolveOtherPausedDirectCandidate(
+        PausedDirectKind self,
+        long nowMs,
+        out PausedDirectKind otherKind,
+        out long otherDeadlineMs)
+    {
+        otherKind = PausedDirectKind.None;
+        otherDeadlineMs = 0L;
+        if (self == PausedDirectKind.Sprint)
+        {
+            if (_mechanicsActuation?.PendingDutyActionRequest is { } mechanic
+                && nowMs >= mechanic.EarliestMs && nowMs <= mechanic.DeadlineMs)
+            {
+                otherKind = PausedDirectKind.Mechanic;
+                otherDeadlineMs = mechanic.DeadlineMs;
+                return;
+            }
+
+            if (_execution.PendingScheduledMechanicAction is { } scheduledMechanic
+                && nowMs >= scheduledMechanic.EarliestMs && nowMs <= scheduledMechanic.DeadlineMs)
+            {
+                otherKind = PausedDirectKind.Mechanic;
+                otherDeadlineMs = scheduledMechanic.DeadlineMs;
+            }
+            return;
+        }
+
+        if (self == PausedDirectKind.Mechanic
+            && _execution.PendingScheduledSprint is { } sprint
+            && nowMs >= sprint.EarliestMs && nowMs <= sprint.DeadlineMs)
+        {
+            otherKind = PausedDirectKind.Sprint;
+            otherDeadlineMs = sprint.DeadlineMs;
+        }
     }
 
     public bool InvokeNamedCommand(string name, string? invokerKey = null)
@@ -791,6 +847,32 @@ public sealed partial class CombatRoutineService
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
         => ValidateActionLive(intent, actual, target, customHotkeyCandidate: null, recordDiagnostics: true);
 
+    // 候选正式解析前的纯只读射程/视线预览：只查询原生范围检查，不写拒绝记忆、射程反馈、探针或计数。
+    CandidateRangePreview IActionExecutionHost.PreviewCandidateRange(uint actualId, ResolvedActionTarget target)
+    {
+        if (actualId == 0 || (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0))
+            return CandidateRangePreview.Unknown;
+        return _actions.CheckActionRange(actualId, target) switch
+        {
+            Framework.MemApi.ActionRangeCheck.Ok => CandidateRangePreview.InRange,
+            Framework.MemApi.ActionRangeCheck.OutOfRange => CandidateRangePreview.OutOfRange,
+            Framework.MemApi.ActionRangeCheck.LineOfSightBlocked => CandidateRangePreview.LineOfSightBlocked,
+            _ => CandidateRangePreview.Unknown,
+        };
+    }
+
+    // 整批候选环境预检耗尽后的只读接敌需求：仅发布当前目标的射程/视线反馈供走位消费，不伪造请求或 attempt。
+    void IActionExecutionHost.PublishCandidateEngageNeed(ulong targetObjectId, CandidateEngageNeedKind kind, long atMs)
+    {
+        if (targetObjectId == 0 || kind == CandidateEngageNeedKind.None)
+            return;
+        LatestRangeFeedback = new CombatRangeFeedback(
+            targetObjectId,
+            IsOutOfRange: kind == CandidateEngageNeedKind.OutOfRange,
+            IsLineOfSightBlocked: kind == CandidateEngageNeedKind.LineOfSightBlocked,
+            atMs);
+    }
+
     private ContractErrorCode ValidateActionLive(
         ActionIntent intent,
         uint actual,
@@ -946,6 +1028,7 @@ public sealed partial class CombatRoutineService
         if (intent.Kind is Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
         {
             var rangeCheck = _actions.CheckActionRange(actual, target);
+            var lastHostState = _execution.LastHostState;
             var isHostileObjectTarget = !friendlyTarget
                 && target.Kind == ResolvedActionTargetKind.ObjectId
                 && target.ObjectId != 0
@@ -985,9 +1068,12 @@ public sealed partial class CombatRoutineService
                     ? ReportUnavailableAction(intent, actual, target, checkExplicitTarget: true)
                     : ContractErrorCode.ActionUnavailable;
             if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok
-                && _execution.LastHostState.SuppressTargetFacingActions
-                && (target.Kind == ResolvedActionTargetKind.Location
-                    || (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != frame.Player.ObjectId)))
+                && FacingGateEvaluator.BlocksTargetFacing(
+                    in frame,
+                    in lastHostState,
+                    intent.Target,
+                    target,
+                    FrameQuery.Action(frame, intent.ActionKey)?.CastTimeMs))
             {
                 if (CombatLog.IsActive)
                 {

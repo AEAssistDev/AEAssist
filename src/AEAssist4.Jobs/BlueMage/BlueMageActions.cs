@@ -8,6 +8,7 @@ public static class BlueMageActions
 {
     // 单体/填充与物理爆发魔法。
     public static readonly ActionCatalogEntry WaterCannon = Gcd("water-cannon", 11385, Hostile);
+    public static readonly ActionCatalogEntry FlyingFrenzy = Gcd("flying-frenzy", 11389, Hostile);
     public static readonly ActionCatalogEntry SonicBoom = Gcd("sonic-boom", 18308, Hostile);
     public static readonly ActionCatalogEntry SharpenedKnife = Gcd("sharpened-knife", 11400, Hostile);
     public static readonly ActionCatalogEntry GoblinPunch = Gcd("goblin-punch", 34563, Hostile);
@@ -74,6 +75,7 @@ public static class BlueMageActions
 
     public static readonly ActionCatalog Catalog = new([
         WaterCannon, SonicBoom, SharpenedKnife, GoblinPunch, RoseOfDestruction, MatraMagic,
+        FlyingFrenzy,
         TripleTrident, ColdFog, WingedReprobation, ConvictionMarcato, MagicHammer, CandyCane, FinalSting,
         Bristle, Whistle, Tingle, SongOfTorment, BreathOfMagic, MortalFlame, OffGuard, PeculiarLight, MoonFlute,
         Eruption, FeatherRain, ShockStrike, GlassDance, Quasar, JKick, Surpanakha, PhantomFlurry,

@@ -242,6 +242,7 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
         output.StochasticMoveDemandCvarGcds = res.StochasticMoveDemandCvarGcds;
         output.StochasticStationDwellProb = res.StochasticStationDwellProb;
         output.ExpectedInstantDemandMeanGcds = res.ExpectedInstantDemandMeanGcds;
+        output.StochasticWindowHorizonMs = res.StochasticWindowHorizonMs;
         output.TargetPointXZ = res.TargetPoint;
         output.NextWaypointXZ = res.NextWaypoint;
         output.HasSippWait = res.HasSippWait;
