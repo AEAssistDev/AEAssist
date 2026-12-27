@@ -1819,5 +1819,6 @@
   "global_search.action.49078": "Step Forth",
   "global_search.action.49101": "Doomsday",
   "network_capture.enable": "Enable read-only packet diagnostics",
-  "network_capture.enable_hint": "Records read-only diagnostic info for incoming combat packets only. Contains no send hooks or packet writes. Disabled by default."
+  "network_capture.enable_hint": "Records read-only diagnostic info for incoming combat packets only. Contains no send hooks or packet writes. Disabled by default.",
+  "interface.visibility_hide_quest_event": "Hide overlays during quest dialogue/cutscenes"
 }
