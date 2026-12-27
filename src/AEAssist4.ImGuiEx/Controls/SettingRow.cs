@@ -96,11 +96,11 @@ public static class SettingRow
             {
                 using (UiLayout.Disabled(!enabled))
                 {
-                    ImGui.SetNextItemWidth(widthLogical * ImGuiHelpers.GlobalScale);
                     changed = UiInput.SliderFloat($"##sr-sf-{id}", ref current, min, max, format);
                     edited = ImGui.IsItemDeactivatedAfterEdit();
                 }
-            });
+            },
+            fitItemWidth: true);
         deactivatedAfterEdit = edited;
         if (changed)
             value = current;
@@ -148,11 +148,11 @@ public static class SettingRow
             {
                 using (UiLayout.Disabled(!enabled))
                 {
-                    ImGui.SetNextItemWidth(widthLogical * ImGuiHelpers.GlobalScale);
                     changed = UiInput.SliderInt($"##sr-si-{id}", ref current, min, max);
                     edited = ImGui.IsItemDeactivatedAfterEdit();
                 }
-            });
+            },
+            fitItemWidth: true);
         deactivatedAfterEdit = edited;
         if (changed)
             value = current;
