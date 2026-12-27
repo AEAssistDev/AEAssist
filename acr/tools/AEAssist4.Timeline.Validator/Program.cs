@@ -1102,8 +1102,16 @@ internal static class Program
             }
 
             var utf8NoBom = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-            var multipleFolders = exported.Select(static e => e.FolderName).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
-            foreach (var item in exported)
+            var rotations = exported.Where(e => !string.IsNullOrWhiteSpace(explicitOutDir) ||
+                e.Identity.PackageId.Value != "AEAssist.ACR.BaseClassAI").ToArray();
+            if (rotations.Length == 0)
+            {
+                Console.Error.WriteLine("error: BaseClassAI API export requires --out-dir.");
+                return 1;
+            }
+
+            var multipleFolders = rotations.Select(static e => e.FolderName).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
+            foreach (var item in rotations)
             {
                 var doc = item.ApiDocument ?? throw new InvalidOperationException($"Missing API document for '{item.Identity}'.");
                 var targetDir = string.IsNullOrWhiteSpace(explicitOutDir)
