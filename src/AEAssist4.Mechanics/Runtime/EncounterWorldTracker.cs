@@ -58,6 +58,8 @@ public sealed class EncounterWorldTracker
     private readonly EncounterStatus[] _statusesScratch = new EncounterStatus[MaxStatuses];
     private readonly EncounterRunState _fallbackRunState = new();
     private readonly PartyPositionResolver _partyPositionResolver;
+    private LiveWaymarkBuffer8 _liveWaymarks;
+    private TargetSignBuffer17 _targetSigns;
 
     private PartyRosterSnapshot _lastPartyRoster;
     private int _trackedCount;
@@ -94,6 +96,43 @@ public sealed class EncounterWorldTracker
     public ReadOnlySpan<EncounterActor> LastActors => _actorsScratch.AsSpan(0, _lastActorCount);
     /// <summary>最近一帧小队成员切片。</summary>
     public ReadOnlySpan<EncounterActor> LastParty => _partyScratch.AsSpan(0, _lastPartyCount);
+    /// <summary>当前缓存的 8 槽场地实时标点快照（零堆分配）。</summary>
+    public LiveWaymarkBuffer8 LiveWaymarks => _liveWaymarks;
+    /// <summary>当前缓存的 17 槽目标头顶标记快照（零堆分配）。</summary>
+    public TargetSignBuffer17 TargetSigns => _targetSigns;
+
+    /// <summary>设置指定槽位（0..7）的实时场地标点。</summary>
+    public void SetWaymark(int slot, Vector3 positionYalms, bool isActive = true)
+    {
+        if ((uint)slot >= EncounterWorldView.WaymarkSlotCount)
+            return;
+        _liveWaymarks[slot] = new LiveWaymarkEntry { PositionYalms = positionYalms, IsActive = isActive };
+    }
+
+    /// <summary>清除指定槽位（0..7）的实时场地标点。</summary>
+    public void ClearWaymark(int slot)
+    {
+        if ((uint)slot >= EncounterWorldView.WaymarkSlotCount)
+            return;
+        _liveWaymarks[slot] = default;
+    }
+
+    /// <summary>清空全部 8 槽场地实时标点。</summary>
+    public void ClearWaymarks() => _liveWaymarks = default;
+
+    /// <summary>设置指定目标头顶标记槽位（0..16）当前绑定的对象 ID。</summary>
+    public void SetTargetSign(int signIndex, ulong objectId)
+    {
+        if ((uint)signIndex >= EncounterWorldView.TargetSignSlotCount)
+            return;
+        _targetSigns[signIndex] = objectId;
+    }
+
+    /// <summary>清除指定目标头顶标记槽位（0..16）。</summary>
+    public void ClearTargetSign(int signIndex) => SetTargetSign(signIndex, 0UL);
+
+    /// <summary>清空全部 17 槽目标头顶标记。</summary>
+    public void ClearTargetSigns() => _targetSigns = default;
 
     /// <summary>清空全部追踪表、时间基准与缓冲。</summary>
     public void Reset()
@@ -115,6 +154,8 @@ public sealed class EncounterWorldTracker
         _hasLastFrame = false;
         LastStatusOverflowed = false;
         _lastPartyRoster = default;
+        _liveWaymarks = default;
+        _targetSigns = default;
         _fallbackRunState.ResetRun();
     }
 
@@ -231,7 +272,9 @@ public sealed class EncounterWorldTracker
             Actors = _actorsScratch.AsSpan(0, actorCount),
             Statuses = _statusesScratch.AsSpan(0, statusCount),
             Arena = activeModule?.CurrentBounds ?? ArenaBoundsSpec.Unbounded(),
-            RunState = activeModule?.RunState ?? _fallbackRunState
+            RunState = activeModule?.RunState ?? _fallbackRunState,
+            FieldWaymarks = _liveWaymarks,
+            TargetSigns = _targetSigns
         };
     }
 
