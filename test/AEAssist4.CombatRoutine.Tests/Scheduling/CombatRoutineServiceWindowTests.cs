@@ -806,8 +806,8 @@ public sealed class CombatRoutineServiceWindowTests
     [InlineData(7506u, 800f)]   // 赤魔法师：短兵相接
     [InlineData(7515u, 800f)]   // 赤魔法师：移转
     [InlineData(16527u, 600f)]  // 赤魔法师：交剑（原地技能保持 600ms）
-    [InlineData(25835u, 800f)]  // 召唤师：深红旋风
-    [InlineData(18325u, 800f)]  // 青魔法师：正义飞踢
+    [InlineData(25835u, 750f)]  // 召唤师：深红旋风
+    [InlineData(18325u, 900f)]  // 青魔法师：正义飞踢
     [InlineData(49235u, 800f)]  // 诗人：4级巧力之宝药
     public void JobCatalogExposesIntrinsicAnimationLockForMovementAndSpecialActions(uint actionId, float expectedLockMs)
     {

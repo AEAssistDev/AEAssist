@@ -1797,5 +1797,17 @@
   "global_search.action.49098": "Deep Freeze",
   "global_search.action.49099": "Hell Wind",
   "global_search.action.49100": "Chaos Drive",
-  "global_search.action.49101": "Doomsday"
+  "global_search.action.41592": "Rage",
+  "global_search.action.41600": "Occult Featherfoot",
+  "global_search.action.41601": "Occult Falcon",
+  "global_search.action.41621": "Occult Slowga",
+  "global_search.action.41622": "Occult Dispel",
+  "global_search.action.41648": "Trap Detection",
+  "global_search.action.41651": "Occult Treasuresight",
+  "global_search.action.46606": "Inquiring Mind",
+  "global_search.action.49075": "Occult Toad",
+  "global_search.action.49078": "Step Forth",
+  "global_search.action.49101": "Doomsday",
+  "network_capture.enable": "Enable read-only packet diagnostics",
+  "network_capture.enable_hint": "Records read-only diagnostic info for incoming combat packets only. Contains no send hooks or packet writes. Disabled by default."
 }
