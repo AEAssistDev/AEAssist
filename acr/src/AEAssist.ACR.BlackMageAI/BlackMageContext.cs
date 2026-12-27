@@ -24,12 +24,14 @@ internal readonly ref struct BlackMageContext
     private const byte FlagAutoSwiftcast = 1 << 4;
     private const byte FlagAutoMobility = 1 << 5;
     private const byte FlagSavePolyglot = 1 << 6;
+    private const byte FlagExperimentDoubleLeyLines = 1 << 7;
     private const byte DefaultSettingFlags =
         FlagAutoLeyLines | FlagAutoRetrace | FlagAutoManafont | FlagAutoTriplecast | FlagAutoSwiftcast | FlagAutoMobility;
 
     private readonly BlackMageGauge _gauge;
     private readonly EntitySnapshot _target;
     private readonly byte _settingFlags;
+    private readonly BlackMageDowntimeBudget _downtime;
 
     /// <summary>构造当前帧黑魔法师轻量求值上下文。</summary>
     public BlackMageContext(
@@ -128,6 +130,7 @@ internal readonly ref struct BlackMageContext
         PrecombatEngaging = precombatEngaging;
         PrecombatOgcdBlocked = precombatOgcdBlocked;
         PrecombatGcdBlocked = precombatGcdBlocked;
+        _downtime = BlackMageDowntimeBudget.Resolve(frame, timeline, TrackerSnapshot.TimelineNowMs(frame), hasTarget);
         TargetDistanceYalms = hasTarget
             && frame.Player.PositionYalms is { } playerPos
             && target.PositionYalms is { } targetPos
@@ -155,6 +158,7 @@ internal readonly ref struct BlackMageContext
     public bool AutoSwiftcastEnabled => (_settingFlags & FlagAutoSwiftcast) != 0;
     public bool AutoMobilityEnabled => (_settingFlags & FlagAutoMobility) != 0;
     public bool SavePolyglotEnabled => (_settingFlags & FlagSavePolyglot) != 0;
+    public bool ExperimentDoubleLeyLinesEnabled => (_settingFlags & FlagExperimentDoubleLeyLines) != 0;
 
     internal static byte ReadSettingFlags(ICallbackContext? context)
     {
@@ -176,6 +180,8 @@ internal readonly ref struct BlackMageContext
             flags |= FlagAutoMobility;
         if (BlackMagePolicy.ReadBoolSetting(context, BlackMageSettings.SavePolyglot, fallback: false))
             flags |= FlagSavePolyglot;
+        if (BlackMagePolicy.ReadBoolSetting(context, BlackMageSettings.ExperimentDoubleLeyLines, fallback: false))
+            flags |= FlagExperimentDoubleLeyLines;
         return flags;
     }
 
@@ -232,20 +238,23 @@ internal readonly ref struct BlackMageContext
     public long NowMs => TrackerSnapshot.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline.FightRemainingMs(NowMs);
 
-    private long? WorldDowntimeMs =>
-        ReadWorldDowntimeMs(Frame, Timeline.NextDowntimeInMs(NowMs), FightRemainingMs);
+    /// <summary>本帧唯一停手预算（时间轴与世界提示取较早、排除撤回/不同目标/不同阶段；未知为 long.MaxValue）。</summary>
+    public BlackMageDowntimeBudget Downtime => _downtime;
 
-    public bool UsingWorldDowntime => WorldDowntimeMs is not null;
+    public bool UsingWorldDowntime => _downtime.UsingWorldDowntime;
 
-    public long NextDowntimeInMs => WorldDowntimeMs ?? Timeline.NextDowntimeInMs(NowMs);
+    public long NextDowntimeInMs => _downtime.NextDowntimeInMs;
 
     public long? CastLimitMs
     {
         get
         {
             var castLimitMs = WorldMaxCastTimeMs;
-            if (!PrecombatEngaging && WorldDowntimeMs is { } downtimeLimitMs)
+            if (!PrecombatEngaging && _downtime.IsKnown)
+            {
+                var downtimeLimitMs = _downtime.NextDowntimeInMs;
                 castLimitMs = castLimitMs is { } limit ? Math.Min(limit, downtimeLimitMs) : downtimeLimitMs;
+            }
             return castLimitMs;
         }
     }
@@ -268,15 +277,9 @@ internal readonly ref struct BlackMageContext
     public bool CastConstrained => CannotHardcast || CastLimitMs is not null;
     public bool FightEnding => FightRemainingMs <= FightEndDumpMs;
 
-    public bool GcdDowntimeImminent =>
-        WorldDowntimeMs is { } worldDowntime
-            ? worldDowntime >= 0 && worldDowntime <= GcdDowntimeDumpMsBudget
-            : Timeline.NextDowntimeInMs(NowMs) is > 0 && Timeline.NextDowntimeInMs(NowMs) <= GcdDowntimeDumpMsBudget;
+    public bool GcdDowntimeImminent => _downtime.IsImminent(GcdDowntimeDumpMsBudget);
 
-    public bool OgcdDowntimeImminent =>
-        WorldDowntimeMs is { } worldDowntime
-            ? worldDowntime >= 0 && worldDowntime <= OgcdDowntimeDumpMsBudget
-            : Timeline.NextDowntimeInMs(NowMs) is > 0 && Timeline.NextDowntimeInMs(NowMs) <= OgcdDowntimeDumpMsBudget;
+    public bool OgcdDowntimeImminent => _downtime.IsImminent(OgcdDowntimeDumpMsBudget);
 
     public bool TimelineBurstHold => Policy.IsTimelineBurstHeld(NowMs, FightRemainingMs);
     public bool SaveBurst => !Frame.DungeonSaveBurstDisabled;
@@ -435,7 +438,18 @@ internal readonly ref struct BlackMageContext
         && !IsUntimedDungeonBossFinish
         && !(IsDungeonTrash && SaveBurst && PackDying);
 
-    public bool CanUseManafontNow =>
+    public bool CanUseManafontNow => CanUseManafont(forecast: false);
+
+    public bool ShouldDeferBlizzardIIIForManafont =>
+        !Forecast
+        && Level >= FlareStarLevel
+        && Frame.ExecutionWindow is { CanSubmitGcd: true, GcdRemainingMs: > 0 }
+        && !CastConstrained
+        && !AoeOrCleave
+        && ManafontAllowedByEncounter
+        && CanUseManafont(forecast: true);
+
+    private bool CanUseManafont(bool forecast) =>
         AutoManafontEnabled
         && HasTarget
         && InCombat
@@ -451,7 +465,8 @@ internal readonly ref struct BlackMageContext
             SaveBurst,
             CircleHits,
             AliveCombatEnemies,
-            PackAvgHpPercent);
+            PackAvgHpPercent,
+            forecast);
 
     public bool ShouldWaitForManafont =>
         HasTarget
@@ -667,7 +682,7 @@ internal readonly ref struct BlackMageContext
                 && !IsUntimedDungeonBossFinish
                 && !(IsDungeonTrash && SaveBurst && PackDying)
                 && FightRemainingMs > minRemainingForFullIceMs
-                && (NextDowntimeInMs < 0 || NextDowntimeInMs > minRemainingForFullIceMs)
+                && (!Downtime.IsKnown || NextDowntimeInMs > minRemainingForFullIceMs)
                 && !BlackMageMicroRollout.IsEndgameSearchActive(MiniState)
                 && !PendingEffectQuery.IsActionOnDebounce(Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
                 && BlackMagePolicy.Ready(Frame, Transpose);
@@ -774,7 +789,13 @@ internal readonly ref struct BlackMageContext
 
     /// <summary>判断技能在当前帧（或前瞻窗内）与原生目标准入下是否就绪。</summary>
     public bool CanUse(ActionCatalogEntry action) =>
-        BlackMagePolicy.Ready(Frame, action, NativeTarget, Forecast);
+        !DeferGcdRetry(action) && BlackMagePolicy.Ready(Frame, action, NativeTarget, Forecast);
+
+    // 同一招可对别的敌人使用；前瞻仍读取真实就绪状态。
+    private bool DeferGcdRetry(ActionCatalogEntry action) =>
+        !Forecast && HasTarget && action.Kind == ActionKind.Gcd
+        && action.TargetCompatibility == ActionTargetCompatibility.Hostile
+        && Frame.IsGcdRetryDeferred(action.Key, _target.ObjectId);
 
     /// <summary>判断不带原生目标过滤的自释放技能是否就绪。</summary>
     public bool CanUseSelf(ActionCatalogEntry action) =>
@@ -798,6 +819,7 @@ internal readonly ref struct BlackMageContext
         && spell.Key == Foul.Key
         && Level >= FoulLevel
         && Level < XenoglossyLevel
+        && !DeferGcdRetry(spell)
         && BlackMagePolicy.Ready(Frame, spell, NativeTarget, Forecast, ignoreAoeDisabled: true);
 
     /// <summary>判断指定技能是否就绪（不考虑前瞻窗，并按玩家控制开关过滤自动触发）。</summary>
@@ -942,13 +964,6 @@ internal readonly ref struct BlackMageContext
             ? Math.Max(0L, maxCastTimeMs)
             : null;
 
-    private static long? ReadWorldDowntimeMs(ICombatFrame frame, long timelineDowntimeInMs, long timelineFightRemainingMs) =>
-        timelineDowntimeInMs == long.MaxValue
-        && timelineFightRemainingMs == long.MaxValue
-        && frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: { } worldDowntimeMs and >= 0 }
-            ? worldDowntimeMs
-            : null;
-
     private static bool IsManafontEffectPending(ICombatFrame frame) =>
         FrameQuery.Action(frame, Manafont.Key) is { CooldownDurationMs: > 0, CooldownRemainingMs: > 0 } mf
         && mf.CooldownDurationMs - mf.CooldownRemainingMs <= ManafontEffectGraceMs;
@@ -964,7 +979,8 @@ internal readonly ref struct BlackMageContext
         bool saveBurst,
         int hits,
         int aliveCombatEnemies,
-        int packAvgHpPercent)
+        int packAvgHpPercent,
+        bool forecast)
     {
         var manafontDowntime = nextDowntimeInMs is >= 0 and <= 5_000;
         var trashHold = isDungeonTrash && saveBurst
@@ -976,6 +992,6 @@ internal readonly ref struct BlackMageContext
             && !manafontDowntime
             && fightRemainingMs > 1_000
             && !trashHold
-            && BlackMagePolicy.Ready(frame, Manafont);
+            && BlackMagePolicy.Ready(frame, Manafont, forecast: forecast);
     }
 }
