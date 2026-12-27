@@ -43,6 +43,9 @@ public readonly record struct MicroMovementRequest(
     float? ArrivalToleranceYalms = null,
     bool PreferFacingOverMove = false)
 {
+    /// <summary>脱战且仅由动态地面采样触发的恢复停步，可让位给已有的宏观寻路。</summary>
+    internal bool IsIdleFloorRecoveryHold { get; init; }
+
     /// <summary>Empty micro movement request.</summary>
     public static MicroMovementRequest None => default;
 

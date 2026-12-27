@@ -267,6 +267,47 @@ internal static class WalkAndFacingArbiterSystem
                     nowSec,
                     safetyMarginYalms + solveOut.EffectiveExtraClearanceYalms + 1.5f)))
         {
+            // 仅标记由动态地面网格单独否决当前站位而产生的停步。
+            var isIdleFloorRecoveryHold = result.PlanNeedsMove
+                && perception.IsFrameExecutable
+                && !perception.InCombat
+                && !hasActiveHazardOrBranch
+                && !hasActiveBranchMask
+                && activeHazards.IsEmpty
+                && !solveOut.PlayerInDangerHint
+                && solveOut.FutureHazardCount == 0
+                && objective.MergedHazardCount == 0
+                && !objective.GoalIsMandatory
+                && goal.Kind == GoalKind.None
+                && objective.HardConstraints.Count == 0
+                && !objective.PlayerState.HasActiveStationAnchor
+                && !objective.HasActiveUnexemptLocalKnockback
+                && !objective.EffectiveNextKnockbackInSec.HasValue
+                && objective.AntiKnockbackPlan == AntiKnockbackPlanMode.None
+                && !objective.EffectiveStillness.IsActive
+                && gate.EffectiveSpecialMode == WorldSpecialMode.None
+                && !gate.MovementProhibited
+                && forbiddenArcs.IsEmpty
+                && !effectiveLockedFacingRad.HasValue
+                && !objective.FacingPreLockActive
+                && !objective.MisdirectionActive
+                && !mobilityRequestedPreFacing
+                && !result.PlannedMobility.HasAction
+                && !objective.HasActiveMobilityLease
+                && !objective.IsCasting
+                && !objective.IsMovementCancellingChannelActive
+                && !reqNeedStop
+                && actuationOut.State == MechanicsActuationState.Idle
+                && !actuationOut.RequestStopMove
+                && !actuationOut.RequestHoldCasts
+                && !actuationOut.HasPendingDutyAction
+                && !actuationOut.DidInteractThisFrame
+                && domain.FloorGrid is { HasData: true } floor
+                && (domain.Arena.IsUnbounded || domain.Arena.ContainsPlayer(playerXZ))
+                && (domain.LearnedDeathwall.IsUnbounded || domain.LearnedDeathwall.ContainsPlayer(playerXZ))
+                && domain.CorridorPatch is { } corridor
+                && corridor.ContainsWalkable(playerXZ, nowSec)
+                && !floor.ContainsReachableWalkable(playerXZ, domain.Arena.IsUnbounded && domain.LearnedDeathwall.IsUnbounded);
             return new MicroMovementRequest(
                 IsActive: false,
                 HasActiveHazard: true,
@@ -279,7 +320,10 @@ internal static class WalkAndFacingArbiterSystem
                 StopFlushMarginMs: reqMarginMs,
                 PlannedNextCastMs: reqPlannedCastMs,
                 HoldPosition: true,
-                PreferFacingOverMove: preferFacingOverMove);
+                PreferFacingOverMove: preferFacingOverMove)
+            {
+                IsIdleFloorRecoveryHold = isIdleFloorRecoveryHold
+            };
         }
 
         return MicroMovementRequest.None;
