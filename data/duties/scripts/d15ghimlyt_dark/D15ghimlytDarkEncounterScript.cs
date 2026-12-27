@@ -666,44 +666,47 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
             public override void Emit(in EncounterWorldView world, IMechanicSink sink) => _inner.Emit(in world, sink);
         }
 
-        /// <summary>Queues Roundhouse and the 8 ordered Ceruleum Tank explosions starting when the first tank spawns.</summary>
+        /// <summary>Roundhouse launches the tanks before five staggered waves of Burst.</summary>
         private sealed class CeruleumTanksComponent(EncounterModule module) : EncounterComponent(module)
         {
             private const uint CeruleumTankDataId = 0x25B2u;
             private const uint RoundhouseActionId = 14104u;
             private const uint BurstActionId = 14106u;
-            private const int MaxEntries = 9;
+            private const float BurstRadius = 11f;
+            private const float SnapshotLeadSec = 0.35f;
+            private const float FirstBurstDelaySec = 6f;
+            private const float WaveIntervalSec = 2.46f;
+            private const float ResolveGraceSec = 1f;
 
             private static readonly Vector2 RoundhouseOrigin = new(370.992f, -265.034f);
-            private static readonly Vector2[] TankOrigins =
+            private static readonly (Vector2 Origin, int Wave)[] Layout =
             [
-                new(370.992f, -277.028f),
-                new(362.514f, -273.49f),
-                new(379.485f, -273.49f),
-                new(358.999f, -265.034f),
-                new(382.986f, -265.034f),
-                new(379.485f, -256.52f),
-                new(362.514f, -256.52f),
-                new(370.992f, -253.01f),
+                (new(370.992f, -277.028f), 0),
+                (new(362.514f, -273.49f), 1),
+                (new(379.485f, -273.49f), 1),
+                (new(358.999f, -265.034f), 2),
+                (new(382.986f, -265.034f), 2),
+                (new(379.485f, -256.52f), 3),
+                (new(362.514f, -256.52f), 3),
+                (new(370.992f, -253.01f), 4),
             ];
-            private static readonly float[] TankDelaysSec = [5.8f, 8.3f, 8.3f, 10.7f, 10.7f, 13.2f, 13.2f, 15.7f];
 
             private struct TankEntry
             {
-                public Vector2 OriginXZ;
-                public float RadiusYalms;
-                public float StartSec;
+                public ulong CasterId;
+                public Vector2 Origin;
                 public float EndSec;
-                public uint HazardId;
             }
 
-            private readonly TankEntry[] _entries = new TankEntry[MaxEntries];
-            private int _count;
+            private readonly TankEntry[] _tanks = new TankEntry[Layout.Length];
+            private float _roundhouseAt;
+            private bool _active;
 
             public override void Reset()
             {
-                Array.Clear(_entries, 0, _count);
-                _count = 0;
+                Array.Clear(_tanks);
+                _roundhouseAt = 0f;
+                _active = false;
             }
 
             public override void RegisterOwnedIds(IMechanicSink sink)
@@ -714,65 +717,175 @@ public sealed class D15ghimlytDarkEncounterScript : MultiBossEncounterScript
 
             public override void OnActorCreated(in EncounterActor actor, float nowSec)
             {
-                if (_count != 0 || actor.DataId != CeruleumTankDataId)
-                    return;
-
-                _entries[_count++] = new TankEntry
+                if (!_active && actor.DataId == CeruleumTankDataId)
                 {
-                    OriginXZ = RoundhouseOrigin,
-                    RadiusYalms = 6.6f,
-                    StartSec = nowSec,
-                    EndSec = nowSec + 3.1f,
-                    HazardId = RoundhouseActionId
-                };
+                    _roundhouseAt = nowSec + 3.1f;
+                    QueueBursts(_roundhouseAt);
+                }
+            }
 
-                for (var i = 0; i < TankOrigins.Length; i++)
+            private void QueueBursts(float kickSec)
+            {
+                _active = true;
+                for (var i = 0; i < Layout.Length; i++)
                 {
-                    _entries[_count++] = new TankEntry
+                    _tanks[i] = new TankEntry
                     {
-                        OriginXZ = TankOrigins[i],
-                        RadiusYalms = 11f,
-                        StartSec = nowSec,
-                        EndSec = nowSec + TankDelaysSec[i],
-                        HazardId = BurstActionId ^ (uint)(i + 1)
+                        Origin = Layout[i].Origin,
+                        EndSec = kickSec + FirstBurstDelaySec + Layout[i].Wave * WaveIntervalSec
                     };
                 }
             }
 
+            public override void OnCastStarted(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId != BurstActionId)
+                    return;
+
+                var index = FindTank(in caster, in cast, out var origin);
+                if (index < 0)
+                    return;
+
+                _active = true;
+                _roundhouseAt = 0f;
+                ref var tank = ref _tanks[index];
+                if (cast.EndSec > nowSec)
+                    tank.EndSec = cast.EndSec;
+                else if (tank.CasterId == 0 || tank.EndSec <= nowSec)
+                    tank.EndSec = nowSec + 2f;
+                tank.CasterId = caster.EntityId;
+                tank.Origin = origin;
+
+                // A live cast supersedes the forecast, including the unbound half of a pair.
+                var wave = Layout[index].Wave;
+                for (var i = 0; i < _tanks.Length; i++)
+                {
+                    ref var other = ref _tanks[i];
+                    if (other.CasterId == 0 && other.EndSec > 0f && Layout[i].Wave >= wave)
+                        other.EndSec = tank.EndSec + (Layout[i].Wave - wave) * WaveIntervalSec;
+                }
+            }
+
+            private int FindTank(in EncounterActor caster, in ActorCastInfo cast, out Vector2 origin)
+            {
+                // Tanks move during Roundhouse. Bind at cast start, then prefer identity over effect coordinates.
+                for (var i = 0; i < _tanks.Length; i++)
+                {
+                    if (caster.EntityId != 0 && _tanks[i].CasterId == caster.EntityId)
+                    {
+                        origin = _tanks[i].Origin;
+                        return i;
+                    }
+                }
+
+                origin = caster.PosXZ;
+                var index = FindSlot(origin);
+                if (index < 0 && cast.HasLocation)
+                {
+                    origin = cast.LocationXZ;
+                    index = FindSlot(origin);
+                }
+                return index >= 0 && _tanks[index].CasterId == 0 ? index : -1;
+            }
+
+            private static int FindSlot(Vector2 origin)
+            {
+                for (var i = 0; i < Layout.Length; i++)
+                    if (Vector2.DistanceSquared(origin, Layout[i].Origin) < 4f)
+                        return i;
+                return -1;
+            }
+
             public override void OnEventCast(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
             {
-                if (_count != 0 && cast.ActionId is RoundhouseActionId or BurstActionId)
+                if (cast.ActionId == RoundhouseActionId && (!_active || _roundhouseAt > 0f))
                 {
-                    var remaining = _count - 1;
-                    if (remaining > 0)
-                        Array.Copy(_entries, 1, _entries, 0, remaining);
-                    _entries[--_count] = default;
+                    _roundhouseAt = 0f;
+                    QueueBursts(nowSec);
                 }
+                else if (cast.ActionId == BurstActionId)
+                    ClearTank(in caster, in cast);
+            }
+
+            public override void OnCastFinished(in EncounterActor caster, in ActorCastInfo cast, float nowSec)
+            {
+                if (cast.ActionId == BurstActionId)
+                    ClearTank(in caster, in cast);
+            }
+
+            private void ClearTank(in EncounterActor caster, in ActorCastInfo cast)
+            {
+                var index = FindTank(in caster, in cast, out _);
+                if (index >= 0)
+                    _tanks[index] = default;
             }
 
             public override void Update(in EncounterWorldView world)
             {
-                if (_count > 0 && world.NowSec > _entries[_count - 1].EndSec + 5.0f)
-                    Reset();
+                if (!_active)
+                    return;
+
+                if (world.NowSec > _roundhouseAt + ResolveGraceSec)
+                    _roundhouseAt = 0f;
+                _active = false;
+                for (var i = 0; i < _tanks.Length; i++)
+                {
+                    ref var tank = ref _tanks[i];
+                    if (tank.EndSec <= 0f)
+                        continue;
+                    if (tank.CasterId != 0 && world.TryFindActor(tank.CasterId, out var actor)
+                        && actor.IsCasting && actor.CastActionId == BurstActionId && actor.CastRemainingSec > 0f)
+                        tank.EndSec = MathF.Max(tank.EndSec, world.NowSec + actor.CastRemainingSec);
+                    if (world.NowSec > tank.EndSec + ResolveGraceSec)
+                        tank = default;
+                    else
+                        _active = true;
+                }
             }
 
             public override void Emit(in EncounterWorldView world, IMechanicSink sink)
             {
-                if (_count == 0)
+                if (!_active)
                     return;
 
-                // Hide the last tank while Roundhouse is still queued, matching BMR ActiveAOEs.
-                var max = _count == 9 ? 8 : _count;
-                var maxDanger = _count > 2 ? (_count == 9 ? 4 : _count == 8 ? 3 : 2) : 0;
-
-                for (var i = 0; i < max; i++)
+                var now = world.NowSec;
+                var firstWave = int.MaxValue;
+                if (_roundhouseAt > 0f)
                 {
-                    ref readonly var entry = ref _entries[i];
-                    var weight = i < maxDanger ? 3f : 1.5f;
+                    firstWave = -1;
+                    sink.SubmitHazard(HazardSpec.Circle(
+                        RoundhouseOrigin, 6.6f, MathF.Max(now, _roundhouseAt - SnapshotLeadSec), MathF.Max(_roundhouseAt, now + 0.1f),
+                        id: RoundhouseActionId, dangerWeight: 3f, actionId: RoundhouseActionId));
+                }
+                else if (_tanks[0].CasterId == 0 && _tanks[0].EndSec > now + 2f
+                    && _tanks[^1].EndSec > now
+                    && Vector2.DistanceSquared(world.Player.PosXZ, _tanks[^1].Origin) < BurstRadius * BurstRadius)
+                {
+                    // Leave the southern pocket before the paired blasts cut off the route back in.
+                    sink.SubmitGoal(new GoalHintSpec
+                    {
+                        Kind = GoalHintKind.PointAnchor, TargetXZ = RoundhouseOrigin, DeadbandYalms = 1f,
+                        TargetPartyMask = PartyBitMask.All8, IsMandatory = true, RequiresExactOccupancy = false,
+                        StartSec = now, EndSec = _tanks[0].EndSec - SnapshotLeadSec, Weight = 2f
+                    });
+                }
+
+                for (var i = 0; i < _tanks.Length; i++)
+                {
+                    ref readonly var tank = ref _tanks[i];
+                    if (tank.EndSec <= 0f)
+                        continue;
+                    var wave = Layout[i].Wave;
+                    firstWave = Math.Min(firstWave, wave);
+                    var current = wave == firstWave || tank.CasterId != 0;
                     var spec = HazardSpec.Circle(
-                        entry.OriginXZ, entry.RadiusYalms, entry.StartSec, entry.EndSec,
-                        id: entry.HazardId, dangerWeight: weight);
-                    sink.SubmitHazard(in spec);
+                        tank.Origin, BurstRadius, MathF.Max(now, tank.EndSec - SnapshotLeadSec), MathF.Max(tank.EndSec, now + 0.1f),
+                        id: (BurstActionId << 8) | (uint)i, dangerWeight: current ? 3f : 1.5f, actionId: BurstActionId);
+                    // The crossing line and the side bursts must constrain the same path.
+                    if (current || spec.StartSec <= now + SolverConfig.Default.L0HorizonSafeSec)
+                        sink.SubmitHazard(in spec);
+                    if (!current && wave <= firstWave + 2)
+                        sink.SubmitFutureHazard(in spec);
                 }
             }
         }
