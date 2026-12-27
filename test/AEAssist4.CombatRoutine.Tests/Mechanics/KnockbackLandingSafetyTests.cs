@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine;
 using AEAssist4.Mechanics;
 using Xunit;
 
@@ -48,12 +49,47 @@ public sealed class KnockbackLandingSafetyTests
     [Fact]
     public void StationCenterRemainsUnsafeEvenIfImpactPrecedesTheSlide()
     {
-        // 实测最后 8 毫秒还来不及滑出起飞安全区。回纹还需单独复核固定的魔纹中心。
+        // 在实测最后 8 毫秒，即使滑行估计还在安全区，也必须拒绝回到危险魔纹中心。
         var start = new Vector2(105.891f, 92.444f);
         var anchor = new Vector2(105.891f, 95.842f);
         ReadOnlySpan<HazardPrimitive> hazards = [Ruinfall(10.008f)];
-        Assert.True(WorldHintsAndEdgeLogSystem.IsKnockbackLaunchSafe(hazards, start, anchor, 10f, 11.5f, 0.25f));
+        Assert.False(WorldHintsAndEdgeLogSystem.IsKnockbackLaunchSafe(hazards, start, anchor, 10f, 11.5f, 0.25f));
         Assert.False(WorldHintsAndEdgeLogSystem.IsKnockbackLaunchSafe(hazards, anchor, anchor, 10f, 11.5f, 0.25f));
+    }
+
+    [Theory]
+    [InlineData(155u)]   // 以太步，目标位移
+    [InlineData(37008u)] // 固定距离向前位移
+    [InlineData(7493u)]  // 远离目标的后跳
+    [InlineData(2262u)]  // 地面瞬移
+    public void UnsafeDestinationDoesNotBecomeAvailableJustBeforeKnockback(uint actionId)
+    {
+        Assert.True(MovementActionCatalog.TryGet(actionId, out var spec));
+        var player = new Vector3(100f, 0f, 86f);
+        var target = new Vector3(100f, 0f, 100f);
+        var destination = spec.Kind switch
+        {
+            MovementActionKind.TargetDash => MovementActionCatalog.ComputeTargetDashDestination(player, target, 0f),
+            MovementActionKind.FixedDash => MovementActionCatalog.ComputeFixedDashDestination(player, 0f, spec.RangeYalms, spec.Backwards),
+            MovementActionKind.BackdashFromTarget => MovementActionCatalog.ComputeBackdashFromTargetDestination(
+                player, new Vector3(100f, 0f, 85f), spec.RangeYalms, 0f),
+            MovementActionKind.GroundTeleport => target,
+            _ => throw new InvalidOperationException()
+        };
+        var blink = !MovementActionCatalog.RequiresSegmentPathSafety(actionId);
+        var from = new Vector2(player.X, player.Z);
+        var to = new Vector2(destination.X, destination.Z);
+        Assert.True(to.Y > 93.25f);
+        ReadOnlySpan<HazardPrimitive> hazards = [Ruinfall(12f)];
+        foreach (var lead in new[] { 1.5f, 0.5f, 0.25f, 0.05f, 0.008f, 0f })
+        {
+            var now = 12f - lead;
+            Assert.False(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+                in Domain, hazards, [], from, to, now, now + 1.5f, 0.25f,
+                snapshotCushionSec: 0.45f, isBlink: blink, allowStrictSurvivalProgress: true));
+        }
+        Assert.True(WorldHintsAndEdgeLogSystem.IsSegmentSafeForTeleport(
+            in Domain, hazards, [], from, to, 12.01f, 13.51f, 0.25f, isBlink: blink));
     }
 
     [Fact]

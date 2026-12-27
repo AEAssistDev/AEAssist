@@ -38,20 +38,18 @@ internal static partial class WorldHintsAndEdgeLogSystem
                 || h.StartSec < nowSec || h.StartSec > deadline)
                 continue;
 
-            // 只检查快照可能覆盖的起飞位置。滑行时即使两端安全，中段也可能被推入场地空洞。
-            var lead = h.StartSec - nowSec;
-            var launch = PositionAtImpact(from, to, lead, isBlink);
-            var early = PositionAtImpact(from, to, MathF.Max(0f, lead - snapshotCushionSec), isBlink);
-            if (!(h.SignedDistanceAt(launch, h.StartSec) >= margin))
+            // 实际位移可能比估计更早到达。即使临近结算，也始终复核终点，避免危险位移重新放行。
+            if (!(h.SignedDistanceAt(to, h.StartSec) >= margin))
                 return false;
-            if (early == launch)
+            var early = PositionAtImpact(from, to, MathF.Max(0f, h.StartSec - nowSec - snapshotCushionSec), isBlink);
+            if (early == to)
                 continue;
 
             // 瞬移只可能在起点或终点。滑行复用普通位移的采样间距和步数上限。
-            var steps = isBlink ? 1 : TransitSteps(Vector2.Distance(early, launch));
+            var steps = isBlink ? 1 : TransitSteps(Vector2.Distance(early, to));
             for (var i = 0; i < steps; i++)
             {
-                var point = Vector2.Lerp(early, launch, i / (float)steps);
+                var point = Vector2.Lerp(early, to, i / (float)steps);
                 if (!(h.SignedDistanceAt(point, h.StartSec) >= margin))
                     return false;
             }
