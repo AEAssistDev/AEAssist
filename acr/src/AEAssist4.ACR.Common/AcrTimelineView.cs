@@ -462,6 +462,78 @@ public sealed class AcrTimelineView
         return null;
     }
 
+    /// <summary>返回本次登场的退场时间，登场间隔内返回最近一次退场时间。</summary>
+    public long? TargetDespawnMs(uint dataId, long timelineNowMs) =>
+        TargetWindow(_timeline.Targets, dataId, timelineNowMs).DespawnMs;
+
+    /// <summary>只按本次登场计算存活时间和连续可攻击时长。</summary>
+    public static (long? DespawnMs, long AvailableRemainingMs) TargetWindow(
+        IReadOnlyList<TimelineTarget>? targets, uint dataId, long nowMs, ulong? objectId = null, bool fallbackToFirst = false)
+    {
+        if (targets is not { Count: > 0 })
+            return (null, long.MaxValue);
+
+        var matched = false;
+        var active = false;
+        long? lastExit = null;
+        long? despawn = null;
+        long? targetableDespawn = null;
+        var available = 0L;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var entry = targets[i];
+            if (objectId.HasValue && entry.ObjectId != 0 ? entry.ObjectId != objectId : entry.DataId != dataId)
+                continue;
+
+            matched = true;
+            if (entry.SpawnMs > nowMs)
+                continue;
+            if (entry.DespawnMs is { } past && past <= nowMs)
+            {
+                lastExit = Math.Max(lastExit ?? 0, past);
+                continue;
+            }
+
+            // 同类目标同时存在且没有独立绑定时，取最短的已知时长。
+            active = true;
+            if (entry.DespawnMs is { } end)
+                despawn = Math.Min(despawn ?? long.MaxValue, end);
+            var remaining = EntryAvailableRemainingMs(entry, nowMs);
+            if (remaining == 0)
+                continue;
+
+            if (entry.DespawnMs is { } availableEnd)
+                targetableDespawn = Math.Min(targetableDespawn ?? long.MaxValue, availableEnd);
+            if (available == 0 || remaining < available)
+                available = remaining;
+        }
+
+        if (available > 0)
+            return (targetableDespawn, available);
+        if (!matched)
+            return fallbackToFirst
+                ? (targets[0].DespawnMs, EntryAvailableRemainingMs(targets[0], nowMs))
+                : (null, long.MaxValue);
+        return (active ? despawn : lastExit, 0L);
+    }
+
+    private static long EntryAvailableRemainingMs(TimelineTarget entry, long nowMs)
+    {
+        var remaining = entry.DespawnMs is { } despawn ? Math.Max(0L, despawn - nowMs) : long.MaxValue;
+        var intervals = entry.Targetable;
+        if (intervals.Count == 0)
+            return remaining;
+
+        for (var j = 0; j < intervals.Count; j++)
+        {
+            var interval = intervals[j];
+            if (nowMs >= interval.StartMs && nowMs < interval.EndMs)
+                return Math.Min(remaining, interval.EndMs - nowMs);
+        }
+
+        return 0L;
+    }
+
     /// <summary>
     /// 查询距离下一个命中未到期的指定类别机制事件的剩余毫秒数（同时覆盖全局事件与当前激活阶段事件）；
     /// 未命中任何事件时返回 <see cref="long.MaxValue"/> 并将 <paramref name="nextEvent"/> 置为 null。

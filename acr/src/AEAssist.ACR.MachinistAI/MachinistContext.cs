@@ -194,7 +194,7 @@ internal readonly ref struct MachinistContext
     }
 
     public long TargetDespawnRemainingMs =>
-        HasAttack && Timeline.TargetDespawnMs(Attack.Target.DataId) is { } despawnMs
+        HasAttack && Timeline.TargetDespawnMs(Attack.Target.DataId, EffectiveNowMs) is { } despawnMs
             ? Math.Max(0L, despawnMs - EffectiveNowMs)
             : long.MaxValue;
 

@@ -325,7 +325,7 @@ internal readonly ref struct BlackMageContext
         {
             if (!HasTarget)
                 return 0;
-            var targetDespawnMs = Timeline.TargetDespawnMs(Target.DataId);
+            var targetDespawnMs = Timeline.TargetDespawnMs(Target.DataId, NowMs);
             return Math.Min(
                 FightRemainingMs,
                 targetDespawnMs is { } despawn ? Math.Max(0, despawn - NowMs) : long.MaxValue);

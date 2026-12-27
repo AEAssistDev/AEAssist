@@ -954,6 +954,69 @@ public sealed class AcrCommonTests
         });
     }
 
+    [Theory]
+    [InlineData(130_000L, false, false)]
+    [InlineData(140_000L, false, true)]
+    [InlineData(140_000L, true, true)]
+    [InlineData(200_000L, true, true)]
+    [InlineData(552_526L, false, false)]
+    [InlineData(560_000L, false, false)]
+    [InlineData(578_182L, false, false)]
+    [InlineData(578_183L, false, true)]
+    [InlineData(590_182L, false, true)]
+    public void BardDotLifetimeUsesTheCurrentAppearanceOfTheSameEnemy(long nowMs, bool reverse, bool dying)
+    {
+        var first = new TimelineTarget("door", 12603, TimelineTargetRole.Aoe, 0, 146_520, []);
+        var second = new TimelineTarget("return", 12603, TimelineTargetRole.Focus, 552_526, 590_182, []);
+        var view = new AcrTimelineView();
+        view.SetSchedule(new TimelineSchedule(1_200_000, [], [], reverse ? [second, first] : [first, second], []));
+        var target = HostileEntity(TargetId, new(0, 0, 8)) with { DataId = 12603, IsBoss = true };
+        var frame = BaseFrame() with { Player = BasePlayer(JobId.Bard, 100, false), Entities = new[] { target } };
+
+        var analysis = BardTargetAnalyzer.AnalyzeForTarget(frame, in target, view, nowMs);
+
+        Assert.Equal(dying, analysis.PrimaryDying);
+    }
+
+    [Theory]
+    [InlineData(500L, null, 0L)]
+    [InlineData(1_000L, 5_000L, 3_000L)]
+    [InlineData(3_500L, 5_000L, 500L)]
+    [InlineData(4_000L, null, 6_000L)]
+    [InlineData(5_000L, null, 5_000L)]
+    [InlineData(10_000L, null, 0L)]
+    [InlineData(12_000L, null, 6_000L)]
+    [InlineData(18_000L, null, 0L)]
+    [InlineData(20_000L, null, long.MaxValue)]
+    public void TargetWindowResolvesOverlapsGapsAndOpenEnds(long nowMs, long? despawn, long available)
+    {
+        TimelineTarget[] targets =
+        [
+            new("return", 42, TimelineTargetRole.Focus, 3_000, null, [new(3_000, 10_000), new(12_000, 18_000)]),
+            new("late", 42, TimelineTargetRole.Focus, 20_000, null, []),
+            new("early", 42, TimelineTargetRole.Focus, 1_000, 5_000, [new(1_000, 4_000)])
+        ];
+
+        var window = AcrTimelineView.TargetWindow(targets, 42, nowMs);
+        Assert.Equal(despawn, window.DespawnMs);
+        Assert.Equal(available, window.AvailableRemainingMs);
+    }
+
+    [Fact]
+    public void TargetWindowHonorsBoundInstancesAndTheOptionalDummyFallback()
+    {
+        TimelineTarget[] targets =
+        [
+            new("first", 42, TimelineTargetRole.Focus, 0, 5_000, [], objectId: 20),
+            new("second", 42, TimelineTargetRole.Focus, 0, 20_000, [], objectId: 30)
+        ];
+
+        Assert.Equal(18_000L, AcrTimelineView.TargetWindow(targets, 42, 2_000, 30).AvailableRemainingMs);
+        Assert.Equal(0L, AcrTimelineView.TargetWindow(targets, 42, 5_000, 20).AvailableRemainingMs);
+        Assert.Equal(long.MaxValue, AcrTimelineView.TargetWindow(targets, 42, 2_000, 40).AvailableRemainingMs);
+        Assert.Equal(3_000L, AcrTimelineView.TargetWindow(targets, 42, 2_000, 40, fallbackToFirst: true).AvailableRemainingMs);
+    }
+
     [Fact]
     public void AcrTimelineViewProjectsFightEndDowntimeBurstWindowsAndBlacklist()
     {
