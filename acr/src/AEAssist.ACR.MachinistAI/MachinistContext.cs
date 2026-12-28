@@ -804,7 +804,9 @@ internal readonly ref struct MachinistContext
             var delayMs = NextWeaveDelayMs(forWildfire: true);
             var nowMs = TimelineNowMs;
             return remainingMs < DowntimeWildfireMinMs + delayMs
-                || Timeline.CurrentAllowedBurstEndMs(nowMs) <= nowMs + delayMs;
+                || Timeline.CurrentAllowedBurstEndMs(nowMs) <= nowMs + delayMs
+                // 不能为钻头让位时，清层和枪管也不能抢走保住后续野火的最后一插。
+                || (WildfireAvailableNow && DrillWouldCap && !MachinistBurstForecast.CanDelayWildfire(in this, delayMs));
         }
     }
 
@@ -892,10 +894,11 @@ internal readonly ref struct MachinistContext
         && (!FreeHeat || FreeHeatRemainingMs > DeferredPairMs)
         && MachinistBurstForecast.Allows(in this, TimelineNowMs + DeferredPairMs);
 
-    public bool CanDeferForDrill =>
-        CanDeferPairWindow && !Coverage.IsPack && Attack.Level >= MachinistJobFacts.EnhancedDrillLevel;
+    private bool DrillWouldCap => !Coverage.IsPack && Attack.Level >= MachinistJobFacts.EnhancedDrillLevel
+        && DrillCapsBy(Frame, Attack.NativeTarget, HeatDeadlineMs);
 
-    public bool DrillCaps => CanDeferForDrill && DrillCapsBy(Frame, Attack.NativeTarget, HeatDeadlineMs);
+    public bool DrillCaps => CanDeferPairWindow && DrillWouldCap
+        && MachinistBurstForecast.CanDelayWildfire(in this, DeferredPairMs);
 
     private ActionStateSnapshot? ChargeShotForSimulation(ActionStateSnapshot? state, in ActionCatalogEntry entry) =>
         ActionReadyQuery.TryUnlockedResolved(state, out var actual, Attack.NativeTarget)

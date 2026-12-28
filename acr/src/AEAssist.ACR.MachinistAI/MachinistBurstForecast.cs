@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Machinist;
 
 namespace AEAssist.ACR.MachinistAI;
 
@@ -27,6 +28,67 @@ internal static class MachinistBurstForecast
                 first = start;
         }
         return first;
+    }
+
+    // 比较立即施放与推迟一拍的复唱。两条时序等到同一次开窗后，后续机会相同。
+    public static bool CanDelayWildfire(in MachinistContext ctx, long delayMs)
+    {
+        var schedule = ctx.Policy.TimelineSource?.Current;
+        if (ctx.Timeline.HasBurstWindows && schedule?.PhaseGraph is not null)
+            return false;
+
+        const long recast = MachinistJobFacts.BurstRecastMs;
+        var early = ctx.TimelineNowMs;
+        var late = early + delayMs;
+        var remaining = ctx.TargetRemainingMs;
+        var latest = remaining >= long.MaxValue - early ? long.MaxValue
+            : early + remaining - MachinistPolicy.DowntimeWildfireMinMs;
+        var liveEnd = ctx.Timeline.CurrentAllowedBurstEndMs(early);
+        while (latest - early >= recast)
+        {
+            // 同一连续许可内只需检查窗尾。跳过两条时序都能赶上的整轮，循环次数由窗口数限制。
+            var close = NextBurstClose(schedule, early, liveEnd);
+            if (close == long.MaxValue || close > latest)
+                return latest == long.MaxValue || (latest - early) % recast >= late - early;
+
+            var skip = Math.Max(0L, close - 1 - late) / recast * recast;
+            early += skip;
+            late += skip;
+            if (latest - early < recast)
+                break;
+
+            // 若推迟期间存在更早的机会，晚开也必须能赶上，且目标能撑到结算。
+            var through = late + Math.Min(recast, latest - late);
+            var next = FirstOpportunity(in ctx, early + recast, through);
+            if (next is null)
+                break;
+            if (latest - late < recast)
+                return false;
+            late += recast;
+            if (next == late)
+                break;
+            if (!Allows(in ctx, late))
+                return false;
+            early = next.Value;
+        }
+        return true;
+    }
+
+    private static long NextBurstClose(TimelineSchedule? schedule, long afterMs, long? liveEnd)
+    {
+        var close = liveEnd > afterMs ? liveEnd.Value : long.MaxValue;
+        if (schedule is null)
+            return close;
+
+        var windows = schedule.BurstWindows;
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var window = windows[i];
+            var edge = window.Mode == TimelineBurstMode.Allowed ? window.EndMs : window.StartMs;
+            if (edge > afterMs && edge < close)
+                close = edge;
+        }
+        return close;
     }
 
     private static bool? AllowanceAt(in MachinistContext ctx, long atMs)

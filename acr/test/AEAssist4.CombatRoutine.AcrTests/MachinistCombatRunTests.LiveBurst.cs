@@ -216,6 +216,81 @@ public sealed partial class MachinistCombatRunTests
         }, timeline);
     }
 
+    // 第二次野火在 257,804 ms 转好。若再等一拍就会错过窗口或无法结算，应立即开野火。
+    [Theory]
+    [InlineData(258_300, 540_000, true)]
+    [InlineData(258_300, 540_000, true, GaussRound)]
+    [InlineData(258_300, 540_000, true, BarrelStabilizer)]
+    [InlineData(270_000, 269_000, true)]
+    [InlineData(270_000, 540_000, false)]
+    public void DrillPlanDoesNotSpendTheNextWildfireForOneCharge(
+        int nextEndMs, int fightEndMs, bool fireNow, uint other = 0)
+    {
+        var schedule = new TimelineSchedule(fightEndMs, [], [], [], [
+            new TimelineBurstWindow(126_600, 141_700, TimelineBurstMode.Allowed),
+            new TimelineBurstWindow(253_212, nextEndMs, TimelineBurstMode.Allowed),
+        ]);
+        AssertDrillDeferral(new MachinistLiveTimeline(schedule), fireNow, other);
+    }
+
+    // 第二轮两种时序都能打。第三轮只够早开的野火，除非第二轮开窗时两者都已转好。
+    [Theory]
+    [InlineData(253_212, 378_300, true)]
+    [InlineData(253_212, 381_204, true)]
+    [InlineData(253_212, 381_205, false)]
+    [InlineData(259_000, 379_000, false)]
+    [InlineData(259_000, 379_001, true)]
+    [InlineData(262_000, 382_100, false)]
+    public void DrillPlanChecksLaterWindowsUntilTheRecastsCoincide(int secondStartMs, int thirdEndMs, bool fireNow)
+    {
+        var schedule = new TimelineSchedule(540_000, [], [], [], [
+            new TimelineBurstWindow(373_000, thirdEndMs, TimelineBurstMode.Allowed),
+            new TimelineBurstWindow(126_600, 141_700, TimelineBurstMode.Allowed),
+            new TimelineBurstWindow(secondStartMs, 270_000, TimelineBurstMode.Allowed),
+        ]);
+        AssertDrillDeferral(new MachinistLiveTimeline(schedule), fireNow);
+    }
+
+    [Fact]
+    public void DrillPlanRespectsAFutureHoldEvenWithoutExplicitOpenWindows()
+    {
+        var schedule = new TimelineSchedule(540_000, [], [], [], [
+            new TimelineBurstWindow(378_300, 390_000, TimelineBurstMode.Forbidden),
+        ]);
+        AssertDrillDeferral(new MachinistLiveTimeline(schedule), fireNow: true);
+    }
+
+    [Fact]
+    public void DrillPlanKeepsWildfireWhenNextPhaseTimingIsUnknown()
+    {
+        var graph = new TimelinePhaseGraph("p3", [new TimelinePhase("p3", null, null, [], [], [], [])]);
+        var schedule = new TimelineSchedule(540_000, [], [], [], [], [], graph);
+        var timeline = new MachinistLiveTimeline(schedule, new(true, TimelineBurstPolicy.Allowed, 5_000, 0, 10_000));
+        AssertDrillDeferral(timeline, fireNow: true);
+    }
+
+    private static void AssertDrillDeferral(ICombatTimeline timeline, bool fireNow, uint other = 0)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Wildfire or Hypercharge or HeatBlast or Drill or SplitShot || id == other,
+                state => state.CanonicalId switch
+                {
+                    Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 4_900 },
+                    GaussRound => state with { CurrentCharges = 3, MaximumCharges = 3 },
+                    _ => state,
+                });
+            var frame = SingleTargetFrame(137_804, 900, states, HeatCost);
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (fireNow)
+                Assert.Equal(MachinistActions.Wildfire.Key, result.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }, timeline);
+    }
+
     // 本拍还剩 900 ms，先钻头再晚插野火要看 3.4 秒后的许可，窗口右端点已禁止爆发。
     [Theory]
     [InlineData(500, true)]
