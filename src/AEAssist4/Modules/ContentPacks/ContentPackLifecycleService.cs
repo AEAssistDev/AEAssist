@@ -640,35 +640,65 @@ public sealed class ContentPackLifecycleService : IDisposable
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(baseDir, "pack.json")));
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("entries", out var entries)
-                || entries.ValueKind != JsonValueKind.Array)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 return false;
-            foreach (var entry in entries.EnumerateArray())
+            if (doc.RootElement.TryGetProperty("entries", out var entries)
+                && entries.ValueKind == JsonValueKind.Array
+                && EntriesArrayContainsFile(entries, rootAlias, relativePath))
+                return true;
+
+            if (doc.RootElement.TryGetProperty("shards", out var shards)
+                && shards.ValueKind == JsonValueKind.Array)
             {
-                if (entry.ValueKind != JsonValueKind.Object)
-                    continue;
-                var root = entry.TryGetProperty("root", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
-                var path = entry.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-                if (!string.Equals(root, rootAlias, StringComparison.Ordinal) || string.IsNullOrEmpty(path))
-                    continue;
-                if (string.Equals(path, relativePath, StringComparison.OrdinalIgnoreCase))
-                    return true;
-                if (entry.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
+                foreach (var shard in shards.EnumerateArray())
                 {
-                    foreach (var file in files.EnumerateArray())
-                    {
-                        if (file.ValueKind == JsonValueKind.Object
-                            && file.TryGetProperty("path", out var fp)
-                            && fp.ValueKind == JsonValueKind.String
-                            && string.Equals(fp.GetString(), relativePath, StringComparison.OrdinalIgnoreCase))
-                            return true;
-                    }
+                    if (shard.ValueKind != JsonValueKind.Object)
+                        continue;
+                    var shardPath = shard.TryGetProperty("path", out var sp) && sp.ValueKind == JsonValueKind.String ? sp.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(shardPath)
+                        || !shardPath.StartsWith("shards/", StringComparison.Ordinal)
+                        || !ContentPackPathPolicy.TryResolveWithinRoot(baseDir, shardPath, out var shardFull, out _, out _)
+                        || !File.Exists(shardFull))
+                        continue;
+                    using var shardDoc = JsonDocument.Parse(File.ReadAllText(shardFull));
+                    if (shardDoc.RootElement.ValueKind == JsonValueKind.Object
+                        && shardDoc.RootElement.TryGetProperty("entries", out var shardEntries)
+                        && shardEntries.ValueKind == JsonValueKind.Array
+                        && EntriesArrayContainsFile(shardEntries, rootAlias, relativePath))
+                        return true;
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+        }
+
+        return false;
+    }
+
+    private static bool EntriesArrayContainsFile(JsonElement entries, string rootAlias, string relativePath)
+    {
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                continue;
+            var root = entry.TryGetProperty("root", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+            var path = entry.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+            if (!string.Equals(root, rootAlias, StringComparison.Ordinal) || string.IsNullOrEmpty(path))
+                continue;
+            if (string.Equals(path, relativePath, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (entry.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var file in files.EnumerateArray())
+                {
+                    if (file.ValueKind == JsonValueKind.Object
+                        && file.TryGetProperty("path", out var fp)
+                        && fp.ValueKind == JsonValueKind.String
+                        && string.Equals(fp.GetString(), relativePath, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
         }
 
         return false;

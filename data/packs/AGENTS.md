@@ -4,7 +4,7 @@
 
 ## 布局与当前规模
 
-- `_official/pack.json` — 逻辑索引（**2446** 条，全部 `root=bundle`、`path=duties|timeline/...`；角色：encounterAxis 13、encounterScript 420、flow 76、flowScript 2、jobAxis 273、jobScript 1576、strategy 39、waymark 39、static 8、forecast 0；`packId=_official`、`sourceId=_official`；SHA 以 content handoff/Lead 为准）。唯一根别名 `bundle` = 包自身物理根；`duties`/`timeline` 仅物理子目录，不是条目根别名；`TryResolve` 仅 `Pack`/`NotFound`。
+- `_official/pack.json` + `_official/shards/` — 分片逻辑索引：根 `pack.json`（73,635 B，177 条轻量启动/路由条目 + 14 条分片路由描述符 `shards[]`），`shards/timeline/<dutyKey>.shard.json`（13 份，按副本聚合 `jobAxis`/`jobScript`/`forecast`，39–112 KB/份），`shards/duties/encounter-scripts.shard.json`（1 份，420 条 `encounterScript`，240 KB）。合计 **2446** 条，全部 `root=bundle`、`path=duties|timeline/...`（角色：encounterAxis 13、encounterScript 420、flow 76、flowScript 2、jobAxis 273、jobScript 1576、strategy 39、waymark 39、static 8、forecast 0；`packId=_official`、`sourceId=_official`）。唯一根别名 `bundle` = 包自身物理根；`duties`/`timeline` 仅物理子目录，不是条目根别名；`TryResolve` 仅 `Pack`/`NotFound`。
 - `_official/duties/`（795 文件）：
   - `manifest.json` — **422** 条 `entries`（**420** `hasCustomScript: true` + 2 条深宫末层无专属脚本 PotD F191–200 `T607/C218`、HoH F91–100 `T785/C549`；禁止 `facts/` 与 `*.facts.json`）。
   - `metadata/duties.json` — **422** 副本元数据（五语官方名；零 `TerritoryId` 碰撞/零死引用；纯 ASCII、0 BOM、0 >1 MB）。
