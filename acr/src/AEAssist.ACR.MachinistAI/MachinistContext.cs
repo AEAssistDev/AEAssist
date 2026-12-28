@@ -406,13 +406,14 @@ internal readonly ref struct MachinistContext
         ReassembleRemainingMs > Math.Max(0L, Frame.ExecutionWindow.GcdRemainingMs ?? 0)
         || ReassemblePending;
 
-    public bool CanHeat =>
+    public bool CanHeat => CanPrepareHeat && Ready(Frame, MachinistActions.Hypercharge);
+
+    private bool CanPrepareHeat =>
         HasGauge
         && Gauge is { IsOverheated: false } heat
         && !ProtectReassemble
         && !PendingEffectQuery.IsActionOnDebounce(Frame, MachinistActions.Hypercharge.Key, TransitionGraceMs)
-        && (FreeHeat || heat.Heat >= MachinistJobFacts.HeatCost)
-        && Ready(Frame, MachinistActions.Hypercharge);
+        && (FreeHeat || heat.Heat >= MachinistJobFacts.HeatCost);
 
     public bool WildfireUp =>
         HasAttack
@@ -674,67 +675,126 @@ internal readonly ref struct MachinistContext
         && ((PairWithWildfire && !ComboDuringHeat
                 && !FixedToolReadyBy(Frame, Attack.NativeTarget, Coverage.IsPack, HeatDeadlineMs)
                 && !DrillCaps)
-            || (Frame.ExecutionWindow.SecondHalfOpen && !HasSecondWeave && WildfireReady
-                && !HoldWildfireForSupport && CanOpenWildfireBeforeTool(0)));
+            || (!HasSecondWeave && WildfireReady && !HoldWildfireForSupport && CanHeat && WildfireWeaveSlot is { WaitMs: 0 }));
 
-    // 只剩当前战技周期时，整备会禁止超荷，清层也可能挤掉最后一插。等到野火可用且进入后半窗。
-    public bool WaitForToolWildfire
+    // 整备会锁住超荷，枪管会改变全金属顺序。即使普通清层后还来得及插入野火，也不能先用这两招。
+    public bool SetupWouldBlockWildfire => WildfireWeaveSlot is { WaitMs: > 0 };
+
+    public bool WaitForWildfireWeave
+    {
+        get
+        {
+            if (WildfireWeaveSlot is not { WaitMs: > 0 } slot)
+                return false;
+
+            // 本窗仍有余量时，只要清层后能同拍开野火并保住后续轮次，就允许先清层。
+            return !HasReliableSecondWeave
+                || slot.EndMs <= TimelineNowMs + NextWeaveDelayMs(forWildfire: false, afterGcd: true)
+                || !MachinistBurstForecast.CanDelayWildfire(in this, NextWeaveDelayMs(forWildfire: true), slot.WaitMs);
+        }
+    }
+
+    // 留位与提交使用同一计划，等待为零表示现在能交，空值表示没有可用插槽。
+    private (long WaitMs, long EndMs)? WildfireWeaveSlot
     {
         get
         {
             var gcdMs = OgcdNextGcdMs;
-            if (Timeline.CurrentAllowedBurstEndMs(TimelineNowMs) is not { } endMs
-                || WildfireState is not { CooldownRemainingMs: >= 0 and var cd } wf
-                || cd >= gcdMs || (cd == 0 && Frame.ExecutionWindow.SecondHalfOpen)
-                || !AllowWildfire || DeferWildfire || !TimelineBurstAllowed
-                || !ActionReadyQuery.TryReadyByResolved(wf, MachinistActions.Wildfire, cd, Frame.AoeDisabled,
-                    out var actual, Attack.NativeTarget) || !MachinistActions.Accepts(MachinistActions.Wildfire, actual))
-                return false;
+            if (!Timeline.HasBurstWindows || !AllowWildfire || Coverage.IsPack || WildfireUp
+                || WeaveReadyInMs(MachinistActions.Wildfire, Attack.NativeTarget) is not { } wildfireMs || wildfireMs >= gcdMs
+                || !CanPrepareHeat || WeaveReadyInMs(MachinistActions.Hypercharge) is not { } heatMs || heatMs >= gcdMs
+                || DeferWildfire
+                || MachinistBurstForecast.FindWildfireWeave(in this, Math.Max(wildfireMs, heatMs)) is not { } slot)
+                return null;
 
-            var lateMs = Math.Max(0, gcdMs - (NormalGcdMs - EstimatedGcdLockMs) / 2);
-            var wait = AtSample(Math.Max(cd, lateMs));
-            return wait > 0 && wait < endMs - TimelineNowMs && CanOpenWildfireBeforeTool(wait);
+            var lateMs = Frame.ExecutionWindow.SecondHalfOpen ? 0
+                : AtSample(Math.Max(0L, gcdMs - (NormalGcdMs - EstimatedGcdLockMs) / 2));
+            if (slot.WaitMs < lateMs)
+            {
+                // 等后半拍会丢掉本轮或下一轮。能双插则立即配对，否则只等到第六发来得及落地。
+                if (slot.EndMs <= TimelineNowMs + lateMs
+                    || ((slot.WaitMs > 0 || !HasReliableSecondWeave)
+                        && !MachinistBurstForecast.CanDelayWildfire(in this, lateMs, slot.WaitMs)))
+                {
+                    if (slot.WaitMs > 0 && CanPairBeforeGcd(slot.WaitMs))
+                        return slot;
+                    var earlyMs = Math.Max(slot.WaitMs, EarliestWildfireBeforeGcdMs);
+                    // 第六发所需的等待可能跨过禁止段，按新的起点再找允许窗。
+                    if (MachinistBurstForecast.FindWildfireWeave(in this, earlyMs) is { } early
+                        && early.WaitMs < lateMs && CanOpenWildfireBeforeGcd(early))
+                        return early;
+                }
+
+                if (MachinistBurstForecast.FindWildfireWeave(in this, lateMs) is not { } late)
+                    return null;
+                slot = late;
+            }
+
+            return CanOpenWildfireBeforeGcd(slot) ? slot : null;
         }
     }
 
-    // 只在明确的爆发窗内借用前一拍的晚插。第一发是普通战技，超荷要等它解锁，五发烈焰弹都要能落地。
-    private bool CanOpenWildfireBeforeTool(long waitMs)
+    private long EarliestWildfireBeforeGcdMs => AtSample(Math.Max(0L,
+        AtSample(OgcdNextGcdMs) + NormalGcdMs + FirstToLastHeatShotMs + TimingMarginMs
+        + WildfireLandingMarginMs - MachinistJobFacts.WildfireDurationMs + 1));
+
+    // 首帧没有采样间隔，不能把两段锁之外的几毫秒当作可靠的第二插。
+    private bool HasReliableSecondWeave => HasSecondWeave
+        && (Tracker.SampleGapMs > 0 || OgcdNextGcdMs > TwoLockBudgetMs + PairFrameMarginMs);
+
+    private bool CanPairBeforeGcd(long waitMs) =>
+        HasSecondWeave && OgcdNextGcdMs - waitMs > TwoLockBudgetMs
+        && !OgcdFullMetal && !ComboDuringHeat
+        && TargetRemainingMs >= waitMs + DowntimeWildfireMinMs
+        && CanFundHyperchargeAt(waitMs + AtSample(Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs))
+        && !FixedToolReadyBy(Frame, Attack.NativeTarget, false, HeatDeadlineMs);
+
+    // 只有明确的正冷却可以提前留位。冷却为零或未知时仍要求本帧可用，不能把其它禁用原因当成冷却。
+    private long? WeaveReadyInMs(ActionCatalogEntry entry, ulong? target = null)
     {
+        var state = FrameQuery.Action(Frame, entry.Key);
+        if (state is not { CooldownRemainingMs: > 0 and var cd })
+            return Ready(state, entry, target, Frame.AoeDisabled) ? 0 : null;
+
+        return ActionReadyQuery.TryReadyByResolved(state, entry, cd, Frame.AoeDisabled, out var actual, target)
+            && MachinistActions.Accepts(entry, actual) ? cd : null;
+    }
+
+    // 在下一战技前交野火。超荷要等第一发战技解锁，提前插入也须为五发烈焰弹留足时间。
+    private bool CanOpenWildfireBeforeGcd((long WaitMs, long EndMs) slot)
+    {
+        var (waitMs, endMs) = slot;
         var window = Frame.ExecutionWindow;
-        if (Coverage.IsPack || !CanHeat || WildfireUp || window.GcdRemainingMs is not > 0
-            || Timeline.CurrentAllowedBurstEndMs(TimelineNowMs) is not { } endMs
-            || TargetRemainingMs < waitMs + DowntimeWildfireMinMs)
+        if (window.GcdRemainingMs is not > 0 || TargetRemainingMs < waitMs + DowntimeWildfireMinMs)
             return false;
 
         var gcdMs = OgcdNextGcdMs;
         var heatAt = NextWeaveDelayMs(forWildfire: false, afterGcd: true);
-        var lastShot = AtSample(gcdMs) + NormalGcdMs + FirstToLastHeatShotMs;
-        if (gcdMs - waitMs <= (window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs) + TimingMarginMs
+        var lockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
+        if (gcdMs - waitMs <= lockMs + TimingMarginMs
             || !CanWeaveAfterNormalGcd
-            || lastShot - waitMs + TimingMarginMs + WildfireLandingMarginMs >= MachinistJobFacts.WildfireDurationMs
+            || waitMs < EarliestWildfireBeforeGcdMs
             || (Gauge.Heat < MachinistJobFacts.HeatCost && FreeHeatRemainingMs <= heatAt)
             || ComboExpiresBy(Frame, gcdMs + NormalGcdMs + HeatSequenceMs + TimingMarginMs))
             return false;
 
-        // 本窗仍有余量，但跨拍将挤掉后续野火。只剩一个插槽时，不能在后半窗开启前再清一层。
-        if (waitMs > 0 && endMs > TimelineNowMs + heatAt)
+        // 本窗允许跨拍，但配对推迟一拍会挤掉后续野火。
+        if ((waitMs > 0 || !window.SecondHalfOpen) && endMs > TimelineNowMs + heatAt)
         {
-            // 首帧没有采样间隔时，不能把两段锁之外的几毫秒当作可靠的第二插。
-            if (HasSecondWeave && (Tracker.SampleGapMs > 0 || gcdMs > TwoLockBudgetMs + PairFrameMarginMs))
-                return false;
-
-            return WildfireReady && !OgcdFullMetal
-                && !FixedToolReadyBy(Frame, Attack.NativeTarget, false, HeatDeadlineMs)
-                && !MachinistBurstForecast.CanDelayWildfire(in this, DeferredPairMs);
+            return !OgcdFullMetal && !FixedToolReadyBy(Frame, Attack.NativeTarget, false, HeatDeadlineMs)
+                && !MachinistBurstForecast.CanDelayWildfire(in this, DeferredPairMs, waitMs);
         }
 
         if (CanLeadHeatWithDrill)
             return true;
 
-        // 下一战技解锁时许可已结束。保留原定工具作为第一发，避免错过整轮野火。
+        // 下一战技解锁时许可已结束。能以原定连击或工具开头时，不能让清层占走这次野火。
         if (endMs > TimelineNowMs + heatAt)
             return false;
         var first = NextGcd;
+        // 连击前若两招已就绪且能可靠双插，原有晚插判断足以保护野火，允许先用人偶或枪管。
+        if (!OgcdFullMetal && first is not null && first == Filler)
+            return !HasReliableSecondWeave || !CanPrepareWildfire;
         return first == MachinistActions.FullMetal || (IsTool(first) &&
             (!OgcdFullMetal || FullMetalRemainingMs > gcdMs + NormalGcdMs + HeatSequenceMs + TimingMarginMs));
     }
@@ -886,7 +946,11 @@ internal readonly ref struct MachinistContext
         return atMs;
     }
 
-    public bool LastWildfireWeave => IsLastWildfireOpportunity && CanSubmitWildfire;
+    // 宿主仍报两插但锁预算只够一插时，按实际计划的提交帧复核后续轮次。
+    public bool LastWildfireWeave => IsLastWildfireOpportunity && CanSubmitWildfire
+        && (HasReliableSecondWeave || Frame.ExecutionWindow.SecondHalfOpen
+            || WildfireWeaveSlot is not { WaitMs: > 0 } slot
+            || !MachinistBurstForecast.CanDelayWildfire(in this, slot.WaitMs));
 
     private bool IsLastWildfireOpportunity
     {
