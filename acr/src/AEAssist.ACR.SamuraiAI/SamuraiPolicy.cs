@@ -950,7 +950,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null, Func
         if (timeline is not null && target.DataId != 0 && timeline.IsDotBlacklisted(target.DataId))
             return false;
 
-        var despawnMs = timeline is not null && target.DataId != 0 ? timeline.TargetDespawnMs(target.DataId) : null;
+        var despawnMs = timeline is not null && target.DataId != 0 ? timeline.TargetDespawnMs(target.DataId, timelineNowMs) : null;
         var targetRemainingMs = despawnMs is { } despawn ? Math.Max(0, despawn - timelineNowMs) : long.MaxValue;
         var horizonMs = Math.Min(fightRemainingMs, Math.Min(downtimeInMs, targetRemainingMs));
         if (horizonMs < HiganbanaMinHorizonMs)
@@ -980,7 +980,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null, Func
         if (timeline is not null && target.DataId != 0 && timeline.IsDotBlacklisted(target.DataId))
             return false;
 
-        var despawnMs = timeline is not null && target.DataId != 0 ? timeline.TargetDespawnMs(target.DataId) : null;
+        var despawnMs = timeline is not null && target.DataId != 0 ? timeline.TargetDespawnMs(target.DataId, timelineNowMs) : null;
         var targetRemainingMs = despawnMs is { } despawn ? Math.Max(0, despawn - timelineNowMs) : long.MaxValue;
         var horizonMs = Math.Min(fightRemainingMs, Math.Min(downtimeInMs, targetRemainingMs));
         if (horizonMs < HiganbanaMinHorizonMs)
