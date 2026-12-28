@@ -10,7 +10,6 @@ internal static class MobilityEdgePlanner
 {
     private const float DefaultAnimationLockSec = 0.60f;
     private const float AnimationLockCostRateYalms = 1.5f;
-    private const float BlinkDurationSec = 0.05f;
     private const float SlideDashSpeedYps = 28.0f;
     private const float EvadeMinImprovementYalms = 1.5f;
     private const float EvadeMinWalkDistanceYalms = 6.0f;
@@ -577,7 +576,7 @@ internal static class MobilityEdgePlanner
         out float landingMinSdf)
     {
         landSec = execSec;
-        dashDurationSec = BlinkDurationSec;
+        dashDurationSec = BlinkBarrier.TransitDurationSec;
         landingMinSdf = float.NegativeInfinity;
 
         if (!float.IsFinite(landing.X) || !float.IsFinite(landing.Y))
@@ -592,7 +591,7 @@ internal static class MobilityEdgePlanner
         var actDelay = MathF.Max(0f, opt.ActivationDelaySec);
         var dashStartSec = execSec + actDelay;
         dashDurationSec = opt.KinematicsKind == MobilityEdgeKinematics.Blink
-            ? BlinkDurationSec
+            ? BlinkBarrier.TransitDurationSec
             : Math.Clamp(dist / SlideDashSpeedYps, 0.12f, 0.45f);
         landSec = dashStartSec + dashDurationSec;
 
@@ -640,9 +639,13 @@ internal static class MobilityEdgePlanner
             return false;
 
         // 3. 运动学路径安全区分：
-        //    - Blink：允许跨越中间致命危险与空洞，仅校验落点（含当前与未来生效威胁）；
+        //    - Blink：允许跨越普通地火与空洞，仅额外检查穿越时生效的屏障；
         //    - SlideDash：必须校验起止整条线段不穿越致命威胁（含 ws.Hazards 与 ws.FutureHazards）、空洞或死亡墙，
         //      并允许途中跨入延迟快照缓冲窗的单调逃生冲刺。
+        if (opt.KinematicsKind == MobilityEdgeKinematics.Blink)
+            return BlinkBarrier.IsPathClear(ws.ActiveHazards, ws.ActiveFutureHazards, startPos, landing,
+                dashStartSec, landSec, cfg.SafetyMarginYalms);
+
         if (opt.KinematicsKind == MobilityEdgeKinematics.SlideDash)
         {
             if (!AnalyticRefiner.IsSegmentClear(ws, in domain, startPos, landing, dashStartSec, landSec, in cfg, allowDelayedSnapshotEscape: true))
