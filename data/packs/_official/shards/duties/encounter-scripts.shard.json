@@ -539,7 +539,7 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/ba1art",
-      "sha256": "98d057057177d9fb7e713eade9c519bd916c4390e225c7b472cd060fce0fd100",
+      "sha256": "be51364a8fa7e769cb3215a8956719a7f1b51316597b28e1f27c9915ba9942c2",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/ba1art",
       "files": [
@@ -561,7 +561,7 @@
         },
         {
           "path": "duties/scripts/ba1art/Ba1artEncounterScript.BA4ProtoOzma.cs",
-          "sha256": "5292525f28bc482dbd46af782d73190a49a25cf076e349f9c44a40ac0d2f42f4"
+          "sha256": "6f4b2d8e0629d60cfe477f810a8219ad759db085f0ae47953a54154600be6b13"
         },
         {
           "path": "duties/scripts/ba1art/Ba1artEncounterScript.HydatosNMs.cs",
@@ -755,13 +755,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/cll1brionac4thlegionhelldiver",
-      "sha256": "8d6dc9621f20ad8a0b0b6ab8d996957798005175f286cc5668a2c6fdd6e3fee3",
+      "sha256": "7612edd2e9753b828f79346c43e244a1a96cb1fef00f98eab3b5bff09406aea1",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/cll1brionac4thlegionhelldiver",
       "files": [
         {
           "path": "duties/scripts/cll1brionac4thlegionhelldiver/Cll1brionac4thlegionhelldiverEncounterScript.CEs.cs",
-          "sha256": "7ef04f3416c41daeed2a83d3c3c0b9531f62e6375e6a1ae33ce96dfbd055a435"
+          "sha256": "f0e5a5a6032c644cb3a029750dc9152bb7b3c0549fc1cc01421edd41c332ba68"
         },
         {
           "path": "duties/scripts/cll1brionac4thlegionhelldiver/Cll1brionac4thlegionhelldiverEncounterScript.Cll.cs",
@@ -769,7 +769,7 @@
         },
         {
           "path": "duties/scripts/cll1brionac4thlegionhelldiver/Cll1brionac4thlegionhelldiverEncounterScript.Duels.cs",
-          "sha256": "cd997005e80805a5ebe2db9533a2c04dde1504304b9a0b768ca0efcf73c4ae6c"
+          "sha256": "5a00ec768fe7988fee2415fae9bb9b0598041f0e197e0b22363faed800095996"
         },
         {
           "path": "duties/scripts/cll1brionac4thlegionhelldiver/Cll1brionac4thlegionhelldiverEncounterScript.Skirmishes.cs",
@@ -819,17 +819,17 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/criticalengagement_1252",
-      "sha256": "c1dc8edda717e8997e0a673451f9e4d6b9706df6d9b2b4cf62dcd0d78c6ecf08",
+      "sha256": "e75064b850d8ce6e6b11ac7105848732b3b1666edc1d73e0759374797b71ba4f",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/criticalengagement_1252",
       "files": [
         {
           "path": "duties/scripts/criticalengagement_1252/Criticalengagement1252EncounterScript.CE.cs",
-          "sha256": "ec76a2a7daaba503b41158d6f87ba74bc6025cfe8ffc2443c119361dfbb9bd1e"
+          "sha256": "0ca547da064fc1e114b72de5a5e1a72d2f37741eec1e5500c77181dc23c32a9d"
         },
         {
           "path": "duties/scripts/criticalengagement_1252/Criticalengagement1252EncounterScript.FTB012.cs",
-          "sha256": "7c86ac6230e55fccd7e14b50a563c377904bc54cd35ea3c2875078fff63dd10d"
+          "sha256": "cf2135bab231cec9be60833237932fee56cee4e436803dc076aae0dec785ef9a"
         },
         {
           "path": "duties/scripts/criticalengagement_1252/Criticalengagement1252EncounterScript.FTB34.cs",
@@ -847,13 +847,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/criticalengagement_1346",
-      "sha256": "e4164fee0419bb97fb70c8c04dbbd159f4f85db3a6586656b8ce6aace7dac610",
+      "sha256": "5e6db5c33fcca755e898062b4a54227cc74c23e77198e2c58c0ff966fd5bc539",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/criticalengagement_1346",
       "files": [
         {
           "path": "duties/scripts/criticalengagement_1346/Criticalengagement1346CEPart1.cs",
-          "sha256": "71d7225aa04027ac9eaadcd7ddad840f553a25b9ee231c34da6b90c665c4bfa0"
+          "sha256": "386d03dac8c44d1472ca88f1ab73abde469b15e810ef4150297ecd9ab8b7b8db"
         },
         {
           "path": "duties/scripts/criticalengagement_1346/Criticalengagement1346CEPart2.cs",
@@ -869,7 +869,7 @@
         },
         {
           "path": "duties/scripts/criticalengagement_1346/Criticalengagement1346FtmnAndFate.cs",
-          "sha256": "864e7f26c37944bc4f4a6e232f5a4f4f3eff2453e042be28ef41e4337df07338"
+          "sha256": "e3da0f95c9708bdb25ad8a71f03a2c54d9a65c9270597778bad22f6c17bd0468"
         }
       ]
     },
@@ -959,13 +959,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d01holminster",
-      "sha256": "e54761f5bd691a6cbf5ae59489ea079d1895a2bac9e6787fd030274dd1d3d1ec",
+      "sha256": "a784780987216799456692414460e3775ab764fc4b026b9c021e83d870fc454b",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d01holminster",
       "files": [
         {
           "path": "duties/scripts/d01holminster/D01holminsterEncounterScript.cs",
-          "sha256": "d7807e03216a025cf7accf35e62bde9aaba8ca2c9ef6c824462a4102e3ca3af1"
+          "sha256": "a733c5552fc47b43acc48740bab43e616e99c6da0056169e6557d0bc8f2be92d"
         }
       ]
     },
@@ -1119,13 +1119,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d03vanaspati",
-      "sha256": "ec4683bca05defde5030bb20af90b56bd89a310d31822cc02ff8df1656af68b7",
+      "sha256": "7561ab44b496f8d7cd382ec7958d3d188c79ba47781e818c44ca76638fa67ca3",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d03vanaspati",
       "files": [
         {
           "path": "duties/scripts/d03vanaspati/D03vanaspatiEncounterScript.cs",
-          "sha256": "3771e5b40727801ec8051af31b567eee72370deaa65212d05cb450660c75ed24"
+          "sha256": "e79547a1f808a3eb6daa4a5e9f2cea7762cd9e36da5bcbbf926eec5694191544"
         }
       ]
     },
@@ -1535,13 +1535,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d09drowned_city_of_skalla",
-      "sha256": "c6e88b8e887f4b24cf8313536ced848ab30cf8da9af595c2a1aa664288a3559c",
+      "sha256": "6f732fc4bc9abd2c7cd69fd59f5106efd61bc02a6b4c6450a9e344fcab75c31c",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d09drowned_city_of_skalla",
       "files": [
         {
           "path": "duties/scripts/d09drowned_city_of_skalla/D09drownedCityOfSkallaEncounterScript.cs",
-          "sha256": "1fb344e21926e92f17ecbc0467991c663a5017681f3324166284d6a62eec876d"
+          "sha256": "87ad853c3726db34deef2dea35294d35262d78fdc664ee752d59cfae473abcbe"
         }
       ]
     },
@@ -1743,13 +1743,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d11heroes_gauntlet",
-      "sha256": "5db78fd25cc7ec6165a13bb13114450e3c7ffc9850e3f4ab2586d1480f8ff85f",
+      "sha256": "9989b0ea8e7e363edbd7aed7b105333cf3746da4e3f1253e42158b5a5674fe80",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d11heroes_gauntlet",
       "files": [
         {
           "path": "duties/scripts/d11heroes_gauntlet/D11heroesGauntletEncounterScript.cs",
-          "sha256": "3f4b51f035c5607d7148d3b3314c6b9cf88813d665a6ac96c2822e4c19cd0dfd"
+          "sha256": "13912c88e6c45fc134e2c6b468da2891a1ac04200297575d9b51e9661013fb58"
         }
       ]
     },
@@ -1935,13 +1935,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d13sohr_khai",
-      "sha256": "3a13de4ad2655820624fa39cc4c736a0e5ec5f57d17050ae7d782899a35f8aee",
+      "sha256": "11419c670c8cf2e1cced78e98ca931b114dfba79f88b549ed88c3cda0bdc25fd",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d13sohr_khai",
       "files": [
         {
           "path": "duties/scripts/d13sohr_khai/D13sohrKhaiEncounterScript.cs",
-          "sha256": "3c12b4f19b690f70518acbc3b152c7d0a1f134f6f403542af515c532e43a78ed"
+          "sha256": "d8bf6d520c6d49a7ad89069e6585cb6836addc8da6c41e05551e22911582cb29"
         }
       ]
     },
@@ -2079,13 +2079,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d16great_gubal_library_hard",
-      "sha256": "a6fddace575f880d429fd64d81f9d5667ffe213c55cc5410bb11ac28d494e034",
+      "sha256": "d639dfbf4a131592d7383e50539014ec86f863069f07da828278743a2d28abbd",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d16great_gubal_library_hard",
       "files": [
         {
           "path": "duties/scripts/d16great_gubal_library_hard/D16greatGubalLibraryHardEncounterScript.cs",
-          "sha256": "95a01a8baf00048ac19b3ed75062a7e64da135cf35002cfcad3d52437dd51c18"
+          "sha256": "2734c8979db66965cc1d9aa210dc45c2814ca9ddc98eae2415d005284797fbc7"
         }
       ]
     },
@@ -2495,13 +2495,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d_r2d2_1066",
-      "sha256": "d9a5d09a1d37df583497859c8010451eb276c495754ca1ecbe6390dfa650dba0",
+      "sha256": "428e46156fad66b0e403398448bae46c56d756f04dc0a212a2f44ee4774fe919",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d_r2d2_1066",
       "files": [
         {
           "path": "duties/scripts/d_r2d2_1066/DR2d21066EncounterScript.cs",
-          "sha256": "8edf76d1d0a843cc65200bff3a4552e6c726d893e251cbbcfd746c0f63a17111"
+          "sha256": "d60574e0ae8ee650e57c34091437ef68a37134b3ac12a2bcabc709ae48b4d892"
         }
       ]
     },
@@ -4015,13 +4015,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/ex71",
-      "sha256": "6b80f8e670e95868f79a41a62253ff5f14477385e4597f9b4bbb69c9d84a8dd4",
+      "sha256": "96f1bdc9a223100314b4fe87717b204478d93daa4f73cd939ba0017c1d19adce",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/ex71",
       "files": [
         {
           "path": "duties/scripts/ex71/Ex71EncounterScript.cs",
-          "sha256": "25362d097585803db3130701ed8b832e3cdc203afacb36ba514cd62532b83e3d"
+          "sha256": "dd405f35c70f5f2999588e46a98bcd053c9def7b225666867900c99f810726e5"
         }
       ]
     },
@@ -4031,13 +4031,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/ex72",
-      "sha256": "c26465452463ed08b0a430e48e7a3a9e1f42d0c02a280a82b5a2b9d06ded4b8f",
+      "sha256": "a39e20dc75f51ec0655c00fff93b9ebea4829898e51b31b914b0e395d3b025ec",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/ex72",
       "files": [
         {
           "path": "duties/scripts/ex72/Ex72EncounterScript.cs",
-          "sha256": "fcf569ed13f0d4e83ca2436725b5ab5351b01b38fb4d75c989da9cc26a93319a"
+          "sha256": "c493aa469810e5749af65cabef02794e3b9916ff6b9eac948221c35462473850"
         }
       ]
     },
@@ -4511,13 +4511,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/m2s",
-      "sha256": "812feb072c1eecf53b0af82cfd8d834198702f9cd8f6d8a852d3216bd8cae58c",
+      "sha256": "f85c61f2ad3192f31eaf3e396b377dba62b5325163fb1b7373a07c9241a4b427",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/m2s",
       "files": [
         {
           "path": "duties/scripts/m2s/M2sEncounterScript.cs",
-          "sha256": "de69daeb2902c4b49cf94a029de8da1fa3056f936205e1d17ad06d7bb5db408e"
+          "sha256": "67edce7040cce095f0a3ce63e96181b6645e518ae999576c0e2c2fc461dbed09"
         }
       ]
     },
@@ -4735,13 +4735,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/o10nmidgardsormr",
-      "sha256": "8610d8439ee866be57c4c05ee55f7f680fb484b89e60b616b079667afb1d3ddc",
+      "sha256": "bfc6b958079485ae48325f686b0f9d2eb1c513a79970ac63559c40f1c6eed2fb",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/o10nmidgardsormr",
       "files": [
         {
           "path": "duties/scripts/o10nmidgardsormr/O10nmidgardsormrEncounterScript.cs",
-          "sha256": "97dcd2fb368e1898cfc11cc04a92178d42765fd7ee738f6f11d41753f54db57e"
+          "sha256": "9db4e208715a9e42847343081013845f7d489bcc46e031b6864985015f2ce317"
         }
       ]
     },
@@ -5391,13 +5391,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/pilgrimstraverse_1284",
-      "sha256": "1b4c2a5eeac932f7425b65cce8ebd6d81e115c05ff5c44052d36e19f858d0e40",
+      "sha256": "8582d026b2ba75e0ba6c1ab80c225640002b860acc907f652bf5c06799c941a2",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/pilgrimstraverse_1284",
       "files": [
         {
           "path": "duties/scripts/pilgrimstraverse_1284/Pilgrimstraverse1284EncounterScript.cs",
-          "sha256": "f977d01ff4a019a0f0f48c16432bc4e031a479b811c383b5997f3d6990a9fcda"
+          "sha256": "b67650762c7a95b2046889e308f2336fd51769d424211802657b73e5aac87c3c"
         }
       ]
     },
@@ -5471,13 +5471,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/pilgrimstraverse_1289",
-      "sha256": "eab2caddc0b6758a77ef63899dfaf571b225714c9e0a4e08ae5e9aa84150abf6",
+      "sha256": "94586efff59405e762ebe30169d3147c2920191d940a25467cc36fb59890527c",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/pilgrimstraverse_1289",
       "files": [
         {
           "path": "duties/scripts/pilgrimstraverse_1289/Pilgrimstraverse1289EncounterScript.cs",
-          "sha256": "6125cee29bb4aa037ac065e9bf8e54b9e1b821d4a825455f782933121a92a362"
+          "sha256": "4bb3fef63abdb9fedca32ac7bbb27e550418d241d73b4ed13f6bf4a09b2ffded"
         }
       ]
     },
@@ -6239,13 +6239,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/t10ramuhh",
-      "sha256": "1ec2cad0507ee8d32bda8e3e3edf202e59b2908587ca27689d9dffeee26a7062",
+      "sha256": "7f390e1670ba18bd6870f6f6289fee55f36001c2b1e93e5910ab97925a4da676",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/t10ramuhh",
       "files": [
         {
           "path": "duties/scripts/t10ramuhh/T10ramuhhEncounterScript.cs",
-          "sha256": "88252f81cee87e796ce8bbe651f7eaa08c677a97ff7a4ec0fc6ca0d83d437577"
+          "sha256": "44d7c9de58b16907090071ca9c8d16fc926d0b7c95cab5ca056a377f0d043b83"
         }
       ]
     },
@@ -6735,13 +6735,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/v031quaqua",
-      "sha256": "f7f37c2453974f40d05d9c6e5f18bce444820de55a0510e00a0aed3d8c8d23b2",
+      "sha256": "8945b99df50bde3f036c0c492d25f09794d10abba308ae3aed7cf03168b784a8",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/v031quaqua",
       "files": [
         {
           "path": "duties/scripts/v031quaqua/V031quaquaEncounterScript.cs",
-          "sha256": "8ac6eb39d2b2edbc3b727db8c7d5d2f22e58da2f6421be7a9575bed892304f4f"
+          "sha256": "b26095c6740d1b698aefcfa1f02adabb2d6f5412a57514b378e176dcb4f48b27"
         }
       ]
     },
@@ -6767,13 +6767,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/v1sildihnsubterrane",
-      "sha256": "c077d753f713c935b6e9d1904c622be728cc800b7635bcac60fdea2faa8781ec",
+      "sha256": "3699f6c838c59219823b364ce712e0c7eb3b3fcdcb37bdf1cc0c4c4fbc057915",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/v1sildihnsubterrane",
       "files": [
         {
           "path": "duties/scripts/v1sildihnsubterrane/V1sildihnsubterraneEncounterScript.cs",
-          "sha256": "85b4a72ec574fbccb681ce18d858ee4c86930670970c9e0ad03c99d1e9f21dac"
+          "sha256": "0de0beddb25a5d2dafa59e0a4e483a68286fcf0808192968a3feb4f6f9427091"
         }
       ]
     },

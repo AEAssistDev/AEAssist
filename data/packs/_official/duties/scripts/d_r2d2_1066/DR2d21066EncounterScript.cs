@@ -250,6 +250,7 @@ public sealed class DR2d21066EncounterScript : MultiBossEncounterScript
             ActivatePersistentComponent(new CleaveComponent(this, 2188u, HazardShape.Cone, 10.2f, 0.785f));
             ActivatePersistentComponent(new CombatHintsComponent(this, [
                 new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 4135u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
+                new CombatHintRule { Kind = CombatHintKind.Raidwide, ActionId = 4980u, StatusId = 0u, Severity = 3, HintCode = "raidwide" },
             ]));
         }
     }

@@ -673,7 +673,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 TargetPartyMask = PartyBitMask.All8
             });
 
-            if (!world.HasKnockbackImmunity(world.Player.EntityId) && _explosions.TryGetFirstDonut(out var donutPos))
+            if (_explosions.TryGetFirstDonut(out var donutPos))
             {
                 var dir = MechanicsMath.NormalizeOrDefault(donutPos - _originXZ, new Vector2(0f, -1f));
                 var aimPreKb = donutPos - dir * 18f;
@@ -690,7 +690,8 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                     Weight = 5f,
                     StartSec = world.NowSec,
                     EndSec = _endSec,
-                    IsMandatory = false
+                    IsMandatory = false,
+                    KnockbackDependent = true
                 });
             }
         }
@@ -923,36 +924,34 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 TargetPartyMask = PartyBitMask.All8
             });
 
-            if (!world.HasKnockbackImmunity(world.Player.EntityId))
+            Span<Vector2> donuts = stackalloc Vector2[2];
+            var dCount = _explosions.GetDonutPositions(donuts);
+            if (dCount > 0)
             {
-                Span<Vector2> donuts = stackalloc Vector2[2];
-                var dCount = _explosions.GetDonutPositions(donuts);
-                if (dCount > 0)
+                var best = donuts[0];
+                var bestDistSq = Vector2.DistanceSquared(world.Player.PosXZ, best);
+                for (var i = 1; i < dCount; i++)
                 {
-                    var best = donuts[0];
-                    var bestDistSq = Vector2.DistanceSquared(world.Player.PosXZ, best);
-                    for (var i = 1; i < dCount; i++)
+                    var ds = Vector2.DistanceSquared(world.Player.PosXZ, donuts[i]);
+                    if (ds < bestDistSq)
                     {
-                        var ds = Vector2.DistanceSquared(world.Player.PosXZ, donuts[i]);
-                        if (ds < bestDistSq)
-                        {
-                            bestDistSq = ds;
-                            best = donuts[i];
-                        }
+                        bestDistSq = ds;
+                        best = donuts[i];
                     }
-                    var safeX = _originX > 0f ? best.X - 15f : best.X + 15f;
-                    var aim = new Vector2(Math.Clamp(safeX, -18f, 18f), best.Y);
-                    sink.SubmitGoal(new GoalHintSpec
-                    {
-                        Kind = GoalHintKind.SoakDisk,
-                        TargetXZ = aim,
-                        RadiusYalms = 5f,
-                        Weight = 4f,
-                        StartSec = world.NowSec,
-                        EndSec = _endSec,
-                        IsMandatory = false
-                    });
                 }
+                var safeX = _originX > 0f ? best.X - 15f : best.X + 15f;
+                var aim = new Vector2(Math.Clamp(safeX, -18f, 18f), best.Y);
+                sink.SubmitGoal(new GoalHintSpec
+                {
+                    Kind = GoalHintKind.SoakDisk,
+                    TargetXZ = aim,
+                    RadiusYalms = 5f,
+                    Weight = 4f,
+                    StartSec = world.NowSec,
+                    EndSec = _endSec,
+                    IsMandatory = false,
+                    KnockbackDependent = true
+                });
             }
         }
     }
@@ -1002,26 +1001,23 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 TargetPartyMask = PartyBitMask.All8
             });
 
-            if (!world.HasKnockbackImmunity(world.Player.EntityId))
+            uint hazardSeq = 299020u;
+            for (var i = 0; i < world.Actors.Length; i++)
             {
-                uint hazardSeq = 299020u;
-                for (var i = 0; i < world.Actors.Length; i++)
-                {
-                    ref readonly var actor = ref world.Actors[i];
-                    if (actor.DataId != 2013168u || actor.EventState == 7)
-                        continue;
-                    var guard = HazardSpec.Rect(
-                        actor.PosXZ,
-                        MathF.PI * 0.5f,
-                        15f,
-                        10f,
-                        world.NowSec,
-                        _endSec,
-                        backLengthYalms: 15f,
-                        id: hazardSeq++,
-                        dangerWeight: 0.8f, actionId: 29902u);
-                    sink.SubmitHazard(in guard);
-                }
+                ref readonly var actor = ref world.Actors[i];
+                if (actor.DataId != 2013168u || actor.EventState == 7)
+                    continue;
+                var guard = HazardSpec.Rect(
+                    actor.PosXZ,
+                    MathF.PI * 0.5f,
+                    15f,
+                    10f,
+                    world.NowSec,
+                    _endSec,
+                    backLengthYalms: 15f,
+                    id: hazardSeq++,
+                    dangerWeight: 0.8f, actionId: 29902u) with { KnockbackDependent = true };
+                sink.SubmitHazard(in guard);
             }
         }
     }
@@ -1471,9 +1467,6 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 TargetPartyMask = PartyBitMask.All8
             });
 
-            if (world.HasKnockbackImmunity(world.Player.EntityId))
-                return;
-
             uint coneSeq = 305320u;
             for (var i = 0; i < world.Actors.Length; i++)
             {
@@ -1485,7 +1478,7 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 if (dist <= 0.1f)
                     continue;
                 var halfAngle = MathF.Asin(Math.Clamp(5f / dist, 0.05f, 1f));
-                var cone = HazardSpec.Cone(_originXZ, MechanicsMath.FacingFromDirection(delta), 100f, halfAngle, world.NowSec, _endSec, id: coneSeq++, dangerWeight: 0.9f, actionId: 30532u);
+                var cone = HazardSpec.Cone(_originXZ, MechanicsMath.FacingFromDirection(delta), 100f, halfAngle, world.NowSec, _endSec, id: coneSeq++, dangerWeight: 0.9f, actionId: 30532u) with { KnockbackDependent = true };
                 sink.SubmitHazard(in cone);
             }
         }
@@ -1538,16 +1531,13 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                 TargetPartyMask = PartyBitMask.All8
             });
 
-            if (world.HasKnockbackImmunity(world.Player.EntityId))
-                return;
-
             uint rectSeq = 305340u;
             for (var i = 0; i < world.Actors.Length; i++)
             {
                 ref readonly var actor = ref world.Actors[i];
                 if (actor.DataId != 2003504u || actor.EventState == 7)
                     continue;
-                var guard = HazardSpec.Rect(actor.PosXZ, _facingRad, 40f, 5f, world.NowSec, _endSec, backLengthYalms: 40f, id: rectSeq++, dangerWeight: 0.9f, actionId: 30534u);
+                var guard = HazardSpec.Rect(actor.PosXZ, _facingRad, 40f, 5f, world.NowSec, _endSec, backLengthYalms: 40f, id: rectSeq++, dangerWeight: 0.9f, actionId: 30534u) with { KnockbackDependent = true };
                 sink.SubmitHazard(in guard);
             }
         }
@@ -2753,19 +2743,17 @@ public sealed class V1sildihnsubterraneEncounterScript : MultiBossEncounterScrip
                     TargetPartyMask = PartyBitMask.All8
                 });
 
-                if (!world.HasKnockbackImmunity(world.Player.EntityId))
+                sink.SubmitGoal(new GoalHintSpec
                 {
-                    sink.SubmitGoal(new GoalHintSpec
-                    {
-                        Kind = GoalHintKind.StayOutside,
-                        TargetXZ = _originXZ,
-                        RadiusYalms = 23f,
-                        Weight = 5f,
-                        StartSec = world.NowSec,
-                        EndSec = _pullEndSec,
-                        IsMandatory = false
-                    });
-                }
+                    Kind = GoalHintKind.StayOutside,
+                    TargetXZ = _originXZ,
+                    RadiusYalms = 23f,
+                    Weight = 5f,
+                    StartSec = world.NowSec,
+                    EndSec = _pullEndSec,
+                    IsMandatory = false,
+                    KnockbackDependent = true
+                });
             }
         }
     }
