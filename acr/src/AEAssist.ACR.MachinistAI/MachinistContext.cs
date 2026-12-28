@@ -684,7 +684,6 @@ internal readonly ref struct MachinistContext
         {
             var gcdMs = OgcdNextGcdMs;
             if (Timeline.CurrentAllowedBurstEndMs(TimelineNowMs) is not { } endMs
-                || endMs > TimelineNowMs + NextWeaveDelayMs(forWildfire: false, afterGcd: true)
                 || WildfireState is not { CooldownRemainingMs: >= 0 and var cd } wf
                 || cd >= gcdMs || (cd == 0 && Frame.ExecutionWindow.SecondHalfOpen)
                 || !AllowWildfire || DeferWildfire || !TimelineBurstAllowed
@@ -716,6 +715,18 @@ internal readonly ref struct MachinistContext
             || (Gauge.Heat < MachinistJobFacts.HeatCost && FreeHeatRemainingMs <= heatAt)
             || ComboExpiresBy(Frame, gcdMs + NormalGcdMs + HeatSequenceMs + TimingMarginMs))
             return false;
+
+        // 本窗仍有余量，但跨拍将挤掉后续野火。只剩一个插槽时，不能在后半窗开启前再清一层。
+        if (waitMs > 0 && endMs > TimelineNowMs + heatAt)
+        {
+            // 首帧没有采样间隔时，不能把两段锁之外的几毫秒当作可靠的第二插。
+            if (HasSecondWeave && (Tracker.SampleGapMs > 0 || gcdMs > TwoLockBudgetMs + PairFrameMarginMs))
+                return false;
+
+            return WildfireReady && !OgcdFullMetal
+                && !FixedToolReadyBy(Frame, Attack.NativeTarget, false, HeatDeadlineMs)
+                && !MachinistBurstForecast.CanDelayWildfire(in this, DeferredPairMs);
+        }
 
         if (CanLeadHeatWithDrill)
             return true;
@@ -888,10 +899,13 @@ internal readonly ref struct MachinistContext
             // 目标要撑到野火结算，允许窗只需覆盖提交帧。窗尾本身已经不能提交。
             var delayMs = NextWeaveDelayMs(forWildfire: true);
             var nowMs = TimelineNowMs;
-            return remainingMs < DowntimeWildfireMinMs + delayMs
-                || Timeline.CurrentAllowedBurstEndMs(nowMs) <= nowMs + delayMs
-                // 不能为钻头让位时，清层和枪管也不能抢走保住后续野火的最后一插。
-                || (WildfireAvailableNow && DrillWouldCap && !MachinistBurstForecast.CanDelayWildfire(in this, delayMs));
+            if (remainingMs < DowntimeWildfireMinMs + delayMs
+                || Timeline.CurrentAllowedBurstEndMs(nowMs) <= nowMs + delayMs)
+                return true;
+
+            // 同拍还有晚插时只算到该插槽。跨拍后还可能等待配对，清层和枪管按钻头让位的整拍预算检查后续轮次。
+            var pairDelayMs = delayMs < OgcdNextGcdMs ? delayMs : DeferredPairMs;
+            return WildfireAvailableNow && !Coverage.IsPack && !MachinistBurstForecast.CanDelayWildfire(in this, pairDelayMs);
         }
     }
 
