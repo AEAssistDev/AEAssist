@@ -5,6 +5,7 @@ using Xunit;
 namespace AEAssist4.Mechanics.Tests;
 
 /// <summary>纯计算离散位移边规划内核（SlideDash/Blink 运动学校验、预转向、Evade-Edge、Re-engage-Edge 与零堆分配）业务行为测试。</summary>
+[Collection(AllocationMeasurementCollection.Name)]
 public sealed class MobilityEdgePlannerTests
 {
     [Fact]
