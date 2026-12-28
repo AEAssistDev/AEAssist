@@ -152,7 +152,6 @@ internal static class MovementActionCatalog
         new(41595, default, MovementActionKind.FixedDash, RangeYalms: 15f, Backwards: false, DealsDamage: true),
         new(41600, default, MovementActionKind.FixedDash, RangeYalms: 15f, Backwards: false, AllowManualClipGcd: true),
         new(49078, default, MovementActionKind.GroundTeleport),
-        new(49077, default, MovementActionKind.TargetDash, DealsDamage: true),
         new(22354, default, MovementActionKind.TargetDash, RangeYalms: 20f, DealsDamage: true),
     ];
 
@@ -271,11 +270,8 @@ internal static class MovementActionCatalog
             case 49078:
                 spec = SpecialContentSpecs[2];
                 return true;
-            case 49077:
-                spec = SpecialContentSpecs[3];
-                return true;
             case 22354:
-                spec = SpecialContentSpecs[4];
+                spec = SpecialContentSpecs[3];
                 return true;
             default:
                 spec = default;

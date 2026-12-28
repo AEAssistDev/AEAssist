@@ -1121,7 +1121,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             if (!TargetQuery.CanReach(frame, MachinistActions.Split.Key, in entity, MachinistJobFacts.WeaponRangeYalms)
                 || TargetSelection.Admit(frame, entity.ObjectId) != TargetAdmission.Admitted)
                 continue;
-            if (timeline.TargetDespawnMs(entity.DataId) is not { } otherDespawnMs
+            if (timeline.TargetDespawnMs(entity.DataId, effectiveNowMs) is not { } otherDespawnMs
                 || otherDespawnMs - effectiveNowMs >= limitMs)
                 return limitMs;
             remainingMs = Math.Max(remainingMs, otherDespawnMs - effectiveNowMs);

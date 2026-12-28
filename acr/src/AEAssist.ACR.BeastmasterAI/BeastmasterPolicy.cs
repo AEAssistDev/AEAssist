@@ -254,42 +254,9 @@ internal static class BeastmasterPolicy
         AcrTimelineView? timeline,
         TimelineSchedule? schedule,
         in EntitySnapshot target,
-        long nowMs)
-    {
-        var remaining = timeline?.NextDowntimeInMs(nowMs) ?? long.MaxValue;
-        if (schedule?.Targets is not { Count: > 0 } targets)
-            return remaining;
-
-        for (var i = 0; i < targets.Count; i++)
-        {
-            var entry = targets[i];
-            var matched = entry.ObjectId != 0 ? entry.ObjectId == target.ObjectId : entry.DataId == target.DataId;
-            if (!matched)
-                continue;
-
-            if (entry.DespawnMs is { } despawn)
-                remaining = Math.Min(remaining, Math.Max(0L, despawn - nowMs));
-
-            var intervals = entry.Targetable;
-            if (intervals.Count > 0)
-            {
-                var windowEnd = 0L;
-                for (var j = 0; j < intervals.Count; j++)
-                {
-                    var interval = intervals[j];
-                    if (nowMs >= interval.StartMs && nowMs < interval.EndMs)
-                    {
-                        windowEnd = interval.EndMs - nowMs;
-                        break;
-                    }
-                }
-
-                remaining = Math.Min(remaining, windowEnd);
-            }
-        }
-
-        return remaining;
-    }
+        long nowMs) =>
+        Math.Min(timeline?.NextDowntimeInMs(nowMs) ?? long.MaxValue,
+            AcrTimelineView.TargetWindow(schedule?.Targets, target.DataId, nowMs, target.ObjectId).AvailableRemainingMs);
 
     internal static bool IsDyingDungeonPack(
         ICombatFrame frame,

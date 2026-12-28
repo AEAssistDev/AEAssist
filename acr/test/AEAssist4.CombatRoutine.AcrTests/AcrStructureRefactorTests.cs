@@ -1046,8 +1046,7 @@ public sealed class AcrStructureRefactorTests
         harness.Party.Clear();
         harness.Party.Add(Ally(PlayerId, job, role, 100_000, 100_000, Vector3.Zero));
         harness.Party.Add(Ally(2, JobId.Warrior, JobRole.Tank, 100_000, 100_000, new(2, 0, 0)));
-        harness.ConfigureActions(catalog.Entries.Select(static e =>
-            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+        harness.ConfigureActions(catalog.Entries.Select(ActionSamplerEntry.FromCatalogEntry).ToArray());
 
         CombatFrame captured = default;
         Assert.True(harness.Publish(frame => captured = frame));
@@ -1570,6 +1569,10 @@ public sealed class AcrStructureRefactorTests
         {
             DamageDashMaxRangeYalms = 8f,
             ExecutionWindow = frame.ExecutionWindow with { CanSubmitGcd = false, GcdRemainingMs = 600 },
+            FieldWaymarks = default(FieldWaymarkSnapshot).With(FieldWaymarkSlot.A, Vector3.UnitZ),
+            TargetSigns = default(TargetSignSnapshot).With(TargetSignSlot.Attack1, PrimaryEnemyId),
+            NextPartyRaidBuffInMs = 1_200L,
+            AnyPartyInterruptReady = true,
             ActionStates = new[]
             {
                 new ActionStateSnapshot(
@@ -1600,6 +1603,12 @@ public sealed class AcrStructureRefactorTests
             Assert.Equal(8f, prepared.DamageDashMaxRangeYalms);
             Assert.True(prepared.ExecutionWindow.CanSubmitGcd);
             Assert.Equal(0L, prepared.ExecutionWindow.GcdRemainingMs);
+            Assert.True(prepared.FieldWaymarks.TryGet(FieldWaymarkSlot.A, out var position));
+            Assert.Equal(Vector3.UnitZ, position);
+            Assert.True(prepared.TargetSigns.TryGetTarget(TargetSignSlot.Attack1, out var target));
+            Assert.Equal(PrimaryEnemyId, target);
+            Assert.Equal(1_200L, prepared.NextPartyRaidBuffInMs);
+            Assert.True(prepared.AnyPartyInterruptReady);
             var stateAfter = FrameQuery.Action(prepared, DragoonActions.DoomSpike.Key);
             Assert.True(stateAfter?.IsUsable);
             Assert.True(stateAfter?.IsOffCooldown);

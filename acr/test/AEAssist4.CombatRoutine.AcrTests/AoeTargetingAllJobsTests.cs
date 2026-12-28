@@ -391,6 +391,31 @@ public sealed class AoeTargetingAllJobsTests
     }
 
     [Theory]
+    [InlineData(3_000, false)]
+    [InlineData(18_000, true)]
+    public void MachinistAoePreviewAndExecutionAgreeOnDowntimeBeforeBioblaster(int downtimeMs, bool useBioblaster)
+    {
+        var enemies = new[] { Enemy(PrimaryId, new(0, 0, 6)), Enemy(ClusterA, new(1, 0, 6)), Enemy(ClusterB, new(-1, 0, 6)) };
+        var frame = BuildFrame(JobId.Machinist, 100, Vector3.Zero, PrimaryId, enemies,
+            actions: [Ready(MachinistActions.Bioblaster, MachinistJobFacts.Bioblaster), Ready(MachinistActions.Spread, MachinistJobFacts.Scattergun)],
+            gauge: new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = new MachinistGauge() }) with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = downtimeMs }
+        };
+        var (_, rotation) = LoadRotation("MachinistAI");
+        var context = new ResolverContext(1, default);
+        var expected = useBioblaster ? MachinistActions.Bioblaster.Key : MachinistActions.Spread.Key;
+
+        var decision = rotation.AoeTargeting!(frame, context, Targets(enemies, PrimaryId));
+        var gcd = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Gcd);
+        var executed = rotation.ResolverHandlers[gcd.Key](frame, context);
+        Assert.Equal(ResolverOutcome.Execute, executed.Outcome);
+        Assert.Equal(expected, executed.Intent.ActionKey);
+        Assert.True(decision.IsValid);
+        Assert.Equal(expected, decision.ActionKey);
+    }
+
+    [Theory]
     [InlineData(MachinistJobFacts.Checkmate, 0)]
     [InlineData(MachinistJobFacts.Checkmate, 6_000)]
     [InlineData(MachinistJobFacts.Checkmate, 500)]
