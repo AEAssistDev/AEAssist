@@ -111,7 +111,6 @@ public sealed class ConfigurationHardeningTests
         Assert.NotNull(loaded.CombatRoutine.PreferredHighEndRotations);
         Assert.NotNull(loaded.CombatRoutine.LastReloadFolder);
         Assert.NotNull(loaded.CombatRoutine.PotionChoices);
-        Assert.NotNull(loaded.CombatRoutine.ExternalAcrSources);
         Assert.NotNull(loaded.TargetSelector);
         Assert.NotNull(loaded.DutyActions);
         Assert.NotNull(loaded.DutyActions.DisabledOccultCrescentActions);
@@ -120,6 +119,20 @@ public sealed class ConfigurationHardeningTests
         Assert.NotNull(loaded.DebugRpc);
         Assert.NotNull(loaded.Probe);
         Assert.NotNull(loaded.WaymarkPeerDiscovery);
+    }
+
+    [Fact]
+    public void NormalizeIgnoresMissingTimelineOptions()
+    {
+        var config = new Configuration();
+        var settings = config.CombatRoutine;
+        settings.TimelineOptions[CombatRoutineSettings.MakeTimelineOptionsKey(1, "acr", "timeline")] = null!;
+
+        config.Normalize();
+
+        Assert.False(settings.SetTimelineOption(1, "acr", "timeline", "phase", null));
+        Assert.True(settings.SetTimelineOption(1, "acr", "timeline", "phase", "second"));
+        Assert.Equal("second", settings.GetTimelineOptions(1, "acr", "timeline")!["phase"]);
     }
 
     [Fact]
