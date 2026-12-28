@@ -911,6 +911,38 @@ public sealed class FrameworkActionTests
         Assert.Equal(allySlot3.ObjectId, attempt.TargetObjectId);
     }
 
+    [Fact]
+    public void AutoCleanseUsesLocalPlayerPartySlotWhenNotInSlotOne()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.WhiteMage, Role = JobRole.Healer, Level = 100, CurrentHp = 100, MaxHp = 100, CurrentMp = 10_000, MaxMp = 10_000 });
+        world.SetCurrentTarget(null);
+        var allySlot1 = new PartyMemberSnapshot(1, 20, JobId.Warrior, 100, 100, 100, 10_000, 10_000, false)
+        {
+            Role = JobRole.Tank, PositionYalms = new Vector3(5, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
+        };
+        var selfSlot2 = new PartyMemberSnapshot(2, world.Player.ObjectId, JobId.WhiteMage, 100, 100, 100, 10_000, 10_000, false)
+        {
+            Role = JobRole.Healer, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f, IsTargetable = true
+        };
+        world.SetParty([allySlot1, selfSlot2]);
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        Assert.True(world.TryReadLiveEntity(allySlot1.ObjectId, out var ally1Entity));
+        world.SetEntities([new(player, "Player"), new(ally1Entity, "Ally1")]);
+        world.SetStatuses([
+            new(world.Player.ObjectId, 9990, 99, 10_000, 1) { CanDispel = true },
+            new(allySlot1.ObjectId, 9991, 99, 10_000, 1) { CanDispel = true }
+        ]);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([SimulatedActionSpec.Gcd(Esuna, rangeYalms: 30, castMs: 0) with { Level = 10, ResourceCost = 400 }]);
+
+        // BMR bit 0 代表本地玩家（重映射后为 Slot 2 -> bit 1），应优先驱散本地玩家自身而非 Slot 1 队友。
+        var bmrPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, shouldCleanseMask: 0b0001UL);
+        var attempt = Assert.Single(RunWithPlugins(world, new() { IsEnabled = true, AutoCleanse = true }, bmrPlugins));
+        Assert.Equal(Esuna, attempt.ActualId);
+        Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+    }
+
     [Theory]
     [InlineData(JobId.WhiteMage, null, null, true, false, false, 1UL)]    // 内置默认 H1，含自己：先驱散自己（1 号位）
     [InlineData(JobId.WhiteMage, null, null, true, true, false, 20UL)]    // 内置默认 H1，自己干净：先驱散 2 号位

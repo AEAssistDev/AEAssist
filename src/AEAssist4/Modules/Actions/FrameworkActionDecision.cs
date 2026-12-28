@@ -517,8 +517,23 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     }
 
     private static bool CanCleanseSelf(in CombatFrame frame, ulong playerId, ulong cleansePartyMask)
-        => (cleansePartyMask == 0UL || (cleansePartyMask & 1UL) != 0)
-            && FrameQuery.HasDispellableDebuff(in frame, playerId);
+    {
+        if (!FrameQuery.HasDispellableDebuff(in frame, playerId))
+            return false;
+        if (cleansePartyMask == 0UL)
+            return true;
+
+        var party = frame.Party.Span;
+        for (var i = 0; i < party.Length; i++)
+        {
+            ref readonly var member = ref party[i];
+            if (member.ObjectId != playerId)
+                continue;
+            return member.Slot is >= 1 and <= 64 && ((cleansePartyMask >> (member.Slot - 1)) & 1UL) != 0UL;
+        }
+
+        return (cleansePartyMask & 1UL) != 0UL;
+    }
 
     private static bool CanCleanseMember(in CombatFrame frame, in PartyMemberSnapshot member, ulong playerId, ulong cleansePartyMask)
         => member.ObjectId != 0
