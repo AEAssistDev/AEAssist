@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.Dancer;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -484,7 +485,7 @@ public static class JobMobilityProfile
             UnlockLevel: 15,
             RecastMs: 30_000,
             BaseMaxCharges: 1,
-            CastRangeYalms: 5f,
+            CastRangeYalms: 15f,
             TravelDistanceYalms: 10f,
             IsFixedDistance: true,
             TargetMode: MobilityTargetMode.TargetEnemy,
@@ -500,12 +501,12 @@ public static class JobMobilityProfile
     private static readonly JobMobilityAbilitySpec[] DancerAbilities =
     [
         new(
-            ActionId: 16010u,
+            ActionId: DancerJobFacts.EnAvantId,
             Job: JobId.Dancer,
             AsciiName: "En Avant",
-            UnlockLevel: 50,
+            UnlockLevel: DancerJobFacts.EnAvantLevel,
             RecastMs: 30_000,
-            BaseMaxCharges: 2,
+            BaseMaxCharges: 1,
             CastRangeYalms: 0f,
             TravelDistanceYalms: 10f,
             IsFixedDistance: true,
@@ -516,7 +517,7 @@ public static class JobMobilityProfile
             BasePotency: 0,
             Tier: MobilityTier.Tier0PureUtility,
             Usage: MobilityUsageFlags.Evade | MobilityUsageFlags.ReEngage,
-            EnhancedChargesLevel: 78,
+            EnhancedChargesLevel: DancerJobFacts.EnAvantThreeChargesLevel,
             EnhancedMaxCharges: 3,
             RequiresPreFacing: true,
             AllowManualClipGcd: true),
@@ -553,7 +554,7 @@ public static class JobMobilityProfile
             ActionId: 24295u,
             Job: JobId.Sage,
             AsciiName: "Icarus",
-            UnlockLevel: 45,
+            UnlockLevel: 40,
             RecastMs: 45_000,
             BaseMaxCharges: 1,
             CastRangeYalms: 25f,

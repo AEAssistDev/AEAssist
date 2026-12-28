@@ -8,6 +8,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Machinist;
 using AEAssist4.Jobs.Astrologian;
+using AEAssist4.Jobs.Bard;
 using AEAssist4.Jobs.Beastmaster;
 using AEAssist4.Jobs.BlackMage;
 using AEAssist4.Jobs.BlueMage;
@@ -1657,6 +1658,7 @@ public sealed class AcrCommonTests
         Assert.Equal(SummonerJobFacts.FactsHash, SummonerJobFacts.ComputeFactsHash());
         Assert.Equal(RedMageJobFacts.FactsHash, RedMageJobFacts.ComputeFactsHash());
         Assert.Equal(JobCatalog.For(JobId.BlueMage)!.FactsHash, BlueMageJobFacts.ComputeFactsHash());
+        Assert.Equal(BardJobFacts.FactsHash, BardJobFacts.ComputeFactsHash());
         Assert.Equal(BeastmasterJobFacts.FactsHash, BeastmasterJobFacts.ComputeFactsHash());
         Assert.Equal(MonkJobFacts.FactsHash, MonkJobFacts.ComputeFactsHash());
         Assert.Equal(DragoonJobFacts.FactsHash, DragoonJobFacts.ComputeFactsHash());
