@@ -23560,13 +23560,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/p6nhegemone",
-      "sha256": "7ceb6170780e70b43a311d62da56260f14f3f0c3c01de6461ca7bfcf8b4f292b",
+      "sha256": "23f19b18ed401b30da1940b2b1feb15a59a31e0d4d6980192d8d95a57b95012f",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/p6nhegemone",
       "files": [
         {
           "path": "duties/scripts/p6nhegemone/P6nhegemoneEncounterScript.cs",
-          "sha256": "b6bb42e716639952db64f4c2e07e587a6a80a8567b2c8bf8a6624caa620e8a86"
+          "sha256": "dfd617cba9334ca3a2aba6729b2e4827da4d2962e23ea43737a2b606578e81dc"
         }
       ]
     },
