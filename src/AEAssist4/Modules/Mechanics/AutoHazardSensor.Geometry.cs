@@ -102,9 +102,16 @@ public sealed partial class AutoHazardSensor
             if (!hasCasterPos)
                 return false;
 
-            var chargeTargetId = explicitCastTargetId != 0UL && explicitCastTargetId != caster.ObjectId
-                ? explicitCastTargetId
-                : (resolvedTargetId != 0UL && resolvedTargetId != caster.ObjectId ? resolvedTargetId : 0UL);
+            var chargeTargetId = !geom.TargetArea
+                ? (explicitCastTargetId != 0UL && explicitCastTargetId != caster.ObjectId
+                    ? explicitCastTargetId
+                    : (resolvedTargetId != 0UL && resolvedTargetId != caster.ObjectId ? resolvedTargetId : 0UL))
+                : 0UL;
+
+            // 非定点冲锋若锁定玩家自身，矩形终点会每帧随玩家实时坐标移动，无法靠走位躲开；
+            // 与 CastType 2 自身分散圆、自身头标及自身连线保持一致，直接跳过以免触发无休止避险追逐。
+            if (playerId != 0UL && chargeTargetId == playerId)
+                return false;
 
             var chargeCertainty = chargeTargetId != 0UL && IsAllyTarget(chargeTargetId, playerId, entities, party)
                 ? HazardCertainty.AllyOwnedDynamic
