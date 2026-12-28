@@ -278,7 +278,6 @@ public sealed class EncounterHost : IDisposable
 
         EnsureCatalogLoaded();
         FlushPendingCompileLog();
-        PushLiveFrameMarkersToWorld(in frame);
 
         var territoryId = frame.Encounter.TerritoryId ?? 0u;
         if (_prewarmedSessionUnbound)
@@ -328,6 +327,7 @@ public sealed class EncounterHost : IDisposable
             _lastActiveModule = activeModule;
         }
 
+        PushLiveFrameMarkersToWorld(in frame);
         var world = _worldTracker.ProcessFrame(in frame, activeModule: activeModule);
         var timeOffsetSec = nowSec - world.NowSec;
         _lastEncounterTimeOffsetSec = float.IsFinite(timeOffsetSec) ? timeOffsetSec : 0f;

@@ -121,4 +121,8 @@ internal sealed class MachinistNoSplashFrame : ICombatFrame, IDisposable
     public WorldHints WorldHints => _source!.WorldHints;
     public bool HoldCasts => _source!.HoldCasts;
     public bool? HasAnyDispellableStatus => _source!.HasAnyDispellableStatus;
+    public FieldWaymarkSnapshot FieldWaymarks => _source!.FieldWaymarks;
+    public TargetSignSnapshot TargetSigns => _source!.TargetSigns;
+    public long? NextPartyRaidBuffInMs => _source!.NextPartyRaidBuffInMs;
+    public bool AnyPartyInterruptReady => _source!.AnyPartyInterruptReady;
 }
