@@ -293,7 +293,7 @@ public sealed partial class HybridAvoidanceSolver
         switch (hz.Kind)
         {
             case HazardKind.Circle:
-                count += EmitCircleCircleIntersections(llCenter, llRadius, hz.Origin, hz.Param1 + margin, dest);
+                count += EmitCircleCircleIntersections(llCenter, llRadius, hz.Origin, hz.GetEscapeRadius(margin), dest);
                 break;
             case HazardKind.Donut:
                 count += EmitCircleCircleIntersections(llCenter, llRadius, hz.Origin, hz.Param1 + margin, dest);
@@ -656,13 +656,18 @@ public sealed partial class HybridAvoidanceSolver
         var length = offset.Length();
         var radial = length > 1e-6f ? offset / length : Vector2.UnitX;
         var tangent = new Vector2(-radial.Y, radial.X);
-        var radius = circle.Param1 + margin;
+        var radius = circle.GetEscapeRadius(margin);
         var remaining = MathF.Max(0f, radius * radius - offset.LengthSquared());
         var count = Math.Min(CircleExitRayCount, dest.Length);
         for (var i = 0; i < count; i++)
         {
             var side = (i & 1) == 0 ? tangent : -tangent;
             var direction = i < 2 ? side : (radial + side) * 0.70710678f;
+            if (circle.IsInvertedSafeZone)
+            {
+                dest[i] = circle.Origin + direction * radius;
+                continue;
+            }
             var dot = Vector2.Dot(offset, direction);
             var distance = MathF.Sqrt(dot * dot + remaining) - dot;
             dest[i] = player + direction * distance;
@@ -767,7 +772,7 @@ public sealed partial class HybridAvoidanceSolver
                     var hj = rawJ.AtTime(evalSec);
                     if (hj.Kind != HazardKind.Donut || hj.Param2 <= escapeMargin + 0.2f)
                         continue;
-                    count += EmitCircleCircleIntersections(hi.Origin, hi.Param1 + escapeMargin, hj.Origin, hj.Param2 - escapeMargin, dest[count..]);
+                    count += EmitCircleCircleIntersections(hi.Origin, hi.GetEscapeRadius(escapeMargin), hj.Origin, hj.Param2 - escapeMargin, dest[count..]);
                 }
             }
         }
