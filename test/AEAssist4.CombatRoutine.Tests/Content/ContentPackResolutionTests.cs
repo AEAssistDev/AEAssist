@@ -435,10 +435,10 @@ public sealed class ContentPackResolutionTests
         Assert.Equal("../outside/secret.txt", traversalIssue.Path);
         Assert.Contains("entries[0]", traversalIssue.Format());
 
-        // (b) 绝对路径（盘符）
+        // (b) 绝对路径（盘符；直接传 root=bundle，避免 Linux 下 Path.IsPathRooted 误把盘符路径当成相对路径拼接 duties/）
         var absolutePack = ContentPackTestFixtures.WritePack(temp, "pack-absolute", "absolute", "managed", null,
         [
-            ContentPackTestFixtures.StaticEntry("duties/manifest", "duties", "C:/outside/secret.txt", manifestSha),
+            ContentPackTestFixtures.StaticEntry("duties/manifest", "bundle", "C:/outside/secret.txt", manifestSha),
         ]);
         var absoluteResult = Validate(absolutePack, roots);
         var absoluteIssue = Assert.Single(absoluteResult.Issues);

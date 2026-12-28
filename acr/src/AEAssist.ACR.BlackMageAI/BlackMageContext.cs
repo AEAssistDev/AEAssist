@@ -250,7 +250,7 @@ internal readonly ref struct BlackMageContext
         get
         {
             var castLimitMs = WorldMaxCastTimeMs;
-            if (!PrecombatEngaging && _downtime.IsKnown)
+            if (!PrecombatEngaging && _downtime.IsImminent(GcdDowntimeDumpMsBudget))
             {
                 var downtimeLimitMs = _downtime.NextDowntimeInMs;
                 castLimitMs = castLimitMs is { } limit ? Math.Min(limit, downtimeLimitMs) : downtimeLimitMs;

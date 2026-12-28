@@ -916,6 +916,8 @@ public sealed partial class CombatObjectiveBuilder
             goalDeadlineSec = float.IsFinite(goalDeadlineSec) ? MathF.Min(goalDeadlineSec, goal.DeadlineSec) : goal.DeadlineSec;
 
         // 将精确 DirectionalParries 扇区注入 HardConstraintBuffer（高优先级，低于必踩塔/分摊 Critical）以驱动空间绕背。
+        // 注意：DirectionalParry 中心角是敌人自身朝向（敌方正面招架扇区），不是玩家禁向；注入 _facingGate 会导致面向角反相 180°。
+        // 动作级定向格挡拦截由 IsPlayerInDirectionalParryArc / SuppressTargetFacingActions 按玩家相对格挡源的位置与当前目标判定。
         var parryCount = sink.DirectionalParries.Length;
         for (var i = 0; i < parryCount; i++)
         {
@@ -929,16 +931,6 @@ public sealed partial class CombatObjectiveBuilder
                 ActivateAtSec = nowSec,
                 ExpireAtSec = float.IsFinite(parry.TriggerAtSec) && parry.TriggerAtSec > nowSec ? parry.TriggerAtSec : nowSec + 2.0f
             };
-            _facingGate.TryAddArc(new FacingArcObservation
-            {
-                CenterAngleRad = parryArc.CenterAngleRad,
-                HalfAngleRad = parryArc.HalfAngleRad,
-                ActivateAtSec = parryArc.ActivateAtSec,
-                ExpireAtSec = parryArc.ExpireAtSec,
-                IsReturnStun = false,
-                Reason = FacingConstraintReason.DirectionalParry,
-                ObservationKey = 0UL
-            });
             hardConstraints.TryAddDirectionalParryExclusion(srcXZ, in parryArc, HardConstraintPriority.High, id: DirectionalParryConstraintIdBase + (uint)i);
         }
 

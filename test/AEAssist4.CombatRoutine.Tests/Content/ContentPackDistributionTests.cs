@@ -324,9 +324,13 @@ public sealed class ContentPackDistributionTests
 
     private static (int ExitCode, string Output) RunPowerShell(string repoRoot, string scriptRelativePath, params string[] arguments)
     {
+        var shellExecutable = ResolvePowerShellExecutable();
+        if (shellExecutable is null)
+            Assert.Skip("PowerShell (powershell/pwsh) is not installed on this platform.");
+
         var startInfo = new ProcessStartInfo
         {
-            FileName = "powershell",
+            FileName = shellExecutable,
             WorkingDirectory = repoRoot,
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -334,14 +338,17 @@ public sealed class ContentPackDistributionTests
             CreateNoWindow = true,
         };
         startInfo.ArgumentList.Add("-NoProfile");
-        startInfo.ArgumentList.Add("-ExecutionPolicy");
-        startInfo.ArgumentList.Add("Bypass");
+        if (OperatingSystem.IsWindows())
+        {
+            startInfo.ArgumentList.Add("-ExecutionPolicy");
+            startInfo.ArgumentList.Add("Bypass");
+        }
         startInfo.ArgumentList.Add("-File");
         startInfo.ArgumentList.Add(Path.Combine(repoRoot, scriptRelativePath.Replace('/', Path.DirectorySeparatorChar)));
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
 
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start powershell.");
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Failed to start {shellExecutable}.");
         var stdout = process.StandardOutput.ReadToEnd();
         var stderr = process.StandardError.ReadToEnd();
         if (!process.WaitForExit(300_000))
@@ -351,6 +358,25 @@ public sealed class ContentPackDistributionTests
         }
         process.WaitForExit();
         return (process.ExitCode, stdout + stderr);
+    }
+
+    private static string? ResolvePowerShellExecutable()
+    {
+        if (OperatingSystem.IsWindows())
+            return "powershell";
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrEmpty(pathEnv))
+            return null;
+
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(dir, "pwsh");
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        return null;
     }
 
     private static void WriteFakeBuildArtifacts(string configurationDir)

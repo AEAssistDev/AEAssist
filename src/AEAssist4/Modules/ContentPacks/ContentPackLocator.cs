@@ -1,12 +1,50 @@
+using System.Diagnostics.CodeAnalysis;
+using AEAssist4.Framework.Log;
+
 namespace AEAssist4.ContentPacks;
 
 /// <summary>
 /// 官方内容包定位辅助：从显式包目录、<c>Packs</c> 根、运行时根或包内 <c>duties</c>/<c>timeline</c> 目录解析
 /// 官方包 <c>Packs/_official</c>（或仓库源码 <c>data/packs/_official</c>）并构造 bundle-only 解析器。
+/// 内置轻量快照缓存（按规范包目录路径 + <c>pack.json</c> 修改时间与长度），避免框架线程/加载边界重复整包校验。
 /// 旧 <c>Duties/</c>、<c>Timelines/_baseline/</c> 根已退役，不参与定位/回退；也不从仓库祖先自动发现（仓库内 <c>.tmp</c> 等临时根不会被误判）。
 /// </summary>
+[SuppressMessage("AEAssist4", "AEAS0011", Justification = "Lightweight pack.json snapshot cache guarded by lock for deterministic reuse and parallel test safety.")]
 public static class ContentPackLocator
 {
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+
+    private static readonly object CacheLock = new();
+    private static readonly Dictionary<string, CacheEntry> Cache = new(PathComparer);
+    private static long _validationCount;
+
+    private sealed class CacheEntry(long lastWriteTimeUtcTicks, long fileLength, ContentPackResolver resolver)
+    {
+        public long LastWriteTimeUtcTicks { get; } = lastWriteTimeUtcTicks;
+        public long FileLength { get; } = fileLength;
+        public ContentPackResolver Resolver { get; } = resolver;
+        public bool IssuesLogged { get; set; }
+    }
+
+    /// <summary>累计执行的整包校验次数（供测试验证缓存复用与失效）。</summary>
+    internal static long ValidationCount
+    {
+        get
+        {
+            lock (CacheLock)
+                return _validationCount;
+        }
+    }
+
+    /// <summary>清空内容包快照缓存，使下次定位重新校验磁盘上的 <c>pack.json</c> 并重新记录问题告警。</summary>
+    public static void InvalidateCache()
+    {
+        lock (CacheLock)
+            Cache.Clear();
+    }
+
     /// <summary>由包目录/Packs 根/包内子目录构造解析器；找不到含 <c>pack.json</c> 的包目录返回 false。</summary>
     public static bool TryCreate(string? packPath, out ContentPackResolver resolver)
         => TryCreate(packPath, secondaryPath: null, out resolver);
@@ -21,8 +59,75 @@ public static class ContentPackLocator
         if (!TryResolvePackDirectory(primaryPath, out var packDirectory)
             && !TryResolvePackDirectory(secondaryPath, out packDirectory))
             return false;
-        resolver = ContentPackResolver.Load([new ContentPackSource(Path.GetFullPath(packDirectory))]);
+        resolver = GetOrLoadResolver(packDirectory);
         return true;
+    }
+
+    private static ContentPackResolver GetOrLoadResolver(string packDirectory)
+    {
+        var fullDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packDirectory));
+        var manifestPath = Path.Combine(fullDir, "pack.json");
+
+        long ticks = -1;
+        long length = -1;
+        var hasManifest = false;
+        try
+        {
+            var info = new FileInfo(manifestPath);
+            if (info.Exists)
+            {
+                hasManifest = true;
+                ticks = info.LastWriteTimeUtc.Ticks;
+                length = info.Length;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            hasManifest = false;
+        }
+
+        if (hasManifest)
+        {
+            lock (CacheLock)
+            {
+                if (Cache.TryGetValue(fullDir, out var cached)
+                    && cached.LastWriteTimeUtcTicks == ticks
+                    && cached.FileLength == length)
+                {
+                    return cached.Resolver;
+                }
+            }
+        }
+
+        var loaded = ContentPackResolver.Load([new ContentPackSource(fullDir)]);
+        string? warningSummary = null;
+
+        lock (CacheLock)
+        {
+            _validationCount++;
+            if (hasManifest)
+            {
+                var entry = new CacheEntry(ticks, length, loaded);
+                if (loaded.LoadIssues.Count > 0)
+                {
+                    entry.IssuesLogged = true;
+                    warningSummary = loaded.FormatLoadIssuesSummary();
+                }
+
+                Cache[fullDir] = entry;
+            }
+            else
+            {
+                Cache.Remove(fullDir);
+                if (loaded.LoadIssues.Count > 0)
+                    warningSummary = loaded.FormatLoadIssuesSummary();
+            }
+        }
+
+        if (warningSummary is not null)
+            CoreLogger.Warning($"Content pack validation failed for '{fullDir}': {warningSummary}");
+
+        return loaded;
     }
 
     /// <summary>
@@ -85,7 +190,7 @@ public static class ContentPackLocator
         dutiesRoot = string.Empty;
         if (!TryResolvePackDirectory(path, out var packDirectory))
             return false;
-        var resolver = ContentPackResolver.Load([new ContentPackSource(packDirectory)]);
+        var resolver = GetOrLoadResolver(packDirectory);
         if (!resolver.TryResolve("@global", ContentPackRoles.Static, "duties/manifest", out var manifestResolution)
             || manifestResolution.Kind != ContentPackResolutionKind.Pack
             || string.IsNullOrWhiteSpace(manifestResolution.AbsolutePath))

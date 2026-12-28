@@ -322,6 +322,14 @@ public sealed class TacticalActuationBridge
             freezingPreferredDir = Vector2.Zero;
 
         // System 2：离散位移状态机系统。
+        if (_actuationCoordinator is not null
+            && _actuationCoordinator.LastConfirmedMobilityActionId == 0u
+            && _mobilityState.LastObservedConfirmedActionId != 0u)
+        {
+            _mobilityState.LastObservedConfirmedActionId = 0u;
+            _mobilityState.LastObservedConfirmedAtMs = long.MinValue;
+            _mobilityState.LocalDedupUntilMs = long.MinValue;
+        }
         var effectiveLockedFacingRad = solveOut.EffectiveLockedFacingRad;
         MobilityFsmSystem.Process(
             ref _mobilityState,

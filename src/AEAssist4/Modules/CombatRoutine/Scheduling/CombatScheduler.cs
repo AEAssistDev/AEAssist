@@ -60,6 +60,7 @@ public sealed class CombatScheduler
     private readonly IMobilityScheduleSource? _mobilitySource;
     private MobilityScheduleRequest? _pendingMobility;
     private uint _inFlightMobilityActionId;
+    private AttemptId _inFlightMobilityAttemptId;
     private long _inFlightMobilityLockUntilMs = long.MinValue;
     private long _epoch = 1;
     // 本次执行所属的 Update 序号（由唯一框架派发入口分配）：同毫秒的两次 Update 也互不共享提交配额。
@@ -605,6 +606,7 @@ public sealed class CombatScheduler
         _priority.PendingMechanicAction = null;
         _pendingMobility = null;
         _inFlightMobilityActionId = 0u;
+        _inFlightMobilityAttemptId = default;
         _inFlightMobilityLockUntilMs = long.MinValue;
     }
 
@@ -658,6 +660,7 @@ public sealed class CombatScheduler
         _priority.PendingMechanicAction = null;
         _pendingMobility = null;
         _inFlightMobilityActionId = 0u;
+        _inFlightMobilityAttemptId = default;
         _inFlightMobilityLockUntilMs = long.MinValue;
         if (!_entered || rotation == null) return;
         // Stop 只投 Exit，不投 OnReset。Exit 的 fault 不阻塞 stop（registry 已记 Warning）。
@@ -2640,7 +2643,9 @@ public sealed class CombatScheduler
                 _pendingMobility = null;
                 _inFlightMobilityActionId = submittedActionId;
                 _inFlightMobilityLockUntilMs = checked(hostState.NowMs + dedupLockMs);
-                _mobilitySource?.ConfirmMobilityActionSubmitted(submittedActionId, hostState.NowMs, LastResult.AttemptId ?? default);
+                var mobilityAttemptId = LastResult.AttemptId ?? default;
+                _inFlightMobilityAttemptId = mobilityAttemptId;
+                _mobilitySource?.ConfirmMobilityActionSubmitted(submittedActionId, hostState.NowMs, mobilityAttemptId);
             }
             else if (LastResult.ErrorCode == ContractErrorCode.DeadlineExpired)
             {
@@ -3228,6 +3233,16 @@ public sealed class CombatScheduler
                 _pendingLockUntilMs = _settleAtMs + duration;
             }
         }
+        if (_inFlightMobilityAttemptId != default && attempt.Id == _inFlightMobilityAttemptId)
+        {
+            _inFlightMobilityAttemptId = default;
+            if (state is ActionAttemptState.Rejected or ActionAttemptState.TimedOut or ActionAttemptState.Cancelled)
+            {
+                _inFlightMobilityActionId = 0u;
+                _inFlightMobilityLockUntilMs = long.MinValue;
+                _mobilitySource?.NotifyMobilityAttemptTerminal(attempt.Id, state, _settleAtMs);
+            }
+        }
         var requestId = _priority.Queue.TakeBound(attempt.Id);
         if (requestId is { } bound)
         {
@@ -3310,6 +3325,7 @@ public sealed class CombatScheduler
             _priority.PendingMechanicAction = null;
             _pendingMobility = null;
             _inFlightMobilityActionId = 0u;
+            _inFlightMobilityAttemptId = default;
             _inFlightMobilityLockUntilMs = long.MinValue;
             _plan.ClearOpenerDedup();
             _mitigation?.Reset();

@@ -271,14 +271,24 @@ public static class MechanicsSolverHintsAdapter
             : (context.IsMovingToSafety || forceCancelCast || immediateMoveRequired);
 
         // 同源当前运动约束：纯驻留、安全停留、逃生与旧保守上限统一由 MotionConstraintBudget 计算；
-        // 求解器净 slack 已是扣除行程/必等/退出余量的结果，直接作为净余量输入，绝不重复扣除。
+        // 求解器净 slack 已是扣除行程/必等/退出余量的结果，直接作为净余量输入，绝不重复扣除；
+        // 若由静态 SafeDwellHereMs 主导（无净截止或比净截止更紧），则扣除估算撤离行程耗时。
         var netDeadlineMs = ResolveMotionConstraintDeadlineMs(in result, in context);
+        var adjustedSafeDwellMs = AdjustSafeDwellForEvacuationTravel(context.ExpectedSafeDwellAtCurrentMs, in result, in context, netDeadlineMs);
+        if (!result.MustInterruptCast)
+        {
+            if (adjustedSafeDwellMs < 0 && context.ExpectedSafeDwellAtCurrentMs > 0)
+                maxCastTimeMs = 0L;
+            else if (adjustedSafeDwellMs is > 0 and <= 4_000)
+                maxCastTimeMs = MinNullable(maxCastTimeMs, adjustedSafeDwellMs);
+        }
+
         var constraintContext = new MotionConstraintContext
         {
             SampledAtMs = context.SampledAtMs,
             DeadlineAtMs = netDeadlineMs,
             DeadlineIsNetSlack = netDeadlineMs.HasValue,
-            SafeDwellHereMs = context.ExpectedSafeDwellAtCurrentMs,
+            SafeDwellHereMs = adjustedSafeDwellMs,
             TriggeredEscape = result.MustInterruptCast || result.Regime == CasterMovementRegime.EmergencyBreak,
             NoSolution = result.Tier == SolveTier.Unavoidable,
             Unreachable = result.Tier == SolveTier.Unavoidable,
@@ -849,6 +859,38 @@ public static class MechanicsSolverHintsAdapter
             return null;
 
         return (long)MathF.Floor(sec * 1000f);
+    }
+
+    // 静态安全停留时间未扣除撤离行程耗时：当无净截止时刻或静态停留比净截止更紧且存在明确撤离距离时，
+    // 减去估算撤离耗时（不足时返回 -1 表示已不安全，绝不返回 0 以免被当成未知）。
+    private static int AdjustSafeDwellForEvacuationTravel(
+        int safeDwellMs,
+        in SolverResult result,
+        in MechanicsSolverHintsContext context,
+        long? netDeadlineMs)
+    {
+        if (safeDwellMs <= 0 || (!result.NeedsMove && !result.PlanNeedsMove))
+            return safeDwellMs;
+
+        var dwellIsBinding = !netDeadlineMs.HasValue
+            || safeDwellMs < (netDeadlineMs.Value - context.SampledAtMs);
+        if (!dwellIsBinding)
+            return safeDwellMs;
+
+        var evacDist = MathF.Max(
+            float.IsFinite(result.PathLengthYalms) ? MathF.Max(0f, result.PathLengthYalms) : 0f,
+            float.IsFinite(result.RequiredMoveDistanceYalms) ? MathF.Max(0f, result.RequiredMoveDistanceYalms) : 0f);
+        if (evacDist <= 0f)
+            return safeDwellMs;
+
+        var speed = float.IsFinite(context.EffectiveMoveSpeedYalmsPerSec) && context.EffectiveMoveSpeedYalmsPerSec > 0.1f
+            ? context.EffectiveMoveSpeedYalmsPerSec
+            : 6.0f;
+        var evacTravelMs = (long)MathF.Ceiling((evacDist / speed) * 1000f);
+        if (evacTravelMs >= safeDwellMs)
+            return -1;
+
+        return (int)(safeDwellMs - evacTravelMs);
     }
 
     // 求解器净 slack 已扣除行程、必等与退出余量；优先把净余量折算为绝对时刻并标记 DeadlineIsNetSlack，

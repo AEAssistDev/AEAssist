@@ -582,10 +582,13 @@ public sealed partial class CombatObjectiveBuilder
         halfAngleRad = 0f;
 
         var currentTargetId = frame.CurrentTarget.ObjectId ?? 0UL;
+        if (currentTargetId == 0UL)
+            return false;
+
         for (var i = 0; i < directionalParries.Length; i++)
         {
             ref readonly var parry = ref directionalParries[i];
-            if (parry.SourceEntityId != 0UL && currentTargetId != 0UL && parry.SourceEntityId != currentTargetId)
+            if (parry.SourceEntityId != 0UL && parry.SourceEntityId != currentTargetId)
                 continue;
             if (TryExtractParryArcForHint(in frame, in parry, out sourceXZ, out centerAngleRad, out halfAngleRad))
                 return true;

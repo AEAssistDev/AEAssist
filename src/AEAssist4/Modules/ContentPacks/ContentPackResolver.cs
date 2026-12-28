@@ -42,6 +42,26 @@ public sealed class ContentPackResolver
     /// <summary>是否没有任何可用内容包条目（包缺失或整包校验失败）。</summary>
     public bool IsEmpty => _entries.Count == 0;
 
+    /// <summary>将加载/校验问题格式化为单行摘要（最多展示前 <paramref name="maxIssues"/> 条），无问题时返回空字符串。</summary>
+    public string FormatLoadIssuesSummary(int maxIssues = 3)
+    {
+        if (_loadIssues.Count == 0)
+            return string.Empty;
+
+        var take = Math.Clamp(maxIssues, 1, _loadIssues.Count);
+        var parts = new string[take];
+        for (var i = 0; i < take; i++)
+        {
+            var issue = _loadIssues[i];
+            parts[i] = $"{issue.Code}: {issue.Message}";
+        }
+
+        var suffix = _loadIssues.Count > take
+            ? $" (+{_loadIssues.Count - take} more)"
+            : string.Empty;
+        return $"{_loadIssues.Count} issue(s): {string.Join(" | ", parts)}{suffix}";
+    }
+
     /// <summary>按仓库根加载官方内容包 <c>data/packs/_official</c>；包缺失/损坏时返回空解析器（不再回退旧根）。</summary>
     public static ContentPackResolver LoadOfficial(string repositoryRoot, string? packDirectory = null)
     {

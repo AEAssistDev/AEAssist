@@ -1497,12 +1497,10 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
                     File.Copy(resolution.AbsolutePath, destination);
             }
 
-            // 物理目录补齐：包未命中/缺失的 flow 从官方 duties/flows（及自定义/用户目录）补齐，用户目录随后作为更高级覆盖。
-            foreach (var legacyDir in new[] { bundledFlowsDir, userFlowsDir })
+            // 物理目录补齐：包未命中/缺失的 flow 从官方 duties/flows 补齐；用户目录随后作为更高级覆盖直接加载。
+            if (!string.IsNullOrWhiteSpace(bundledFlowsDir) && Directory.Exists(bundledFlowsDir))
             {
-                if (string.IsNullOrWhiteSpace(legacyDir) || !Directory.Exists(legacyDir))
-                    continue;
-                foreach (var file in Directory.EnumerateFiles(legacyDir, "*.flow.json", SearchOption.TopDirectoryOnly))
+                foreach (var file in Directory.EnumerateFiles(bundledFlowsDir, "*.flow.json", SearchOption.TopDirectoryOnly))
                 {
                     var destination = Path.Combine(overlayFlows, Path.GetFileName(file));
                     if (!File.Exists(destination))
