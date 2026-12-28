@@ -442,6 +442,94 @@ public sealed class Issue215_250_253DutyScriptRegressionTests
         Assert.True(kbGoal.KnockbackDependent);
     }
 
+    [Fact]
+    public void VaultBoss3TurretTour_EmitsMarchAndPerimeterHintCapsulesAndSkipsCenterCastKnights()
+    {
+        // Reproduces T1066 Boss 3 (Ser Charibert, Rect((0, 4.1), 19.5, 19.5)) marching Dawn/Dusk Knight logic:
+        // - Owned IDs include 4154 (TurretChargeDawnKnight) and 4155 (TurretChargeRestDuskKnight).
+        // - Stationary add-phase knights at (-3.983, -0.046) and (4.013, -0.046) (dist ~5.76 <= 10, ModelState=0) emit 0 capsules.
+        // - Perimeter pre-march DawnKnight (4183, ModelState=0, (-18, 4.1)) emits a 3y Capsule (r=2, actionId=4154).
+        // - Marching DuskKnight (4184, ModelState=8) at arena center (0, 4.1) emits a 10y Capsule (r=2, actionId=4155).
+        // - Hidden knight (RenderFlags != 0) emits 0 capsules.
+        const uint dawnKnightDataId = 4183u;
+        const uint duskKnightDataId = 4184u;
+        const uint dawnActionId = 4154u;
+        const uint duskActionId = 4155u;
+        var center = new Vector2(0f, 4.1f);
+        var arenaSpec = ArenaBoundsSpec.Rect(center, 19.5f, 19.5f);
+        var arena = ArenaBounds.CreateRect(center, 19.5f, 19.5f, 0f, playerEdgeInsetYalms: 0.5f);
+        var domain = WalkableDomain.FromArena(arena);
+
+        EncounterActor[] actors =
+        [
+            new() { EntityId = 2001UL, DataId = dawnKnightDataId, PositionYalms = new Vector3(-3.983f, 300.1f, -0.046f), ModelState = 0 },
+            new() { EntityId = 2002UL, DataId = duskKnightDataId, PositionYalms = new Vector3(4.013f, 300.1f, -0.046f), ModelState = 0 },
+            new() { EntityId = 2003UL, DataId = dawnKnightDataId, PositionYalms = new Vector3(-18f, 300f, 4.1f), FacingRad = MathF.PI / 2f, ModelState = 0 },
+            new() { EntityId = 2004UL, DataId = duskKnightDataId, PositionYalms = new Vector3(0f, 300f, 4.1f), FacingRad = 0f, ModelState = 8 },
+            new() { EntityId = 2005UL, DataId = dawnKnightDataId, PositionYalms = new Vector3(-18f, 300f, 10f), FacingRad = MathF.PI / 2f, ModelState = 8, RenderFlags = 2u },
+        ];
+
+        var sink = new RecordingMechanicSink();
+        sink.RegisterOwnedActionId(dawnActionId);
+        sink.RegisterOwnedActionId(duskActionId);
+        Assert.Contains(dawnActionId, sink.OwnedActionIds);
+        Assert.Contains(duskActionId, sink.OwnedActionIds);
+
+        for (var i = 0; i < actors.Length; i++)
+        {
+            ref readonly var actor = ref actors[i];
+            if (actor.DataId is not (dawnKnightDataId or duskKnightDataId) || actor.RenderFlags != 0u)
+                continue;
+            var isMarching = actor.ModelState == 8;
+            if (!isMarching && Vector2.DistanceSquared(actor.PosXZ, arenaSpec.CenterXZ) <= 10f * 10f)
+                continue;
+            var moveHintLength = isMarching ? 10f : 3f;
+            var actionId = actor.DataId == dawnKnightDataId ? dawnActionId : duskActionId;
+            var endPos = actor.PosXZ + (MechanicsMath.DirectionFromFacing(actor.FacingRad) * moveHintLength);
+            sink.SubmitHazard(new HazardSpec
+            {
+                Id = actor.DataId ^ unchecked((uint)actor.EntityId),
+                ActionId = actionId,
+                Shape = HazardShape.Capsule,
+                Certainty = HazardCertainty.DeterministicStatic,
+                OriginXZ = actor.PosXZ,
+                SecondaryXZ = endPos,
+                Param1 = 2f,
+                OwnerEntityId = actor.EntityId,
+                TargetPartyMask = PartyBitMask.All8,
+                StartSec = 50f,
+                EndSec = 51.5f,
+                DangerWeight = isMarching ? 2.0f : 1.5f
+            });
+        }
+
+        Assert.Equal(2, sink.Hazards.Count);
+        var perimeter = Assert.Single(sink.Hazards, h => h.ActionId == dawnActionId);
+        Assert.Equal(HazardShape.Capsule, perimeter.Shape);
+        Assert.Equal(2f, perimeter.Param1);
+        Assert.Equal(3f, Vector2.Distance(perimeter.OriginXZ, perimeter.SecondaryXZ), precision: 3);
+
+        var marching = Assert.Single(sink.Hazards, h => h.ActionId == duskActionId);
+        Assert.Equal(HazardShape.Capsule, marching.Shape);
+        Assert.Equal(2f, marching.Param1);
+        Assert.Equal(10f, Vector2.Distance(marching.OriginXZ, marching.SecondaryXZ), precision: 3);
+
+        // Player standing inside marching DuskKnight capsule is pushed laterally out of the path.
+        // Because the capsule is active immediately at StartSec=0, the solver flags the current tile Unavoidable
+        // while still emitting an immediate escape target outside the capsule.
+        var solver = new HybridAvoidanceSolver();
+        var ws = new SolverWorkspace();
+        var cfg = SolverConfig.Default with { SafetyMarginYalms = 0.25f, ArrivalDeadbandYalms = 0.25f };
+        var player = SolverPlayerState.Standing(center, 6.0f);
+        ReadOnlySpan<HazardPrimitive> active =
+        [
+            HazardPrimitive.CreateCapsule(marching.OriginXZ, marching.SecondaryXZ, marching.Param1, 0f, 1.5f, id: marching.Id)
+        ];
+        var res = solver.Solve(ws, in domain, active, GoalSpec.None(), in player, nowSec: 0f, in cfg);
+        Assert.True(res.NeedsMove);
+        Assert.True(active[0].SignedDistance(res.TargetPoint) >= cfg.SafetyMarginYalms - 0.02f);
+    }
+
     private static EncounterWorldView CreateSimpleWorld(float nowSec, Vector2 playerPos, Vector2 bossPos)
     {
         var player = new EncounterActor

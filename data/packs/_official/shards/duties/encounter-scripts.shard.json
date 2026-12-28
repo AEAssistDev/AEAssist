@@ -2495,13 +2495,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d_r2d2_1066",
-      "sha256": "428e46156fad66b0e403398448bae46c56d756f04dc0a212a2f44ee4774fe919",
+      "sha256": "becea57f069271b5726739e7dcc1285b0aadb86cfe377bd98a91d4af02cf30aa",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d_r2d2_1066",
       "files": [
         {
           "path": "duties/scripts/d_r2d2_1066/DR2d21066EncounterScript.cs",
-          "sha256": "d60574e0ae8ee650e57c34091437ef68a37134b3ac12a2bcabc709ae48b4d892"
+          "sha256": "337d9f109e9fa267b3deca982c8b267157057e8ffcb506fafdd93c43dc27960d"
         }
       ]
     },
