@@ -133,11 +133,7 @@ public sealed class StudioToolsService : IDisposable
         try
         {
             var manifest = JsonSerializer.Deserialize<StudioToolsManifest>(File.ReadAllText(manifestPath), ManifestJsonOptions);
-            var timelineEntry = ResolveContainedPath(toolsDir, manifest?.TimelineStudioEntry);
-            var dutyFlowEntry = ResolveContainedPath(toolsDir, manifest?.DutyFlowStudioEntry);
-            if (manifest is null
-                || timelineEntry is null || !File.Exists(timelineEntry)
-                || dutyFlowEntry is null || !File.Exists(dutyFlowEntry))
+            if (manifest is null || !IsComplete(toolsDir, manifest))
             {
                 var incompleteSnap = new StudioToolsSnapshot(
                     StudioToolsState.NotInstalled,
@@ -232,19 +228,19 @@ public sealed class StudioToolsService : IDisposable
                 return fromManifest;
 
             var fromTools = Path.Combine(_layout.ToolsDirectory, "TimelineSkills", "cli", "AEAssist4.Timeline.Validator.dll");
-            if (File.Exists(fromTools))
+            if (HasContent(fromTools))
                 return fromTools;
         }
 
         if (!string.IsNullOrWhiteSpace(_layout.TimelineSkillsDirectory))
         {
             var fromSkills = Path.Combine(_layout.TimelineSkillsDirectory, "cli", "AEAssist4.Timeline.Validator.dll");
-            if (File.Exists(fromSkills))
+            if (HasContent(fromSkills))
                 return fromSkills;
         }
 
         var fromLegacyInstall = Path.Combine(_layout.RuntimeRoot, "TimelineSkills", "cli", "AEAssist4.Timeline.Validator.dll");
-        return File.Exists(fromLegacyInstall) ? fromLegacyInstall : null;
+        return HasContent(fromLegacyInstall) ? fromLegacyInstall : null;
     }
 
     /// <summary>解析 AEAssist4.Studio（流程/机制编辑器）DLL 入口（优先读取 <c>{ToolsDir}</c> 清单，兼容开发布局）。</summary>
@@ -257,12 +253,12 @@ public sealed class StudioToolsService : IDisposable
                 return fromManifest;
 
             var fromTools = Path.Combine(_layout.ToolsDirectory, "Studio", "AEAssist4.Studio.dll");
-            if (File.Exists(fromTools))
+            if (HasContent(fromTools))
                 return fromTools;
         }
 
         var fromRuntime = Path.Combine(_layout.RuntimeRoot, "Studio", "AEAssist4.Studio.dll");
-        return File.Exists(fromRuntime) ? fromRuntime : null;
+        return HasContent(fromRuntime) ? fromRuntime : null;
     }
 
     /// <summary>发起后台下载并安装或更新 <c>AEAssist4-Tools.zip</c>；若已在下载或开发模式则直接返回 false。</summary>
@@ -311,8 +307,6 @@ public sealed class StudioToolsService : IDisposable
     {
         var parentDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(toolsDir)))
             ?? Path.GetFullPath(toolsDir);
-        Directory.CreateDirectory(parentDir);
-
         var token = Guid.NewGuid().ToString("N");
         var tempZip = Path.Combine(parentDir, $".ae4-tools-{token}.zip");
         var stageDir = Path.Combine(parentDir, $".ae4-tools-stage-{token}");
@@ -320,6 +314,7 @@ public sealed class StudioToolsService : IDisposable
 
         try
         {
+            Directory.CreateDirectory(parentDir);
             await DownloadArchiveWithFallbackAsync(toolsDir, tempZip, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -331,14 +326,11 @@ public sealed class StudioToolsService : IDisposable
             var manifest = JsonSerializer.Deserialize<StudioToolsManifest>(
                 await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false),
                 ManifestJsonOptions);
-            var timelineEntry = ResolveContainedPath(stageDir, manifest?.TimelineStudioEntry);
-            var dutyFlowEntry = ResolveContainedPath(stageDir, manifest?.DutyFlowStudioEntry);
-            if (manifest is null
-                || timelineEntry is null || !File.Exists(timelineEntry)
-                || dutyFlowEntry is null || !File.Exists(dutyFlowEntry))
+            if (manifest is null || !IsComplete(stageDir, manifest))
             {
-                throw new InvalidDataException("Downloaded tools archive is missing required editor entry assemblies.");
+                throw new InvalidDataException("Downloaded tools archive has no version or is missing a required editor assembly.");
             }
+            cancellationToken.ThrowIfCancellationRequested();
 
             // 原子替换 Tools 目录（若旧文件被正在运行的编辑器锁定，则回滚并抛出清晰错误）。
             var hadOld = Directory.Exists(toolsDir);
@@ -379,7 +371,6 @@ public sealed class StudioToolsService : IDisposable
         {
             TryDeleteFile(tempZip);
             TryDeleteDirectory(stageDir);
-            TryDeleteDirectory(backupDir);
         }
     }
 
@@ -512,6 +503,14 @@ public sealed class StudioToolsService : IDisposable
         }
     }
 
+    private static bool HasContent(string? path) =>
+        path is not null && new FileInfo(path) is { Exists: true, Length: > 0 };
+
+    private static bool IsComplete(string directory, StudioToolsManifest manifest) =>
+        !string.IsNullOrWhiteSpace(manifest.Version)
+        && HasContent(ResolveContainedPath(directory, manifest.TimelineStudioEntry))
+        && HasContent(ResolveContainedPath(directory, manifest.DutyFlowStudioEntry));
+
     private static string? TryResolveManifestEntryPath(string toolsDir, Func<StudioToolsManifest, string?> selector)
     {
         try
@@ -522,7 +521,7 @@ public sealed class StudioToolsService : IDisposable
 
             var manifest = JsonSerializer.Deserialize<StudioToolsManifest>(File.ReadAllText(manifestPath), ManifestJsonOptions);
             var candidate = manifest is null ? null : ResolveContainedPath(toolsDir, selector(manifest));
-            return candidate is not null && File.Exists(candidate) ? candidate : null;
+            return HasContent(candidate) ? candidate : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
