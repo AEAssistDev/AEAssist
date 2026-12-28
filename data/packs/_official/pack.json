@@ -24120,13 +24120,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/t03thordan",
-      "sha256": "f70b038eaed8c8b4bbb3055fd3986624513240c5202a7822c53ed5b52254cd66",
+      "sha256": "559d8bf4231ee1e18362a8006a811d7b32c6c2fa8736475061c78195b90834ea",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/t03thordan",
       "files": [
         {
           "path": "duties/scripts/t03thordan/T03thordanEncounterScript.cs",
-          "sha256": "9335603d64236668af21bf2a96fbc8822d8bc09cadf981c2401ec66c0e3ee640"
+          "sha256": "bc95c7d23f0f498cb428a96f672ef0032423d6e6864b381b98577523de74bc6a"
         }
       ]
     },

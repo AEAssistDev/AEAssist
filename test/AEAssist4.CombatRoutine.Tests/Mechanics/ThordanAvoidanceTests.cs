@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Mechanics;
 
-/// <summary>Thordan's normal trial, using the shipped encounter script.</summary>
+/// <summary>圆桌骑士歼灭战（普通）机制脚本回归测试。</summary>
 public sealed class ThordanAvoidanceTests : IDisposable
 {
     private readonly TemporaryDirectory _cache = new();
@@ -19,7 +19,7 @@ public sealed class ThordanAvoidanceTests : IDisposable
         while (root != null && !File.Exists(Path.Combine(root.FullName, "AEAssist4.sln")))
             root = root.Parent;
         Assert.NotNull(root);
-        var file = Path.Combine(root.FullName, "data", "duties", "scripts", "t03thordan", "T03thordanEncounterScript.cs");
+        var file = Path.Combine(root.FullName, "data", "packs", "_official", "duties", "scripts", "t03thordan", "T03thordanEncounterScript.cs");
         _loaded = new EncounterScriptCompiler().CompileFromFiles([file], _cache.Path);
         Assert.True(_loaded.Succeeded, _loaded.ErrorSummary);
         _module = Assert.IsAssignableFrom<EncounterModule>(_loaded.Script);
