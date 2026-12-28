@@ -337,6 +337,118 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
+    [InlineData(JobId.BlackMage, 100, false, false)]
+    [InlineData(JobId.Warrior, 17, false, false)]
+    [InlineData(JobId.Warrior, 18, false, true)]
+    [InlineData(JobId.Machinist, 23, false, false)]
+    [InlineData(JobId.Machinist, 24, false, true)]
+    [InlineData(JobId.Machinist, 100, true, false)]
+    public void SoloInterruptReadinessUsesRoleSyncedLevelAndLiveRecast(JobId job, byte syncedLevel, bool coolingDown, bool expected)
+    {
+        var world = InterruptWorld();
+        world.SetPlayer(world.Player with { Job = job, Role = JobRoleFacts.RoleOf(job) });
+        world.SetEncounter(world.Encounter with { SyncedLevel = syncedLevel });
+        if (coolingDown)
+            world.PutOnRecast(HeadGraze, 0);
+
+        Run(world, new() { IsEnabled = true }, frameCount: 2, beforeFrame: (routine, index) =>
+        {
+            if (index == 1)
+                Assert.Equal(expected, routine.Snapshot.LastFrame.AnyPartyInterruptReady);
+        });
+    }
+
+    [Fact]
+    public void PartyInterruptReadinessTracksLivingMembersByIdentityAndExpiresAtThirtySeconds()
+    {
+        var world = InterruptWorld();
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps });
+        var tank = new PartyMemberSnapshot(2, 20, JobId.Warrior, 18, 100, 100, 0, 0, false);
+        var bard = new PartyMemberSnapshot(3, 21, JobId.Bard, 24, 100, 100, 0, 0, false);
+        world.SetParty([tank, bard]);
+
+        Run(world, new() { IsEnabled = true }, frameCount: 8, beforeFrame: (routine, index) =>
+        {
+            var ready = routine.Snapshot.LastFrame.AnyPartyInterruptReady;
+            switch (index)
+            {
+                case 0:
+                    world.EmitNpcActionEffect(tank.ObjectId, Interject);
+                    break;
+                case 1:
+                    Assert.True(ready);
+                    world.SetParty([bard with { IsDead = true, CurrentHp = 0 }, tank]);
+                    break;
+                case 2:
+                    Assert.False(ready);
+                    world.SetParty([tank, bard with { Level = 23 }]);
+                    break;
+                case 3:
+                    Assert.False(ready);
+                    world.SetParty([tank, bard]);
+                    world.EmitNpcActionEffect(bard.ObjectId, HeadGraze);
+                    break;
+                case 4:
+                    Assert.False(ready);
+                    world.SetParty([tank, bard with { ObjectId = 22 }]);
+                    break;
+                case 5:
+                    Assert.True(ready);
+                    world.SetParty([tank]);
+                    world.Advance(29_400);
+                    break;
+                case 6:
+                    Assert.False(ready);
+                    break;
+                case 7:
+                    Assert.True(ready);
+                    break;
+            }
+        });
+    }
+
+    [Fact]
+    public void PartyRaidBuffCountdownUsesEventTimeAndExcludesDeadOrDepartedCasters()
+    {
+        var world = InterruptWorld();
+        var bard = new PartyMemberSnapshot(2, 20, JobId.Bard, 100, 100, 100, 0, 0, false);
+        var dancer = new PartyMemberSnapshot(3, 21, JobId.Dancer, 100, 100, 100, 0, 0, false);
+        world.SetParty([bard, dancer]);
+
+        Run(world, new() { IsEnabled = true }, frameCount: 6, beforeFrame: (routine, index) =>
+        {
+            var remaining = routine.Snapshot.LastFrame.NextPartyRaidBuffInMs;
+            switch (index)
+            {
+                case 0:
+                    world.EmitNpcActionEffect(bard.ObjectId, 118);
+                    world.Advance(250);
+                    world.EmitNpcActionEffect(dancer.ObjectId, 16196);
+                    break;
+                case 1:
+                    Assert.Equal(119_750L, remaining);
+                    world.SetParty([dancer, bard with { IsDead = true, CurrentHp = 0 }]);
+                    break;
+                case 2:
+                    Assert.Equal(119_900L, remaining);
+                    world.SetParty([bard, dancer]);
+                    break;
+                case 3:
+                    Assert.Equal(119_550L, remaining);
+                    world.SetParty([dancer]);
+                    break;
+                case 4:
+                    Assert.Equal(119_700L, remaining);
+                    world.SetParty([]);
+                    break;
+                case 5:
+                    Assert.Null(remaining);
+                    break;
+            }
+        });
+    }
+
+    [Theory]
     [InlineData(JobId.Machinist, JobRole.RangedDps, 24, HeadGraze, "host.action.head-graze")]
     [InlineData(JobId.Warrior, JobRole.Tank, 18, Interject, "host.action.interject")]
     public void UsesTheRoleInterruptOnTheCurrentTargetWithoutARotation(JobId job, JobRole role, byte syncedLevel,
@@ -463,6 +575,7 @@ public sealed class FrameworkActionTests
     {
         var world = InterruptWorld(CastingEnemy(20, 2_000, distance: 5));
         world.SetCurrentTarget(20);
+        var tempRoot = Path.Combine(Path.GetTempPath(), "ae4-int-tl-" + Guid.NewGuid().ToString("N"));
 
         using var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
@@ -476,8 +589,11 @@ public sealed class FrameworkActionTests
         services.AddSingleton(new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
+            DataRootOverride = tempRoot,
             CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoInterrupt = true },
         });
+        // 显式覆盖 DI 的 RuntimePathLayout（TryAdd 注册先到先得），让宿主只读取临时官方包。
+        services.AddSingleton(TimelinePackTestFixture.CreateLayout(tempRoot));
 
         using var provider = services.BuildServiceProvider();
         var routine = provider.GetRequiredService<CombatRoutineService>();
@@ -515,8 +631,7 @@ public sealed class FrameworkActionTests
             Assert.True(dispatcher.Dispatch(new Binding(BindingKind.Mutation, FrameworkInterrupt.Enable), sessionKey).Accepted);
             Assert.True(routine.IsAutoInterruptEnabled);
 
-            var tempRoot = Path.Combine(Path.GetTempPath(), "ae4-int-tl-" + Guid.NewGuid().ToString("N"));
-            var tempTimelines = Path.Combine(tempRoot, "Timelines");
+            var tempTimelines = TimelinePackTestFixture.TimelineRoot(tempRoot);
             var encDir = Path.Combine(tempTimelines, "encounters", "default");
             var defaultDir = Path.Combine(tempTimelines, "jobs", "default", "rot.int");
             var scriptsDir = Path.Combine(defaultDir, "scripts");
@@ -565,11 +680,19 @@ public sealed class FrameworkActionTests
                       "scripts": [ "scripts/InterruptControl.cs" ]
                     }
                     """);
-                routine.SetTimelinesDirectory(tempTimelines);
+                TimelinePackTestFixture.EnsureIndex(tempRoot);
+                var probeCandidates = new EncounterTimelineLoader(
+                    pluginInterface: null,
+                    TimelinePackTestFixture.CreateLayout(tempRoot)).FindCandidates(TimelinePackTestFixture.TimelineRoot(tempRoot), 1, "rot.int");
+                Assert.True(probeCandidates.Count > 0, $"probe found no candidates under {TimelinePackTestFixture.TimelineRoot(tempRoot)}");
+                // 新包已落盘：显式请求重载，让协调器重新读取官方包索引（不再通过旧 SetTimelinesDirectory 触发）。
+                routine.ReloadTimeline();
 
                 world.Advance(100);
                 routine.ProcessFrame(hotkeys, timeline, dispatcher);
-                Assert.Equal(EncounterTimelineLoadOutcome.Loaded, routine.TimelineStatus.LoadOutcome);
+                Assert.True(
+                    routine.TimelineStatus.LoadOutcome == EncounterTimelineLoadOutcome.Loaded,
+                    $"outcome={routine.TimelineStatus.LoadOutcome} root={routine.TimelineStatus.TimelinesRootDirectory} name={routine.TimelineStatus.ActiveName} diag={routine.TimelineStatus.LastDiagnostic} tempRoot={tempRoot}");
                 Assert.True(routine.IsAutoInterruptEnabled);
                 Assert.Empty(routine.Snapshot.Attempts);
 

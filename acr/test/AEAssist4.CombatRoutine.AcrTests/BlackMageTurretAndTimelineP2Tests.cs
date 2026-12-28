@@ -79,8 +79,9 @@ public sealed class BlackMageTurretAndTimelineP2Tests
         string? scriptsDir = null;
         try
         {
-            encountersDir = Path.Combine(App.TimelinesDirectory, "encounters", "default");
-            jobDir = Path.Combine(App.TimelinesDirectory, "jobs", "default", "ai.blm");
+            var timelineRoot = Path.Combine(App.OfficialPackDirectory, "timeline");
+            encountersDir = Path.Combine(timelineRoot, "encounters", "default");
+            jobDir = Path.Combine(timelineRoot, "jobs", "default", "ai.blm");
             scriptsDir = Path.Combine(jobDir, "scripts");
             Directory.CreateDirectory(encountersDir);
             Directory.CreateDirectory(scriptsDir);
@@ -208,6 +209,7 @@ public sealed class BlackMageTurretAndTimelineP2Tests
                 Scripts = ["scripts/BlmP2CommandsAndFactsHook.cs"],
             };
             File.WriteAllText(Path.Combine(jobDir, "blm-p2-e2e.job.json"), JobTimelineSerializer.Serialize(jobDoc));
+            TimelinePackTestFixture.EnsureIndex(directory.Path);
 
             var config = App.Resolve<Configuration>();
             config.Probe.Enabled = false;
@@ -219,7 +221,7 @@ public sealed class BlackMageTurretAndTimelineP2Tests
             Assert.True(manager.SelectRotationByKey(RotationKey));
 
             var combat = App.Resolve<ICombatRoutineService>();
-            combat.SelectTimeline("blm-p2-e2e.job");
+            combat.SelectTimeline("blm-p2-e2e");
             world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
             combat.IsEnabled = true;
 
@@ -658,8 +660,7 @@ public sealed class BlackMageTurretAndTimelineP2Tests
             false, false, null, null, true, false, false, true, 100_000, 100_000, 10_000, 10_000, null));
         harness.Statuses.Clear();
         harness.Statuses.AddRange(statuses);
-        harness.ConfigureActions(BlackMageActions.Catalog.Entries.Select(static e =>
-            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+        harness.ConfigureActions(BlackMageActions.Catalog.Entries.Select(ActionSamplerEntry.FromCatalogEntry).ToArray());
 
         CombatFrame captured = default;
         Assert.True(harness.Publish(frame => captured = frame));

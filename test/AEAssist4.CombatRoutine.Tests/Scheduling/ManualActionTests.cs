@@ -151,14 +151,28 @@ public sealed class ManualActionTests
     }
 
     [Fact]
-    public void ManualFloorOverridePreservesPositionLocks()
+    public void ManualFloorOverridePreservesPositionLocksAndRespectsExternalCapAndMovement()
     {
-        var gate = new CastSubmissionGate(false, 0L, slackToDeadlineSec: 0f);
         var frame = new CombatFrame { Player = new PlayerSnapshot { IsMoving = false } };
-        var manual = gate.ForManualHotbar(frame, State(100) with { IsTerrainOnlyCastLimit = true });
+        var terrainState = State(100) with { IsTerrainOnlyCastLimit = true };
 
-        Assert.True(manual.Blocks(ActionKind.Ogcd, 0, new("jump"), 92u));
-        Assert.False(manual.Blocks(ActionKind.Gcd, 1_990, new("blizzard"), 142u));
+        var legacyGate = new CastSubmissionGate(false, 0L, slackToDeadlineSec: 0f);
+        var legacyManual = legacyGate.ForManualHotbar(frame, terrainState);
+        Assert.True(legacyManual.Blocks(ActionKind.Ogcd, 0, new("jump"), 92u));
+        Assert.False(legacyManual.Blocks(ActionKind.Gcd, 1_990, new("blizzard"), 142u));
+
+        // B08 未知地面同时置 MaxStationaryMs = 0L：站稳手动热栏应放行，但外部硬上限与实测移动仍须拦截。
+        var stationaryGate = new CastSubmissionGate(false, 0L, maxStationaryMs: 0L);
+        var stationaryManual = stationaryGate.ForManualHotbar(frame, terrainState);
+        Assert.False(stationaryManual.Blocks(ActionKind.Gcd, 1_990, new("blizzard"), 142u));
+
+        var externalCapGate = new CastSubmissionGate(false, 0L, maxStationaryMs: 0L, externalHardCapMs: 500L);
+        var externalCapManual = externalCapGate.ForManualHotbar(frame, terrainState);
+        Assert.True(externalCapManual.Blocks(ActionKind.Gcd, 1_990, new("blizzard"), 142u));
+
+        var movingGate = new CastSubmissionGate(false, 0L, maxStationaryMs: 0L, measuredMoving: true);
+        var movingManual = movingGate.ForManualHotbar(frame, terrainState);
+        Assert.True(movingManual.Blocks(ActionKind.Gcd, 1_990, new("blizzard"), 142u));
     }
 
     [Theory]

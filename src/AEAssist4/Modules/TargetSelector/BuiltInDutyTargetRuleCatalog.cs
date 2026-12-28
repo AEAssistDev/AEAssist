@@ -4,14 +4,14 @@ using AEAssist4.Mechanics;
 namespace AEAssist4.TargetSelector;
 
 /// <summary>
-/// Built-in duty targeting rules and display metadata.
+/// 内置副本选敌规则与显示元数据目录。
 /// </summary>
 [Service]
 internal sealed class BuiltInDutyTargetRuleCatalog
 {
     private readonly IDutyTargetRule[] _rules = CreateAll();
 
-    /// <summary>Read-only view of the built-in targeting rules.</summary>
+    /// <summary>内置选敌规则只读列表。</summary>
     public IReadOnlyList<IDutyTargetRule> Rules => _rules;
 
     /// <summary>创建全部内置副本选敌规则实例。</summary>

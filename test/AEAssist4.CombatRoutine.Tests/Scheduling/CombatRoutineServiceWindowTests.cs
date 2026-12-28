@@ -1767,7 +1767,7 @@ public sealed class CombatRoutineServiceWindowTests
         };
         var channel = new AEAssist4.Mechanics.MechanicsWorldHintsChannel();
         var hints = new AEAssist4.Framework.Modules.WorldHintsFrameOutput(
-            WorldHints: new WorldHints { IsAvailable = true, MaxCastTimeMs = 0 }, MaxCastTimeMs: 0)
+            WorldHints: new WorldHints { IsAvailable = true, MaxCastTimeMs = 0, MaxStationaryMs = 0 }, MaxCastTimeMs: 0)
         {
             IsTerrainOnlyCastLimit = true
         };
