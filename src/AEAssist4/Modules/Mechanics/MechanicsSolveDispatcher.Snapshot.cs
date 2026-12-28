@@ -182,6 +182,7 @@ public sealed partial class MechanicsSolveDispatcher
         slot.ValueZones = player.ValueZones;
         slot.CurrentCastTotalSec = player.CurrentCastTotalSec;
         slot.NextCastDurationSec = player.NextCastDurationSec;
+        slot.NextCastSlidecastEligible = player.NextCastSlidecastEligible;
         slot.StopFlushMarginSec = player.StopFlushMarginSec;
         slot.TraversalState = player.TraversalState;
 
@@ -392,6 +393,7 @@ public sealed partial class MechanicsSolveDispatcher
         SlidecastStepsPlanned = plan.SlidecastStepsPlanned,
         SlackToDeadlineSec = plan.SlackToDeadlineSec,
         EarliestThreatSec = plan.EarliestThreatSec,
+        ArenaReturnThreatSec = plan.ArenaReturnThreatSec,
         PathLengthYalms = plan.PathLengthYalms,
         EstimatedTravelSec = plan.EstimatedTravelSec,
         UrgencyTier = plan.UrgencyTier,
@@ -405,6 +407,7 @@ public sealed partial class MechanicsSolveDispatcher
         StochasticMoveDemandCvarGcds = plan.StochasticMoveDemandCvarGcds,
         StochasticStationDwellProb = plan.StochasticStationDwellProb,
         ExpectedInstantDemandMeanGcds = plan.ExpectedInstantDemandMeanGcds,
+        StochasticWindowHorizonMs = plan.StochasticWindowHorizonMs,
         TargetPoint = plan.TargetPointXZ,
         NextWaypoint = plan.NextWaypointXZ,
         WaypointCount = plan.NeedsMove ? stage0WaypointCount : 0,
@@ -519,6 +522,7 @@ public sealed partial class MechanicsSolveDispatcher
             SlidecastStepsPlanned = plan.SlidecastStepsPlanned,
             SlackToDeadlineSec = slackSec,
             EarliestThreatSec = plan.EarliestThreatSec,
+            ArenaReturnThreatSec = plan.ArenaReturnThreatSec,
             PathLengthYalms = plan.PathLengthYalms,
             EstimatedTravelSec = plan.EstimatedTravelSec,
             UrgencyTier = urgencyTier,
@@ -532,6 +536,7 @@ public sealed partial class MechanicsSolveDispatcher
             StochasticMoveDemandCvarGcds = plan.StochasticMoveDemandCvarGcds,
             StochasticStationDwellProb = plan.StochasticStationDwellProb,
             ExpectedInstantDemandMeanGcds = plan.ExpectedInstantDemandMeanGcds,
+            StochasticWindowHorizonMs = plan.StochasticWindowHorizonMs,
             TargetPoint = target,
             NextWaypoint = needsMove ? nextWp : player.Position,
             WaypointCount = needsMove ? stage0Count : 0,

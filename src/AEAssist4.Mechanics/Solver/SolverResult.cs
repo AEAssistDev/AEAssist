@@ -139,6 +139,8 @@ public readonly struct SolverPlayerState
     public float CurrentCastTotalSec { get; init; }
     /// <summary>下一步计划动作的读条时长（秒，null 表示未知，0 表示瞬发）。</summary>
     public float? NextCastDurationSec { get; init; }
+    /// <summary>下一步计划读条是否确认可滑步（仅此类动作允许把滑步信用计入纯驻留判定）。</summary>
+    public bool NextCastSlidecastEligible { get; init; }
     /// <summary>下一发硬读条前的刹停冲刷余量（秒，0 表示采用默认 0.06s）。</summary>
     public float StopFlushMarginSec { get; init; }
     /// <summary>非平面遍历状态、所在岛屿、高度及特殊技能快照。</summary>
@@ -166,6 +168,8 @@ public readonly struct SolverResult
     public float SlackToDeadlineSec { get; init; }
     /// <summary>最早威胁或强制目标的绝对死线时刻（秒；无威胁为正无穷）。</summary>
     public float EarliestThreatSec { get; init; }
+    /// <summary>Threat or goal deadline before an arena return forced immediate movement. Null for other moves.</summary>
+    public float? ArenaReturnThreatSec { get; init; }
     /// <summary>规划折线总路径长度（yalms）。</summary>
     public float PathLengthYalms { get; init; }
     /// <summary>预计按当前移速完成折线路径的耗时（秒）。</summary>
@@ -190,6 +194,11 @@ public readonly struct SolverResult
     public float StochasticStationDwellProb { get; init; }
     /// <summary>未来随机窗均值瞬发 GCD 当量需求。</summary>
     public float ExpectedInstantDemandMeanGcds { get; init; }
+    /// <summary>
+    /// 随机先验的共同可证视界（毫秒）：参与随机需求计算的各分支有效区间的交集；0 表示未知/无有效窗口，
+    /// 读取方不得当作零覆盖或无限覆盖，也不得据此放宽保守约束。
+    /// </summary>
+    public int StochasticWindowHorizonMs { get; init; }
     /// <summary>最终目标安全点。</summary>
     public Vector2 TargetPoint { get; init; }
     /// <summary>第一步航点。</summary>
