@@ -1293,6 +1293,7 @@
   "dutyflow.expansion_header": "{0}（{1}）",
   "dutyflow.search_hint": "搜索副本名称、等级或标识…",
   "dutyflow.selector_empty": "没有符合筛选条件的副本",
+  "dutyflow.selector_loading": "正在加载副本流程…",
   "dutyflow.no_flow_tag": "无流程",
   "dutyflow.tag.support": "辅助",
   "dutyflow.tag.trust": "亲信",

@@ -1293,6 +1293,7 @@
   "dutyflow.expansion_header": "{0} ({1})",
   "dutyflow.search_hint": "Search duty name, level, or key...",
   "dutyflow.selector_empty": "No duties match the current filter",
+  "dutyflow.selector_loading": "Loading duty flows...",
   "dutyflow.no_flow_tag": "No flow",
   "dutyflow.tag.support": "Support",
   "dutyflow.tag.trust": "Trust",
