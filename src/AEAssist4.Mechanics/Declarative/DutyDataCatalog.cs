@@ -94,12 +94,16 @@ public sealed class DutyDataBundle
             var stratDoc = JsonSerializer.Deserialize(File.ReadAllText(_strategiesPath), MechanicsJsonContext.Default.DutyStrategiesDocument);
             if (stratDoc?.Strategies is not null)
             {
+                var valid = new List<DutyStrategyProfile>(stratDoc.Strategies.Count);
                 foreach (var s in stratDoc.Strategies)
                 {
+                    if (s is null)
+                        continue;
                     if (string.IsNullOrWhiteSpace(s.DutyKey))
                         s.DutyKey = DutyKey;
+                    valid.Add(s);
                 }
-                _strategies = new DutyStrategyCatalog(stratDoc.Strategies);
+                _strategies = new DutyStrategyCatalog(valid);
             }
         }
         catch (Exception ex)
@@ -636,7 +640,7 @@ public sealed class DutyDataCatalog
                 {
                     foreach (var d in doc.Duties)
                     {
-                        if (!string.IsNullOrWhiteSpace(d.DutyKey))
+                        if (d is not null && !string.IsNullOrWhiteSpace(d.DutyKey))
                             loadedMetadata[d.DutyKey.Trim()] = d;
                     }
                 }

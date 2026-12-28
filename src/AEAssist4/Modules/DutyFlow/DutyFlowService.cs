@@ -259,6 +259,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         if (!forceReload && _previewCatalog.Documents.Count > 0)
             return _previewCatalog.Documents;
 
+        if (forceReload)
+            ContentPackLocator.InvalidateCache();
+
         var (bundledFlowsDir, userFlowsDir) = ResolveFlowsDirectories();
         var hasBundled = !string.IsNullOrWhiteSpace(bundledFlowsDir) && Directory.Exists(bundledFlowsDir);
         var hasUser = !string.IsNullOrWhiteSpace(userFlowsDir) && Directory.Exists(userFlowsDir);
@@ -517,6 +520,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
     /// <inheritdoc cref="ReloadAndResume(DutyFlowResumeMode, int)" />
     public bool ReloadAndResume(DutyFlowResumeMode mode, int manualNodeIndex, out string feedback)
     {
+        ContentPackLocator.InvalidateCache();
         var runPlan = _configuration.DutyFlow.GetActiveRunPlan();
         _skipCutscenes = runPlan.AutoSkipCutscene;
         _watchdog.Config = StuckWatchdogConfig.Default with { AbortAfterSec = runPlan.StuckAbortTimeoutSec };

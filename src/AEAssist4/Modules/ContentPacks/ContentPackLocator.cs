@@ -18,6 +18,7 @@ public static class ContentPackLocator
 
     private static readonly object CacheLock = new();
     private static readonly Dictionary<string, CacheEntry> Cache = new(PathComparer);
+    private static readonly Dictionary<string, LoggedFailure> LoggedFailures = new(PathComparer);
     private static long _validationCount;
 
     private sealed class CacheEntry(long lastWriteTimeUtcTicks, long fileLength, ContentPackResolver resolver)
@@ -25,8 +26,9 @@ public static class ContentPackLocator
         public long LastWriteTimeUtcTicks { get; } = lastWriteTimeUtcTicks;
         public long FileLength { get; } = fileLength;
         public ContentPackResolver Resolver { get; } = resolver;
-        public bool IssuesLogged { get; set; }
     }
+
+    private readonly record struct LoggedFailure(long LastWriteTimeUtcTicks, long FileLength, string Summary);
 
     /// <summary>累计执行的整包校验次数（供测试验证缓存复用与失效）。</summary>
     internal static long ValidationCount
@@ -42,7 +44,10 @@ public static class ContentPackLocator
     public static void InvalidateCache()
     {
         lock (CacheLock)
+        {
             Cache.Clear();
+            LoggedFailures.Clear();
+        }
     }
 
     /// <summary>由包目录/Packs 根/包内子目录构造解析器；找不到含 <c>pack.json</c> 的包目录返回 false。</summary>
@@ -105,22 +110,30 @@ public static class ContentPackLocator
         lock (CacheLock)
         {
             _validationCount++;
-            if (hasManifest)
+            // 仅缓存整包校验零问题的解析器；校验失败时若只修复了被引用的资产文件而未改动 pack.json，
+            // 下次加载可立即恢复，同时对相同失败摘要去重以免刷屏。
+            if (hasManifest && loaded.LoadIssues.Count == 0)
             {
-                var entry = new CacheEntry(ticks, length, loaded);
-                if (loaded.LoadIssues.Count > 0)
-                {
-                    entry.IssuesLogged = true;
-                    warningSummary = loaded.FormatLoadIssuesSummary();
-                }
-
-                Cache[fullDir] = entry;
+                Cache[fullDir] = new CacheEntry(ticks, length, loaded);
+                LoggedFailures.Remove(fullDir);
             }
             else
             {
                 Cache.Remove(fullDir);
                 if (loaded.LoadIssues.Count > 0)
-                    warningSummary = loaded.FormatLoadIssuesSummary();
+                {
+                    var summary = loaded.FormatLoadIssuesSummary();
+                    var currentFailure = new LoggedFailure(ticks, length, summary);
+                    if (!LoggedFailures.TryGetValue(fullDir, out var previous) || previous != currentFailure)
+                    {
+                        LoggedFailures[fullDir] = currentFailure;
+                        warningSummary = summary;
+                    }
+                }
+                else
+                {
+                    LoggedFailures.Remove(fullDir);
+                }
             }
         }
 

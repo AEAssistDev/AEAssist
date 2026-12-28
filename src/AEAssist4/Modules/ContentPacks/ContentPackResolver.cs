@@ -484,7 +484,9 @@ public sealed class ContentPackResolver
             if (!File.Exists(registry))
                 return keys;
             using var document = JsonDocument.Parse(File.ReadAllText(registry));
-            if (!document.RootElement.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("entries", out var entries)
+                || entries.ValueKind != JsonValueKind.Array)
                 return keys;
             foreach (var entry in entries.EnumerateArray())
             {

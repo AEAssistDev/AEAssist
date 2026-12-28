@@ -722,10 +722,14 @@ public static class ContentPackValidator
             if (!File.Exists(registry))
                 return keys;
             using var document = JsonDocument.Parse(File.ReadAllText(registry));
-            if (!document.RootElement.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("entries", out var entries)
+                || entries.ValueKind != JsonValueKind.Array)
                 return keys;
             foreach (var entry in entries.EnumerateArray())
             {
+                if (entry.ValueKind != JsonValueKind.Object)
+                    continue;
                 var key = GetString(entry, "entryKey");
                 if (!string.IsNullOrWhiteSpace(key))
                     keys.Add(key);

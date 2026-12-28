@@ -231,6 +231,7 @@ public sealed class EncounterHost : IDisposable
     /// <summary>Reloads the duty catalog explicitly (e.g. from UI button).</summary>
     public DutyCatalogLoadReport ReloadCatalog()
     {
+        ContentPackLocator.InvalidateCache();
         (_bundledDutiesDirectory, _dutiesDirectory) = ResolveDutiesDirectories(_pathLayout, _configuration.Mechanics.CustomDutiesDirectory);
         _catalogInitialized = true;
         if (string.IsNullOrWhiteSpace(_dutiesDirectory) && string.IsNullOrWhiteSpace(_bundledDutiesDirectory))
@@ -662,8 +663,12 @@ public sealed class EncounterHost : IDisposable
                     var document = JsonSerializer.Deserialize(File.ReadAllText(resolution.AbsolutePath), MechanicsJsonContext.Default.DutyStrategiesDocument);
                     if (document?.Strategies is { Count: > 0 })
                     {
-                        strategies = new DutyStrategyCatalog(document.Strategies);
-                        break;
+                        var catalog = new DutyStrategyCatalog(document.Strategies);
+                        if (catalog.HasStrategies)
+                        {
+                            strategies = catalog;
+                            break;
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -1146,23 +1151,30 @@ public sealed class EncounterHost : IDisposable
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(trashPath));
-            if (!doc.RootElement.TryGetProperty("casts", out var castsElem) || castsElem.ValueKind != JsonValueKind.Array)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("casts", out var castsElem)
+                || castsElem.ValueKind != JsonValueKind.Array)
                 return;
 
             var rules = new List<DeepDungeonMobRule>(castsElem.GetArrayLength());
             foreach (var item in castsElem.EnumerateArray())
             {
-                if (!item.TryGetProperty("actionId", out var idElem) || !idElem.TryGetUInt32(out var actionId) || actionId == 0u)
+                if (item.ValueKind != JsonValueKind.Object)
+                    continue;
+                if (!item.TryGetProperty("actionId", out var idElem)
+                    || idElem.ValueKind != JsonValueKind.Number
+                    || !idElem.TryGetUInt32(out var actionId)
+                    || actionId == 0u)
                     continue;
                 var isGaze = item.TryGetProperty("isGaze", out var g) && g.ValueKind == JsonValueKind.True;
                 var reqInt = item.TryGetProperty("requiresInterrupt", out var ri) && ri.ValueKind == JsonValueKind.True;
                 var reqStun = item.TryGetProperty("requiresStun", out var rs) && rs.ValueKind == JsonValueKind.True;
                 var isDonut = item.TryGetProperty("isDonut", out var d) && d.ValueKind == JsonValueKind.True;
-                var innerR = item.TryGetProperty("innerRadiusYalms", out var ir) && ir.TryGetSingle(out var irv) ? irv : 0f;
-                var outerR = item.TryGetProperty("outerRadiusYalms", out var or) && or.TryGetSingle(out var orv) ? orv : 0f;
+                var innerR = item.TryGetProperty("innerRadiusYalms", out var ir) && ir.ValueKind == JsonValueKind.Number && ir.TryGetSingle(out var irv) ? irv : 0f;
+                var outerR = item.TryGetProperty("outerRadiusYalms", out var or) && or.ValueKind == JsonValueKind.Number && or.TryGetSingle(out var orv) ? orv : 0f;
                 var reqLos = item.TryGetProperty("requiresLineOfSight", out var rl) && rl.ValueKind == JsonValueKind.True;
                 var isKb = item.TryGetProperty("isKnockback", out var kb) && kb.ValueKind == JsonValueKind.True;
-                var kbDist = item.TryGetProperty("knockbackDistanceYalms", out var kd) && kd.TryGetSingle(out var kdv) ? kdv : 0f;
+                var kbDist = item.TryGetProperty("knockbackDistanceYalms", out var kd) && kd.ValueKind == JsonValueKind.Number && kd.TryGetSingle(out var kdv) ? kdv : 0f;
                 rules.Add(new DeepDungeonMobRule(actionId, isGaze, reqInt, reqStun, isDonut, innerR, outerR, reqLos, isKb, kbDist));
             }
             _deepDungeonMechanics.LoadMobRules(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(rules));
