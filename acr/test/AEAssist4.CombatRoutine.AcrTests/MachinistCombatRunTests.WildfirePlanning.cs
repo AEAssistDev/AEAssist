@@ -66,6 +66,7 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(0, Reassemble, 259_500, Wildfire)]
     [InlineData(0, Reassemble, 265_500, Reassemble)]
     [InlineData(15_000, 0u, 259_500, Wildfire)]
+    [InlineData(15_000, BarrelStabilizer, 259_500, Wildfire)]
     [InlineData(15_000, BarrelStabilizer, 265_500, BarrelStabilizer)]
     public void WildfirePlanningDistinguishesSetupFromAShortWeave(
         int drillCapMs, uint available, int endMs, uint firstAction)
@@ -306,6 +307,39 @@ public sealed partial class MachinistCombatRunTests
             world.PutOnRecast(Wildfire, BurstRecastMs - wildfireCdMs);
             world.PutOnRecast(SplitShot, BaseGcdMs - gcdMs);
         }, onFrame: (world, ms) => world.SetEncounter(world.Encounter with { CombatElapsedMs = 120_000 + ms }));
+
+    // 常规留热窗外。即使过热后每拍都产热也赶不上窗尾时，除非还有 50 热或枪管能及时转好，先保野火。
+    [Theory]
+    [InlineData(50, 19_000, 24_400, 26_000, false)]
+    [InlineData(50, 19_000, 24_400, 24_400, false)]
+    [InlineData(50, 19_000, 24_400, 24_100, false)]
+    [InlineData(50, 19_000, 24_400, 23_800, false)]
+    [InlineData(50, 25_000, 26_000, 30_000, false)]
+    [InlineData(50, 25_000, 25_600, 22_000, false)]
+    [InlineData(50, 25_000, 26_800, 22_000, true)]
+    [InlineData(50, 19_000, 24_400, 22_000, true)]
+    [InlineData(50, 19_000, 36_000, 40_000, true)]
+    [InlineData(100, 19_000, 24_400, 26_000, true)]
+    public void WildfirePlanningKeepsHeatOnlyWhenItCannotBeRebuilt(
+        int heat, int openMs, int closeMs, int barrelMs, bool spend)
+    {
+        const int now = 120_000;
+        var schedule = new TimelineSchedule(360_000, [], [], [], [
+            new TimelineBurstWindow(now + openMs, now + closeMs, TimelineBurstMode.Allowed),
+        ]);
+        var trace = Run(480, true, stepMs: 16, timeline: schedule, prepare: world =>
+        {
+            PrepareBurstWeave(world);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = (byte)heat }
+            });
+            world.PutOnRecast(Wildfire, BurstRecastMs - 23_400);
+            world.PutOnRecast(BarrelStabilizer, BurstRecastMs - barrelMs);
+        }, onFrame: (world, ms) => world.SetEncounter(world.Encounter with { CombatElapsedMs = now + ms }));
+
+        Assert.Equal(spend, trace.Any(x => x.Id == Hypercharge));
+    }
 
     // 钻头已用掉，下一发是连击。野火转好前 288 ms 仍要保留唯一的插槽。
     [Theory]

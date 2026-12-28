@@ -514,7 +514,7 @@ internal readonly ref struct MachinistContext
         get
         {
             if (!WildfireSoon)
-                return ReserveForLastWildfire() || ReserveForReturningWildfire();
+                return ReserveForLimitedWildfire() || ReserveForReturningWildfire();
 
             var wildfireLeadMs = WildfireLeadMs;
             if (FreeHeat)
@@ -570,25 +570,39 @@ internal readonly ref struct MachinistContext
                 || !MachinistBurstForecast.Allows(in this, now + ready));
     }
 
-    // 常规留热窗外，仅在首领收尾时补查。乐观地假设过热后的每一拍都能产热。
-    private bool ReserveForLastWildfire()
+    // 常规留热窗外，乐观地假设过热后的每一拍都产热。只为确定会关窗的野火或首领收尾留热。
+    private bool ReserveForLimitedWildfire()
     {
         if (!HasGauge || FreeHeat || Gauge.Heat >= 2 * MachinistJobFacts.HeatCost
-            || !AllowWildfire || Attack.Target is not { IsBoss: true, IsDummy: false }
-            || !TimelineBurstAllowed || Coverage.IsPack || WildfireState is not
+            || !AllowWildfire || Coverage.IsPack || WildfireState is not
             {
                 Availability: Availability.Available, IsUnlocked: true, ResolvedId: MachinistJobFacts.Wildfire,
                 CooldownRemainingMs: > 0 and var lead
-            } wf || lead <= WildfireReserveMs || !AcceptsTarget(wf, Attack.NativeTarget))
+            } wf || !AcceptsTarget(wf, Attack.NativeTarget))
             return false;
 
         var firstCombo = OgcdNextGcdMs + HeatSequenceMs;
         var gcd = NormalGcdMs;
         var needed = (2 * MachinistJobFacts.HeatCost - Gauge.Heat + MachinistJobFacts.ComboHeat - 1)
             / MachinistJobFacts.ComboHeat;
-        if (firstCombo + (needed - 1) * gcd <= lead || lead + DowntimeWildfireMinMs > TargetRemainingMs
-            || BarrelState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var barrel } && barrel <= lead
-            || !MachinistBurstForecast.Allows(in this, TimelineNowMs + lead))
+        var refillMs = firstCombo + (needed - 1) * gcd;
+        if (refillMs <= lead || lead + DowntimeWildfireMinMs > TargetRemainingMs)
+            return false;
+
+        var barrelMs = BarrelState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var barrel }
+            ? barrel : long.MaxValue;
+        var now = TimelineNowMs;
+        // 枪管也占一插。只信静态轴能确认的窗尾，不把实时预告当成完整窗口。
+        if (Timeline.HasBurstWindows && Policy.TimelineSource is { BurstState.IsLive: false, Current.PhaseGraph: null }
+            && MachinistBurstForecast.FirstOpportunity(in this, now + lead, now + refillMs) is { } at
+            && at - now + DowntimeWildfireMinMs <= TargetRemainingMs
+            && Timeline.CurrentAllowedBurstEndMs(at) is { } end && end - now <= refillMs
+            && !CanFundWildfireWithBarrel(barrelMs, end))
+            return true;
+
+        if (lead <= WildfireReserveMs || !TimelineBurstAllowed || barrelMs <= lead
+            || Attack.Target is not { IsBoss: true, IsDummy: false }
+            || !MachinistBurstForecast.Allows(in this, now + lead))
             return false;
 
         var remaining = FightRemainingMs;
@@ -601,6 +615,16 @@ internal readonly ref struct MachinistContext
         }
         var finish = lead + DowntimeWildfireMinMs;
         return remaining >= finish && remaining < finish + needed * gcd;
+    }
+
+    // 枪管同样受爆发许可约束，冷却结束不等于可以提前使用。窗尾本身不能提交野火。
+    private bool CanFundWildfireWithBarrel(long barrelMs, long endMs)
+    {
+        var now = TimelineNowMs;
+        var lockMs = Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
+        var lastBarrelMs = endMs - lockMs - TimingMarginMs - 1;
+        return barrelMs <= lastBarrelMs - now
+            && MachinistBurstForecast.FirstOpportunity(in this, now + barrelMs, lastBarrelMs) is not null;
     }
 
     private bool CanReserveForWildfire =>
