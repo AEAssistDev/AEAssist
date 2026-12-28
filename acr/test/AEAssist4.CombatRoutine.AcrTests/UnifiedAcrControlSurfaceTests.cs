@@ -91,13 +91,12 @@ public sealed class UnifiedAcrControlSurfaceTests
 
             var controlsPane = Assert.Single(ui.Panes, pane => pane.Kind == OverlayPaneKind.Controls);
             Assert.Equal(expectedOverlayControls, controlsPane.ItemKeys);
-            var expectedDefaultHidden = job switch
-            {
-                JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage =>
-                    expectedOverlayControls.Where(static key => key != "heal").ToArray(),
-                JobId.Machinist => [],
-                _ => expectedOverlayControls,
-            };
+            // 正统四奶保留「自动治疗」默认可见；机工士「禁止溅射」(#252) 为默认可见开关；其余职业特定战术开关一律默认隐藏于浮层（可由玩家在面板管理中点亮显示）。
+            var expectedDefaultHidden = job is JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage
+                ? expectedOverlayControls.Where(key => key != "heal").ToArray()
+                : job is JobId.Machinist
+                    ? expectedOverlayControls.Where(key => key != "no-splash").ToArray()
+                    : expectedOverlayControls;
             Assert.Equal(expectedDefaultHidden, controlsPane.DefaultHiddenKeys);
             if (job == JobId.Machinist)
                 Assert.False(Assert.Single(ui.Controls, c => c.Key == "no-splash").DefaultValue.Bool);
@@ -269,8 +268,7 @@ public sealed class UnifiedAcrControlSurfaceTests
             HitboxRadiusYalms = 0.5f,
             IsTargetable = true,
         });
-        harness.ConfigureActions(catalog.Entries.Select(static e =>
-            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+        harness.ConfigureActions(catalog.Entries.Select(ActionSamplerEntry.FromCatalogEntry).ToArray());
 
         CombatFrame captured = default;
         Assert.True(harness.Publish(frame => captured = frame));
