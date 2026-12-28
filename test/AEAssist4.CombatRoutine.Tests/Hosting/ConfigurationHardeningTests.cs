@@ -111,7 +111,6 @@ public sealed class ConfigurationHardeningTests
         Assert.NotNull(loaded.CombatRoutine.PreferredHighEndRotations);
         Assert.NotNull(loaded.CombatRoutine.LastReloadFolder);
         Assert.NotNull(loaded.CombatRoutine.PotionChoices);
-        Assert.NotNull(loaded.CombatRoutine.ExternalAcrSources);
         Assert.NotNull(loaded.TargetSelector);
         Assert.NotNull(loaded.DutyActions);
         Assert.NotNull(loaded.DutyActions.DisabledOccultCrescentActions);
@@ -123,20 +122,14 @@ public sealed class ConfigurationHardeningTests
     }
 
     [Fact]
-    public void NormalizeKeepsUsableRepositorySourcesAndIgnoresMissingTimelineOptions()
+    public void NormalizeIgnoresMissingTimelineOptions()
     {
         var config = new Configuration();
         var settings = config.CombatRoutine;
-        var acr = new ExternalAcrSourceEntry { Url = "https://example.invalid/acr", Enabled = false };
-        var timeline = new TimelineRepositorySourceEntry { Url = "https://example.invalid/timeline" };
-        settings.ExternalAcrSources = [null!, acr, new() { Url = " " }];
-        settings.TimelineRepositorySources = [new() { Url = null! }, timeline, null!];
         settings.TimelineOptions[CombatRoutineSettings.MakeTimelineOptionsKey(1, "acr", "timeline")] = null!;
 
         config.Normalize();
 
-        Assert.Same(acr, Assert.Single(settings.ExternalAcrSources));
-        Assert.Same(timeline, Assert.Single(settings.TimelineRepositorySources));
         Assert.False(settings.SetTimelineOption(1, "acr", "timeline", "phase", null));
         Assert.True(settings.SetTimelineOption(1, "acr", "timeline", "phase", "second"));
         Assert.Equal("second", settings.GetTimelineOptions(1, "acr", "timeline")!["phase"]);

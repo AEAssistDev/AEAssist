@@ -140,11 +140,8 @@ public class Configuration : IPluginConfiguration
         CombatRoutine.LastReloadFolder ??= string.Empty;
         CombatRoutine.PotionChoices ??= new();
         CombatRoutine.JobPartyPositions ??= new();
-        CombatRoutine.ExternalAcrSources ??= [];
-        CombatRoutine.ExternalAcrSources.RemoveAll(static entry => string.IsNullOrWhiteSpace(entry?.Url));
-        CombatRoutine.TimelineRepositorySources ??= [];
-        CombatRoutine.TimelineRepositorySources.RemoveAll(static entry => string.IsNullOrWhiteSpace(entry?.Url));
-        foreach (var (key, options) in CombatRoutine.TimelineOptions)
+        CombatRoutine.TimelineOptions ??= new();
+        foreach (var (key, options) in CombatRoutine.TimelineOptions.ToArray())
         {
             if (options is null)
                 CombatRoutine.TimelineOptions.Remove(key);

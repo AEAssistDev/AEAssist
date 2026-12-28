@@ -143,6 +143,14 @@ public sealed class AcrTimelineView
     public bool IsDowntimeAt(long timelineNowMs) =>
         IsInside(timelineNowMs, DowntimeWindowMask);
 
+    /// <summary>查询当前时刻是否处于不可选中/无敌窗口（不含行动锁定与自身死亡）。</summary>
+    public bool IsUntargetableAt(long timelineNowMs) =>
+        IsInside(timelineNowMs, UntargetableWindowMask);
+
+    /// <summary>查询当前时刻是否处于行动锁定/自身死亡窗口（全局停手，不等于单目标退场）。</summary>
+    public bool IsActionLockedAt(long timelineNowMs) =>
+        IsInside(timelineNowMs, TimelineWindowFlags.ActionLocked | TimelineWindowFlags.PlayerDead);
+
     private IReadOnlyList<TimelinePhaseScript> CurrentWindows()
     {
         if (_timeline.PhaseGraph is { } graph && _phaseState.PhaseId is { } id)
@@ -319,6 +327,46 @@ public sealed class AcrTimelineView
         return end > atMs ? end : null;
     }
 
+    /// <summary>判断宿主停手预测是否已撤回或属于不同阶段（已进入目标阶段、目标阶段不可由当前阶段到达）。</summary>
+    private bool IsForecastForDifferentPhase()
+    {
+        var forecast = _downtimeForecast;
+        if (!forecast.IsValid)
+            return true;
+
+        var targetPhaseId = forecast.TargetPhaseId;
+        var currentPhaseId = _phaseState.PhaseId;
+        if (string.IsNullOrEmpty(targetPhaseId) || string.IsNullOrEmpty(currentPhaseId))
+            return false;
+
+        // 已进入预测目标阶段：该预测属于上一阶段，视为已撤回/不同阶段。
+        if (string.Equals(currentPhaseId, targetPhaseId, StringComparison.Ordinal))
+            return true;
+
+        if (_timeline.PhaseGraph is not { } graph)
+            return false;
+
+        var phases = graph.Phases;
+        for (var i = 0; i < phases.Count; i++)
+        {
+            var phase = phases[i];
+            if (!string.Equals(phase.Id, currentPhaseId, StringComparison.Ordinal))
+                continue;
+
+            var transitions = phase.Transitions;
+            for (var j = 0; j < transitions.Count; j++)
+            {
+                if (string.Equals(transitions[j].TargetPhaseId, targetPhaseId, StringComparison.Ordinal))
+                    return false;
+            }
+
+            // 当前阶段无法到达预测目标阶段：提示来自不同阶段。
+            return true;
+        }
+
+        return false;
+    }
+
     private long? NextWindowStartMs(long timelineNowMs, TimelineWindowFlags mask, long? afterMs = null)
     {
         var fromMs = afterMs ?? timelineNowMs;
@@ -352,7 +400,10 @@ public sealed class AcrTimelineView
         }
 
         // 宿主时间轴层发布的停手预测（如血量阈值退场）：只作为候选时刻合并，不修改阶段或显式窗口。
-        if (_downtimeForecast.IsValid && (_downtimeForecast.WindowFlags & mask) != 0)
+        // 已进入预测目标阶段（或目标阶段与当前阶段不一致/为空）时视为已撤回/不同阶段提示，不再沿用。
+        if (_downtimeForecast.IsValid
+            && (_downtimeForecast.WindowFlags & mask) != 0
+            && !IsForecastForDifferentPhase())
         {
             var predicted = _downtimeForecast.DowntimeAtMs > timelineNowMs
                 ? _downtimeForecast.DowntimeAtMs
@@ -462,6 +513,78 @@ public sealed class AcrTimelineView
         return null;
     }
 
+    /// <summary>返回本次登场的退场时间，登场间隔内返回最近一次退场时间。</summary>
+    public long? TargetDespawnMs(uint dataId, long timelineNowMs) =>
+        TargetWindow(_timeline.Targets, dataId, timelineNowMs).DespawnMs;
+
+    /// <summary>只按本次登场计算存活时间和连续可攻击时长。</summary>
+    public static (long? DespawnMs, long AvailableRemainingMs) TargetWindow(
+        IReadOnlyList<TimelineTarget>? targets, uint dataId, long nowMs, ulong? objectId = null, bool fallbackToFirst = false)
+    {
+        if (targets is not { Count: > 0 })
+            return (null, long.MaxValue);
+
+        var matched = false;
+        var active = false;
+        long? lastExit = null;
+        long? despawn = null;
+        long? targetableDespawn = null;
+        var available = 0L;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var entry = targets[i];
+            if (objectId.HasValue && entry.ObjectId != 0 ? entry.ObjectId != objectId : entry.DataId != dataId)
+                continue;
+
+            matched = true;
+            if (entry.SpawnMs > nowMs)
+                continue;
+            if (entry.DespawnMs is { } past && past <= nowMs)
+            {
+                lastExit = Math.Max(lastExit ?? 0, past);
+                continue;
+            }
+
+            // 同类目标同时存在且没有独立绑定时，取最短的已知时长。
+            active = true;
+            if (entry.DespawnMs is { } end)
+                despawn = Math.Min(despawn ?? long.MaxValue, end);
+            var remaining = EntryAvailableRemainingMs(entry, nowMs);
+            if (remaining == 0)
+                continue;
+
+            if (entry.DespawnMs is { } availableEnd)
+                targetableDespawn = Math.Min(targetableDespawn ?? long.MaxValue, availableEnd);
+            if (available == 0 || remaining < available)
+                available = remaining;
+        }
+
+        if (available > 0)
+            return (targetableDespawn, available);
+        if (!matched)
+            return fallbackToFirst
+                ? (targets[0].DespawnMs, EntryAvailableRemainingMs(targets[0], nowMs))
+                : (null, long.MaxValue);
+        return (active ? despawn : lastExit, 0L);
+    }
+
+    private static long EntryAvailableRemainingMs(TimelineTarget entry, long nowMs)
+    {
+        var remaining = entry.DespawnMs is { } despawn ? Math.Max(0L, despawn - nowMs) : long.MaxValue;
+        var intervals = entry.Targetable;
+        if (intervals.Count == 0)
+            return remaining;
+
+        for (var j = 0; j < intervals.Count; j++)
+        {
+            var interval = intervals[j];
+            if (nowMs >= interval.StartMs && nowMs < interval.EndMs)
+                return Math.Min(remaining, interval.EndMs - nowMs);
+        }
+
+        return 0L;
+    }
+
     /// <summary>
     /// 查询距离下一个命中未到期的指定类别机制事件的剩余毫秒数（同时覆盖全局事件与当前激活阶段事件）；
     /// 未命中任何事件时返回 <see cref="long.MaxValue"/> 并将 <paramref name="nextEvent"/> 置为 null。
@@ -470,12 +593,23 @@ public sealed class AcrTimelineView
         long timelineNowMs,
         TimelineEventKindMask kinds,
         out TimelineEncounterEvent? nextEvent,
-        TimelineEventSeverity minSeverity = TimelineEventSeverity.Low)
+        TimelineEventSeverity minSeverity = TimelineEventSeverity.Low) =>
+        NextEncounterEventInMs(timelineNowMs, kinds, out nextEvent, minSeverity, default, 0);
+
+    internal long NextEncounterEventInMs(
+        long timelineNowMs,
+        TimelineEventKindMask kinds,
+        out TimelineEncounterEvent? nextEvent,
+        TimelineEventSeverity minSeverity,
+        ReadOnlySpan<EntitySnapshot> liveCasts,
+        long earliestImpactInMs)
     {
         nextEvent = null;
+        earliestImpactInMs = Math.Max(0L, earliestImpactInMs);
         var bestRemaining = long.MaxValue;
 
-        ScanEvents(_timeline.Events, timelineNowMs, kinds, minSeverity, ref bestRemaining, ref nextEvent);
+        ScanEvents(_timeline.Events, timelineNowMs, kinds, minSeverity, liveCasts, earliestImpactInMs,
+            ref bestRemaining, ref nextEvent);
 
         if (_timeline.PhaseGraph is { } graph && _phaseState.PhaseId is { } phaseId)
         {
@@ -485,7 +619,8 @@ public sealed class AcrTimelineView
                 var phase = phases[i];
                 if (string.Equals(phase.Id, phaseId, StringComparison.Ordinal))
                 {
-                    ScanEvents(phase.Events, _phaseState.PhaseElapsedMs, kinds, minSeverity, ref bestRemaining, ref nextEvent);
+                    ScanEvents(phase.Events, _phaseState.PhaseElapsedMs, kinds, minSeverity, liveCasts, earliestImpactInMs,
+                        ref bestRemaining, ref nextEvent);
                     break;
                 }
             }
@@ -571,6 +706,8 @@ public sealed class AcrTimelineView
         long elapsedMs,
         TimelineEventKindMask kinds,
         TimelineEventSeverity minSeverity,
+        ReadOnlySpan<EntitySnapshot> liveCasts,
+        long earliestImpactInMs,
         ref long bestRemaining,
         ref TimelineEncounterEvent? bestEvent)
     {
@@ -581,12 +718,36 @@ public sealed class AcrTimelineView
                 continue;
 
             var remaining = ev.ImpactAtMs - elapsedMs;
-            if (remaining < 0 || remaining >= bestRemaining)
+            if (remaining < earliestImpactInMs || remaining >= bestRemaining
+                || (!liveCasts.IsEmpty && HasLiveCast(liveCasts, ev, elapsedMs)))
                 continue;
 
             bestRemaining = remaining;
             bestEvent = ev;
         }
+    }
+
+    internal static bool TryReadHostileCast(in EntitySnapshot enemy, out uint actionId, out long remainingMs)
+    {
+        actionId = enemy.CastActionId.GetValueOrDefault();
+        remainingMs = enemy.CastRemainingMs.GetValueOrDefault();
+        return actionId > 0 && remainingMs > 0
+            && enemy is { ObjectId: > 0, Category: CombatEntityCategory.Hostile, IsHostile: true,
+                IsDead: false, IsDummy: not true, IsCasting: true };
+    }
+
+    private static bool HasLiveCast(ReadOnlySpan<EntitySnapshot> entities, TimelineEncounterEvent ev, long elapsedMs)
+    {
+        // 读条时长缺失时仍按后续事件记录的开始时间判断。
+        var startInMs = ev.OffsetMs - elapsedMs;
+        foreach (ref readonly var enemy in entities)
+        {
+            if (TryReadHostileCast(in enemy, out var actionId, out var remaining)
+                && remaining > startInMs && ev.MatchesActionId(actionId))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool MatchesKind(TimelineEncounterEventKind kind, TimelineEventKindMask mask) =>

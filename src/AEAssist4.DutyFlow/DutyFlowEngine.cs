@@ -327,7 +327,9 @@ public sealed class DutyFlowEngine
     /// <summary>
     /// 校验文档本身，并确认其中每个节点需要的宿主能力都已提供；排本前调用，避免进本后才在某个节点失败。
     /// </summary>
-    public DutyFlowValidationResult CheckRunnable(DutyFlowDocument document)
+    public DutyFlowValidationResult CheckRunnable(DutyFlowDocument document) => CheckRunnable(document, null);
+
+    private DutyFlowValidationResult CheckRunnable(DutyFlowDocument document, HashSet<string>? staleScripts)
     {
         ArgumentNullException.ThrowIfNull(document);
 
@@ -370,13 +372,18 @@ public sealed class DutyFlowEngine
                         DutyFlowValidationSeverity.Error, "DF_SCRIPT_LOAD_FAILED", node.Id,
                         $"Node '{node.Id}' requires script '{node.ScriptKey}', but no script resolver is configured."));
                 }
-                else if (!_scriptResolver.TryResolve(node.ScriptKey!, out _, out var err))
+                else if (!_scriptResolver.TryResolve(node.ScriptKey!, out var resolved, out var err) || resolved is null)
                 {
                     var detail = string.IsNullOrWhiteSpace(err)
                         ? $"Script '{node.ScriptKey}' failed to load."
                         : err;
                     (missing ??= []).Add(new DutyFlowValidationIssue(
                         DutyFlowValidationSeverity.Error, "DF_SCRIPT_LOAD_FAILED", node.Id, detail));
+                }
+                else if (staleScripts is not null && _activeScripts.TryGetValue(node.ScriptKey!, out var active)
+                    && ReferenceEquals(active, resolved))
+                {
+                    staleScripts.Remove(node.ScriptKey!);
                 }
             }
         }
@@ -487,7 +494,9 @@ public sealed class DutyFlowEngine
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var validation = CheckRunnable(document);
+        // 重载时只保留同一脚本实例的状态。
+        var staleScripts = _activeScripts.Count == 0 ? null : new HashSet<string>(_activeScripts.Keys, _activeScripts.Comparer);
+        var validation = CheckRunnable(document, staleScripts);
         if (!validation.IsValid)
         {
             _failureReason = DutyFlowFailureReason.ValidationFailed;
@@ -529,6 +538,11 @@ public sealed class DutyFlowEngine
             _completedNodeIds.Clear();
             ClearActiveScripts();
             _scriptSkipCount = 0;
+        }
+        else if (staleScripts is not null)
+        {
+            foreach (var key in staleScripts)
+                _activeScripts.Remove(key);
         }
 
         _document = document;
