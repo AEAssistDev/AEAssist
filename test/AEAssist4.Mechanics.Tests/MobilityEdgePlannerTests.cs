@@ -63,6 +63,13 @@ public sealed class MobilityEdgePlannerTests
         Assert.True(resBlink.PlannedMobility.LandingPosXZ.Y > 6.2f,
             $"Blink landing should be north of fire wall (Z>6.2), got {resBlink.PlannedMobility.LandingPosXZ}.");
         Assert.False(resBlink.PlannedMobility.RequiresPreFacing);
+
+        // 保持起点、落点和危险几何不变，只有明确禁止瞬移穿过的屏障才能拦下缩地。
+        solver.ResetHysteresis();
+        var fence = fireWall with { BlinkBarrier = new(fireWall.StartSec, fireWall.EndSec) };
+        var blocked = solver.Solve(ws, in domain, [fence, southTrap], HardConstraintBuffer.Empty, CombatValueField.None,
+            in player, nowSec: 0f, in cfg, ReadOnlySpan<HazardPrimitive>.Empty, in blinkOpts);
+        Assert.False(blocked.PlannedMobility.HasAction);
     }
 
     [Fact]
@@ -631,6 +638,90 @@ public sealed class MobilityEdgePlannerTests
         var resBlinkBlocked = solver.Solve(ws, in domain, [southLethal], HardConstraintBuffer.Empty, CombatValueField.None, in playerSouth, nowSec: 0f, in cfg, [immediateFutureCover], in blinkAnchor);
         Assert.False(resBlinkBlocked.PlannedMobility.HasAction,
             "Blink landing covered by overlapping futureHazard must be rejected.");
+    }
+
+    [Fact]
+    public void BlinkBarrier_ThinWallBlocksOnlyCrossingEvenWithZeroMargin()
+    {
+        var wall = HazardPrimitive.CreateRect(new Vector2(0.123f, 0f), 0f, 2f, 0.002f, 2f, 0f, 10f)
+            with { BlinkBarrier = new(0f, 10f) };
+        var from = new Vector2(-5f, 0f);
+        Assert.False(BlinkBarrier.IsPathClear([wall], [], from, new Vector2(5f, 0f), 1f, 1.08f, 0f));
+        Assert.True(BlinkBarrier.IsPathClear([wall], [], from, new Vector2(5f, 6f), 1f, 1.08f, 0f));
+    }
+
+    [Theory]
+    [InlineData(0.002f, -0.01f)]    // 起点在薄墙外、余量内，不能一步跳到另一侧。
+    [InlineData(0.002f, -0.001f)]   // 起点在薄墙内。
+    [InlineData(0.51f, -0.01f)]     // 起点位于厚墙中线附近。
+    public void BlinkBarrier_OnlyAllowsOutwardEscapeFromWallOrItsMargin(float halfWidth, float startX)
+    {
+        var wall = HazardPrimitive.CreateRect(Vector2.Zero, 0f, 2f, halfWidth, 2f, 0f, 10f)
+            with { BlinkBarrier = new(0f, 10f) };
+        var from = new Vector2(startX, 0f);
+        Assert.False(BlinkBarrier.IsPathClear([wall], [], from, Vector2.UnitX, 1f, 1.08f, 0.25f));
+        Assert.True(BlinkBarrier.IsPathClear([wall], [], from, -Vector2.UnitX, 1f, 1.08f, 0.25f));
+    }
+
+    [Fact]
+    public void BlinkBarrier_RespectsRotatedAsymmetricWallAndItsEnds()
+    {
+        var wall = HazardPrimitive.CreateRect(Vector2.Zero, MathF.PI / 2f, 4f, 0.002f, 1f, 0f, 10f)
+            with { BlinkBarrier = new(0f, 10f) };
+        var from = new Vector2(3f, 0.01f);
+        Assert.False(BlinkBarrier.IsPathClear([], [wall], from, new Vector2(3f, -1f), 1f, 1.08f, 0.25f));
+        Assert.True(BlinkBarrier.IsPathClear([], [wall], from, new Vector2(3f, 1f), 1f, 1.08f, 0.25f));
+        Assert.True(BlinkBarrier.IsPathClear([], [wall], new Vector2(-1.1f, 0f), new Vector2(-2f, 0f), 1f, 1.08f, 0.25f));
+    }
+
+    [Fact]
+    public void BlinkBarrier_PreemptsPlanOnActivationButNotOnRollingExpiry()
+    {
+        var slot = new TacticalInputSlot { NowSec = 1f, HazardCount = 1 };
+        var wall = HazardPrimitive.CreateRect(Vector2.Zero, 0f, 5f, 0.1f, 5f, 1f, 11f);
+        slot.Hazards[0] = wall with { BlinkBarrier = new(2f, 11f) };
+        var warning = slot.ComputePreemptionEdgeHash();
+        slot.NowSec = 2f;
+        var active = slot.ComputePreemptionEdgeHash();
+        Assert.NotEqual(warning, active);
+        slot.NowSec = 3f;
+        slot.Hazards[0] = wall with { BlinkBarrier = new(2f, 13f) };
+        Assert.Equal(active, slot.ComputePreemptionEdgeHash());
+    }
+
+    [Theory]
+    [InlineData(8f, 1.3f, true, false)]   // 返场时屏障已生效。
+    [InlineData(8f, 1.3f, false, true)]   // 普通地火可以越过。
+    [InlineData(16f, 1.3f, true, true)]   // 起点与落点位于屏障同侧。
+    [InlineData(8f, 1.55f, true, false)]  // 1.48 秒起步，瞬移在途的最后 0.01 秒屏障开启。
+    [InlineData(8f, 1.57f, true, true)]   // 1.56 秒已落地，不能再重复叠加快照余量。
+    [InlineData(8f, 3f, true, true)]      // 抵达后才生效的屏障不阻挡本次瞬移。
+    public void DelayedBlinkReEngage_ChecksBarriersDuringTransit(float wallZ, float startSec, bool blocksBlink, bool canReturn)
+    {
+        var domain = WalkableDomain.FromArena(ArenaBounds.CreateCircle(Vector2.Zero, 20f));
+        var combat = CombatValueField.CreateMelee(Vector2.Zero, targetHitboxRadiusYalms: 2f);
+        var player = SolverPlayerState.Standing(new Vector2(0f, 12.2f), 6f);
+        var chariot = HazardPrimitive.CreateCircle(Vector2.Zero, 11.5f, startSec: 0f, endSec: 1.4f);
+        var wall = HazardPrimitive.CreateRect(new Vector2(0f, wallZ), 0f, 0.5f, 20f, 0.5f, startSec, endSec: 5f)
+            with { BlinkBarrier = blocksBlink ? new BlinkBarrier(startSec, 5f) : default };
+        var options = MobilityOptionBuffer.Empty;
+        options.TryAdd(new MobilityEdgeOption
+        {
+            ActionId = 2262u,
+            TargetMode = MobilityEdgeTargetMode.GroundTarget,
+            KinematicsKind = MobilityEdgeKinematics.Blink,
+            MaxRangeYalms = 20f,
+            UsageFlags = MobilityEdgeUsageFlags.ReEngage
+        });
+
+        var result = new HybridAvoidanceSolver().Solve(new SolverWorkspace(), in domain, [chariot],
+            HardConstraintBuffer.Empty, in combat, in player, 0f, SolverConfig.Default, [wall], in options, new StubComputeClock());
+        Assert.Equal(canReturn, result.PlannedMobility.HasAction);
+        if (canReturn)
+        {
+            Assert.Equal(PlannedMobilityEdgeKind.ReEngage, result.PlannedMobility.EdgeKind);
+            Assert.InRange(result.PlannedMobility.ExecuteAtSec, 1.4f, 1.6f);
+        }
     }
 
     [Fact]

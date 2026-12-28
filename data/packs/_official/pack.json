@@ -1450,13 +1450,13 @@
       "variant": "main",
       "root": "bundle",
       "path": "duties/scripts/d04vanguard",
-      "sha256": "de499e285ba65a653e167cf38d7e6dbe8e423facabc942d2620d3fb3810a0218",
+      "sha256": "499353d967d78f027bdd80f4dd54d48bc0ad0c9260144c127733a059763cbb70",
       "sourceId": "_official",
       "scriptDirectory": "duties/scripts/d04vanguard",
       "files": [
         {
           "path": "duties/scripts/d04vanguard/D04vanguardEncounterScript.cs",
-          "sha256": "d88b22f4d67550ae0d1a2c1b89c671b092679b21187bf815883e8689a23e132f"
+          "sha256": "7d8f9dcffe9b3cc02031025d118d1c30b3a9c47fea8d8e79e61eb66817207232"
         }
       ]
     },
