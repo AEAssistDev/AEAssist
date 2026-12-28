@@ -841,6 +841,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         var enabled = _configuration.DutyFlow.Enabled && !_configuration.ShouldDisableInPvp(_duty.IsPvP());
         if (!enabled && !recording)
         {
+            // 中止后仍可在原地恢复，此处只跟踪副本会话。
+            if (_sessionDefeatedBossIds.Count > 0 && !_auras.IsBetweenAreas())
+                UpdateSessionTracking(_duty.IsBoundByDuty() || _duty.IsOver(), _duty.GetCurrentTerritoryId());
             ClearPublishedOutputs();
             _hasWorldState = false;
             _missedFrameCount = 0;
@@ -859,7 +862,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             ClearPublishedOutputs();
         }
 
-        if (enabled && inCutscene && _skipCutscenes && nowSec >= _nextCutsceneSkipSec)
+        if (enabled && !_cycle.IsPaused && inCutscene && _skipCutscenes && nowSec >= _nextCutsceneSkipSec)
         {
             _nextCutsceneSkipSec = nowSec + CutsceneSkipIntervalSec;
             _dutyControl.TrySkipCutscene();
@@ -890,7 +893,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
         }
 
         _missedFrameCount = 0;
-        UpdateSessionTracking(in world);
+        UpdateSessionTracking(world.InDuty, world.TerritoryId);
+        _lastWorldState = world;
+        _hasWorldState = true;
 
         if (recording && _recorder is not null)
         {
@@ -1139,14 +1144,13 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, IC
             CoreLogger.Info($"DutyFlow finished: runs={step.CompletedRuns}");
     }
 
-    private void UpdateSessionTracking(in DutyFlowWorldState world)
+    private void UpdateSessionTracking(bool inDuty, uint territoryId)
     {
-        if (!world.InDuty || (_sessionTerritoryId != 0u && world.TerritoryId != 0u && world.TerritoryId != _sessionTerritoryId))
+        if (!inDuty || (_sessionTerritoryId != 0u && territoryId != 0u && territoryId != _sessionTerritoryId))
             _sessionDefeatedBossIds.Clear();
 
-        _sessionTerritoryId = world.TerritoryId;
-        _lastWorldState = world;
-        _hasWorldState = true;
+        if (!inDuty || territoryId != 0u)
+            _sessionTerritoryId = inDuty ? territoryId : 0u;
     }
 
     private void SyncDefeatedBosses()
